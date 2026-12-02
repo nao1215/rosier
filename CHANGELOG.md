@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - rosier can be installed from crates.io with `cargo install rosier`.
 
+### Fixed
+
+- In a slideshow, a video that played to its end showed "Can't play this file" instead of moving on to the next item.
+- With picture in picture open and the library in the main window, slideshows in the PiP panes stopped moving on and the video clock stopped updating.
+- Hiding a folder or removing a source no longer fails silently: the status bar shows the error.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added

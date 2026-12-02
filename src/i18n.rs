@@ -153,14 +153,49 @@ pub fn t(key: &'static str) -> &'static str {
     t_in(current(), key)
 }
 
-/// Digit grouping and decimal mark for the language in use.
-pub fn number_seps() -> (char, char) {
-    match LANGS[current()].0 {
+/// Digit grouping and decimal mark for language `lang`.
+fn number_seps(lang: usize) -> (char, char) {
+    match LANGS[lang].0 {
         "de" | "es" | "it" | "pt-BR" => ('.', ','),
         // Narrow no-break space, as French and Russian typography use.
         "fr" | "ru" => ('\u{202f}', ','),
         _ => (',', '.'),
     }
+}
+
+/// `n` with the reader's digit grouping: 1,234 / 1.234 / 1 234.
+pub fn thousands(n: usize) -> String {
+    thousands_in(current(), n)
+}
+
+fn thousands_in(lang: usize, n: usize) -> String {
+    let sep = number_seps(lang).0;
+    let s = n.to_string();
+    let mut out = String::new();
+    for (k, ch) in s.chars().enumerate() {
+        if k > 0 && (s.len() - k).is_multiple_of(3) {
+            out.push(sep);
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// File size with the reader's decimal mark: 1.5 MB / 1,5 MB.
+pub fn human_size(bytes: u64) -> String {
+    human_size_in(current(), bytes)
+}
+
+fn human_size_in(lang: usize, bytes: u64) -> String {
+    let b = bytes as f64;
+    let (v, unit) = if b >= 1e9 {
+        (format!("{:.1}", b / 1e9), "GB")
+    } else if b >= 1e6 {
+        (format!("{:.1}", b / 1e6), "MB")
+    } else {
+        (format!("{:.0}", b / 1e3), "KB")
+    };
+    format!("{}\u{a0}{unit}", v.replace('.', &number_seps(lang).1.to_string()))
 }
 
 fn args_of<'a>(args: &'a [(&'a str, String)]) -> FluentArgs<'a> {
@@ -278,5 +313,17 @@ mod tests {
         assert_eq!(code("sv_SE.UTF-8"), Some("en"));
         assert_eq!(code("C"), None);
         assert_eq!(code(""), None);
+    }
+
+    #[test]
+    fn numbers_use_the_languages_separators() {
+        let lang = |code: &str| LANGS.iter().position(|l| l.0 == code).unwrap();
+        assert_eq!(thousands_in(lang("en"), 1234567), "1,234,567");
+        assert_eq!(thousands_in(lang("de"), 1234), "1.234");
+        assert_eq!(thousands_in(lang("fr"), 1234), "1\u{202f}234");
+        assert_eq!(thousands_in(lang("en"), 999), "999");
+        assert_eq!(human_size_in(lang("en"), 1_500_000), "1.5\u{a0}MB");
+        assert_eq!(human_size_in(lang("de"), 2_260_000_000), "2,3\u{a0}GB");
+        assert_eq!(human_size_in(lang("ja"), 2_400), "2\u{a0}KB");
     }
 }

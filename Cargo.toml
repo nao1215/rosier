@@ -54,3 +54,6 @@ devtools = []
 
 [build-dependencies]
 winresource = "0.1.34"
+
+[dev-dependencies]
+gpui = { version = "0.2.2", features = ["test-support"] }

@@ -2,11 +2,13 @@
 
 use gpui::{AnyElement, ClickEvent, Context, MouseButton, SharedString, Window, div, img, list, prelude::*, px};
 
+use crate::app::Rosier;
 use crate::assets::Icon;
-use crate::i18n::{t, tf};
+use crate::i18n::{human_size, t, tf, thousands};
+use crate::library::{KindFilter, Scope, SortBy};
 use crate::media::Kind;
 use crate::ui::{button, glass, glass_sheen, icon, segment, segmented};
-use crate::{KindFilter, Rosier, Scope, SortBy, grid, human_size, theme, thousands};
+use crate::{grid, theme};
 
 impl Rosier {
     pub(crate) fn render_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -14,9 +16,7 @@ impl Rosier {
         let side_w = if self.sidebar_visible { theme::SIDEBAR_W + theme::GUTTER } else { 0.0 };
         let main_w = f32::from(vp.width) - side_w - 2.0 * theme::GUTTER;
         let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
-        let target = self.tile_size;
-        self.cols = ((avail + theme::TILE_GAP) / (target + theme::TILE_GAP)).floor().max(1.0) as usize;
-        self.cell_w = ((avail + theme::TILE_GAP) / self.cols as f32).floor();
+        (self.cols, self.cell_w) = grid::columns(avail, self.tile_size, theme::TILE_GAP);
         self.grid_h = f32::from(vp.height) - self.titlebar_h - 2.0 * theme::GUTTER - theme::STATUS_H - 16.0;
         self.update_ambient(cx);
         // Thumbnails at least as sharp as the tiles they fill.
@@ -27,9 +27,8 @@ impl Rosier {
         // to the workers once the frame is done.
         cx.defer_in(window, |this, _, _| this.flush_wanted());
 
-        // Rows drawn this frame re-fill these.
-        self.visible.clear();
-        self.wanted.clear();
+        // Rows drawn this frame say which tiles are on screen.
+        self.thumbs.begin_frame();
 
         let view = cx.entity();
         let grid: AnyElement = if self.loaded && self.shown.is_empty() && !self.indexing {
@@ -77,13 +76,12 @@ impl Rosier {
                                     return;
                                 }
                                 let _ = zoom_view.update(app, |this, cx| {
-                                    let step = if dy > 0.0 { 1.08 } else { 1.0 / 1.08 };
                                     // Zoom around the tile under the pointer: it stays put.
-                                    let py = f32::from(ev.position.y - bounds.origin.y);
-                                    let pxx = f32::from(ev.position.x - bounds.origin.x) - theme::GRID_PAD;
-                                    this.resize_anchor = this.anchor_at(pxx, py);
-                                    this.tile_size = (this.tile_size * step).clamp(theme::TILE_MIN, theme::TILE_MAX);
-                                    this.rows_dirty = true;
+                                    this.resize_tiles(
+                                        if dy > 0.0 { 1.08 } else { 1.0 / 1.08 },
+                                        f32::from(ev.position.x - bounds.origin.x) - theme::GRID_PAD,
+                                        f32::from(ev.position.y - bounds.origin.y),
+                                    );
                                     cx.notify();
                                 });
                                 app.stop_propagation();
@@ -284,7 +282,7 @@ impl Rosier {
                 "side-all".into(),
                 Icon::Library,
                 t("side.all").into(),
-                self.entries.len(),
+                self.lib.entries.len(),
                 self.scope == Scope::All,
                 0.0,
                 None,
@@ -292,7 +290,7 @@ impl Rosier {
             .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::All, cx)))
             .into_any_element(),
         );
-        let fav_count = self.favorites.iter().filter(|id| self.id_index.contains_key(id)).count();
+        let fav_count = self.lib.favorite_entries().len();
         rows.push(
             item(
                 "side-fav".into(),
@@ -307,7 +305,7 @@ impl Rosier {
             .into_any_element(),
         );
         rows.push(section(t("side.sources")).into_any_element());
-        for (si, src) in self.sources.iter().enumerate() {
+        for (si, src) in self.lib.sources.iter().enumerate() {
             let path = src.path.clone();
             let active = self.scope == Scope::Folder(path.clone());
             let id = src.id;
@@ -316,7 +314,7 @@ impl Rosier {
                     format!("side-src-{si}").into(),
                     Icon::Folder,
                     grid::source_name(src),
-                    self.source_counts.get(si).copied().unwrap_or(0),
+                    self.lib.source_counts.get(si).copied().unwrap_or(0),
                     active,
                     0.0,
                     Some("side-src"),
@@ -341,7 +339,7 @@ impl Rosier {
                 .into_any_element(),
             );
             if !self.collapsed.contains(&src.id) {
-                for (fi, f) in self.side_folders.get(si).map(|v| v.as_slice()).unwrap_or(&[]).iter().enumerate() {
+                for (fi, f) in self.lib.side_folders.get(si).map(|v| v.as_slice()).unwrap_or(&[]).iter().enumerate() {
                     let p = f.path.clone();
                     let active = self.scope == Scope::Folder(p.clone());
                     let hide_path = p.clone();
@@ -378,11 +376,11 @@ impl Rosier {
             }
         }
 
-        if !self.excluded.is_empty() {
+        if !self.lib.excluded.is_empty() {
             rows.push(section(t("side.hidden")).into_any_element());
-            for (k, x) in self.excluded.iter().enumerate() {
+            for (k, x) in self.lib.excluded.iter().enumerate() {
                 let path = x.clone();
-                let name = grid::folder_title(x, &self.sources);
+                let name = grid::folder_title(x, &self.lib.sources);
                 rows.push(
                     div()
                         .id(("side-hidden", k))
@@ -517,7 +515,7 @@ impl Rosier {
         let crumbs: Vec<String> = match &self.scope {
             Scope::All => vec![t("side.all").into()],
             Scope::Favorites => vec![t("side.favorites").into()],
-            Scope::Folder(p) => grid::folder_title(p, &self.sources).split(" / ").map(String::from).collect(),
+            Scope::Folder(p) => grid::folder_title(p, &self.lib.sources).split(" / ").map(String::from).collect(),
         };
         let last = crumbs.len().saturating_sub(1);
         let mut title = div().flex().flex_row().items_center().gap_1().min_w_0().flex_shrink().overflow_hidden();
@@ -534,8 +532,8 @@ impl Rosier {
             );
         }
         let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
-        if self.pending > 0 {
-            meta.push(tf("status.thumbs", &[("n", self.pending.to_string())]));
+        if self.thumbs.pending > 0 {
+            meta.push(tf("status.thumbs", &[("n", self.thumbs.pending.to_string())]));
         }
         if !self.loaded {
             meta.push(t("grid.loading").into());
@@ -619,8 +617,7 @@ impl Rosier {
             return None;
         }
         let max_scroll = content - view_h;
-        let top = self.list.logical_scroll_top();
-        let top_px = (top.item_ix as f32 * row_h + f32::from(top.offset_in_item)).min(max_scroll);
+        let top_px = self.scroll_top().min(max_scroll);
         let dragging = self.scroll_drag.is_some();
         let list = self.list.clone();
         let view = cx.entity().downgrade();
@@ -651,12 +648,8 @@ impl Rosier {
                                 let list = list.clone();
                                 move |y: f32, grab: f32| {
                                     let f = ((y - f32::from(bounds.origin.y) - grab) / room).clamp(0.0, 1.0);
-                                    let target = f * max_scroll;
-                                    let ix = (target / row_h).floor();
-                                    list.scroll_to(gpui::ListOffset {
-                                        item_ix: ix as usize,
-                                        offset_in_item: px(target - ix * row_h),
-                                    });
+                                    let (item_ix, offset) = grid::row_offset(f * max_scroll, row_h);
+                                    list.scroll_to(gpui::ListOffset { item_ix, offset_in_item: px(offset) });
                                 }
                             };
                             {
@@ -721,25 +714,12 @@ impl Rosier {
         )
     }
 
-    pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
-        if self.scope != scope {
-            self.scope = scope;
-            self.recompute_shown();
-            self.list.scroll_to(gpui::ListOffset { item_ix: 0, offset_in_item: px(0.0) });
-            self.selected = None;
-        }
-        cx.notify();
-    }
-
     /// Draws grid row `ix` and queues thumbnails for its tiles. The list
     /// calls this for rows on screen and in the overdraw band.
     pub(crate) fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(items) = self.rows.rows.get(ix).cloned() else { return div().into_any_element() };
         for &i in &items {
-            self.visible.insert(i);
-            if self.needs_thumb(i) {
-                self.wanted.push_back(i);
-            }
+            self.thumbs.saw(i);
         }
         let tiles: Vec<AnyElement> = items.iter().map(|&i| self.tile(i, cx)).collect();
         div().flex().flex_row().px(px(theme::GRID_PAD)).pb(px(theme::TILE_GAP)).children(tiles).into_any_element()
@@ -748,9 +728,9 @@ impl Rosier {
     /// One square tile: the thumbnail cropped to fill it, name and size on
     /// hover, a ring when selected, a heart when it is a favorite.
     fn tile(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
-        let entry = &self.entries[i];
+        let entry = &self.lib.entries[i];
         let side = self.cell_w - theme::TILE_GAP;
-        let thumb = match self.thumbs.get(&i) {
+        let thumb = match self.thumbs.get(i) {
             Some(image) => {
                 // Cover: the shorter side fills the tile and the tile clips
                 // the rest. Sized by hand; object_fit did not constrain.
@@ -759,7 +739,7 @@ impl Rosier {
                 let scale = (side / w).max(side / h);
                 img(image.clone()).w(px(w * scale)).h(px(h * scale)).flex_none().into_any_element()
             }
-            None if self.failed.contains(&i) => {
+            None if self.thumbs.failed(i) => {
                 div().text_xs().text_color(theme::text_faint()).child(t("grid.unreadable")).into_any_element()
             }
             None => div().into_any_element(),
@@ -791,7 +771,7 @@ impl Rosier {
             ))
         });
         // Heart: always shown for favorites, on hover otherwise; click toggles.
-        let is_fav = self.is_favorite(i);
+        let is_fav = self.lib.is_favorite(i);
         let fav = div()
             .id(("tile-fav", i))
             .absolute()

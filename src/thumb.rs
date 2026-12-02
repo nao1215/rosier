@@ -17,6 +17,10 @@ use crate::turbo::{self, Bgra};
 pub const SQUARE_PX: u32 = 320;
 
 pub fn cache_dir(side: u32) -> PathBuf {
+    // Tests must not fill the user's own cache.
+    #[cfg(test)]
+    let base = std::env::temp_dir().join(format!("rosier-test-cache-{}", std::process::id()));
+    #[cfg(not(test))]
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))

@@ -1,0 +1,951 @@
+//! The main view's state and everything the user can do to it. Drawing is
+//! in the `ui_*` modules and key handling in `keys`; the rules for what the
+//! library shows live in `library`, and pane behavior in `pane`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui::{
+    Context, FocusHandle, ListAlignment, ListOffset, ListState, PathPromptOptions, RenderImage, Window, div,
+    prelude::*, px,
+};
+
+use crate::library::{KindFilter, Library, Scope, SortBy};
+use crate::media::Kind;
+use crate::pane::{Pane, PaneSource, Rng};
+use crate::thumbcache::ThumbCache;
+use crate::turbo::Bgra;
+use crate::video::{Msg, Video};
+use crate::{db, desktop, glass, grid, i18n, pip, theme, thumb, thumbpool, ui};
+
+/// Player controls fade out after this long without pointer movement.
+pub const CONTROLS_IDLE: Duration = Duration::from_millis(2500);
+
+pub fn to_render_image(b: Bgra) -> Option<Arc<RenderImage>> {
+    let buf = image::RgbaImage::from_raw(b.width, b.height, b.pixels)?;
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+}
+
+/// Puts `new` in `slot` and hands the image it replaces back to the renderer.
+fn swap_image(slot: &mut Option<Arc<RenderImage>>, new: Arc<RenderImage>, cx: &mut gpui::App) {
+    if let Some(old) = slot.replace(new) {
+        cx.drop_image(old, None);
+    }
+}
+
+fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
+    for image in images {
+        cx.drop_image(image, None);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Screen {
+    /// First run: pick the folders.
+    Onboarding,
+    Browse,
+    Split,
+}
+
+/// Where the chosen display language is kept: beside the library database.
+pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
+    db_path.with_file_name("lang")
+}
+
+pub struct Rosier {
+    db_path: PathBuf,
+    pub(crate) lib: Library,
+    pub(crate) collapsed: std::collections::HashSet<i64>,
+    /// True once the index has been read the first time.
+    pub(crate) loaded: bool,
+    /// True while sources are being rescanned.
+    pub(crate) indexing: bool,
+    /// Folders picked during onboarding, not yet added.
+    pub(crate) pending_sources: Vec<PathBuf>,
+    pub(crate) sync_note: Option<String>,
+
+    pub(crate) screen: Screen,
+    // Browse.
+    pub(crate) scope: Scope,
+    pub(crate) kind: KindFilter,
+    pub(crate) sort: SortBy,
+    /// Target tile width in logical pixels (status bar slider).
+    pub(crate) tile_size: f32,
+    /// Entry indices the grid shows, in display order.
+    pub(crate) shown: Vec<usize>,
+    pub(crate) rows: grid::Layout,
+    /// Set when `rows` must be rebuilt (filters, entries or columns changed).
+    pub(crate) rows_dirty: bool,
+    rows_cols: usize,
+    pub(crate) list: ListState,
+    pub(crate) selected: Option<usize>,
+    /// Tile resize keeps this entry under the pointer: (entry, where in the
+    /// tile the pointer was as a fraction of its height, pointer y in the list).
+    pub(crate) resize_anchor: Option<(usize, f32, f32)>,
+    /// Dragging the grid's scrollbar: where on the thumb it was grabbed.
+    pub(crate) scroll_drag: Option<f32>,
+    pub(crate) cols: usize,
+    pub(crate) cell_w: f32,
+    pub(crate) grid_h: f32,
+    /// Whether the shortcut sheet (?) is open.
+    pub(crate) show_help: bool,
+    /// Whether the library sidebar is shown (Ctrl+B).
+    pub(crate) sidebar_visible: bool,
+    /// Split pane waiting for the user to pick something in the grid.
+    pub(crate) picking_for: Option<usize>,
+
+    pub(crate) thumbs: ThumbCache<Arc<RenderImage>>,
+    pool: thumbpool::Pool,
+
+    /// Onboarding: add rosier to the app menu when done.
+    pub(crate) register_app: bool,
+    /// Height of rosier's own title bar: 0 unless the desktop leaves window
+    /// decorations to the app (GNOME on Wayland).
+    pub(crate) titlebar_h: f32,
+    /// The language list in the sidebar is open.
+    pub(crate) lang_menu: bool,
+    /// The main window, so PiP can bring it forward.
+    pub(crate) main_window: Option<gpui::AnyWindowHandle>,
+    /// The picture-in-picture window, if one is open.
+    pub(crate) pip: Option<gpui::WindowHandle<pip::PipView>>,
+    /// Pane under the pointer and when the pointer last moved; controls
+    /// and the cursor hide after CONTROLS_IDLE without movement.
+    pub(crate) hover_pane: Option<usize>,
+    pointer_moved_at: Instant,
+    /// Whether controls were drawn in the last frame (for the idle timer).
+    pub(crate) controls_shown: bool,
+    pub(crate) split: usize,
+    /// Two panes side by side instead of stacked (stacked fits wide video better).
+    pub(crate) split_side: bool,
+    pub(crate) panes: Vec<Pane>,
+    pub(crate) focused: usize,
+    rng: Rng,
+
+    /// Blurred image of the selection, behind the glass panels.
+    pub(crate) ambient: Option<Arc<RenderImage>>,
+    ambient_for: Option<usize>,
+
+    pub(crate) focus: FocusHandle,
+}
+
+impl Rosier {
+    pub fn new(db_path: PathBuf, initial: Vec<PathBuf>, cx: &mut Context<Self>) -> Self {
+        Self::spawn_clock(cx);
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let (pool, done) = thumbpool::Pool::start(cores.saturating_sub(4).max(2));
+        cx.spawn(async move |this, cx| {
+            while let Ok(d) = done.recv().await {
+                if this.update(cx, |this, cx| this.on_thumb(d, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let mut this = Self {
+            db_path,
+            lib: Library::default(),
+            collapsed: Default::default(),
+            loaded: false,
+            indexing: false,
+            pending_sources: Vec::new(),
+            sync_note: None,
+            screen: Screen::Browse,
+            scope: Scope::All,
+            kind: KindFilter::All,
+            sort: SortBy::Name,
+            tile_size: theme::TILE_DEFAULT,
+            shown: Vec::new(),
+            rows: grid::Layout::default(),
+            rows_dirty: true,
+            rows_cols: 0,
+            // Overdraw doubles as prefetch: rows this far past the screen are
+            // laid out, so their thumbnails are requested early.
+            list: ListState::new(0, ListAlignment::Top, px(1600.0)),
+            selected: None,
+            resize_anchor: None,
+            scroll_drag: None,
+            cols: 1,
+            cell_w: theme::TILE_DEFAULT,
+            grid_h: 600.0,
+            show_help: false,
+            sidebar_visible: true,
+            picking_for: None,
+            thumbs: ThumbCache::new(),
+            pool,
+            lang_menu: false,
+            titlebar_h: 0.0,
+            register_app: true,
+            main_window: None,
+            pip: None,
+            hover_pane: None,
+            pointer_moved_at: Instant::now(),
+            controls_shown: false,
+            split: 1,
+            split_side: false,
+            panes: vec![Pane::empty()],
+            focused: 0,
+            rng: Rng::seeded(),
+            ambient: None,
+            ambient_for: None,
+            focus: cx.focus_handle(),
+        };
+        this.load_library(initial, cx);
+        this
+    }
+
+    /// Five times a second: advance image slideshows and refresh video
+    /// position/volume for the controls.
+    fn spawn_clock(cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(200)).await;
+                if this.update(cx, |this, cx| this.tick(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
+        if self.screen != Screen::Split && self.pip.is_none() {
+            return;
+        }
+        let mut changed = false;
+        for p in &mut self.panes {
+            if let Some(v) = &p.video {
+                let (pos, dur, vol) = v.status();
+                p.time = (pos, dur);
+                p.volume = vol;
+                changed = true;
+            }
+        }
+        let due: Vec<usize> = (0..self.panes.len()).filter(|&i| self.panes[i].slide_due()).collect();
+        for i in due {
+            self.advance(i, 1, cx);
+        }
+        if self.controls_shown && self.pointer_moved_at.elapsed() >= CONTROLS_IDLE {
+            changed = true;
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    // ---- Library -------------------------------------------------------
+
+    /// Registers `add` as sources, shows the indexed files right away, then
+    /// rescans every source in the background and refreshes if anything
+    /// changed on disk.
+    fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let db_path = self.db_path.clone();
+        self.indexing = true;
+        cx.spawn(async move |this, cx| {
+            let path = db_path.clone();
+            let first = cx
+                .background_executor()
+                .spawn(async move {
+                    let conn = db::open(&path)?;
+                    for p in &add {
+                        db::add_source(&conn, p)?;
+                    }
+                    let items = db::visible_items(&conn)?;
+                    Ok::<_, anyhow::Error>((db::sources(&conn)?, items, db::favorites(&conn)?, db::excluded(&conn)?))
+                })
+                .await;
+            let sources = match first {
+                Ok((sources, items, favs, excluded)) => {
+                    let s2 = sources.clone();
+                    let _ = this.update(cx, |this, cx| {
+                        if !this.loaded {
+                            this.loaded = true;
+                            if s2.is_empty() {
+                                this.screen = Screen::Onboarding;
+                            }
+                        }
+                        this.replace_library(|lib| lib.replace(s2, items, favs, excluded), cx);
+                    });
+                    sources
+                }
+                Err(e) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.loaded = true;
+                        this.indexing = false;
+                        this.sync_note = Some(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let path = db_path.clone();
+            let synced = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut conn = db::open(&path)?;
+                    let mut total = db::SyncStats::default();
+                    for src in &sources {
+                        let s = db::sync_source(&mut conn, src)?;
+                        total.added += s.added;
+                        total.changed += s.changed;
+                        total.missing += s.missing;
+                    }
+                    let items = if total.is_empty() { None } else { Some(db::visible_items(&conn)?) };
+                    Ok::<_, anyhow::Error>((total, items))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.indexing = false;
+                match synced {
+                    Ok((total, items)) => {
+                        if total.added + total.missing > 0 {
+                            this.sync_note = Some(i18n::tf(
+                                "status.rescan",
+                                &[("added", total.added.to_string()), ("gone", total.missing.to_string())],
+                            ));
+                        }
+                        if let Some(items) = items {
+                            this.replace_library(|lib| lib.set_entries(items), cx);
+                        }
+                    }
+                    Err(e) => this.sync_note = Some(i18n::tf("status.rescan_error", &[("error", format!("{e:#}"))])),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Applies `update` to the library. The selection and the panes keep
+    /// pointing at the same files.
+    fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
+        let old_current: Vec<Option<PathBuf>> = self.panes.iter().map(|p| self.current_path(p)).collect();
+        let old_selected = self.selected.and_then(|i| self.lib.path(i)).map(PathBuf::from);
+        drop_images(self.thumbs.clear(), cx);
+        update(&mut self.lib);
+        self.selected = old_selected.and_then(|p| self.lib.find(&p));
+        for (ix, current) in old_current.into_iter().enumerate() {
+            self.refresh_pane_items(ix, current);
+        }
+        self.recompute_shown();
+        cx.notify();
+    }
+
+    fn current_path(&self, p: &Pane) -> Option<PathBuf> {
+        p.current().and_then(|i| self.lib.path(i)).map(PathBuf::from)
+    }
+
+    /// Recomputes which files the grid shows from scope, kind and sort.
+    pub(crate) fn recompute_shown(&mut self) {
+        self.shown = self.lib.shown(&self.scope, self.kind, self.sort);
+        self.rows_dirty = true;
+    }
+
+    pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        if self.scope != scope {
+            self.scope = scope;
+            self.recompute_shown();
+            self.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
+            self.selected = None;
+        }
+        cx.notify();
+    }
+
+    /// Rebuilds grid rows when filters, entries or the column count changed.
+    pub(crate) fn ensure_rows(&mut self) {
+        if !self.rows_dirty && self.rows_cols == self.cols {
+            return;
+        }
+        self.rows = grid::build(&self.lib.entries, &self.shown, self.cols);
+        self.rows_cols = self.cols;
+        self.rows_dirty = false;
+        self.list.reset(self.rows.rows.len());
+        match self.selected {
+            Some(i) if self.rows.contains(i) => self.reveal(i),
+            _ => self.selected = self.rows.order.first().copied(),
+        }
+        if let Some((entry, frac, py)) = self.resize_anchor.take()
+            && let Some(row) = self.rows.row_of(entry)
+        {
+            let h = self.cell_w.max(1.0);
+            let (item_ix, offset) = grid::row_offset(row as f32 * h + frac * h - py, h);
+            self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
+        }
+    }
+
+    /// How far down the grid list is scrolled, in pixels.
+    pub(crate) fn scroll_top(&self) -> f32 {
+        let top = self.list.logical_scroll_top();
+        top.item_ix as f32 * self.cell_w.max(1.0) + f32::from(top.offset_in_item)
+    }
+
+    /// The entry at (x, y) in the grid list's coordinates, with where in its
+    /// tile the point falls (fraction of the row height) and y itself.
+    pub(crate) fn anchor_at(&self, x: f32, y: f32) -> Option<(usize, f32, f32)> {
+        let (entry, frac) = self.rows.hit(self.scroll_top(), x, y, self.cell_w.max(1.0))?;
+        Some((entry, frac, y))
+    }
+
+    /// Ctrl + wheel over the grid: tiles grow or shrink by `step`, keeping
+    /// the tile at (x, y) under the pointer.
+    pub(crate) fn resize_tiles(&mut self, step: f32, x: f32, y: f32) {
+        self.resize_anchor = self.anchor_at(x, y);
+        self.tile_size = (self.tile_size * step).clamp(theme::TILE_MIN, theme::TILE_MAX);
+        self.rows_dirty = true;
+    }
+
+    pub(crate) fn add_folders(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: Some(i18n::t("onboard.folders.add").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && !paths.is_empty()
+            {
+                let _ = this.update(cx, |this, cx| this.folders_picked(paths, cx));
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn folders_picked(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if self.screen == Screen::Onboarding {
+            for p in paths {
+                if !self.pending_sources.contains(&p) {
+                    self.pending_sources.push(p);
+                }
+            }
+            cx.notify();
+        } else {
+            self.load_library(paths, cx);
+        }
+    }
+
+    /// Onboarding: register the picked folders and start indexing.
+    pub(crate) fn finish_folder_step(&mut self, cx: &mut Context<Self>) {
+        let add = std::mem::take(&mut self.pending_sources);
+        if self.register_app && desktop::supported() {
+            // Off the UI thread: Windows starts PowerShell for the shortcut.
+            std::thread::spawn(|| {
+                if let Err(e) = desktop::install() {
+                    eprintln!("adding rosier to the app menu failed: {e}");
+                }
+            });
+        }
+        // Reading is quick; the library fills in as it goes.
+        self.screen = Screen::Browse;
+        self.load_library(add, cx);
+        cx.notify();
+    }
+
+    /// Runs `change` on the database in the background, then reloads.
+    fn change_db(
+        &mut self,
+        change: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let db_path = self.db_path.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { change(&db::open(&db_path)?) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(e) = res {
+                    this.sync_note = Some(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
+                }
+                this.load_library(Vec::new(), cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Hides a folder inside a source from the library, or shows it again.
+    pub(crate) fn set_hidden(&mut self, path: PathBuf, hidden: bool, cx: &mut Context<Self>) {
+        if hidden && matches!(&self.scope, Scope::Folder(p) if p.starts_with(&path)) {
+            self.scope = Scope::All;
+        }
+        self.change_db(move |conn| db::set_excluded(conn, &path, hidden), cx);
+    }
+
+    /// Forgets a source folder (the files on disk are untouched).
+    pub(crate) fn remove_source(&mut self, id: i64, cx: &mut Context<Self>) {
+        if let Some(src) = self.lib.sources.iter().find(|s| s.id == id)
+            && matches!(&self.scope, Scope::Folder(p) if p.starts_with(&src.path))
+        {
+            self.scope = Scope::All;
+        }
+        self.change_db(move |conn| db::remove_source(conn, id), cx);
+    }
+
+    pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some((id, on)) = self.lib.toggle_favorite(i) else { return };
+        if self.scope == Scope::Favorites {
+            self.recompute_shown();
+        }
+        for ix in 0..self.panes.len() {
+            if self.panes[ix].source == Some(PaneSource::Favorites) {
+                let cur = self.current_path(&self.panes[ix]);
+                self.refresh_pane_items(ix, cur);
+            }
+        }
+        let path = self.db_path.clone();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = db::open(&path) {
+                    let _ = db::set_favorite(&conn, id, on);
+                }
+            })
+            .detach();
+        cx.notify();
+    }
+
+    // ---- Thumbnails ----------------------------------------------------
+
+    /// Switches thumbnail resolution (after a tile resize or a move to a screen
+    /// with another scale factor) and drops the ones made at the old size.
+    pub(crate) fn set_thumb_side(&mut self, side: u32, cx: &mut Context<Self>) {
+        drop_images(self.thumbs.set_side(side), cx);
+    }
+
+    /// Refreshes the ambient backdrop when the selection moves.
+    pub(crate) fn update_ambient(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        if self.ambient_for == Some(i) {
+            return;
+        }
+        self.ambient_for = Some(i);
+        let Some(entry) = self.lib.entries.get(i).cloned() else { return };
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { thumb::cached(&entry, thumb::SQUARE_PX).map(|b| glass::ambient(&b)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.ambient_for != Some(i) {
+                    return;
+                }
+                if let Some(image) = res.and_then(to_render_image) {
+                    swap_image(&mut this.ambient, image, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Hands this frame's wanted tiles to the workers, replacing older work.
+    pub(crate) fn flush_wanted(&mut self) {
+        self.pool.set_wanted(self.thumbs.jobs(&self.lib.entries));
+    }
+
+    fn on_thumb(&mut self, d: thumbpool::Done, cx: &mut Context<Self>) {
+        // An image the renderer cannot take counts as unreadable.
+        let image = d.image.and_then(to_render_image);
+        let (used, evicted) = self.thumbs.finish(d.i, d.side, d.epoch, image);
+        drop_images(evicted, cx);
+        if used {
+            cx.notify();
+        }
+    }
+
+    // ---- Grid selection --------------------------------------------------
+
+    pub(crate) fn select(&mut self, i: usize) {
+        self.selected = Some(i);
+        self.reveal(i);
+    }
+
+    fn reveal(&mut self, i: usize) {
+        if let Some(row) = self.rows.row_of(i) {
+            if row < self.list.logical_scroll_top().item_ix {
+                self.list.scroll_to(ListOffset { item_ix: row, offset_in_item: px(0.0) });
+            } else {
+                self.list.scroll_to_reveal_item(row);
+            }
+        }
+    }
+
+    pub(crate) fn step_selection(&mut self, delta: isize) {
+        let n = self.rows.order.len();
+        if n == 0 {
+            return;
+        }
+        let pos = self.selected.and_then(|i| self.rows.position(i)).unwrap_or(0);
+        let next = (pos as isize + delta).clamp(0, n as isize - 1) as usize;
+        self.select(self.rows.order[next]);
+    }
+
+    pub(crate) fn vertical_selection(&mut self, rows: isize) {
+        let Some(cur) = self.selected.or_else(|| self.rows.order.first().copied()) else { return };
+        let next = self.rows.vertical_clamped(cur, rows);
+        self.select(next);
+    }
+
+    /// Selects the first (`last` false) or last tile.
+    pub(crate) fn select_end(&mut self, last: bool) {
+        let end = if last { self.rows.order.last() } else { self.rows.order.first() };
+        if let Some(&i) = end {
+            self.select(i);
+        }
+    }
+
+    pub(crate) fn page_rows(&self) -> usize {
+        ((self.grid_h / self.cell_w.max(1.0)).floor() as usize).max(1)
+    }
+
+    // ---- Split view ------------------------------------------------------
+
+    fn refresh_pane_items(&mut self, ix: usize, current: Option<PathBuf>) {
+        let Some(source) = self.panes[ix].source.clone() else { return };
+        let items = self.lib.items_for(&source);
+        let pos = current
+            .and_then(|p| items.iter().position(|&k| self.lib.entries[k].path == p))
+            .unwrap_or(0)
+            .min(items.len().saturating_sub(1));
+        let pane = &mut self.panes[ix];
+        pane.items = items;
+        pane.pos = pos;
+    }
+
+    /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the
+    /// favorites, when picked from there) queued around it.
+    pub(crate) fn play_in_pane(&mut self, ix: usize, i: usize, cx: &mut Context<Self>) {
+        let source = if self.scope == Scope::Favorites && self.lib.is_favorite(i) {
+            PaneSource::Favorites
+        } else {
+            match self.lib.path(i).and_then(|p| p.parent()) {
+                Some(p) => PaneSource::Folder(p.to_path_buf()),
+                None => return,
+            }
+        };
+        let items = self.lib.items_for(&source);
+        let pos = items.iter().position(|&k| k == i).unwrap_or(0);
+        let pane = &mut self.panes[ix];
+        pane.source = Some(source);
+        pane.items = items;
+        pane.pos = pos;
+        pane.paused = false;
+        self.picking_for = None;
+        // With picture in picture open, the main window stays on the library
+        // so the user can keep sending files to the PiP panes.
+        if self.pip.is_none() {
+            self.screen = Screen::Split;
+        }
+        self.set_focus(ix);
+        self.resume_videos();
+        self.load_current(ix, cx);
+        cx.notify();
+    }
+
+    /// Opens entry `i` from the grid: into the pane being picked for, or the
+    /// focused pane.
+    pub(crate) fn open(&mut self, i: usize, cx: &mut Context<Self>) {
+        let ix = self.picking_for.unwrap_or(self.focused).min(self.panes.len() - 1);
+        self.play_in_pane(ix, i, cx);
+    }
+
+    /// Shows `panes[ix].items[pos]`: decodes an image, or starts a video.
+    pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let muted = ix != self.focused;
+        let pane = &mut self.panes[ix];
+        pane.video = None;
+        pane.error = None;
+        pane.time = (0.0, 0.0);
+        pane.reset_view();
+        pane.drag = None;
+        pane.generation += 1;
+        pane.shown_at = Instant::now();
+        let generation = pane.generation;
+        let Some(entry_ix) = pane.current() else { return };
+        let entry = self.lib.entries[entry_ix].clone();
+        match entry.kind {
+            Kind::Image => {
+                let long = pane.px_size.0.max(pane.px_size.1).max(256);
+                pane.decoded_long = long;
+                cx.spawn(async move |this, cx| {
+                    let res = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let b = thumb::decode_image(&entry, long)?;
+                            let strip = glass::strip(&b);
+                            Ok::<_, anyhow::Error>((b, strip))
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        let Some(pane) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else {
+                            return;
+                        };
+                        match res.ok().and_then(|(b, s)| Some((to_render_image(b)?, s))) {
+                            Some((image, strip)) => {
+                                swap_image(&mut pane.frame, image, cx);
+                                pane.glass_src = Some(strip);
+                            }
+                            None => pane.error = Some(i18n::t("pane.error").into()),
+                        }
+                        pane.shown_at = Instant::now();
+                        this.refresh_glass(ix, cx);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            Kind::Video => {
+                let looping = !pane.slideshow;
+                match Video::start(&entry.path, muted, looping, pane.volume) {
+                    Ok((video, rx)) => {
+                        video.set_target(pane.px_size.0, pane.px_size.1);
+                        video.set_paused(pane.paused);
+                        pane.video = Some(video);
+                        cx.spawn(async move |this, cx| {
+                            while let Ok(msg) = rx.recv().await {
+                                let keep =
+                                    this.update(cx, |this, cx| this.on_video(ix, generation, msg, cx)).unwrap_or(false);
+                                if !keep {
+                                    break;
+                                }
+                            }
+                        })
+                        .detach();
+                    }
+                    Err(_) => pane.error = Some(i18n::t("pane.error").into()),
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// A message from pane `ix`'s video. Returns whether to keep listening.
+    fn on_video(&mut self, ix: usize, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
+        let Some(pane) = self.panes.get_mut(ix).filter(|p| p.generation == generation) else { return false };
+        match msg {
+            Msg::Frame(b, s) => {
+                if let Some(image) = to_render_image(b) {
+                    swap_image(&mut pane.frame, image, cx);
+                }
+                pane.glass_src = Some(s);
+                self.refresh_glass(ix, cx);
+                cx.notify();
+                true
+            }
+            Msg::Ended => {
+                self.advance(ix, 1, cx);
+                false
+            }
+            Msg::Failed => {
+                pane.error = Some(i18n::t("pane.error").into());
+                cx.notify();
+                false
+            }
+        }
+    }
+
+    /// Zooms pane `ix` by `factor` around `at` (relative to the pane's
+    /// center), decoding the image sharper once zoomed past its decode.
+    pub(crate) fn zoom_pane(&mut self, ix: usize, factor: f32, at: (f32, f32), cx: &mut Context<Self>) {
+        let p = &mut self.panes[ix];
+        if let Some(need) = p.zoom_by(factor, at)
+            && let Some(i) = p.current()
+        {
+            let generation = p.generation;
+            let entry = self.lib.entries[i].clone();
+            cx.spawn(async move |this, cx| {
+                let res = cx.background_executor().spawn(async move { thumb::decode_image(&entry, need) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    let Some(pane) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
+                    if let Some(image) = res.ok().and_then(to_render_image) {
+                        swap_image(&mut pane.frame, image, cx);
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// Re-cuts the glass background for pane `ix` from its latest blurred
+    /// strip.
+    fn refresh_glass(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(ix) else { return };
+        let Some(src) = &pane.glass_src else { return };
+        // The whole bottom strip, stretched under the whole bar: stable while
+        // zooming or panning, and frosted edge to edge.
+        if let Some(image) = to_render_image(glass::crop(src, [0.0, 0.0, 1.0, 1.0])) {
+            swap_image(&mut pane.glass, image, cx);
+        }
+    }
+
+    pub(crate) fn advance(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
+        if self.panes[ix].items.is_empty() {
+            return;
+        }
+        self.panes[ix].step(delta, &mut self.rng);
+        self.load_current(ix, cx);
+    }
+
+    pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
+        self.split = n;
+        for p in self.panes.drain(n.min(self.panes.len())..) {
+            drop_images([p.frame, p.glass].into_iter().flatten().collect(), cx);
+        }
+        while self.panes.len() < n {
+            self.panes.push(Pane::empty());
+        }
+        if self.focused >= n {
+            self.set_focus(0);
+        }
+        // Point at the first empty pane so the next pick fills it.
+        if let Some(empty) = self.panes.iter().position(|p| p.source.is_none()) {
+            self.set_focus(empty);
+        }
+        self.screen = Screen::Split;
+        self.resume_videos();
+        cx.notify();
+    }
+
+    /// Moves keyboard focus (and the sound) to pane `i`.
+    pub(crate) fn set_focus(&mut self, i: usize) {
+        self.focused = i;
+        for (k, p) in self.panes.iter().enumerate() {
+            if let Some(v) = &p.video {
+                v.set_muted(k != i);
+            }
+        }
+    }
+
+    fn pause_videos(&self) {
+        // Picture in picture keeps everything playing.
+        if self.pip.is_some() {
+            return;
+        }
+        for p in &self.panes {
+            if let Some(v) = &p.video {
+                v.set_paused(true);
+            }
+        }
+    }
+
+    fn resume_videos(&self) {
+        for p in &self.panes {
+            if let Some(v) = &p.video {
+                v.set_paused(p.paused);
+            }
+        }
+    }
+
+    /// Opens (or closes) picture in picture: the split view in a small,
+    /// chrome-less window kept above others.
+    pub(crate) fn toggle_pip(&mut self, cx: &mut Context<Self>) {
+        // Opening or closing a window from inside this update would make the
+        // PiP view read Rosier while it is still borrowed (gpui panics), so
+        // both happen after the current update finishes.
+        if let Some(handle) = self.pip.take() {
+            cx.defer(move |app| {
+                let _ = handle.update(app, |_, window, _| window.remove_window());
+            });
+            cx.notify();
+            return;
+        }
+        if self.panes.iter().all(|p| p.source.is_none()) {
+            return;
+        }
+        let me = cx.entity();
+        cx.defer(move |app| {
+            if let Some(handle) = pip::open(me.clone(), app) {
+                me.update(app, |this, cx| {
+                    this.pip = Some(handle);
+                    this.resume_videos();
+                    cx.notify();
+                });
+            }
+        });
+    }
+
+    /// Whether pane `ix` shows its controls: the pointer is over it and has
+    /// moved recently, or the user is dragging.
+    pub(crate) fn controls_visible(&self, ix: usize) -> bool {
+        self.hover_pane == Some(ix)
+            && (self.pointer_moved_at.elapsed() < CONTROLS_IDLE || self.panes.get(ix).is_some_and(|p| p.drag.is_some()))
+    }
+
+    /// Records pointer movement over pane `ix`.
+    pub(crate) fn pointer_moved(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
+        let was = ix.map(|i| self.controls_visible(i)).unwrap_or(false);
+        self.pointer_moved_at = Instant::now();
+        if ix.is_some() {
+            self.hover_pane = ix;
+        }
+        if !was {
+            cx.notify();
+        }
+    }
+
+    /// From PiP: bring the main window forward on the library, ready to
+    /// send a file to the focused PiP pane.
+    pub(crate) fn show_library_for_pip(&mut self, cx: &mut Context<Self>) {
+        self.screen = Screen::Browse;
+        self.picking_for = None;
+        if let Some(main) = self.main_window {
+            cx.defer(move |app| {
+                let _ = main.update(app, |_, window, _| window.activate_window());
+            });
+        }
+        cx.notify();
+    }
+
+    /// Switches the display language and remembers it for next time.
+    pub(crate) fn set_language(&mut self, lang: usize, cx: &mut Context<Self>) {
+        i18n::set(lang);
+        self.lang_menu = false;
+        let path = lang_file(&self.db_path);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, i18n::LANGS[i18n::current()].0);
+        cx.notify();
+    }
+
+    pub(crate) fn go_browse(&mut self, picking_for: Option<usize>, cx: &mut Context<Self>) {
+        // Leaving a split with empty panes: the next pick fills the first one.
+        self.picking_for = picking_for
+            .or_else(|| (self.split > 1).then(|| self.panes.iter().position(|p| p.source.is_none())).flatten());
+        self.screen = Screen::Browse;
+        self.pause_videos();
+        cx.notify();
+    }
+
+    pub(crate) fn go_split(&mut self, cx: &mut Context<Self>) {
+        self.picking_for = None;
+        self.screen = Screen::Split;
+        self.resume_videos();
+        cx.notify();
+    }
+}
+
+impl Render for Rosier {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // GNOME (and other desktops without server-side decorations) leave
+        // the title bar to the app; draw one, except in full screen.
+        let csd = matches!(window.window_decorations(), gpui::Decorations::Client { .. }) && !window.is_fullscreen();
+        self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
+        let body = match self.screen {
+            Screen::Onboarding => self.render_onboarding(cx),
+            Screen::Browse => self.render_browse(window, cx),
+            Screen::Split => self.render_split(window, cx),
+        };
+        let help = self.show_help.then(|| self.render_help(cx));
+        div()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key))
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .text_color(theme::text())
+            .children(csd.then(|| ui::titlebar(window)))
+            .child(div().relative().flex_grow().min_h_0().child(body))
+            .children(help)
+            .children(csd.then(|| ui::resize_edges(window)).into_iter().flatten())
+    }
+}

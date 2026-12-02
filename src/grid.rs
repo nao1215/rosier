@@ -20,6 +20,21 @@ pub struct Layout {
     order_pos: Vec<usize>,
 }
 
+/// How many tiles of about `target` px fit in `avail` px with `gap` between
+/// them, and the resulting pitch (tile plus gap) so the row fills the width.
+pub fn columns(avail: f32, target: f32, gap: f32) -> (usize, f32) {
+    let cols = ((avail + gap) / (target + gap)).floor().max(1.0) as usize;
+    (cols, ((avail + gap) / cols as f32).floor())
+}
+
+/// Splits a scroll position in pixels into a row index and the offset into
+/// that row, for rows `row_h` px tall.
+pub fn row_offset(top: f32, row_h: f32) -> (usize, f32) {
+    let top = top.max(0.0);
+    let ix = (top / row_h).floor();
+    (ix as usize, top - ix * row_h)
+}
+
 /// Folder title as the user thinks of it: relative to its source, or the
 /// source's own name for files at the source root.
 pub fn folder_title(dir: &Path, sources: &[Source]) -> String {
@@ -79,6 +94,18 @@ impl Layout {
         items.get(c.min(items.len().checked_sub(1)?)).copied()
     }
 
+    /// The entry at (`x`, `y`) in the list's viewport when the list is
+    /// scrolled `top` px down and rows are `row_h` px square tiles, with
+    /// where in its tile the point falls (fraction of the row height).
+    pub fn hit(&self, top: f32, x: f32, y: f32, row_h: f32) -> Option<(usize, f32)> {
+        let s = top + y;
+        let row = (s / row_h).floor().max(0.0) as usize;
+        let frac = (s - row as f32 * row_h) / row_h;
+        let items = self.rows.get(row)?;
+        let col = ((x / row_h).floor().max(0.0) as usize).min(items.len().checked_sub(1)?);
+        Some((items[col], frac))
+    }
+
     /// Like `vertical`, but stops at the first or last row instead of
     /// failing, for PageUp/PageDown.
     pub fn vertical_clamped(&self, from: usize, step: isize) -> usize {
@@ -128,6 +155,28 @@ mod tests {
         assert_eq!(l.vertical(0, 1), None);
         assert_eq!(l.position(1), Some(0));
         assert_eq!(l.position(0), None);
+    }
+
+    #[test]
+    fn columns_fill_the_width() {
+        assert_eq!(columns(1000.0, 200.0, 8.0), (4, 252.0));
+        assert_eq!(columns(50.0, 200.0, 8.0), (1, 58.0), "always at least one column");
+    }
+
+    #[test]
+    fn scroll_positions_split_into_row_and_offset() {
+        assert_eq!(row_offset(250.0, 100.0), (2, 50.0));
+        assert_eq!(row_offset(-5.0, 100.0), (0, 0.0));
+    }
+
+    #[test]
+    fn hit_finds_the_tile_under_a_point() {
+        let l = build(&entries(5), &[0, 1, 2, 3, 4], 2);
+        // Rows are 100 px; scrolled 150 px down.
+        assert_eq!(l.hit(150.0, 120.0, 10.0, 100.0), Some((3, 0.6)));
+        // Past the short last row's end: its last tile.
+        assert_eq!(l.hit(0.0, 150.0, 250.0, 100.0), Some((4, 0.5)));
+        assert_eq!(l.hit(0.0, 0.0, 400.0, 100.0), None);
     }
 
     #[test]

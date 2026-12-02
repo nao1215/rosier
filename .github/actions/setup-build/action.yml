@@ -24,7 +24,8 @@ runs:
         cargo --version
 
     # gpui's X11/Wayland/Vulkan/font back ends link these; cmake and nasm
-    # build libjpeg-turbo with its SIMD code.
+    # build libjpeg-turbo with its SIMD code. libmpv2 lets the video tests
+    # run (rosier loads it at run time; elsewhere those tests skip).
     - name: Install build dependencies (Linux)
       if: runner.os == 'Linux'
       shell: bash
@@ -32,7 +33,7 @@ runs:
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends \
           libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
-          libfontconfig-dev libfreetype-dev libx11-xcb-dev cmake nasm
+          libfontconfig-dev libfreetype-dev libx11-xcb-dev cmake nasm libmpv2
 
     # cmake ships with the Windows image; NASM comes from Chocolatey.
     - name: Install NASM (Windows)
