@@ -415,6 +415,7 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let clips = h._dir.0.join("Pictures/clips");
     std::fs::create_dir_all(&clips).unwrap();
+    let clips = clips.canonicalize().unwrap();
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
     for n in ["a.webm", "b.webm"] {
         std::fs::copy(&fixture, clips.join(n)).unwrap();
@@ -593,6 +594,8 @@ fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, crate::anim::tests::gif(4, 40, 20, 8)).unwrap();
     h.update(|r, cx| r.rescan(cx));
+    // The library keeps canonical paths (/private/var on macOS).
+    let path = path.canonicalize().unwrap();
     let i = h.read(|r| r.lib.find(&path).unwrap());
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));

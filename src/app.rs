@@ -561,6 +561,14 @@ impl Rosier {
     /// video plays, in `pane` or the focused one, its folder added first
     /// when it is not in the library yet.
     pub(crate) fn dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, cx: &mut Context<Self>) {
+        // Sources and files are kept by their canonical path (/private/var
+        // on macOS, \\?\C:\ on Windows), so dropped ones are looked up the
+        // same way. The onboarding list shows them as the user dropped them.
+        let paths: Vec<PathBuf> = if self.screen == Screen::Onboarding {
+            paths.to_vec()
+        } else {
+            paths.iter().map(|p| p.canonicalize().unwrap_or_else(|_| p.clone())).collect()
+        };
         let dirs: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
         let file = paths.iter().find(|p| p.is_file() && crate::media::kind_of(p).is_some());
         let covered = |p: &std::path::Path| self.lib.sources.iter().any(|s| p.starts_with(&s.path));
