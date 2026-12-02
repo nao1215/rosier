@@ -1,4 +1,5 @@
-# Line coverage of the unit tests (.github/workflows/coverage.yml). The README
+# Line coverage of the unit tests (.github/workflows/coverage.yml). Kept at the
+# repository root because octocov resolves coverage.paths against it. The README
 # badge is drawn by nao1215/octocovs-central-repo from the report this stores:
 # https://raw.githubusercontent.com/nao1215/octocovs-central-repo/main/badges/nao1215/rosier/coverage.svg
 # Much of rosier is gpui views that only a running window reaches, so no

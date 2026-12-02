@@ -11,7 +11,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - ".github/octocov.yml"
+      - ".octocov.yml"
       - ".github/actions/setup-build/**"
       - ".github/workflows/coverage.yml"
   pull_request:
@@ -22,7 +22,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - ".github/octocov.yml"
+      - ".octocov.yml"
       - ".github/actions/setup-build/**"
       - ".github/workflows/coverage.yml"
 
@@ -76,4 +76,4 @@ jobs:
 
       - uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1.5.2
         with:
-          config: .github/octocov.yml
+          config: .octocov.yml
