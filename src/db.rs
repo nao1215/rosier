@@ -118,6 +118,14 @@ pub fn present_items(conn: &Connection) -> Result<Vec<Entry>> {
     Ok(v)
 }
 
+/// Every file that the last scans found outside the hidden folders.
+pub fn visible_items(conn: &Connection) -> Result<Vec<Entry>> {
+    let hidden = excluded(conn)?;
+    let mut items = present_items(conn)?;
+    items.retain(|e| !hidden.iter().any(|x| e.path.starts_with(x)));
+    Ok(items)
+}
+
 /// What a source sync changed.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SyncStats {
@@ -301,6 +309,24 @@ mod tests {
         assert_eq!(excluded(&c).unwrap(), vec![p.to_path_buf()]);
         set_excluded(&c, p, false).unwrap();
         assert!(excluded(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn hidden_folders_drop_out_of_the_visible_items() {
+        let (d, mut c) = tmpdb();
+        let media = d.0.join("m");
+        std::fs::create_dir_all(media.join("keep")).unwrap();
+        std::fs::create_dir_all(media.join("hide/deep")).unwrap();
+        for n in ["keep/1.jpg", "hide/2.jpg", "hide/deep/3.png", "top.mp4"] {
+            std::fs::write(media.join(n), b"x").unwrap();
+        }
+        add_source(&c, &media).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        set_excluded(&c, &src.path.join("hide"), true).unwrap();
+        let names: Vec<String> =
+            visible_items(&c).unwrap().iter().map(|e| e.path.file_name().unwrap().to_string_lossy().into()).collect();
+        assert_eq!(names, vec!["1.jpg", "top.mp4"]);
     }
 
     #[test]

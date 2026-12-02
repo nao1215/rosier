@@ -11,8 +11,9 @@ use gpui::{
     WindowHandle, WindowOptions, div, img, prelude::*, px, size,
 };
 
-use crate::Rosier;
+use crate::app::{CONTROLS_IDLE, Rosier};
 use crate::assets::Icon;
+use crate::pane;
 use crate::ui::icon;
 
 pub const TITLE: &str = "Rosier PiP";
@@ -48,7 +49,7 @@ impl PipView {
                 cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
                 let alive = this
                     .update(cx, |this, cx| {
-                        if this.hovered && this.moved_at.elapsed() >= crate::CONTROLS_IDLE {
+                        if this.hovered && this.moved_at.elapsed() >= CONTROLS_IDLE {
                             cx.notify();
                         }
                     })
@@ -68,16 +69,11 @@ impl Render for PipView {
         let vp = window.viewport_size();
         let (w, h) = (f32::from(vp.width), f32::from(vp.height));
         let r = self.rosier.read(cx);
-        let (cols, rows) = match (r.split, r.split_side) {
-            (1, _) => (1, 1),
-            (2, true) => (2, 1),
-            (2, false) => (1, 2),
-            _ => (2, 2),
-        };
+        let (cols, rows) = pane::layout(r.split, r.split_side);
         let (pw, ph) = (w / cols as f32, h / rows as f32);
         let n_panes = r.panes.len();
         let focused = r.focused;
-        let playing = r.panes.get(focused).is_some_and(|p| !p.paused && (p.video.is_some() || p.slideshow));
+        let playing = r.panes.get(focused).is_some_and(pane::Pane::playing);
         let mut grid_rows = Vec::new();
         for row in 0..rows {
             let mut cells: Vec<AnyElement> = Vec::new();
@@ -86,14 +82,9 @@ impl Render for PipView {
                 let frame = r.panes.get(ix).and_then(|p| p.frame.clone());
                 let media = frame.map(|f| {
                     let sz = f.size(0);
-                    let (iw, ih) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
-                    let s = (pw / iw).min(ph / ih);
-                    img(f)
-                        .absolute()
-                        .left(px((pw - iw * s) / 2.0))
-                        .top(px((ph - ih * s) / 2.0))
-                        .w(px(iw * s))
-                        .h(px(ih * s))
+                    let (x, y, dw, dh) =
+                        pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, pw, ph);
+                    img(f).absolute().left(px(x)).top(px(y)).w(px(dw)).h(px(dh))
                 });
                 cells.push(
                     div()
@@ -111,7 +102,7 @@ impl Render for PipView {
             grid_rows.push(div().flex().flex_row().children(cells));
         }
 
-        let show_bar = self.hovered && self.moved_at.elapsed() < crate::CONTROLS_IDLE;
+        let show_bar = self.hovered && self.moved_at.elapsed() < CONTROLS_IDLE;
         let rosier = self.rosier.clone();
         let act = move |f: fn(&mut Rosier, usize, &mut Context<Rosier>)| {
             let rosier = rosier.clone();
@@ -179,15 +170,10 @@ impl Render for PipView {
             .when(!show_bar, |d| d.opacity(0.0))
             .child(crate::ui::glass_sheen(20.0))
             .child(round("pip-prev", Icon::Prev).on_click(act(|this, ix, cx| this.advance(ix, -1, cx))))
-            .child(round("pip-play", if playing { Icon::Pause } else { Icon::Play }).on_click(act(|this, ix, _| {
-                let p = &this.panes[ix];
-                if p.video.is_none() && !p.slideshow {
-                    this.toggle_slideshow(ix);
-                    this.panes[ix].paused = false;
-                } else {
-                    this.toggle_pause(ix);
-                }
-            })))
+            .child(
+                round("pip-play", if playing { Icon::Pause } else { Icon::Play })
+                    .on_click(act(|this, ix, _| this.panes[ix].play_pause())),
+            )
             .child(round("pip-next", Icon::Next).on_click(act(|this, ix, cx| this.advance(ix, 1, cx))))
             .children(pane_buttons.map(|b| {
                 div()
@@ -225,7 +211,7 @@ impl Render for PipView {
                 cx.notify();
             }))
             .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, cx| {
-                let was = this.hovered && this.moved_at.elapsed() < crate::CONTROLS_IDLE;
+                let was = this.hovered && this.moved_at.elapsed() < CONTROLS_IDLE;
                 this.hovered = true;
                 this.moved_at = std::time::Instant::now();
                 if !was {

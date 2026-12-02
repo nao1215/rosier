@@ -10,6 +10,7 @@ use fast_image_resize::images::Image;
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 
 use crate::media::{Entry, Kind};
+use crate::orient;
 use crate::turbo::{self, Bgra};
 
 /// Smallest side of the square grid thumbnails, used for tiles up to this
@@ -17,11 +18,25 @@ use crate::turbo::{self, Bgra};
 pub const SQUARE_PX: u32 = 320;
 
 pub fn cache_dir(side: u32) -> PathBuf {
+    // Tests must not fill the user's own cache.
+    #[cfg(test)]
+    let base = std::env::temp_dir().join(format!("rosier-test-cache-{}", std::process::id()));
+    #[cfg(not(test))]
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
         .unwrap_or_else(std::env::temp_dir);
-    base.join("rosier").join(format!("square-{side}"))
+    // "-v2": thumbnails since EXIF orientation is applied. Older ones may
+    // be sideways, so they are not reused (see `remove_old_cache`).
+    base.join("rosier").join(format!("square-{side}-v2"))
+}
+
+/// Deletes thumbnail folders from before EXIF orientation was applied.
+pub fn remove_old_cache() {
+    let Some(root) = cache_dir(SQUARE_PX).parent().map(Path::to_path_buf) else { return };
+    for side in [SQUARE_PX, 512, 768] {
+        let _ = fs::remove_dir_all(root.join(format!("square-{side}")));
+    }
 }
 
 /// Caps how many non-JPEG images decode at once. PNGs cannot be decoded at
@@ -90,8 +105,13 @@ pub fn fit(b: Bgra, max_long: u32) -> Result<Bgra> {
 }
 
 fn decode_generic(data: &[u8]) -> Result<Bgra> {
+    use image::ImageDecoder as _;
     // Sniff the bytes: files named .jpg are sometimes PNGs and vice versa.
-    let img = image::load_from_memory(data)?.into_rgba8();
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format()?.into_decoder()?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(orientation);
+    let img = img.into_rgba8();
     let (width, height) = img.dimensions();
     let mut pixels = img.into_raw();
     for px in pixels.as_chunks_mut::<4>().0 {
@@ -100,19 +120,36 @@ fn decode_generic(data: &[u8]) -> Result<Bgra> {
     Ok(Bgra { width, height, pixels })
 }
 
+/// Decodes a JPEG at reduced size, turned upright. `min_long` is the
+/// smallest long side wanted (see `turbo::decode_scaled`).
+fn decode_jpeg(data: &[u8], min_long: u32) -> Result<Bgra> {
+    Ok(orient::apply(turbo::decode_scaled(data, min_long)?, orient::jpeg_orientation(data)))
+}
+
+/// A picture decoded for the viewer, and its full upright size.
+pub struct Decoded {
+    pub image: Bgra,
+    pub full: (u32, u32),
+}
+
 /// Decodes an image file so its longer side is at most `max_long`.
-pub fn decode_image(e: &Entry, max_long: u32) -> Result<Bgra> {
+pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
     let data = fs::read(&e.path)?;
     if data.is_empty() {
         bail!("empty file");
     }
     if data.starts_with(&[0xFF, 0xD8])
-        && let Ok(b) = turbo::decode_scaled(&data, max_long)
+        && let Ok((w, h)) = turbo::dimensions(&data)
+        && let Ok(b) = decode_jpeg(&data, max_long)
     {
-        return fit(b, max_long);
+        // Orientations 5 to 8 turn the picture a quarter.
+        let full = if orient::jpeg_orientation(&data) >= 5 { (h, w) } else { (w, h) };
+        return Ok(Decoded { image: fit(b, max_long)?, full });
     }
     let _slot = HEAVY.enter();
-    fit(decode_generic(&data)?, max_long)
+    let b = decode_generic(&data)?;
+    let full = (b.width, b.height);
+    Ok(Decoded { image: fit(b, max_long)?, full })
 }
 
 /// Center-crops to a square and scales it to `side`.
@@ -141,7 +178,7 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     {
         let (long, short) = (w.max(h).max(1), w.min(h).max(1));
         let min_long = (side as u64 * long as u64).div_ceil(short as u64) as u32;
-        if let Ok(b) = turbo::decode_scaled(&data, min_long) {
+        if let Ok(b) = decode_jpeg(&data, min_long) {
             return Ok(b);
         }
     }
@@ -159,21 +196,6 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
             .or_else(|_| crate::mpv::grab_frame(&e.path, "0", side * 2))?,
     };
     square(full, side)
-}
-
-fn encode_jpeg(b: &Bgra) -> Result<Vec<u8>> {
-    let mut rgb = Vec::with_capacity((b.width * b.height * 3) as usize);
-    for px in b.pixels.as_chunks::<4>().0 {
-        rgb.extend_from_slice(&[px[2], px[1], px[0]]);
-    }
-    let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82).encode(
-        &rgb,
-        b.width,
-        b.height,
-        image::ExtendedColorType::Rgb8,
-    )?;
-    Ok(out)
 }
 
 fn write_cache(path: &Path, jpeg: &[u8]) -> Result<()> {
@@ -195,7 +217,7 @@ pub fn cached(e: &Entry, side: u32) -> Option<Bgra> {
 /// Generates a thumbnail and stores it in the cache.
 pub fn make(e: &Entry, side: u32) -> Result<Bgra> {
     let b = generate(e, side)?;
-    let jpeg = encode_jpeg(&b)?;
+    let jpeg = turbo::encode(&b, 82)?;
     // A failed cache write only costs speed next time.
     let _ = write_cache(&cache_path(e, side), &jpeg);
     Ok(b)
@@ -242,5 +264,57 @@ mod tests {
     fn small_images_are_not_upscaled() {
         let s = square(Bgra { width: 3, height: 5, pixels: vec![9; 3 * 5 * 4] }, 320).unwrap();
         assert_eq!((s.width, s.height), (3, 3));
+    }
+}
+
+#[cfg(test)]
+mod orientation_tests {
+    use super::*;
+    use crate::library::tests::entry;
+
+    /// A real JPEG, `w`x`h`, carrying EXIF orientation `o`.
+    fn rotated_jpeg(path: &Path, w: u32, h: u32, o: u16) {
+        let img = image::RgbImage::from_fn(w, h, |x, _| image::Rgb([if x < w / 2 { 0 } else { 255 }; 3]));
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut jpeg).encode_image(&img).unwrap();
+        let exif = crate::orient::tests::exif_jpeg(o, true);
+        // Splice the EXIF segment (after its fake SOI and APP0) in after SOI.
+        let app1 = exif.windows(2).position(|p| p == [0xFF, 0xE1]).unwrap();
+        let sos = exif.windows(2).position(|p| p == [0xFF, 0xDA]).unwrap();
+        let mut out = jpeg[..2].to_vec();
+        out.extend(&exif[app1..sos]);
+        out.extend(&jpeg[2..]);
+        std::fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn portrait_photos_stand_upright_in_the_viewer_and_the_grid() {
+        let dir = std::env::temp_dir().join(format!("rosier-orient-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("phone.jpg");
+        // Stored 64x32 landscape, tagged "turn 90° clockwise".
+        rotated_jpeg(&path, 64, 32, 6);
+        let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+        let d = decode_image(&e, 1000).unwrap();
+        assert_eq!((d.image.width, d.image.height), (32, 64));
+        assert_eq!(d.full, (32, 64));
+        // The left half (black) is now on top.
+        assert!(d.image.pixels[0] < 60);
+        assert!(d.image.pixels[d.image.pixels.len() - 4] > 190);
+        let t = generate(&e, 16).unwrap();
+        assert_eq!((t.width, t.height), (16, 16));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn other_formats_decode_upright_too() {
+        let dir = std::env::temp_dir().join(format!("rosier-orient-png-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("plain.png");
+        image::RgbImage::new(40, 20).save(&path).unwrap();
+        let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+        let d = decode_image(&e, 10).unwrap();
+        assert_eq!((d.image.width, d.image.height, d.full), (10, 5, (40, 20)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

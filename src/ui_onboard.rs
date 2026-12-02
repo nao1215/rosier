@@ -2,10 +2,11 @@
 
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::t;
+use crate::theme;
 use crate::ui::{button, icon, primary_button};
-use crate::{Rosier, theme};
 
 impl Rosier {
     pub(crate) fn render_onboarding(&mut self, cx: &mut Context<Self>) -> AnyElement {

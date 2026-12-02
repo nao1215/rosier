@@ -46,10 +46,32 @@ const UPDATE_FRAME: u64 = 1;
 const FORMAT_INT64: c_int = 4;
 const FORMAT_DOUBLE: c_int = 5;
 
-pub const EVENT_NONE: c_int = 0;
-pub const EVENT_SHUTDOWN: c_int = 1;
-pub const EVENT_END_FILE: c_int = 7;
-pub const EVENT_PLAYBACK_RESTART: c_int = 21;
+const EVENT_SHUTDOWN: c_int = 1;
+const EVENT_END_FILE: c_int = 7;
+const EVENT_PLAYBACK_RESTART: c_int = 21;
+/// `mpv_end_file_reason`: playback stopped because of an error.
+const END_FILE_REASON_ERROR: c_int = 4;
+
+/// The start of `mpv_event_end_file`.
+#[repr(C)]
+struct MpvEventEndFile {
+    reason: c_int,
+    _error: c_int,
+}
+
+/// What `Player::wait_event` saw.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Event {
+    /// A timeout, or an event rosier does not act on.
+    Other,
+    Shutdown,
+    /// The file played to its end (or playback was stopped).
+    Ended,
+    /// The file could not be played.
+    Failed,
+    /// Playback (re)started after loading or seeking.
+    Restarted,
+}
 
 /// libmpv's functions, loaded when first needed instead of linked at build
 /// time. rosier then builds anywhere without libmpv, and the release
@@ -249,10 +271,25 @@ impl Player {
         (rc >= 0).then_some(v)
     }
 
-    /// Returns the next event id, or EVENT_NONE on timeout.
-    pub fn wait_event(&self, timeout: Duration) -> c_int {
-        let ev = unsafe { (self.api.wait_event)(self.h, timeout.as_secs_f64()) };
-        if ev.is_null() { EVENT_NONE } else { unsafe { (*ev).event_id } }
+    /// Waits up to `timeout` for the next event.
+    pub fn wait_event(&self, timeout: Duration) -> Event {
+        // SAFETY: mpv returns a pointer valid until the next wait_event call
+        // on this handle, and END_FILE events carry an mpv_event_end_file.
+        unsafe {
+            let ev = (self.api.wait_event)(self.h, timeout.as_secs_f64());
+            if ev.is_null() {
+                return Event::Other;
+            }
+            match (*ev).event_id {
+                EVENT_SHUTDOWN => Event::Shutdown,
+                EVENT_PLAYBACK_RESTART => Event::Restarted,
+                EVENT_END_FILE => {
+                    let end = (*ev).data as *const MpvEventEndFile;
+                    if !end.is_null() && (*end).reason == END_FILE_REASON_ERROR { Event::Failed } else { Event::Ended }
+                }
+                _ => Event::Other,
+            }
+        }
     }
 
     /// True when mpv has a new video frame to render.
@@ -329,8 +366,8 @@ pub fn grab_frame(path: &std::path::Path, start: &str, max_long: u32) -> Result<
     // Wait until the paused player has decoded the frame at `start`.
     loop {
         match p.wait_event(Duration::from_millis(200)) {
-            EVENT_PLAYBACK_RESTART => break,
-            EVENT_END_FILE | EVENT_SHUTDOWN => bail!("mpv could not open the file"),
+            Event::Restarted => break,
+            Event::Ended | Event::Failed | Event::Shutdown => bail!("mpv could not open the file"),
             _ if Instant::now() > deadline => bail!("timed out opening video"),
             _ => {}
         }
@@ -372,4 +409,41 @@ pub fn init_quiet_logging() {
             Keep(h)
         }
     });
+}
+
+/// Whether libmpv can be loaded here. Tests that play video skip without it.
+#[cfg(test)]
+pub fn available() -> bool {
+    // As in main: one silent player first, so FFmpeg's log hook never
+    // outlives the player it points to.
+    init_quiet_logging();
+    api().is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub fn clip() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm")
+    }
+
+    #[test]
+    fn sizes_fit_within_the_long_side() {
+        assert_eq!(fit_size(1920, 1080, 960), (960, 540));
+        assert_eq!(fit_size(100, 50, 960), (100, 50));
+        assert_eq!(fit_size(10_000, 1, 100), (100, 1));
+    }
+
+    #[test]
+    fn grabs_a_scaled_frame() {
+        if !available() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let b = grab_frame(&clip(), "10%", 48).unwrap();
+        assert_eq!((b.width, b.height), (48, 32));
+        assert_eq!(b.pixels.len(), 48 * 32 * 4);
+        assert!(grab_frame(std::path::Path::new("/no/such/clip.mp4"), "0", 48).is_err());
+    }
 }

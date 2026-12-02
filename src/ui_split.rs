@@ -9,11 +9,12 @@ use gpui::{
     div, img, prelude::*, px,
 };
 
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
-use crate::pane::clock;
+use crate::pane::{self, clock};
 use crate::ui::{button, icon, primary_button, segment, segmented};
-use crate::{Rosier, grid, theme};
+use crate::{grid, theme};
 
 const PILL_H: f32 = 48.0;
 
@@ -36,24 +37,10 @@ impl SliderStyle {
     }
 }
 
-/// Where media of `iw`x`ih` lands when fitted into `w`x`h`.
-fn media_rect(iw: f32, ih: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
-    let s = (w / iw.max(1.0)).min(h / ih.max(1.0));
-    let (dw, dh) = (iw * s, ih * s);
-    ((w - dw) / 2.0, (h - dh) / 2.0, dw, dh)
-}
-
-/// The fitted rectangle after the pane's zoom and pan.
-fn zoomed(media: (f32, f32, f32, f32), w: f32, h: f32, zoom: f32, pan: (f32, f32)) -> (f32, f32, f32, f32) {
-    let (_, _, dw, dh) = media;
-    let (zw, zh) = (dw * zoom, dh * zoom);
-    (w / 2.0 - zw / 2.0 + pan.0, h / 2.0 - zh / 2.0 + pan.1, zw, zh)
-}
-
 /// Left, top and width of the glass controls in a `w`x`h` pane.
 /// Fixed to the bottom of the pane: it must not follow the media when the
 /// user zooms or pans.
-fn pill_geometry(w: f32, h: f32, _media: (f32, f32, f32, f32)) -> (f32, f32, f32) {
+fn pill_geometry(w: f32, h: f32) -> (f32, f32, f32) {
     let pill_w = (w - 24.0).clamp(120.0, 840.0);
     let left = (w - pill_w) / 2.0;
     let top = (h - PILL_H - 16.0).max(8.0);
@@ -75,23 +62,16 @@ impl Rosier {
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let vp = window.viewport_size();
         let scale = window.scale_factor();
-        let (cols, rows) = match (self.split, self.split_side) {
-            (1, _) => (1, 1),
-            (2, true) => (2, 1),
-            (2, false) => (1, 2),
-            _ => (2, 2),
-        };
+        let (cols, rows) = pane::layout(self.split, self.split_side);
         // Panes fill the window below rosier's own title bar (if any); the
         // toolbar floats over them.
-        let bar_h = 0.0;
-        let vp = gpui::size(vp.width, vp.height - px(self.titlebar_h));
         let pane_w = f32::from(vp.width) / cols as f32;
-        let pane_h = (f32::from(vp.height) - bar_h) / rows as f32;
+        let pane_h = (f32::from(vp.height) - self.titlebar_h) / rows as f32;
         let phys = ((pane_w * scale) as u32, (pane_h * scale) as u32);
         for ix in 0..self.panes.len() {
             let p = &mut self.panes[ix];
             let (col, row) = (ix % cols, ix / cols);
-            p.rect = (col as f32 * pane_w, bar_h + row as f32 * pane_h, pane_w, pane_h);
+            p.rect = (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h);
             p.px_size = phys;
             if let Some(v) = &p.video {
                 v.set_target(phys.0, phys.1);
@@ -294,13 +274,11 @@ impl Rosier {
                 .into_any_element();
         }
 
-        // Media, fitted and centered. Its rectangle anchors the glass blur.
-        let mut media = (0.0, 0.0, w, h);
+        // Media, fitted and centered.
         if let Some(frame) = &pane.frame {
             let sz = frame.size(0);
-            let fit = media_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, w, h);
-            media = zoomed(fit, w, h, pane.zoom, pane.pan);
-            let (ox, oy, dw, dh) = media;
+            let fit = pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, w, h);
+            let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
             root = root.child(img(frame.clone()).absolute().left(px(ox)).top(px(oy)).w(px(dw)).h(px(dh)));
         } else {
             let msg = if pane.error.is_some() { t("pane.error") } else { t("pane.loading") };
@@ -319,13 +297,13 @@ impl Rosier {
         // Top-left chip: where this pane plays from and how far along.
         let title = match &pane.source {
             Some(crate::pane::PaneSource::Favorites) => t("side.favorites").to_string(),
-            Some(crate::pane::PaneSource::Folder(p)) => grid::folder_title(p, &self.sources),
+            Some(crate::pane::PaneSource::Folder(p)) => grid::folder_title(p, &self.lib.sources),
             None => String::new(),
         };
         let name = pane
             .current()
-            .and_then(|i| self.entries.get(i))
-            .and_then(|e| e.path.file_name())
+            .and_then(|i| self.lib.path(i))
+            .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         root = root.child(
@@ -348,21 +326,14 @@ impl Rosier {
                 ))),
         );
 
-        root = root.child(self.glass_controls(ix, w, h, media, cx));
+        root = root.child(self.glass_controls(ix, w, h, cx));
         root.children(focused.then(focus_ring)).into_any_element()
     }
 
     /// The floating glass pill: transport, seek bar (video), toggles, volume.
-    fn glass_controls(
-        &self,
-        ix: usize,
-        w: f32,
-        h: f32,
-        media: (f32, f32, f32, f32),
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn glass_controls(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         let pane = &self.panes[ix];
-        let (pill_left, pill_top, pill_w) = pill_geometry(w, h, media);
+        let (pill_left, pill_top, pill_w) = pill_geometry(w, h);
         let is_video = pane.video.is_some();
 
         // Frosted background: the slice of the blurred strip under the pill,
@@ -401,7 +372,7 @@ impl Rosier {
                 .child(icon(ic, 17.0, if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) }))
         };
 
-        let playing = !pane.paused && (is_video || pane.slideshow);
+        let playing = pane.playing();
         let mut row = div()
             .relative()
             .size_full()
@@ -419,13 +390,7 @@ impl Rosier {
             .child(
                 round_btn(format!("play-{ix}").into(), if playing { Icon::Pause } else { Icon::Play }, 18.0).on_click(
                     cx.listener(move |this, _, _, cx| {
-                        let p = &this.panes[ix];
-                        if p.video.is_none() && !p.slideshow {
-                            this.toggle_slideshow(ix);
-                            this.panes[ix].paused = false;
-                        } else {
-                            this.toggle_pause(ix);
-                        }
+                        this.panes[ix].play_pause();
                         cx.notify();
                     }),
                 ),
@@ -483,7 +448,7 @@ impl Rosier {
                         .bg(gpui::rgba(0xffffff12))
                         .child(step_btn(format!("slower-{ix}").into(), Icon::Minus).on_click(cx.listener(
                             move |this, _, _, cx| {
-                                this.step_interval(ix, -1);
+                                this.panes[ix].step_interval(-1);
                                 cx.notify();
                             },
                         )))
@@ -491,14 +456,14 @@ impl Rosier {
                         .child(div().w(px(36.0)).text_center().child(tf("pane.secs", &[("n", secs.to_string())])))
                         .child(step_btn(format!("faster-{ix}").into(), Icon::Plus).on_click(cx.listener(
                             move |this, _, _, cx| {
-                                this.step_interval(ix, 1);
+                                this.panes[ix].step_interval(1);
                                 cx.notify();
                             },
                         ))),
                 );
         }
 
-        let fav = pane.current().is_some_and(|i| self.is_favorite(i));
+        let fav = pane.current().is_some_and(|i| self.lib.is_favorite(i));
         row = row
             .child(
                 toggle_btn(format!("fav-{ix}").into(), if fav { Icon::HeartFill } else { Icon::Heart }, fav).on_click(
@@ -511,14 +476,13 @@ impl Rosier {
             )
             .child(toggle_btn(format!("shuffle-{ix}").into(), Icon::Shuffle, pane.shuffle).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    let p = &mut this.panes[ix];
-                    p.shuffle = !p.shuffle;
+                    this.panes[ix].shuffle ^= true;
                     cx.notify();
                 },
             )))
             .child(toggle_btn(format!("slides-{ix}").into(), Icon::Slideshow, pane.slideshow).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    this.toggle_slideshow(ix);
+                    this.panes[ix].toggle_slideshow();
                     cx.notify();
                 },
             )));
@@ -536,7 +500,7 @@ impl Rosier {
                     false,
                     SliderStyle::on_glass(),
                     cx,
-                    move |this, f| this.set_volume(ix, f * 100.0),
+                    move |this, f| this.panes[ix].set_volume(f * 100.0),
                 )));
         }
 

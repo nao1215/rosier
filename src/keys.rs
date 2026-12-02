@@ -1,0 +1,94 @@
+//! Keyboard shortcuts. The full list is in the help sheet (`ui_help`).
+
+use gpui::{Context, KeyDownEvent, Window};
+
+use crate::app::{Rosier, Screen};
+
+impl Rosier {
+    pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = ev.keystroke.key.as_str();
+        let mods = &ev.keystroke.modifiers;
+        if key == "f11" || (key == "escape" && window.is_fullscreen() && !self.show_help) {
+            window.toggle_fullscreen();
+            cx.notify();
+            return;
+        }
+        if key == "?" || (key == "/" && mods.shift) || (self.show_help && key == "escape") {
+            self.show_help = !self.show_help;
+            cx.notify();
+            return;
+        }
+        if key == "b" && mods.control {
+            self.sidebar_visible = !self.sidebar_visible;
+            cx.notify();
+            return;
+        }
+        if self.screen == Screen::Onboarding {
+            return;
+        }
+        let f = self.focused;
+        match (self.screen, key) {
+            (Screen::Browse, "right" | "l") => self.step_selection(1),
+            (Screen::Browse, "left" | "h") => self.step_selection(-1),
+            (Screen::Browse, "down" | "j") => self.vertical_selection(1),
+            (Screen::Browse, "up" | "k") => self.vertical_selection(-1),
+            (Screen::Browse, "pagedown") => self.vertical_selection(self.page_rows() as isize),
+            (Screen::Browse, "pageup") => self.vertical_selection(-(self.page_rows() as isize)),
+            (Screen::Browse, "home") => self.select_end(false),
+            (Screen::Browse, "end") => self.select_end(true),
+            (Screen::Browse, "enter") => {
+                if let Some(i) = self.selected {
+                    self.open(i, cx);
+                }
+            }
+            (Screen::Browse, "f") => {
+                if let Some(i) = self.selected {
+                    self.toggle_favorite(i, cx);
+                }
+            }
+            (Screen::Browse, "escape") => {
+                if self.picking_for.is_some() || self.panes.iter().any(|p| p.source.is_some()) {
+                    self.go_split(cx);
+                }
+            }
+            (_, "1") => self.set_split(1, cx),
+            (_, "2") => {
+                // Pressing 2 again flips stacked / side by side.
+                if self.split == 2 && self.screen == Screen::Split {
+                    self.split_side = !self.split_side;
+                }
+                self.set_split(2, cx);
+            }
+            (_, "4") => self.set_split(4, cx),
+            (_, "p") => self.toggle_pip(cx),
+            (Screen::Split, "escape") => self.go_browse(None, cx),
+            (Screen::Split, "tab") => self.set_focus((f + 1) % self.panes.len()),
+            (Screen::Split, "right" | "l") => self.advance(f, 1, cx),
+            (Screen::Split, "left" | "h") => self.advance(f, -1, cx),
+            // Images: Space starts the slideshow, then pauses/resumes it.
+            // Video: play/pause.
+            (Screen::Split, "space") => self.panes[f].play_pause(),
+            (Screen::Split, "0") => self.toggle_actual_size(f, cx),
+            (Screen::Split, "s") => self.panes[f].toggle_slideshow(),
+            (Screen::Split, "r") => self.panes[f].shuffle ^= true,
+            (Screen::Split, "f") => {
+                if let Some(i) = self.panes[f].current() {
+                    self.toggle_favorite(i, cx);
+                }
+            }
+            (Screen::Split, "up" | "down") => {
+                let p = &mut self.panes[f];
+                p.set_volume(p.volume + if key == "up" { 5.0 } else { -5.0 });
+            }
+            (Screen::Split, "=" | "+") => self.panes[f].step_interval(1),
+            (Screen::Split, "-") => self.panes[f].step_interval(-1),
+            (Screen::Split, "]" | "[") => {
+                if let Some(v) = &self.panes[f].video {
+                    v.seek(if key == "]" { 10.0 } else { -10.0 });
+                }
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+}
