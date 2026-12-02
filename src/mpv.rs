@@ -43,6 +43,7 @@ const PARAM_SW_FORMAT: c_int = 18;
 const PARAM_SW_STRIDE: c_int = 19;
 const PARAM_SW_POINTER: c_int = 20;
 const UPDATE_FRAME: u64 = 1;
+const FORMAT_FLAG: c_int = 3;
 const FORMAT_INT64: c_int = 4;
 const FORMAT_DOUBLE: c_int = 5;
 
@@ -261,6 +262,14 @@ impl Player {
         let rc =
             unsafe { (self.api.get_property)(self.h, k.as_ptr(), FORMAT_INT64, &mut v as *mut i64 as *mut c_void) };
         (rc >= 0).then_some(v)
+    }
+
+    pub fn get_flag(&self, name: &str) -> Option<bool> {
+        let k = cstr(name);
+        let mut v: c_int = 0;
+        let rc =
+            unsafe { (self.api.get_property)(self.h, k.as_ptr(), FORMAT_FLAG, &mut v as *mut c_int as *mut c_void) };
+        (rc >= 0).then_some(v != 0)
     }
 
     pub fn get_f64(&self, name: &str) -> Option<f64> {

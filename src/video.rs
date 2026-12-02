@@ -68,6 +68,15 @@ impl Video {
         let _ = self.player.set("pause", if paused { "yes" } else { "no" });
     }
 
+    /// A frame step pauses mpv when its frame is shown, which can be after
+    /// the user has already resumed. Called each tick with what the pane
+    /// wants, it resumes playback such a late step paused.
+    pub fn keep_playing(&self) {
+        if self.player.get_flag("pause") == Some(true) {
+            self.set_paused(false);
+        }
+    }
+
     pub fn set_looping(&self, looping: bool) {
         let _ = self.player.set("loop-file", if looping { "inf" } else { "no" });
     }

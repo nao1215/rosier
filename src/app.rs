@@ -377,6 +377,9 @@ impl Rosier {
         let mut changed = false;
         for p in &mut self.panes {
             if let Some(v) = &p.video {
+                if !p.paused {
+                    v.keep_playing();
+                }
                 let (pos, dur, vol) = v.status();
                 p.time = (pos, dur);
                 p.volume = vol;
