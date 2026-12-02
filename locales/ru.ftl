@@ -1,0 +1,81 @@
+# rosier: ru strings (Project Fluent). See locales/en.ftl for the reference.
+
+app-title = Rosier
+app-generic = Просмотр фото и видео
+app-description = Быстрый просмотр огромных папок с фото и видео. До четырёх одновременно.
+
+onboard-folders-title = Где ваши фото и видео?
+onboard-folders-body = Вложенные папки тоже учитываются. Добавить ещё можно позже.
+onboard-folders-add = Добавить папку…
+onboard-folders-none = Папки не выбраны
+onboard-folders-remove = Убрать
+onboard-folders-register = Добавить rosier в меню приложений
+onboard-folders-next = Открыть
+
+side-library = Библиотека
+side-all = Все файлы
+side-favorites = Избранное
+side-sources = Папки
+side-hidden = Скрытые папки
+side-show = Показать снова
+side-add = Добавить папку…
+
+tool-sort-name = Имя
+tool-sort-date = Дата
+tool-sort-size = Размер
+tool-view-grid = Обзор
+
+grid-items = { $count ->
+    [one] { $n } файл
+    [few] { $n } файла
+   *[many] { $n } файлов
+}
+grid-empty = Ничего не найдено.
+grid-loading = Открытие библиотеки…
+grid-unreadable = Не читается
+grid-pick-banner = Нажмите на файл, чтобы воспроизвести его папку в панели { $n }
+grid-pip-banner = Нажмите на файл, чтобы воспроизвести его в панели «картинка в картинке»
+grid-pick-cancel = Отмена
+
+pane-empty-title = Панель { $n } пуста
+pane-empty-pick = Выбрать из библиотеки
+pane-loading = Загрузка…
+pane-error = Не удаётся воспроизвести файл
+pane-secs = { $n } с
+
+status-thumbs = Создание миниатюр ({ $n })
+status-rescan = Пересканировано: новых { $added }, пропало { $gone }
+status-index-error = Не удалось прочитать медиатеку: { $error }
+status-rescan-error = Не удалось пересканировать: { $error }
+
+help-title = Сочетания клавиш
+help-browse = Библиотека
+help-player = Плеер
+help-move = Перемещение выделения
+help-page = Страница вверх или вниз
+help-open = Открыть
+help-fav = В избранное
+help-tiles = Размер плиток
+help-sidebar = Показать или скрыть боковую панель
+help-split = 1, 2 или 4 панели
+help-play = Воспроизведение, пауза, слайд-шоу
+help-prevnext = Предыдущий или следующий
+help-zoom = Масштаб
+help-zoomreset = По размеру панели
+help-seek = Назад или вперёд на 10 с
+help-volume = Громкость
+help-interval = Интервал слайд-шоу
+help-nextpane = Следующая панель
+help-shuffle = Случайный порядок
+help-pip = Картинка в картинке
+help-full = Полный экран
+help-back = Назад в библиотеку
+help-close = Нажмите ? или Esc, чтобы закрыть
+
+key-wheel = Колесо
+key-ctrl = Ctrl
+key-space = Пробел
+key-enter = Enter
+key-esc = Esc
+key-pgup = PgUp
+key-pgdn = PgDn

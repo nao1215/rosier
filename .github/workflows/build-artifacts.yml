@@ -1,0 +1,202 @@
+name: Build release artifacts
+
+# Builds and packs what a release ships, one archive per platform, uploaded as
+# workflow artifacts named dist-<target>. release.yml calls it for a tag and
+# release-smoke.yml for every pull request that could change the packaging, so
+# the two cannot drift apart. Nothing here signs or publishes.
+#
+#   Linux    rosier-<tag>-<arch>-unknown-linux-gnu.tar.gz   rosier + licenses;
+#            libmpv comes from the distribution (libmpv2) at run time.
+#   Windows  rosier-<tag>-x86_64-pc-windows-msvc.zip         rosier.exe + libmpv-2.dll
+#   macOS    rosier-<tag>-aarch64-apple-darwin.zip           Rosier.app, libmpv and its
+#            libraries in Contents/Frameworks, ad-hoc signed, not notarized.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Version tag the archive names carry (v0.1.0).
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # libjpeg-turbo built from source and linked statically: no libturbojpeg
+  # is needed on the user's machine.
+  TURBOJPEG_SOURCE: vendor
+  TURBOJPEG_STATIC: "1"
+  # Through the environment, not spliced into the scripts.
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  linux:
+    name: linux (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built on Ubuntu 22.04 so the binary runs on glibc 2.35 and newer.
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the build
+        uses: ./.github/actions/setup-build
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build
+        run: cargo build --release --locked --features vendored-turbojpeg
+
+      - name: Strip
+        run: strip target/release/rosier
+
+      # A glibc binary runs only where the C library is at least as new as the
+      # newest GLIBC_x.y symbol it links.
+      - name: Check the glibc the binary requires
+        env:
+          MAX_GLIBC: "2.35"
+        run: |
+          set -o pipefail
+          need="$(objdump -T target/release/rosier | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sed 's/^GLIBC_//' | sort -uV | tail -n 1)"
+          test -n "${need}"
+          highest="$(printf '%s\n%s\n' "${need}" "${MAX_GLIBC}" | sort -V | tail -n 1)"
+          if [ "${highest}" != "${MAX_GLIBC}" ]; then
+            echo "::error title=glibc too new::${{ matrix.target }} requires GLIBC_${need}, the release allows up to ${MAX_GLIBC}"
+            exit 1
+          fi
+          echo "${{ matrix.target }} requires GLIBC_${need} (allowed up to ${MAX_GLIBC})"
+
+      # libmpv must stay a run-time dlopen and libjpeg-turbo static.
+      - name: Check the linked libraries
+        run: |
+          readelf -d target/release/rosier | grep NEEDED
+          if readelf -d target/release/rosier | grep -E 'NEEDED.*(turbojpeg|mpv)'; then
+            echo "::error::rosier links libturbojpeg or libmpv dynamically"
+            exit 1
+          fi
+
+      - name: Pack
+        run: packaging/linux/package.sh "${TAG}" "${{ matrix.target }}"
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  windows:
+    name: windows (x86_64-pc-windows-msvc)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the build
+        uses: ./.github/actions/setup-build
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-x86_64-pc-windows-msvc
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build
+        run: cargo build --release --locked --features vendored-turbojpeg
+
+      - name: Download libmpv-2.dll
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/windows/fetch-libmpv.sh libmpv
+
+      # Loads the DLL and calls into it, so a broken download or a DLL that
+      # needs something Windows does not ship fails here, not on a user's PC.
+      - name: Check that libmpv-2.dll loads
+        run: python -c "import ctypes, sys; v = ctypes.CDLL(sys.argv[1]).mpv_client_api_version(); print('mpv client API', v >> 16, v & 0xffff)" "$(cygpath -w "$PWD/libmpv/libmpv-2.dll")"
+
+      - name: Pack
+        run: packaging/windows/package.sh "${TAG}" x86_64-pc-windows-msvc libmpv
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-x86_64-pc-windows-msvc
+          path: dist/*.zip
+          if-no-files-found: error
+
+  macos:
+    name: macos (aarch64-apple-darwin)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the build
+        uses: ./.github/actions/setup-build
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-aarch64-apple-darwin
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build
+        run: cargo build --release --locked --features vendored-turbojpeg
+
+      - name: Install mpv
+        run: brew install mpv
+
+      - name: Bundle Rosier.app with libmpv
+        run: packaging/macos/bundle.sh --no-build --mpv
+
+      # The executable may link only what macOS ships, the bundled libmpv must
+      # load from Frameworks/, and the signature must hold.
+      - name: Check the bundle
+        run: |
+          app=target/release/Rosier.app
+          otool -L "${app}/Contents/MacOS/rosier"
+          if otool -L "${app}/Contents/MacOS/rosier" | sed 1d | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/)'; then
+            echo "::error::rosier links a library outside macOS"
+            exit 1
+          fi
+          codesign --verify --deep --strict --verbose=2 "${app}"
+          python3 -c "import ctypes, sys; v = ctypes.CDLL(sys.argv[1]).mpv_client_api_version(); print('mpv client API', v >> 16, v & 0xffff)" "${app}/Contents/Frameworks/libmpv.2.dylib"
+          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "${app}/Contents/Info.plist"
+          du -sh "${app}"
+
+      - name: Pack
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent target/release/Rosier.app "dist/rosier-${TAG}-aarch64-apple-darwin.zip"
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-aarch64-apple-darwin
+          path: dist/*.zip
+          if-no-files-found: error

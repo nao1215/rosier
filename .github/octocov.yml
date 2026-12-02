@@ -1,0 +1,21 @@
+# Line coverage of the unit tests (.github/workflows/coverage.yml). The README
+# badge is drawn by nao1215/octocovs-central-repo from the report this stores:
+# https://raw.githubusercontent.com/nao1215/octocovs-central-repo/main/badges/nao1215/rosier/coverage.svg
+# Much of rosier is gpui views that only a running window reaches, so no
+# acceptable threshold is set yet; the number is tracked, not enforced.
+coverage:
+  paths:
+    - lcov.info
+testExecutionTime:
+  if: true
+comment:
+  if: is_pull_request
+summary:
+  if: true
+report:
+  if: is_default_branch
+  datastores:
+    - artifact://${GITHUB_REPOSITORY}
+diff:
+  datastores:
+    - artifact://${GITHUB_REPOSITORY}

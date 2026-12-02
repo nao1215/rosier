@@ -1,0 +1,80 @@
+# rosier: de strings (Project Fluent). See locales/en.ftl for the reference.
+
+app-title = Rosier
+app-generic = Foto- und Videobetrachter
+app-description = Schneller Betrachter für riesige Ordner voller Fotos und Videos. Bis zu vier gleichzeitig.
+
+onboard-folders-title = Wo sind deine Fotos und Videos?
+onboard-folders-body = Unterordner sind enthalten. Weitere kannst du später hinzufügen.
+onboard-folders-add = Ordner hinzufügen…
+onboard-folders-none = Keine Ordner gewählt
+onboard-folders-remove = Entfernen
+onboard-folders-register = rosier zum Anwendungsmenü hinzufügen
+onboard-folders-next = Öffnen
+
+side-library = Mediathek
+side-all = Alle Medien
+side-favorites = Favoriten
+side-sources = Ordner
+side-hidden = Ausgeblendete Ordner
+side-show = Wieder einblenden
+side-add = Ordner hinzufügen…
+
+tool-sort-name = Name
+tool-sort-date = Datum
+tool-sort-size = Größe
+tool-view-grid = Übersicht
+
+grid-items = { $count ->
+    [one] { $n } Element
+   *[other] { $n } Elemente
+}
+grid-empty = Keine Treffer.
+grid-loading = Mediathek wird geöffnet…
+grid-unreadable = Nicht lesbar
+grid-pick-banner = Datei anklicken, um ihren Ordner in Bereich { $n } abzuspielen
+grid-pip-banner = Datei anklicken, um sie im Bild-im-Bild-Bereich abzuspielen
+grid-pick-cancel = Abbrechen
+
+pane-empty-title = Bereich { $n } ist leer
+pane-empty-pick = Aus Mediathek wählen
+pane-loading = Wird geladen…
+pane-error = Datei kann nicht abgespielt werden
+pane-secs = { $n } s
+
+status-thumbs = Vorschaubilder werden erstellt ({ $n })
+status-rescan = Neu eingelesen: { $added } neu, { $gone } entfernt
+status-index-error = Mediathek konnte nicht gelesen werden: { $error }
+status-rescan-error = Erneutes Einlesen fehlgeschlagen: { $error }
+
+help-title = Tastenkürzel
+help-browse = Mediathek
+help-player = Player
+help-move = Auswahl bewegen
+help-page = Seite hoch oder runter
+help-open = Öffnen
+help-fav = Favorit
+help-tiles = Kachelgröße
+help-sidebar = Seitenleiste ein- oder ausblenden
+help-split = 1, 2 oder 4 Bereiche
+help-play = Wiedergabe, Pause, Diashow
+help-prevnext = Zurück oder weiter
+help-zoom = Zoom
+help-zoomreset = An Bereich anpassen
+help-seek = 10 s zurück oder vor
+help-volume = Lautstärke
+help-interval = Diashow-Intervall
+help-nextpane = Nächster Bereich
+help-shuffle = Zufällig
+help-pip = Bild im Bild
+help-full = Vollbild
+help-back = Zurück zur Mediathek
+help-close = Mit ? oder Esc schließen
+
+key-wheel = Mausrad
+key-ctrl = Strg
+key-space = Leertaste
+key-enter = Eingabe
+key-esc = Esc
+key-pgup = Bild ↑
+key-pgdn = Bild ↓

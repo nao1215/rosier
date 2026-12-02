@@ -1,0 +1,173 @@
+//! Icons compiled into the binary and served to gpui's `svg()` element.
+//! From Lucide (ISC License, see third_party/), drawn at stroke 1.5 and
+//! tinted at render time.
+
+use std::borrow::Cow;
+
+use anyhow::Result;
+use gpui::{AssetSource, SharedString};
+
+pub struct Assets;
+
+fn bytes(path: &str) -> Option<&'static [u8]> {
+    Some(match path {
+        "icons/check.svg" => include_bytes!("../assets/icons/check.svg"),
+        "icons/chevron.svg" => include_bytes!("../assets/icons/chevron.svg"),
+        "icons/close.svg" => include_bytes!("../assets/icons/close.svg"),
+        "icons/film.svg" => include_bytes!("../assets/icons/film.svg"),
+        "icons/folder.svg" => include_bytes!("../assets/icons/folder.svg"),
+        "icons/fullscreen.svg" => include_bytes!("../assets/icons/fullscreen.svg"),
+        "icons/grid.svg" => include_bytes!("../assets/icons/grid.svg"),
+        "icons/heart.svg" => include_bytes!("../assets/icons/heart.svg"),
+        "icons/heart-fill.svg" => include_bytes!("../assets/icons/heart-fill.svg"),
+        "icons/image.svg" => include_bytes!("../assets/icons/image.svg"),
+        "icons/languages.svg" => include_bytes!("../assets/icons/languages.svg"),
+        "icons/library.svg" => include_bytes!("../assets/icons/library.svg"),
+        "icons/minus.svg" => include_bytes!("../assets/icons/minus.svg"),
+        "icons/mute.svg" => include_bytes!("../assets/icons/mute.svg"),
+        "icons/next.svg" => include_bytes!("../assets/icons/next.svg"),
+        "icons/pause.svg" => include_bytes!("../assets/icons/pause.svg"),
+        "icons/pip.svg" => include_bytes!("../assets/icons/pip.svg"),
+        "icons/play.svg" => include_bytes!("../assets/icons/play.svg"),
+        "icons/plus.svg" => include_bytes!("../assets/icons/plus.svg"),
+        "icons/prev.svg" => include_bytes!("../assets/icons/prev.svg"),
+        "icons/shuffle.svg" => include_bytes!("../assets/icons/shuffle.svg"),
+        "icons/sidebar.svg" => include_bytes!("../assets/icons/sidebar.svg"),
+        "icons/slideshow.svg" => include_bytes!("../assets/icons/slideshow.svg"),
+        "icons/split1.svg" => include_bytes!("../assets/icons/split1.svg"),
+        "icons/split2.svg" => include_bytes!("../assets/icons/split2.svg"),
+        "icons/split2v.svg" => include_bytes!("../assets/icons/split2v.svg"),
+        "icons/split4.svg" => include_bytes!("../assets/icons/split4.svg"),
+        "icons/tiles-large.svg" => include_bytes!("../assets/icons/tiles-large.svg"),
+        "icons/tiles-small.svg" => include_bytes!("../assets/icons/tiles-small.svg"),
+        "icons/timer.svg" => include_bytes!("../assets/icons/timer.svg"),
+        "icons/volume.svg" => include_bytes!("../assets/icons/volume.svg"),
+        _ => return None,
+    })
+}
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        Ok(bytes(path).map(Cow::Borrowed))
+    }
+
+    fn list(&self, _path: &str) -> Result<Vec<SharedString>> {
+        Ok(Vec::new())
+    }
+}
+
+/// Icon names, so a typo is a compile error instead of a blank square.
+#[derive(Clone, Copy)]
+pub enum Icon {
+    Check,
+    Chevron,
+    Close,
+    Film,
+    Folder,
+    Fullscreen,
+    Grid,
+    Heart,
+    HeartFill,
+    Image,
+    Languages,
+    Library,
+    Minus,
+    Mute,
+    Next,
+    Pause,
+    Pip,
+    Play,
+    Plus,
+    Prev,
+    Shuffle,
+    Sidebar,
+    Slideshow,
+    Split1,
+    Split2,
+    Split2v,
+    Split4,
+    TilesLarge,
+    TilesSmall,
+    Timer,
+    Volume,
+}
+
+impl Icon {
+    pub fn path(self) -> &'static str {
+        match self {
+            Icon::Check => "icons/check.svg",
+            Icon::Chevron => "icons/chevron.svg",
+            Icon::Close => "icons/close.svg",
+            Icon::Film => "icons/film.svg",
+            Icon::Folder => "icons/folder.svg",
+            Icon::Fullscreen => "icons/fullscreen.svg",
+            Icon::Grid => "icons/grid.svg",
+            Icon::Heart => "icons/heart.svg",
+            Icon::HeartFill => "icons/heart-fill.svg",
+            Icon::Image => "icons/image.svg",
+            Icon::Languages => "icons/languages.svg",
+            Icon::Library => "icons/library.svg",
+            Icon::Minus => "icons/minus.svg",
+            Icon::Mute => "icons/mute.svg",
+            Icon::Next => "icons/next.svg",
+            Icon::Pause => "icons/pause.svg",
+            Icon::Pip => "icons/pip.svg",
+            Icon::Play => "icons/play.svg",
+            Icon::Plus => "icons/plus.svg",
+            Icon::Prev => "icons/prev.svg",
+            Icon::Shuffle => "icons/shuffle.svg",
+            Icon::Sidebar => "icons/sidebar.svg",
+            Icon::Slideshow => "icons/slideshow.svg",
+            Icon::Split1 => "icons/split1.svg",
+            Icon::Split2 => "icons/split2.svg",
+            Icon::Split2v => "icons/split2v.svg",
+            Icon::Split4 => "icons/split4.svg",
+            Icon::TilesLarge => "icons/tiles-large.svg",
+            Icon::TilesSmall => "icons/tiles-small.svg",
+            Icon::Timer => "icons/timer.svg",
+            Icon::Volume => "icons/volume.svg",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_icon_resolves() {
+        use super::*;
+        for p in [
+            Icon::Check,
+            Icon::Chevron,
+            Icon::Close,
+            Icon::Film,
+            Icon::Folder,
+            Icon::Fullscreen,
+            Icon::Grid,
+            Icon::Heart,
+            Icon::HeartFill,
+            Icon::Image,
+            Icon::Library,
+            Icon::Minus,
+            Icon::Mute,
+            Icon::Next,
+            Icon::Pause,
+            Icon::Pip,
+            Icon::Play,
+            Icon::Plus,
+            Icon::Prev,
+            Icon::Shuffle,
+            Icon::Sidebar,
+            Icon::Slideshow,
+            Icon::Split1,
+            Icon::Split2,
+            Icon::Split2v,
+            Icon::Split4,
+            Icon::TilesLarge,
+            Icon::TilesSmall,
+            Icon::Timer,
+            Icon::Volume,
+        ] {
+            assert!(bytes(p.path()).is_some(), "{}", p.path());
+        }
+    }
+}

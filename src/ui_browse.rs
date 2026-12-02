@@ -1,0 +1,856 @@
+//! The library browser: sidebar, toolbar, grid of tiles, status bar.
+
+use gpui::{AnyElement, ClickEvent, Context, MouseButton, SharedString, Window, div, img, list, prelude::*, px};
+
+use crate::assets::Icon;
+use crate::i18n::{t, tf};
+use crate::media::Kind;
+use crate::ui::{button, glass, glass_sheen, icon, segment, segmented};
+use crate::{KindFilter, Rosier, Scope, SortBy, grid, human_size, theme, thousands};
+
+impl Rosier {
+    pub(crate) fn render_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let vp = window.viewport_size();
+        let side_w = if self.sidebar_visible { theme::SIDEBAR_W + theme::GUTTER } else { 0.0 };
+        let main_w = f32::from(vp.width) - side_w - 2.0 * theme::GUTTER;
+        let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
+        let target = self.tile_size;
+        self.cols = ((avail + theme::TILE_GAP) / (target + theme::TILE_GAP)).floor().max(1.0) as usize;
+        self.cell_w = ((avail + theme::TILE_GAP) / self.cols as f32).floor();
+        self.grid_h = f32::from(vp.height) - self.titlebar_h - 2.0 * theme::GUTTER - theme::STATUS_H - 16.0;
+        self.update_ambient(cx);
+        // Thumbnails at least as sharp as the tiles they fill.
+        let side = crate::thumb::side_for(self.cell_w * window.scale_factor());
+        self.set_thumb_side(side, cx);
+        self.ensure_rows();
+        // Rows are laid out after this returns; send their wanted thumbnails
+        // to the workers once the frame is done.
+        cx.defer_in(window, |this, _, _| this.flush_wanted());
+
+        // Rows drawn this frame re-fill these.
+        self.visible.clear();
+        self.wanted.clear();
+
+        let view = cx.entity();
+        let grid: AnyElement = if self.loaded && self.shown.is_empty() && !self.indexing {
+            div()
+                .flex_grow()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme::text_faint())
+                .child(t("grid.empty"))
+                .into_any_element()
+        } else {
+            let zoom_view = cx.entity().downgrade();
+            div()
+                .relative()
+                .flex_grow()
+                .flex()
+                .flex_col()
+                // Inset from the panel's rounded corners: gpui clips to the
+                // rectangle, so tiles must not reach into the corners.
+                .pt(px(8.0))
+                .pb(px(4.0))
+                .child(
+                    list(self.list.clone(), move |ix, _window, app| {
+                        view.update(app, |this, cx| this.render_row(ix, cx))
+                    })
+                    .flex_grow(),
+                )
+                .children(self.scrollbar(cx))
+                // Ctrl + wheel resizes tiles. Caught in the capture phase so
+                // the list does not scroll at the same time.
+                .child(
+                    gpui::canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, _| {
+                            window.on_mouse_event(move |ev: &gpui::ScrollWheelEvent, phase, _window, app| {
+                                if phase != gpui::DispatchPhase::Capture
+                                    || !ev.modifiers.control
+                                    || !bounds.contains(&ev.position)
+                                {
+                                    return;
+                                }
+                                let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
+                                if dy == 0.0 {
+                                    return;
+                                }
+                                let _ = zoom_view.update(app, |this, cx| {
+                                    let step = if dy > 0.0 { 1.08 } else { 1.0 / 1.08 };
+                                    // Zoom around the tile under the pointer: it stays put.
+                                    let py = f32::from(ev.position.y - bounds.origin.y);
+                                    let pxx = f32::from(ev.position.x - bounds.origin.x) - theme::GRID_PAD;
+                                    this.resize_anchor = this.anchor_at(pxx, py);
+                                    this.tile_size = (this.tile_size * step).clamp(theme::TILE_MIN, theme::TILE_MAX);
+                                    this.rows_dirty = true;
+                                    cx.notify();
+                                });
+                                app.stop_propagation();
+                            });
+                        },
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+                .into_any_element()
+        };
+
+        // PiP open: files clicked here go to a PiP pane; pick which.
+        let pip_banner = self.pip.is_some().then(|| {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .px(px(theme::GRID_PAD))
+                .h(px(40.0))
+                .flex_none()
+                .bg(theme::accent_soft())
+                .border_b_1()
+                .border_color(theme::line())
+                .text_sm()
+                .child(icon(Icon::Pip, 16.0, theme::accent()))
+                .child(div().flex_grow().child(t("grid.pip_banner")))
+                .child(segmented().children((0..self.panes.len()).map(|k| {
+                    segment(("pip-target", k), self.focused == k).h(px(22.0)).child((k + 1).to_string()).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.set_focus(k);
+                            cx.notify();
+                        }),
+                    )
+                })))
+        });
+        let banner = self.picking_for.map(|ix| {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .px(px(theme::GRID_PAD))
+                .h(px(40.0))
+                .flex_none()
+                .bg(theme::accent_soft())
+                .text_sm()
+                .child(icon(Icon::Split4, 16.0, theme::accent()))
+                .child(div().flex_grow().child(tf("grid.pick_banner", &[("n", (ix + 1).to_string())])))
+                .child(
+                    button("pick-cancel")
+                        .child(t("grid.pick_cancel"))
+                        .on_click(cx.listener(|this, _, _, cx| this.go_split(cx))),
+                )
+        });
+
+        // Ambient backdrop: the selection, blurred to a wash of its colors,
+        // under a scrim. The glass panels float over it.
+        let backdrop = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .children(
+                self.ambient
+                    .clone()
+                    .map(|a| img(a).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill)),
+            )
+            .child(div().absolute().top_0().left_0().size_full().bg(theme::backdrop_scrim()));
+
+        let grid_panel = div()
+            .flex_grow()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .rounded(px(theme::R_PANEL))
+            .bg(theme::glass_deep())
+            .border_1()
+            .border_color(theme::glass_edge())
+            .overflow_hidden()
+            .children(pip_banner)
+            .children(banner)
+            .child(grid)
+            .child(self.render_status(cx));
+
+        div()
+            .relative()
+            .size_full()
+            .bg(theme::stage())
+            .child(backdrop)
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .flex_row()
+                    .gap(px(theme::GUTTER))
+                    .p(px(theme::GUTTER))
+                    .when(self.sidebar_visible, |d| d.child(self.render_sidebar(cx)))
+                    .child(div().flex_grow().min_w_0().h_full().flex().flex_col().child(grid_panel)),
+            )
+            .into_any_element()
+    }
+
+    fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        // Rows with a hover action (`group` set) swap their count for the
+        // action in the same right-hand spot, so counts stay in one column.
+        let item = |id: SharedString,
+                    ic: Icon,
+                    label: String,
+                    count: usize,
+                    active: bool,
+                    indent: f32,
+                    group: Option<&'static str>| {
+            let count_el = div().flex_none().text_xs().text_color(theme::text_faint()).child(thousands(count));
+            let count_el = match group {
+                Some(g) => count_el.group_hover(g, |s| s.opacity(0.0)),
+                None => count_el,
+            };
+            div()
+                .id(id)
+                .relative()
+                .when_some(group, |d, g| d.group(g))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .h(px(theme::ROW_H))
+                .mb(px(2.0))
+                .pl(px(10.0 + indent))
+                .pr_2()
+                .mx_2()
+                .rounded(px(theme::RADIUS))
+                .text_sm()
+                .cursor_pointer()
+                .border_1()
+                .when(active, |d| {
+                    d.bg(theme::raised_active()).border_color(theme::glass_edge()).text_color(theme::text())
+                })
+                .when(!active, |d| {
+                    d.border_color(gpui::rgba(0x00000000))
+                        .text_color(theme::text_dim())
+                        .hover(|s| s.bg(theme::raised()).text_color(theme::text()))
+                })
+                .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_faint() }))
+                .child(div().flex_grow().truncate().child(label))
+                .child(count_el)
+        };
+        let section = |label: &'static str| {
+            div()
+                .px_4()
+                .pt(px(20.0))
+                .pb(px(8.0))
+                .text_xs()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme::text_faint())
+                .child(label)
+        };
+
+        let mut rows: Vec<AnyElement> = Vec::new();
+        // "Library" header with the kind filter beside it, as three icons.
+        let kinds =
+            [(KindFilter::All, Icon::Library), (KindFilter::Photos, Icon::Image), (KindFilter::Videos, Icon::Film)];
+        rows.push(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .pl_4()
+                .pr_3()
+                .pt(px(16.0))
+                .pb(px(6.0))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme::text_faint())
+                        .child(t("side.library")),
+                )
+                .child(segmented().children(kinds.into_iter().map(|(k, ic)| {
+                    let on = self.kind == k;
+                    segment(SharedString::from(format!("kind-{k:?}")), on)
+                        .h(px(22.0))
+                        .px_1p5()
+                        .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.kind = k;
+                            this.recompute_shown();
+                            cx.notify();
+                        }))
+                })))
+                .into_any_element(),
+        );
+        rows.push(
+            item(
+                "side-all".into(),
+                Icon::Library,
+                t("side.all").into(),
+                self.entries.len(),
+                self.scope == Scope::All,
+                0.0,
+                None,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::All, cx)))
+            .into_any_element(),
+        );
+        let fav_count = self.favorites.iter().filter(|id| self.id_index.contains_key(id)).count();
+        rows.push(
+            item(
+                "side-fav".into(),
+                Icon::Heart,
+                t("side.favorites").into(),
+                fav_count,
+                self.scope == Scope::Favorites,
+                0.0,
+                None,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Favorites, cx)))
+            .into_any_element(),
+        );
+        rows.push(section(t("side.sources")).into_any_element());
+        for (si, src) in self.sources.iter().enumerate() {
+            let path = src.path.clone();
+            let active = self.scope == Scope::Folder(path.clone());
+            let id = src.id;
+            rows.push(
+                item(
+                    format!("side-src-{si}").into(),
+                    Icon::Folder,
+                    grid::source_name(src),
+                    self.source_counts.get(si).copied().unwrap_or(0),
+                    active,
+                    0.0,
+                    Some("side-src"),
+                )
+                .child(
+                    div()
+                        .id(("side-remove", si))
+                        .absolute()
+                        .right(px(8.0))
+                        .p_0p5()
+                        .rounded(px(4.0))
+                        .opacity(0.0)
+                        .group_hover("side-src", |s| s.opacity(1.0))
+                        .hover(|s| s.bg(theme::raised_hover()))
+                        .child(icon(Icon::Close, 12.0, theme::text_dim()))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.remove_source(id, cx);
+                        })),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(path.clone()), cx)))
+                .into_any_element(),
+            );
+            if !self.collapsed.contains(&src.id) {
+                for (fi, f) in self.side_folders.get(si).map(|v| v.as_slice()).unwrap_or(&[]).iter().enumerate() {
+                    let p = f.path.clone();
+                    let active = self.scope == Scope::Folder(p.clone());
+                    let hide_path = p.clone();
+                    rows.push(
+                        item(
+                            format!("side-f-{si}-{fi}").into(),
+                            Icon::Folder,
+                            f.name.clone(),
+                            f.count,
+                            active,
+                            16.0,
+                            Some("side-sub"),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("side-hide-{si}-{fi}")))
+                                .absolute()
+                                .right(px(8.0))
+                                .p_0p5()
+                                .rounded(px(4.0))
+                                .opacity(0.0)
+                                .group_hover("side-sub", |s| s.opacity(1.0))
+                                .hover(|s| s.bg(theme::raised_hover()))
+                                .child(icon(Icon::Close, 12.0, theme::text_dim()))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.set_hidden(hide_path.clone(), true, cx);
+                                })),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(p.clone()), cx)))
+                        .into_any_element(),
+                    );
+                }
+            }
+        }
+
+        if !self.excluded.is_empty() {
+            rows.push(section(t("side.hidden")).into_any_element());
+            for (k, x) in self.excluded.iter().enumerate() {
+                let path = x.clone();
+                let name = grid::folder_title(x, &self.sources);
+                rows.push(
+                    div()
+                        .id(("side-hidden", k))
+                        .group("side-hidden")
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .h(px(28.0))
+                        .pl(px(10.0))
+                        .pr_2()
+                        .mx_2()
+                        .rounded(px(theme::RADIUS))
+                        .text_xs()
+                        .text_color(theme::text_faint())
+                        .child(icon(Icon::Folder, 14.0, theme::text_faint()))
+                        .child(div().flex_grow().truncate().line_through().child(name))
+                        .child(
+                            div()
+                                .id(("side-show", k))
+                                .flex_none()
+                                .px_1p5()
+                                .rounded(px(4.0))
+                                .text_color(theme::text_dim())
+                                .opacity(0.0)
+                                .group_hover("side-hidden", |s| s.opacity(1.0))
+                                .hover(|s| s.bg(theme::raised_hover()).text_color(theme::text()))
+                                .child(t("side.show"))
+                                .on_click(cx.listener(move |this, _, _, cx| this.set_hidden(path.clone(), false, cx))),
+                        )
+                        .into_any_element(),
+                );
+            }
+        }
+
+        glass(theme::R_PANEL)
+            .w(px(theme::SIDEBAR_W))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(glass_sheen(theme::R_PANEL))
+            .child(div().h(px(4.0)).flex_none())
+            .child(div().id("sidebar-scroll").flex_grow().overflow_y_scroll().pb_2().children(rows))
+            .child(
+                div()
+                    .p_2()
+                    .border_t_1()
+                    .border_color(theme::line())
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .child(
+                        button("side-add")
+                            .flex_grow()
+                            .justify_start()
+                            .child(icon(Icon::Plus, 16.0, theme::text_dim()))
+                            .child(t("side.add"))
+                            .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
+                    )
+                    .child(
+                        button("side-lang")
+                            .flex_none()
+                            .w(px(theme::CONTROL_H))
+                            .px_0()
+                            .justify_center()
+                            .when(self.lang_menu, |b| b.bg(theme::raised_active()))
+                            .child(icon(Icon::Languages, 16.0, theme::text_dim()))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.lang_menu = !this.lang_menu;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .children(self.lang_menu.then(|| {
+                let cur = crate::i18n::current();
+                div()
+                    .id("lang-menu")
+                    // Clicks on the list must not reach the folder rows below.
+                    .occlude()
+                    .absolute()
+                    .right(px(8.0))
+                    .bottom(px(52.0))
+                    .w(px(208.0))
+                    .p_1()
+                    .flex()
+                    .flex_col()
+                    .rounded(px(theme::RADIUS + 4.0))
+                    .bg(gpui::rgba(0x1c1c21f2))
+                    .border_1()
+                    .border_color(theme::glass_edge())
+                    .shadow_lg()
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        this.lang_menu = false;
+                        cx.notify();
+                    }))
+                    .children(crate::i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
+                        div()
+                            .id(("lang", i))
+                            .h(px(theme::ROW_H))
+                            .px_2()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .rounded(px(theme::R_SMALL))
+                            .text_sm()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme::raised_hover()))
+                            .child(
+                                div()
+                                    .w(px(16.0))
+                                    .flex_none()
+                                    .when(i == cur, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
+                            )
+                            .child(
+                                div()
+                                    .flex_grow()
+                                    .text_color(if i == cur { theme::text() } else { theme::text_dim() })
+                                    .child(*name),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_language(i, cx)))
+                    }))
+            }))
+            .into_any_element()
+    }
+
+    /// Bottom bar: sidebar toggle and where we are on the left; sort order
+    /// and tile size on the right.
+    fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        // Where we are, as a quiet breadcrumb: source / folder / subfolder.
+        let crumbs: Vec<String> = match &self.scope {
+            Scope::All => vec![t("side.all").into()],
+            Scope::Favorites => vec![t("side.favorites").into()],
+            Scope::Folder(p) => grid::folder_title(p, &self.sources).split(" / ").map(String::from).collect(),
+        };
+        let last = crumbs.len().saturating_sub(1);
+        let mut title = div().flex().flex_row().items_center().gap_1().min_w_0().flex_shrink().overflow_hidden();
+        for (k, c) in crumbs.into_iter().enumerate() {
+            if k > 0 {
+                title = title.child(icon(Icon::Chevron, 12.0, theme::text_faint()));
+            }
+            title = title.child(
+                div()
+                    .truncate()
+                    .when(k == last, |d| d.text_color(theme::text()))
+                    .when(k != last, |d| d.text_color(theme::text_faint()))
+                    .child(c),
+            );
+        }
+        let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
+        if self.pending > 0 {
+            meta.push(tf("status.thumbs", &[("n", self.pending.to_string())]));
+        }
+        if !self.loaded {
+            meta.push(t("grid.loading").into());
+        }
+        let toggle = button("sidebar-toggle")
+            .h(px(24.0))
+            .px_1p5()
+            .child(icon(Icon::Sidebar, 16.0, if self.sidebar_visible { theme::text_faint() } else { theme::text() }))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.sidebar_visible = !this.sidebar_visible;
+                cx.notify();
+            }));
+        let sorts = [
+            (SortBy::Name, t("tool.sort.name")),
+            (SortBy::Date, t("tool.sort.date")),
+            (SortBy::Size, t("tool.sort.size")),
+        ];
+        let sort_ctl = segmented().children(sorts.into_iter().map(|(s, label)| {
+            segment(SharedString::from(format!("sort-{s:?}")), self.sort == s).h(px(20.0)).child(label).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.sort = s;
+                    this.recompute_shown();
+                    cx.notify();
+                }),
+            )
+        }));
+        let range = theme::TILE_MAX - theme::TILE_MIN;
+        let size_ctl = div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .child(icon(Icon::TilesSmall, 14.0, theme::text_faint()))
+            .child(div().w(px(96.0)).child(self.slider(
+                "tile-size".into(),
+                ((self.tile_size - theme::TILE_MIN) / range) as f64,
+                false,
+                crate::ui_split::SliderStyle::on_chrome(),
+                cx,
+                move |this, f| {
+                    this.tile_size = theme::TILE_MIN + f as f32 * range;
+                    this.rows_dirty = true;
+                },
+            )))
+            .child(icon(Icon::TilesLarge, 16.0, theme::text_faint()));
+        div()
+            .h(px(theme::STATUS_H + 4.0))
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .pl(px(6.0))
+            .pr(px(theme::GRID_PAD))
+            .bg(theme::glass_fill())
+            .border_t_1()
+            .border_color(theme::line())
+            .text_xs()
+            .text_color(theme::text_dim())
+            .child(toggle)
+            .child(title)
+            .child(div().flex_none().text_color(theme::text_faint()).child(meta.join(" · ")))
+            .child(div().flex_grow())
+            .child(sort_ctl)
+            .child(size_ctl)
+            .into_any_element()
+    }
+
+    /// A thin scrollbar on the grid's right edge: shows how far down the
+    /// library you are, and can be dragged or clicked to jump.
+    ///
+    /// Rows all have the same height, so the position is computed from the
+    /// row count instead of the list's measured (partial) heights.
+    fn scrollbar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let row_h = self.cell_w.max(1.0);
+        let rows = self.rows.rows.len();
+        let view_h = f32::from(self.list.viewport_bounds().size.height);
+        let content = rows as f32 * row_h;
+        if view_h <= 0.0 || content <= view_h + 1.0 {
+            return None;
+        }
+        let max_scroll = content - view_h;
+        let top = self.list.logical_scroll_top();
+        let top_px = (top.item_ix as f32 * row_h + f32::from(top.offset_in_item)).min(max_scroll);
+        let dragging = self.scroll_drag.is_some();
+        let list = self.list.clone();
+        let view = cx.entity().downgrade();
+        Some(
+            div()
+                .absolute()
+                .top(px(8.0))
+                .bottom(px(4.0))
+                .right(px(1.0))
+                .w(px(10.0))
+                .child(
+                    gpui::canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, _| {
+                            let track_h = f32::from(bounds.size.height);
+                            let thumb_h = (track_h * view_h / content).clamp(32.0_f32.min(track_h), track_h);
+                            let room = (track_h - thumb_h).max(1.0);
+                            let thumb_y = room * top_px / max_scroll;
+                            let thumb = gpui::Bounds::new(
+                                gpui::point(bounds.origin.x + px(3.0), bounds.origin.y + px(thumb_y)),
+                                gpui::size(px(4.0), px(thumb_h)),
+                            );
+                            let color = if dragging { gpui::rgba(0xffffffa0) } else { gpui::rgba(0xffffff50) };
+                            window.paint_quad(gpui::fill(thumb, color).corner_radii(px(2.0)));
+
+                            // Scroll so the thumb's top sits at `y` minus `grab`.
+                            let scroll_to = {
+                                let list = list.clone();
+                                move |y: f32, grab: f32| {
+                                    let f = ((y - f32::from(bounds.origin.y) - grab) / room).clamp(0.0, 1.0);
+                                    let target = f * max_scroll;
+                                    let ix = (target / row_h).floor();
+                                    list.scroll_to(gpui::ListOffset {
+                                        item_ix: ix as usize,
+                                        offset_in_item: px(target - ix * row_h),
+                                    });
+                                }
+                            };
+                            {
+                                let view = view.clone();
+                                let scroll_to = scroll_to.clone();
+                                window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, _, app| {
+                                    if phase != gpui::DispatchPhase::Bubble
+                                        || ev.button != MouseButton::Left
+                                        || !bounds.contains(&ev.position)
+                                    {
+                                        return;
+                                    }
+                                    let y = f32::from(ev.position.y);
+                                    let on_thumb = thumb.contains(&ev.position);
+                                    // Grabbing the thumb keeps the grab point; clicking
+                                    // the track centres the thumb there.
+                                    let grab = if on_thumb { y - f32::from(thumb.origin.y) } else { thumb_h / 2.0 };
+                                    if !on_thumb {
+                                        scroll_to(y, grab);
+                                    }
+                                    let _ = view.update(app, |this, cx| {
+                                        this.scroll_drag = Some(grab);
+                                        cx.notify();
+                                    });
+                                    app.stop_propagation();
+                                });
+                            }
+                            {
+                                let view = view.clone();
+                                window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, app| {
+                                    if phase != gpui::DispatchPhase::Bubble {
+                                        return;
+                                    }
+                                    let Some(Some(grab)) = view.read_with(app, |this, _| this.scroll_drag).ok() else {
+                                        return;
+                                    };
+                                    if ev.pressed_button != Some(MouseButton::Left) {
+                                        let _ = view.update(app, |this, cx| {
+                                            this.scroll_drag = None;
+                                            cx.notify();
+                                        });
+                                        return;
+                                    }
+                                    scroll_to(f32::from(ev.position.y), grab);
+                                    let _ = view.update(app, |_, cx| cx.notify());
+                                });
+                            }
+                            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, _, _, app| {
+                                if ev.button == MouseButton::Left {
+                                    let _ = view.update(app, |this, cx| {
+                                        if this.scroll_drag.take().is_some() {
+                                            cx.notify();
+                                        }
+                                    });
+                                }
+                            });
+                        },
+                    )
+                    .size_full(),
+                )
+                .into_any_element(),
+        )
+    }
+
+    pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        if self.scope != scope {
+            self.scope = scope;
+            self.recompute_shown();
+            self.list.scroll_to(gpui::ListOffset { item_ix: 0, offset_in_item: px(0.0) });
+            self.selected = None;
+        }
+        cx.notify();
+    }
+
+    /// Draws grid row `ix` and queues thumbnails for its tiles. The list
+    /// calls this for rows on screen and in the overdraw band.
+    pub(crate) fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(items) = self.rows.rows.get(ix).cloned() else { return div().into_any_element() };
+        for &i in &items {
+            self.visible.insert(i);
+            if self.needs_thumb(i) {
+                self.wanted.push_back(i);
+            }
+        }
+        let tiles: Vec<AnyElement> = items.iter().map(|&i| self.tile(i, cx)).collect();
+        div().flex().flex_row().px(px(theme::GRID_PAD)).pb(px(theme::TILE_GAP)).children(tiles).into_any_element()
+    }
+
+    /// One square tile: the thumbnail cropped to fill it, name and size on
+    /// hover, a ring when selected, a heart when it is a favorite.
+    fn tile(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
+        let entry = &self.entries[i];
+        let side = self.cell_w - theme::TILE_GAP;
+        let thumb = match self.thumbs.get(&i) {
+            Some(image) => {
+                // Cover: the shorter side fills the tile and the tile clips
+                // the rest. Sized by hand; object_fit did not constrain.
+                let sz = image.size(0);
+                let (w, h) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
+                let scale = (side / w).max(side / h);
+                img(image.clone()).w(px(w * scale)).h(px(h * scale)).flex_none().into_any_element()
+            }
+            None if self.failed.contains(&i) => {
+                div().text_xs().text_color(theme::text_faint()).child(t("grid.unreadable")).into_any_element()
+            }
+            None => div().into_any_element(),
+        };
+        let name = entry.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let info = div()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .w_full()
+            .px_2()
+            .py_1p5()
+            .bg(gpui::linear_gradient(
+                0.0,
+                gpui::linear_color_stop(gpui::rgba(0x000000d0), 0.0),
+                gpui::linear_color_stop(gpui::rgba(0x00000000), 1.0),
+            ))
+            .text_xs()
+            .text_color(gpui::white())
+            .opacity(0.0)
+            .group_hover("tile", |s| s.opacity(1.0))
+            .child(div().truncate().child(name))
+            .child(div().text_color(gpui::rgba(0xffffffb0)).child(human_size(entry.size)));
+        let video_badge = (entry.kind == Kind::Video).then(|| {
+            div().absolute().top(px(6.0)).left(px(6.0)).p_1().rounded(px(4.0)).bg(theme::scrim_light()).child(icon(
+                Icon::Play,
+                10.0,
+                gpui::white(),
+            ))
+        });
+        // Heart: always shown for favorites, on hover otherwise; click toggles.
+        let is_fav = self.is_favorite(i);
+        let fav = div()
+            .id(("tile-fav", i))
+            .absolute()
+            .top(px(6.0))
+            .right(px(6.0))
+            .p_1()
+            .rounded_full()
+            .bg(theme::scrim_light())
+            .cursor_pointer()
+            .hover(|s| s.bg(theme::scrim()))
+            .when(!is_fav, |d| d.opacity(0.0).group_hover("tile", |s| s.opacity(1.0)))
+            .child(icon(
+                if is_fav { Icon::HeartFill } else { Icon::Heart },
+                14.0,
+                if is_fav { theme::accent_hover() } else { gpui::rgba(0xffffffe0) },
+            ))
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_favorite(i, cx);
+            }));
+        let selected = self.selected == Some(i);
+        div()
+            .id(("tile", i))
+            .group("tile")
+            .relative()
+            .flex_none()
+            .w(px(side))
+            .h(px(side))
+            .mr(px(theme::TILE_GAP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .rounded(px(2.0))
+            .bg(theme::raised())
+            .cursor_pointer()
+            .child(thumb)
+            .children(video_badge)
+            .child(fav)
+            .child(info)
+            .children(selected.then(|| {
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .rounded(px(2.0))
+                    .border_3()
+                    .border_color(theme::accent())
+                    .child(div().size_full().border_1().border_color(gpui::rgba(0x00000080)))
+            }))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                // Click plays the file in the pane being picked for, or else
+                // in the focused pane.
+                this.selected = Some(i);
+                this.open(i, cx);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+}

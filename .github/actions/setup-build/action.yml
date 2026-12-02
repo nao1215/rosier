@@ -1,0 +1,56 @@
+name: Set up the rosier build
+description: >
+  Installs the Rust toolchain rust-toolchain.toml names and what each runner
+  needs to build gpui and to build libjpeg-turbo from source (cmake + nasm),
+  which the vendored-turbojpeg feature links statically.
+inputs:
+  components:
+    description: Extra rustup components, comma-separated (for example llvm-tools-preview).
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    # rustup on the runner installs the pinned compiler; no third-party action.
+    - name: Install Rust from rust-toolchain.toml
+      shell: bash
+      env:
+        EXTRA_COMPONENTS: ${{ inputs.components }}
+      run: |
+        channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+        components="rustfmt,clippy${EXTRA_COMPONENTS:+,${EXTRA_COMPONENTS}}"
+        rustup toolchain install "${channel}" --profile minimal --component "${components}" --no-self-update
+        rustc --version
+        cargo --version
+
+    # gpui's X11/Wayland/Vulkan/font back ends link these; cmake and nasm
+    # build libjpeg-turbo with its SIMD code.
+    - name: Install build dependencies (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
+          libfontconfig-dev libfreetype-dev libx11-xcb-dev cmake nasm
+
+    # cmake ships with the Windows image; NASM comes from Chocolatey.
+    - name: Install NASM (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        choco install nasm --no-progress -y
+        "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+    # gpui compiles its Metal shaders at build time. Recent Xcode releases
+    # ship the Metal compiler as a separate download.
+    - name: Install NASM, cmake and the Metal toolchain (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        brew install nasm
+        command -v cmake >/dev/null || brew install cmake
+        if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+          xcodebuild -downloadComponent MetalToolchain
+        fi
+        xcrun -sdk macosx metal --version

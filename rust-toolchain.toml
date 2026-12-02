@@ -1,0 +1,6 @@
+# The compiler CI and the release build with, so a new stable on the day of a
+# tag cannot change what ships. rustup installs it on first use.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

@@ -1,0 +1,38 @@
+[package]
+name = "rosier"
+version = "0.1.0"
+edition = "2024"
+description = "A fast picture and video viewer for large folders"
+license = "MIT"
+repository = "https://github.com/nao1215/rosier"
+# Shipped as release archives, not on crates.io.
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+async-channel = "2.5.0"
+env_logger = "0.11.12"
+fast_image_resize = "6.2.0"
+fluent-bundle = "0.16.0"
+gpui = "0.2.2"
+image = "0.25.10"
+jwalk = "0.9.0"
+libloading = "0.9.1"
+mimalloc = "0.1.52"
+rayon = "1.12.0"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+sys-locale = "0.3.2"
+# Only with the `vendored-turbojpeg` feature: CI and the release build
+# libjpeg-turbo from source (cmake + nasm) and link it statically, so the
+# shipped binaries need no libturbojpeg on the user's system.
+turbojpeg-sys = { version = "1.2.0", default-features = false, features = ["cmake", "pkg-config"], optional = true }
+unic-langid = "0.9.6"
+
+[features]
+# Without it, src/turbo.rs links the system libturbojpeg (2.x or 3.x).
+vendored-turbojpeg = ["dep:turbojpeg-sys"]
+# Measuring subcommands (bench, warm, failures, index, play) for development.
+devtools = []
+
+[build-dependencies]
+winresource = "0.1.34"

@@ -1,0 +1,80 @@
+# rosier: pt-BR strings (Project Fluent). See locales/en.ftl for the reference.
+
+app-title = Rosier
+app-generic = Visualizador de fotos e vídeos
+app-description = Visualizador rápido para pastas enormes de fotos e vídeos. Veja até quatro ao mesmo tempo.
+
+onboard-folders-title = Onde estão suas fotos e vídeos?
+onboard-folders-body = As subpastas são incluídas. Você pode adicionar mais depois.
+onboard-folders-add = Adicionar pasta…
+onboard-folders-none = Nenhuma pasta escolhida
+onboard-folders-remove = Remover
+onboard-folders-register = Adicionar o rosier ao menu de aplicativos
+onboard-folders-next = Abrir
+
+side-library = Biblioteca
+side-all = Todas as mídias
+side-favorites = Favoritos
+side-sources = Pastas
+side-hidden = Pastas ocultas
+side-show = Mostrar novamente
+side-add = Adicionar pasta…
+
+tool-sort-name = Nome
+tool-sort-date = Data
+tool-sort-size = Tamanho
+tool-view-grid = Navegar
+
+grid-items = { $count ->
+    [one] { $n } item
+   *[other] { $n } itens
+}
+grid-empty = Nenhum resultado.
+grid-loading = Abrindo biblioteca…
+grid-unreadable = Não foi possível ler
+grid-pick-banner = Clique em um arquivo para reproduzir a pasta dele no painel { $n }
+grid-pip-banner = Clique em um arquivo para reproduzi-lo no painel picture-in-picture
+grid-pick-cancel = Cancelar
+
+pane-empty-title = O painel { $n } está vazio
+pane-empty-pick = Escolher da biblioteca
+pane-loading = Carregando…
+pane-error = Não foi possível reproduzir este arquivo
+pane-secs = { $n } s
+
+status-thumbs = Criando miniaturas ({ $n })
+status-rescan = Verificado de novo: { $added } novos, { $gone } removidos
+status-index-error = Não foi possível ler a biblioteca: { $error }
+status-rescan-error = Não foi possível verificar de novo: { $error }
+
+help-title = Atalhos de teclado
+help-browse = Biblioteca
+help-player = Player
+help-move = Mover seleção
+help-page = Subir ou descer página
+help-open = Abrir
+help-fav = Favorito
+help-tiles = Tamanho das miniaturas
+help-sidebar = Mostrar ou ocultar barra lateral
+help-split = 1, 2 ou 4 painéis
+help-play = Reproduzir, pausar, iniciar apresentação
+help-prevnext = Anterior ou próximo
+help-zoom = Zoom
+help-zoomreset = Ajustar ao painel
+help-seek = Voltar ou avançar 10 s
+help-volume = Volume
+help-interval = Intervalo da apresentação
+help-nextpane = Próximo painel
+help-shuffle = Aleatório
+help-pip = Picture-in-picture
+help-full = Tela cheia
+help-back = Voltar à biblioteca
+help-close = Pressione ? ou Esc para fechar
+
+key-wheel = Roda
+key-ctrl = Ctrl
+key-space = Espaço
+key-enter = Enter
+key-esc = Esc
+key-pgup = PgUp
+key-pgdn = PgDn

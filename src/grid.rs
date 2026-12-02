@@ -1,0 +1,140 @@
+//! Turns the list of shown files into what the grid draws: rows of `cols`
+//! tiles, one continuous wall with no headers.
+
+use std::path::Path;
+
+use crate::db::Source;
+use crate::media::Entry;
+
+const NOT_SHOWN: (usize, usize) = (usize::MAX, usize::MAX);
+
+#[derive(Default)]
+pub struct Layout {
+    /// Entry indices on each row, left to right.
+    pub rows: Vec<Vec<usize>>,
+    /// For every entry index: (row, column) of its tile, or NOT_SHOWN.
+    place: Vec<(usize, usize)>,
+    /// Entry indices in the order the grid shows them.
+    pub order: Vec<usize>,
+    /// Position of each entry in `order` (usize::MAX when not shown).
+    order_pos: Vec<usize>,
+}
+
+/// Folder title as the user thinks of it: relative to its source, or the
+/// source's own name for files at the source root.
+pub fn folder_title(dir: &Path, sources: &[Source]) -> String {
+    for s in sources {
+        if let Ok(rel) = dir.strip_prefix(&s.path) {
+            let name = source_name(s);
+            return if rel.as_os_str().is_empty() { name } else { format!("{name} / {}", rel.display()) };
+        }
+    }
+    dir.display().to_string()
+}
+
+pub fn source_name(s: &Source) -> String {
+    s.path.file_name().map_or_else(|| s.path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Wraps `shown` (entry indices, already in display order) into rows of
+/// `cols` tiles.
+pub fn build(entries: &[Entry], shown: &[usize], cols: usize) -> Layout {
+    let cols = cols.max(1);
+    let mut layout = Layout {
+        place: vec![NOT_SHOWN; entries.len()],
+        order_pos: vec![usize::MAX; entries.len()],
+        ..Default::default()
+    };
+    for chunk in shown.chunks(cols) {
+        let r = layout.rows.len();
+        for (c, &i) in chunk.iter().enumerate() {
+            layout.place[i] = (r, c);
+            layout.order_pos[i] = layout.order.len();
+            layout.order.push(i);
+        }
+        layout.rows.push(chunk.to_vec());
+    }
+    layout
+}
+
+impl Layout {
+    pub fn contains(&self, i: usize) -> bool {
+        self.place.get(i).is_some_and(|p| *p != NOT_SHOWN)
+    }
+
+    pub fn row_of(&self, i: usize) -> Option<usize> {
+        self.place.get(i).filter(|p| **p != NOT_SHOWN).map(|p| p.0)
+    }
+
+    pub fn position(&self, i: usize) -> Option<usize> {
+        self.order_pos.get(i).copied().filter(|&p| p != usize::MAX)
+    }
+
+    /// The entry `step` rows away, keeping the column where the row is long
+    /// enough (the last row may be short).
+    pub fn vertical(&self, from: usize, step: isize) -> Option<usize> {
+        let (r, c) = *self.place.get(from).filter(|p| **p != NOT_SHOWN)?;
+        let r = r.checked_add_signed(step)?;
+        let items = self.rows.get(r)?;
+        items.get(c.min(items.len().checked_sub(1)?)).copied()
+    }
+
+    /// Like `vertical`, but stops at the first or last row instead of
+    /// failing, for PageUp/PageDown.
+    pub fn vertical_clamped(&self, from: usize, step: isize) -> usize {
+        let Some((r, _)) = self.place.get(from).filter(|p| **p != NOT_SHOWN) else { return from };
+        let last = self.rows.len().saturating_sub(1) as isize;
+        let target = (*r as isize + step).clamp(0, last) - *r as isize;
+        self.vertical(from, target).unwrap_or(from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::Kind;
+    use std::path::PathBuf;
+
+    fn e(p: &str) -> Entry {
+        Entry { id: 0, path: PathBuf::from(p), kind: Kind::Image, size: 0, mtime: 0 }
+    }
+
+    fn entries(n: usize) -> Vec<Entry> {
+        (0..n).map(|i| e(&format!("/s/{i}.jpg"))).collect()
+    }
+
+    #[test]
+    fn wraps_rows_and_moves_between_them() {
+        let l = build(&entries(5), &[0, 1, 2, 3, 4], 2);
+        // [0,1], [2,3], [4]
+        assert_eq!(l.rows, vec![vec![0, 1], vec![2, 3], vec![4]]);
+        assert_eq!(l.row_of(4), Some(2));
+        assert_eq!(l.order, vec![0, 1, 2, 3, 4]);
+        assert_eq!(l.vertical(1, 1), Some(3));
+        // The short last row keeps the nearest column.
+        assert_eq!(l.vertical(3, 1), Some(4));
+        assert_eq!(l.vertical(4, 1), None);
+        assert_eq!(l.vertical(0, -1), None);
+        assert_eq!(l.vertical_clamped(1, 10), 4);
+        assert_eq!(l.vertical_clamped(4, -10), 0);
+    }
+
+    #[test]
+    fn hidden_entries_are_not_placed() {
+        let l = build(&entries(2), &[1], 4);
+        assert!(!l.contains(0));
+        assert!(l.contains(1));
+        assert_eq!(l.rows.len(), 1);
+        assert_eq!(l.vertical(0, 1), None);
+        assert_eq!(l.position(1), Some(0));
+        assert_eq!(l.position(0), None);
+    }
+
+    #[test]
+    fn folder_titles_are_relative_to_their_source() {
+        let s = vec![Source { id: 1, path: PathBuf::from("/media/Pictures") }];
+        assert_eq!(folder_title(Path::new("/media/Pictures"), &s), "Pictures");
+        assert_eq!(folder_title(Path::new("/media/Pictures/2024/Trip"), &s), "Pictures / 2024/Trip");
+        assert_eq!(folder_title(Path::new("/elsewhere"), &s), "/elsewhere");
+    }
+}

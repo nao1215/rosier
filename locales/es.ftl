@@ -1,0 +1,80 @@
+# rosier: es strings (Project Fluent). See locales/en.ftl for the reference.
+
+app-title = Rosier
+app-generic = Visor de fotos y vídeos
+app-description = Visor rápido para carpetas enormes de fotos y vídeos. Mira hasta cuatro a la vez.
+
+onboard-folders-title = ¿Dónde están tus fotos y vídeos?
+onboard-folders-body = Se incluyen las subcarpetas. Puedes añadir más después.
+onboard-folders-add = Añadir carpeta…
+onboard-folders-none = No hay carpetas elegidas
+onboard-folders-remove = Quitar
+onboard-folders-register = Añadir rosier al menú de aplicaciones
+onboard-folders-next = Abrir
+
+side-library = Biblioteca
+side-all = Todo
+side-favorites = Favoritos
+side-sources = Carpetas
+side-hidden = Carpetas ocultas
+side-show = Mostrar de nuevo
+side-add = Añadir carpeta…
+
+tool-sort-name = Nombre
+tool-sort-date = Fecha
+tool-sort-size = Tamaño
+tool-view-grid = Explorar
+
+grid-items = { $count ->
+    [one] { $n } elemento
+   *[other] { $n } elementos
+}
+grid-empty = No hay coincidencias.
+grid-loading = Abriendo biblioteca…
+grid-unreadable = No se puede leer
+grid-pick-banner = Haz clic en un archivo para reproducir su carpeta en el panel { $n }
+grid-pip-banner = Haz clic en un archivo para reproducirlo en el panel flotante
+grid-pick-cancel = Cancelar
+
+pane-empty-title = El panel { $n } está vacío
+pane-empty-pick = Elegir de la biblioteca
+pane-loading = Cargando…
+pane-error = No se puede reproducir este archivo
+pane-secs = { $n } s
+
+status-thumbs = Creando miniaturas ({ $n })
+status-rescan = Reescaneado: { $added } nuevos, { $gone } eliminados
+status-index-error = No se pudo leer la biblioteca: { $error }
+status-rescan-error = No se pudo volver a escanear: { $error }
+
+help-title = Atajos de teclado
+help-browse = Biblioteca
+help-player = Reproductor
+help-move = Mover selección
+help-page = Subir o bajar página
+help-open = Abrir
+help-fav = Favorito
+help-tiles = Tamaño de miniatura
+help-sidebar = Mostrar u ocultar barra lateral
+help-split = 1, 2 o 4 paneles
+help-play = Reproducir, pausar, iniciar presentación
+help-prevnext = Anterior o siguiente
+help-zoom = Zoom
+help-zoomreset = Ajustar al panel
+help-seek = Retroceder o avanzar 10 s
+help-volume = Volumen
+help-interval = Intervalo de presentación
+help-nextpane = Panel siguiente
+help-shuffle = Aleatorio
+help-pip = Imagen en imagen
+help-full = Pantalla completa
+help-back = Volver a la biblioteca
+help-close = Pulsa ? o Esc para cerrar
+
+key-wheel = Rueda
+key-ctrl = Ctrl
+key-space = Espacio
+key-enter = Intro
+key-esc = Esc
+key-pgup = RePág
+key-pgdn = AvPág

@@ -1,0 +1,125 @@
+name: Release Smoke
+
+# Builds the release archives the way release.yml does, without a tag and
+# without publishing, so a packaging regression (a binary that needs a newer
+# glibc, a libmpv that no longer downloads or loads, a macOS bundle that still
+# points into Homebrew) shows up on the pull request instead of halfway
+# through a release. Both call build-artifacts.yml, so they cannot drift.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "locales/**"
+      - "third_party/**"
+      - "build.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "CHANGELOG.md"
+      - "packaging/**"
+      - ".github/actions/setup-build/**"
+      - ".github/scripts/release-notes.sh"
+      - ".github/workflows/build-artifacts.yml"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/release-smoke.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "locales/**"
+      - "third_party/**"
+      - "build.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "CHANGELOG.md"
+      - "packaging/**"
+      - ".github/actions/setup-build/**"
+      - ".github/scripts/release-notes.sh"
+      - ".github/workflows/build-artifacts.yml"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/release-smoke.yml"
+
+concurrency:
+  group: release-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.read.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The archive names carry the version, so the stand-in tag is
+      # v<version> from Cargo.toml.
+      - name: Read the version
+        id: read
+        run: echo "tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
+
+      # Before a release the notes still sit under [Unreleased]; the parser
+      # must find them there and must find a section release.yml would use.
+      - name: Check the release notes parser
+        run: |
+          if grep -q '^## \[Unreleased\]' CHANGELOG.md; then
+            .github/scripts/release-notes.sh Unreleased > /dev/null || {
+              echo "::warning::CHANGELOG.md has an empty [Unreleased] section"
+            }
+          fi
+          printf '# C\n\n## [Unreleased]\n\n## [9.9.9] - 2026-01-01\n\n- note\n\n## [9.9.8]\n\n- old\n' > test-changelog.md
+          test "$(.github/scripts/release-notes.sh v9.9.9 test-changelog.md)" = "- note"
+          if .github/scripts/release-notes.sh v9.9.7 test-changelog.md 2>/dev/null; then
+            echo "::error::release-notes.sh accepted a version with no section"
+            exit 1
+          fi
+
+  build:
+    needs: config
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-artifacts.yml
+    with:
+      tag: ${{ needs.config.outputs.tag }}
+
+  checksums:
+    needs: [config, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.config.outputs.tag }}
+    steps:
+      - name: Download the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: List and checksum what a release would publish
+        working-directory: dist
+        run: |
+          ls -l
+          for f in \
+            "rosier-${TAG}-x86_64-unknown-linux-gnu.tar.gz" \
+            "rosier-${TAG}-aarch64-unknown-linux-gnu.tar.gz" \
+            "rosier-${TAG}-x86_64-pc-windows-msvc.zip" \
+            "rosier-${TAG}-aarch64-apple-darwin.zip"; do
+            test -s "${f}" || { echo "::error::missing ${f}"; exit 1; }
+          done
+          sha256sum -- rosier-* > checksums.txt
+          sha256sum --check checksums.txt
+          tar tzf "rosier-${TAG}-x86_64-unknown-linux-gnu.tar.gz"
+          unzip -l "rosier-${TAG}-x86_64-pc-windows-msvc.zip"
+          unzip -l "rosier-${TAG}-aarch64-apple-darwin.zip" | grep -E 'Contents/(MacOS/rosier|Info.plist|Frameworks/libmpv)'

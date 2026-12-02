@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- A picture and video viewer that stays fast on folders with tens of thousands of files.
+- One, two or four panes, each with its own folder, slideshow and video playback.
+- Picture in picture: the panes keep playing in a small window while you browse.
+- Favorites, and folders you can hide from the library.
+- The interface in 11 languages.
+- Builds for Linux, Windows and macOS.

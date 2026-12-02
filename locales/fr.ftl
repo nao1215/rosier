@@ -1,0 +1,80 @@
+# rosier: fr strings (Project Fluent). See locales/en.ftl for the reference.
+
+app-title = Rosier
+app-generic = Visionneuse de photos et vidéos
+app-description = Visionneuse rapide pour de très grands dossiers de photos et vidéos. Jusqu’à quatre à la fois.
+
+onboard-folders-title = Où sont vos photos et vidéos ?
+onboard-folders-body = Les sous-dossiers sont inclus. Vous pourrez en ajouter plus tard.
+onboard-folders-add = Ajouter un dossier…
+onboard-folders-none = Aucun dossier choisi
+onboard-folders-remove = Retirer
+onboard-folders-register = Ajouter rosier au menu des applications
+onboard-folders-next = Ouvrir
+
+side-library = Bibliothèque
+side-all = Tous les médias
+side-favorites = Favoris
+side-sources = Dossiers
+side-hidden = Dossiers masqués
+side-show = Afficher à nouveau
+side-add = Ajouter un dossier…
+
+tool-sort-name = Nom
+tool-sort-date = Date
+tool-sort-size = Taille
+tool-view-grid = Parcourir
+
+grid-items = { $count ->
+    [one] { $n } élément
+   *[other] { $n } éléments
+}
+grid-empty = Aucun résultat.
+grid-loading = Ouverture de la bibliothèque…
+grid-unreadable = Illisible
+grid-pick-banner = Cliquez sur un fichier pour lire son dossier dans le volet { $n }
+grid-pip-banner = Cliquez sur un fichier pour le lire dans le volet incrusté
+grid-pick-cancel = Annuler
+
+pane-empty-title = Le volet { $n } est vide
+pane-empty-pick = Choisir dans la bibliothèque
+pane-loading = Chargement…
+pane-error = Impossible de lire ce fichier
+pane-secs = { $n } s
+
+status-thumbs = Création des miniatures ({ $n })
+status-rescan = Nouvelle analyse : { $added } nouveaux, { $gone } disparus
+status-index-error = Impossible de lire la bibliothèque : { $error }
+status-rescan-error = Impossible de réanalyser : { $error }
+
+help-title = Raccourcis clavier
+help-browse = Bibliothèque
+help-player = Lecteur
+help-move = Déplacer la sélection
+help-page = Page précédente ou suivante
+help-open = Ouvrir
+help-fav = Favori
+help-tiles = Taille des miniatures
+help-sidebar = Afficher ou masquer la barre latérale
+help-split = 1, 2 ou 4 volets
+help-play = Lecture, pause, diaporama
+help-prevnext = Précédent ou suivant
+help-zoom = Zoom
+help-zoomreset = Ajuster au volet
+help-seek = Reculer ou avancer de 10 s
+help-volume = Volume
+help-interval = Intervalle du diaporama
+help-nextpane = Volet suivant
+help-shuffle = Aléatoire
+help-pip = Image dans l'image
+help-full = Plein écran
+help-back = Retour à la bibliothèque
+help-close = Appuyez sur ? ou Échap pour fermer
+
+key-wheel = Molette
+key-ctrl = Ctrl
+key-space = Espace
+key-enter = Entrée
+key-esc = Échap
+key-pgup = Pg préc
+key-pgdn = Pg suiv

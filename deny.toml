@@ -1,0 +1,69 @@
+# cargo-deny configuration (https://embarkstudios.github.io/cargo-deny/).
+# .github/workflows/cargo-deny.yml runs `cargo deny --locked --all-features check`
+# on pull requests, on main and every day.
+
+[graph]
+# The platforms release.yml ships, so a dependency that only one of them links
+# (gpui's Metal, DirectX and Wayland/X11 back ends) is still checked.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+all-features = true
+
+[advisories]
+# Vulnerabilities always fail. unmaintained and unsound advisories fail too;
+# one that cannot be fixed goes in `ignore` as { id = "RUSTSEC-...", reason = "..." }
+# with why it does not reach rosier and when to remove it.
+#
+# Every entry below is an "unmaintained" notice (no known vulnerability) for a
+# crate that gpui 0.2.2 pulls in (paste also through image's rav1e). rosier cannot swap them out without
+# leaving gpui 0.2.2, which the libc/mio pins hold in place. Drop each one when
+# a gpui upgrade stops depending on it (cargo deny then reports it unused).
+unmaintained = "all"
+yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "paste: build-time macro, through gpui's metal and image's rav1e" },
+    { id = "RUSTSEC-2025-0052", reason = "async-std: through gpui_http_client; rosier makes no HTTP requests" },
+    { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile: through gpui_http_client; rosier makes no HTTP requests" },
+    { id = "RUSTSEC-2026-0173", reason = "proc-macro-error2: build-time macro, through gpui's stacksafe" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser: gpui's font stack (fontdb, cosmic-text)" },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz: gpui's text shaping (cosmic-text) and SVG (usvg)" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant: D-Bus portals through gpui's ashpd and oo7 (Linux)" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names: D-Bus portals through gpui's ashpd and oo7 (Linux)" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: D-Bus portals through gpui's ashpd and oo7 (Linux)" },
+    { id = "RUSTSEC-2026-0441", reason = "pin-utils: through gpui_http_client's zed-async-tar" },
+]
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "BSL-1.0",
+    "CC0-1.0",
+    "0BSD",
+    # ar_archive_writer (build time only, psm through gpui's stacksafe):
+    # Apache-2.0 with the LLVM linking exception, no extra terms.
+    "Apache-2.0 WITH LLVM-exception",
+    # dwrote, option-ext and cbindgen (gpui's font and platform stack): a
+    # file-level copyleft that asks only for changes to those files to stay open.
+    "MPL-2.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

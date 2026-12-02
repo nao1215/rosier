@@ -1,0 +1,80 @@
+# rosier: it strings (Project Fluent). See locales/en.ftl for the reference.
+
+app-title = Rosier
+app-generic = Visualizzatore di foto e video
+app-description = Visualizzatore veloce per cartelle enormi di foto e video. Fino a quattro insieme.
+
+onboard-folders-title = Dove sono le tue foto e i tuoi video?
+onboard-folders-body = Le sottocartelle sono incluse. Puoi aggiungerne altre in seguito.
+onboard-folders-add = Aggiungi cartella…
+onboard-folders-none = Nessuna cartella scelta
+onboard-folders-remove = Rimuovi
+onboard-folders-register = Aggiungi rosier al menu delle applicazioni
+onboard-folders-next = Apri
+
+side-library = Libreria
+side-all = Tutti i contenuti
+side-favorites = Preferiti
+side-sources = Cartelle
+side-hidden = Cartelle nascoste
+side-show = Mostra di nuovo
+side-add = Aggiungi cartella…
+
+tool-sort-name = Nome
+tool-sort-date = Data
+tool-sort-size = Dimensione
+tool-view-grid = Sfoglia
+
+grid-items = { $count ->
+    [one] { $n } elemento
+   *[other] { $n } elementi
+}
+grid-empty = Nessun risultato.
+grid-loading = Apertura della libreria…
+grid-unreadable = Impossibile leggere
+grid-pick-banner = Fai clic su un file per riprodurre la sua cartella nel riquadro { $n }
+grid-pip-banner = Fai clic su un file per riprodurlo nel riquadro picture-in-picture
+grid-pick-cancel = Annulla
+
+pane-empty-title = Il riquadro { $n } è vuoto
+pane-empty-pick = Scegli dalla libreria
+pane-loading = Caricamento…
+pane-error = Impossibile riprodurre questo file
+pane-secs = { $n } s
+
+status-thumbs = Creazione miniature ({ $n })
+status-rescan = Nuova scansione: { $added } nuovi, { $gone } rimossi
+status-index-error = Impossibile leggere la libreria: { $error }
+status-rescan-error = Impossibile ripetere la scansione: { $error }
+
+help-title = Scorciatoie da tastiera
+help-browse = Libreria
+help-player = Lettore
+help-move = Sposta selezione
+help-page = Pagina su o giù
+help-open = Apri
+help-fav = Preferito
+help-tiles = Dimensione miniature
+help-sidebar = Mostra o nascondi barra laterale
+help-split = 1, 2 o 4 riquadri
+help-play = Riproduci, pausa, avvia presentazione
+help-prevnext = Precedente o successivo
+help-zoom = Zoom
+help-zoomreset = Adatta al riquadro
+help-seek = Indietro o avanti di 10 s
+help-volume = Volume
+help-interval = Intervallo presentazione
+help-nextpane = Riquadro successivo
+help-shuffle = Casuale
+help-pip = Picture-in-picture
+help-full = Schermo intero
+help-back = Torna alla libreria
+help-close = Premi ? o Esc per chiudere
+
+key-wheel = Rotella
+key-ctrl = Ctrl
+key-space = Spazio
+key-enter = Invio
+key-esc = Esc
+key-pgup = Pag ↑
+key-pgdn = Pag ↓

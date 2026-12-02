@@ -1,0 +1,80 @@
+# rosier: en strings (Project Fluent). This is the reference catalog for the other languages.
+
+app-title = Rosier
+app-generic = Picture and video viewer
+app-description = Fast viewer for huge folders of pictures and videos. Watch up to four at once.
+
+onboard-folders-title = Where are your pictures and videos?
+onboard-folders-body = Subfolders are included. You can add more later.
+onboard-folders-add = Add folder…
+onboard-folders-none = No folders chosen
+onboard-folders-remove = Remove
+onboard-folders-register = Add rosier to the app menu
+onboard-folders-next = Open
+
+side-library = Library
+side-all = All media
+side-favorites = Favorites
+side-sources = Folders
+side-hidden = Hidden folders
+side-show = Show again
+side-add = Add folder…
+
+tool-sort-name = Name
+tool-sort-date = Date
+tool-sort-size = Size
+tool-view-grid = Browse
+
+grid-items = { $count ->
+    [one] { $n } item
+   *[other] { $n } items
+}
+grid-empty = Nothing here matches.
+grid-loading = Opening library…
+grid-unreadable = Can't read
+grid-pick-banner = Click a file to play its folder in pane { $n }
+grid-pip-banner = Click a file to play it in the picture-in-picture pane
+grid-pick-cancel = Cancel
+
+pane-empty-title = Pane { $n } is empty
+pane-empty-pick = Choose from library
+pane-loading = Loading…
+pane-error = Can't play this file
+pane-secs = { $n }s
+
+status-thumbs = Making thumbnails ({ $n })
+status-rescan = Rescanned: { $added } new, { $gone } gone
+status-index-error = Couldn't read the library: { $error }
+status-rescan-error = Couldn't rescan: { $error }
+
+help-title = Keyboard shortcuts
+help-browse = Library
+help-player = Player
+help-move = Move selection
+help-page = Page up or down
+help-open = Open
+help-fav = Favorite
+help-tiles = Tile size
+help-sidebar = Show or hide sidebar
+help-split = 1, 2 or 4 panes
+help-play = Play, pause, start slideshow
+help-prevnext = Previous or next
+help-zoom = Zoom
+help-zoomreset = Fit to pane
+help-seek = Back or forward 10 s
+help-volume = Volume
+help-interval = Slideshow interval
+help-nextpane = Next pane
+help-shuffle = Shuffle
+help-pip = Picture in picture
+help-full = Full screen
+help-back = Back to library
+help-close = Press ? or Esc to close
+
+key-wheel = Wheel
+key-ctrl = Ctrl
+key-space = Space
+key-enter = Enter
+key-esc = Esc
+key-pgup = PgUp
+key-pgdn = PgDn

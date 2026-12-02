@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+# One release per tag at a time, and never cancel one midway: a half-run
+# release leaves a GitHub Release without some of its archives.
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+# Least privilege by default; only the publish job may write.
+permissions:
+  contents: read
+
+jobs:
+  # ── 1. The tag, the crate version and the CHANGELOG agree ───────────
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ensure the tag matches Cargo.toml's version
+        run: |
+          expected_tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [ "${GITHUB_REF_NAME}" != "${expected_tag}" ]; then
+            echo "::error title=Tag/version mismatch::Expected ${expected_tag} from Cargo.toml, got ${GITHUB_REF_NAME}."
+            exit 1
+          fi
+
+      - name: Ensure CHANGELOG.md has notes for this version
+        run: .github/scripts/release-notes.sh "${GITHUB_REF_NAME}"
+
+  # ── 2. Linux, Windows and macOS archives ────────────────────────────
+  build:
+    needs: verify
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-artifacts.yml
+    with:
+      tag: ${{ github.ref_name }}
+
+  # ── 3. Checksums, provenance and the GitHub Release ─────────────────
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: Check that every platform is there
+        run: |
+          for f in \
+            "rosier-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.tar.gz" \
+            "rosier-${GITHUB_REF_NAME}-aarch64-unknown-linux-gnu.tar.gz" \
+            "rosier-${GITHUB_REF_NAME}-x86_64-pc-windows-msvc.zip" \
+            "rosier-${GITHUB_REF_NAME}-aarch64-apple-darwin.zip"; do
+            test -s "dist/${f}" || { echo "::error::missing ${f}"; exit 1; }
+          done
+
+      - name: Write checksums.txt
+        working-directory: dist
+        run: |
+          sha256sum -- rosier-* > checksums.txt
+          cat checksums.txt
+          sha256sum --check checksums.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/rosier-*
+            dist/checksums.txt
+
+      - name: Write the release notes
+        run: .github/scripts/release-notes.sh "${GITHUB_REF_NAME}" > release-notes.md
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          case "${GITHUB_REF_NAME}" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
+            --title "${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md \
+            "${prerelease[@]}" \
+            dist/rosier-* dist/checksums.txt

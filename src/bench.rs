@@ -1,0 +1,256 @@
+//! Developer subcommands, built with `--features devtools` (see COMMANDS).
+//! `rosier bench <dir> [n]` measures scan time and thumbnail decode speed with
+//! no GUI and no disk cache, so numbers are comparable between runs.
+
+use std::path::Path;
+use std::time::Instant;
+
+use anyhow::Result;
+use rayon::prelude::*;
+
+use crate::media::{self, Entry, Kind};
+use crate::thumb;
+use crate::turbo::Bgra;
+
+fn sample(v: &[Entry], n: usize) -> Vec<Entry> {
+    if v.len() <= n {
+        return v.to_vec();
+    }
+    let step = v.len() as f64 / n as f64;
+    (0..n).map(|i| v[(i as f64 * step) as usize].clone()).collect()
+}
+
+fn generic(e: &Entry) -> Result<()> {
+    let img = image::open(&e.path)?.into_rgba8();
+    let (w, h) = img.dimensions();
+    thumb::fit(crate::turbo::Bgra { width: w, height: h, pixels: img.into_raw() }, THUMB_PX)?;
+    Ok(())
+}
+
+fn turbo_path(e: &Entry) -> Result<()> {
+    thumb::decode_image(e, THUMB_PX)?;
+    Ok(())
+}
+
+fn bench(root: &Path, n: usize) -> Result<()> {
+    let t = Instant::now();
+    let entries = media::scan(root);
+    let imgs: Vec<_> = entries.iter().filter(|e| e.kind == Kind::Image && e.is_jpeg()).cloned().collect();
+    println!("scan: {} entries ({} jpeg) in {:.0} ms", entries.len(), imgs.len(), t.elapsed().as_secs_f64() * 1e3);
+    let min_mp: f64 = std::env::var("ROSIER_MIN_MP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let imgs: Vec<_> = imgs
+        .into_par_iter()
+        .filter(|e| {
+            min_mp == 0.0
+                || std::fs::read(&e.path)
+                    .ok()
+                    .and_then(|d| crate::turbo::dimensions(&d).ok())
+                    .is_some_and(|(w, h)| (w as f64 * h as f64) / 1e6 >= min_mp)
+        })
+        .collect();
+    let s = sample(&imgs, n);
+    fn viewer(e: &Entry) -> Result<()> {
+        thumb::decode_image(e, 2560)?;
+        Ok(())
+    }
+    for (name, f) in [
+        ("image crate", generic as fn(&Entry) -> Result<()>),
+        ("libjpeg-turbo scaled", turbo_path),
+        ("viewer (fit 2560px)", viewer),
+    ] {
+        let t = Instant::now();
+        let ok = s.iter().filter(|e| f(e).is_ok()).count();
+        let one = t.elapsed().as_secs_f64();
+        let t = Instant::now();
+        s.par_iter().for_each(|e| {
+            let _ = f(e);
+        });
+        let all = t.elapsed().as_secs_f64();
+        println!(
+            "{name:22} 1 thread: {:6.2} ms/img ({ok}/{} ok) | all cores: {:6.0} img/s",
+            one * 1e3 / s.len() as f64,
+            s.len(),
+            s.len() as f64 / all
+        );
+    }
+    Ok(())
+}
+
+/// `rosier warm <dir>`: build the whole thumbnail cache up front.
+fn warm(root: &Path) -> Result<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    let t = Instant::now();
+    let entries = media::scan(root);
+    println!("scan: {} entries in {:.0} ms", entries.len(), t.elapsed().as_secs_f64() * 1e3);
+    for kind in [Kind::Image, Kind::Video] {
+        let list: Vec<_> = entries.iter().filter(|e| e.kind == kind).collect();
+        let (cached, generated, failed) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
+        let t = Instant::now();
+        list.par_iter().for_each(|e| match load(e, thumb::SQUARE_PX) {
+            Ok((_, Origin::Cache)) => _ = cached.fetch_add(1, Relaxed),
+            Ok((_, Origin::Generated)) => _ = generated.fetch_add(1, Relaxed),
+            Err(_) => _ = failed.fetch_add(1, Relaxed),
+        });
+        let s = t.elapsed().as_secs_f64();
+        println!(
+            "{kind:?}: {} files in {s:.1} s ({:.0}/s) - {} cached, {} generated, {} failed",
+            list.len(),
+            list.len() as f64 / s.max(1e-9),
+            cached.into_inner(),
+            generated.into_inner(),
+            failed.into_inner()
+        );
+    }
+    Ok(())
+}
+
+/// `rosier failures <dir>`: group thumbnail errors by message.
+fn failures(root: &Path) -> Result<()> {
+    let entries = media::scan(root);
+    let errs: Vec<String> = entries
+        .par_iter()
+        .filter_map(|e| {
+            load(e, thumb::SQUARE_PX).err().map(|err| format!("{:?} ext={:?}: {err:#}", e.kind, e.path.extension()))
+        })
+        .collect();
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    for e in errs {
+        let key: String = e.chars().take(140).collect();
+        *counts.entry(key).or_default() += 1;
+    }
+    for (k, v) in counts {
+        println!("{v:5}  {k}");
+    }
+    Ok(())
+}
+
+/// `rosier play <dir> [panes] [secs] [WxH]`: play the largest videos under
+/// `dir` at once, the way the split view does, and report delivered frame
+/// rate and CPU use. No window is opened.
+fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
+    use crate::video::{Msg, Video};
+    let mut vids: Vec<_> = media::scan(root).into_iter().filter(|e| e.kind == Kind::Video).collect();
+    vids.sort_by_key(|e| std::cmp::Reverse(e.size));
+    let picked: Vec<_> = vids.into_iter().take(panes).collect();
+    let cpu = |who| {
+        let mut ru: libc_rusage = unsafe { std::mem::zeroed() };
+        unsafe { getrusage(who, &mut ru) };
+        ru.ru_utime.tv_sec as f64
+            + ru.ru_utime.tv_usec as f64 / 1e6
+            + ru.ru_stime.tv_sec as f64
+            + ru.ru_stime.tv_usec as f64 / 1e6
+    };
+    let mut handles = Vec::new();
+    for e in &picked {
+        let (v, rx) = Video::start(&e.path, true, true, 100.0)?;
+        v.set_target(size.0, size.1);
+        handles.push((v, rx));
+    }
+    let start_cpu = cpu(0);
+    let t = Instant::now();
+    let mut frames = vec![0usize; handles.len()];
+    let mut dims = vec![(0u32, 0u32); handles.len()];
+    while t.elapsed().as_secs() < secs {
+        for (i, (_, rx)) in handles.iter().enumerate() {
+            while let Ok(m) = rx.try_recv() {
+                if let Msg::Frame(b, _) = m {
+                    frames[i] += 1;
+                    dims[i] = (b.width, b.height);
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let el = t.elapsed().as_secs_f64();
+    let used = cpu(0) - start_cpu;
+    for (i, e) in picked.iter().enumerate() {
+        println!(
+            "pane {}: {:.0} MB file, {:.1} fps delivered at {}x{}",
+            i + 1,
+            e.size as f64 / 1e6,
+            frames[i] as f64 / el,
+            dims[i].0,
+            dims[i].1
+        );
+    }
+    println!("cpu: {:.0}% of one core on average ({:.1} cores)", 100.0 * used / el, used / el);
+    drop(handles);
+    Ok(())
+}
+
+#[repr(C)]
+struct Timeval {
+    tv_sec: i64,
+    tv_usec: i64,
+}
+#[repr(C)]
+struct libc_rusage {
+    ru_utime: Timeval,
+    ru_stime: Timeval,
+    _rest: [i64; 14],
+}
+unsafe extern "C" {
+    fn getrusage(who: i32, usage: *mut libc_rusage) -> i32;
+}
+
+/// Subcommands this module adds when built with `--features devtools`.
+pub const COMMANDS: &[&str] = &["bench", "warm", "failures", "index", "play"];
+
+/// Runs one of COMMANDS with its arguments.
+pub fn run_command(cmd: &str, args: Vec<String>) -> Result<()> {
+    let mut args = args.into_iter();
+    let root = std::path::PathBuf::from(args.next().unwrap_or_else(|| ".".into()));
+    match cmd {
+        "bench" => bench(&root, args.next().and_then(|s| s.parse().ok()).unwrap_or(500)),
+        "warm" => warm(&root),
+        "failures" => failures(&root),
+        "index" => index(&root),
+        _ => {
+            let panes = args.next().and_then(|s| s.parse().ok()).unwrap_or(4);
+            let secs = args.next().and_then(|s| s.parse().ok()).unwrap_or(10);
+            let size = args
+                .next()
+                .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+                .unwrap_or((960, 540));
+            play(&root, panes, secs, size)
+        }
+    }
+}
+
+/// `rosier index <dir>`: adds <dir> to the library in ROSIER_DB (or the
+/// default database), syncs every folder and prints how long it took.
+fn index(root: &Path) -> Result<()> {
+    use crate::db;
+    use std::time::Instant;
+    let db_path = std::env::var_os("ROSIER_DB").map(std::path::PathBuf::from).unwrap_or_else(db::default_path);
+    let mut conn = db::open(&db_path)?;
+    db::add_source(&conn, root)?;
+    for src in db::sources(&conn)? {
+        let t = Instant::now();
+        let st = db::sync_source(&mut conn, &src)?;
+        println!("sync {}: {:?} in {} ms", src.path.display(), st, t.elapsed().as_millis());
+    }
+    let t = Instant::now();
+    let items = db::present_items(&conn)?;
+    println!("load: {} items in {} ms", items.len(), t.elapsed().as_millis());
+    Ok(())
+}
+
+/// Longest side `bench` decodes to, keeping the aspect ratio.
+const THUMB_PX: u32 = 256;
+
+/// Where a thumbnail came from, for `warm`'s counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Cache,
+    Generated,
+}
+
+/// Returns a square thumbnail of `side` pixels for `e`, from the disk cache
+/// when possible.
+fn load(e: &Entry, side: u32) -> Result<(Bgra, Origin)> {
+    if let Some(b) = thumb::cached(e, side) {
+        return Ok((b, Origin::Cache));
+    }
+    Ok((thumb::make(e, side)?, Origin::Generated))
+}
