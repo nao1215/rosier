@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- rosier can be installed from crates.io with `cargo install rosier`.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added
