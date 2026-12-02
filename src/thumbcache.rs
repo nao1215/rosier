@@ -80,6 +80,28 @@ impl<T> ThumbCache<T> {
         self.images.drain().map(|(_, t)| t).collect()
     }
 
+    /// Moves thumbnails to new entry indices after the file list changed.
+    /// `to` maps an old index to its new one, or None when the file is gone
+    /// or changed; those thumbnails are returned for freeing.
+    pub fn remap(&mut self, to: impl Fn(usize) -> Option<usize>) -> Vec<T> {
+        let mut gone = Vec::new();
+        let mut images = HashMap::with_capacity(self.images.len());
+        for (i, t) in self.images.drain() {
+            match to(i) {
+                Some(k) => _ = images.insert(k, t),
+                None => gone.push(t),
+            }
+        }
+        self.images = images;
+        self.order = self.order.iter().filter_map(|&i| to(i)).filter(|k| self.images.contains_key(k)).collect();
+        self.failed = self.failed.iter().filter_map(|&i| to(i)).collect();
+        self.wanted.clear();
+        self.visible.clear();
+        // Work in flight was for the old indices.
+        self.epoch += 1;
+        gone
+    }
+
     /// Switches to thumbnails of `side` pixels, dropping the old ones.
     pub fn set_side(&mut self, side: u32) -> Vec<T> {
         if self.side == side {
@@ -191,6 +213,26 @@ mod tests {
         assert_eq!(c.clear(), vec![1]);
         assert!(!c.finish(0, job.side, job.epoch, Some(3)).0);
         assert!(c.set_side(512).is_empty(), "same size: nothing to drop");
+    }
+
+    #[test]
+    fn remap_moves_thumbnails_to_new_places() {
+        let mut c: ThumbCache<u32> = ThumbCache::new();
+        let e = entries(3);
+        for i in 0..3 {
+            c.saw(i);
+        }
+        let jobs = c.jobs(&e);
+        c.finish(0, jobs[0].side, jobs[0].epoch, Some(10));
+        c.finish(1, jobs[1].side, jobs[1].epoch, Some(11));
+        c.finish(2, jobs[2].side, jobs[2].epoch, None);
+        // A file was added in front: everything moves up one; 1 changed.
+        let gone = c.remap(|i| if i == 1 { None } else { Some(i + 1) });
+        assert_eq!(gone, vec![11]);
+        assert_eq!((c.get(1), c.get(0), c.get(2)), (Some(&10), None, None));
+        assert!(c.failed(3) && !c.failed(2));
+        // Results started before the change are dropped.
+        assert!(!c.finish(2, jobs[1].side, jobs[1].epoch, Some(5)).0);
     }
 
     #[test]

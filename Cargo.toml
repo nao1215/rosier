@@ -45,6 +45,7 @@ unic-langid = "0.9.6"
 # versions are pinned here too.
 libc = "=0.2.189"
 mio = "=1.2.4"
+notify = "9"
 
 [features]
 # Without it, src/turbo.rs links the system libturbojpeg (2.x or 3.x).
