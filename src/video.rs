@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 
-use crate::mpv::{EVENT_END_FILE, EVENT_SHUTDOWN, Player};
+use crate::mpv::{Event, Player};
 use crate::turbo::Bgra;
 
 pub enum Msg {
@@ -96,19 +96,19 @@ impl Drop for Video {
 
 fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, tx: &async_channel::Sender<Msg>) {
     while !stop.load(Relaxed) {
+        // With loop-file the file restarts without ending, so these only
+        // come when playback really finished or failed.
         match player.wait_event(Duration::from_millis(4)) {
-            EVENT_END_FILE => {
-                // With loop-file the file restarts without END_FILE, so this
-                // only fires when playback really finished (or failed).
-                if player.video_size().is_none() {
-                    let _ = tx.force_send(Msg::Failed);
-                } else {
-                    let _ = tx.force_send(Msg::Ended);
-                }
+            Event::Ended => {
+                let _ = tx.force_send(Msg::Ended);
                 return;
             }
-            EVENT_SHUTDOWN => return,
-            _ => {}
+            Event::Failed => {
+                let _ = tx.force_send(Msg::Failed);
+                return;
+            }
+            Event::Shutdown => return,
+            Event::Other | Event::Restarted => {}
         }
         if player.frame_ready() {
             let Some((vw, vh)) = player.video_size() else { continue };

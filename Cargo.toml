@@ -5,8 +5,21 @@ edition = "2024"
 description = "A fast picture and video viewer for large folders"
 license = "MIT"
 repository = "https://github.com/nao1215/rosier"
-# Shipped as release archives, not on crates.io.
-publish = false
+readme = "README.md"
+keywords = ["image-viewer", "video-player", "slideshow", "gpui", "gallery"]
+categories = ["multimedia::images", "multimedia::video", "gui"]
+# What `cargo package` ships: the sources and what they embed. The README
+# images (docs/) stay on GitHub; they would exceed crates.io's size limit.
+include = [
+    "/src/**",
+    "/locales/**",
+    "/assets/**",
+    "/build.rs",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/third_party/**",
+]
 
 [dependencies]
 anyhow = "1.0.105"
@@ -27,6 +40,12 @@ sys-locale = "0.3.2"
 # shipped binaries need no libturbojpeg on the user's system.
 turbojpeg-sys = { version = "1.2.0", default-features = false, features = ["cmake", "pkg-config"], optional = true }
 unic-langid = "0.9.6"
+# gpui 0.2.2 does not build with libc 0.2.190 or newer (or the mio that
+# needs it). `cargo install` ignores Cargo.lock unless given --locked, so the
+# versions are pinned here too.
+libc = "=0.2.189"
+mio = "=1.2.4"
+notify = "9"
 
 [features]
 # Without it, src/turbo.rs links the system libturbojpeg (2.x or 3.x).
@@ -36,3 +55,6 @@ devtools = []
 
 [build-dependencies]
 winresource = "0.1.34"
+
+[dev-dependencies]
+gpui = { version = "0.2.2", features = ["test-support"] }

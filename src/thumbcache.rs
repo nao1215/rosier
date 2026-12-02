@@ -1,0 +1,253 @@
+//! The grid's decoded thumbnails: which tiles have one, which failed, which
+//! the last frame asked for, and when to let old ones go.
+//!
+//! Generic over the image type so the bookkeeping is tested without a GPU.
+//! Every method that lets images go returns them, because the UI must hand
+//! each one back to the renderer.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use crate::media::Entry;
+use crate::thumb;
+use crate::thumbpool::Job;
+
+/// Memory budget for decoded thumbnails held for the grid.
+const BUDGET_BYTES: usize = 320 << 20;
+
+pub struct ThumbCache<T> {
+    images: HashMap<usize, T>,
+    /// Insertion order, oldest first, for eviction.
+    order: VecDeque<usize>,
+    failed: HashSet<usize>,
+    /// Tiles drawn this frame that still need a thumbnail, nearest first.
+    pub wanted: VecDeque<usize>,
+    /// Tiles drawn this frame; never evicted.
+    pub visible: HashSet<usize>,
+    /// Square thumbnail size in pixels.
+    side: u32,
+    /// Bumped whenever the cache is emptied; late results are dropped.
+    epoch: u64,
+    /// Thumbnails still being made for what is on screen (status bar).
+    pub pending: usize,
+}
+
+impl<T> ThumbCache<T> {
+    pub fn new() -> Self {
+        ThumbCache {
+            images: HashMap::new(),
+            order: VecDeque::new(),
+            failed: HashSet::new(),
+            wanted: VecDeque::new(),
+            visible: HashSet::new(),
+            side: thumb::SQUARE_PX,
+            epoch: 0,
+            pending: 0,
+        }
+    }
+
+    pub fn get(&self, i: usize) -> Option<&T> {
+        self.images.get(&i)
+    }
+
+    pub fn failed(&self, i: usize) -> bool {
+        self.failed.contains(&i)
+    }
+
+    pub fn needs(&self, i: usize) -> bool {
+        !self.images.contains_key(&i) && !self.failed.contains(&i)
+    }
+
+    /// Records that tile `i` was drawn this frame.
+    pub fn saw(&mut self, i: usize) {
+        self.visible.insert(i);
+        if self.needs(i) {
+            self.wanted.push_back(i);
+        }
+    }
+
+    /// Starts a frame: the rows drawn next fill `visible` and `wanted` again.
+    pub fn begin_frame(&mut self) {
+        self.visible.clear();
+        self.wanted.clear();
+    }
+
+    /// Forgets every thumbnail (the file list changed).
+    pub fn clear(&mut self) -> Vec<T> {
+        self.order.clear();
+        self.failed.clear();
+        self.wanted.clear();
+        self.epoch += 1;
+        self.images.drain().map(|(_, t)| t).collect()
+    }
+
+    /// Moves thumbnails to new entry indices after the file list changed.
+    /// `to` maps an old index to its new one, or None when the file is gone
+    /// or changed; those thumbnails are returned for freeing.
+    pub fn remap(&mut self, to: impl Fn(usize) -> Option<usize>) -> Vec<T> {
+        let mut gone = Vec::new();
+        let mut images = HashMap::with_capacity(self.images.len());
+        for (i, t) in self.images.drain() {
+            match to(i) {
+                Some(k) => _ = images.insert(k, t),
+                None => gone.push(t),
+            }
+        }
+        self.images = images;
+        self.order = self.order.iter().filter_map(|&i| to(i)).filter(|k| self.images.contains_key(k)).collect();
+        self.failed = self.failed.iter().filter_map(|&i| to(i)).collect();
+        self.wanted.clear();
+        self.visible.clear();
+        // Work in flight was for the old indices.
+        self.epoch += 1;
+        gone
+    }
+
+    /// Switches to thumbnails of `side` pixels, dropping the old ones.
+    pub fn set_side(&mut self, side: u32) -> Vec<T> {
+        if self.side == side {
+            return Vec::new();
+        }
+        self.side = side;
+        self.clear()
+    }
+
+    /// The work for this frame's wanted tiles, nearest first.
+    pub fn jobs(&mut self, entries: &[Entry]) -> Vec<Job> {
+        let jobs: Vec<Job> = self
+            .wanted
+            .iter()
+            .filter(|&&i| self.needs(i))
+            .filter_map(|&i| Some(Job { i, entry: entries.get(i)?.clone(), side: self.side, epoch: self.epoch }))
+            .collect();
+        self.pending = jobs.len();
+        jobs
+    }
+
+    /// Takes a finished thumbnail. `None` means the file could not be read.
+    /// Returns whether it was used, and the images evicted to make room.
+    pub fn finish(&mut self, i: usize, side: u32, epoch: u64, image: Option<T>) -> (bool, Vec<T>) {
+        if epoch != self.epoch || side != self.side || self.images.contains_key(&i) {
+            return (false, Vec::new());
+        }
+        self.pending = self.pending.saturating_sub(1);
+        let Some(image) = image else {
+            self.failed.insert(i);
+            return (true, Vec::new());
+        };
+        self.images.insert(i, image);
+        self.order.push_back(i);
+        (true, self.evict())
+    }
+
+    /// How many thumbnails of the current size fit the memory budget.
+    fn capacity(&self) -> usize {
+        (BUDGET_BYTES / (self.side as usize * self.side as usize * 4)).max(96)
+    }
+
+    /// Drops the oldest thumbnails that are off screen once over budget.
+    fn evict(&mut self) -> Vec<T> {
+        let max = self.capacity();
+        let mut out = Vec::new();
+        let mut guard = self.order.len();
+        while self.images.len() > max && guard > 0 {
+            guard -= 1;
+            let Some(i) = self.order.pop_front() else { break };
+            if self.visible.contains(&i) {
+                self.order.push_back(i);
+                continue;
+            }
+            out.extend(self.images.remove(&i));
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::tests::entry;
+    use crate::media::Kind;
+
+    fn entries(n: usize) -> Vec<Entry> {
+        (0..n).map(|i| entry(i as i64, &format!("/x/{i}.jpg"), Kind::Image, 1, 1)).collect()
+    }
+
+    #[test]
+    fn wanted_tiles_become_jobs_until_done_or_failed() {
+        let mut c: ThumbCache<u32> = ThumbCache::new();
+        let e = entries(4);
+        for i in [2, 0, 3] {
+            c.saw(i);
+        }
+        let jobs = c.jobs(&e);
+        assert_eq!(jobs.iter().map(|j| j.i).collect::<Vec<_>>(), vec![2, 0, 3]);
+        assert_eq!(c.pending, 3);
+        assert_eq!(c.finish(2, jobs[0].side, jobs[0].epoch, Some(7)), (true, vec![]));
+        assert_eq!(c.finish(0, jobs[1].side, jobs[1].epoch, None), (true, vec![]));
+        assert_eq!(c.get(2), Some(&7));
+        assert!(c.failed(0));
+        assert_eq!(c.pending, 1);
+        // Done and failed tiles are not asked for again.
+        c.begin_frame();
+        for i in [2, 0, 3] {
+            c.saw(i);
+        }
+        assert_eq!(c.jobs(&e).iter().map(|j| j.i).collect::<Vec<_>>(), vec![3]);
+    }
+
+    #[test]
+    fn late_results_from_an_old_size_or_list_are_dropped() {
+        let mut c: ThumbCache<u32> = ThumbCache::new();
+        c.saw(0);
+        let job = c.jobs(&entries(1)).remove(0);
+        assert!(c.set_side(512).is_empty());
+        assert_eq!(c.finish(0, job.side, job.epoch, Some(1)), (false, vec![]));
+        let job = {
+            c.saw(0);
+            c.jobs(&entries(1)).remove(0)
+        };
+        assert_eq!(job.side, 512);
+        assert!(c.finish(0, job.side, job.epoch, Some(1)).0);
+        // A second result for the same tile is ignored.
+        assert!(!c.finish(0, job.side, job.epoch, Some(2)).0);
+        assert_eq!(c.clear(), vec![1]);
+        assert!(!c.finish(0, job.side, job.epoch, Some(3)).0);
+        assert!(c.set_side(512).is_empty(), "same size: nothing to drop");
+    }
+
+    #[test]
+    fn remap_moves_thumbnails_to_new_places() {
+        let mut c: ThumbCache<u32> = ThumbCache::new();
+        let e = entries(3);
+        for i in 0..3 {
+            c.saw(i);
+        }
+        let jobs = c.jobs(&e);
+        c.finish(0, jobs[0].side, jobs[0].epoch, Some(10));
+        c.finish(1, jobs[1].side, jobs[1].epoch, Some(11));
+        c.finish(2, jobs[2].side, jobs[2].epoch, None);
+        // A file was added in front: everything moves up one; 1 changed.
+        let gone = c.remap(|i| if i == 1 { None } else { Some(i + 1) });
+        assert_eq!(gone, vec![11]);
+        assert_eq!((c.get(1), c.get(0), c.get(2)), (Some(&10), None, None));
+        assert!(c.failed(3) && !c.failed(2));
+        // Results started before the change are dropped.
+        assert!(!c.finish(2, jobs[1].side, jobs[1].epoch, Some(5)).0);
+    }
+
+    #[test]
+    fn eviction_drops_the_oldest_tiles_that_are_off_screen() {
+        let mut c: ThumbCache<usize> = ThumbCache::new();
+        c.set_side(768);
+        let max = c.capacity();
+        c.visible.insert(0);
+        let mut evicted = Vec::new();
+        for i in 0..max + 3 {
+            evicted.extend(c.finish(i, 768, c.epoch, Some(i)).1);
+        }
+        // Tile 0 is on screen, so 1, 2 and 3 go instead.
+        assert_eq!(evicted, vec![1, 2, 3]);
+        assert!(c.get(0).is_some());
+        assert_eq!(c.images.len(), max);
+    }
+}

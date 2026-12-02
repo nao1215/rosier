@@ -24,7 +24,10 @@ runs:
         cargo --version
 
     # gpui's X11/Wayland/Vulkan/font back ends link these; cmake and nasm
-    # build libjpeg-turbo with its SIMD code.
+    # build libjpeg-turbo with its SIMD code. libmpv2 lets the video tests
+    # run (rosier loads it at run time; elsewhere those tests skip). Ubuntu
+    # 22.04, which the release builds use, has no libmpv2, and the build
+    # does not need it.
     - name: Install build dependencies (Linux)
       if: runner.os == 'Linux'
       shell: bash
@@ -33,6 +36,9 @@ runs:
         sudo apt-get install -y --no-install-recommends \
           libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
           libfontconfig-dev libfreetype-dev libx11-xcb-dev cmake nasm
+        if apt-cache show libmpv2 >/dev/null 2>&1; then
+          sudo apt-get install -y --no-install-recommends libmpv2
+        fi
 
     # cmake ships with the Windows image; NASM comes from Chocolatey.
     - name: Install NASM (Windows)

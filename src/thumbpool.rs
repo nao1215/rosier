@@ -35,7 +35,6 @@ pub struct Done {
     pub epoch: u64,
     /// None when the file could not be read.
     pub image: Option<Bgra>,
-    pub cached: bool,
 }
 
 #[derive(Default)]
@@ -122,12 +121,11 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
     loop {
         let job = next(shared, heavy);
         let key = job.key();
-        let done =
-            |image: Option<Bgra>, cached: bool| Done { i: job.i, side: job.side, epoch: job.epoch, image, cached };
+        let done = |image: Option<Bgra>| Done { i: job.i, side: job.side, epoch: job.epoch, image };
         if !heavy {
             if let Some(b) = thumb::cached(&job.entry, job.side) {
                 finish(shared, key);
-                if tx.send_blocking(done(Some(b), true)).is_err() {
+                if tx.send_blocking(done(Some(b))).is_err() {
                     return;
                 }
                 continue;
@@ -146,7 +144,7 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
         }
         let image = thumb::make(&job.entry, job.side).ok();
         finish(shared, key);
-        if tx.send_blocking(done(image, false)).is_err() {
+        if tx.send_blocking(done(image)).is_err() {
             return;
         }
     }

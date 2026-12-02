@@ -2,9 +2,10 @@
 
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
+use crate::app::Rosier;
 use crate::i18n::t;
+use crate::theme;
 use crate::ui::{glass, glass_sheen};
-use crate::{Rosier, theme};
 
 const BROWSE: &[(&[&str], &str)] = &[
     (&["←", "↑", "↓", "→"], "help.move"),

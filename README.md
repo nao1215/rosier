@@ -30,6 +30,7 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 | ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.gif) | |
 
 - Each pane gets its own folder, slideshow, shuffle and video. Only the selected pane plays sound.
+- Pictures saved into your folders while rosier runs show up right away, so it can sit beside an image generator.
 - Favorites, and folders you can hide from the library.
 - Languages: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português (Brasil), Français, Deutsch, Italiano and Русский. rosier starts in the system language, and the sidebar switches it.
 
@@ -90,6 +91,7 @@ Press `?` in rosier for the full list.
 | Enter | Open | |
 | Space | | Play, pause, start a slideshow |
 | Ctrl + wheel / wheel | Tile size | Zoom |
+| 0 | | Fit or actual size |
 | 1, 2, 4 | Panes | Panes |
 | P | Picture in picture | Picture in picture |
 | F11 | Full screen | Full screen |
