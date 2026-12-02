@@ -164,6 +164,23 @@ fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    let src = library(&h._dir.0);
+    let other = h._dir.0.join("Other/pic.png");
+    picture(&other, 16, 16, 2);
+    // A folder is listed as is; a file brings its folder; the rest is ignored.
+    let dropped = [src.clone(), other.clone(), h._dir.0.join("missing")];
+    h.update(|r, cx| r.dropped(&dropped, None, cx));
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding, "nothing opens before Open is pressed");
+    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src.clone(), h._dir.0.join("Other")]);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&src), None, cx));
+    assert_eq!(h.read(|r| r.pending_sources.len()), 2, "dropped again: listed once");
+    h.update(|r, cx| r.finish_folder_step(cx));
+    assert_eq!(h.read(|r| r.lib.entries.len()), 12);
+}
+
+#[gpui::test]
 fn the_grid_moves_with_the_keyboard(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     assert_eq!(h.read(|r| (r.screen, r.shown.len())), (Screen::Browse, 11));
