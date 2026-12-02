@@ -1,0 +1,4 @@
+# grid 0.18 comes in through gpui 0.2.2 (taffy). The fix is in grid 1.0, which
+# needs a newer gpui that rosier cannot take yet. Grid::expand_rows is used for
+# CSS grid layout; rosier lays out its UI with flexbox only.
+CVE-2026-42199
