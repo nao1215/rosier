@@ -249,12 +249,18 @@ mod tests {
     mod tempdir {
         pub struct Dir(pub std::path::PathBuf);
         impl Dir {
+            /// A fresh directory per call. Tests run in parallel, and the
+            /// clock alone is too coarse on macOS to tell two calls apart, so
+            /// a counter makes each name unique within the process.
             pub fn new() -> Self {
+                use std::sync::atomic::{AtomicU64, Ordering};
+                static NEXT: AtomicU64 = AtomicU64::new(0);
                 let p = std::env::temp_dir().join(format!(
                     "rosier-test-{}-{}",
                     std::process::id(),
-                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+                    NEXT.fetch_add(1, Ordering::Relaxed)
                 ));
+                let _ = std::fs::remove_dir_all(&p);
                 std::fs::create_dir_all(&p).unwrap();
                 Dir(p)
             }
