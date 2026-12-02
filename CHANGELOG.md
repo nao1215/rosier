@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Video speed from 0.25× to 4× with `<` and `>` (Backspace goes back to normal), and frame by frame with `,` and `.`.
 - rosier opens where you left off: the panes, the file each pane showed, its shuffle, interval, volume and speed, and the library's folder, filters, sort and tile size.
 - Drop a folder or a picture or video on the window to open it. A file dropped on a pane plays there; one from outside the library brings its folder in first. On the first screen, dropped folders (or a file's folder) join the list to open.
-- Every release archive carries the licenses of what is built into it: THIRD_PARTY_LICENSES.html for the Rust crates, and third_party/ for libjpeg-turbo, the GPL and LGPL texts of libmpv and FFmpeg, and on macOS the license and source of each bundled Homebrew library.
+- Every release archive carries the licenses of what is built into it: THIRD_PARTY_LICENSES.html for the Rust crates, and third_party/ for libjpeg-turbo, the GPL and LGPL texts of libmpv and FFmpeg, and links to the source of the bundled libmpv and its libraries (checked to open when the release is built).
 
 ### Changed
 

@@ -140,7 +140,7 @@ if [ "$mpv" = 1 ]; then
   # Each bundled library comes from a Homebrew keg (Cellar/<formula>/<version>).
   # Its license files go to Resources/third_party/homebrew/<formula>/, and
   # LIBRARIES.txt lists every formula with its version, license and the
-  # source it was built from. mpv and FFmpeg as Homebrew builds them are
+  # source it was built from; each of those links is checked to open. mpv and FFmpeg as Homebrew builds them are
   # GPL, so the GPL and LGPL texts sit in third_party/licenses/.
   hb=$app/Contents/Resources/third_party/homebrew
   mkdir -p "$hb"
@@ -181,6 +181,24 @@ for f in sorted(info, key=lambda f: f["name"]):
 open(sys.argv[2], "w").write("\n".join(lines) + "\n")
 for name in missing:
     print(f"::warning::{name} has no license in Homebrew; check it by hand")
+# Every source link must open now, or the bundle fails here.
+import urllib.request
+bad = []
+for f in info:
+    url = (f.get("urls", {}).get("stable") or {}).get("url")
+    if not url or not url.startswith("http"):
+        # Formulas built from git name a repository, checked as is.
+        url = f.get("homepage", "")
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "rosier-release-check"})
+        urllib.request.urlopen(req, timeout=30)
+    except Exception as e:
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "rosier-release-check"}), timeout=30).close()
+        except Exception as e2:
+            bad.append(f"{f['name']}: {url} ({e2})")
+if bad:
+    sys.exit("source links that do not open:\n" + "\n".join(bad))
 PY
   echo "wrote $hb/LIBRARIES.txt"
 
