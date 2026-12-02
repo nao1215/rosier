@@ -30,7 +30,3 @@ libmpv and FFmpeg
 
   These builds of mpv and FFmpeg are licensed under the GNU GPL, version 2 or
   later, and parts of them under the GNU LGPL; the texts are in licenses/.
-  Their source is at the addresses named above. If you cannot get it there,
-  open an issue at https://github.com/nao1215/rosier/issues and the source of
-  the exact build will be provided, for three years from the release it
-  shipped with.
