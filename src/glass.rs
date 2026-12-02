@@ -18,19 +18,23 @@ pub fn strip(frame: &Bgra) -> Bgra {
     let y0 = ((h as f32) * (1.0 - STRIP)) as u32;
     let sh = h - y0;
     let (ow, oh) = (w.div_ceil(SHRINK).max(1), sh.div_ceil(SHRINK).max(1));
-    // Box-average SHRINKxSHRINK blocks.
+    // Box-average SHRINKxSHRINK blocks. The result is blurred twice more,
+    // so every other pixel of every other row is plenty: a quarter of the
+    // reads, which matters at 60 frames a second in 4K.
     let mut small = vec![0u32; (ow * oh * 4) as usize];
     let mut count = vec![0u32; (ow * oh) as usize];
-    for y in y0..h {
-        let oy = (y - y0) / SHRINK;
+    for y in (y0..h).step_by(2) {
+        let oy = ((y - y0) / SHRINK) as usize;
         let row = &frame.pixels[(y * w * 4) as usize..((y + 1) * w * 4) as usize];
-        for x in 0..w {
-            let o = (oy * ow + x / SHRINK) as usize;
-            let p = &row[(x * 4) as usize..(x * 4 + 4) as usize];
-            for c in 0..3 {
-                small[o * 4 + c] += p[c] as u32;
+        let sums = &mut small[oy * ow as usize * 4..(oy + 1) * ow as usize * 4];
+        let counts = &mut count[oy * ow as usize..(oy + 1) * ow as usize];
+        for ((block, sum), n) in row.chunks(SHRINK as usize * 4).zip(sums.as_chunks_mut::<4>().0).zip(counts) {
+            for p in block.as_chunks::<4>().0.iter().step_by(2) {
+                sum[0] += p[0] as u32;
+                sum[1] += p[1] as u32;
+                sum[2] += p[2] as u32;
+                *n += 1;
             }
-            count[o] += 1;
         }
     }
     let mut px: Vec<u8> = vec![255; (ow * oh * 4) as usize];

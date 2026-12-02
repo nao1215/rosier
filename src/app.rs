@@ -11,7 +11,7 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::library::{KindFilter, Library, Scope, SortBy};
+use crate::library::{Index, KindFilter, Library, Scope, SortBy};
 use crate::media::Kind;
 use crate::pane::{Pane, PaneSource, Rng};
 use crate::thumbcache::ThumbCache;
@@ -250,12 +250,13 @@ impl Rosier {
                     for p in &add {
                         db::add_source(&conn, p)?;
                     }
-                    let items = db::visible_items(&conn)?;
-                    Ok::<_, anyhow::Error>((db::sources(&conn)?, items, db::favorites(&conn)?, db::excluded(&conn)?))
+                    let sources = db::sources(&conn)?;
+                    let index = Index::build(&sources, db::visible_items(&conn)?);
+                    Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?))
                 })
                 .await;
             let sources = match first {
-                Ok((sources, items, favs, excluded)) => {
+                Ok((sources, index, favs, excluded)) => {
                     let s2 = sources.clone();
                     let _ = this.update(cx, |this, cx| {
                         if !this.loaded {
@@ -264,7 +265,7 @@ impl Rosier {
                                 this.screen = Screen::Onboarding;
                             }
                         }
-                        this.replace_library(|lib| lib.replace(s2, items, favs, excluded), cx);
+                        this.replace_library(|lib| lib.replace(s2, index, favs, excluded), cx);
                     });
                     sources
                 }
@@ -290,22 +291,23 @@ impl Rosier {
                         total.changed += s.changed;
                         total.missing += s.missing;
                     }
-                    let items = if total.is_empty() { None } else { Some(db::visible_items(&conn)?) };
-                    Ok::<_, anyhow::Error>((total, items))
+                    let index =
+                        if total.is_empty() { None } else { Some(Index::build(&sources, db::visible_items(&conn)?)) };
+                    Ok::<_, anyhow::Error>((total, index))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.indexing = false;
                 match synced {
-                    Ok((total, items)) => {
+                    Ok((total, index)) => {
                         if total.added + total.missing > 0 {
                             this.sync_note = Some(i18n::tf(
                                 "status.rescan",
                                 &[("added", total.added.to_string()), ("gone", total.missing.to_string())],
                             ));
                         }
-                        if let Some(items) = items {
-                            this.replace_library(|lib| lib.set_entries(items), cx);
+                        if let Some(index) = index {
+                            this.replace_library(|lib| lib.set_index(index), cx);
                         }
                     }
                     Err(e) => this.sync_note = Some(i18n::tf("status.rescan_error", &[("error", format!("{e:#}"))])),

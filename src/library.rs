@@ -44,12 +44,87 @@ pub struct SideFolder {
     pub count: usize,
 }
 
+/// Lookups over one list of files: built off the UI thread, then handed to
+/// `Library::set_index`.
+#[derive(Default)]
+pub struct Index {
+    entries: Arc<Vec<Entry>>,
+    id_index: HashMap<i64, usize>,
+    /// Files directly in each folder, in natural order.
+    dirs: HashMap<PathBuf, Vec<usize>>,
+    source_counts: Vec<usize>,
+    side_folders: Vec<Vec<SideFolder>>,
+}
+
+impl Index {
+    /// Indexes `items` (in natural path order) for the given sources.
+    pub fn build(sources: &[Source], items: Vec<Entry>) -> Self {
+        let id_index = items.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
+        let mut dirs: HashMap<PathBuf, Vec<usize>> = HashMap::new();
+        // Files of one folder are mostly next to each other, so the folder
+        // is looked up only when it changes.
+        let mut run: Option<(&Path, Vec<usize>)> = None;
+        for (i, e) in items.iter().enumerate() {
+            let parent = e.path.parent().unwrap_or(Path::new(""));
+            match &mut run {
+                Some((dir, files)) if *dir == parent => files.push(i),
+                _ => {
+                    if let Some((dir, files)) = run.replace((parent, vec![i])) {
+                        dirs.entry(dir.to_path_buf()).or_default().extend(files);
+                    }
+                }
+            }
+        }
+        if let Some((dir, files)) = run {
+            dirs.entry(dir.to_path_buf()).or_default().extend(files);
+        }
+        // Rare: a folder whose files are not contiguous (names that differ
+        // only in case sort together) gets its runs merged in order.
+        for files in dirs.values_mut() {
+            if !files.is_sorted() {
+                files.sort_unstable();
+            }
+        }
+        let (source_counts, side_folders) = sidebar(sources, &dirs);
+        Index { entries: Arc::new(items), id_index, dirs, source_counts, side_folders }
+    }
+}
+
+/// Files per source, and the folders right under each with their counts.
+fn sidebar(sources: &[Source], dirs: &HashMap<PathBuf, Vec<usize>>) -> (Vec<usize>, Vec<Vec<SideFolder>>) {
+    let mut counts = vec![0usize; sources.len()];
+    let mut folders: Vec<HashMap<String, usize>> = vec![HashMap::new(); sources.len()];
+    for (dir, files) in dirs {
+        let Some((si, rel)) =
+            sources.iter().enumerate().find_map(|(si, s)| Some((si, dir.strip_prefix(&s.path).ok()?)))
+        else {
+            continue;
+        };
+        counts[si] += files.len();
+        if let Some(first) = rel.components().next() {
+            *folders[si].entry(first.as_os_str().to_string_lossy().into_owned()).or_default() += files.len();
+        }
+    }
+    let side = folders
+        .into_iter()
+        .zip(sources)
+        .map(|(m, src)| {
+            let mut v: Vec<SideFolder> =
+                m.into_iter().map(|(name, count)| SideFolder { path: src.path.join(&name), name, count }).collect();
+            v.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
+            v
+        })
+        .collect();
+    (counts, side)
+}
+
 #[derive(Default)]
 pub struct Library {
     pub sources: Vec<Source>,
     /// Every file in natural path order. Shared with background work.
     pub entries: Arc<Vec<Entry>>,
     id_index: HashMap<i64, usize>,
+    dirs: HashMap<PathBuf, Vec<usize>>,
     /// Favorite item ids, in the order they were added.
     pub favorites: Vec<i64>,
     favorite_set: HashSet<i64>,
@@ -61,20 +136,24 @@ pub struct Library {
 }
 
 impl Library {
-    /// Replaces everything with a fresh read of the index.
-    pub fn replace(&mut self, sources: Vec<Source>, items: Vec<Entry>, favorites: Vec<i64>, excluded: Vec<PathBuf>) {
+    /// Replaces everything with a fresh read of the database. `index` must
+    /// have been built for `sources`.
+    pub fn replace(&mut self, sources: Vec<Source>, index: Index, favorites: Vec<i64>, excluded: Vec<PathBuf>) {
         self.sources = sources;
         self.favorites = favorites;
         self.excluded = excluded;
-        self.set_entries(items);
+        self.set_index(index);
     }
 
     /// Replaces the file list, keeping sources and favorites.
-    pub fn set_entries(&mut self, items: Vec<Entry>) {
-        self.entries = Arc::new(items);
-        self.id_index = self.entries.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
+    pub fn set_index(&mut self, index: Index) {
+        let Index { entries, id_index, dirs, source_counts, side_folders } = index;
+        self.entries = entries;
+        self.id_index = id_index;
+        self.dirs = dirs;
+        self.source_counts = source_counts;
+        self.side_folders = side_folders;
         self.favorite_set = self.favorites.iter().copied().collect();
-        self.rebuild_sidebar();
     }
 
     /// Index of the entry at `path`, if it is in the library.
@@ -116,7 +195,12 @@ impl Library {
         let mut shown: Vec<usize> = match scope {
             Scope::All => (0..e.len()).collect(),
             Scope::Favorites => self.favorite_entries(),
-            Scope::Folder(p) => (0..e.len()).filter(|&i| e[i].path.starts_with(p)).collect(),
+            Scope::Folder(p) => self
+                .dirs
+                .iter()
+                .filter(|(d, _)| d.starts_with(p))
+                .flat_map(|(_, files)| files.iter().copied())
+                .collect(),
         };
         shown.retain(|&i| match kind {
             KindFilter::All => true,
@@ -124,8 +208,8 @@ impl Library {
             KindFilter::Videos => e[i].kind == Kind::Video,
         });
         match sort {
-            // Entries are already in natural path order; favorites stay in
-            // the order they were added.
+            // Index order is natural path order; favorites stay in the
+            // order they were added.
             SortBy::Name if *scope != Scope::Favorites => shown.sort_unstable(),
             SortBy::Name => {}
             SortBy::Date => shown.sort_by_key(|&i| std::cmp::Reverse(e[i].mtime)),
@@ -139,39 +223,8 @@ impl Library {
     pub fn items_for(&self, source: &PaneSource) -> Vec<usize> {
         match source {
             PaneSource::Favorites => self.favorite_entries(),
-            PaneSource::Folder(dir) => {
-                (0..self.entries.len()).filter(|&k| self.entries[k].path.parent() == Some(dir.as_path())).collect()
-            }
+            PaneSource::Folder(dir) => self.dirs.get(dir).cloned().unwrap_or_default(),
         }
-    }
-
-    fn rebuild_sidebar(&mut self) {
-        let mut counts = vec![0usize; self.sources.len()];
-        let mut folders: Vec<HashMap<String, usize>> = vec![HashMap::new(); self.sources.len()];
-        for e in self.entries.iter() {
-            let Some((si, rel)) = self.sources.iter().enumerate().find_map(|(si, s)| {
-                let rel = e.path.strip_prefix(&s.path).ok()?;
-                Some((si, rel))
-            }) else {
-                continue;
-            };
-            counts[si] += 1;
-            let mut comps = rel.components();
-            if let (Some(first), Some(_)) = (comps.next(), comps.next()) {
-                *folders[si].entry(first.as_os_str().to_string_lossy().into_owned()).or_default() += 1;
-            }
-        }
-        self.source_counts = counts;
-        self.side_folders = folders
-            .into_iter()
-            .zip(&self.sources)
-            .map(|(m, src)| {
-                let mut v: Vec<SideFolder> =
-                    m.into_iter().map(|(name, count)| SideFolder { path: src.path.join(&name), name, count }).collect();
-                v.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
-                v
-            })
-            .collect();
     }
 }
 
@@ -192,13 +245,10 @@ pub(crate) mod tests {
             entry(5, "/v/clip.mkv", Kind::Video, 50, 4),
         ];
         items.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
+        let sources = vec![Source { id: 1, path: "/p".into() }, Source { id: 2, path: "/v".into() }];
+        let index = Index::build(&sources, items);
         let mut lib = Library::default();
-        lib.replace(
-            vec![Source { id: 1, path: "/p".into() }, Source { id: 2, path: "/v".into() }],
-            items,
-            vec![5, 2],
-            Vec::new(),
-        );
+        lib.replace(sources, index, vec![5, 2], Vec::new());
         lib
     }
 
@@ -244,7 +294,7 @@ pub(crate) mod tests {
         assert_eq!(lib.toggle_favorite(99), None);
         // id 5 leaves the index: it stays saved but is not shown.
         let kept: Vec<Entry> = lib.entries.iter().filter(|e| e.id != 5).cloned().collect();
-        lib.set_entries(kept);
+        lib.set_index(Index::build(&lib.sources, kept));
         assert_eq!(ids(&lib, &lib.favorite_entries()), vec![2]);
         assert_eq!(lib.favorites, vec![5, 2]);
     }
@@ -255,6 +305,25 @@ pub(crate) mod tests {
         assert_eq!(lib.source_counts, vec![4, 1]);
         assert_eq!(lib.side_folders[0], vec![SideFolder { name: "trip".into(), path: "/p/trip".into(), count: 3 }]);
         assert!(lib.side_folders[1].is_empty(), "files at a source's root make no folder row");
+    }
+
+    #[test]
+    fn folders_whose_files_interleave_still_play_in_order() {
+        // "A" and "a" sort together, so their files alternate.
+        let mut items = vec![
+            entry(1, "/s/A/1.jpg", Kind::Image, 1, 1),
+            entry(2, "/s/a/2.jpg", Kind::Image, 1, 1),
+            entry(3, "/s/A/3.jpg", Kind::Image, 1, 1),
+            entry(4, "/s/a/4.jpg", Kind::Image, 1, 1),
+        ];
+        items.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
+        let sources = vec![Source { id: 1, path: "/s".into() }];
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
+        assert_eq!(ids(&lib, &lib.items_for(&PaneSource::Folder("/s/A".into()))), vec![1, 3]);
+        assert_eq!(ids(&lib, &lib.items_for(&PaneSource::Folder("/s/a".into()))), vec![2, 4]);
+        assert_eq!(lib.source_counts, vec![4]);
+        assert!(lib.items_for(&PaneSource::Folder("/nowhere".into())).is_empty());
     }
 
     #[test]

@@ -165,21 +165,6 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
     square(full, side)
 }
 
-fn encode_jpeg(b: &Bgra) -> Result<Vec<u8>> {
-    let mut rgb = Vec::with_capacity((b.width * b.height * 3) as usize);
-    for px in b.pixels.as_chunks::<4>().0 {
-        rgb.extend_from_slice(&[px[2], px[1], px[0]]);
-    }
-    let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82).encode(
-        &rgb,
-        b.width,
-        b.height,
-        image::ExtendedColorType::Rgb8,
-    )?;
-    Ok(out)
-}
-
 fn write_cache(path: &Path, jpeg: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -199,7 +184,7 @@ pub fn cached(e: &Entry, side: u32) -> Option<Bgra> {
 /// Generates a thumbnail and stores it in the cache.
 pub fn make(e: &Entry, side: u32) -> Result<Bgra> {
     let b = generate(e, side)?;
-    let jpeg = encode_jpeg(&b)?;
+    let jpeg = turbo::encode(&b, 82)?;
     // A failed cache write only costs speed next time.
     let _ = write_cache(&cache_path(e, side), &jpeg);
     Ok(b)
