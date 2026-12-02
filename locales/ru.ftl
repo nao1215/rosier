@@ -74,7 +74,7 @@ help-full = Полный экран
 help-back = Назад в библиотеку
 help-close = Нажмите ? или Esc, чтобы закрыть
 sponsor-title = Поддержать rosier
-sponsor-body = rosier разрабатывает один человек. Если он вам нравится, поддержите его на GitHub Sponsors.
+sponsor-body = rosier — бесплатная программа с открытым исходным кодом. Если она вам полезна, вы можете поддержать её разработку на GitHub Sponsors.
 sponsor-open = Открыть GitHub Sponsors
 sponsor-close = Закрыть
 

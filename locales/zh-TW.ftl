@@ -70,7 +70,7 @@ help-full = 全螢幕
 help-back = 返回圖庫
 help-close = 按 ? 或 Esc 關閉
 sponsor-title = 贊助 rosier
-sponsor-body = rosier 由一個人開發。如果你喜歡，歡迎透過 GitHub Sponsors 支持。
+sponsor-body = rosier 是免費的開放原始碼軟體。如果它對你有幫助，歡迎透過 GitHub Sponsors 支持它的開發。
 sponsor-open = 開啟 GitHub Sponsors
 sponsor-close = 關閉
 

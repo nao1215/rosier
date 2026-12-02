@@ -73,7 +73,7 @@ help-full = Plein écran
 help-back = Retour à la bibliothèque
 help-close = Appuyez sur ? ou Échap pour fermer
 sponsor-title = Soutenir rosier
-sponsor-body = rosier est développé par une seule personne. Si vous l'appréciez, soutenez-le sur GitHub Sponsors.
+sponsor-body = rosier est gratuit et open source. S'il vous est utile, vous pouvez soutenir son développement sur GitHub Sponsors.
 sponsor-open = Ouvrir GitHub Sponsors
 sponsor-close = Fermer
 

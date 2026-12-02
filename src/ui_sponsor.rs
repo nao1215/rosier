@@ -42,7 +42,7 @@ impl Rosier {
                     // Clicks inside the dialog do not close it.
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .bg(gpui::rgba(0x18181cf0))
-                    .w(px(400.0))
+                    .w(px(432.0))
                     .p_6()
                     .flex()
                     .flex_col()
