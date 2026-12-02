@@ -65,8 +65,7 @@ fn fnv1a(bytes: &[u8], mut h: u64) -> u64 {
 }
 
 fn cache_path(e: &Entry, side: u32) -> PathBuf {
-    use std::os::unix::ffi::OsStrExt as _;
-    let mut h = fnv1a(e.path.as_os_str().as_bytes(), 0xcbf29ce484222325);
+    let mut h = fnv1a(e.path.as_os_str().as_encoded_bytes(), 0xcbf29ce484222325);
     h = fnv1a(&e.size.to_le_bytes(), h);
     h = fnv1a(&e.mtime.to_le_bytes(), h);
     let name = format!("{h:016x}");

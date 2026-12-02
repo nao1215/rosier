@@ -59,8 +59,7 @@ pub fn scan(root: &Path) -> Vec<Entry> {
 /// Compares paths the way people count: "clip_2" before "clip_10".
 pub fn natural_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
     use std::cmp::Ordering;
-    use std::os::unix::ffi::OsStrExt as _;
-    let (a, b) = (a.as_os_str().as_bytes(), b.as_os_str().as_bytes());
+    let (a, b) = (a.as_os_str().as_encoded_bytes(), b.as_os_str().as_encoded_bytes());
     let (mut i, mut j) = (0, 0);
     while i < a.len() && j < b.len() {
         if a[i].is_ascii_digit() && b[j].is_ascii_digit() {

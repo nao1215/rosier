@@ -3,7 +3,6 @@
 //! written; everything lives in one SQLite file under the user's data dir.
 
 use std::collections::HashMap;
-use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -70,12 +69,17 @@ fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
+/// Paths are stored as the platform's own encoding of the OS string, so any
+/// file name round-trips (not only valid UTF-8).
 fn path_blob(p: &Path) -> &[u8] {
-    p.as_os_str().as_bytes()
+    p.as_os_str().as_encoded_bytes()
 }
 
 fn blob_path(b: Vec<u8>) -> PathBuf {
-    PathBuf::from(std::ffi::OsString::from_vec(b))
+    // SAFETY: every blob was written by `path_blob` on this platform, so it
+    // is a valid encoding of an OS string here. The database lives in this
+    // user's data directory and is not shared between systems.
+    PathBuf::from(unsafe { std::ffi::OsString::from_encoded_bytes_unchecked(b) })
 }
 
 #[derive(Debug, Clone)]
