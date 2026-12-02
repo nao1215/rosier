@@ -25,9 +25,9 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 | Two panes, stacked | Two panes, side by side |
 | ![Two pictures, one above the other](docs/images/split-2-stacked.png) | ![Two pictures next to each other](docs/images/split-2-side.png) |
 | Four slideshows at once | Video |
-| ![Four panes, each running its own slideshow](docs/images/split-4-slideshow.gif) | ![A clip playing; the glass control bar appears, the seek bar is dragged, the bar fades](docs/images/video.gif) |
+| ![Four panes, each running its own slideshow](docs/images/split-4-slideshow.gif) | ![A clip playing; the glass control bar appears, the seek bar is dragged, the bar fades](docs/images/video.png) |
 | Picture in picture | |
-| ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.gif) | |
+| ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.png) | |
 
 - Each pane gets its own folder, slideshow, shuffle and video. Only the selected pane plays sound.
 - Favorites, and folders you can hide from the library.
