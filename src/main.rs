@@ -13,6 +13,7 @@ mod keys;
 mod library;
 mod media;
 mod mpv;
+mod orient;
 mod pane;
 mod pip;
 mod theme;
@@ -28,6 +29,7 @@ mod ui_split;
 #[cfg(test)]
 mod ui_tests;
 mod video;
+mod watch;
 
 use std::path::{Path, PathBuf};
 
@@ -103,6 +105,7 @@ fn main() -> anyhow::Result<()> {
     i18n::init(std::fs::read_to_string(app::lang_file(&db_path)).ok().as_deref());
     // The menu entry's program is gone (moved or deleted): point it here.
     std::thread::spawn(desktop::refresh);
+    std::thread::spawn(thumb::remove_old_cache);
     Application::new().with_assets(assets::Assets).run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1440.0), px(920.0)), cx);
         cx.open_window(

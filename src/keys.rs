@@ -68,7 +68,7 @@ impl Rosier {
             // Images: Space starts the slideshow, then pauses/resumes it.
             // Video: play/pause.
             (Screen::Split, "space") => self.panes[f].play_pause(),
-            (Screen::Split, "0") => self.panes[f].reset_view(),
+            (Screen::Split, "0") => self.toggle_actual_size(f, cx),
             (Screen::Split, "s") => self.panes[f].toggle_slideshow(),
             (Screen::Split, "r") => self.panes[f].shuffle ^= true,
             (Screen::Split, "f") => {

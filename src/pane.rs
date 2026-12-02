@@ -11,6 +11,23 @@ use crate::video::Video;
 
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(5);
 
+/// How many decoded pictures a pane keeps ready besides the one on screen:
+/// the next one, the previous one, and one spare.
+const READY_MAX: usize = 3;
+
+/// A decoded picture that can be shown at once.
+pub struct Ready {
+    /// Entry index.
+    pub entry: usize,
+    /// Long side it was decoded at.
+    pub long: u32,
+    pub image: Arc<RenderImage>,
+    /// Its blurred strip for the glass controls.
+    pub strip: crate::turbo::Bgra,
+    /// The picture's full upright size.
+    pub full: (u32, u32),
+}
+
 /// Where a pane takes its items from.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PaneSource {
@@ -56,6 +73,15 @@ pub struct Pane {
     /// Long side the current image was decoded at, to know when zooming in
     /// needs a sharper decode.
     pub decoded_long: u32,
+    /// Entry of the picture in `frame` (None for video frames).
+    pub shown: Option<usize>,
+    /// Full upright size of the picture on screen, for actual size.
+    pub full: (u32, u32),
+    /// Pictures decoded ahead (and the last one shown), oldest first.
+    pub ready: Vec<Ready>,
+    /// With shuffle on, the position the next step forward goes to, picked
+    /// early so that picture can be decoded ahead.
+    upcoming: Option<usize>,
 }
 
 impl Pane {
@@ -83,6 +109,10 @@ impl Pane {
             drag: None,
             rect: (0.0, 0.0, 1.0, 1.0),
             decoded_long: 0,
+            shown: None,
+            full: (0, 0),
+            ready: Vec::new(),
+            upcoming: None,
         }
     }
 
@@ -103,10 +133,72 @@ impl Pane {
             return;
         }
         self.pos = if self.shuffle && delta > 0 && n > 1 {
-            (self.pos + 1 + rng.below(n - 1)) % n
+            self.peek_next(rng).unwrap_or(0)
         } else {
             (self.pos as isize + delta).rem_euclid(n as isize) as usize
         };
+        self.upcoming = None;
+    }
+
+    /// The position one step forward will go to.
+    pub fn peek_next(&mut self, rng: &mut Rng) -> Option<usize> {
+        let n = self.items.len();
+        if n == 0 {
+            return None;
+        }
+        if !self.shuffle || n == 1 {
+            return Some((self.pos + 1) % n);
+        }
+        // Anything but the current item.
+        let pos = self.pos;
+        Some(*self.upcoming.get_or_insert_with(|| (pos + 1 + rng.below(n - 1)) % n))
+    }
+
+    /// Takes the ready picture of `entry` if it was decoded at `long` or
+    /// sharper.
+    pub fn take_ready(&mut self, entry: usize, long: u32) -> Option<Ready> {
+        let k = self.ready.iter().position(|r| r.entry == entry && r.long >= long)?;
+        Some(self.ready.remove(k))
+    }
+
+    pub fn is_ready(&self, entry: usize) -> bool {
+        self.ready.iter().any(|r| r.entry == entry)
+    }
+
+    /// Keeps `r` ready, replacing an older copy of the same entry. Returns
+    /// the images let go, for the renderer to free.
+    pub fn keep(&mut self, r: Ready) -> Vec<Arc<RenderImage>> {
+        let mut out: Vec<Arc<RenderImage>> = Vec::new();
+        if let Some(k) = self.ready.iter().position(|o| o.entry == r.entry) {
+            out.push(self.ready.remove(k).image);
+        }
+        self.ready.push(r);
+        while self.ready.len() > READY_MAX {
+            out.push(self.ready.remove(0).image);
+        }
+        // The picture on screen stays with the renderer.
+        out.retain(|i| !self.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, i)));
+        out
+    }
+
+    /// Lets go of every ready picture (the file list changed).
+    pub fn clear_ready(&mut self) -> Vec<Arc<RenderImage>> {
+        let frame = self.frame.clone();
+        self.ready.drain(..).map(|r| r.image).filter(|i| !frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, i))).collect()
+    }
+
+    /// "0": back to fit, or from fit to actual size (one picture pixel per
+    /// screen pixel). Returns the long side to decode at, as `zoom_by` does.
+    pub fn toggle_actual_size(&mut self) -> Option<u32> {
+        let (fw, fh) = self.full;
+        let (_, _, w, h) = self.rect;
+        if self.zoom != 1.0 || self.video.is_some() || fw == 0 || fh == 0 || w <= 0.0 {
+            self.reset_view();
+            return None;
+        }
+        let fit = fit_rect(fw as f32, fh as f32, w, h);
+        let scale = self.px_size.0 as f32 / w;
+        self.zoom_by(fw as f32 / (fit.2 * scale), (0.0, 0.0))
     }
 
     /// The play button and Space: on a still image the first press starts
@@ -366,6 +458,40 @@ mod tests {
         assert_eq!(p.zoom, 16.0);
         p.reset_view();
         assert_eq!((p.zoom, p.pan), (1.0, (0.0, 0.0)));
+    }
+
+    #[test]
+    fn shuffle_decides_the_next_item_early() {
+        let mut rng = Rng(11);
+        let mut p = pane(10);
+        assert_eq!(p.peek_next(&mut rng), Some(1), "in order without shuffle");
+        p.shuffle = true;
+        let next = p.peek_next(&mut rng).unwrap();
+        assert_eq!(p.peek_next(&mut rng), Some(next), "asking again gives the same answer");
+        p.step(1, &mut rng);
+        assert_eq!(p.pos, next);
+        assert_eq!(pane(0).peek_next(&mut rng), None);
+        let mut one = pane(1);
+        one.shuffle = true;
+        assert_eq!(one.peek_next(&mut rng), Some(0));
+    }
+
+    #[test]
+    fn actual_size_toggles_with_fit() {
+        let mut p = pane(1);
+        // A 4000x2000 picture in an 800x400 pane on a 2x screen.
+        p.rect = (0.0, 0.0, 800.0, 400.0);
+        p.px_size = (1600, 800);
+        p.full = (4000, 2000);
+        p.decoded_long = 1600;
+        assert_eq!(p.toggle_actual_size(), Some(4000));
+        assert_eq!(p.zoom, 2.5, "800 logical px wide at 2x is 1600 px; the picture has 4000");
+        assert_eq!(p.toggle_actual_size(), None);
+        assert_eq!(p.zoom, 1.0);
+        // Without a known size, 0 only fits.
+        p.full = (0, 0);
+        p.toggle_actual_size();
+        assert_eq!(p.zoom, 1.0);
     }
 
     #[test]

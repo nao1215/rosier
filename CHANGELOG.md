@@ -9,9 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - rosier can be installed from crates.io with `cargo install rosier`.
+- Files added, changed or removed in your folders while rosier runs show up in the library without a restart.
+- In the player, 0 switches between fit and actual size (one picture pixel per screen pixel).
+
+### Changed
+
+- The next picture in a pane is decoded ahead, and the last one is kept, so stepping forward or back shows it at once.
 
 ### Fixed
 
+- Photos are shown upright: the EXIF orientation that phones and cameras write is applied in the grid and the player. Thumbnails made before are rebuilt.
 - In a slideshow, a video that played to its end showed "Can't play this file" instead of moving on to the next item.
 - With picture in picture open and the library in the main window, slideshows in the PiP panes stopped moving on and the video clock stopped updating.
 - Hiding a folder or removing a source no longer fails silently: the status bar shows the error.

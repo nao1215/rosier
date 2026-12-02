@@ -13,11 +13,11 @@ use gpui::{
 
 use crate::library::{Index, KindFilter, Library, Scope, SortBy};
 use crate::media::Kind;
-use crate::pane::{Pane, PaneSource, Rng};
+use crate::pane::{Pane, PaneSource, Ready, Rng};
 use crate::thumbcache::ThumbCache;
 use crate::turbo::Bgra;
 use crate::video::{Msg, Video};
-use crate::{db, desktop, glass, grid, i18n, pip, theme, thumb, thumbpool, ui};
+use crate::{db, desktop, glass, grid, i18n, pip, theme, thumb, thumbpool, ui, watch};
 
 /// Player controls fade out after this long without pointer movement.
 pub const CONTROLS_IDLE: Duration = Duration::from_millis(2500);
@@ -25,6 +25,19 @@ pub const CONTROLS_IDLE: Duration = Duration::from_millis(2500);
 pub fn to_render_image(b: Bgra) -> Option<Arc<RenderImage>> {
     let buf = image::RgbaImage::from_raw(b.width, b.height, b.pixels)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+}
+
+/// Long side to decode a picture at for pane `p`: its size in pixels.
+fn view_long(p: &Pane) -> u32 {
+    p.px_size.0.max(p.px_size.1).max(256)
+}
+
+/// Decodes entry `i` for the viewer, with its glass strip.
+fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<Ready> {
+    let d = thumb::decode_image(e, long)?;
+    let strip = glass::strip(&d.image);
+    let image = to_render_image(d.image).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
+    Ok(Ready { entry: i, long, image, strip, full: d.full })
 }
 
 /// Puts `new` in `slot` and hands the image it replaces back to the renderer.
@@ -59,8 +72,12 @@ pub struct Rosier {
     pub(crate) collapsed: std::collections::HashSet<i64>,
     /// True once the index has been read the first time.
     pub(crate) loaded: bool,
-    /// True while sources are being rescanned.
+    /// True while the database is read or sources are rescanned.
     pub(crate) indexing: bool,
+    /// Another rescan was asked for while one ran.
+    rescan_again: bool,
+    /// Watches the sources for changes on disk.
+    watch: Option<watch::Watch>,
     /// Folders picked during onboarding, not yet added.
     pub(crate) pending_sources: Vec<PathBuf>,
     pub(crate) sync_note: Option<String>,
@@ -148,6 +165,8 @@ impl Rosier {
             collapsed: Default::default(),
             loaded: false,
             indexing: false,
+            rescan_again: false,
+            watch: None,
             pending_sources: Vec::new(),
             sync_note: None,
             screen: Screen::Browse,
@@ -236,17 +255,15 @@ impl Rosier {
     // ---- Library -------------------------------------------------------
 
     /// Registers `add` as sources, shows the indexed files right away, then
-    /// rescans every source in the background and refreshes if anything
-    /// changed on disk.
+    /// rescans every source in the background.
     fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
         let db_path = self.db_path.clone();
         self.indexing = true;
         cx.spawn(async move |this, cx| {
-            let path = db_path.clone();
-            let first = cx
+            let read = cx
                 .background_executor()
                 .spawn(async move {
-                    let conn = db::open(&path)?;
+                    let conn = db::open(&db_path)?;
                     for p in &add {
                         db::add_source(&conn, p)?;
                     }
@@ -255,35 +272,42 @@ impl Rosier {
                     Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?))
                 })
                 .await;
-            let sources = match first {
-                Ok((sources, index, favs, excluded)) => {
-                    let s2 = sources.clone();
-                    let _ = this.update(cx, |this, cx| {
-                        if !this.loaded {
-                            this.loaded = true;
-                            if s2.is_empty() {
-                                this.screen = Screen::Onboarding;
-                            }
+            let _ = this.update(cx, |this, cx| {
+                let first = !std::mem::replace(&mut this.loaded, true);
+                this.indexing = false;
+                match read {
+                    Ok((sources, index, favs, excluded)) => {
+                        if first && sources.is_empty() {
+                            this.screen = Screen::Onboarding;
                         }
-                        this.replace_library(|lib| lib.replace(s2, index, favs, excluded), cx);
-                    });
-                    sources
-                }
-                Err(e) => {
-                    let _ = this.update(cx, |this, cx| {
-                        this.loaded = true;
-                        this.indexing = false;
+                        this.replace_library(|lib| lib.replace(sources, index, favs, excluded), cx);
+                        this.watch_sources(cx);
+                        this.rescan(cx);
+                    }
+                    Err(e) => {
                         this.sync_note = Some(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
                         cx.notify();
-                    });
-                    return;
+                    }
                 }
-            };
-            let path = db_path.clone();
+            });
+        })
+        .detach();
+    }
+
+    /// Rescans every source in the background and refreshes the library if
+    /// anything changed on disk. A request while a scan runs queues one more.
+    pub(crate) fn rescan(&mut self, cx: &mut Context<Self>) {
+        if self.indexing {
+            self.rescan_again = true;
+            return;
+        }
+        self.indexing = true;
+        let (db_path, sources) = (self.db_path.clone(), self.lib.sources.clone());
+        cx.spawn(async move |this, cx| {
             let synced = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut conn = db::open(&path)?;
+                    let mut conn = db::open(&db_path)?;
                     let mut total = db::SyncStats::default();
                     for src in &sources {
                         let s = db::sync_source(&mut conn, src)?;
@@ -306,14 +330,44 @@ impl Rosier {
                                 &[("added", total.added.to_string()), ("gone", total.missing.to_string())],
                             ));
                         }
-                        if let Some(index) = index {
+                        // The sources may have changed while this ran; the
+                        // queued rescan then reads them again.
+                        if let Some(index) = index
+                            && !this.rescan_again
+                        {
                             this.replace_library(|lib| lib.set_index(index), cx);
                         }
                     }
                     Err(e) => this.sync_note = Some(i18n::tf("status.rescan_error", &[("error", format!("{e:#}"))])),
                 }
+                if std::mem::take(&mut this.rescan_again) {
+                    this.rescan(cx);
+                }
                 cx.notify();
             });
+        })
+        .detach();
+    }
+
+    /// Watches the source folders, rescanning when files appear, change or
+    /// go away (pictures from an image generator show up as they are saved).
+    fn watch_sources(&mut self, cx: &mut Context<Self>) {
+        let dirs: Vec<PathBuf> = self.lib.sources.iter().map(|s| s.path.clone()).collect();
+        if self.watch.as_ref().is_some_and(|w| w.dirs() == dirs.as_slice()) {
+            return;
+        }
+        self.watch = None;
+        if dirs.is_empty() {
+            return;
+        }
+        let (watch, changed) = watch::Watch::start(dirs);
+        self.watch = Some(watch);
+        cx.spawn(async move |this, cx| {
+            while changed.recv().await.is_ok() {
+                if this.update(cx, |this, cx| this.rescan(cx)).is_err() {
+                    break;
+                }
+            }
         })
         .detach();
     }
@@ -323,11 +377,27 @@ impl Rosier {
     fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
         let old_current: Vec<Option<PathBuf>> = self.panes.iter().map(|p| self.current_path(p)).collect();
         let old_selected = self.selected.and_then(|i| self.lib.path(i)).map(PathBuf::from);
-        drop_images(self.thumbs.clear(), cx);
+        let old = self.lib.entries.clone();
         update(&mut self.lib);
+        // Thumbnails follow their files to their new places; a file that
+        // changed on disk gets a new one.
+        let lib = &self.lib;
+        drop_images(
+            self.thumbs.remap(|i| {
+                let e = &old[i];
+                let k = lib.find(&e.path)?;
+                let n = &lib.entries[k];
+                (n.size == e.size && n.mtime == e.mtime).then_some(k)
+            }),
+            cx,
+        );
         self.selected = old_selected.and_then(|p| self.lib.find(&p));
         for (ix, current) in old_current.into_iter().enumerate() {
+            let on_screen = self.panes[ix].shown.is_some();
+            drop_images(self.panes[ix].clear_ready(), cx);
             self.refresh_pane_items(ix, current);
+            let p = &mut self.panes[ix];
+            p.shown = if on_screen { p.current() } else { None };
         }
         self.recompute_shown();
         cx.notify();
@@ -651,6 +721,16 @@ impl Rosier {
     pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
         let muted = ix != self.focused;
         let pane = &mut self.panes[ix];
+        // Keep the picture leaving the screen, for stepping back to it.
+        if let (Some(entry), Some(image), Some(strip)) = (pane.shown.take(), &pane.frame, &pane.glass_src)
+            && !pane.is_ready(entry)
+        {
+            let r =
+                Ready { entry, long: pane.decoded_long, image: image.clone(), strip: strip.clone(), full: pane.full };
+            let evicted = pane.keep(r);
+            drop_images(evicted, cx);
+        }
+        let pane = &mut self.panes[ix];
         pane.video = None;
         pane.error = None;
         pane.time = (0.0, 0.0);
@@ -663,34 +743,28 @@ impl Rosier {
         let entry = self.lib.entries[entry_ix].clone();
         match entry.kind {
             Kind::Image => {
-                let long = pane.px_size.0.max(pane.px_size.1).max(256);
-                pane.decoded_long = long;
-                cx.spawn(async move |this, cx| {
-                    let res = cx
-                        .background_executor()
-                        .spawn(async move {
-                            let b = thumb::decode_image(&entry, long)?;
-                            let strip = glass::strip(&b);
-                            Ok::<_, anyhow::Error>((b, strip))
-                        })
-                        .await;
-                    let _ = this.update(cx, |this, cx| {
-                        let Some(pane) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else {
-                            return;
-                        };
-                        match res.ok().and_then(|(b, s)| Some((to_render_image(b)?, s))) {
-                            Some((image, strip)) => {
-                                swap_image(&mut pane.frame, image, cx);
-                                pane.glass_src = Some(strip);
+                let long = view_long(pane);
+                if let Some(r) = pane.take_ready(entry_ix, long) {
+                    self.show_ready(ix, r, cx);
+                    self.prefetch(ix, cx);
+                } else {
+                    cx.spawn(async move |this, cx| {
+                        let res =
+                            cx.background_executor().spawn(async move { decode_ready(&entry, entry_ix, long) }).await;
+                        let _ = this.update(cx, |this, cx| {
+                            if this.panes.get(ix).is_none_or(|p| p.generation != generation) {
+                                return;
                             }
-                            None => pane.error = Some(i18n::t("pane.error").into()),
-                        }
-                        pane.shown_at = Instant::now();
-                        this.refresh_glass(ix, cx);
-                        cx.notify();
-                    });
-                })
-                .detach();
+                            match res {
+                                Ok(r) => this.show_ready(ix, r, cx),
+                                Err(_) => this.panes[ix].error = Some(i18n::t("pane.error").into()),
+                            }
+                            this.prefetch(ix, cx);
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
             }
             Kind::Video => {
                 let looping = !pane.slideshow;
@@ -715,6 +789,49 @@ impl Rosier {
             }
         }
         cx.notify();
+    }
+
+    /// Puts a decoded picture on screen in pane `ix`.
+    fn show_ready(&mut self, ix: usize, r: Ready, cx: &mut Context<Self>) {
+        let pane = &mut self.panes[ix];
+        pane.shown = Some(r.entry);
+        pane.decoded_long = r.long;
+        pane.full = r.full;
+        pane.glass_src = Some(r.strip);
+        pane.shown_at = Instant::now();
+        let ready = &pane.ready;
+        if let Some(old) = pane.frame.replace(r.image)
+            && !ready.iter().any(|k| Arc::ptr_eq(&k.image, &old))
+        {
+            cx.drop_image(old, None);
+        }
+        self.refresh_glass(ix, cx);
+        cx.notify();
+    }
+
+    /// Decodes the picture pane `ix` shows next, so stepping forward (by
+    /// key, button or slideshow) shows it at once.
+    fn prefetch(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let pane = &mut self.panes[ix];
+        let Some(next) = pane.peek_next(&mut self.rng).and_then(|p| pane.items.get(p).copied()) else { return };
+        let long = view_long(pane);
+        let entry = &self.lib.entries[next];
+        if Some(next) == pane.current() || pane.is_ready(next) || entry.kind != Kind::Image {
+            return;
+        }
+        let entry = entry.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { decode_ready(&entry, next, long) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let (Ok(r), Some(pane)) = (res, this.panes.get_mut(ix))
+                    && pane.items.contains(&next)
+                {
+                    let evicted = pane.keep(r);
+                    drop_images(evicted, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// A message from pane `ix`'s video. Returns whether to keep listening.
@@ -745,25 +862,38 @@ impl Rosier {
     /// Zooms pane `ix` by `factor` around `at` (relative to the pane's
     /// center), decoding the image sharper once zoomed past its decode.
     pub(crate) fn zoom_pane(&mut self, ix: usize, factor: f32, at: (f32, f32), cx: &mut Context<Self>) {
-        let p = &mut self.panes[ix];
-        if let Some(need) = p.zoom_by(factor, at)
-            && let Some(i) = p.current()
-        {
-            let generation = p.generation;
-            let entry = self.lib.entries[i].clone();
-            cx.spawn(async move |this, cx| {
-                let res = cx.background_executor().spawn(async move { thumb::decode_image(&entry, need) }).await;
-                let _ = this.update(cx, |this, cx| {
-                    let Some(pane) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
-                    if let Some(image) = res.ok().and_then(to_render_image) {
-                        swap_image(&mut pane.frame, image, cx);
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
+        if let Some(need) = self.panes[ix].zoom_by(factor, at) {
+            self.sharpen(ix, need, cx);
         }
         cx.notify();
+    }
+
+    /// "0" in the player: fit, or actual size.
+    pub(crate) fn toggle_actual_size(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(need) = self.panes[ix].toggle_actual_size() {
+            self.sharpen(ix, need, cx);
+        }
+        cx.notify();
+    }
+
+    /// Decodes pane `ix`'s picture again with a long side of `need`, after
+    /// zooming in past what was decoded.
+    fn sharpen(&mut self, ix: usize, need: u32, cx: &mut Context<Self>) {
+        let p = &self.panes[ix];
+        let Some(i) = p.current() else { return };
+        let generation = p.generation;
+        let entry = self.lib.entries[i].clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { thumb::decode_image(&entry, need) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(pane) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
+                if let Some(image) = res.ok().and_then(|d| to_render_image(d.image)) {
+                    swap_image(&mut pane.frame, image, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Re-cuts the glass background for pane `ix` from its latest blurred
@@ -788,8 +918,10 @@ impl Rosier {
 
     pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
         self.split = n;
-        for p in self.panes.drain(n.min(self.panes.len())..) {
-            drop_images([p.frame, p.glass].into_iter().flatten().collect(), cx);
+        for mut p in self.panes.drain(n.min(self.panes.len())..) {
+            let mut images = p.clear_ready();
+            images.extend([p.frame, p.glass].into_iter().flatten());
+            drop_images(images, cx);
         }
         while self.panes.len() < n {
             self.panes.push(Pane::empty());

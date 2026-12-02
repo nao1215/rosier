@@ -424,3 +424,63 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     }
     assert_ne!(h.read(|r| r.panes[0].current()), first);
 }
+
+#[gpui::test]
+fn new_files_appear_without_a_restart(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let kept = h.read(|r| (0..11).filter(|&i| r.thumbs.get(i).is_some()).count());
+    assert_eq!(kept, 10);
+    picture(&h._dir.0.join("Pictures/trip/img_9.jpg"), 50, 50, 3);
+    let mut seen = false;
+    for _ in 0..250 {
+        h.settle();
+        if h.read(|r| r.lib.entries.len()) == 12 {
+            seen = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(seen, "the new picture was not picked up");
+    assert_eq!(h.read(|r| r.shown.len()), 12);
+    // Thumbnails already made followed their files to the new order.
+    let broken = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("broken.jpg")).unwrap());
+    let shot = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("pngs/shot_1.png")).unwrap());
+    assert!(h.read(|r| r.thumbs.failed(broken) && r.thumbs.get(shot).is_some()));
+}
+
+#[gpui::test]
+fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let first = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_0.jpg")).unwrap());
+    h.update(|r, _| r.select(first));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    let next = h.read(|r| r.panes[0].items[1]);
+    for _ in 0..100 {
+        h.settle();
+        if h.read(|r| r.panes[0].is_ready(next)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(h.read(|r| r.panes[0].is_ready(next)));
+    // Right shows it in the same frame, with no decode in between.
+    h.cx.simulate_keystrokes("right");
+    assert_eq!(h.read(|r| r.panes[0].shown), Some(next));
+    // Left goes back to the kept picture just as fast.
+    h.cx.simulate_keystrokes("left");
+    assert_eq!(h.read(|r| r.panes[0].shown), Some(first));
+}
+
+#[gpui::test]
+fn zero_toggles_fit_and_actual_size(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].full), (32, 32));
+    h.keys("0");
+    // A 32 px picture at actual size is far smaller than the pane.
+    assert!(h.read(|r| r.panes[0].zoom) < 1.0);
+    h.keys("0");
+    assert_eq!(h.read(|r| r.panes[0].zoom), 1.0);
+}
