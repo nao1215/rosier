@@ -30,13 +30,20 @@ pub struct Video {
 }
 
 impl Video {
-    pub fn start(path: &Path, muted: bool, looping: bool, volume: f64) -> Result<(Self, async_channel::Receiver<Msg>)> {
+    pub fn start(
+        path: &Path,
+        muted: bool,
+        looping: bool,
+        volume: f64,
+        speed: f64,
+    ) -> Result<(Self, async_channel::Receiver<Msg>)> {
         let player = Arc::new(Player::new(&[
             ("hwdec", "vaapi-copy,nvdec-copy"),
             ("mute", if muted { "yes" } else { "no" }),
             ("loop-file", if looping { "inf" } else { "no" }),
             ("keep-open", "no"),
             ("volume", &format!("{:.0}", volume)),
+            ("speed", &format!("{speed}")),
         ])?);
         player.command(&["loadfile", &path.to_string_lossy()])?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -67,6 +74,16 @@ impl Video {
 
     pub fn set_volume(&self, volume: f64) {
         let _ = self.player.set("volume", &format!("{:.0}", volume.clamp(0.0, 100.0)));
+    }
+
+    /// Playback speed, 1 being normal. The pitch stays as it is.
+    pub fn set_speed(&self, speed: f64) {
+        let _ = self.player.set("speed", &format!("{speed}"));
+    }
+
+    /// Shows the next (or previous) frame and pauses there.
+    pub fn frame_step(&self, forward: bool) {
+        let _ = self.player.command(&[if forward { "frame-step" } else { "frame-back-step" }]);
     }
 
     /// Playback position, duration, and volume, for the controls.

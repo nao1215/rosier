@@ -1,5 +1,6 @@
 //! Thumbnails: generate once (JPEG fast path, image crate fallback, libmpv for
-//! video), keep them in a disk cache, and hand BGRA pixels to the UI.
+//! video, AVIF, HEIC and JPEG XL), keep them in a disk cache, and hand BGRA
+//! pixels to the UI.
 
 use std::fs;
 use std::io::Write as _;
@@ -128,12 +129,21 @@ fn decode_jpeg(data: &[u8], min_long: u32) -> Result<Bgra> {
 
 /// A picture decoded for the viewer, and its full upright size.
 pub struct Decoded {
+    /// The picture, or the first frame of an animation.
     pub image: Bgra,
     pub full: (u32, u32),
+    /// Every frame of an animated GIF or WebP and how long it shows; empty
+    /// for a still picture.
+    pub frames: Vec<(Bgra, std::time::Duration)>,
 }
 
 /// Decodes an image file so its longer side is at most `max_long`.
 pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
+    if e.decoded_by_mpv() {
+        let _slot = HEAVY.enter();
+        let (image, full) = crate::mpv::grab(&e.path, "0", max_long)?;
+        return Ok(Decoded { image, full, frames: Vec::new() });
+    }
     let data = fs::read(&e.path)?;
     if data.is_empty() {
         bail!("empty file");
@@ -144,12 +154,15 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
     {
         // Orientations 5 to 8 turn the picture a quarter.
         let full = if orient::jpeg_orientation(&data) >= 5 { (h, w) } else { (w, h) };
-        return Ok(Decoded { image: fit(b, max_long)?, full });
+        return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
     }
     let _slot = HEAVY.enter();
+    if let Ok(Some(a)) = crate::anim::decode(&data, max_long) {
+        return Ok(Decoded { image: a.frames[0].0.clone(), full: a.full, frames: a.frames });
+    }
     let b = decode_generic(&data)?;
     let full = (b.width, b.height);
-    Ok(Decoded { image: fit(b, max_long)?, full })
+    Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() })
 }
 
 /// Center-crops to a square and scales it to `side`.
@@ -169,6 +182,9 @@ pub fn square(b: Bgra, side: u32) -> Result<Bgra> {
 
 /// Decodes so the *shorter* side is at least `side`, for square crops.
 fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
+    if e.decoded_by_mpv() {
+        return crate::mpv::grab_frame(&e.path, "0", side * 2);
+    }
     let data = fs::read(&e.path)?;
     if data.is_empty() {
         bail!("empty file");
@@ -303,6 +319,46 @@ mod orientation_tests {
         assert!(d.image.pixels[d.image.pixels.len() - 4] > 190);
         let t = generate(&e, 16).unwrap();
         assert_eq!((t.width, t.height), (16, 16));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn avif_heic_and_jpeg_xl_decode_through_libmpv() {
+        if !crate::mpv::available() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for name in ["still.avif", "still.heic", "still.jxl"] {
+            let path = fixtures.join(name);
+            let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+            assert!(e.decoded_by_mpv(), "{name}");
+            match decode_image(&e, 48) {
+                Ok(d) => {
+                    assert_eq!((d.image.width, d.image.height, d.full), (48, 32, (96, 64)), "{name}");
+                    let t = generate(&e, 16).unwrap();
+                    assert_eq!((t.width, t.height), (16, 16), "{name}");
+                }
+                // HEIF arrived in FFmpeg 7; an older libmpv cannot read it,
+                // and the tile shows as unreadable.
+                Err(err) if name == "still.heic" => eprintln!("{name}: {err:#} (older FFmpeg)"),
+                Err(err) => panic!("{name}: {err:#}"),
+            }
+        }
+    }
+
+    #[test]
+    fn animated_gifs_keep_every_frame() {
+        let dir = std::env::temp_dir().join(format!("rosier-anim-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("loop.gif");
+        std::fs::write(&path, crate::anim::tests::gif(4, 60, 30, 8)).unwrap();
+        let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+        let d = decode_image(&e, 30).unwrap();
+        assert_eq!((d.frames.len(), d.full), (4, (60, 30)));
+        assert_eq!((d.image.width, d.image.height), (30, 15), "the first frame stands for it");
+        // The grid shows the first frame.
+        assert_eq!(generate(&e, 16).unwrap().width, 16);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

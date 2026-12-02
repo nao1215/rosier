@@ -82,6 +82,13 @@ impl Rosier {
             }
             (Screen::Split, "=" | "+") => self.panes[f].step_interval(1),
             (Screen::Split, "-") => self.panes[f].step_interval(-1),
+            // Shifted "," and "." ("<" and ">") change the speed; Backspace
+            // goes back to normal. Unshifted, they step one frame.
+            (Screen::Split, "<" | ">" | "," | ".") if mods.shift || key == "<" || key == ">" => {
+                self.panes[f].step_speed(if key == ">" || key == "." { 1 } else { -1 })
+            }
+            (Screen::Split, "backspace") => self.panes[f].step_speed(0),
+            (Screen::Split, "," | ".") => self.panes[f].frame_step(key == "."),
             (Screen::Split, "]" | "[") => {
                 if let Some(v) = &self.panes[f].video {
                     v.seek(if key == "]" { 10.0 } else { -10.0 });

@@ -1,5 +1,6 @@
 //! rosier: a fast viewer for large picture and video libraries.
 
+mod anim;
 mod app;
 mod assets;
 #[cfg(feature = "devtools")]
@@ -16,6 +17,7 @@ mod mpv;
 mod orient;
 mod pane;
 mod pip;
+mod session;
 mod theme;
 mod thumb;
 mod thumbcache;

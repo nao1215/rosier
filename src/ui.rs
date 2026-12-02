@@ -16,6 +16,19 @@ pub fn icon(i: Icon, size: f32, color: impl Into<gpui::Hsla>) -> Svg {
 /// A floating glass panel: translucent fill, a bright rim, a sheen that
 /// fades down from the top edge, and a soft shadow underneath. Children go
 /// after `glass_sheen`, which the caller adds first so it sits behind them.
+/// A picture or video frame, absolutely placed by the caller. An animation
+/// gets an element id named after the image, which is what makes gpui play
+/// its frames; a new image starts again from its first frame.
+pub fn media(frame: &std::sync::Arc<gpui::RenderImage>) -> Div {
+    let image = gpui::img(frame.clone()).size_full();
+    let image = if frame.frame_count() > 1 {
+        image.id(("anim", frame.id.0)).into_any_element()
+    } else {
+        image.into_any_element()
+    };
+    div().absolute().child(image)
+}
+
 pub fn glass(radius: f32) -> Div {
     div().relative().rounded(px(radius)).bg(theme::glass_fill()).border_1().border_color(theme::glass_edge()).shadow(
         vec![gpui::BoxShadow {

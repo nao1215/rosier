@@ -14,10 +14,11 @@ use gpui::{
 use crate::library::{Index, KindFilter, Library, Scope, SortBy};
 use crate::media::Kind;
 use crate::pane::{Pane, PaneSource, Ready, Rng};
+use crate::session::{PaneState, Session};
 use crate::thumbcache::ThumbCache;
 use crate::turbo::Bgra;
 use crate::video::{Msg, Video};
-use crate::{db, desktop, glass, grid, i18n, pip, theme, thumb, thumbpool, ui, watch};
+use crate::{db, desktop, glass, grid, i18n, pip, session, theme, thumb, thumbpool, ui, watch};
 
 /// Player controls fade out after this long without pointer movement.
 pub const CONTROLS_IDLE: Duration = Duration::from_millis(2500);
@@ -32,12 +33,30 @@ fn view_long(p: &Pane) -> u32 {
     p.px_size.0.max(p.px_size.1).max(256)
 }
 
+/// A decoded picture for the renderer: one frame, or every frame of an
+/// animation with its delay (gpui plays those by itself).
+fn render_decoded(d: thumb::Decoded) -> Option<Arc<RenderImage>> {
+    if d.frames.is_empty() {
+        return to_render_image(d.image);
+    }
+    let frames = d
+        .frames
+        .into_iter()
+        .map(|(b, delay)| {
+            let buf = image::RgbaImage::from_raw(b.width, b.height, b.pixels)?;
+            Some(image::Frame::from_parts(buf, 0, 0, image::Delay::from_saturating_duration(delay)))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Arc::new(RenderImage::new(frames)))
+}
+
 /// Decodes entry `i` for the viewer, with its glass strip.
 fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<Ready> {
     let d = thumb::decode_image(e, long)?;
     let strip = glass::strip(&d.image);
-    let image = to_render_image(d.image).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
-    Ok(Ready { entry: i, long, image, strip, full: d.full })
+    let full = d.full;
+    let image = render_decoded(d).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
+    Ok(Ready { entry: i, long, image, strip, full })
 }
 
 /// Puts `new` in `slot` and hands the image it replaces back to the renderer.
@@ -143,6 +162,14 @@ pub struct Rosier {
     pub(crate) ambient: Option<Arc<RenderImage>>,
     ambient_for: Option<usize>,
 
+    /// The last session, waiting for the library to put the panes back.
+    restore: Option<Session>,
+    /// A dropped file outside the library: opened once its folder is read.
+    open_when_found: Option<(PathBuf, usize)>,
+    /// The session as last written, so it is written only when it changes.
+    saved_session: String,
+    ticks: u32,
+
     pub(crate) focus: FocusHandle,
 }
 
@@ -207,10 +234,122 @@ impl Rosier {
             rng: Rng::seeded(),
             ambient: None,
             ambient_for: None,
+            restore: None,
+            open_when_found: None,
+            saved_session: String::new(),
+            ticks: 0,
             focus: cx.focus_handle(),
         };
+        if let Some(s) = Session::load(&session::file(&this.db_path), this.session()) {
+            this.saved_session = s.to_text();
+            this.apply_view(&s);
+            this.restore = Some(s);
+        }
         this.load_library(initial, cx);
         this
+    }
+
+    /// What to remember of this run (see `session`).
+    pub(crate) fn session(&self) -> Session {
+        let panes = self
+            .panes
+            .iter()
+            .map(|p| {
+                Some(PaneState {
+                    source: p.source.clone()?,
+                    file: self.current_path(p),
+                    shuffle: p.shuffle,
+                    interval: p.interval,
+                    volume: p.volume,
+                    speed: p.speed,
+                })
+            })
+            .collect();
+        Session {
+            scope: self.scope.clone(),
+            kind: self.kind,
+            sort: self.sort,
+            tile_size: self.tile_size,
+            sidebar: self.sidebar_visible,
+            split: self.split,
+            split_side: self.split_side,
+            in_player: self.screen == Screen::Split,
+            focused: self.focused,
+            panes,
+        }
+    }
+
+    /// Writes the session when it changed since the last write.
+    pub(crate) fn save_session(&mut self) {
+        if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() {
+            return;
+        }
+        let text = self.session().to_text();
+        if text != self.saved_session {
+            let path = session::file(&self.db_path);
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if std::fs::write(path, &text).is_ok() {
+                self.saved_session = text;
+            }
+        }
+    }
+
+    /// The library settings of a session; the panes wait for the library.
+    fn apply_view(&mut self, s: &Session) {
+        self.scope = s.scope.clone();
+        self.kind = s.kind;
+        self.sort = s.sort;
+        self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
+        self.sidebar_visible = s.sidebar;
+        self.split = s.split;
+        self.split_side = s.split_side;
+        self.panes = (0..s.split).map(|_| Pane::empty()).collect();
+        self.focused = s.focused.min(s.split - 1);
+    }
+
+    /// Puts the last session's panes back once the library is read: each
+    /// on the file it showed, if that file is still there.
+    fn restore_panes(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.restore.take() else { return };
+        if let Scope::Folder(p) = &self.scope
+            && !self.lib.sources.iter().any(|src| p.starts_with(&src.path))
+        {
+            self.scope = Scope::All;
+            self.recompute_shown();
+        }
+        for (ix, state) in s.panes.into_iter().enumerate() {
+            let (Some(state), Some(pane)) = (state, self.panes.get_mut(ix)) else { continue };
+            let items = self.lib.items_for(&state.source);
+            if items.is_empty() {
+                continue;
+            }
+            let entries = &self.lib.entries;
+            pane.pos = state.file.and_then(|f| items.iter().position(|&k| entries[k].path == f)).unwrap_or(0);
+            pane.items = items;
+            pane.source = Some(state.source);
+            pane.shuffle = state.shuffle;
+            pane.interval = state.interval;
+            pane.volume = state.volume;
+            pane.speed = state.speed;
+        }
+        if s.in_player && self.panes.iter().any(|p| p.source.is_some()) {
+            self.screen = Screen::Split;
+            self.load_waiting_panes(cx);
+        }
+        self.set_focus(self.focused);
+    }
+
+    /// Loads what panes restored from the last session show, the first time
+    /// the player is on screen.
+    fn load_waiting_panes(&mut self, cx: &mut Context<Self>) {
+        for ix in 0..self.panes.len() {
+            let p = &self.panes[ix];
+            if p.frame.is_none() && p.video.is_none() && p.error.is_none() && p.current().is_some() {
+                self.load_current(ix, cx);
+            }
+        }
     }
 
     /// Five times a second: advance image slideshows and refresh video
@@ -228,6 +367,10 @@ impl Rosier {
     }
 
     pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
+        self.ticks = self.ticks.wrapping_add(1);
+        if self.ticks.is_multiple_of(5) {
+            self.save_session();
+        }
         if self.screen != Screen::Split && self.pip.is_none() {
             return;
         }
@@ -279,8 +422,10 @@ impl Rosier {
                     Ok((sources, index, favs, excluded)) => {
                         if first && sources.is_empty() {
                             this.screen = Screen::Onboarding;
+                            this.restore = None;
                         }
                         this.replace_library(|lib| lib.replace(sources, index, favs, excluded), cx);
+                        this.restore_panes(cx);
                         this.watch_sources(cx);
                         this.rescan(cx);
                     }
@@ -392,6 +537,7 @@ impl Rosier {
             cx,
         );
         self.selected = old_selected.and_then(|p| self.lib.find(&p));
+        let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
         for (ix, current) in old_current.into_iter().enumerate() {
             let on_screen = self.panes[ix].shown.is_some();
             drop_images(self.panes[ix].clear_ready(), cx);
@@ -400,6 +546,46 @@ impl Rosier {
             p.shown = if on_screen { p.current() } else { None };
         }
         self.recompute_shown();
+        if let Some((i, ix)) = found {
+            self.open_when_found = None;
+            self.play_in_pane(ix.min(self.panes.len() - 1), i, cx);
+        }
+        cx.notify();
+    }
+
+    /// Files or folders dropped on the window, or on pane `pane`. A folder
+    /// is shown in the library (added first if it is new); a picture or
+    /// video plays, in `pane` or the focused one, its folder added first
+    /// when it is not in the library yet.
+    pub(crate) fn dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, cx: &mut Context<Self>) {
+        let dirs: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
+        let file = paths.iter().find(|p| p.is_file() && crate::media::kind_of(p).is_some());
+        let covered = |p: &std::path::Path| self.lib.sources.iter().any(|s| p.starts_with(&s.path));
+        let mut add: Vec<PathBuf> = dirs.iter().filter(|d| !covered(d)).cloned().collect();
+        if self.screen == Screen::Onboarding {
+            add.extend(file.and_then(|f| f.parent()).map(PathBuf::from));
+            self.folders_picked(add, cx);
+            return;
+        }
+        if let Some(f) = file {
+            let ix = pane.unwrap_or(self.focused);
+            match self.lib.find(f) {
+                Some(i) => self.play_in_pane(ix, i, cx),
+                None => {
+                    if let Some(dir) = f.parent().filter(|d| !covered(d)) {
+                        add.push(dir.to_path_buf());
+                    }
+                    self.open_when_found = Some((f.clone(), ix));
+                }
+            }
+        } else if let Some(dir) = dirs.first() {
+            self.screen = Screen::Browse;
+            self.picking_for = pane;
+            self.set_scope(Scope::Folder(dir.clone()), cx);
+        }
+        if !add.is_empty() {
+            self.load_library(add, cx);
+        }
         cx.notify();
     }
 
@@ -768,7 +954,7 @@ impl Rosier {
             }
             Kind::Video => {
                 let looping = !pane.slideshow;
-                match Video::start(&entry.path, muted, looping, pane.volume) {
+                match Video::start(&entry.path, muted, looping, pane.volume, pane.speed) {
                     Ok((video, rx)) => {
                         video.set_target(pane.px_size.0, pane.px_size.1);
                         video.set_paused(pane.paused);
@@ -887,7 +1073,7 @@ impl Rosier {
             let res = cx.background_executor().spawn(async move { thumb::decode_image(&entry, need) }).await;
             let _ = this.update(cx, |this, cx| {
                 let Some(pane) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
-                if let Some(image) = res.ok().and_then(|d| to_render_image(d.image)) {
+                if let Some(image) = res.ok().and_then(render_decoded) {
                     swap_image(&mut pane.frame, image, cx);
                 }
                 cx.notify();
@@ -934,6 +1120,7 @@ impl Rosier {
             self.set_focus(empty);
         }
         self.screen = Screen::Split;
+        self.load_waiting_panes(cx);
         self.resume_videos();
         cx.notify();
     }
@@ -1052,6 +1239,7 @@ impl Rosier {
     pub(crate) fn go_split(&mut self, cx: &mut Context<Self>) {
         self.picking_for = None;
         self.screen = Screen::Split;
+        self.load_waiting_panes(cx);
         self.resume_videos();
         cx.notify();
     }
@@ -1070,8 +1258,10 @@ impl Render for Rosier {
         };
         let help = self.show_help.then(|| self.render_help(cx));
         div()
+            .id("rosier")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
             .relative()
             .size_full()
             .flex()

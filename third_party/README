@@ -1,2 +1,36 @@
-Icons in assets/icons/ come from Lucide (https://lucide.dev), ISC License, see lucide-LICENSE.
-Stroke width changed to 1.5; some media icons filled.
+rosier is MIT licensed (see LICENSE). It is built with other people's work,
+whose licenses are here.
+
+Rust crates
+  THIRD_PARTY_LICENSES.html, next to this folder in each release archive,
+  holds the license of every crate compiled into the program.
+
+Icons
+  Icons in assets/icons/ come from Lucide (https://lucide.dev), ISC License,
+  see lucide-LICENSE. Stroke width changed to 1.5; some media icons filled.
+
+libjpeg-turbo
+  The release builds link libjpeg-turbo (https://libjpeg-turbo.org/)
+  statically; see libjpeg-turbo-LICENSE.md and libjpeg-turbo-README.ijg.
+  This software is based in part on the work of the Independent JPEG Group.
+
+libmpv and FFmpeg
+  rosier plays video, and reads AVIF, HEIC and JPEG XL pictures, with libmpv
+  (https://mpv.io/), which uses FFmpeg (https://ffmpeg.org/). rosier loads it
+  at run time; on Linux it is the one your distribution installs.
+
+  The Windows archive carries libmpv-2.dll, an mpv build from
+  https://github.com/shinchiro/mpv-winbuild-cmake; LIBMPV.txt names the
+  build and where its source is.
+
+  The macOS app carries libmpv and the libraries it needs from Homebrew, in
+  Contents/Frameworks. homebrew/LIBRARIES.txt lists each of them with its
+  version, license and the source it was built from; homebrew/<name>/ holds
+  the license files that came with each build.
+
+  These builds of mpv and FFmpeg are licensed under the GNU GPL, version 2 or
+  later, and parts of them under the GNU LGPL; the texts are in licenses/.
+  Their source is at the addresses named above. If you cannot get it there,
+  open an issue at https://github.com/nao1215/rosier/issues and the source of
+  the exact build will be provided, for three years from the release it
+  shipped with.

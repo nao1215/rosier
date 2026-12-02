@@ -1,0 +1,29 @@
+# cargo-about (https://embarkstudios.github.io/cargo-about/) writes the license
+# texts of every crate compiled into rosier, which each release archive carries
+# as THIRD_PARTY_LICENSES.html. The accepted list is deny.toml's allow list:
+# cargo deny decides what may be linked, this ships the texts of what is.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "BSL-1.0",
+    "CC0-1.0",
+    "0BSD",
+    "Apache-2.0 WITH LLVM-exception",
+    "MPL-2.0",
+]
+
+# The platforms the release archives are built for.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+
+ignore-dev-dependencies = true
+ignore-build-dependencies = false

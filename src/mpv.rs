@@ -353,6 +353,12 @@ pub fn fit_size(w: u32, h: u32, max_long: u32) -> (u32, u32) {
 /// Grabs one frame from `path` (at `start`, an mpv time spec such as "10%")
 /// scaled so its longer side is at most `max_long`.
 pub fn grab_frame(path: &std::path::Path, start: &str, max_long: u32) -> Result<Bgra> {
+    grab(path, start, max_long).map(|(b, _)| b)
+}
+
+/// `grab_frame`, with the full size of the picture as mpv shows it (turned
+/// upright by its rotation tag).
+pub fn grab(path: &std::path::Path, start: &str, max_long: u32) -> Result<(Bgra, (u32, u32))> {
     let p = Player::new(&[
         ("pause", "yes"),
         ("audio", "no"),
@@ -376,7 +382,7 @@ pub fn grab_frame(path: &std::path::Path, start: &str, max_long: u32) -> Result<
     let (w, h) = fit_size(vw, vh, max_long);
     while Instant::now() < deadline {
         if p.frame_ready() {
-            return p.render(w, h);
+            return Ok((p.render(w, h)?, (vw, vh)));
         }
         p.wait_event(Duration::from_millis(5));
     }

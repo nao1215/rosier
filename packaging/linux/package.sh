@@ -4,7 +4,7 @@
 #   packaging/linux/package.sh <tag> <target> [binary]
 #
 # The archive holds one directory, rosier-<tag>-<target>/, with the binary and
-# the licenses. libmpv is not included: rosier loads the distribution's
+# the licenses (run packaging/third-party-licenses.sh first). libmpv is not included: rosier loads the distribution's
 # libmpv (libmpv2 / mpv-libs) at run time and plays no video without it.
 set -eu
 cd "$(dirname "$0")/../.."
@@ -21,6 +21,7 @@ chmod 0755 "$stage/$name/rosier"
 cp LICENSE CHANGELOG.md "$stage/$name/"
 [ -f README.md ] && cp README.md "$stage/$name/"
 cp -R third_party "$stage/$name/third_party"
+cp THIRD_PARTY_LICENSES.html "$stage/$name/"
 
 mkdir -p dist
 # Owner and group 0 and sorted entries, so the archive does not carry the

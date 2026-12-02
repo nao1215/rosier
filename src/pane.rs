@@ -11,6 +11,9 @@ use crate::video::Video;
 
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(5);
 
+/// Video speeds the speed keys step through.
+pub const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
+
 /// How many decoded pictures a pane keeps ready besides the one on screen:
 /// the next one, the previous one, and one spare.
 const READY_MAX: usize = 3;
@@ -57,6 +60,8 @@ pub struct Pane {
     pub time: (f64, f64),
     /// 0..=100.
     pub volume: f64,
+    /// Video playback speed (1 = normal); kept for the next video too.
+    pub speed: f64,
     /// Bumped whenever the shown item changes, so late results are ignored.
     pub generation: u64,
     pub shown_at: Instant,
@@ -100,6 +105,7 @@ impl Pane {
             video: None,
             time: (0.0, 0.0),
             volume: 80.0,
+            speed: 1.0,
             generation: 0,
             shown_at: Instant::now(),
             error: None,
@@ -251,6 +257,28 @@ impl Pane {
         self.volume = vol.clamp(0.0, 100.0);
         if let Some(v) = &self.video {
             v.set_volume(self.volume);
+        }
+    }
+
+    /// One step faster (`dir` > 0) or slower along `SPEEDS`; 0 goes back
+    /// to normal speed.
+    pub fn step_speed(&mut self, dir: i32) {
+        let k = SPEEDS.iter().position(|&s| s >= self.speed).unwrap_or(SPEEDS.len() - 1);
+        self.speed = match dir.signum() {
+            0 => 1.0,
+            1 => SPEEDS[(k + 1).min(SPEEDS.len() - 1)],
+            _ => SPEEDS[k.saturating_sub(1)],
+        };
+        if let Some(v) = &self.video {
+            v.set_speed(self.speed);
+        }
+    }
+
+    /// "," and ".": one video frame back or forward, paused there.
+    pub fn frame_step(&mut self, forward: bool) {
+        if let Some(v) = &self.video {
+            v.frame_step(forward);
+            self.paused = true;
         }
     }
 
@@ -410,6 +438,26 @@ mod tests {
         assert_eq!(at(1, -1), 1);
         assert_eq!(at(60, 1), 60);
         assert_eq!(at(0, -1), 1);
+    }
+
+    #[test]
+    fn speed_steps_along_the_list_and_resets() {
+        let mut p = pane(1);
+        p.step_speed(1);
+        assert_eq!(p.speed, 1.25);
+        for _ in 0..20 {
+            p.step_speed(1);
+        }
+        assert_eq!(p.speed, 4.0, "stops at the fastest");
+        p.step_speed(0);
+        assert_eq!(p.speed, 1.0);
+        for _ in 0..20 {
+            p.step_speed(-1);
+        }
+        assert_eq!(p.speed, 0.25, "stops at the slowest");
+        // Without a video, frame steps change nothing.
+        p.frame_step(true);
+        assert!(!p.paused);
     }
 
     #[test]

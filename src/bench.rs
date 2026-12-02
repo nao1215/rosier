@@ -142,7 +142,7 @@ fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
     };
     let mut handles = Vec::new();
     for e in &picked {
-        let (v, rx) = Video::start(&e.path, true, true, 100.0)?;
+        let (v, rx) = Video::start(&e.path, true, true, 100.0, 1.0)?;
         v.set_target(size.0, size.1);
         handles.push((v, rx));
     }

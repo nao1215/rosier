@@ -8,7 +8,7 @@
 
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, MouseButton, ResizeEdge, Window, WindowBounds, WindowDecorations,
-    WindowHandle, WindowOptions, div, img, prelude::*, px, size,
+    WindowHandle, WindowOptions, div, prelude::*, px, size,
 };
 
 use crate::app::{CONTROLS_IDLE, Rosier};
@@ -84,7 +84,7 @@ impl Render for PipView {
                     let sz = f.size(0);
                     let (x, y, dw, dh) =
                         pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, pw, ph);
-                    img(f).absolute().left(px(x)).top(px(y)).w(px(dw)).h(px(dh))
+                    crate::ui::media(&f).left(px(x)).top(px(y)).w(px(dw)).h(px(dh))
                 });
                 cells.push(
                     div()
