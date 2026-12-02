@@ -73,6 +73,10 @@ help-pip = Картинка в картинке
 help-full = Полный экран
 help-back = Назад в библиотеку
 help-close = Нажмите ? или Esc, чтобы закрыть
+sponsor-title = Поддержать rosier
+sponsor-body = rosier разрабатывает один человек. Если он вам нравится, поддержите его на GitHub Sponsors.
+sponsor-open = Открыть GitHub Sponsors
+sponsor-close = Закрыть
 
 key-wheel = Колесо
 key-ctrl = Ctrl

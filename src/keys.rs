@@ -8,8 +8,13 @@ impl Rosier {
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
         let mods = &ev.keystroke.modifiers;
-        if key == "f11" || (key == "escape" && window.is_fullscreen() && !self.show_help) {
+        if key == "f11" || (key == "escape" && window.is_fullscreen() && !self.show_help && !self.show_sponsor) {
             window.toggle_fullscreen();
+            cx.notify();
+            return;
+        }
+        if self.show_sponsor && key == "escape" {
+            self.show_sponsor = false;
             cx.notify();
             return;
         }

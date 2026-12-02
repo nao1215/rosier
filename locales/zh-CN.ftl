@@ -69,6 +69,10 @@ help-pip = 画中画
 help-full = 全屏
 help-back = 返回资料库
 help-close = 按 ? 或 Esc 关闭
+sponsor-title = 赞助 rosier
+sponsor-body = rosier 由一个人开发。如果你喜欢，欢迎通过 GitHub Sponsors 支持。
+sponsor-open = 打开 GitHub Sponsors
+sponsor-close = 关闭
 
 key-wheel = 滚轮
 key-ctrl = Ctrl

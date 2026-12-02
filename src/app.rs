@@ -126,6 +126,8 @@ pub struct Rosier {
     pub(crate) grid_h: f32,
     /// Whether the shortcut sheet (?) is open.
     pub(crate) show_help: bool,
+    /// Whether the sponsor dialog is open.
+    pub(crate) show_sponsor: bool,
     /// Whether the library sidebar is shown (Ctrl+B).
     pub(crate) sidebar_visible: bool,
     /// Split pane waiting for the user to pick something in the grid.
@@ -215,6 +217,7 @@ impl Rosier {
             cell_w: theme::TILE_DEFAULT,
             grid_h: 600.0,
             show_help: false,
+            show_sponsor: false,
             sidebar_visible: true,
             picking_for: None,
             thumbs: ThumbCache::new(),
@@ -1268,6 +1271,7 @@ impl Render for Rosier {
             Screen::Split => self.render_split(window, cx),
         };
         let help = self.show_help.then(|| self.render_help(cx));
+        let sponsor = self.show_sponsor.then(|| self.render_sponsor(cx));
         div()
             .id("rosier")
             .track_focus(&self.focus)
@@ -1281,6 +1285,7 @@ impl Render for Rosier {
             .children(csd.then(|| ui::titlebar(window)))
             .child(div().relative().flex_grow().min_h_0().child(body))
             .children(help)
+            .children(sponsor)
             .children(csd.then(|| ui::resize_edges(window)).into_iter().flatten())
     }
 }

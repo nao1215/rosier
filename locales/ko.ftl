@@ -69,6 +69,10 @@ help-pip = PIP 모드
 help-full = 전체 화면
 help-back = 보관함으로 돌아가기
 help-close = ? 또는 Esc를 눌러 닫기
+sponsor-title = rosier 후원하기
+sponsor-body = rosier는 한 사람이 개발하고 있습니다. 마음에 드셨다면 GitHub Sponsors로 후원해 주세요.
+sponsor-open = GitHub Sponsors 열기
+sponsor-close = 닫기
 
 key-wheel = 휠
 key-ctrl = Ctrl
