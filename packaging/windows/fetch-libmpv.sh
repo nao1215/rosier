@@ -42,6 +42,32 @@ if [ "$got" != "$want" ]; then
   exit 1
 fi
 
+# Where the source of this build is: mpv and FFmpeg at the commits the
+# archive names carry, and the build scripts as they were on the release
+# date (they name every other library and its version). Commit links are
+# used because shinchiro's releases are deleted after a few weeks.
+mpv_commit=${asset##*-git-}
+mpv_commit=${mpv_commit%.7z}
+ffmpeg_commit=$(gh release view "$tag" --repo "$repo" --json assets \
+  --jq '.assets[].name | select(test("^ffmpeg-x86_64-git-[0-9a-f]+\\.7z$")) | sub("^ffmpeg-x86_64-git-"; "") | sub("\\.7z$"; "")' | head -n 1)
+published=$(gh release view "$tag" --repo "$repo" --json publishedAt --jq .publishedAt)
+scripts_commit=$(gh api "repos/$repo/commits?until=$published&per_page=1" --jq '.[0].sha')
+sources="https://github.com/mpv-player/mpv/tree/$mpv_commit
+https://github.com/FFmpeg/FFmpeg/tree/$ffmpeg_commit
+https://github.com/$repo/tree/$scripts_commit"
+if [ -z "$ffmpeg_commit" ] || [ -z "$scripts_commit" ]; then
+  echo "cannot tell which FFmpeg or build scripts $repo $tag used" >&2
+  exit 1
+fi
+# Every source link must open now, or the release stops here.
+for url in $sources; do
+  code=$(curl -sSL -o /dev/null -w '%{http_code}' "$url")
+  if [ "$code" != 200 ]; then
+    echo "source link $url answers $code" >&2
+    exit 1
+  fi
+done
+
 7z e -y -o"$(winpath "$work/x")" "$(winpath "$work/$asset")" libmpv-2.dll >/dev/null
 mkdir -p "$out"
 cp "$work/x/libmpv-2.dll" "$out/libmpv-2.dll"
@@ -54,9 +80,13 @@ Release: $tag
 Archive: $asset
 SHA-256 of the archive: $want
 
-mpv is licensed under the GNU GPL v2 or later (LGPL v2.1 or later when built
-without GPL parts); see https://github.com/mpv-player/mpv/blob/master/Copyright.
-The source of this build is the mpv commit named in the archive name, with
-the dependencies listed by https://github.com/$repo.
+This build of mpv and FFmpeg is licensed under the GNU GPL v2 or later (the
+texts are in third_party/licenses/). Its source:
+
+$sources
+
+The first two are mpv and FFmpeg at the commits this build was made from;
+the third is the build scripts, which name every other library it contains
+and where its source is.
 EOF
 echo "libmpv-2.dll from $repo $tag ($asset)"

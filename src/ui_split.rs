@@ -175,6 +175,11 @@ impl Rosier {
         let mut root = div()
             .id(("pane", ix))
             .group(group.clone())
+            // A file dropped on a pane plays there.
+            .on_drop(
+                cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), Some(ix), cx)),
+            )
+            .drag_over::<gpui::ExternalPaths>(|style, _, _, _| style.border_2().border_color(theme::accent()))
             .relative()
             .flex_none()
             .w(px(w))
@@ -279,7 +284,7 @@ impl Rosier {
             let sz = frame.size(0);
             let fit = pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, w, h);
             let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
-            root = root.child(img(frame.clone()).absolute().left(px(ox)).top(px(oy)).w(px(dw)).h(px(dh)));
+            root = root.child(crate::ui::media(frame).left(px(ox)).top(px(oy)).w(px(dw)).h(px(dh)));
         } else {
             let msg = if pane.error.is_some() { t("pane.error") } else { t("pane.loading") };
             root = root.child(
@@ -412,7 +417,9 @@ impl Rosier {
                     cx,
                     move |this, f| this.seek_pane(ix, f),
                 ))
-                .child(div().flex_none().w(px(52.0)).text_color(gpui::rgba(0xffffffb0)).child(clock(dur)));
+                .child(div().flex_none().w(px(52.0)).text_color(gpui::rgba(0xffffffb0)).child(clock(dur)))
+                // The speed, only when it is not normal.
+                .children((pane.speed != 1.0).then(|| div().flex_none().text_sm().child(format!("{}×", pane.speed))));
         } else {
             // Position, then the slideshow interval with -/+ right beside it.
             let secs = pane.interval.as_secs();

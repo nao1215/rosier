@@ -10,6 +10,10 @@ name: Build release artifacts
 #   Windows  rosier-<tag>-x86_64-pc-windows-msvc.zip         rosier.exe + libmpv-2.dll
 #   macOS    rosier-<tag>-aarch64-apple-darwin.zip           Rosier.app, libmpv and its
 #            libraries in Contents/Frameworks, ad-hoc signed, not notarized.
+#
+# Every archive carries THIRD_PARTY_LICENSES.html (the Rust crates) and
+# third_party/ (libjpeg-turbo, the GPL and LGPL texts for libmpv and FFmpeg,
+# and on macOS the license and source of each bundled Homebrew library).
 
 on:
   workflow_call:
@@ -62,6 +66,10 @@ jobs:
 
       - name: Build
         run: cargo build --release --locked --features vendored-turbojpeg
+
+      # The license texts of every crate in the binary (about.toml).
+      - name: Write the third-party licenses
+        run: packaging/third-party-licenses.sh
 
       - name: Strip
         run: strip target/release/rosier
@@ -126,6 +134,10 @@ jobs:
       - name: Build
         run: cargo build --release --locked --features vendored-turbojpeg
 
+      # The license texts of every crate in the binary (about.toml).
+      - name: Write the third-party licenses
+        run: packaging/third-party-licenses.sh
+
       - name: Download libmpv-2.dll
         env:
           GH_TOKEN: ${{ github.token }}
@@ -167,6 +179,10 @@ jobs:
 
       - name: Build
         run: cargo build --release --locked --features vendored-turbojpeg
+
+      # The license texts of every crate in the binary (about.toml).
+      - name: Write the third-party licenses
+        run: packaging/third-party-licenses.sh
 
       - name: Install mpv
         run: brew install mpv

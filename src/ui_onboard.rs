@@ -23,7 +23,7 @@ impl Rosier {
     fn onboard_folders(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let list: AnyElement = if self.pending_sources.is_empty() {
             div()
-                .h(px(88.0))
+                .h(px(120.0))
                 .rounded(px(theme::RADIUS + 2.0))
                 .border_1()
                 .border_dashed()
@@ -63,6 +63,14 @@ impl Rosier {
                 }))
                 .into_any_element()
         };
+        // Folders (or files, for their folder) dropped on the list are added;
+        // the list lights up while something is dragged over it.
+        let list = div()
+            .id("onboard-drop")
+            .rounded(px(theme::RADIUS + 2.0))
+            .drag_over::<gpui::ExternalPaths>(|style, _, _, _| style.bg(theme::accent_soft()))
+            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
+            .child(list);
         let can_continue = !self.pending_sources.is_empty();
         div()
             .flex()

@@ -69,6 +69,17 @@ impl Harness {
     fn open(cx: &mut TestAppContext, folder: bool) -> Self {
         let dir = TempDir::new("app");
         let initial = if folder { vec![library(&dir.0)] } else { Vec::new() };
+        Self::open_in(cx, dir, initial)
+    }
+
+    /// Quits and starts rosier again on the same database.
+    fn restart(self, cx: &mut TestAppContext) -> Self {
+        let Harness { cx: mut old, _dir: dir, .. } = self;
+        old.update(|window, _| window.remove_window());
+        Self::open_in(cx, dir, Vec::new())
+    }
+
+    fn open_in(cx: &mut TestAppContext, dir: TempDir, initial: Vec<PathBuf>) -> Self {
         let db_path = dir.0.join("data/rosier.db");
         let window = cx.add_window(|_, cx| {
             let mut r = Rosier::new(db_path, initial, cx);
@@ -150,6 +161,23 @@ fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     h.update(|r, cx| r.finish_folder_step(cx));
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
     assert_eq!(h.read(|r| r.lib.entries.len()), 11);
+}
+
+#[gpui::test]
+fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    let src = library(&h._dir.0);
+    let other = h._dir.0.join("Other/pic.png");
+    picture(&other, 16, 16, 2);
+    // A folder is listed as is; a file brings its folder; the rest is ignored.
+    let dropped = [src.clone(), other.clone(), h._dir.0.join("missing")];
+    h.update(|r, cx| r.dropped(&dropped, None, cx));
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding, "nothing opens before Open is pressed");
+    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src.clone(), h._dir.0.join("Other")]);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&src), None, cx));
+    assert_eq!(h.read(|r| r.pending_sources.len()), 2, "dropped again: listed once");
+    h.update(|r, cx| r.finish_folder_step(cx));
+    assert_eq!(h.read(|r| r.lib.entries.len()), 12);
 }
 
 #[gpui::test]
@@ -387,6 +415,7 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let clips = h._dir.0.join("Pictures/clips");
     std::fs::create_dir_all(&clips).unwrap();
+    let clips = clips.canonicalize().unwrap();
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
     for n in ["a.webm", "b.webm"] {
         std::fs::copy(&fixture, clips.join(n)).unwrap();
@@ -411,6 +440,14 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(point(px(300.0), px(300.0)), None, Modifiers::none());
     h.keys("] [ space space up");
     h.update(|r, _| r.seek_pane(0, 0.5));
+    // Speed: faster, back to normal, slower; it stays for the next clip.
+    h.keys("> > backspace <");
+    assert_eq!(h.read(|r| r.panes[0].speed), 0.75);
+    // Frame steps pause on the frame.
+    h.keys(". . ,");
+    assert!(h.read(|r| r.panes[0].paused));
+    h.keys("backspace space");
+    assert!(h.read(|r| !r.panes[0].paused && r.panes[0].speed == 1.0));
     // In a slideshow the clip plays once, then the next one starts.
     h.keys("s");
     let first = h.read(|r| r.panes[0].current());
@@ -483,4 +520,85 @@ fn zero_toggles_fit_and_actual_size(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].zoom) < 1.0);
     h.keys("0");
     assert_eq!(h.read(|r| r.panes[0].zoom), 1.0);
+}
+
+#[gpui::test]
+fn the_last_session_comes_back(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let img = h.read(|r| r.lib.find(&src.join("trip/img_3.jpg")).unwrap());
+    h.update(|r, cx| {
+        r.set_scope(Scope::Folder(src.join("pngs")), cx);
+        r.sort = SortBy::Size;
+        r.tile_size = 240.0;
+    });
+    h.keys("2");
+    h.update(|r, cx| r.play_in_pane(1, img, cx));
+    h.keys("r > >");
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert_eq!(h.read(|r| r.screen), Screen::Split, "back in the player");
+    assert_eq!(h.read(|r| (r.split, r.focused, r.sort, r.tile_size)), (2, 1, SortBy::Size, 240.0));
+    assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(src.join("pngs")));
+    assert_eq!(h.read(|r| r.panes[0].source.clone()), None);
+    assert!(h.wait_frame(1));
+    let cur = h.read(|r| r.panes[1].current());
+    assert_eq!(h.name(cur), "img_3.jpg");
+    assert_eq!(h.read(|r| (r.panes[1].shuffle, r.panes[1].speed)), (true, 1.5));
+    // Back in the library, then the player again: nothing is lost.
+    h.keys("escape escape");
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+}
+
+#[gpui::test]
+fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    // A folder already in the library is shown in the grid.
+    h.update(|r, cx| r.dropped(&[src.join("trip")], None, cx));
+    assert_eq!(h.read(|r| (r.screen, r.shown.len())), (Screen::Browse, 7));
+    // A picture in the library plays at once, in the pane it was dropped on.
+    h.keys("2");
+    h.update(|r, cx| r.dropped(&[src.join("pngs/shot_2.png")], Some(1), cx));
+    assert!(h.wait_frame(1));
+    let cur = h.read(|r| r.panes[1].current());
+    assert_eq!(h.name(cur), "shot_2.png");
+    // A picture from elsewhere: its folder joins the library, then it plays.
+    let elsewhere = h._dir.0.join("Downloads/new.png");
+    picture(&elsewhere, 20, 20, 1);
+    std::fs::write(h._dir.0.join("Downloads/notes.txt"), b"x").unwrap();
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&elsewhere), None, cx));
+    let mut played = false;
+    for _ in 0..200 {
+        h.settle();
+        let cur = h.read(|r| r.panes[r.focused].current());
+        if h.name(cur) == "new.png" {
+            played = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(played, "the dropped picture did not play");
+    assert_eq!(h.read(|r| r.lib.sources.len()), 2);
+    // Anything else is ignored.
+    let before = h.read(|r| r.lib.sources.len());
+    let others = [PathBuf::from("/no/such/file.jpg"), h._dir.0.join("Downloads/notes.txt")];
+    h.update(|r, cx| r.dropped(&others, None, cx));
+    assert_eq!(h.read(|r| r.lib.sources.len()), before);
+}
+
+#[gpui::test]
+fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/anim/loop.gif");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, crate::anim::tests::gif(4, 40, 20, 8)).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    // The library keeps canonical paths (/private/var on macOS).
+    let path = path.canonicalize().unwrap();
+    let i = h.read(|r| r.lib.find(&path).unwrap());
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].frame.as_ref().unwrap().frame_count()), 4);
+    assert_eq!(h.read(|r| r.panes[0].full), (40, 20));
 }

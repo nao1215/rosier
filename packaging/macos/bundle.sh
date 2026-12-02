@@ -37,6 +37,12 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp target/release/rosier "$app/Contents/MacOS/rosier"
 sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 cp LICENSE "$app/Contents/Resources/LICENSE"
+# Third-party licenses: the Rust crates (packaging/third-party-licenses.sh
+# writes THIRD_PARTY_LICENSES.html) and libjpeg-turbo, built in statically.
+cp -R third_party "$app/Contents/Resources/third_party"
+if [ -f THIRD_PARTY_LICENSES.html ]; then
+  cp THIRD_PARTY_LICENSES.html "$app/Contents/Resources/"
+fi
 # Icon: every size iconutil wants, from the 1024 px master.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -130,6 +136,71 @@ if [ "$mpv" = 1 ]; then
   done
   [ "$bad" = 0 ] || exit 1
   echo "bundled $(wc -l < "$seen" | tr -d ' ') libraries into $fw"
+
+  # Each bundled library comes from a Homebrew keg (Cellar/<formula>/<version>).
+  # Its license files go to Resources/third_party/homebrew/<formula>/, and
+  # LIBRARIES.txt lists every formula with its version, license and the
+  # source it was built from; each of those links is checked to open. mpv and FFmpeg as Homebrew builds them are
+  # GPL, so the GPL and LGPL texts sit in third_party/licenses/.
+  hb=$app/Contents/Resources/third_party/homebrew
+  mkdir -p "$hb"
+  kegs=$tmp/kegs
+  sed 's/^[^ ]* //' "$queue" | sed -n 's|^\(.*/Cellar/[^/]*/[^/]*\)/.*|\1|p' | sort -u > "$kegs"
+  if [ ! -s "$kegs" ]; then
+    echo "no Homebrew keg found for the bundled libraries" >&2
+    exit 1
+  fi
+  while read -r keg; do
+    formula=$(basename "$(dirname "$keg")")
+    mkdir -p "$hb/$formula"
+    for f in "$keg"/LICENSE* "$keg"/LICENCE* "$keg"/COPYING* "$keg"/COPYRIGHT* "$keg"/NOTICE* "$keg"/Copyright*; do
+      [ -f "$f" ] && cp "$f" "$hb/$formula/"
+    done
+    printf '%s\n' "$formula" >> "$tmp/formulas"
+  done < "$kegs"
+  # shellcheck disable=SC2046
+  brew info --json=v2 --formula $(cat "$tmp/formulas") > "$tmp/info.json"
+  python3 - "$tmp/info.json" "$hb/LIBRARIES.txt" "$hb" <<'PY'
+import json, os, sys
+info = json.load(open(sys.argv[1]))["formulae"]
+lines = [
+    "The libraries in Contents/Frameworks are Homebrew builds of these projects.",
+    "Each line: formula, version, license (SPDX), source the build was made from.",
+    "License texts shipped with a build are in the folder named after it; the",
+    "GPL and LGPL texts are in ../licenses/.",
+    "",
+]
+missing = []
+for f in sorted(info, key=lambda f: f["name"]):
+    ver = (f.get("installed") or [{}])[0].get("version") or f["versions"]["stable"]
+    lic = f.get("license") or "unknown"
+    url = (f.get("urls", {}).get("stable") or {}).get("url") or f.get("homepage", "")
+    lines.append(f"{f['name']} {ver}  {lic}  {url}")
+    if lic == "unknown":
+        missing.append(f["name"])
+open(sys.argv[2], "w").write("\n".join(lines) + "\n")
+for name in missing:
+    print(f"::warning::{name} has no license in Homebrew; check it by hand")
+# Every source link must open now, or the bundle fails here.
+import urllib.request
+bad = []
+for f in info:
+    url = (f.get("urls", {}).get("stable") or {}).get("url")
+    if not url or not url.startswith("http"):
+        # Formulas built from git name a repository, checked as is.
+        url = f.get("homepage", "")
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "rosier-release-check"})
+        urllib.request.urlopen(req, timeout=30)
+    except Exception as e:
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "rosier-release-check"}), timeout=30).close()
+        except Exception as e2:
+            bad.append(f"{f['name']}: {url} ({e2})")
+if bad:
+    sys.exit("source links that do not open:\n" + "\n".join(bad))
+PY
+  echo "wrote $hb/LIBRARIES.txt"
 
   # Homebrew's bottles are built for the runner's macOS, so the app can need
   # a newer macOS than Info.plist's default: raise LSMinimumSystemVersion to

@@ -23,7 +23,16 @@ impl Entry {
     pub fn is_jpeg(&self) -> bool {
         matches!(ext_lower(&self.path).as_deref(), Some("jpg" | "jpeg"))
     }
+
+    /// Pictures that libmpv decodes (through FFmpeg) rather than the image
+    /// crate: AVIF, HEIC/HEIF and JPEG XL. rosier links no decoder of its
+    /// own for them, so no other library or license comes with them.
+    pub fn decoded_by_mpv(&self) -> bool {
+        self.kind == Kind::Image && ext_lower(&self.path).is_some_and(|e| MPV_IMAGES.contains(&e.as_str()))
+    }
 }
+
+const MPV_IMAGES: [&str; 4] = ["avif", "heic", "heif", "jxl"];
 
 fn ext_lower(path: &Path) -> Option<String> {
     Some(path.extension()?.to_str()?.to_ascii_lowercase())
@@ -32,6 +41,7 @@ fn ext_lower(path: &Path) -> Option<String> {
 pub fn kind_of(path: &Path) -> Option<Kind> {
     match ext_lower(path)?.as_str() {
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "tif" | "tiff" => Some(Kind::Image),
+        e if MPV_IMAGES.contains(&e) => Some(Kind::Image),
         "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "ts" | "wmv" | "flv" => Some(Kind::Video),
         _ => None,
     }

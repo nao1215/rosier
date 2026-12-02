@@ -32,6 +32,9 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 - Each pane gets its own folder, slideshow, shuffle and video. Only the selected pane plays sound.
 - Pictures saved into your folders while rosier runs show up right away, so it can sit beside an image generator.
 - Favorites, and folders you can hide from the library.
+- Pictures: JPEG, PNG, GIF and WebP (animations play), BMP, TIFF, and through libmpv AVIF, HEIC and JPEG XL. Video: anything libmpv plays, at 0.25× to 4× or frame by frame.
+- rosier opens where you left off: the panes, the file each one showed, and the library view.
+- Drop a folder or a file on the window to open it, from the first screen on; a file dropped on a pane plays there.
 - Languages: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português (Brasil), Français, Deutsch, Italiano and Русский. rosier starts in the system language, and the sidebar switches it.
 
 Measured on an AMD Ryzen AI Max+ 395 (32 threads):
@@ -73,12 +76,16 @@ Extract the zip and run `rosier.exe`. libmpv is included. The program is unsigne
 
 Unzip and move `Rosier.app` to Applications. libmpv is included. The app is unsigned, so open it the first time by right-clicking it and choosing "Open".
 
-### From source
+### From crates.io
 
-You need Rust and libmpv (see Linux above).
+You need Rust, libmpv (see Linux above) and libjpeg-turbo. On Debian and Ubuntu, the build also needs these packages:
 
 ```sh
-cargo install --locked --git https://github.com/nao1215/rosier
+sudo apt install libturbojpeg0-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libx11-xcb-dev
+```
+
+```sh
+cargo install rosier
 ```
 
 ## Keys
@@ -92,6 +99,9 @@ Press `?` in rosier for the full list.
 | Space | | Play, pause, start a slideshow |
 | Ctrl + wheel / wheel | Tile size | Zoom |
 | 0 | | Fit or actual size |
+| `[` `]` | | Back or forward 10 s |
+| `,` `.` | | One frame back or forward |
+| `<` `>` | | Slower, faster (Backspace: normal) |
 | 1, 2, 4 | Panes | Panes |
 | P | Picture in picture | Picture in picture |
 | F11 | Full screen | Full screen |
