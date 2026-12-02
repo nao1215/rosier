@@ -62,11 +62,13 @@ fn group(title: &'static str, rows: &[(&[&str], &'static str)]) -> gpui::Div {
                 .flex_row()
                 .items_center()
                 .gap_3()
-                .h(px(28.0))
+                // Long labels (German, Russian) wrap onto a second line
+                // instead of running into the other column.
+                .min_h(px(28.0))
                 .child(
                     div().w(px(132.0)).flex_none().flex().flex_row().gap_1().children(keys.iter().map(|k| keycap(k))),
                 )
-                .child(div().flex_grow().text_sm().text_color(theme::text_dim()).child(t(label)))
+                .child(div().flex_grow().min_w_0().text_sm().text_color(theme::text_dim()).child(t(label)))
         }))
 }
 
