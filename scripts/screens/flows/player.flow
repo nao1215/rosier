@@ -15,8 +15,17 @@ key i
 move 900 12
 key 0
 idle
+# The controls fade 2.5 s after the pointer last moved.
+wait 3000
 shot actual-size
-key 0
+# Z keeps the actual-size view for the next picture.
+key z Right
+idle
+move 640 400
+wait 400
+shot locked-next
+move 900 12
+key z 0
 key 2
 idle
 shot split-2-stacked
@@ -31,6 +40,18 @@ click 888 414
 move 900 12
 idle
 shot split-2-filled
+# Y zooms and pans both panes together; the link in the toolbar lights up.
+key y
+move 640 40
+wait 400
+shot synced
+# Off the toolbar through the pane (leaving for the title bar alone does
+# not tell rosier the pointer left the toolbar).
+move 640 400
+move 900 12
+key y
+# The controls fade 2.5 s after the pointer last moved.
+wait 3500
 key 4
 idle
 shot split-4

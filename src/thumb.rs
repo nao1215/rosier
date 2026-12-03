@@ -118,13 +118,14 @@ fn decode_generic(data: &[u8]) -> Result<Bgra> {
     for px in pixels.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
-    Ok(Bgra { width, height, pixels })
+    Ok(crate::icc::correct(data, Bgra { width, height, pixels }))
 }
 
 /// Decodes a JPEG at reduced size, turned upright. `min_long` is the
 /// smallest long side wanted (see `turbo::decode_scaled`).
 fn decode_jpeg(data: &[u8], min_long: u32) -> Result<Bgra> {
-    Ok(orient::apply(turbo::decode_scaled(data, min_long)?, orient::jpeg_orientation(data)))
+    let b = crate::icc::correct(data, turbo::decode_scaled(data, min_long)?);
+    Ok(orient::apply(b, orient::jpeg_orientation(data)))
 }
 
 /// A picture decoded for the viewer, and its full upright size.
@@ -165,6 +166,7 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
         && let Some(r) = crate::formats::decode_webp(&data, max_long)
     {
         let (b, full) = r?;
+        let b = crate::icc::correct(&data, b);
         return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
     }
     let _slot = HEAVY.enter();
@@ -178,7 +180,7 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
 
 /// Cuts the part `n` ([x0, y0, x1, y1] as fractions) out of `b` and scales
 /// it to `size`, in one pass.
-pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32)) -> Result<Bgra> {
+pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32), nearest: bool) -> Result<Bgra> {
     let (w, h) = (b.width as f64, b.height as f64);
     let (x0, y0) = (n[0] as f64 * w, n[1] as f64 * h);
     let (cw, ch) = ((n[2] - n[0]) as f64 * w, (n[3] - n[1]) as f64 * h);
@@ -186,7 +188,7 @@ pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32)) -> Result<Bgra> {
     let src = fast_image_resize::images::ImageRef::new(b.width, b.height, &b.pixels, PixelType::U8x4)?;
     let mut dst = Image::new(size.0.max(1), size.1.max(1), PixelType::U8x4);
     let opts = ResizeOptions::new()
-        .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+        .resize_alg(if nearest { ResizeAlg::Nearest } else { ResizeAlg::Convolution(FilterType::Bilinear) })
         .use_alpha(false)
         .crop(x0, y0, cw, ch);
     Resizer::new().resize(&src, &mut dst, &opts)?;
@@ -232,7 +234,7 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     if crate::formats::is_webp(&data)
         && let Some(r) = crate::formats::decode_webp(&data, side * 2)
     {
-        return r.map(|(b, _)| b);
+        return r.map(|(b, _)| crate::icc::correct(&data, b));
     }
     let _slot = HEAVY.enter();
     decode_generic(&data)

@@ -49,6 +49,11 @@ CREATE TABLE IF NOT EXISTS heat (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
     bins    BLOB NOT NULL
 );
+-- Stars the user gave a file (1 to 5; no row is unrated).
+CREATE TABLE IF NOT EXISTS rating (
+    item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
+    stars   INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5)
+);
 -- When each picture was taken, read once from its Exif (seconds since 1970
 -- on the camera's clock; 0: it has no date).
 CREATE TABLE IF NOT EXISTS taken (
@@ -124,8 +129,13 @@ pub fn sources(conn: &Connection) -> Result<Vec<Source>> {
 }
 
 /// Registers `path` as a source (no-op if already registered).
+/// Adds `path` as a source, unless a source already holds it (then its
+/// files are already in the library).
 pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if sources(conn)?.iter().any(|s| path.starts_with(&s.path)) {
+        return Ok(());
+    }
     conn.execute("INSERT OR IGNORE INTO source (path, added) VALUES (?1, ?2)", params![path_blob(&path), now()])?;
     Ok(())
 }
@@ -246,6 +256,27 @@ pub fn set_favorite(conn: &Connection, item_id: i64, on: bool) -> Result<()> {
         )?;
     } else {
         conn.execute("DELETE FROM playlist_item WHERE playlist_id = ?1 AND item_id = ?2", params![id, item_id])?;
+    }
+    Ok(())
+}
+
+/// Stars of every rated file, by item id.
+pub fn ratings(conn: &Connection) -> Result<HashMap<i64, u8>> {
+    let mut st = conn.prepare("SELECT item_id, stars FROM rating")?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Gives a file 1 to 5 stars; 0 takes its rating away.
+pub fn set_rating(conn: &Connection, item_id: i64, stars: u8) -> Result<()> {
+    if stars == 0 {
+        conn.execute("DELETE FROM rating WHERE item_id = ?1", [item_id])?;
+    } else {
+        conn.execute(
+            "INSERT INTO rating (item_id, stars) VALUES (?1, ?2)
+             ON CONFLICT(item_id) DO UPDATE SET stars = excluded.stars",
+            params![item_id, stars.min(5)],
+        )?;
     }
     Ok(())
 }
@@ -440,6 +471,40 @@ mod tests {
         // Removing the source drops its playlist entries too.
         remove_source(&c, src.id).unwrap();
         assert!(favorites(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_folder_inside_a_source_is_not_added_again() {
+        let (d, c) = tmpdb();
+        let inner = d.0.join("m/trip");
+        std::fs::create_dir_all(&inner).unwrap();
+        add_source(&c, &d.0.join("m")).unwrap();
+        add_source(&c, &inner).unwrap();
+        add_source(&c, &d.0.join("m")).unwrap();
+        assert_eq!(sources(&c).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn ratings_are_set_changed_and_taken_away() {
+        let (d, mut c) = tmpdb();
+        let media = d.0.join("m");
+        std::fs::create_dir_all(&media).unwrap();
+        for n in ["1.jpg", "2.jpg"] {
+            std::fs::write(media.join(n), b"x").unwrap();
+        }
+        add_source(&c, &media).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let ids: Vec<i64> = present_items(&c).unwrap().iter().map(|e| e.id).collect();
+        set_rating(&c, ids[0], 3).unwrap();
+        set_rating(&c, ids[1], 5).unwrap();
+        set_rating(&c, ids[0], 4).unwrap();
+        assert_eq!(ratings(&c).unwrap(), HashMap::from([(ids[0], 4), (ids[1], 5)]));
+        set_rating(&c, ids[1], 0).unwrap();
+        assert_eq!(ratings(&c).unwrap(), HashMap::from([(ids[0], 4)]));
+        // Forgetting the folder forgets its ratings.
+        remove_source(&c, src.id).unwrap();
+        assert!(ratings(&c).unwrap().is_empty());
     }
 
     #[test]

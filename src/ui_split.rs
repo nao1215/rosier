@@ -106,6 +106,41 @@ impl Rosier {
         )
     }
 
+    /// Five stars on the control bar of pane `ix`: clicking the nth gives
+    /// the shown file n stars, clicking its own rating again takes it away.
+    pub(crate) fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .px_1()
+            .children((1..=5u8).map(|n| {
+                let lit = n <= stars;
+                div()
+                    .id(SharedString::from(format!("star-{ix}-{n}")))
+                    .size(px(22.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(gpui::rgba(0xffffff30)))
+                    .child(icon(
+                        if lit { Icon::StarFill } else { Icon::Star },
+                        15.0,
+                        if lit { theme::star() } else { gpui::rgba(0xffffffa0) },
+                    ))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(i) = this.panes[ix].current() {
+                            let now = this.lib.rating(i);
+                            this.set_rating(i, if now == n { 0 } else { n }, cx);
+                        }
+                    }))
+            }))
+            .into_any_element()
+    }
+
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // Keep drawing while a picture fades in.
         if self.panes.iter().any(|p| p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE)) {
@@ -122,8 +157,15 @@ impl Rosier {
         for ix in 0..self.panes.len() {
             let p = &mut self.panes[ix];
             let (col, row) = (ix % cols, ix / cols);
-            p.rect = (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h);
+            let rect = (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h);
+            // A new pane size (layout or window change) needs a new cut-out
+            // for pictures drawn from one.
+            let resized = (p.rect.2, p.rect.3, p.px_size) != (rect.2, rect.3, phys);
+            p.rect = rect;
             p.px_size = phys;
+            if resized && p.wants_detail() {
+                cx.defer_in(window, move |this, _, cx| this.update_detail(ix, cx));
+            }
             if let Some(v) = &p.video {
                 v.set_target(phys.0, phys.1);
             }
@@ -179,6 +221,13 @@ impl Rosier {
                     }),
                 ),
             )
+            .when(self.split > 1, |d| {
+                d.child(
+                    button("split-sync")
+                        .child(icon(Icon::Link, 16.0, if self.sync_view { theme::accent() } else { theme::text_dim() }))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_view(cx))),
+                )
+            })
             .child(div().w(px(1.0)).h(px(20.0)).bg(theme::line()))
             .child(
                 button("split-pip")
@@ -292,6 +341,7 @@ impl Rosier {
                         p.pan.1 += y - ly;
                         p.drag = Some((x, y));
                         this.update_detail(ix, cx);
+                        this.mirror_view(ix, cx);
                         cx.notify();
                     }
                     (Some(_), _) => p.drag = None,
@@ -559,6 +609,11 @@ impl Rosier {
                     }),
                 ),
             )
+            .children(pane.current().map(|i| self.star_row(ix, self.lib.rating(i), cx)))
+            .children((!is_video).then(|| {
+                toggle_btn(format!("lock-{ix}").into(), Icon::Lock, pane.lock_view)
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_lock_view(ix, cx)))
+            }))
             .children((!is_video).then(|| {
                 toggle_btn(format!("info-{ix}").into(), Icon::Info, self.show_info)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx)))
