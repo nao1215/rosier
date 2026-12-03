@@ -1,0 +1,35 @@
+# Opening a picture, the controls, zoom, and the split layouts.
+idle
+key Right Right Right Return
+idle
+shot single
+move 640 400
+wait 400
+shot controls
+# Off the pane, so the controls are hidden in every later shot.
+move 900 12
+key 0
+idle
+shot actual-size
+key 0
+key 2
+idle
+shot split-2-stacked
+key 2
+idle
+shot split-2-side
+# The empty pane picks its picture from the library.
+click 960 456
+idle
+shot picking-for-pane-2
+click 888 414
+move 900 12
+idle
+shot split-2-filled
+key 4
+idle
+shot split-4
+key 1
+key Escape
+idle
+shot back-in-library

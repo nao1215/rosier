@@ -1,0 +1,14 @@
+# Help, the sponsor dialog and switching the language.
+idle
+key question
+shot help
+key Escape
+click 187 766
+shot sponsor
+key Escape
+click 223 766
+shot language-menu
+# 日本語 is the second entry in the menu.
+click 110 445
+idle
+shot japanese

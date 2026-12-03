@@ -83,6 +83,11 @@ for flow in "${flows[@]}"; do
   for _ in $(seq 1 100); do [ -s "$busy" ] && break; sleep 0.1; done
   sleep 1
   x mousemove 900 12 click 1
+  # A move after the click, so rosier knows where the pointer is now.
+  sleep 0.3
+  x mousemove 905 14
+  sleep 0.2
+  x mousemove 900 12
   sleep 0.3
   while read -r step a b c; do
     case "$step" in
