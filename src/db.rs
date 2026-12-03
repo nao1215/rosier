@@ -123,8 +123,13 @@ pub fn sources(conn: &Connection) -> Result<Vec<Source>> {
 }
 
 /// Registers `path` as a source (no-op if already registered).
+/// Adds `path` as a source, unless a source already holds it (then its
+/// files are already in the library).
 pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if sources(conn)?.iter().any(|s| path.starts_with(&s.path)) {
+        return Ok(());
+    }
     conn.execute("INSERT OR IGNORE INTO source (path, added) VALUES (?1, ?2)", params![path_blob(&path), now()])?;
     Ok(())
 }
@@ -445,6 +450,17 @@ mod tests {
         // Removing the source drops its playlist entries too.
         remove_source(&c, src.id).unwrap();
         assert!(favorites(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_folder_inside_a_source_is_not_added_again() {
+        let (d, c) = tmpdb();
+        let inner = d.0.join("m/trip");
+        std::fs::create_dir_all(&inner).unwrap();
+        add_source(&c, &d.0.join("m")).unwrap();
+        add_source(&c, &inner).unwrap();
+        add_source(&c, &d.0.join("m")).unwrap();
+        assert_eq!(sources(&c).unwrap().len(), 1);
     }
 
     #[test]
