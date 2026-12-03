@@ -5,7 +5,8 @@
 
 A pixel counts as changed when a channel moved by more than 40 of 255 (text
 edges and gradients shift a little between runs). A screen fails when more
-than --max-share percent of its pixels changed (default 0.5), or its size or
+than --max-share percent of its pixels changed (default 0.05; two CI runs
+match exactly, and switching one sidebar language changes about 0.3%), or its size or
 the list of screens differs. For each failing screen, --diff gets a picture
 of the new screenshot with the changed pixels in magenta. Needs Pillow.
 """
@@ -22,7 +23,7 @@ def main() -> int:
     p.add_argument("approved", type=pathlib.Path)
     p.add_argument("new", type=pathlib.Path)
     p.add_argument("--diff", type=pathlib.Path)
-    p.add_argument("--max-share", type=float, default=0.5)
+    p.add_argument("--max-share", type=float, default=0.05)
     a = p.parse_args()
 
     approved = {f.name for f in a.approved.glob("*.png")}

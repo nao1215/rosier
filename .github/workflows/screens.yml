@@ -4,8 +4,8 @@ name: Screenshots
 # scripts/screens/flows (browsing, the player and split panes, overlays, the
 # first screen) with real keyboard and mouse input on a headless compositor
 # with software rendering, and compare.py checks every screenshot against the
-# approved one in tests/screens/approved. A screen fails when more than 0.5%
-# of its pixels changed.
+# approved one in tests/screens/approved. A screen fails when more than 0.05%
+# of its pixels changed (two runs match exactly).
 #
 # When a change is meant: the run's "screens" artifact holds the new
 # screenshots (and, for failing ones, a copy with the changed pixels in
