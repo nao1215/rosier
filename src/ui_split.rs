@@ -60,6 +60,41 @@ fn glass_fallback() -> gpui::Rgba {
 }
 
 impl Rosier {
+    /// Five stars on the control bar of pane `ix`: clicking the nth gives
+    /// the shown file n stars, clicking its own rating again takes it away.
+    pub(crate) fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .px_1()
+            .children((1..=5u8).map(|n| {
+                let lit = n <= stars;
+                div()
+                    .id(SharedString::from(format!("star-{ix}-{n}")))
+                    .size(px(22.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(gpui::rgba(0xffffff30)))
+                    .child(icon(
+                        if lit { Icon::StarFill } else { Icon::Star },
+                        15.0,
+                        if lit { theme::star() } else { gpui::rgba(0xffffffa0) },
+                    ))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(i) = this.panes[ix].current() {
+                            let now = this.lib.rating(i);
+                            this.set_rating(i, if now == n { 0 } else { n }, cx);
+                        }
+                    }))
+            }))
+            .into_any_element()
+    }
+
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // Keep drawing while a picture fades in.
         if self.panes.iter().any(|p| p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE)) {
@@ -518,6 +553,11 @@ impl Rosier {
                     }),
                 ),
             )
+            .children(pane.current().map(|i| self.star_row(ix, self.lib.rating(i), cx)))
+            .children((!is_video).then(|| {
+                toggle_btn(format!("lock-{ix}").into(), Icon::Lock, pane.lock_view)
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_lock_view(ix, cx)))
+            }))
             .child(toggle_btn(format!("shuffle-{ix}").into(), Icon::Shuffle, pane.shuffle).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.panes[ix].shuffle ^= true;

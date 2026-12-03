@@ -24,6 +24,21 @@ impl Rosier {
             cx.notify();
             return;
         }
+        // Ctrl+1 to 5 rate the selected file (or the focused pane's), Ctrl+0
+        // takes the stars away. Plain 1, 2 and 4 pick the panes.
+        if mods.control
+            && let Some(stars) = key.parse::<u8>().ok().filter(|&n| n <= 5)
+            && self.screen != Screen::Onboarding
+        {
+            let target = match self.screen {
+                Screen::Split => self.panes[self.focused].current(),
+                _ => self.selected,
+            };
+            if let Some(i) = target {
+                self.set_rating(i, stars, cx);
+            }
+            return;
+        }
         if key == "b" && mods.control {
             self.sidebar_visible = !self.sidebar_visible;
             cx.notify();
@@ -78,6 +93,7 @@ impl Rosier {
             (Screen::Split, "0") => self.toggle_actual_size(f, cx),
             (Screen::Split, "s") => self.panes[f].toggle_slideshow(),
             (Screen::Split, "r") => self.panes[f].shuffle ^= true,
+            (Screen::Split, "z") => self.toggle_lock_view(f, cx),
             (Screen::Split, "f") => {
                 if let Some(i) = self.panes[f].current() {
                     self.toggle_favorite(i, cx);

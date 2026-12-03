@@ -35,6 +35,7 @@ pub struct PaneState {
     /// The file on screen.
     pub file: Option<PathBuf>,
     pub shuffle: bool,
+    pub lock_view: bool,
     pub interval: Duration,
     pub volume: f64,
     pub speed: f64,
@@ -63,6 +64,7 @@ impl Session {
         match &self.scope {
             Scope::All => put("scope", "all"),
             Scope::Favorites => put("scope", "favorites"),
+            Scope::Rated => put("scope", "rated"),
             Scope::Continue => put("scope", "continue"),
             Scope::Folder(p) => {
                 if let Some(p) = line_path(p) {
@@ -103,6 +105,9 @@ impl Session {
                 put("file", f);
             }
             put("shuffle", if p.shuffle { "1" } else { "0" });
+            if p.lock_view {
+                put("lock-view", "1");
+            }
             put("interval", &p.interval.as_secs().to_string());
             put("volume", &format!("{:.0}", p.volume));
             put("speed", &p.speed.to_string());
@@ -120,6 +125,7 @@ impl Session {
             match (k, v) {
                 ("scope", "all") => s.scope = Scope::All,
                 ("scope", "favorites") => s.scope = Scope::Favorites,
+                ("scope", "rated") => s.scope = Scope::Rated,
                 ("scope", "continue") => s.scope = Scope::Continue,
                 ("scope-folder", p) => s.scope = Scope::Folder(PathBuf::from(p)),
                 ("kind", "all") => s.kind = KindFilter::All,
@@ -142,6 +148,11 @@ impl Session {
                 ("file", f) => {
                     if let Some(p) = pane {
                         p.file = Some(PathBuf::from(f));
+                    }
+                }
+                ("lock-view", v) => {
+                    if let Some(p) = pane {
+                        p.lock_view = v == "1";
                     }
                 }
                 ("shuffle", v) => {
@@ -189,6 +200,7 @@ impl PaneState {
             source,
             file: None,
             shuffle: false,
+            lock_view: false,
             interval: crate::pane::DEFAULT_INTERVAL,
             volume: 80.0,
             speed: 1.0,
@@ -236,6 +248,7 @@ mod tests {
                     source: PaneSource::Folder("/pics/trip 2026".into()),
                     file: Some("/pics/trip 2026/a b.jpg".into()),
                     shuffle: true,
+                    lock_view: true,
                     interval: Duration::from_secs(9),
                     volume: 35.0,
                     speed: 1.5,

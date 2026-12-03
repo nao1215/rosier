@@ -11,7 +11,14 @@ move 900 12
 key 0
 idle
 shot actual-size
-key 0
+# Z keeps the actual-size view for the next picture.
+key z Right
+idle
+move 640 400
+wait 400
+shot locked-next
+move 900 12
+key z 0
 key 2
 idle
 shot split-2-stacked

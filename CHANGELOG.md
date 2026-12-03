@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SVG pictures, drawn sharp at the size they are shown.
 - Photoshop files (PSD and PSB) show the flattened picture saved with them (RGB or grayscale, 8 or 16 bit).
 - Camera RAW files (CR2, NEF, ARW, DNG) show the JPEG preview the camera stored in them, turned upright.
+- Stars: Ctrl+1 to Ctrl+5 (or the stars on the player bar) give a file 1 to 5 stars, Ctrl+0 takes them away. Tiles show them, and "3 stars and up" in the sidebar lists the best, the most stars first. Favorites stay as they are, apart from stars.
+- Locked view: Z (or the lock on the player bar) keeps zoom and position for the next picture, to compare the same spot across a series. The next picture is decoded as sharp as the zoom needs. Videos still start fitted. Kept per pane between sessions.
 - Panes in sync: Y (or the link in the toolbar, shown with 2 or 4 panes) zooms and pans every pane showing a picture together, to compare shots side by side. Turning it on gives the others the view of the pane that was zoomed. Kept between sessions.
 - Pictures larger than 8K show their own pixels when zoomed in: past what the whole view holds, the visible part is cut from the full-size picture at screen resolution and follows zoom and pan (up to 250 megapixels; larger ones at that size).
 
@@ -26,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A file added while the library was being rescanned could stay out of the library until something else changed on disk.
 - Tiles no longer show a thin line of a neighboring picture's color along their edges.
+- On Linux, adding Rosier to the app menu made it the default app for opening folders: `xdg-open` on a folder, a browser's "show in folder" and other apps' "open containing folder" all opened Rosier. Its menu entry no longer lists folders among the types it opens. Starting the fixed version rewrites an entry an older version added; a default you chose yourself in your file manager or `mimeapps.list` is left as it is. Folders still open in Rosier from the command line (`rosier <folder>`) and by dropping them on the window.
 
 ## [0.3.0] - 2026-12-03
 
