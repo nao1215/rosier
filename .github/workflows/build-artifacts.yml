@@ -29,6 +29,10 @@ on:
         description: Version tag the archive names carry (v0.1.0).
         required: true
         type: string
+    secrets:
+      APK_SIGNING_KEY:
+        description: RSA private key the Alpine packages are signed with (packaging/linux/rosier-apk.rsa.pub is its public half). Without it they are built unsigned.
+        required: false
 
 permissions:
   contents: read
@@ -186,8 +190,22 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
           IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
         run: |
-          docker run --rm -e TAG -e ARCH -v "${PWD}:/src" -w /src "${IMAGE}" sh -euc '
+          # The signing key goes to a file only the container reads, outside the
+          # workspace that is uploaded.
+          keydir="${RUNNER_TEMP}/apk-key"
+          mkdir -p "${keydir}"
+          if [ -n "${APK_SIGNING_KEY}" ]; then
+            printf '%s\n' "${APK_SIGNING_KEY}" > "${keydir}/rosier-apk.rsa"
+            chmod 600 "${keydir}/rosier-apk.rsa"
+            sign=/key/rosier-apk.rsa
+          else
+            echo "::warning::APK_SIGNING_KEY is not set: the Alpine packages are not signed"
+            sign=
+          fi
+          docker run --rm -e TAG -e ARCH -e "APK_SIGNING_KEY_FILE=${sign}" -v "${keydir}:/key:ro" \
+            -v "${PWD}:/src" -w /src "${IMAGE}" sh -euc '
             apk add -q rust cargo build-base cmake nasm pkgconf perl binutils git \
               libxkbcommon-dev wayland-dev vulkan-loader-dev fontconfig-dev freetype-dev \
               libx11-dev libxcb-dev alsa-lib-dev zstd-dev linux-headers
@@ -196,7 +214,13 @@ jobs:
             packaging/third-party-licenses.sh
             strip target/release/rosier
             packaging/linux/apk.sh "${TAG}" "${ARCH}"
-            apk add -q --allow-untrusted "dist/rosier-${TAG}-${ARCH}-alpine-linux-musl.apk"
+            # Signed: installs with only our public key trusted, as users do.
+            if [ -n "${APK_SIGNING_KEY_FILE}" ]; then
+              cp packaging/linux/rosier-apk.rsa.pub /etc/apk/keys/
+              apk add -q "dist/rosier-${TAG}-${ARCH}-alpine-linux-musl.apk"
+            else
+              apk add -q --allow-untrusted "dist/rosier-${TAG}-${ARCH}-alpine-linux-musl.apk"
+            fi
             rosier --version
             chown -R "$(stat -c %u:%g /src)" dist target
           '
