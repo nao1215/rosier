@@ -53,10 +53,11 @@ jobs:
       - name: Set up the build
         uses: ./.github/actions/setup-build
 
-      - name: Install the compositor and software Vulkan
+      # Noto CJK: the language menu and the Japanese screen need it.
+      - name: Install the compositor, software Vulkan and CJK fonts
         run: |
           sudo apt-get install -y --no-install-recommends \
-            labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil
+            labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil fonts-noto-cjk
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
