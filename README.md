@@ -132,6 +132,7 @@ Press `?` in rosier for the full list.
 | Ctrl + wheel / wheel | Tile size | Zoom |
 | Ctrl + 1 to 5, Ctrl + 0 | Stars, none | Stars, none |
 | 0 | | Fit or actual size |
+| Z | | Keep zoom for the next picture |
 | `[` `]` | | Back or forward 10 s |
 | `,` `.` | | One frame back or forward |
 | `<` `>` | | Slower, faster (Backspace: normal) |

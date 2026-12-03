@@ -46,6 +46,9 @@ pub struct Pane {
     pub pos: usize,
     pub slideshow: bool,
     pub shuffle: bool,
+    /// Zoom and pan carry over to the next picture (Z), to compare the
+    /// same spot across a series.
+    pub lock_view: bool,
     pub interval: Duration,
     /// Paused by the user (slideshow timer and video both stop).
     pub paused: bool,
@@ -120,6 +123,7 @@ impl Pane {
             pos: 0,
             slideshow: false,
             shuffle: false,
+            lock_view: false,
             interval: DEFAULT_INTERVAL,
             paused: false,
             frame: None,

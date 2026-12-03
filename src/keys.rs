@@ -92,6 +92,7 @@ impl Rosier {
             (Screen::Split, "0") => self.toggle_actual_size(f, cx),
             (Screen::Split, "s") => self.panes[f].toggle_slideshow(),
             (Screen::Split, "r") => self.panes[f].shuffle ^= true,
+            (Screen::Split, "z") => self.toggle_lock_view(f, cx),
             (Screen::Split, "f") => {
                 if let Some(i) = self.panes[f].current() {
                     self.toggle_favorite(i, cx);
