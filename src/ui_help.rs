@@ -22,6 +22,7 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["←", "→"], "help.prevnext"),
     (&["Wheel"], "help.zoom"),
     (&["0"], "help.zoomreset"),
+    (&["Z"], "help.lockview"),
     (&["[", "]"], "help.seek"),
     (&[",", "."], "help.frame"),
     (&["<", ">"], "help.speed"),

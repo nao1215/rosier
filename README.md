@@ -131,6 +131,7 @@ Press `?` in rosier for the full list.
 | Space | | Play, pause, start a slideshow |
 | Ctrl + wheel / wheel | Tile size | Zoom |
 | 0 | | Fit or actual size |
+| Z | | Keep zoom for the next picture |
 | `[` `]` | | Back or forward 10 s |
 | `,` `.` | | One frame back or forward |
 | `<` `>` | | Slower, faster (Backspace: normal) |

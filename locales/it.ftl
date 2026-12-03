@@ -62,6 +62,7 @@ help-play = Riproduci, pausa, avvia presentazione
 help-prevnext = Precedente o successivo
 help-zoom = Zoom
 help-zoomreset = Adatta al riquadro o dimensioni reali
+help-lockview = Mantieni lo zoom per l'immagine successiva
 help-seek = Indietro o avanti di 10 s
 help-frame = Un fotogramma indietro o avanti (video)
 help-speed = Video più lento o più veloce; Backspace: velocità normale

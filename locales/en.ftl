@@ -62,6 +62,7 @@ help-play = Play, pause, start slideshow
 help-prevnext = Previous or next
 help-zoom = Zoom
 help-zoomreset = Fit to pane or actual size
+help-lockview = Keep zoom for the next picture
 help-seek = Back or forward 10 s
 help-frame = One frame back or forward (video)
 help-speed = Slower or faster video; Backspace: normal speed

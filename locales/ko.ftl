@@ -59,6 +59,7 @@ help-play = 재생, 일시 정지, 슬라이드쇼 시작
 help-prevnext = 이전 또는 다음
 help-zoom = 확대/축소
 help-zoomreset = 창에 맞추기 / 실제 크기
+help-lockview = 다음 사진에도 확대 유지
 help-seek = 10초 뒤로 또는 앞으로
 help-frame = 한 프레임 뒤로 또는 앞으로 (동영상)
 help-speed = 동영상 느리게 또는 빠르게 (Backspace: 보통 속도)

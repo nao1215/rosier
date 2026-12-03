@@ -354,6 +354,7 @@ impl Rosier {
                     source: p.source.clone()?,
                     file: self.current_path(p),
                     shuffle: p.shuffle,
+                    lock_view: p.lock_view,
                     interval: p.interval,
                     volume: p.volume,
                     speed: p.speed,
@@ -427,6 +428,7 @@ impl Rosier {
             pane.items = items;
             pane.source = Some(state.source);
             pane.shuffle = state.shuffle;
+            pane.lock_view = state.lock_view;
             pane.interval = state.interval;
             pane.volume = state.volume;
             pane.speed = state.speed;
@@ -1339,7 +1341,12 @@ impl Rosier {
         pane.video = None;
         pane.error = None;
         pane.time = (0.0, 0.0);
-        pane.reset_view();
+        // A locked view keeps zoom and pan for the next picture; videos
+        // always start fitted.
+        let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
+        if !pane.lock_view || video_next {
+            pane.reset_view();
+        }
         pane.drag = None;
         pane.generation += 1;
         pane.shown_at = Instant::now();
@@ -1427,6 +1434,25 @@ impl Rosier {
         });
         drop_images(gone, cx);
         self.refresh_glass(ix, cx);
+        // A locked, zoomed-in view: decode the new picture as sharp as the
+        // zoom needs, and cut its full-size part past 8K.
+        let pane = &self.panes[ix];
+        if pane.zoom > 1.0 {
+            let need = ((view_long(pane) as f32) * pane.zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
+            if need > pane.decoded_long + pane.decoded_long / 4 {
+                self.panes[ix].decoded_long = need;
+                self.sharpen(ix, need, cx);
+            }
+            self.update_detail(ix, cx);
+        }
+        cx.notify();
+    }
+
+    /// Z in the player: keep zoom and pan for the next picture, or not.
+    pub(crate) fn toggle_lock_view(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(p) = self.panes.get_mut(ix) {
+            p.lock_view = !p.lock_view;
+        }
         cx.notify();
     }
 

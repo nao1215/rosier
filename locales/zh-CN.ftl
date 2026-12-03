@@ -59,6 +59,7 @@ help-play = 播放、暂停、开始幻灯片
 help-prevnext = 上一个或下一个
 help-zoom = 缩放
 help-zoomreset = 适合窗格 / 实际大小
+help-lockview = 切换图片时保持缩放
 help-seek = 后退或前进 10 秒
 help-frame = 后退或前进一帧（视频）
 help-speed = 视频减速或加速（Backspace 恢复正常速度）

@@ -59,6 +59,7 @@ help-play = 再生・停止・スライドショー開始
 help-prevnext = 前へ・次へ
 help-zoom = 拡大縮小
 help-zoomreset = ペインに合わせる / 等倍
+help-lockview = 次の画像でも倍率と位置を保つ
 help-seek = 10 秒戻る・進む
 help-frame = 1 コマ戻る・進む（動画）
 help-speed = 動画を遅く・速く（Backspace で通常速度）

@@ -62,6 +62,7 @@ help-play = Wiedergabe, Pause, Diashow
 help-prevnext = Zurück oder weiter
 help-zoom = Zoom
 help-zoomreset = An Bereich anpassen oder Originalgröße
+help-lockview = Zoom für das nächste Bild behalten
 help-seek = 10 s zurück oder vor
 help-frame = Ein Bild zurück oder vor (Video)
 help-speed = Video langsamer oder schneller; Rücktaste: normale Geschwindigkeit
