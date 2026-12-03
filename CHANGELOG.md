@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Color profiles: pictures with an embedded ICC profile (Display P3 from phones, Adobe RGB from cameras, ProPhoto from editors) are converted to sRGB, in the viewer and in thumbnails, so wide-gamut photos no longer look dull or shifted. JPEG, PNG, WebP and TIFF; sRGB pictures and pictures without a profile are left as they are.
 - Zoomed in past 2 screen pixels per picture pixel, pictures are enlarged without smoothing, so pixel art, line art and fine detail stay crisp instead of going soft. Fitted pictures and animations are drawn as before.
 - Panes in sync: Y (or the link in the toolbar, shown with 2 or 4 panes) zooms and pans every pane showing a picture together, to compare shots side by side. Turning it on gives the others the view of the pane that was zoomed. Kept between sessions.
+- Sorting by date taken: "Taken" orders pictures by the date the camera wrote into them (Exif), newest first, so copied or re-saved photos still line up as shot; files without one go by their modification time. The dates are read once in the background and kept. The old "Date" sort is now labelled "Modified".
 - Pictures larger than 8K show their own pixels when zoomed in: past what the whole view holds, the visible part is cut from the full-size picture at screen resolution and follows zoom and pan (up to 250 megapixels; larger ones at that size).
 
 ### Changed

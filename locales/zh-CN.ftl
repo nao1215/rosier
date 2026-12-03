@@ -23,7 +23,8 @@ side-show = 重新显示
 side-add = 添加文件夹…
 
 tool-sort-name = 名称
-tool-sort-date = 日期
+tool-sort-taken = 拍摄
+tool-sort-date = 修改
 tool-sort-size = 大小
 tool-view-grid = 浏览
 

@@ -23,7 +23,8 @@ side-show = Afficher à nouveau
 side-add = Ajouter un dossier…
 
 tool-sort-name = Nom
-tool-sort-date = Date
+tool-sort-taken = Prise
+tool-sort-date = Modifié
 tool-sort-size = Taille
 tool-view-grid = Parcourir
 

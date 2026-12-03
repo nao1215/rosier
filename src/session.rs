@@ -73,7 +73,7 @@ impl Session {
             }
         }
         put("kind", ["all", "photos", "videos"][self.kind as usize]);
-        put("sort", ["name", "date", "size"][self.sort as usize]);
+        put("sort", ["name", "date", "size", "taken"][self.sort as usize]);
         put("tile", &self.tile_size.round().to_string());
         put("sidebar", if self.sidebar { "1" } else { "0" });
         put("fade", if self.fade { "1" } else { "0" });
@@ -133,6 +133,7 @@ impl Session {
                 ("kind", "videos") => s.kind = KindFilter::Videos,
                 ("sort", "name") => s.sort = SortBy::Name,
                 ("sort", "date") => s.sort = SortBy::Date,
+                ("sort", "taken") => s.sort = SortBy::Taken,
                 ("sort", "size") => s.sort = SortBy::Size,
                 ("tile", v) => s.tile_size = v.parse().unwrap_or(s.tile_size),
                 ("sidebar", v) => s.sidebar = v == "1",

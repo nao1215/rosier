@@ -188,6 +188,8 @@ pub struct Rosier {
     /// Whether the library sidebar is shown (Ctrl+B).
     pub(crate) sidebar_visible: bool,
     /// Pictures cross-fade into the next one (a toggle in the controls).
+    /// Dates taken are being read in the background.
+    reading_taken: bool,
     pub(crate) fade: bool,
     /// Zooming or panning one pane does the same in the others showing a
     /// picture (Y, or the link in the toolbar), to compare them side by side.
@@ -305,6 +307,7 @@ impl Rosier {
             sidebar_visible: true,
             fade: true,
             sync_view: false,
+            reading_taken: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
             pool,
@@ -679,6 +682,7 @@ impl Rosier {
         [
             (self.indexing, "indexing"),
             (self.probing, "video lengths"),
+            (self.reading_taken, "dates taken"),
             (self.ambient_loading || backdrop, "backdrop"),
             (self.thumbs.pending > 0, "thumbnails"),
             (waiting_pane, "pane picture"),
@@ -785,6 +789,59 @@ impl Rosier {
         .detach();
     }
 
+    /// Reads, in the background, when each picture not seen before was
+    /// taken, a batch at a time, and keeps it in the database. Sorting by
+    /// date taken picks the dates up as they come.
+    fn read_taken(&mut self, cx: &mut Context<Self>) {
+        if self.reading_taken {
+            return;
+        }
+        let todo = self.lib.without_taken();
+        if todo.is_empty() {
+            return;
+        }
+        self.reading_taken = true;
+        let path = self.db_path.clone();
+        cx.spawn(async move |this, cx| {
+            for batch in todo.chunks(256).map(<[Entry]>::to_vec) {
+                let path = path.clone();
+                let read = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let dates: Vec<(i64, i64)> =
+                            batch.iter().map(|e| (e.id, crate::exif::taken(&e.path).unwrap_or(0))).collect();
+                        if let Ok(conn) = db::open(&path) {
+                            let _ = conn.execute_batch("BEGIN");
+                            for &(id, at) in &dates {
+                                let _ = db::set_taken(&conn, id, at);
+                            }
+                            let _ = conn.execute_batch("COMMIT");
+                        }
+                        dates
+                    })
+                    .await;
+                let alive = this
+                    .update(cx, |this, cx| {
+                        this.lib.taken.extend(read);
+                        if this.sort == SortBy::Taken {
+                            this.recompute_shown();
+                        }
+                        cx.notify();
+                    })
+                    .is_ok();
+                if !alive {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.reading_taken = false;
+                // Files that arrived while reading get their turn.
+                this.read_taken(cx);
+            });
+        })
+        .detach();
+    }
+
     // ---- Library -------------------------------------------------------
 
     /// Registers `add` as sources, shows the indexed files right away, then
@@ -802,7 +859,7 @@ impl Rosier {
                     }
                     let sources = db::sources(&conn)?;
                     let index = Index::build(&sources, db::visible_items(&conn)?);
-                    let watch = (db::watch(&conn)?, db::heat(&conn)?, db::ratings(&conn)?);
+                    let watch = (db::watch(&conn)?, db::heat(&conn)?, db::ratings(&conn)?, db::taken(&conn)?);
                     Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?, watch))
                 })
                 .await;
@@ -818,7 +875,7 @@ impl Rosier {
                         this.replace_library(
                             |lib| {
                                 lib.replace(sources, index, favs, excluded);
-                                (lib.watch, lib.heat, lib.ratings) = watch;
+                                (lib.watch, lib.heat, lib.ratings, lib.taken) = watch;
                             },
                             cx,
                         );
@@ -950,6 +1007,7 @@ impl Rosier {
         }
         self.recompute_shown();
         self.probe_durations(cx);
+        self.read_taken(cx);
         if let Some((i, ix)) = found {
             self.open_when_found = None;
             self.play_in_pane(ix.min(self.panes.len() - 1), i, cx);

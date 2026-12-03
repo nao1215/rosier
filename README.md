@@ -40,6 +40,7 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 | Video | Anything libmpv plays; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
 | Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
 | Library | Favorites, stars (1 to 5), hidden folders, new files appear while it runs, drag and drop |
+| Library | Sort by name, date taken, date modified or size; favorites, hidden folders, new files appear while it runs, drag and drop |
 | Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
 
 Measured on an AMD Ryzen AI Max+ 395 (32 threads):

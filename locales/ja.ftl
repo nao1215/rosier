@@ -23,7 +23,8 @@ side-show = 再表示
 side-add = フォルダを追加…
 
 tool-sort-name = 名前
-tool-sort-date = 日付
+tool-sort-taken = 撮影日
+tool-sort-date = 更新日
 tool-sort-size = サイズ
 tool-view-grid = 一覧
 
