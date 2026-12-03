@@ -95,6 +95,7 @@ impl Rosier {
             (Screen::Split, "s") => self.panes[f].toggle_slideshow(),
             (Screen::Split, "r") => self.panes[f].shuffle ^= true,
             (Screen::Split, "z") => self.toggle_lock_view(f, cx),
+            (Screen::Split, "b") if !mods.control => self.toggle_book(f, cx),
             (Screen::Split, "m") => self.toggle_mute(f, cx),
             (Screen::Split, "f") => {
                 if let Some(i) = self.panes[f].current() {

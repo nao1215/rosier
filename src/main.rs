@@ -5,6 +5,7 @@ mod app;
 mod assets;
 #[cfg(feature = "devtools")]
 mod bench;
+mod book;
 mod db;
 mod desktop;
 mod exif;

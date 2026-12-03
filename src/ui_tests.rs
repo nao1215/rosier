@@ -459,6 +459,68 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    // Five tall pages: the cover alone, then 2-3, then 4-5.
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let pages: Vec<(String, Vec<u8>)> = (1..=5).map(|k| (format!("{k:02}.png"), page(k * 40))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let path = dir.join("vol1.cbz");
+    crate::book::tests::zip_of(&path, &files);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| (r.panes[0].page, r.panes[0].layout)), (0, Some(crate::book::Layout::default())));
+    assert_eq!(h.read(|r| r.panes[0].full), (60, 90), "the cover alone");
+    let frame = |h: &mut Harness| {
+        h.read(|r| r.panes[0].frame.as_ref().map(|f| (i32::from(f.size(0).width), i32::from(f.size(0).height))))
+    };
+    let cover = frame(&mut h);
+    h.keys("right");
+    assert_eq!(h.wait_for(|r| (frame_changed(r, cover)).then_some(r.panes[0].page)), Some(1));
+    assert_eq!(h.read(|r| r.panes[0].full), (120, 90), "pages 2 and 3 side by side");
+    // B: one page at a time, remembered for this book.
+    h.keys("b");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].layout.map(|l| l.spread)), Some(false));
+    h.keys("right");
+    assert_eq!(h.read(|r| r.panes[0].page), 2);
+    assert_eq!(h.read(|r| r.layouts.get(&path).map(|l| l.spread)), Some(false));
+    // The tile knows how many pages the book has.
+    assert_eq!(h.wait_for(|r| r.book_pages.get(&path).copied()), Some(5));
+}
+
+fn frame_changed(r: &Rosier, before: Option<(i32, i32)>) -> bool {
+    r.panes[0].frame.as_ref().map(|f| (i32::from(f.size(0).width), i32::from(f.size(0).height))) != before
+}
+
+#[gpui::test]
+fn book_view_shows_a_folder_two_pictures_at_a_time(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].layout), None, "folders start one item at a time");
+    h.keys("b");
+    assert!(h.wait_frame(0));
+    let start = h.read(|r| r.panes[0].pos);
+    h.keys("right");
+    let next = h.read(|r| r.panes[0].pos);
+    assert!(next == start + 2 || start == 0 && next == 1, "{start} -> {next}");
+    h.keys("b");
+    assert_eq!(h.read(|r| r.panes[0].layout), None);
+}
+
+#[gpui::test]
 fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");

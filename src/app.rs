@@ -76,6 +76,31 @@ fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<
     Ok(Ready { entry: i, long, image, strip, full })
 }
 
+/// Decodes the pages of a book view and puts them side by side.
+fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32) -> anyhow::Result<Ready> {
+    let mut decoded = Vec::with_capacity(pages.len());
+    let mut full = (0u32, 0u32);
+    for e in pages {
+        let d = thumb::decode_image(e, long)?;
+        // The spread's full size: pages at the tallest page's height.
+        let (w, h) = d.full;
+        let tall = full.1.max(h);
+        full = (
+            (u64::from(full.0) * u64::from(tall) / u64::from(full.1.max(1))) as u32
+                + (u64::from(w) * u64::from(tall) / u64::from(h.max(1))) as u32,
+            tall,
+        );
+        decoded.push(d.image);
+    }
+    if decoded.is_empty() {
+        anyhow::bail!("no pages");
+    }
+    let image = crate::book::join_pages(decoded, rtl);
+    let strip = glass::strip(&image);
+    let image = to_render_image(image).ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
+    Ok(Ready { entry: usize::MAX, long, image, strip, full })
+}
+
 /// Puts `new` in `slot` and hands the image it replaces back to the renderer.
 fn swap_image(slot: &mut Option<Arc<RenderImage>>, new: Arc<RenderImage>, cx: &mut gpui::App) {
     if let Some(old) = slot.replace(new) {
@@ -196,6 +221,15 @@ pub struct Rosier {
     pub(crate) fade: bool,
     /// The info panel (I) is open in every pane showing a picture.
     pub(crate) show_info: bool,
+    /// Book view per folder or book, as the user left it (a folder with no
+    /// entry is shown one item at a time; a book with none, as a spread
+    /// read right to left).
+    pub(crate) layouts: HashMap<PathBuf, crate::book::Layout>,
+    /// Pages of each book, once counted (for the tiles).
+    pub(crate) book_pages: HashMap<PathBuf, usize>,
+    counting_pages: bool,
+    /// Pane whose book menu is open.
+    pub(crate) book_menu: Option<usize>,
     /// Zooming or panning one pane does the same in the others showing a
     /// picture (Y, or the link in the toolbar), to compare them side by side.
     pub(crate) sync_view: bool,
@@ -320,6 +354,10 @@ impl Rosier {
             sidebar_visible: true,
             fade: true,
             show_info: false,
+            layouts: HashMap::new(),
+            book_pages: HashMap::new(),
+            counting_pages: false,
+            book_menu: None,
             sync_view: false,
             reading_taken: false,
             picking_for: None,
@@ -704,6 +742,7 @@ impl Rosier {
             (self.indexing, "indexing"),
             (self.probing, "video lengths"),
             (self.reading_taken, "dates taken"),
+            (self.counting_pages, "book pages"),
             (self.ambient_loading || backdrop, "backdrop"),
             (self.thumbs.pending > 0, "thumbnails"),
             (waiting_pane, "pane picture"),
@@ -863,6 +902,46 @@ impl Rosier {
         .detach();
     }
 
+    /// Counts the pages of books the tiles do not know yet, in the
+    /// background (only each archive's directory is read).
+    fn count_pages(&mut self, cx: &mut Context<Self>) {
+        if self.counting_pages {
+            return;
+        }
+        let todo: Vec<PathBuf> = self
+            .lib
+            .entries
+            .iter()
+            .filter(|e| e.kind == Kind::Book && !self.book_pages.contains_key(&e.path))
+            .map(|e| e.path.clone())
+            .collect();
+        if todo.is_empty() {
+            return;
+        }
+        self.counting_pages = true;
+        cx.spawn(async move |this, cx| {
+            let counted = cx
+                .background_executor()
+                .spawn(async move {
+                    todo.into_iter()
+                        .map(|p| {
+                            let n = crate::book::pages(&p).map_or(0, |v| v.len());
+                            (p, n)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.book_pages.extend(counted);
+                this.counting_pages = false;
+                // Books that arrived while counting get their turn.
+                this.count_pages(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     // ---- Library -------------------------------------------------------
 
     /// Registers `add` as sources, shows the indexed files right away, then
@@ -881,14 +960,23 @@ impl Rosier {
                     let sources = db::sources(&conn)?;
                     let index = Index::build(&sources, db::visible_items(&conn)?);
                     let watch = (db::watch(&conn)?, db::heat(&conn)?, db::ratings(&conn)?, db::taken(&conn)?);
-                    Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?, watch))
+                    let layouts = db::layouts(&conn)?;
+                    Ok::<_, anyhow::Error>((
+                        sources,
+                        index,
+                        db::favorites(&conn)?,
+                        db::excluded(&conn)?,
+                        (watch, layouts),
+                    ))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let first = !std::mem::replace(&mut this.loaded, true);
                 this.indexing = false;
                 match read {
-                    Ok((sources, index, favs, excluded, watch)) => {
+                    Ok((sources, index, favs, excluded, (watch, layouts))) => {
+                        this.layouts =
+                            layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
                         if first && sources.is_empty() {
                             this.screen = Screen::Onboarding;
                             this.restore = None;
@@ -1045,6 +1133,7 @@ impl Rosier {
         self.recompute_shown();
         self.probe_durations(cx);
         self.read_taken(cx);
+        self.count_pages(cx);
         if let Some((i, ix)) = found {
             self.open_when_found = None;
             self.play_in_pane(ix.min(self.panes.len() - 1), i, cx);
@@ -1486,8 +1575,33 @@ impl Rosier {
         if self.show_info {
             self.read_info(ix, cx);
         }
+        self.open_book(ix, entry_ix);
+        if let Some((pages, rtl)) = self.book_view(ix) {
+            let long = view_long(&self.panes[ix]);
+            self.panes[ix].shown = None;
+            cx.spawn(async move |this, cx| {
+                let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.panes.get(ix).is_none_or(|p| p.generation != generation) {
+                        return;
+                    }
+                    match res {
+                        Ok(r) => {
+                            this.show_ready(ix, r, cx);
+                            this.panes[ix].shown = None;
+                        }
+                        Err(_) => this.panes[ix].error = Some(i18n::t("pane.error").into()),
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+            cx.notify();
+            return;
+        }
         let pane = &mut self.panes[ix];
         match entry.kind {
+            Kind::Book => pane.error = Some(i18n::t("pane.error").into()),
             Kind::Image => {
                 let long = view_long(pane);
                 if let Some(r) = pane.take_ready(entry_ix, long) {
@@ -1876,11 +1990,22 @@ impl Rosier {
         let Some(i) = p.current() else { return };
         let generation = p.generation;
         let entry = self.lib.entries[i].clone();
+        // In book view the pages on screen are decoded again, side by side.
+        let pages = self.book_view(ix);
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { thumb::decode_image(&entry, need) }).await;
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    match pages {
+                        Some((pages, rtl)) => decode_pages(&pages, rtl, need).map(|r| r.image),
+                        None => thumb::decode_image(&entry, need)
+                            .and_then(|d| render_decoded(d).ok_or_else(|| anyhow::anyhow!("cannot draw"))),
+                    }
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 let Some(pane) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
-                if let Some(image) = res.ok().and_then(render_decoded) {
+                if let Ok(image) = res {
                     swap_image(&mut pane.frame, image, cx);
                 }
                 cx.notify();
@@ -1902,11 +2027,129 @@ impl Rosier {
     }
 
     pub(crate) fn advance(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
-        if self.panes[ix].items.is_empty() {
+        let p = &mut self.panes[ix];
+        if p.items.is_empty() {
             return;
         }
-        self.panes[ix].step(delta, &mut self.rng);
+        // Book view turns pages: one or two at a time, the cover alone.
+        if let Some(layout) = p.layout
+            && !(p.shuffle && p.book.is_none())
+        {
+            let in_book = p.book.is_some();
+            let (start, n) = match &p.book {
+                Some((_, pages)) => (p.page, pages.len()),
+                None => (p.pos, p.items.len()),
+            };
+            match layout.step(start, delta, n) {
+                Some(s) if in_book => p.page = s,
+                Some(s) => p.pos = s,
+                // Past either end of a book: the next or previous item,
+                // entered from its first or last page.
+                None if in_book => {
+                    p.step(delta.signum(), &mut self.rng);
+                    p.page = if delta < 0 { usize::MAX } else { 0 };
+                }
+                // Past either end of a folder: around to the other end.
+                None => p.pos = if delta > 0 { 0 } else { layout.view_start(n - 1) },
+            }
+        } else {
+            p.step(delta, &mut self.rng);
+            p.page = 0;
+        }
         self.load_current(ix, cx);
+    }
+
+    /// Before showing pane `ix`'s item `i`: lists the pages when it is a
+    /// book, and sets the book view the folder or book was left in.
+    fn open_book(&mut self, ix: usize, i: usize) {
+        let entry = &self.lib.entries[i];
+        let p = &mut self.panes[ix];
+        if entry.kind == Kind::Book {
+            if p.book.as_ref().is_none_or(|(b, _)| *b != i) {
+                match crate::book::pages(&entry.path) {
+                    Ok(pages) => p.book = Some((i, Arc::new(pages))),
+                    Err(_) => {
+                        p.book = None;
+                        p.layout = None;
+                        return;
+                    }
+                }
+            }
+            let layout = self.layouts.get(&entry.path).copied().unwrap_or_default();
+            p.layout = Some(layout);
+            let n = p.book.as_ref().map_or(0, |(_, v)| v.len());
+            p.page = layout.view_start(p.page.min(n.saturating_sub(1)));
+        } else {
+            p.book = None;
+            p.page = 0;
+            p.layout = entry.path.parent().and_then(|d| self.layouts.get(d)).copied();
+            if let Some(l) = p.layout {
+                p.pos = l.view_start(p.pos);
+            }
+        }
+    }
+
+    /// The pictures pane `ix` shows side by side in book view, and whether
+    /// right to left; None outside book view (and for a video).
+    fn book_view(&self, ix: usize) -> Option<(Vec<Entry>, bool)> {
+        let p = &self.panes[ix];
+        let layout = p.layout?;
+        if let Some((b, pages)) = &p.book {
+            let book = &self.lib.entries[*b];
+            let pics = layout.view(p.page, pages.len()).into_iter().map(|k| crate::book::page_entry(book, &pages[k]));
+            return Some((pics.collect(), layout.rtl));
+        }
+        let first = &self.lib.entries[p.current()?];
+        if first.kind != Kind::Image {
+            return None;
+        }
+        let pics = layout
+            .view(p.pos, p.items.len())
+            .into_iter()
+            .map(|k| &self.lib.entries[p.items[k]])
+            .take_while(|e| e.kind == Kind::Image)
+            .cloned();
+        Some((pics.collect(), layout.rtl))
+    }
+
+    /// Book view on or off for the folder or book in pane `ix`, or another
+    /// layout; remembered for that folder or book.
+    pub(crate) fn set_layout(&mut self, ix: usize, layout: Option<crate::book::Layout>, cx: &mut Context<Self>) {
+        let Some(i) = self.panes.get(ix).and_then(|p| p.current()) else { return };
+        let entry = &self.lib.entries[i];
+        let in_book = entry.kind == Kind::Book;
+        let Some(key) = (if in_book { Some(entry.path.clone()) } else { entry.path.parent().map(PathBuf::from) })
+        else {
+            return;
+        };
+        // A book is always read as a book: "off" is one page at a time.
+        let layout =
+            if in_book { Some(layout.unwrap_or(crate::book::Layout { spread: false, rtl: true })) } else { layout };
+        match layout {
+            Some(l) => self.layouts.insert(key.clone(), l),
+            None => self.layouts.remove(&key),
+        };
+        let bits = layout.map(crate::book::Layout::to_bits);
+        let db_path = self.db_path.clone();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = db::open(&db_path) {
+                    let _ = db::set_layout(&conn, &key, bits);
+                }
+            })
+            .detach();
+        self.load_current(ix, cx);
+    }
+
+    /// B: book view on or off for a folder; one page or two for a book.
+    pub(crate) fn toggle_book(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get(ix) else { return };
+        let next = match (p.book.is_some(), p.layout) {
+            (true, Some(l)) => Some(crate::book::Layout { spread: !l.spread, ..l }),
+            (_, Some(_)) => None,
+            (_, None) => Some(crate::book::Layout::default()),
+        };
+        self.set_layout(ix, next, cx);
     }
 
     pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
@@ -1998,7 +2241,8 @@ impl Rosier {
     /// Whether pane `ix` shows its controls: the pointer is over it and has
     /// moved recently, or the user is dragging.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
-        self.track_menu == Some(ix)
+        // An open menu keeps its controls up.
+        [self.track_menu, self.fit_menu, self.book_menu].contains(&Some(ix))
             || self.hover_pane == Some(ix)
                 && (self.pointer_moved_at.elapsed() < CONTROLS_IDLE
                     || self.panes.get(ix).is_some_and(|p| p.drag.is_some()))

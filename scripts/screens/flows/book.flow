@@ -1,0 +1,25 @@
+# A comic archive: one tile with a book mark and its page count, read as
+# a book (the cover alone, then two pages side by side, right to left).
+idle
+key End
+idle
+shot tile
+key Return
+idle
+shot cover
+key Right
+idle
+shot spread
+# The book menu on the player bar.
+move 640 400
+wait 400
+click 927 759
+wait 500
+shot menu
+click 927 759
+move 900 12
+# B: one page at a time.
+key b
+idle
+wait 3000
+shot one-page

@@ -35,6 +35,7 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 |:--|:--|
 | Panes | 1, 2 or 4, each with its own folder, slideshow, shuffle, sound and mute; fit, fill, stretch or actual size; zoom and pan in sync on request |
 | Pictures | JPEG, PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant |
+| Books | Comic archives (ZIP, CBZ) and picture EPUBs: one page or two side by side, right to left or left to right; a folder of scans too |
 | Video | Anything libmpv plays; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
 | Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
 | Library | Sort by name, date taken, date modified or size; favorites, stars (1 to 5), hidden folders, new files appear while it runs, drag and drop |
@@ -135,6 +136,7 @@ Press `?` in rosier for the full list.
 | 0 | | Chosen fit or actual size |
 | M | | Mute or unmute the pane |
 | Z | | Keep zoom for the next picture |
+| B | | Book view: one page or two |
 | Y | | Zoom and pan all panes together |
 | I | | Info: camera, lens, exposure, date taken |
 | `[` `]` | | Back or forward 10 s |

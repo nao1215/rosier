@@ -11,6 +11,7 @@ pub struct Assets;
 
 fn bytes(path: &str) -> Option<&'static [u8]> {
     Some(match path {
+        "icons/book.svg" => include_bytes!("../assets/icons/book.svg"),
         "icons/captions.svg" => include_bytes!("../assets/icons/captions.svg"),
         "icons/check.svg" => include_bytes!("../assets/icons/check.svg"),
         "icons/chevron.svg" => include_bytes!("../assets/icons/chevron.svg"),
@@ -67,6 +68,7 @@ impl AssetSource for Assets {
 /// Icon names, so a typo is a compile error instead of a blank square.
 #[derive(Clone, Copy)]
 pub enum Icon {
+    Book,
     Captions,
     Check,
     Chevron,
@@ -111,6 +113,7 @@ pub enum Icon {
 impl Icon {
     pub fn path(self) -> &'static str {
         match self {
+            Icon::Book => "icons/book.svg",
             Icon::Captions => "icons/captions.svg",
             Icon::Check => "icons/check.svg",
             Icon::Chevron => "icons/chevron.svg",

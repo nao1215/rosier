@@ -60,6 +60,12 @@ CREATE TABLE IF NOT EXISTS taken (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
     at      INTEGER NOT NULL
 );
+-- Book view per folder or book (crate::book::Layout as bits). A folder
+-- without a row is shown one item at a time.
+CREATE TABLE IF NOT EXISTS book_layout (
+    path BLOB PRIMARY KEY,
+    bits INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS playlist (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL UNIQUE,
@@ -147,7 +153,11 @@ pub fn present_items(conn: &Connection) -> Result<Vec<Entry>> {
         Ok(Entry {
             id: r.get(0)?,
             path: blob_path(r.get(1)?),
-            kind: if r.get::<_, i64>(2)? == 1 { Kind::Video } else { Kind::Image },
+            kind: match r.get::<_, i64>(2)? {
+                1 => Kind::Video,
+                2 => Kind::Book,
+                _ => Kind::Image,
+            },
             size: r.get::<_, i64>(3)? as u64,
             mtime: r.get::<_, i64>(4)? as u64,
         })
@@ -203,7 +213,11 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
             .prepare("INSERT INTO item (source_id, path, kind, size, mtime, missing) VALUES (?1, ?2, ?3, ?4, ?5, 0)")?;
         let mut update = tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, missing = 0 WHERE id = ?1")?;
         for e in &scanned {
-            let kind = matches!(e.kind, Kind::Video) as i64;
+            let kind = match e.kind {
+                Kind::Image => 0,
+                Kind::Video => 1,
+                Kind::Book => 2,
+            };
             match known.remove(path_blob(&e.path)) {
                 None => {
                     insert.execute(params![src.id, path_blob(&e.path), kind, e.size as i64, e.mtime as i64])?;
@@ -278,6 +292,25 @@ pub fn set_rating(conn: &Connection, item_id: i64, stars: u8) -> Result<()> {
             params![item_id, stars.min(5)],
         )?;
     }
+    Ok(())
+}
+
+/// Book view of each folder or book that has one.
+pub fn layouts(conn: &Connection) -> Result<HashMap<PathBuf, i64>> {
+    let mut st = conn.prepare("SELECT path, bits FROM book_layout")?;
+    let rows = st.query_map([], |r| Ok((blob_path(r.get(0)?), r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Remembers the book view of `path`; None forgets it.
+pub fn set_layout(conn: &Connection, path: &Path, bits: Option<i64>) -> Result<()> {
+    match bits {
+        Some(b) => conn.execute(
+            "INSERT INTO book_layout (path, bits) VALUES (?1, ?2) ON CONFLICT(path) DO UPDATE SET bits = excluded.bits",
+            params![path_blob(path), b],
+        )?,
+        None => conn.execute("DELETE FROM book_layout WHERE path = ?1", [path_blob(path)])?,
+    };
     Ok(())
 }
 

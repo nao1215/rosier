@@ -189,7 +189,7 @@ fn decode_image_raw(e: &Entry, max_long: u32) -> Result<Decoded> {
         let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
         return Ok(Decoded { image, full, frames: Vec::new() });
     }
-    let data = fs::read(&e.path)?;
+    let data = crate::book::read(&e.path)?;
     if data.is_empty() {
         bail!("empty file");
     }
@@ -259,7 +259,7 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     if e.decoded_by_mpv() {
         return crate::mpv::grab_frame(&e.path, "0", side * 2);
     }
-    let data = fs::read(&e.path)?;
+    let data = crate::book::read(&e.path)?;
     if data.is_empty() {
         bail!("empty file");
     }
@@ -326,6 +326,12 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
         // the short edge above `side` for anything up to 2:1.
         Kind::Video => crate::mpv::grab_frame(&e.path, "10%", side * 2)
             .or_else(|_| crate::mpv::grab_frame(&e.path, "0", side * 2))?,
+        // A book's tile is its cover.
+        Kind::Book => {
+            let pages = crate::book::pages(&e.path)?;
+            let cover = crate::book::page_entry(e, pages.first().map_or("", String::as_str));
+            decode_for_square(&cover, side)?
+        }
     };
     square(full, side)
 }
