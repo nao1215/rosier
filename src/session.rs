@@ -36,6 +36,7 @@ pub struct PaneState {
     pub file: Option<PathBuf>,
     pub shuffle: bool,
     pub lock_view: bool,
+    pub fit: crate::pane::Fit,
     pub muted: bool,
     pub interval: Duration,
     pub volume: f64,
@@ -109,6 +110,9 @@ impl Session {
             if p.muted {
                 put("muted", "1");
             }
+            if p.fit != crate::pane::Fit::Contain {
+                put("fit", p.fit.key());
+            }
             if p.lock_view {
                 put("lock-view", "1");
             }
@@ -158,6 +162,11 @@ impl Session {
                 ("muted", v) => {
                     if let Some(p) = pane {
                         p.muted = v == "1";
+                    }
+                }
+                ("fit", v) => {
+                    if let (Some(p), Some(f)) = (pane, crate::pane::Fit::from_key(v)) {
+                        p.fit = f;
                     }
                 }
                 ("lock-view", v) => {
@@ -211,6 +220,7 @@ impl PaneState {
             file: None,
             shuffle: false,
             lock_view: false,
+            fit: crate::pane::Fit::Contain,
             muted: false,
             interval: crate::pane::DEFAULT_INTERVAL,
             volume: 80.0,
@@ -260,6 +270,7 @@ mod tests {
                     file: Some("/pics/trip 2026/a b.jpg".into()),
                     shuffle: true,
                     lock_view: true,
+                    fit: crate::pane::Fit::Cover,
                     muted: true,
                     interval: Duration::from_secs(9),
                     volume: 35.0,

@@ -405,11 +405,11 @@ impl Rosier {
                 .filter(|(_, t)| *t < 1.0);
             if let Some((old, _)) = fade {
                 let sz = old.size(0);
-                let (ox, oy, dw, dh) = pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, w, h);
+                let (ox, oy, dw, dh) = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
                 root = root.child(crate::ui::media(old).left(px(ox)).top(px(oy)).w(px(dw)).h(px(dh)));
             }
             let sz = frame.size(0);
-            let fit = pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, w, h);
+            let fit = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
             let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
             root = root.child(
                 crate::ui::media(frame)
@@ -646,6 +646,12 @@ impl Rosier {
                 toggle_btn(format!("info-{ix}").into(), Icon::Info, self.show_info, "help.info")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx)))
             }))
+            .child(toggle_btn(format!("fit-{ix}").into(), Icon::Fit, self.fit_menu == Some(ix), "tip.fit").on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.fit_menu = if this.fit_menu == Some(ix) { None } else { Some(ix) };
+                    cx.notify();
+                }),
+            ))
             .child(toggle_btn(format!("shuffle-{ix}").into(), Icon::Shuffle, pane.shuffle, "help.shuffle").on_click(
                 cx.listener(move |this, _, _, cx| {
                     this.panes[ix].shuffle ^= true;
@@ -728,6 +734,7 @@ impl Rosier {
             )))
             .child(row)
             .children((self.track_menu == Some(ix) && is_video).then(|| self.track_menu_el(ix, cx)))
+            .children((self.fit_menu == Some(ix)).then(|| self.fit_menu_el(ix, cx)))
             .into_any_element()
     }
 
@@ -793,6 +800,56 @@ impl Rosier {
     }
 
     /// The audio and subtitle list, above the controls.
+    /// The fit menu: how the picture fills the pane, one choice a line.
+    fn fit_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let current = self.panes[ix].fit;
+        div()
+            .id(("fit-menu", ix))
+            .occlude()
+            .absolute()
+            .right(px(48.0))
+            .bottom(px(PILL_H + 8.0))
+            .w(px(220.0))
+            .p_1()
+            .flex()
+            .flex_col()
+            .rounded(px(theme::RADIUS + 4.0))
+            .bg(gpui::rgba(0x1c1c21f2))
+            .border_1()
+            .border_color(theme::glass_edge())
+            .shadow_lg()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.fit_menu = None;
+                cx.notify();
+            }))
+            .children(pane::Fit::ALL.into_iter().map(|f| {
+                let on = f == current;
+                div()
+                    .id(SharedString::from(format!("fit-{ix}-{}", f.key())))
+                    .h(px(theme::ROW_H))
+                    .px_2()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .rounded(px(theme::R_SMALL))
+                    .text_sm()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme::raised_hover()))
+                    .child(
+                        div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
+                    )
+                    .child(div().text_color(if on { theme::text() } else { theme::text_dim() }).child(t(match f {
+                        pane::Fit::Contain => "fit.contain",
+                        pane::Fit::Cover => "fit.cover",
+                        pane::Fit::Stretch => "fit.stretch",
+                        pane::Fit::Actual => "fit.actual",
+                    })))
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
+            }))
+            .into_any_element()
+    }
+
     fn track_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let tracks = &self.panes[ix].tracks;
         let row = |id: SharedString, label: String, on: bool| {

@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every pane plays its own sound; the speaker button (or M) mutes a pane and lets it be heard again. Before, only the selected pane played sound and the speaker could not be clicked.
 - Resting the pointer on a button says what it does.
 - The status bar says when files were added to or removed from the library while Rosier runs.
+- Fit menu on the player bar: Fit (the whole picture), Fill (the pane filled, the overflow cut), Stretch (the pane filled, proportions ignored) or Actual size, kept per pane. Zoom starts from the chosen fit, and 0 goes between it and actual size.
 
 ### Changed
 
