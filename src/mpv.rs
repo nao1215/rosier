@@ -165,10 +165,14 @@ fn load() -> Result<Api, String> {
     Err(format!("libmpv could not be loaded ({last})"))
 }
 
+/// libmpv, loaded the first time anything needs it (a picture-only start
+/// never pays for loading it), with its silent first player made at once.
 fn api() -> Result<&'static Api> {
     use std::sync::OnceLock;
     static API: OnceLock<Result<Api, String>> = OnceLock::new();
-    API.get_or_init(load).as_ref().map_err(|e| anyhow::anyhow!("{e}"))
+    let api = API.get_or_init(load).as_ref().map_err(|e| anyhow::anyhow!("{e}"))?;
+    quiet_logging(api);
+    Ok(api)
 }
 
 fn err(code: c_int) -> String {
@@ -534,25 +538,22 @@ pub fn probe_duration(path: &std::path::Path) -> Result<f64> {
 /// that instance is destroyed while others still run (as happens when many
 /// thumbnail players come and go), FFmpeg's debug lines leak to stderr. A
 /// long-lived instance with all messages off keeps them quiet.
-pub fn init_quiet_logging() {
+fn quiet_logging(api: &'static Api) {
     use std::sync::OnceLock;
     struct Keep(#[allow(dead_code)] *mut MpvHandle);
     unsafe impl Send for Keep {}
     unsafe impl Sync for Keep {}
     static KEEP: OnceLock<Keep> = OnceLock::new();
-    KEEP.get_or_init(|| {
-        let Ok(api) = api() else { return Keep(ptr::null_mut()) };
-        unsafe {
-            let h = (api.create)();
-            if !h.is_null() {
-                for (k, v) in [("config", "no"), ("terminal", "no"), ("msg-level", "all=no")] {
-                    let (k, v) = (cstr(k), cstr(v));
-                    (api.set_option_string)(h, k.as_ptr(), v.as_ptr());
-                }
-                (api.initialize)(h);
+    KEEP.get_or_init(|| unsafe {
+        let h = (api.create)();
+        if !h.is_null() {
+            for (k, v) in [("config", "no"), ("terminal", "no"), ("msg-level", "all=no")] {
+                let (k, v) = (cstr(k), cstr(v));
+                (api.set_option_string)(h, k.as_ptr(), v.as_ptr());
             }
-            Keep(h)
+            (api.initialize)(h);
         }
+        Keep(h)
     });
 }
 
@@ -564,9 +565,6 @@ pub fn can_load() -> bool {
 /// Whether libmpv can be loaded here. Tests that play video skip without it.
 #[cfg(test)]
 pub fn available() -> bool {
-    // As in main: one silent player first, so FFmpeg's log hook never
-    // outlives the player it points to.
-    init_quiet_logging();
     api().is_ok()
 }
 

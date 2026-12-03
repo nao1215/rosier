@@ -127,7 +127,16 @@ pub struct Pane {
     /// First page of the view on screen, in `book`; `usize::MAX` asks for
     /// the last view (stepping back into a book).
     pub page: usize,
+    /// The item on screen came from the slideshow (it fades in); one the
+    /// user stepped to shows at once. `auto_step_next` marks the coming step.
+    pub auto_step: bool,
+    pub auto_step_next: bool,
+    /// Book views decoded ahead, at most two.
+    pub book_ready: Vec<(BookKey, Ready)>,
 }
+
+/// A book view's pages, direction and decode size.
+pub type BookKey = (Vec<PathBuf>, bool, u32);
 
 impl Pane {
     pub fn empty() -> Self {
@@ -177,6 +186,9 @@ impl Pane {
             layout: None,
             book: None,
             page: 0,
+            auto_step: false,
+            auto_step_next: false,
+            book_ready: Vec::new(),
         }
     }
 
@@ -225,6 +237,30 @@ impl Pane {
         Some(self.ready.remove(k))
     }
 
+    /// Takes the book view decoded ahead for `key`, if there is one.
+    pub fn take_book_ready(&mut self, key: &BookKey) -> Option<Ready> {
+        let k = self.book_ready.iter().position(|(k2, _)| k2 == key)?;
+        Some(self.book_ready.remove(k).1)
+    }
+
+    /// Keeps a book view decoded ahead; returns the images let go.
+    pub fn keep_book_ready(&mut self, key: BookKey, r: Ready) -> Vec<Arc<RenderImage>> {
+        let mut out = Vec::new();
+        self.book_ready.retain(|(k, old)| {
+            let same = *k == key;
+            if same {
+                out.push(old.image.clone());
+            }
+            !same
+        });
+        self.book_ready.push((key, r));
+        while self.book_ready.len() > 2 {
+            out.push(self.book_ready.remove(0).1.image);
+        }
+        out.retain(|i| !self.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, i)));
+        out
+    }
+
     pub fn is_ready(&self, entry: usize) -> bool {
         self.ready.iter().any(|r| r.entry == entry)
     }
@@ -248,7 +284,13 @@ impl Pane {
     /// Lets go of every ready picture (the file list changed).
     pub fn clear_ready(&mut self) -> Vec<Arc<RenderImage>> {
         let frame = self.frame.clone();
-        self.ready.drain(..).map(|r| r.image).filter(|i| !frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, i))).collect()
+        let ahead: Vec<Ready> = self.book_ready.drain(..).map(|(_, r)| r).collect();
+        self.ready
+            .drain(..)
+            .chain(ahead)
+            .map(|r| r.image)
+            .filter(|i| !frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, i)))
+            .collect()
     }
 
     /// "0": back to fit, or from fit to actual size (one picture pixel per

@@ -50,6 +50,13 @@ fn view_long(p: &Pane) -> u32 {
     p.px_size.0.max(p.px_size.1).max(256)
 }
 
+/// Long side to decode each of `n` pages of a book view at: a page of a
+/// spread needs the pane's height, or its share of the width.
+fn page_long(p: &Pane, n: usize) -> u32 {
+    let (w, h) = p.px_size;
+    h.max(w / n.max(1) as u32).max(256)
+}
+
 /// A decoded picture for the renderer: one frame, or every frame of an
 /// animation with its delay (gpui plays those by itself).
 fn render_decoded(d: thumb::Decoded) -> Option<Arc<RenderImage>> {
@@ -78,10 +85,13 @@ fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<
 
 /// Decodes the pages of a book view and puts them side by side.
 fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32) -> anyhow::Result<Ready> {
-    let mut decoded = Vec::with_capacity(pages.len());
+    use rayon::prelude::*;
+    // The pages of a spread decode side by side.
+    let each: Vec<thumb::Decoded> =
+        pages.par_iter().map(|e| thumb::decode_image(e, long)).collect::<anyhow::Result<_>>()?;
+    let mut decoded = Vec::with_capacity(each.len());
     let mut full = (0u32, 0u32);
-    for e in pages {
-        let d = thumb::decode_image(e, long)?;
+    for d in each {
         // The spread's full size: pages at the tallest page's height.
         let (w, h) = d.full;
         let tall = full.1.max(h);
@@ -99,6 +109,11 @@ fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32) -> anyhow::
     let strip = glass::strip(&image);
     let image = to_render_image(image).ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
     Ok(Ready { entry: usize::MAX, long, image, strip, full })
+}
+
+/// What a decoded book view shows: its pages, direction and size.
+fn book_key(pages: &[crate::media::Entry], rtl: bool, long: u32) -> crate::pane::BookKey {
+    (pages.iter().map(|e| e.path.clone()).collect(), rtl, long)
 }
 
 /// Puts `new` in `slot` and hands the image it replaces back to the renderer.
@@ -608,6 +623,7 @@ impl Rosier {
         }
         let due: Vec<usize> = (0..self.panes.len()).filter(|&i| self.panes[i].slide_due()).collect();
         for i in due {
+            self.panes[i].auto_step_next = true;
             self.advance(i, 1, cx);
         }
         if self.controls_shown && self.pointer_moved_at.elapsed() >= CONTROLS_IDLE {
@@ -800,12 +816,13 @@ impl Rosier {
     /// Reads, in the background, the length of every video that does not
     /// have one yet, for the tiles.
     fn probe_durations(&mut self, cx: &mut Context<Self>) {
-        if self.probing || !crate::mpv::can_load() {
+        if self.probing {
             return;
         }
         let todo: Vec<Entry> =
             self.lib.without_duration().into_iter().filter(|e| !self.probe_failed.contains(&e.id)).collect();
-        if todo.is_empty() {
+        // libmpv is loaded only once there are videos to measure.
+        if todo.is_empty() || !crate::mpv::can_load() {
             return;
         }
         self.probing = true;
@@ -1575,28 +1592,29 @@ impl Rosier {
         if self.show_info {
             self.read_info(ix, cx);
         }
-        self.open_book(ix, entry_ix);
-        if let Some((pages, rtl)) = self.book_view(ix) {
-            let long = view_long(&self.panes[ix]);
-            self.panes[ix].shown = None;
+        if !self.open_book(ix, entry_ix) {
+            let path = entry.path.clone();
             cx.spawn(async move |this, cx| {
-                let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long) }).await;
+                let res = cx.background_executor().spawn(async move { crate::book::pages(&path) }).await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.panes.get(ix).is_none_or(|p| p.generation != generation) {
-                        return;
-                    }
+                    let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
                     match res {
-                        Ok(r) => {
-                            this.show_ready(ix, r, cx);
-                            this.panes[ix].shown = None;
+                        Ok(pages) => {
+                            p.book = Some((entry_ix, Arc::new(pages)));
+                            // Same item: keep the generation, show it now.
+                            this.open_book(ix, entry_ix);
+                            this.show_book(ix, generation, cx);
                         }
-                        Err(_) => this.panes[ix].error = Some(i18n::t("pane.error").into()),
+                        Err(_) => p.error = Some(i18n::t("pane.error").into()),
                     }
                     cx.notify();
                 });
             })
             .detach();
             cx.notify();
+            return;
+        }
+        if self.show_book(ix, generation, cx) {
             return;
         }
         let pane = &mut self.panes[ix];
@@ -1658,6 +1676,41 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Shows pane `ix`'s book view, if it is in one: from the views decoded
+    /// ahead, or decoded now. Returns whether it was a book view.
+    fn show_book(&mut self, ix: usize, generation: u64, cx: &mut Context<Self>) -> bool {
+        let Some((pages, rtl)) = self.book_view(ix) else { return false };
+        let long = page_long(&self.panes[ix], pages.len());
+        self.panes[ix].shown = None;
+        let key = book_key(&pages, rtl, long);
+        if let Some(r) = self.panes[ix].take_book_ready(&key) {
+            self.show_ready(ix, r, cx);
+            self.panes[ix].shown = None;
+            self.prefetch_spread(ix, cx);
+            return true;
+        }
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.panes.get(ix).is_none_or(|p| p.generation != generation) {
+                    return;
+                }
+                match res {
+                    Ok(r) => {
+                        this.show_ready(ix, r, cx);
+                        this.panes[ix].shown = None;
+                    }
+                    Err(_) => this.panes[ix].error = Some(i18n::t("pane.error").into()),
+                }
+                this.prefetch_spread(ix, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+        true
+    }
+
     /// Puts a decoded picture on screen in pane `ix`.
     fn show_ready(&mut self, ix: usize, r: Ready, cx: &mut Context<Self>) {
         let pane = &mut self.panes[ix];
@@ -1669,7 +1722,8 @@ impl Rosier {
         let old = pane.frame.replace(r.image);
         // The picture before fades out over the new one; one that was
         // still fading is let go.
-        let fading_out = old.filter(|_| self.fade && pane.zoom <= 1.0).map(|o| (o, Instant::now()));
+        // Only a slideshow fades; a picture the user steps to shows at once.
+        let fading_out = old.filter(|_| self.fade && pane.zoom <= 1.0 && pane.auto_step).map(|o| (o, Instant::now()));
         let mut gone: Vec<Arc<RenderImage>> = Vec::new();
         if let Some((o, _)) = std::mem::replace(&mut pane.fade_from, fading_out) {
             gone.push(o);
@@ -2028,6 +2082,8 @@ impl Rosier {
 
     pub(crate) fn advance(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
+        // Set by the slideshow just before; any other step is the user's.
+        p.auto_step = std::mem::take(&mut p.auto_step_next);
         if p.items.is_empty() {
             return;
         }
@@ -2061,19 +2117,16 @@ impl Rosier {
 
     /// Before showing pane `ix`'s item `i`: lists the pages when it is a
     /// book, and sets the book view the folder or book was left in.
-    fn open_book(&mut self, ix: usize, i: usize) {
+    /// Returns false while a book's pages still have to be listed.
+    fn open_book(&mut self, ix: usize, i: usize) -> bool {
         let entry = &self.lib.entries[i];
         let p = &mut self.panes[ix];
         if entry.kind == Kind::Book {
             if p.book.as_ref().is_none_or(|(b, _)| *b != i) {
-                match crate::book::pages(&entry.path) {
-                    Ok(pages) => p.book = Some((i, Arc::new(pages))),
-                    Err(_) => {
-                        p.book = None;
-                        p.layout = None;
-                        return;
-                    }
-                }
+                // The pages are listed off the UI thread first.
+                p.book = None;
+                p.layout = None;
+                return false;
             }
             let layout = self.layouts.get(&entry.path).copied().unwrap_or_default();
             p.layout = Some(layout);
@@ -2087,29 +2140,68 @@ impl Rosier {
                 p.pos = l.view_start(p.pos);
             }
         }
+        true
     }
 
     /// The pictures pane `ix` shows side by side in book view, and whether
     /// right to left; None outside book view (and for a video).
     fn book_view(&self, ix: usize) -> Option<(Vec<Entry>, bool)> {
         let p = &self.panes[ix];
+        self.book_view_at(ix, if p.book.is_some() { p.page } else { p.pos })
+    }
+
+    /// The pictures of the book view starting at `start` (a page of the
+    /// book, or a position in the folder).
+    fn book_view_at(&self, ix: usize, start: usize) -> Option<(Vec<Entry>, bool)> {
+        let p = &self.panes[ix];
         let layout = p.layout?;
         if let Some((b, pages)) = &p.book {
             let book = &self.lib.entries[*b];
-            let pics = layout.view(p.page, pages.len()).into_iter().map(|k| crate::book::page_entry(book, &pages[k]));
+            let pics = layout.view(start, pages.len()).into_iter().map(|k| crate::book::page_entry(book, &pages[k]));
             return Some((pics.collect(), layout.rtl));
         }
-        let first = &self.lib.entries[p.current()?];
+        let first = &self.lib.entries[*p.items.get(start)?];
         if first.kind != Kind::Image {
             return None;
         }
         let pics = layout
-            .view(p.pos, p.items.len())
+            .view(start, p.items.len())
             .into_iter()
             .map(|k| &self.lib.entries[p.items[k]])
             .take_while(|e| e.kind == Kind::Image)
             .cloned();
         Some((pics.collect(), layout.rtl))
+    }
+
+    /// Decodes the next view of pane `ix`'s book ahead, so turning the page
+    /// shows it at once.
+    fn prefetch_spread(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let p = &self.panes[ix];
+        let Some(layout) = p.layout else { return };
+        let (start, n) = match &p.book {
+            Some((_, pages)) => (p.page, pages.len()),
+            None => (p.pos, p.items.len()),
+        };
+        let Some(next) = layout.step(start, 1, n) else { return };
+        let Some((pages, rtl)) = self.book_view_at(ix, next) else { return };
+        let long = page_long(p, pages.len());
+        let key = book_key(&pages, rtl, long);
+        if p.book_ready.iter().any(|(k, _)| *k == key) {
+            return;
+        }
+        let generation = p.generation;
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let (Ok(r), Some(p)) = (res, this.panes.get_mut(ix))
+                    && p.generation == generation
+                {
+                    let evicted = p.keep_book_ready(key, r);
+                    drop_images(evicted, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// Book view on or off for the folder or book in pane `ix`, or another
