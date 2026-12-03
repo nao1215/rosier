@@ -36,6 +36,7 @@ pub struct PaneState {
     pub file: Option<PathBuf>,
     pub shuffle: bool,
     pub lock_view: bool,
+    pub muted: bool,
     pub interval: Duration,
     pub volume: f64,
     pub speed: f64,
@@ -105,6 +106,9 @@ impl Session {
                 put("file", f);
             }
             put("shuffle", if p.shuffle { "1" } else { "0" });
+            if p.muted {
+                put("muted", "1");
+            }
             if p.lock_view {
                 put("lock-view", "1");
             }
@@ -149,6 +153,11 @@ impl Session {
                 ("file", f) => {
                     if let Some(p) = pane {
                         p.file = Some(PathBuf::from(f));
+                    }
+                }
+                ("muted", v) => {
+                    if let Some(p) = pane {
+                        p.muted = v == "1";
                     }
                 }
                 ("lock-view", v) => {
@@ -202,6 +211,7 @@ impl PaneState {
             file: None,
             shuffle: false,
             lock_view: false,
+            muted: false,
             interval: crate::pane::DEFAULT_INTERVAL,
             volume: 80.0,
             speed: 1.0,
@@ -250,6 +260,7 @@ mod tests {
                     file: Some("/pics/trip 2026/a b.jpg".into()),
                     shuffle: true,
                     lock_view: true,
+                    muted: true,
                     interval: Duration::from_secs(9),
                     volume: 35.0,
                     speed: 1.5,

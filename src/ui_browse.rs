@@ -269,6 +269,11 @@ impl Rosier {
                 .child(segmented().children(kinds.into_iter().map(|(k, ic)| {
                     let on = self.kind == k;
                     segment(SharedString::from(format!("kind-{k:?}")), on)
+                        .tooltip(crate::ui::tip(t(match k {
+                            KindFilter::All => "side.all",
+                            KindFilter::Photos => "tip.photos",
+                            KindFilter::Videos => "tip.videos",
+                        })))
                         .h(px(22.0))
                         .px_1p5()
                         .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
@@ -285,7 +290,7 @@ impl Rosier {
                 "side-all".into(),
                 Icon::Library,
                 t("side.all").into(),
-                self.lib.entries.len(),
+                self.lib.source_counts.iter().map(|c| c.of(self.kind)).sum::<usize>(),
                 self.scope == Scope::All,
                 0.0,
                 None,
@@ -293,7 +298,7 @@ impl Rosier {
             .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::All, cx)))
             .into_any_element(),
         );
-        let fav_count = self.lib.favorite_entries().len();
+        let fav_count = self.lib.count_kind(&self.lib.favorite_entries(), self.kind);
         rows.push(
             item(
                 "side-fav".into(),
@@ -307,7 +312,7 @@ impl Rosier {
             .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Favorites, cx)))
             .into_any_element(),
         );
-        let rated_count = self.lib.rated_entries().len();
+        let rated_count = self.lib.count_kind(&self.lib.rated_entries(), self.kind);
         rows.push(
             item(
                 "side-rated".into(),
@@ -322,7 +327,7 @@ impl Rosier {
             .into_any_element(),
         );
         // Shown once there is a video to continue.
-        let cont_count = self.lib.continue_entries().len();
+        let cont_count = self.lib.count_kind(&self.lib.continue_entries(), self.kind);
         if cont_count > 0 || self.scope == Scope::Continue {
             rows.push(
                 item(
@@ -348,7 +353,7 @@ impl Rosier {
                     format!("side-src-{si}").into(),
                     Icon::Folder,
                     grid::source_name(src),
-                    self.lib.source_counts.get(si).copied().unwrap_or(0),
+                    self.lib.source_counts.get(si).map_or(0, |c| c.of(self.kind)),
                     active,
                     0.0,
                     Some("side-src"),
@@ -382,7 +387,7 @@ impl Rosier {
                             format!("side-f-{si}-{fi}").into(),
                             Icon::Folder,
                             f.name.clone(),
-                            f.count,
+                            f.count.of(self.kind),
                             active,
                             16.0,
                             Some("side-sub"),
@@ -477,6 +482,7 @@ impl Rosier {
                     )
                     .child(
                         button("side-sponsor")
+                            .tooltip(crate::ui::tip(t("sponsor.title")))
                             .flex_none()
                             .w(px(theme::CONTROL_H))
                             .px_0()
@@ -489,6 +495,7 @@ impl Rosier {
                     )
                     .child(
                         button("side-lang")
+                            .tooltip(crate::ui::tip(t("tip.language")))
                             .flex_none()
                             .w(px(theme::CONTROL_H))
                             .px_0()
@@ -586,7 +593,13 @@ impl Rosier {
         if !self.loaded {
             meta.push(t("grid.loading").into());
         }
+        // What the last rescan found (files added or gone while running),
+        // or why reading the library failed.
+        if let Some(note) = &self.sync_note {
+            meta.push(note.clone());
+        }
         let toggle = button("sidebar-toggle")
+            .tooltip(crate::ui::tip(t("help.sidebar")))
             .h(px(24.0))
             .px_1p5()
             .child(icon(Icon::Sidebar, 16.0, if self.sidebar_visible { theme::text_faint() } else { theme::text() }))

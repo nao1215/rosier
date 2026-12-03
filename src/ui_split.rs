@@ -68,6 +68,7 @@ impl Rosier {
         let e = self.lib.entries.get(i)?;
         let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map(|(_, info)| info.clone()).unwrap_or_default();
         let name = e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let folder = e.path.parent().map(|p| p.display().to_string());
         let (fw, fh) = pane.full;
         let size = if fw > 0 {
             format!("{fw} × {fh}  ·  {}", crate::i18n::human_size(e.size))
@@ -99,7 +100,9 @@ impl Rosier {
                 .flex_col()
                 .gap_2()
                 .child(crate::ui::glass_sheen(theme::R_PANEL))
-                .child(div().text_sm().text_color(gpui::white()).truncate().child(name))
+                // The whole name, wrapped, and the folder it is in.
+                .child(div().text_sm().text_color(gpui::white()).child(name))
+                .children(folder.map(|f| div().text_xs().text_color(gpui::rgba(0xffffff90)).child(f)))
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
                 .children(rows.into_iter().filter_map(|(label, v)| v.map(|v| line(label.into(), v))))
                 .into_any_element(),
@@ -213,6 +216,12 @@ impl Rosier {
                     .map(|(k, (n, side, ic))| {
                         let active = self.split == n && (n != 2 || self.split_side == side);
                         segment(("split-n", k), active)
+                            .tooltip(crate::ui::tip(t([
+                                "tip.split1",
+                                "tip.split2stacked",
+                                "tip.split2side",
+                                "tip.split4",
+                            ][k])))
                             .child(icon(ic, 16.0, if active { theme::text() } else { theme::text_dim() }))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.split_side = side;
@@ -224,6 +233,7 @@ impl Rosier {
             .when(self.split > 1, |d| {
                 d.child(
                     button("split-sync")
+                        .tooltip(crate::ui::tip(t("help.syncview")))
                         .child(icon(Icon::Link, 16.0, if self.sync_view { theme::accent() } else { theme::text_dim() }))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_view(cx))),
                 )
@@ -231,15 +241,19 @@ impl Rosier {
             .child(div().w(px(1.0)).h(px(20.0)).bg(theme::line()))
             .child(
                 button("split-pip")
+                    .tooltip(crate::ui::tip(t("help.pip")))
                     .child(icon(Icon::Pip, 16.0, if self.pip.is_some() { theme::accent() } else { theme::text_dim() }))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_pip(cx))),
             )
-            .child(button("split-full").child(icon(Icon::Fullscreen, 16.0, theme::text_dim())).on_click(cx.listener(
-                |_, _, window, cx| {
-                    window.toggle_fullscreen();
-                    cx.notify();
-                },
-            )));
+            .child(
+                button("split-full")
+                    .tooltip(crate::ui::tip(t("help.full")))
+                    .child(icon(Icon::Fullscreen, 16.0, theme::text_dim()))
+                    .on_click(cx.listener(|_, _, window, cx| {
+                        window.toggle_fullscreen();
+                        cx.notify();
+                    })),
+            );
         let top_zone = div()
             .absolute()
             .top_0()
@@ -484,9 +498,10 @@ impl Rosier {
             img(g.clone()).absolute().top_0().left_0().size_full().rounded_full().object_fit(gpui::ObjectFit::Fill)
         });
 
-        let round_btn = |id: SharedString, ic: Icon, size: f32| {
+        let round_btn = |id: SharedString, ic: Icon, size: f32, tip: &'static str| {
             div()
                 .id(id)
+                .tooltip(crate::ui::tip(t(tip)))
                 .size(px(32.0))
                 .flex_none()
                 .flex()
@@ -497,9 +512,10 @@ impl Rosier {
                 .hover(|s| s.bg(gpui::rgba(0xffffff24)))
                 .child(icon(ic, size, gpui::white()))
         };
-        let toggle_btn = |id: SharedString, ic: Icon, on: bool| {
+        let toggle_btn = |id: SharedString, ic: Icon, on: bool, tip: &'static str| {
             div()
                 .id(id)
+                .tooltip(crate::ui::tip(t(tip)))
                 .size(px(32.0))
                 .flex_none()
                 .flex()
@@ -524,19 +540,23 @@ impl Rosier {
             .text_xs()
             .text_color(gpui::white())
             .child(
-                round_btn(format!("prev-{ix}").into(), Icon::Prev, 16.0)
+                round_btn(format!("prev-{ix}").into(), Icon::Prev, 16.0, "tip.prev")
                     .on_click(cx.listener(move |this, _, _, cx| this.advance(ix, -1, cx))),
             )
             .child(
-                round_btn(format!("play-{ix}").into(), if playing { Icon::Pause } else { Icon::Play }, 18.0).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.panes[ix].play_pause();
-                        cx.notify();
-                    }),
-                ),
+                round_btn(
+                    format!("play-{ix}").into(),
+                    if playing { Icon::Pause } else { Icon::Play },
+                    18.0,
+                    "help.play",
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.panes[ix].play_pause();
+                    cx.notify();
+                })),
             )
             .child(
-                round_btn(format!("next-{ix}").into(), Icon::Next, 16.0)
+                round_btn(format!("next-{ix}").into(), Icon::Next, 16.0, "tip.next")
                     .on_click(cx.listener(move |this, _, _, cx| this.advance(ix, 1, cx))),
             );
 
@@ -551,9 +571,10 @@ impl Rosier {
         } else {
             // Position, then the slideshow interval with -/+ right beside it.
             let secs = pane.interval.as_secs();
-            let step_btn = |id: SharedString, ic: Icon| {
+            let step_btn = |id: SharedString, ic: Icon, tip: &'static str| {
                 div()
                     .id(id)
+                    .tooltip(crate::ui::tip(t(tip)))
                     .size(px(24.0))
                     .flex_none()
                     .flex()
@@ -581,82 +602,92 @@ impl Rosier {
                         .h(px(30.0))
                         .rounded_full()
                         .bg(gpui::rgba(0xffffff12))
-                        .child(step_btn(format!("slower-{ix}").into(), Icon::Minus).on_click(cx.listener(
-                            move |this, _, _, cx| {
+                        .child(step_btn(format!("slower-{ix}").into(), Icon::Minus, "help.interval").on_click(
+                            cx.listener(move |this, _, _, cx| {
                                 this.panes[ix].step_interval(-1);
                                 cx.notify();
-                            },
-                        )))
+                            }),
+                        ))
                         .child(icon(Icon::Timer, 14.0, gpui::rgba(0xffffffb0)))
                         .child(div().w(px(36.0)).text_center().child(tf("pane.secs", &[("n", secs.to_string())])))
-                        .child(step_btn(format!("faster-{ix}").into(), Icon::Plus).on_click(cx.listener(
-                            move |this, _, _, cx| {
+                        .child(step_btn(format!("faster-{ix}").into(), Icon::Plus, "help.interval").on_click(
+                            cx.listener(move |this, _, _, cx| {
                                 this.panes[ix].step_interval(1);
                                 cx.notify();
-                            },
-                        ))),
+                            }),
+                        )),
                 );
         }
 
         let fav = pane.current().is_some_and(|i| self.lib.is_favorite(i));
         row = row
             .child(
-                toggle_btn(format!("fav-{ix}").into(), if fav { Icon::HeartFill } else { Icon::Heart }, fav).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        if let Some(i) = this.panes[ix].current() {
-                            this.toggle_favorite(i, cx);
-                        }
-                    }),
-                ),
+                toggle_btn(
+                    format!("fav-{ix}").into(),
+                    if fav { Icon::HeartFill } else { Icon::Heart },
+                    fav,
+                    "help.fav",
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(i) = this.panes[ix].current() {
+                        this.toggle_favorite(i, cx);
+                    }
+                })),
             )
             .children(pane.current().map(|i| self.star_row(ix, self.lib.rating(i), cx)))
             .children((!is_video).then(|| {
-                toggle_btn(format!("lock-{ix}").into(), Icon::Lock, pane.lock_view)
+                toggle_btn(format!("lock-{ix}").into(), Icon::Lock, pane.lock_view, "help.lockview")
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_lock_view(ix, cx)))
             }))
             .children((!is_video).then(|| {
-                toggle_btn(format!("info-{ix}").into(), Icon::Info, self.show_info)
+                toggle_btn(format!("info-{ix}").into(), Icon::Info, self.show_info, "help.info")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx)))
             }))
-            .child(toggle_btn(format!("shuffle-{ix}").into(), Icon::Shuffle, pane.shuffle).on_click(cx.listener(
-                move |this, _, _, cx| {
+            .child(toggle_btn(format!("shuffle-{ix}").into(), Icon::Shuffle, pane.shuffle, "help.shuffle").on_click(
+                cx.listener(move |this, _, _, cx| {
                     this.panes[ix].shuffle ^= true;
                     cx.notify();
-                },
-            )))
-            .child(toggle_btn(format!("slides-{ix}").into(), Icon::Slideshow, pane.slideshow).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.panes[ix].toggle_slideshow();
-                    cx.notify();
-                },
-            )));
+                }),
+            ))
+            .child(
+                toggle_btn(format!("slides-{ix}").into(), Icon::Slideshow, pane.slideshow, "tip.slideshow").on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.panes[ix].toggle_slideshow();
+                        cx.notify();
+                    }),
+                ),
+            );
         if !is_video {
-            row = row.child(toggle_btn(format!("fade-{ix}").into(), Icon::Fade, self.fade).on_click(cx.listener(
-                |this, _, _, cx| {
+            row = row.child(toggle_btn(format!("fade-{ix}").into(), Icon::Fade, self.fade, "tip.fade").on_click(
+                cx.listener(|this, _, _, cx| {
                     this.fade ^= true;
                     cx.notify();
-                },
-            )));
+                }),
+            ));
         }
         let has_tracks = pane.tracks.iter().filter(|t| t.kind == TrackKind::Audio).count() > 1
             || pane.tracks.iter().any(|t| t.kind == TrackKind::Sub);
         if is_video && has_tracks {
             let open = self.track_menu == Some(ix);
-            row = row.child(toggle_btn(format!("tracks-{ix}").into(), Icon::Captions, open).on_click(cx.listener(
-                move |this, _, _, cx| {
+            row = row.child(toggle_btn(format!("tracks-{ix}").into(), Icon::Captions, open, "tip.tracks").on_click(
+                cx.listener(move |this, _, _, cx| {
                     this.track_menu = if this.track_menu == Some(ix) { None } else { Some(ix) };
                     cx.notify();
-                },
-            )));
+                }),
+            ));
         }
         if is_video {
-            let muted = ix != self.focused || pane.volume <= 0.0;
+            let muted = pane.muted || pane.volume <= 0.0;
             row = row
-                .child(div().flex_none().pl_1().child(icon(
-                    if muted { Icon::Mute } else { Icon::Volume },
-                    17.0,
-                    gpui::rgba(0xffffffd0),
-                )))
+                .child(
+                    toggle_btn(
+                        format!("mute-{ix}").into(),
+                        if muted { Icon::Mute } else { Icon::Volume },
+                        false,
+                        "help.mute",
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_mute(ix, cx))),
+                )
                 .child(div().flex_none().w(px(72.0)).child(self.slider(
                     format!("vol-{ix}").into(),
                     pane.volume / 100.0,
