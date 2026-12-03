@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Still WebP pictures are decoded with libwebp, scaled while decoding: an 8K WebP opens in 0.21 s instead of 0.59 s.
 - HDR videos (PQ and HLG, such as phone videos and 4K HDR films) are tone-mapped to the screen: the bright parts no longer all come out white. The tone mapping runs on the GPU (libplacebo through Vulkan), so 4K60 HDR plays every frame on about 2 cores; where that is not available it runs on the CPU.
 
+### Fixed
+
+- A file added while the library was being rescanned could stay out of the library until something else changed on disk.
+- Tiles no longer show a thin line of a neighboring picture's color along their edges.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
