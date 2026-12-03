@@ -60,7 +60,7 @@ More from the same machine:
 | Four slideshows at once | Picture in picture |
 | ![Four panes, each running its own slideshow](docs/images/split-4-slideshow.webp) | ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.webp) |
 | Video | The frame under the pointer on the seek bar |
-| ![A clip playing; the glass control bar appears, the seek bar is dragged, the bar fades](docs/images/video.gif) | ![Moving the pointer along the seek bar shows the frame and time at each point](docs/images/seek-preview.webp) |
+| ![Big Buck Bunny playing; the control bar appears, the pointer moves along the seek bar showing the frame at each point, and a click jumps there](docs/images/video.webp) | ![Moving the pointer along the seek bar shows the frame and time at each point](docs/images/seek-preview.webp) |
 | Video tiles play under the pointer |  |
 | ![Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way](docs/images/library-video.webp) |  |
 

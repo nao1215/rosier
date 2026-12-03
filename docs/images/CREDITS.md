@@ -160,7 +160,7 @@ The videos in the sample library are not third-party footage: each is a slow pan
 
 ## Blender open movies
 
-library-video.webp and seek-preview.webp show clips of the Blender Foundation's open movies, cut into one-minute parts.
+video.webp, library-video.webp and seek-preview.webp show clips of the Blender Foundation's open movies, cut into one-minute parts.
 
 | Film | Author | License | Source |
 | --- | --- | --- | --- |
