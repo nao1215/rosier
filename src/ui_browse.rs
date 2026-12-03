@@ -581,6 +581,7 @@ impl Rosier {
             }));
         let sorts = [
             (SortBy::Name, t("tool.sort.name")),
+            (SortBy::Taken, t("tool.sort.taken")),
             (SortBy::Date, t("tool.sort.date")),
             (SortBy::Size, t("tool.sort.size")),
         ];

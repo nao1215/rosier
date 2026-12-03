@@ -49,6 +49,12 @@ CREATE TABLE IF NOT EXISTS heat (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
     bins    BLOB NOT NULL
 );
+-- When each picture was taken, read once from its Exif (seconds since 1970
+-- on the camera's clock; 0: it has no date).
+CREATE TABLE IF NOT EXISTS taken (
+    item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
+    at      INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS playlist (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL UNIQUE,
@@ -241,6 +247,21 @@ pub fn set_favorite(conn: &Connection, item_id: i64, on: bool) -> Result<()> {
     } else {
         conn.execute("DELETE FROM playlist_item WHERE playlist_id = ?1 AND item_id = ?2", params![id, item_id])?;
     }
+    Ok(())
+}
+
+/// When each picture was taken (0 for those without a date), by item id.
+pub fn taken(conn: &Connection) -> Result<HashMap<i64, i64>> {
+    let mut st = conn.prepare("SELECT item_id, at FROM taken")?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn set_taken(conn: &Connection, item_id: i64, at: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO taken (item_id, at) VALUES (?1, ?2) ON CONFLICT(item_id) DO UPDATE SET at = excluded.at",
+        params![item_id, at],
+    )?;
     Ok(())
 }
 

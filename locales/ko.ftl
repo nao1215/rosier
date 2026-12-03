@@ -22,7 +22,8 @@ side-show = 다시 표시
 side-add = 폴더 추가…
 
 tool-sort-name = 이름
-tool-sort-date = 날짜
+tool-sort-taken = 촬영일
+tool-sort-date = 수정일
 tool-sort-size = 크기
 tool-view-grid = 둘러보기
 

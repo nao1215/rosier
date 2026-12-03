@@ -22,7 +22,8 @@ side-show = Mostra di nuovo
 side-add = Aggiungi cartella…
 
 tool-sort-name = Nome
-tool-sort-date = Data
+tool-sort-taken = Scatto
+tool-sort-date = Modifica
 tool-sort-size = Dimensione
 tool-view-grid = Sfoglia
 

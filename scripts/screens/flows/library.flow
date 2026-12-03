@@ -31,7 +31,11 @@ idle
 click 1076 772
 idle
 shot sorted-by-size
-click 967 772
+# Sort by date taken (the Exif date, else the file time).
+click 945 772
+idle
+shot sorted-by-taken
+click 885 772
 idle
 # F on the selection makes it a favorite; the sidebar lists it.
 key f

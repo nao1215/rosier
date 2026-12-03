@@ -22,7 +22,8 @@ side-show = Показать снова
 side-add = Добавить папку…
 
 tool-sort-name = Имя
-tool-sort-date = Дата
+tool-sort-taken = Съёмка
+tool-sort-date = Изменён
 tool-sort-size = Размер
 tool-view-grid = Обзор
 

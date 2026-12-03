@@ -22,7 +22,8 @@ side-show = Mostrar novamente
 side-add = Adicionar pasta…
 
 tool-sort-name = Nome
-tool-sort-date = Data
+tool-sort-taken = Captura
+tool-sort-date = Modificado
 tool-sort-size = Tamanho
 tool-view-grid = Navegar
 

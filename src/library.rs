@@ -36,6 +36,9 @@ pub enum SortBy {
     Name,
     Date,
     Size,
+    /// When the picture was taken (Exif); files without a date by their
+    /// modification time.
+    Taken,
 }
 
 /// How many stretches a video is split into for its watch profile.
@@ -139,6 +142,8 @@ pub struct Library {
     favorite_set: HashSet<i64>,
     /// Folders hidden from the library (and their subfolders).
     pub excluded: Vec<PathBuf>,
+    /// When pictures were taken (0: no date in the file), by item id.
+    pub taken: HashMap<i64, i64>,
     /// Length and stopping point of videos, by item id.
     pub watch: HashMap<i64, Watch>,
     /// Seconds watched in each of `HEAT_BINS` stretches of a video, by item
@@ -201,6 +206,17 @@ impl Library {
     /// Favorites that are in the library now, in the order they were added.
     pub fn favorite_entries(&self) -> Vec<usize> {
         self.favorites.iter().filter_map(|id| self.id_index.get(id).copied()).collect()
+    }
+
+    /// Pictures whose date taken has not been read yet.
+    pub fn without_taken(&self) -> Vec<Entry> {
+        self.entries.iter().filter(|e| e.kind == Kind::Image && !self.taken.contains_key(&e.id)).cloned().collect()
+    }
+
+    /// When entry `i` was taken, or else when it was last modified.
+    pub fn taken_or_modified(&self, i: usize) -> i64 {
+        let e = &self.entries[i];
+        self.taken.get(&e.id).copied().filter(|&t| t != 0).unwrap_or(e.mtime as i64)
     }
 
     /// The video's length in seconds, once known.
@@ -329,6 +345,7 @@ impl Library {
             SortBy::Name => {}
             SortBy::Date => shown.sort_by_key(|&i| std::cmp::Reverse(e[i].mtime)),
             SortBy::Size => shown.sort_by_key(|&i| std::cmp::Reverse(e[i].size)),
+            SortBy::Taken => shown.sort_by_key(|&i| std::cmp::Reverse(self.taken_or_modified(i))),
         }
         shown
     }
@@ -451,6 +468,21 @@ pub(crate) mod tests {
         let items = lib.items_for(&PaneSource::Folder("/p/trip".into()));
         assert_eq!(ids(&lib, &items), vec![2, 3]);
         assert_eq!(ids(&lib, &lib.items_for(&PaneSource::Favorites)), vec![5, 2]);
+    }
+
+    #[test]
+    fn sorting_by_date_taken_falls_back_to_the_file_time() {
+        let mut lib = sample();
+        // mtimes: a 3, b 1, c.mp4 2, d 5, clip 4. b was taken last, d has
+        // no date (0) and sorts by its mtime.
+        lib.taken = HashMap::from([(1, 100), (2, 900), (4, 0)]);
+        let order = lib.shown(&Scope::All, KindFilter::All, SortBy::Taken);
+        assert_eq!(ids(&lib, &order), vec![2, 1, 4, 5, 3]);
+        assert_eq!(ids(&lib, &lib.shown(&Scope::All, KindFilter::Photos, SortBy::Taken)), vec![2, 1, 4]);
+        // Pictures not read yet; videos are never read.
+        lib.taken.remove(&4);
+        let todo: Vec<i64> = lib.without_taken().iter().map(|e| e.id).collect();
+        assert_eq!(todo, vec![4]);
     }
 
     #[test]
