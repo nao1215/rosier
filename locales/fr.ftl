@@ -75,6 +75,7 @@ help-chapter = Chapitre précédent, suivant
 help-subs = Sous-titres
 help-audio = Piste audio
 help-volume = Volume
+help-wheelbar = Sur la barre ou le volume : ±5 s, ±5
 help-mute = Couper ou rétablir le son de ce panneau
 help-interval = Intervalle du diaporama
 help-nextpane = Volet suivant

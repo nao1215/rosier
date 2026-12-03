@@ -75,6 +75,7 @@ help-chapter = Previous, next chapter
 help-subs = Subtitles
 help-audio = Audio track
 help-volume = Volume
+help-wheelbar = On the seek bar or volume: ±5 s, ±5
 help-mute = Mute or unmute this pane
 help-interval = Slideshow interval
 help-nextpane = Next pane

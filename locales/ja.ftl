@@ -72,6 +72,7 @@ help-chapter = 前・次のチャプター
 help-subs = 字幕
 help-audio = 音声トラック
 help-volume = 音量
+help-wheelbar = シークバー・音量の上で ±5 秒・±5
 help-mute = このペインの消音・解除
 help-interval = スライドショーの間隔
 help-nextpane = 次のペイン

@@ -429,6 +429,36 @@ fn ctrl_wheel_resizes_tiles_around_the_pointer(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let first = h.read(|r| r.panes[0].current());
+    let at = point(px(200.0), px(200.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    let wheel = |y: f32, modifiers| gpui::ScrollWheelEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Lines(point(0.0, y)),
+        modifiers,
+        touch_phase: gpui::TouchPhase::Moved,
+    };
+    // Down: the next item; up: back again.
+    h.cx.simulate_event(wheel(-1.0, Modifiers::none()));
+    h.settle();
+    assert_ne!(h.read(|r| r.panes[0].current()), first);
+    h.cx.simulate_event(wheel(1.0, Modifiers::none()));
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].current()), first);
+    assert!(h.wait_frame(0));
+    // Ctrl + wheel zooms and stays on the same item.
+    let zoom = h.read(|r| r.panes[0].zoom);
+    h.cx.simulate_event(wheel(1.0, Modifiers::control()));
+    h.settle();
+    assert!(h.read(|r| r.panes[0].zoom) > zoom);
+    assert_eq!(h.read(|r| r.panes[0].current()), first);
+}
+
+#[gpui::test]
 fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");

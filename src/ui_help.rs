@@ -21,7 +21,8 @@ const BROWSE: &[(&[&str], &str)] = &[
 const PLAYER: &[(&[&str], &str)] = &[
     (&["Space"], "help.play"),
     (&["←", "→"], "help.prevnext"),
-    (&["Wheel"], "help.zoom"),
+    (&["Wheel"], "help.prevnext"),
+    (&["Ctrl", "Wheel"], "help.zoom"),
     (&["0"], "help.zoomreset"),
     (&["Z"], "help.lockview"),
     (&["I"], "help.info"),
@@ -45,6 +46,7 @@ const VIDEO: &[(&[&str], &str)] = &[
     (&["C"], "help.subs"),
     (&["A"], "help.audio"),
     (&["↑", "↓"], "help.volume"),
+    (&["Wheel"], "help.wheelbar"),
     (&["M"], "help.mute"),
 ];
 

@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The wheel goes to the previous or next picture or video, the way it does in most viewers; Ctrl + wheel zooms. Over the seek bar the wheel seeks 5 s, and over the volume slider it changes the volume by 5. A touchpad swipe has to travel a little before it moves on, so it does not skip several pictures.
 - 4K and 8K videos play every frame: mpv no longer drops 10-20% of 4K60 frames as late. Videos start showing in about 0.1 s instead of 0.3 s at 4K.
 - Videos are decoded on the GPU on macOS (VideoToolbox) and Windows (D3D11VA) as well, not only on Linux.
 - AVIF, HEIC and JPEG XL pictures, video thumbnails and video lengths each come about 0.2 s sooner; 4K HEIC pictures open in 0.14 s instead of 0.68 s.
@@ -36,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Clicking the fit, audio and subtitle, or language button a second time left its menu open; it now closes it.
 - The sidebar's counts follow the photo / video filter, so "Photos only" shows how many photos each folder holds.
 - The info panel shows the whole file name, wrapped, and the folder it is in, instead of cutting the name off.
 - Opening a picture with Rosier (a double-click, "Open with", or `rosier photo.jpg`) showed the library instead of the picture. The picture now opens in the viewer, and its folder joins the library. A folder that is already inside one in the library is no longer added a second time.

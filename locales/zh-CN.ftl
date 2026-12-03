@@ -72,6 +72,7 @@ help-chapter = 上一章、下一章
 help-subs = 字幕
 help-audio = 音轨
 help-volume = 音量
+help-wheelbar = 在进度条或音量上：±5 秒、±5
 help-mute = 静音或取消静音此窗格
 help-interval = 幻灯片间隔
 help-nextpane = 下一个窗格

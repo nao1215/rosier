@@ -72,6 +72,7 @@ help-chapter = 이전·다음 챕터
 help-subs = 자막
 help-audio = 오디오 트랙
 help-volume = 음량
+help-wheelbar = 탐색 막대·음량 위에서 ±5초, ±5
 help-mute = 이 창 음소거 또는 해제
 help-interval = 슬라이드쇼 간격
 help-nextpane = 다음 창
