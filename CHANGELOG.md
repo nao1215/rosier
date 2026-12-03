@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A file added while the library was being rescanned could stay out of the library until something else changed on disk.
 - Tiles no longer show a thin line of a neighboring picture's color along their edges.
+- On Linux, adding Rosier to the app menu made it the default app for opening folders: `xdg-open` on a folder, a browser's "show in folder" and other apps' "open containing folder" all opened Rosier. Its menu entry no longer lists folders among the types it opens. Starting the fixed version rewrites an entry an older version added; a default you chose yourself in your file manager or `mimeapps.list` is left as it is. Folders still open in Rosier from the command line (`rosier <folder>`) and by dropping them on the window.
 
 ## [0.3.0] - 2026-12-03
 
