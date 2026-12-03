@@ -10,6 +10,8 @@ shot controls
 move 900 12
 key 0
 idle
+# The controls fade 2.5 s after the pointer last moved.
+wait 3000
 shot actual-size
 # Z keeps the actual-size view for the next picture.
 key z Right
