@@ -90,14 +90,29 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
         let mut last = None;
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
-            let Ok(busy) = view.read_with(cx, |r, _| r.busy_for_drive()) else { return };
-            if last != Some(busy) {
-                let _ = std::fs::write(&path, if busy { "busy" } else { "idle" });
-                last = Some(busy);
+            let Ok(reason) = view.read_with(cx, |r, _| r.busy_reason()) else { return };
+            if last != Some(reason) {
+                let _ = std::fs::write(&path, reason.map_or("idle".to_string(), |r| format!("busy: {r}")));
+                last = Some(reason);
             }
         }
     })
     .detach();
+}
+
+/// Screenshot tests leave the backdrop out (ROSIER_NO_BACKDROP, devtools
+/// builds): it is a small picture stretched over the window, and gpui
+/// samples its edges together with whatever sits next to it in the texture
+/// atlas, which depends on the order thumbnails arrived in, so it differs
+/// slightly from run to run.
+fn no_backdrop() -> bool {
+    #[cfg(feature = "devtools")]
+    {
+        static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *OFF.get_or_init(|| std::env::var_os("ROSIER_NO_BACKDROP").is_some())
+    }
+    #[cfg(not(feature = "devtools"))]
+    false
 }
 
 fn now_secs() -> i64 {
@@ -205,6 +220,8 @@ pub struct Rosier {
     ambient_for: Option<usize>,
     /// The backdrop for `ambient_for` is being made.
     ambient_loading: bool,
+    /// `ambient_for`'s thumbnail was not cached yet: try again when it is.
+    ambient_missing: bool,
 
     /// The last session, waiting for the library to put the panes back.
     restore: Option<Session>,
@@ -298,6 +315,7 @@ impl Rosier {
             ambient: None,
             ambient_for: None,
             ambient_loading: false,
+            ambient_missing: false,
             restore: None,
             open_when_found: None,
             saved_session: String::new(),
@@ -620,18 +638,29 @@ impl Rosier {
         .detach();
     }
 
-    /// For the screenshot tests: still indexing, making thumbnails, or a
-    /// pane waiting for its picture.
+    /// What the screenshot tests are waiting for, if anything.
     #[cfg(feature = "devtools")]
-    pub(crate) fn busy_for_drive(&self) -> bool {
-        self.indexing
-            || self.probing
-            || self.ambient_loading
-            || self
-                .selected
-                .is_some_and(|i| self.screen == Screen::Browse && self.ambient_for != Some(i) && !self.thumbs.failed(i))
-            || self.thumbs.pending > 0
-            || self.panes.iter().any(|p| p.current().is_some() && p.frame.is_none() && p.error.is_none())
+    pub(crate) fn busy_reason(&self) -> Option<&'static str> {
+        let waiting_pane = self.panes.iter().any(|p| p.current().is_some() && p.frame.is_none() && p.error.is_none());
+        // The selected tile is on show with its thumbnail, but not yet its
+        // backdrop (a selection the filters hide gets none).
+        let backdrop = !no_backdrop()
+            && self.selected.is_some_and(|i| {
+                self.screen == Screen::Browse
+                    && self.ambient_for != Some(i)
+                    && !self.thumbs.failed(i)
+                    && self.shown.contains(&i)
+            });
+        [
+            (self.indexing, "indexing"),
+            (self.probing, "video lengths"),
+            (self.ambient_loading || backdrop, "backdrop"),
+            (self.thumbs.pending > 0, "thumbnails"),
+            (waiting_pane, "pane picture"),
+            (self.panes.iter().any(|p| p.detail_busy || p.full_res_loading.is_some()), "full resolution"),
+        ]
+        .into_iter()
+        .find_map(|(on, why)| on.then_some(why))
     }
 
     /// Picks an audio or subtitle track in pane `ix` (None: subtitles off).
@@ -1121,13 +1150,12 @@ impl Rosier {
     /// Refreshes the ambient backdrop when the selection moves.
     pub(crate) fn update_ambient(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        // Made from the tile's thumbnail: wait until the tile has one, or
-        // the first selection of a new library never got its backdrop.
-        if self.ambient_for == Some(i) || self.thumbs.get(i).is_none() {
+        if self.ambient_for == Some(i) || self.ambient_loading || no_backdrop() {
             return;
         }
         self.ambient_for = Some(i);
         self.ambient_loading = true;
+        self.ambient_missing = false;
         let Some(entry) = self.lib.entries.get(i).cloned() else { return };
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -1135,12 +1163,25 @@ impl Rosier {
                 .spawn(async move { thumb::cached(&entry, thumb::SQUARE_PX).map(|b| glass::ambient(&b)) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.ambient_for != Some(i) {
+                this.ambient_loading = false;
+                // The selection moved on meanwhile: make the one for it.
+                if this.selected != Some(i) {
+                    this.ambient_for = None;
+                    cx.notify();
                     return;
                 }
-                this.ambient_loading = false;
-                if let Some(image) = res.and_then(to_render_image) {
-                    swap_image(&mut this.ambient, image, cx);
+                match res.and_then(to_render_image) {
+                    Some(image) => swap_image(&mut this.ambient, image, cx),
+                    // Made from the tile's cached thumbnail: none yet (a new
+                    // library). It is tried again when the tile's thumbnail
+                    // arrives; meanwhile no backdrop rather than the last
+                    // selection's.
+                    None => {
+                        this.ambient_missing = true;
+                        if let Some(old) = this.ambient.take() {
+                            cx.drop_image(old, None);
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -1158,6 +1199,11 @@ impl Rosier {
         let image = d.image.and_then(to_render_image);
         let (used, evicted) = self.thumbs.finish(d.i, d.side, d.epoch, image);
         drop_images(evicted, cx);
+        // The selected tile's thumbnail is cached now: its backdrop can be made.
+        if self.ambient_missing && self.ambient_for == Some(d.i) {
+            self.ambient_missing = false;
+            self.ambient_for = None;
+        }
         if used {
             cx.notify();
         }

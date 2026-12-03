@@ -58,7 +58,7 @@ wait_idle() {
     [ "$calm" -ge 5 ] && return 0
     sleep 0.1
   done
-  echo "$flow: rosier still busy after 60 s" >&2
+  echo "$flow: rosier still $(cat "$busy") after 60 s" >&2
   return 1
 }
 
@@ -77,6 +77,7 @@ for flow in "${flows[@]}"; do
     LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 LANGUAGE=en \
     HOME="$home" XDG_DATA_HOME="$home/share" XDG_CONFIG_HOME="$home/config" \
     XDG_CACHE_HOME="$home/cache" ROSIER_DB="$home/data/rosier.db" ROSIER_BUSY_FILE="$busy" \
+    ROSIER_SERIAL_THUMBS=1 ROSIER_NO_BACKDROP=1 \
     "$bin" > "$home/rosier.log" 2>&1 &
   pid=$!
   # The window takes input once it has been clicked; the title bar is safe.
