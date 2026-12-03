@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Panes in sync: Y (or the link in the toolbar, shown with 2 or 4 panes) zooms and pans every pane showing a picture together, to compare shots side by side. Turning it on gives the others the view of the pane that was zoomed. Kept between sessions.
 - Sorting by date taken: "Taken" orders pictures by the date the camera wrote into them (Exif), newest first, so copied or re-saved photos still line up as shot; files without one go by their modification time. The dates are read once in the background and kept. The old "Date" sort is now labelled "Modified".
 - Info panel: I (or the button on the player bar) shows the file name, pixel size and file size, and what the camera recorded: camera, lens, aperture, shutter speed, ISO, focal length and when it was taken.
+- Transparent parts of pictures (PNG, WebP, GIF, TIFF, SVG, PSD) show a dark checkerboard, in the viewer and on the tiles, instead of vanishing into the black background.
 - Pictures larger than 8K show their own pixels when zoomed in: past what the whole view holds, the visible part is cut from the full-size picture at screen resolution and follows zoom and pan (up to 250 megapixels; larger ones at that size).
 
 ### Changed
