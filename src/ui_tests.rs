@@ -489,6 +489,12 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
     h.keys("right");
     assert_eq!(h.wait_for(|r| (frame_changed(r, cover)).then_some(r.panes[0].page)), Some(1));
     assert_eq!(h.read(|r| r.panes[0].full), (120, 90), "pages 2 and 3 side by side");
+    // The next spread (4-5) is decoded ahead and shows at once.
+    assert!(h.wait_for(|r| (!r.panes[0].book_ready.is_empty()).then_some(())).is_some());
+    h.keys("right");
+    assert_eq!(h.read(|r| (r.panes[0].page, r.panes[0].book_ready.is_empty())), (3, true));
+    assert_eq!(h.read(|r| r.panes[0].full), (120, 90));
+    h.keys("left");
     // B: one page at a time, remembered for this book.
     h.keys("b");
     assert!(h.wait_frame(0));
@@ -995,8 +1001,16 @@ fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.fade), "on by default");
-    let next = |h: &mut Harness| {
-        h.keys("right");
+    // `auto`: the slideshow moves on; otherwise the user steps.
+    let next = |h: &mut Harness, auto: bool| {
+        if auto {
+            h.update(|r, cx| {
+                r.panes[0].auto_step_next = true;
+                r.advance(0, 1, cx);
+            });
+        } else {
+            h.keys("right");
+        }
         for _ in 0..100 {
             h.settle();
             if h.read(|r| r.panes[0].shown.is_some() && r.panes[0].shown == r.panes[0].current()) {
@@ -1006,14 +1020,17 @@ fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
         }
         panic!("the next picture did not show");
     };
-    next(&mut h);
-    assert!(h.read(|r| r.panes[0].fade_from.is_some()), "the picture before fades out");
-    // Turned off: the next picture replaces it at once.
+    next(&mut h, true);
+    assert!(h.read(|r| r.panes[0].fade_from.is_some()), "in a slideshow the picture before fades out");
+    // A step by the user shows the next picture at once.
+    next(&mut h, false);
+    assert!(h.read(|r| r.panes[0].fade_from.is_none()), "a step by the user does not fade");
+    // Turned off: the slideshow replaces pictures at once too.
     h.update(|r, cx| {
         r.fade = false;
         cx.notify();
     });
-    next(&mut h);
+    next(&mut h, true);
     assert!(h.read(|r| r.panes[0].fade_from.is_none()));
     // The choice is kept for next time.
     h.update(|r, _| r.save_session());

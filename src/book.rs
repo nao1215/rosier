@@ -26,17 +26,46 @@ fn is_page(name: &str) -> bool {
         && lower.rsplit_once('.').is_some_and(|(_, e)| PAGE_EXTS.contains(&e))
 }
 
-fn open(path: &Path) -> Result<zip::ZipArchive<BufReader<File>>> {
+type Archive = zip::ZipArchive<BufReader<File>>;
+
+/// Archives opened lately, newest last, so turning a page does not read the
+/// archive's directory again. Keyed by path, size and modification time:
+/// a book changed on disk is opened afresh.
+type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
+static OPEN: std::sync::Mutex<Vec<(Key, std::sync::Arc<std::sync::Mutex<Archive>>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// How many archives stay open.
+const OPEN_MAX: usize = 4;
+
+fn open(path: &Path) -> Result<std::sync::Arc<std::sync::Mutex<Archive>>> {
+    let md = std::fs::metadata(path).with_context(|| format!("open {}", path.display()))?;
+    let key: Key = (path.to_path_buf(), md.len(), md.modified().ok());
+    let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(k) = open.iter().position(|(k, _)| *k == key) {
+        let hit = open.remove(k);
+        let a = hit.1.clone();
+        open.push(hit);
+        return Ok(a);
+    }
     let f = File::open(path).with_context(|| format!("open {}", path.display()))?;
-    Ok(zip::ZipArchive::new(BufReader::new(f))?)
+    let a = std::sync::Arc::new(std::sync::Mutex::new(zip::ZipArchive::new(BufReader::new(f))?));
+    open.retain(|(k, _)| k.0 != key.0);
+    open.push((key, a.clone()));
+    if open.len() > OPEN_MAX {
+        open.remove(0);
+    }
+    Ok(a)
 }
 
 /// The pages of the book at `path`, in reading order: an EPUB's spine, or
 /// the archive's pictures in natural name order.
 pub fn pages(path: &Path) -> Result<Vec<String>> {
-    let mut z = open(path)?;
+    let z = open(path)?;
+    let mut z = z.lock().unwrap_or_else(|e| e.into_inner());
+    let z = &mut *z;
     let names: Vec<String> = z.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
-    if let Some(order) = epub_order(&mut z, &names) {
+    if let Some(order) = epub_order(z, &names) {
         if order.is_empty() {
             bail!("an EPUB without pictures (text books are not supported)");
         }
@@ -86,7 +115,8 @@ pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
 
 /// The bytes of page `name` of the book at `path`.
 pub fn read_page(path: &Path, name: &str) -> Result<Vec<u8>> {
-    let mut z = open(path)?;
+    let z = open(path)?;
+    let mut z = z.lock().unwrap_or_else(|e| e.into_inner());
     let mut f = z.by_name(name)?;
     if f.size() > PAGE_MAX {
         bail!("page too large");
@@ -97,7 +127,7 @@ pub fn read_page(path: &Path, name: &str) -> Result<Vec<u8>> {
 }
 
 /// The text of member `name`, if it is there and small.
-fn read_text(z: &mut zip::ZipArchive<BufReader<File>>, name: &str) -> Option<String> {
+fn read_text(z: &mut Archive, name: &str) -> Option<String> {
     let mut f = z.by_name(name).ok()?;
     if f.size() > 4 << 20 {
         return None;
@@ -110,7 +140,7 @@ fn read_text(z: &mut zip::ZipArchive<BufReader<File>>, name: &str) -> Option<Str
 /// For an EPUB, its pictures in spine order: each spine document's first
 /// picture, or the document itself when the spine lists pictures. None for
 /// archives that are not EPUBs.
-fn epub_order(z: &mut zip::ZipArchive<BufReader<File>>, names: &[String]) -> Option<Vec<String>> {
+fn epub_order(z: &mut Archive, names: &[String]) -> Option<Vec<String>> {
     let container = read_text(z, "META-INF/container.xml")?;
     let opf_path = tags(&container, "rootfile").find_map(|t| attr(t, "full-path"))?;
     let opf = read_text(z, &opf_path)?;
@@ -351,6 +381,10 @@ pub(crate) mod tests {
         assert_eq!(read_page(&p, "p2.jpg").unwrap(), b"y");
         assert_eq!(read(&p.join("sub/p1.PNG")).unwrap(), b"v", "a page read through its virtual path");
         assert!(read(&p.join("missing.jpg")).is_err());
+        // The archive changed on disk: its new directory is read.
+        zip_of(&p, &[("only.jpg", b"new one")]);
+        assert_eq!(pages(&p).unwrap(), ["only.jpg"]);
+        assert_eq!(read_page(&p, "only.jpg").unwrap(), b"new one");
         let empty = d.path().join("text.zip");
         zip_of(&empty, &[("a.txt", b"z")]);
         assert!(pages(&empty).is_err());

@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Stepping to the next or previous picture shows it at once; the cross-fade is kept for slideshows. A step to a picture already decoded ahead used to take 0.35 s to finish fading in.
+- Opening a picture starts about 20 ms sooner: libmpv is loaded only once a video, or a picture format it decodes, is opened (opening a 12 MP JPEG from the command line: 0.145 s to 0.126 s).
+- Resizing the tiles keeps the thumbnails on screen until the sharper ones replace them, instead of showing empty tiles.
 - The wheel goes to the previous or next picture or video, the way it does in most viewers; Ctrl + wheel zooms. Over the seek bar the wheel seeks 5 s, and over the volume slider it changes the volume by 5. A touchpad swipe has to travel a little before it moves on, so it does not skip several pictures.
 - 4K and 8K videos play every frame: mpv no longer drops 10-20% of 4K60 frames as late. Videos start showing in about 0.1 s instead of 0.3 s at 4K.
 - Videos are decoded on the GPU on macOS (VideoToolbox) and Windows (D3D11VA) as well, not only on Linux.

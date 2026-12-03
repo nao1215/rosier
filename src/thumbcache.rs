@@ -19,6 +19,9 @@ pub struct ThumbCache<T> {
     /// Insertion order, oldest first, for eviction.
     order: VecDeque<usize>,
     failed: HashSet<usize>,
+    /// Thumbnails of the size before the last change, kept on screen until
+    /// their new ones arrive.
+    stale: HashSet<usize>,
     /// Tiles drawn this frame that still need a thumbnail, nearest first.
     pub wanted: VecDeque<usize>,
     /// Tiles drawn this frame; never evicted.
@@ -37,6 +40,7 @@ impl<T> ThumbCache<T> {
             images: HashMap::new(),
             order: VecDeque::new(),
             failed: HashSet::new(),
+            stale: HashSet::new(),
             wanted: VecDeque::new(),
             visible: HashSet::new(),
             side: thumb::SQUARE_PX,
@@ -54,7 +58,7 @@ impl<T> ThumbCache<T> {
     }
 
     pub fn needs(&self, i: usize) -> bool {
-        !self.images.contains_key(&i) && !self.failed.contains(&i)
+        (!self.images.contains_key(&i) || self.stale.contains(&i)) && !self.failed.contains(&i)
     }
 
     /// Records that tile `i` was drawn this frame.
@@ -74,6 +78,7 @@ impl<T> ThumbCache<T> {
     /// Forgets every thumbnail (the file list changed).
     pub fn clear(&mut self) -> Vec<T> {
         self.order.clear();
+        self.stale.clear();
         self.failed.clear();
         self.wanted.clear();
         self.epoch += 1;
@@ -95,6 +100,7 @@ impl<T> ThumbCache<T> {
         self.images = images;
         self.order = self.order.iter().filter_map(|&i| to(i)).filter(|k| self.images.contains_key(k)).collect();
         self.failed = self.failed.iter().filter_map(|&i| to(i)).collect();
+        self.stale = self.stale.iter().filter_map(|&i| to(i)).filter(|k| self.images.contains_key(k)).collect();
         self.wanted.clear();
         self.visible.clear();
         // Work in flight was for the old indices.
@@ -102,13 +108,20 @@ impl<T> ThumbCache<T> {
         gone
     }
 
-    /// Switches to thumbnails of `side` pixels, dropping the old ones.
+    /// Switches to thumbnails of `side` pixels. The tiles on screen keep
+    /// their old thumbnails until the new ones replace them, so resizing
+    /// tiles never flashes empty ones; the rest are let go.
     pub fn set_side(&mut self, side: u32) -> Vec<T> {
         if self.side == side {
             return Vec::new();
         }
         self.side = side;
-        self.clear()
+        let keep: HashMap<usize, T> = self.images.extract_if(|i, _| self.visible.contains(i)).collect();
+        let gone = self.clear();
+        self.stale = keep.keys().copied().collect();
+        self.order = keep.keys().copied().collect();
+        self.images = keep;
+        gone
     }
 
     /// The work for this frame's wanted tiles, nearest first.
@@ -126,17 +139,21 @@ impl<T> ThumbCache<T> {
     /// Takes a finished thumbnail. `None` means the file could not be read.
     /// Returns whether it was used, and the images evicted to make room.
     pub fn finish(&mut self, i: usize, side: u32, epoch: u64, image: Option<T>) -> (bool, Vec<T>) {
-        if epoch != self.epoch || side != self.side || self.images.contains_key(&i) {
+        if epoch != self.epoch || side != self.side || self.images.contains_key(&i) && !self.stale.contains(&i) {
             return (false, Vec::new());
         }
         self.pending = self.pending.saturating_sub(1);
+        let replaced = self.stale.remove(&i);
         let Some(image) = image else {
             self.failed.insert(i);
-            return (true, Vec::new());
+            return (true, self.images.remove(&i).into_iter().collect());
         };
-        self.images.insert(i, image);
-        self.order.push_back(i);
-        (true, self.evict())
+        let mut out: Vec<T> = self.images.insert(i, image).into_iter().collect();
+        if !replaced {
+            self.order.push_back(i);
+        }
+        out.extend(self.evict());
+        (true, out)
     }
 
     /// How many thumbnails of the current size fit the memory budget.
@@ -213,6 +230,31 @@ mod tests {
         assert_eq!(c.clear(), vec![1]);
         assert!(!c.finish(0, job.side, job.epoch, Some(3)).0);
         assert!(c.set_side(512).is_empty(), "same size: nothing to drop");
+    }
+
+    #[test]
+    fn a_new_size_keeps_the_tiles_on_screen_until_replaced() {
+        let mut c: ThumbCache<u32> = ThumbCache::new();
+        let e = entries(2);
+        c.saw(0);
+        c.saw(1);
+        for j in c.jobs(&e) {
+            c.finish(j.i, j.side, j.epoch, Some(j.i as u32));
+        }
+        // Only tile 0 is on screen when the size changes.
+        c.begin_frame();
+        c.saw(0);
+        assert_eq!(c.set_side(768), vec![1], "off screen: let go");
+        assert_eq!(c.get(0), Some(&0), "on screen: kept meanwhile");
+        c.begin_frame();
+        c.saw(0);
+        let job = c.jobs(&e).remove(0);
+        assert_eq!((job.i, job.side), (0, 768), "and asked for again at the new size");
+        assert_eq!(c.finish(0, job.side, job.epoch, Some(9)), (true, vec![0]), "the old one is handed back");
+        assert_eq!(c.get(0), Some(&9));
+        c.begin_frame();
+        c.saw(0);
+        assert!(c.jobs(&e).is_empty());
     }
 
     #[test]

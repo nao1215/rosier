@@ -83,7 +83,6 @@ fn parse_args(args: Vec<String>) -> Command {
 
 fn main() -> anyhow::Result<()> {
     env_logger::init();
-    mpv::init_quiet_logging();
     let initial = match parse_args(std::env::args().skip(1).collect()) {
         Command::Help => {
             println!("rosier {}\n\n{USAGE}", env!("CARGO_PKG_VERSION"));
