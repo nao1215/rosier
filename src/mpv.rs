@@ -444,10 +444,17 @@ pub const HWDEC_COPY: &str = "vaapi-copy,nvdec-copy,videotoolbox-copy,d3d11va-co
 
 /// HDR video (PQ or HLG) turned into SDR for an ordinary screen: the
 /// software renderer converts colors but cannot tone-map, so highlights
-/// above 100 nits all came out white. FFmpeg's zscale and tonemap (Hable)
-/// do it on the CPU; where FFmpeg lacks them, mpv drops the filter and the
-/// video plays as before.
-pub const HDR_TO_SDR: &str = "lavfi=[zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p]";
+/// above 100 nits all came out white. libplacebo (in FFmpeg) tone-maps with
+/// Hable on the GPU through Vulkan: 4K60 plays every frame on 2 cores,
+/// where the CPU chain below took 9 and fell to 49 fps. nv12 out: BGRA
+/// made it slower (four bytes a pixel back from the GPU against 1.5).
+pub const HDR_TO_SDR: &str =
+    "lavfi=[libplacebo=tonemapping=hable:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=nv12]";
+
+/// The same on the CPU with FFmpeg's zscale and tonemap, for an FFmpeg
+/// without libplacebo or a machine without Vulkan. Where FFmpeg lacks
+/// these too, mpv drops the filter and the video plays as before.
+pub const HDR_TO_SDR_CPU: &str = "lavfi=[zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p]";
 
 /// Whether mpv's `video-params/gamma` names an HDR transfer.
 pub fn is_hdr(gamma: &str) -> bool {

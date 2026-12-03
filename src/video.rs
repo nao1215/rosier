@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
@@ -170,9 +170,53 @@ impl Drop for Video {
     }
 }
 
+/// Where tone mapping an HDR video stands.
+#[derive(Clone, Copy)]
+enum Hdr {
+    /// mpv has not read the video's transfer yet.
+    Unchecked,
+    /// libplacebo was asked for at this time and has not shown up yet.
+    TryingGpu(Instant),
+    /// SDR, tone-mapped, or nothing left to try.
+    Settled,
+}
+
+/// How long libplacebo gets to start (its Vulkan setup takes about 0.2 s)
+/// before the CPU filter replaces it. mpv takes any filter graph without
+/// complaint and drops one it cannot build, so the sign it works is the
+/// filtered video coming out as SDR.
+const GPU_TONE_MAP_WAIT: Duration = Duration::from_millis(1500);
+
+impl Hdr {
+    /// Moves on from what mpv now says, `gpu` being the filter tried first.
+    fn step(self, player: &Player, gpu: &str) -> Self {
+        match self {
+            Hdr::Unchecked => match player.get_string("video-params/gamma") {
+                None => self,
+                Some(gamma) if crate::mpv::is_hdr(&gamma) => {
+                    let _ = player.set("vf", gpu);
+                    Hdr::TryingGpu(Instant::now())
+                }
+                Some(_) => Hdr::Settled,
+            },
+            Hdr::TryingGpu(since) => {
+                let out = player.get_string("video-out-params/gamma");
+                if out.is_some_and(|g| !crate::mpv::is_hdr(&g)) {
+                    Hdr::Settled
+                } else if since.elapsed() > GPU_TONE_MAP_WAIT {
+                    let _ = player.set("vf", crate::mpv::HDR_TO_SDR_CPU);
+                    Hdr::Settled
+                } else {
+                    self
+                }
+            }
+            Hdr::Settled => self,
+        }
+    }
+}
+
 fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, glass: &AtomicBool, tx: &async_channel::Sender<Msg>) {
-    // Whether the video's transfer has been looked at yet.
-    let mut checked_hdr = false;
+    let mut hdr = Hdr::Unchecked;
     while !stop.load(Relaxed) {
         // With loop-file the file restarts without ending, so these only
         // come when playback really finished or failed.
@@ -188,12 +232,7 @@ fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, glass: &AtomicBoo
             Event::Shutdown => return,
             Event::Other | Event::Restarted => {}
         }
-        if !checked_hdr && let Some(gamma) = player.get_string("video-params/gamma") {
-            checked_hdr = true;
-            if crate::mpv::is_hdr(&gamma) {
-                let _ = player.set("vf", crate::mpv::HDR_TO_SDR);
-            }
-        }
+        hdr = hdr.step(player, crate::mpv::HDR_TO_SDR);
         if player.frame_ready() {
             let Some((vw, vh)) = player.video_size() else { continue };
             let t = target.load(Relaxed);
@@ -212,5 +251,37 @@ fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, glass: &AtomicBoo
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where libplacebo cannot run (no Vulkan, or an FFmpeg without it),
+    /// mpv drops the filter and the CPU one takes over.
+    #[test]
+    fn hdr_falls_back_to_the_cpu_filter() {
+        if !crate::mpv::available() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hdr_ramp.mkv");
+        let player = Player::new(&[("loop-file", "inf"), ("mute", "yes")]).unwrap();
+        player.command(&["loadfile", &clip.to_string_lossy()]).unwrap();
+        let mut hdr = Hdr::Unchecked;
+        let deadline = Instant::now() + GPU_TONE_MAP_WAIT + Duration::from_secs(5);
+        let mut out = None;
+        while Instant::now() < deadline {
+            let _ = player.wait_event(Duration::from_millis(20));
+            hdr = hdr.step(&player, "lavfi=[nosuchfilter]");
+            if matches!(hdr, Hdr::Settled) {
+                out = player.get_string("video-out-params/gamma");
+                if out.as_deref().is_some_and(|g| !crate::mpv::is_hdr(g)) {
+                    break;
+                }
+            }
+        }
+        assert_eq!(out.as_deref(), Some("bt.1886"));
     }
 }
