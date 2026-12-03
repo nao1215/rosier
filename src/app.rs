@@ -80,6 +80,26 @@ fn swap_image(slot: &mut Option<Arc<RenderImage>>, new: Arc<RenderImage>, cx: &m
     }
 }
 
+/// For the screenshot tests (scripts/screens): keeps ROSIER_BUSY_FILE
+/// saying "busy" or "idle", so a step can wait until rosier has settled.
+#[cfg(feature = "devtools")]
+pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
+    let Some(path) = std::env::var_os("ROSIER_BUSY_FILE").map(PathBuf::from) else { return };
+    let view = view.downgrade();
+    cx.spawn(async move |cx| {
+        let mut last = None;
+        loop {
+            cx.background_executor().timer(Duration::from_millis(100)).await;
+            let Ok(busy) = view.read_with(cx, |r, _| r.busy_for_drive()) else { return };
+            if last != Some(busy) {
+                let _ = std::fs::write(&path, if busy { "busy" } else { "idle" });
+                last = Some(busy);
+            }
+        }
+    })
+    .detach();
+}
+
 fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
@@ -588,6 +608,16 @@ impl Rosier {
             }
         })
         .detach();
+    }
+
+    /// For the screenshot tests: still indexing, making thumbnails, or a
+    /// pane waiting for its picture.
+    #[cfg(feature = "devtools")]
+    pub(crate) fn busy_for_drive(&self) -> bool {
+        self.indexing
+            || self.probing
+            || self.thumbs.pending > 0
+            || self.panes.iter().any(|p| p.current().is_some() && p.frame.is_none() && p.error.is_none())
     }
 
     /// Picks an audio or subtitle track in pane `ix` (None: subtitles off).

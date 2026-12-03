@@ -1,0 +1,39 @@
+# Browsing the library: the grid, moving the selection, tile sizes, the
+# sidebar, filters, sorting, favorites and hiding a folder from view.
+idle
+shot grid
+key Right Right Down
+shot selection-moved
+ctrlwheel 640 400 -3
+idle
+shot tiles-larger
+ctrlwheel 640 400 6
+idle
+shot tiles-smaller
+ctrlwheel 640 400 -3
+idle
+key ctrl+b
+shot sidebar-hidden
+key ctrl+b
+# Photos only, then videos only (the filter in the sidebar header).
+click 188 70
+idle
+shot photos-only
+click 218 70
+idle
+shot videos-only
+click 158 70
+idle
+# Sort by size.
+click 1076 772
+idle
+shot sorted-by-size
+click 967 772
+idle
+# F on the selection makes it a favorite; the sidebar lists it.
+key f
+click 80 140
+idle
+shot favorites
+click 80 105
+idle

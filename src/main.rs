@@ -133,6 +133,8 @@ fn main() -> anyhow::Result<()> {
                     r
                 });
                 window.focus(&view.read(cx).focus);
+                #[cfg(feature = "devtools")]
+                app::report_busy(&view, cx);
                 view
             },
         )
