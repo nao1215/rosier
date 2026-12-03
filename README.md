@@ -13,9 +13,9 @@ A fast viewer for huge folders of pictures and videos. Watch up to four at once,
 
 rosier reads your folders where they are and never moves, renames or uploads a file. It runs on Linux, Windows and macOS, in 11 languages.
 
-![rosier scrolling through 23,112 photos, jumping to the end, resizing the tiles and zooming into a photo](docs/images/hero.gif)
+![A tour of rosier: browsing the library, stepping through owl photos and zooming in, a video, reading a comic two pages at a time, four slideshows at once, and picture in picture over the library](docs/images/tour.webp)
 
-Recorded in real time on Linux with 23,112 photos that rosier had opened once before.
+Recorded on Linux; some parts play up to twice as fast.
 
 ## Faster than the viewers you know
 
@@ -48,19 +48,21 @@ More from the same machine:
 
 ## Features
 
-| Your whole library, transparency shown | One folder at a time |
+| 23,112 photos, in real time | Your whole library, transparency shown |
 |:--|:--|
-| ![The library: flowers with transparent backgrounds over a checkerboard, foxes and a kingfisher](docs/images/library.jpg) | ![A folder of owl photos](docs/images/owls.jpg) |
+| ![rosier scrolling through 23,112 photos, jumping to the end, resizing the tiles and zooming into a photo](docs/images/library-23k.webp) | ![The library: flowers with transparent backgrounds over a checkerboard, foxes and a kingfisher](docs/images/library.jpg) |
 | Comics: CBZ, ZIP and picture EPUB, two pages side by side | Two photos compared, zoomed and panned together |
-| ![A shelf of Pepper&Carrot episodes with their page counts; one opens at its cover, then turns two pages at a time](docs/images/comics.gif) | ![Two owls side by side in two panes](docs/images/compare.jpg) |
+| ![A shelf of Pepper&Carrot episodes with their page counts; one opens at its cover, then turns two pages at a time](docs/images/comics.webp) | ![Two owls side by side in two panes](docs/images/compare.jpg) |
 | A 4K picture | Zoomed in, pixels stay crisp |
 | ![A 4K illustration of a woman on a street of old Japanese houses under cherry blossoms](docs/images/picture-4k.jpg) | ![The same picture zoomed into her face](docs/images/picture-4k-zoomed.jpg) |
-| What the camera recorded | Four slideshows at once |
-| ![A photo of a desert dune with the info panel: Canon EOS 5DS R, 24-105 mm, f/11, 1/50 s, ISO 100](docs/images/info.jpg) | ![Four panes, each running its own slideshow](docs/images/split-4-slideshow.gif) |
-| Video | Picture in picture |
-| ![A clip playing; the glass control bar appears, the seek bar is dragged, the bar fades](docs/images/video.gif) | ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.gif) |
-| Video tiles play under the pointer | The frame under the pointer on the seek bar |
-| ![Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way](docs/images/library-video.gif) | ![Moving the pointer along the seek bar shows the frame and time at each point](docs/images/seek-preview.gif) |
+| What the camera recorded | One folder at a time |
+| ![A photo of a desert dune with the info panel: Canon EOS 5DS R, 24-105 mm, f/11, 1/50 s, ISO 100](docs/images/info.jpg) | ![A folder of owl photos](docs/images/owls.jpg) |
+| Four slideshows at once | Picture in picture |
+| ![Four panes, each running its own slideshow](docs/images/split-4-slideshow.webp) | ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.webp) |
+| Video | The frame under the pointer on the seek bar |
+| ![A clip playing; the glass control bar appears, the seek bar is dragged, the bar fades](docs/images/video.gif) | ![Moving the pointer along the seek bar shows the frame and time at each point](docs/images/seek-preview.webp) |
+| Video tiles play under the pointer |  |
+| ![Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way](docs/images/library-video.webp) |  |
 
 | | |
 |:--|:--|
