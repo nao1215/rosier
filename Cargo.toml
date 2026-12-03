@@ -48,6 +48,7 @@ mio = "=1.2.4"
 notify = "9"
 resvg = { version = "0.45.1", default-features = false, features = ["text", "system-fonts"] }
 libwebp-sys = "0.14"
+moxcms = "0.8"
 
 [features]
 # Without it, src/turbo.rs links the system libturbojpeg (2.x or 3.x).

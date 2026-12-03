@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SVG pictures, drawn sharp at the size they are shown.
 - Photoshop files (PSD and PSB) show the flattened picture saved with them (RGB or grayscale, 8 or 16 bit).
 - Camera RAW files (CR2, NEF, ARW, DNG) show the JPEG preview the camera stored in them, turned upright.
+- Color profiles: pictures with an embedded ICC profile (Display P3 from phones, Adobe RGB from cameras, ProPhoto from editors) are converted to sRGB, in the viewer and in thumbnails, so wide-gamut photos no longer look dull or shifted. JPEG, PNG, WebP and TIFF; sRGB pictures and pictures without a profile are left as they are.
 - Pictures larger than 8K show their own pixels when zoomed in: past what the whole view holds, the visible part is cut from the full-size picture at screen resolution and follows zoom and pan (up to 250 megapixels; larger ones at that size).
 
 ### Changed

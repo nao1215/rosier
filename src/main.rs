@@ -11,6 +11,7 @@ mod formats;
 mod glass;
 mod grid;
 mod i18n;
+mod icc;
 mod keys;
 mod library;
 mod media;
