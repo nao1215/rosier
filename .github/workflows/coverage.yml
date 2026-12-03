@@ -64,7 +64,10 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # The instrumented build shares nothing with the other jobs and
+          # took over 1 GB of the repository's 10 GB; it rebuilds in a few
+          # minutes instead.
+          save-if: false
 
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
