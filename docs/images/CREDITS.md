@@ -158,6 +158,16 @@ The videos in the sample library are not third-party footage: each is a slow pan
 | Videos/Travel/Lake_Sherburne_panorama_1080p.mp4 | Lake-sherburne-964855.jpg | GlacierNPS | Public domain | <https://commons.wikimedia.org/wiki/File:Lake-sherburne-964855.jpg> |
 | Videos/Travel/Stuor_Dahta_lake_pan_4k.mp4 | Stuor Dáhtá lake along the Kungsleden trail during golden hour in Kvikkjokk-Kabla fjällurskog (DSCF2557).jpg | Trougnouf (Benoit Brummer) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:Stuor_D%C3%A1ht%C3%A1_lake_along_the_Kungsleden_trail_during_golden_hour_in_Kvikkjokk-Kabla_fj%C3%A4llurskog_(DSCF2557).jpg> |
 
+## Blender open movies
+
+library-video.gif and seek-preview.gif show clips of the Blender Foundation's open movies, cut into one-minute parts.
+
+| Film | Author | License | Source |
+| --- | --- | --- | --- |
+| Big Buck Bunny | (c) copyright 2008, Blender Foundation | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0) | <https://peach.blender.org/> |
+| Sintel | (c) copyright Blender Foundation | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0) | <https://durian.blender.org/> |
+| Tears of Steel | (CC) Blender Foundation | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0) | <https://mango.blender.org/> |
+
 ## Also in the top recording
 
 The top recording (hero.gif) shows crops of these pictures as well.
