@@ -21,6 +21,16 @@ use crate::turbo::Bgra;
 use crate::video::{Msg, Video};
 use crate::{db, desktop, glass, grid, i18n, pip, session, theme, thumb, thumbpool, ui, watch};
 
+/// How long the pointer rests on a video tile before it starts playing.
+pub const TILE_PLAY_DELAY: Duration = Duration::from_millis(450);
+
+/// A video playing muted in its library tile.
+pub(crate) struct TilePlay {
+    pub entry: usize,
+    _video: Video,
+    pub frame: Option<Arc<RenderImage>>,
+}
+
 /// How long a picture takes to fade into the next.
 pub const FADE: Duration = Duration::from_millis(350);
 
@@ -185,6 +195,13 @@ pub struct Rosier {
     watch_unsaved: HashMap<i64, db::Watch>,
     /// Videos whose watch profile changed since the last save.
     heat_unsaved: HashSet<i64>,
+    /// The video tile under the pointer in the library, playing muted once
+    /// the pointer has rested on it: its entry, the player, the newest frame.
+    pub(crate) tile_play: Option<TilePlay>,
+    /// The library tile under the pointer, if it is a video.
+    pub(crate) tile_hovered: Option<usize>,
+    /// Counts tile hovers, so a late start for a tile already left is dropped.
+    tile_hover_seq: u64,
     /// The pane whose audio and subtitle menu is open.
     pub(crate) track_menu: Option<usize>,
     /// Whether video lengths are being read in the background.
@@ -264,6 +281,9 @@ impl Rosier {
             ticks: 0,
             watch_unsaved: HashMap::new(),
             heat_unsaved: HashSet::new(),
+            tile_play: None,
+            tile_hovered: None,
+            tile_hover_seq: 0,
             track_menu: None,
             probing: false,
             probe_failed: HashSet::new(),
@@ -407,6 +427,10 @@ impl Rosier {
         }
         let mut changed = false;
         self.end_fades(cx);
+        // A tile preview stops once the library is left.
+        if self.screen != Screen::Browse && self.tile_play.is_some() {
+            self.hover_tile(None, 0, cx);
+        }
         let now = now_secs();
         for p in &mut self.panes {
             if let Some(v) = &p.video {
@@ -501,6 +525,67 @@ impl Rosier {
                 let now = p.seek_hover;
                 this.hover_seek(ix, now, cx);
             });
+        })
+        .detach();
+    }
+
+    /// The pointer entered (`Some`) or left (`None`) library tile `i`. A video
+    /// tile starts playing, muted, once the pointer has rested on it.
+    pub(crate) fn hover_tile(&mut self, i: Option<usize>, side_px: u32, cx: &mut Context<Self>) {
+        self.tile_hover_seq += 1;
+        if let Some(old) = self.tile_play.take()
+            && let Some(f) = old.frame
+        {
+            cx.drop_image(f, None);
+            cx.notify();
+        }
+        let i = i.filter(|&i| self.lib.entries.get(i).is_some_and(|e| e.kind == Kind::Video));
+        self.tile_hovered = i;
+        let Some(i) = i else { return };
+        let seq = self.tile_hover_seq;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TILE_PLAY_DELAY).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.tile_hover_seq == seq && this.screen == Screen::Browse {
+                    this.start_tile_play(i, side_px, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn start_tile_play(&mut self, i: usize, side_px: u32, cx: &mut Context<Self>) {
+        let path = self.lib.entries[i].path.clone();
+        // From where the tile's still was taken, so the picture moves on.
+        let start = self.lib.duration(i).map_or(0.0, |d| d * 0.1);
+        let Ok((video, rx)) = Video::start(&path, true, true, 0.0, 1.0, start) else { return };
+        video.set_target(side_px.max(2), side_px.max(2));
+        let seq = self.tile_hover_seq;
+        self.tile_play = Some(TilePlay { entry: i, _video: video, frame: None });
+        cx.spawn(async move |this, cx| {
+            while let Ok(msg) = rx.recv().await {
+                let keep = this
+                    .update(cx, |this, cx| {
+                        if this.tile_hover_seq != seq {
+                            return false;
+                        }
+                        let Some(tp) = this.tile_play.as_mut() else { return false };
+                        match msg {
+                            Msg::Frame(b, _) => {
+                                if let Some(image) = to_render_image(b) {
+                                    swap_image(&mut tp.frame, image, cx);
+                                }
+                                cx.notify();
+                                true
+                            }
+                            Msg::Ended | Msg::Failed => false,
+                        }
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    break;
+                }
+            }
         })
         .detach();
     }

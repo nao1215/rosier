@@ -765,3 +765,49 @@ fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert!(h.read(|r| !r.fade));
 }
+
+#[gpui::test]
+fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
+    if !crate::mpv::available() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let clips = h._dir.0.join("Pictures/clips");
+    std::fs::create_dir_all(&clips).unwrap();
+    let clip = clips.canonicalize().unwrap().join("a.webm");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), &clip).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let mut i = None;
+    for _ in 0..250 {
+        h.settle();
+        i = h.read(|r| r.lib.find(&clip));
+        if i.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let i = i.unwrap();
+    // A picture tile does nothing.
+    let pic = h.read(|r| r.lib.entries.iter().position(|e| e.kind == crate::media::Kind::Image)).unwrap();
+    h.update(|r, cx| r.hover_tile(Some(pic), 96, cx));
+    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    h.settle();
+    assert!(h.read(|r| r.tile_play.is_none()));
+    // A video starts only after the pointer rested on it.
+    h.update(|r, cx| r.hover_tile(Some(i), 96, cx));
+    assert!(h.read(|r| r.tile_play.is_none()), "not at once");
+    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    let mut frame = false;
+    for _ in 0..200 {
+        h.settle();
+        frame = h.read(|r| r.tile_play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some()));
+        if frame {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(frame, "the tile shows the playing video");
+    h.update(|r, cx| r.hover_tile(None, 0, cx));
+    assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
+}

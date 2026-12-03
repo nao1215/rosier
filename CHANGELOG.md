@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Videos start where you stopped them. Ones stopped part way are listed under Continue watching in the sidebar, the most recent first; a video watched to the end starts over next time.
 - Video tiles show the length, read once in the background, and a bar for how far you got.
 - Audio tracks and subtitles can be switched from the button in the video controls, or with C (subtitles) and A (audio). Track names show the language by name.
+- A video tile plays, muted, while the pointer rests on it in the library (one at a time).
 - Hovering the seek bar shows the frame at that point. Chapters show as notches on the seek bar, and PgUp / PgDn jump between them.
 - The seek bar shows which parts of a video you watch most, from your own viewing: a ridge appears once part of it has been watched again.
 - Pictures cross-fade into the next one, in slideshows and when stepping. A button in the picture controls turns it off, and the choice is remembered.

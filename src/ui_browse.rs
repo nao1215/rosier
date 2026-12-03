@@ -761,7 +761,9 @@ impl Rosier {
     fn tile(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let entry = &self.lib.entries[i];
         let side = self.cell_w - theme::TILE_GAP;
-        let thumb = match self.thumbs.get(i) {
+        // A video under the resting pointer plays in place of its still.
+        let playing = self.tile_play.as_ref().filter(|tp| tp.entry == i).and_then(|tp| tp.frame.as_ref());
+        let thumb = match playing.or(self.thumbs.get(i)) {
             Some(image) => {
                 // Cover: the shorter side fills the tile and the tile clips
                 // the rest. Sized by hand; object_fit did not constrain.
@@ -878,6 +880,16 @@ impl Rosier {
                     .border_color(theme::accent())
                     .child(div().size_full().border_1().border_color(gpui::rgba(0x00000080)))
             }))
+            .when(entry.kind == Kind::Video, |d| {
+                d.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    let side_px = (side * 2.0).min(640.0) as u32;
+                    if *hovered {
+                        this.hover_tile(Some(i), side_px, cx);
+                    } else if this.tile_hovered == Some(i) {
+                        this.hover_tile(None, 0, cx);
+                    }
+                }))
+            })
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 // Click plays the file in the pane being picked for, or else
                 // in the focused pane.
