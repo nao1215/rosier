@@ -40,6 +40,8 @@ wait 400
 shot synced
 move 900 12
 key y
+# The controls fade 2.5 s after the pointer last moved.
+wait 3500
 key 4
 idle
 shot split-4
