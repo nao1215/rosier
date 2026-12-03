@@ -75,6 +75,7 @@ help-chapter = Vorheriges, nächstes Kapitel
 help-subs = Untertitel
 help-audio = Tonspur
 help-volume = Lautstärke
+help-wheelbar = Über Zeitleiste oder Lautstärke: ±5 s, ±5
 help-mute = Diesen Bereich stumm schalten oder wieder hören
 help-interval = Diashow-Intervall
 help-nextpane = Nächster Bereich

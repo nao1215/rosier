@@ -76,6 +76,7 @@ help-chapter = Предыдущая, следующая глава
 help-subs = Субтитры
 help-audio = Звуковая дорожка
 help-volume = Громкость
+help-wheelbar = Над шкалой или громкостью: ±5 с, ±5
 help-mute = Выключить или включить звук этой панели
 help-interval = Интервал слайд-шоу
 help-nextpane = Следующая панель

@@ -219,6 +219,12 @@ pub struct Rosier {
     /// Pane under the pointer and when the pointer last moved; controls
     /// and the cursor hide after CONTROLS_IDLE without movement.
     pub(crate) hover_pane: Option<usize>,
+    /// Touchpad scrolling not yet worth a whole wheel notch.
+    pub(crate) wheel_rest: f32,
+    /// Where the press that last closed a menu from outside went down.
+    /// A press on the menu's own button closes it that way first; its
+    /// click must not open it again.
+    pub(crate) menu_closed_at: Option<gpui::Point<gpui::Pixels>>,
     pointer_moved_at: Instant,
     /// Whether controls were drawn in the last frame (for the idle timer).
     pub(crate) controls_shown: bool,
@@ -325,6 +331,8 @@ impl Rosier {
             main_window: None,
             pip: None,
             hover_pane: None,
+            wheel_rest: 0.0,
+            menu_closed_at: None,
             pointer_moved_at: Instant::now(),
             controls_shown: false,
             split: 1,
@@ -1572,6 +1580,18 @@ impl Rosier {
             self.update_detail(ix, cx);
         }
         cx.notify();
+    }
+
+    /// A menu closed by a press outside it notes where the press went down.
+    pub(crate) fn menu_closed_by(&mut self, ev: &gpui::MouseDownEvent) {
+        self.menu_closed_at = Some(ev.position);
+    }
+
+    /// Whether `ev`, a click on a menu's button, is the press that just
+    /// closed that menu: the click then leaves it closed.
+    pub(crate) fn click_closed_a_menu(&mut self, ev: &gpui::ClickEvent) -> bool {
+        let closed = self.menu_closed_at.take();
+        matches!(ev, gpui::ClickEvent::Mouse(m) if Some(m.down.position) == closed)
     }
 
     /// The fit menu: how pane `ix`'s picture fills it. The zoom starts over

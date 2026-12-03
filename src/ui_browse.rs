@@ -502,8 +502,9 @@ impl Rosier {
                             .justify_center()
                             .when(self.lang_menu, |b| b.bg(theme::raised_active()))
                             .child(icon(Icon::Languages, 16.0, theme::text_dim()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.lang_menu = !this.lang_menu;
+                            .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
+                                let closed = this.click_closed_a_menu(ev);
+                                this.lang_menu = !this.lang_menu && !closed;
                                 cx.notify();
                             })),
                     ),
@@ -526,7 +527,8 @@ impl Rosier {
                     .border_1()
                     .border_color(theme::glass_edge())
                     .shadow_lg()
-                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
+                        this.menu_closed_by(ev);
                         this.lang_menu = false;
                         cx.notify();
                     }))

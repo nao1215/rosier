@@ -129,7 +129,8 @@ Press `?` in rosier for the full list.
 | PgUp, PgDn | Page up, down | Previous, next chapter |
 | Enter | Open | |
 | Space | | Play, pause, start a slideshow |
-| Ctrl + wheel / wheel | Tile size | Zoom |
+| Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the volume ±5 |
+| Ctrl + wheel | Tile size | Zoom |
 | Ctrl + 1 to 5, Ctrl + 0 | Stars, none | Stars, none |
 | 0 | | Chosen fit or actual size |
 | M | | Mute or unmute the pane |

@@ -320,15 +320,24 @@ impl Rosier {
                     cx.notify();
                 }
             }))
-            // Wheel zooms around the pointer; drag pans while zoomed in.
+            // Wheel goes to the previous or next item; Ctrl + wheel zooms a
+            // picture around the pointer. Drag pans while zoomed in.
             .on_scroll_wheel(cx.listener(move |this, ev: &gpui::ScrollWheelEvent, _, cx| {
-                let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
-                if dy == 0.0 {
+                if ev.modifiers.control || ev.modifiers.platform {
+                    let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
+                    if dy == 0.0 || this.panes[ix].video.is_some() {
+                        return;
+                    }
+                    let (x, y, w, h) = this.panes[ix].rect;
+                    let at = (f32::from(ev.position.x) - (x + w / 2.0), f32::from(ev.position.y) - (y + h / 2.0));
+                    this.zoom_pane(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, at, cx);
                     return;
                 }
-                let (x, y, w, h) = this.panes[ix].rect;
-                let at = (f32::from(ev.position.x) - (x + w / 2.0), f32::from(ev.position.y) - (y + h / 2.0));
-                this.zoom_pane(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, at, cx);
+                let n = notches(&mut this.wheel_rest, &ev.delta);
+                if n != 0 {
+                    // Wheel up (away from the user) goes back.
+                    this.advance(ix, -n as isize, cx);
+                }
             }))
             .on_mouse_down(
                 MouseButton::Left,
@@ -647,8 +656,9 @@ impl Rosier {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx)))
             }))
             .child(toggle_btn(format!("fit-{ix}").into(), Icon::Fit, self.fit_menu == Some(ix), "tip.fit").on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.fit_menu = if this.fit_menu == Some(ix) { None } else { Some(ix) };
+                cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                    let closed = this.click_closed_a_menu(ev);
+                    this.fit_menu = if this.fit_menu == Some(ix) || closed { None } else { Some(ix) };
                     cx.notify();
                 }),
             ))
@@ -679,8 +689,9 @@ impl Rosier {
         if is_video && has_tracks {
             let open = self.track_menu == Some(ix);
             row = row.child(toggle_btn(format!("tracks-{ix}").into(), Icon::Captions, open, "tip.tracks").on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.track_menu = if this.track_menu == Some(ix) { None } else { Some(ix) };
+                cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                    let closed = this.click_closed_a_menu(ev);
+                    this.track_menu = if this.track_menu == Some(ix) || closed { None } else { Some(ix) };
                     cx.notify();
                 }),
             ));
@@ -697,14 +708,30 @@ impl Rosier {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_mute(ix, cx))),
                 )
-                .child(div().flex_none().w(px(72.0)).child(self.slider(
-                    format!("vol-{ix}").into(),
-                    pane.volume / 100.0,
-                    SliderStyle::on_glass(),
-                    None,
-                    cx,
-                    move |this, f| this.panes[ix].set_volume(f * 100.0),
-                )));
+                .child(
+                    div()
+                        .id(("vol-wrap", ix))
+                        .flex_none()
+                        .w(px(72.0))
+                        .child(self.slider(
+                            format!("vol-{ix}").into(),
+                            pane.volume / 100.0,
+                            SliderStyle::on_glass(),
+                            None,
+                            cx,
+                            move |this, f| this.panes[ix].set_volume(f * 100.0),
+                        ))
+                        // Wheel over the slider: louder or quieter by 5.
+                        .on_scroll_wheel(cx.listener(move |this, ev: &gpui::ScrollWheelEvent, _, cx| {
+                            cx.stop_propagation();
+                            let n = notches(&mut this.wheel_rest, &ev.delta);
+                            if n != 0 {
+                                let p = &mut this.panes[ix];
+                                p.set_volume(p.volume + 5.0 * n as f64);
+                                cx.notify();
+                            }
+                        })),
+                );
         }
 
         div()
@@ -796,6 +823,15 @@ impl Rosier {
                     this.hover_seek(ix, None, cx);
                 }
             }))
+            // Wheel over the seek bar: 5 s forward (up) or back (down).
+            .on_scroll_wheel(cx.listener(move |this, ev: &gpui::ScrollWheelEvent, _, cx| {
+                cx.stop_propagation();
+                let n = notches(&mut this.wheel_rest, &ev.delta);
+                if n != 0 {
+                    this.seek_pane_by(ix, 5.0 * n as f64);
+                    cx.notify();
+                }
+            }))
             .into_any_element()
     }
 
@@ -818,7 +854,8 @@ impl Rosier {
             .border_1()
             .border_color(theme::glass_edge())
             .shadow_lg()
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+            .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
+                this.menu_closed_by(ev);
                 this.fit_menu = None;
                 cx.notify();
             }))
@@ -894,7 +931,8 @@ impl Rosier {
             .border_1()
             .border_color(theme::glass_edge())
             .shadow_lg()
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+            .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
+                this.menu_closed_by(ev);
                 this.track_menu = None;
                 cx.notify();
             }));
@@ -989,6 +1027,16 @@ impl Rosier {
             .into_any_element()
     }
 
+    /// Seeks video pane `ix` by `secs` (negative goes back).
+    pub(crate) fn seek_pane_by(&mut self, ix: usize, secs: f64) {
+        let p = &mut self.panes[ix];
+        let (pos, dur) = p.time;
+        if let Some(v) = &p.video {
+            v.seek(secs);
+            p.time.0 = (pos + secs).clamp(0.0, dur.max(0.0));
+        }
+    }
+
     pub(crate) fn seek_pane(&mut self, ix: usize, f: f64) {
         let p = &mut self.panes[ix];
         let dur = p.time.1;
@@ -1000,6 +1048,34 @@ impl Rosier {
         }
     }
 }
+
+/// Whole wheel notches in `delta`, up (away from the user) positive. A
+/// mouse wheel reports lines, one notch each; a touchpad reports pixels,
+/// which add up in `rest` until they make a notch, so a light swipe does
+/// not skip several items.
+pub(crate) fn notches(rest: &mut f32, delta: &gpui::ScrollDelta) -> i32 {
+    match delta {
+        gpui::ScrollDelta::Lines(p) => {
+            *rest = 0.0;
+            if p.y > 0.0 {
+                1
+            } else if p.y < 0.0 {
+                -1
+            } else {
+                0
+            }
+        }
+        gpui::ScrollDelta::Pixels(p) => {
+            *rest += f32::from(p.y);
+            let n = (*rest / WHEEL_NOTCH_PX).trunc();
+            *rest -= n * WHEEL_NOTCH_PX;
+            n as i32
+        }
+    }
+}
+
+/// Touchpad travel that counts as one wheel notch.
+const WHEEL_NOTCH_PX: f32 = 60.0;
 
 fn focus_ring() -> gpui::Div {
     div().absolute().top_0().left_0().size_full().border_2().border_color(theme::accent())
@@ -1078,6 +1154,21 @@ fn language_name(code: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wheel_notch_is_one_step_and_touchpad_travel_adds_up() {
+        let mut rest = 0.0;
+        let lines = |y: f32| gpui::ScrollDelta::Lines(gpui::point(0.0, y));
+        let pixels = |y: f32| gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(y)));
+        assert_eq!(notches(&mut rest, &lines(3.0)), 1, "a notch is one step however many lines");
+        assert_eq!(notches(&mut rest, &lines(-1.0)), -1);
+        assert_eq!(notches(&mut rest, &lines(0.0)), 0);
+        assert_eq!(notches(&mut rest, &pixels(-25.0)), 0);
+        assert_eq!(notches(&mut rest, &pixels(-25.0)), 0);
+        assert_eq!(notches(&mut rest, &pixels(-25.0)), -1, "75 px make one notch");
+        assert_eq!(notches(&mut rest, &pixels(130.0)), 1, "-15 + 130 = 115: one notch, 55 left");
+        assert_eq!(notches(&mut rest, &pixels(70.0)), 2, "55 + 70 = 125: two");
+    }
 
     fn track(id: i64, lang: Option<&str>, title: Option<&str>) -> Track {
         Track {
