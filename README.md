@@ -37,7 +37,7 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 | Pictures | JPEG, PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant |
 | Video | Anything libmpv plays; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
 | Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
-| Library | Favorites, hidden folders, new files appear while it runs, drag and drop |
+| Library | Favorites, stars (1 to 5), hidden folders, new files appear while it runs, drag and drop |
 | Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
 
 Measured on an AMD Ryzen AI Max+ 395 (32 threads):
@@ -130,6 +130,7 @@ Press `?` in rosier for the full list.
 | Enter | Open | |
 | Space | | Play, pause, start a slideshow |
 | Ctrl + wheel / wheel | Tile size | Zoom |
+| Ctrl + 1 to 5, Ctrl + 0 | Stars, none | Stars, none |
 | 0 | | Fit or actual size |
 | `[` `]` | | Back or forward 10 s |
 | `,` `.` | | One frame back or forward |
