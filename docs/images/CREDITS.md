@@ -198,3 +198,64 @@ Unsplash photos, [Unsplash License](https://unsplash.com/license):
 - <https://unsplash.com/photos/s3aDHKxHZSc>
 - <https://unsplash.com/photos/Ef3AOkt6hHg>
 - <https://unsplash.com/photos/x-5gD8z8d0o>
+
+## Pictures added in v0.4
+
+The library, owls, compare, book and info pictures show these photos from Wikimedia Commons. The photo book is a CBZ made for the README from the Atacama photos below, each cropped to a portrait page.
+
+### Flowers and fruit (transparent backgrounds)
+
+| Picture | Author | License |
+|:--|:--|:--|
+| [Blue Flower Transparent Background.png](https://commons.wikimedia.org/wiki/File:Blue_Flower_Transparent_Background.png) | The People's Internet | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) |
+| [Bosje bloemen.png](https://commons.wikimedia.org/wiki/File:Bosje_bloemen.png) | Delphine Ménard – notafish | [CC BY-SA 3.0](http://creativecommons.org/licenses/by-sa/3.0/) |
+| [Cactus flower extracted.png](https://commons.wikimedia.org/wiki/File:Cactus_flower_extracted.png) | Andrikkos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) |
+| [Erdbeerkuchen.png](https://commons.wikimedia.org/wiki/File:Erdbeerkuchen.png) | Ecelan | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Rasberries.png](https://commons.wikimedia.org/wiki/File:Rasberries.png) | Tiia Monto | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
+| [SunflowerIMG 2257 WP2.png](https://commons.wikimedia.org/wiki/File:SunflowerIMG_2257_WP2.png) | Atsme (Betty Wills) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+
+### Animals
+
+| Picture | Author | License |
+|:--|:--|:--|
+| [Alaska Red Fox (Vulpes vulpes).jpg](https://commons.wikimedia.org/wiki/File:Alaska_Red_Fox_(Vulpes_vulpes).jpg) | Gregory "Slobirdr" Smith | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) |
+| [Alcedo azurea - Julatten.jpg](https://commons.wikimedia.org/wiki/File:Alcedo_azurea_-_Julatten.jpg) | JJ Harrison (https://www.jjharrison.com.au/) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0) |
+| [Lynx kitten.jpg](https://commons.wikimedia.org/wiki/File:Lynx_kitten.jpg) | taken by Bernard Landgraf | [CC BY-SA 3.0](http://creativecommons.org/licenses/by-sa/3.0/) |
+| [Mlade lisice u rupi.jpg](https://commons.wikimedia.org/wiki/File:Mlade_lisice_u_rupi.jpg) | Divlja Srbija | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Portrait of a red fox in Rautas fjällurskog.jpg](https://commons.wikimedia.org/wiki/File:Portrait_of_a_red_fox_in_Rautas_fj%C3%A4llurskog.jpg) | ClaudiaTen | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Red fox catches a vole - Tolyatti, Russia.jpg](https://commons.wikimedia.org/wiki/File:Red_fox_catches_a_vole_-_Tolyatti,_Russia.jpg) | Andrey Gulivanov | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) |
+
+### Owls
+
+| Picture | Author | License |
+|:--|:--|:--|
+| [004 Great horned owl under a Pink Ipê tree in Encontro das Águas State Park Photo by Giles Laurent.jpg](https://commons.wikimedia.org/wiki/File:004_Great_horned_owl_under_a_Pink_Ip%C3%AA_tree_in_Encontro_das_%C3%81guas_State_Park_Photo_by_Giles_Laurent.jpg) | Giles Laurent | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Asian Barn Owl in Joka June 2024 by Tisha Mukherjee 01.jpg](https://commons.wikimedia.org/wiki/File:Asian_Barn_Owl_in_Joka_June_2024_by_Tisha_Mukherjee_01.jpg) | Tisha Mukherjee | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Barred Owl forest canopy Seattle Washington 2026.jpg](https://commons.wikimedia.org/wiki/File:Barred_Owl_forest_canopy_Seattle_Washington_2026.jpg) | Guywelch2000 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) |
+| [Eurasian eagle-owl (44034).jpg](https://commons.wikimedia.org/wiki/File:Eurasian_eagle-owl_(44034).jpg) | Rhododendrites | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Eurasian eagle-owl (44088).jpg](https://commons.wikimedia.org/wiki/File:Eurasian_eagle-owl_(44088).jpg) | Rhododendrites | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Northern hawk owl with pray (Surnia ulula).jpg](https://commons.wikimedia.org/wiki/File:Northern_hawk_owl_with_pray_(Surnia_ulula).jpg) | Hobbyfotowiki | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) |
+| [Short-eared Owl 5.jpg](https://commons.wikimedia.org/wiki/File:Short-eared_Owl_5.jpg) | Manojkiri photography | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Southern burrowing owl (Athene cunicularia cunicularia) Colonia.jpg](https://commons.wikimedia.org/wiki/File:Southern_burrowing_owl_(Athene_cunicularia_cunicularia)_Colonia.jpg) | Charles J. Sharp | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+
+### Atacama and the Altiplano
+
+| Picture | Author | License |
+|:--|:--|:--|
+| [Catedrales de Tara, Chile, 2016-02-07, DD 61.JPG](https://commons.wikimedia.org/wiki/File:Catedrales_de_Tara,_Chile,_2016-02-07,_DD_61.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Catedrales de Tara, Chile, 2016-02-07, DD 62.JPG](https://commons.wikimedia.org/wiki/File:Catedrales_de_Tara,_Chile,_2016-02-07,_DD_62.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Cerro Aucanquilcha, Chile, 2016-02-10, DD 15.JPG](https://commons.wikimedia.org/wiki/File:Cerro_Aucanquilcha,_Chile,_2016-02-10,_DD_15.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Cerro del Azufre, Chile, 2016-02-09, DD 37.JPG](https://commons.wikimedia.org/wiki/File:Cerro_del_Azufre,_Chile,_2016-02-09,_DD_37.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Duna Mayor, Valle de la Luna, San Pedro de Atacama, Chile, 2016-02-01, DD 164.JPG](https://commons.wikimedia.org/wiki/File:Duna_Mayor,_Valle_de_la_Luna,_San_Pedro_de_Atacama,_Chile,_2016-02-01,_DD_164.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Ferrocarril en el salar de Ascotán, Chile, 2016-02-09, DD 45.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Ascot%C3%A1n,_Chile,_2016-02-09,_DD_45.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Ferrocarril en el salar de Ascotán, Chile, 2016-02-09, DD 46.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Ascot%C3%A1n,_Chile,_2016-02-09,_DD_46.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Ferrocarril en el salar de Carcote, Chile, 2016-02-09, DD 70.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Carcote,_Chile,_2016-02-09,_DD_70.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Ferrocarril en el salar de Carcote, Chile, 2016-02-09, DD 71.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Carcote,_Chile,_2016-02-09,_DD_71.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Flamenco andino (Phoenicoparrus andinus), Laguna Colorada, Bolivia, 2016-02-02, DD 97.JPG](https://commons.wikimedia.org/wiki/File:Flamenco_andino_(Phoenicoparrus_andinus),_Laguna_Colorada,_Bolivia,_2016-02-02,_DD_97.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Géiseres Sol de Mañana, Bolivia, 2016-02-02, DD 56.JPG](https://commons.wikimedia.org/wiki/File:G%C3%A9iseres_Sol_de_Ma%C3%B1ana,_Bolivia,_2016-02-02,_DD_56.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Géiseres del Tatio, Atacama, Chile, 2016-02-01, DD 24-26 HDR.JPG](https://commons.wikimedia.org/wiki/File:G%C3%A9iseres_del_Tatio,_Atacama,_Chile,_2016-02-01,_DD_24-26_HDR.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Géiseres del Tatio, Atacama, Chile, 2016-02-01, DD 36-38 HDR.JPG](https://commons.wikimedia.org/wiki/File:G%C3%A9iseres_del_Tatio,_Atacama,_Chile,_2016-02-01,_DD_36-38_HDR.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+
+### Illustration
+
+The 4K street illustration (picture-4k.jpg and picture-4k-zoomed.jpg) was made for this README with an image model and is covered by the project license.
