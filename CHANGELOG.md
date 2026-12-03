@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - rosier opens where you left off: the panes, the file each pane showed, its shuffle, interval, volume and speed, and the library's folder, filters, sort and tile size.
 - Drop a folder or a picture or video on the window to open it. A file dropped on a pane plays there; one from outside the library brings its folder in first. On the first screen, dropped folders (or a file's folder) join the list to open.
 - Every release archive carries the licenses of what is built into it: THIRD_PARTY_LICENSES.html for the Rust crates, and third_party/ for libjpeg-turbo, the GPL and LGPL texts of libmpv and FFmpeg, and links to the source of the bundled libmpv and its libraries (checked to open when the release is built).
+- Videos start where you stopped them. Ones stopped part way are listed under Continue watching in the sidebar, the most recent first; a video watched to the end starts over next time.
+- Video tiles show the length, read once in the background, and a bar for how far you got.
+- Audio tracks and subtitles can be switched from the button in the video controls, or with C (subtitles) and A (audio). Track names show the language by name.
 - A sponsor button (the heart next to Add folder) says in one line that rosier is free and that development can be supported on GitHub Sponsors, which it opens in the browser.
 
 ### Changed

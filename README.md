@@ -34,6 +34,8 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 - Favorites, and folders you can hide from the library.
 - Pictures: JPEG, PNG, GIF and WebP (animations play), BMP, TIFF, and through libmpv AVIF, HEIC and JPEG XL. Video: anything libmpv plays, at 0.25× to 4× or frame by frame.
 - rosier opens where you left off: the panes, the file each one showed, and the library view.
+- Videos start where you stopped them, and the ones you stopped part way are listed under Continue watching. Tiles show each video's length and how far you got.
+- Switch audio tracks and subtitles, including subtitle files next to the video.
 - Drop a folder or a file on the window to open it, from the first screen on; a file dropped on a pane plays there.
 - Languages: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português (Brasil), Français, Deutsch, Italiano and Русский. rosier starts in the system language, and the sidebar switches it.
 
@@ -102,6 +104,7 @@ Press `?` in rosier for the full list.
 | `[` `]` | | Back or forward 10 s |
 | `,` `.` | | One frame back or forward |
 | `<` `>` | | Slower, faster (Backspace: normal) |
+| C, A | | Next subtitles, next audio track |
 | 1, 2, 4 | Panes | Panes |
 | P | Picture in picture | Picture in picture |
 | F11 | Full screen | Full screen |
