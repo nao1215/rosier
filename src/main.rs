@@ -36,7 +36,7 @@ mod ui_tests;
 mod video;
 mod watch;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 
@@ -72,14 +72,10 @@ fn parse_args(args: Vec<String>) -> Command {
         Some("install-desktop") => Command::InstallDesktop,
         #[cfg(feature = "devtools")]
         Some(cmd) if bench::COMMANDS.contains(&cmd) => Command::Bench(cmd.to_string(), args[1..].to_vec()),
-        // Folders on the command line are added to the library; for a
-        // file (also from "Open with" in a file manager), its folder is.
-        _ => Command::Open(
-            args.into_iter()
-                .map(PathBuf::from)
-                .filter_map(|p| if p.is_dir() { Some(p) } else { p.parent().map(Path::to_path_buf) })
-                .collect(),
-        ),
+        // Folders on the command line are added to the library. A file
+        // (double-clicked, or "Open with" in a file manager) adds its folder
+        // and opens in the viewer (see `Rosier::new`).
+        _ => Command::Open(args.into_iter().map(PathBuf::from).collect()),
     }
 }
 
@@ -163,8 +159,8 @@ mod tests {
         let file = dir.join("rosier-args-test-file.jpg");
         assert_eq!(
             parse_args(vec![dir.display().to_string(), file.display().to_string()]),
-            Command::Open(vec![dir.clone(), dir]),
-            "a file opens its folder"
+            Command::Open(vec![dir, file]),
+            "folders and files are passed on as given"
         );
     }
 }

@@ -159,6 +159,22 @@ impl Harness {
     }
 }
 
+/// Double-clicking a photo (rosier started with the file) opens that photo,
+/// not the library.
+#[gpui::test]
+fn a_file_on_the_command_line_opens_in_the_viewer(cx: &mut TestAppContext) {
+    let dir = TempDir::new("app");
+    let src = library(&dir.0);
+    let file = src.join("trip/img_3.jpg");
+    let mut h = Harness::open_in(cx, dir, vec![file.clone()]);
+    assert!(h.wait_frame(0), "the photo is shown");
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(file.canonicalize().unwrap()));
+    // Its folder is the library, once.
+    assert_eq!(h.read(|r| r.lib.sources.len()), 1);
+}
+
 #[gpui::test]
 fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
