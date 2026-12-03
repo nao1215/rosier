@@ -498,10 +498,13 @@ impl Rosier {
             img(g.clone()).absolute().top_0().left_0().size_full().rounded_full().object_fit(gpui::ObjectFit::Fill)
         });
 
+        // Tooltips only while the bar is on screen: one left over from a
+        // pointer that stopped on a button would float over a faded bar.
+        let shown = self.controls_visible(ix);
         let round_btn = |id: SharedString, ic: Icon, size: f32, tip: &'static str| {
             div()
                 .id(id)
-                .tooltip(crate::ui::tip(t(tip)))
+                .when(shown, |d| d.tooltip(crate::ui::tip(t(tip))))
                 .size(px(32.0))
                 .flex_none()
                 .flex()
@@ -515,7 +518,7 @@ impl Rosier {
         let toggle_btn = |id: SharedString, ic: Icon, on: bool, tip: &'static str| {
             div()
                 .id(id)
-                .tooltip(crate::ui::tip(t(tip)))
+                .when(shown, |d| d.tooltip(crate::ui::tip(t(tip))))
                 .size(px(32.0))
                 .flex_none()
                 .flex()
@@ -574,7 +577,7 @@ impl Rosier {
             let step_btn = |id: SharedString, ic: Icon, tip: &'static str| {
                 div()
                     .id(id)
-                    .tooltip(crate::ui::tip(t(tip)))
+                    .when(shown, |d| d.tooltip(crate::ui::tip(t(tip))))
                     .size(px(24.0))
                     .flex_none()
                     .flex()
