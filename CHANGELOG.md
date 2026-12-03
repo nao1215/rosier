@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
 ### Added
 
 - Books: comic archives (ZIP, CBZ) and picture EPUBs show as one tile with their cover, a book mark and the page count, and open as a book: the cover alone, then two pages side by side, read right to left. B or the book button on the player bar switches between one page and two, and the menu sets the reading direction. A folder of scans can be read the same way (B turns book view on for it). The choice is kept per folder and per book. Text EPUBs, RAR and 7z are not read.
@@ -21,7 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Info panel: I (or the button on the player bar) shows the file name, pixel size and file size, and what the camera recorded: camera, lens, aperture, shutter speed, ISO, focal length and when it was taken.
 - Transparent parts of pictures (PNG, WebP, GIF, TIFF, SVG, PSD) show a dark checkerboard, in the viewer and on the tiles, instead of vanishing into the black background.
 - Pictures larger than 8K show their own pixels when zoomed in: past what the whole view holds, the visible part is cut from the full-size picture at screen resolution and follows zoom and pan (up to 250 megapixels; larger ones at that size).
-
 - Every pane plays its own sound; the speaker button (or M) mutes a pane and lets it be heard again. Before, only the selected pane played sound and the speaker could not be clicked.
 - Resting the pointer on a button says what it does.
 - The status bar says when files were added to or removed from the library while Rosier runs.
@@ -105,7 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/nao1215/rosier/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/nao1215/rosier/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/nao1215/rosier/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/nao1215/rosier/releases/tag/v0.1.0
