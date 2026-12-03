@@ -3,8 +3,14 @@ name: Release Smoke
 # Builds the release archives the way release.yml does, without a tag and
 # without publishing, so a packaging regression (a binary that needs a newer
 # glibc, a libmpv that no longer downloads or loads, a macOS bundle that still
-# points into Homebrew) shows up on the pull request instead of halfway
-# through a release. Both call build-artifacts.yml, so they cannot drift.
+# points into Homebrew) shows up before the tag instead of halfway through a
+# release. Both call build-artifacts.yml, so they cannot drift.
+#
+# On pull requests the four builds run only when the pull request changes the
+# version (Cargo.toml's version, or a new ## [x.y.z] section in the
+# changelog), so every release pull request is held to them whatever its
+# branch is called, and other pull requests do not wait 10 to 18 minutes.
+# After every merge to main they run as well.
 
 on:
   workflow_dispatch:
@@ -28,26 +34,11 @@ on:
       - ".github/workflows/build-artifacts.yml"
       - ".github/workflows/release.yml"
       - ".github/workflows/release-smoke.yml"
+  # Every pull request, so "release ok" (a required check) always reports;
+  # the archives are built only when the version changes (a release pull
+  # request), see the config job.
   pull_request:
     branches: [main]
-    paths:
-      - "src/**"
-      - "assets/**"
-      - "locales/**"
-      - "third_party/**"
-      - "build.rs"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "CHANGELOG.md"
-      - "packaging/**"
-      - "about.toml"
-      - "about.hbs"
-      - ".github/actions/setup-build/**"
-      - ".github/scripts/release-notes.sh"
-      - ".github/workflows/build-artifacts.yml"
-      - ".github/workflows/release.yml"
-      - ".github/workflows/release-smoke.yml"
 
 concurrency:
   group: release-smoke-${{ github.ref }}
@@ -62,10 +53,28 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.read.outputs.tag }}
+      build: ${{ steps.release.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Is this a release pull request
+        id: release
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.sha }}
+        run: |
+          if [ "${EVENT}" != pull_request ]; then
+            echo "build=true" >> "${GITHUB_OUTPUT}"
+          elif git diff "${BASE}" "${HEAD}" -- Cargo.toml | grep -qE '^[+-]version = ' \
+            || git diff "${BASE}" "${HEAD}" -- CHANGELOG.md | grep -qE '^\+## \[[0-9]'; then
+            echo "build=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "build=false" >> "${GITHUB_OUTPUT}"
+          fi
 
       # The archive names carry the version, so the stand-in tag is
       # v<version> from Cargo.toml.
@@ -91,6 +100,7 @@ jobs:
 
   build:
     needs: config
+    if: needs.config.outputs.build == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/build-artifacts.yml
@@ -99,6 +109,7 @@ jobs:
 
   checksums:
     needs: [config, build]
+    if: needs.config.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -127,3 +138,21 @@ jobs:
           tar tzf "rosier-${TAG}-x86_64-unknown-linux-gnu.tar.gz"
           unzip -l "rosier-${TAG}-x86_64-pc-windows-msvc.zip"
           unzip -l "rosier-${TAG}-aarch64-apple-darwin.zip" | grep -E 'Contents/(MacOS/rosier|Info.plist|Frameworks/libmpv)'
+
+  # The check the branch rule requires (see rust.yml): passes when every job
+  # before it passed or was skipped (not a release pull request).
+  release-ok:
+    name: release ok
+    needs: [config, build, checksums]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "${RESULTS}"
+          for r in ${RESULTS}; do
+            case "${r}" in success|skipped) ;; *) exit 1 ;; esac
+          done
