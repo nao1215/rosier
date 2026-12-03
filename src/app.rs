@@ -257,6 +257,8 @@ pub struct Rosier {
     tile_hover_seq: u64,
     /// The pane whose audio and subtitle menu is open.
     pub(crate) track_menu: Option<usize>,
+    /// The pane whose fit menu is open.
+    pub(crate) fit_menu: Option<usize>,
     /// Whether video lengths are being read in the background.
     probing: bool,
     /// Videos whose length could not be read, not tried again this run.
@@ -344,6 +346,7 @@ impl Rosier {
             tile_hovered: None,
             tile_hover_seq: 0,
             track_menu: None,
+            fit_menu: None,
             probing: false,
             probe_failed: HashSet::new(),
             focus: cx.focus_handle(),
@@ -380,6 +383,7 @@ impl Rosier {
                     file: self.current_path(p),
                     shuffle: p.shuffle,
                     lock_view: p.lock_view,
+                    fit: p.fit,
                     muted: p.muted,
                     interval: p.interval,
                     volume: p.volume,
@@ -457,6 +461,7 @@ impl Rosier {
             pane.source = Some(state.source);
             pane.shuffle = state.shuffle;
             pane.lock_view = state.lock_view;
+            pane.fit = state.fit;
             pane.muted = state.muted;
             pane.interval = state.interval;
             pane.volume = state.volume;
@@ -1566,6 +1571,29 @@ impl Rosier {
             }
             self.update_detail(ix, cx);
         }
+        cx.notify();
+    }
+
+    /// The fit menu: how pane `ix`'s picture fills it. The zoom starts over
+    /// from the new fit.
+    pub(crate) fn set_fit(&mut self, ix: usize, fit: crate::pane::Fit, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        p.fit = fit;
+        p.reset_view();
+        self.fit_menu = None;
+        // Actual size and fill can show more of a big picture than was
+        // decoded: decode again and cut the full-size part as zooming does.
+        let p = &self.panes[ix];
+        if p.video.is_none() && p.full.0 > 0 && p.rect.2 > 0.0 {
+            let base = p.base(p.full.0 as f32, p.full.1 as f32);
+            let need = (base.2.max(base.3) * p.px_size.0 as f32 / p.rect.2).min(crate::pane::WHOLE_MAX as f32) as u32;
+            if need > p.decoded_long + p.decoded_long / 4 {
+                self.panes[ix].decoded_long = need;
+                self.sharpen(ix, need, cx);
+            }
+        }
+        self.update_detail(ix, cx);
+        self.mirror_view(ix, cx);
         cx.notify();
     }
 

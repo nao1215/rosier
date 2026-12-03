@@ -49,6 +49,8 @@ pub struct Pane {
     /// Zoom and pan carry over to the next picture (Z), to compare the
     /// same spot across a series.
     pub lock_view: bool,
+    /// How the picture fills the pane before zoom (the fit menu).
+    pub fit: Fit,
     /// The user muted this pane's sound (every pane plays its own).
     pub muted: bool,
     pub interval: Duration,
@@ -128,6 +130,7 @@ impl Pane {
             slideshow: false,
             shuffle: false,
             lock_view: false,
+            fit: Fit::Contain,
             muted: false,
             interval: DEFAULT_INTERVAL,
             paused: false,
@@ -246,9 +249,11 @@ impl Pane {
             self.reset_view();
             return None;
         }
-        let fit = fit_rect(fw as f32, fh as f32, w, h);
         let scale = self.px_size.0 as f32 / w;
-        self.zoom_by(fw as f32 / (fit.2 * scale), (0.0, 0.0))
+        let base = self.base(fw as f32, fh as f32);
+        // Already one to one: the other way is the whole picture.
+        let target = if self.fit == Fit::Actual { fit_rect(fw as f32, fh as f32, w, h).2 } else { fw as f32 / scale };
+        self.zoom_by(target / base.2, (0.0, 0.0))
     }
 
     /// The play button and Space: on a still image the first press starts
@@ -348,7 +353,14 @@ impl Pane {
             // Snap back to exactly "fit" when passing through it.
             self.reset_view();
         }
-        let need = ((self.px_size.0.max(self.px_size.1) as f32) * new).min(WHOLE_MAX as f32) as u32;
+        // The long side the picture is drawn at on screen, in pixels.
+        let base = self.base(self.full.0 as f32, self.full.1 as f32);
+        let base_px = if self.full.0 > 0 && self.rect.2 > 0.0 {
+            base.2.max(base.3) * self.px_size.0 as f32 / self.rect.2
+        } else {
+            self.px_size.0.max(self.px_size.1) as f32
+        };
+        let need = (base_px * new).min(WHOLE_MAX as f32) as u32;
         if self.video.is_none() && need > self.decoded_long + self.decoded_long / 4 {
             self.decoded_long = need;
             return Some(need);
@@ -369,6 +381,56 @@ pub fn layout(split: usize, side_by_side: bool) -> (usize, usize) {
 
 /// Where media of `iw`x`ih` lands when fitted into `w`x`h`: left, top,
 /// width and height.
+/// How a picture fills its pane before any zoom: the base that the zoom
+/// multiplies (see `base_rect`). Chosen per pane from the player bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fit {
+    /// The whole picture, as large as fits.
+    #[default]
+    Contain,
+    /// The pane filled, the overflow cut off.
+    Cover,
+    /// The pane filled, the picture's proportions ignored.
+    Stretch,
+    /// One picture pixel per screen pixel.
+    Actual,
+}
+
+impl Fit {
+    pub const ALL: [Fit; 4] = [Fit::Contain, Fit::Cover, Fit::Stretch, Fit::Actual];
+
+    /// The word in the session file and the message key's suffix.
+    pub fn key(self) -> &'static str {
+        match self {
+            Fit::Contain => "contain",
+            Fit::Cover => "cover",
+            Fit::Stretch => "stretch",
+            Fit::Actual => "actual",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Fit> {
+        Fit::ALL.into_iter().find(|f| f.key() == k)
+    }
+}
+
+/// Where an `iw`x`ih` picture sits in a `w`x`h` pane under `fit`, before
+/// zoom. `full` is the picture's own size and `px_scale` the screen's
+/// pixels per layout pixel, for actual size.
+pub fn base_rect(fit: Fit, iw: f32, ih: f32, w: f32, h: f32, full: (u32, u32), px_scale: f32) -> (f32, f32, f32, f32) {
+    let (dw, dh) = match fit {
+        Fit::Contain => return fit_rect(iw, ih, w, h),
+        Fit::Cover => {
+            let s = (w / iw.max(1.0)).max(h / ih.max(1.0));
+            (iw * s, ih * s)
+        }
+        Fit::Stretch => (w, h),
+        Fit::Actual if full.0 > 0 && px_scale > 0.0 => (full.0 as f32 / px_scale, full.1 as f32 / px_scale),
+        Fit::Actual => return fit_rect(iw, ih, w, h),
+    };
+    ((w - dw) / 2.0, (h - dh) / 2.0, dw, dh)
+}
+
 pub fn fit_rect(iw: f32, ih: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
     let s = (w / iw.max(1.0)).min(h / ih.max(1.0));
     let (dw, dh) = (iw * s, ih * s);
@@ -428,8 +490,8 @@ impl Pane {
         let sz = frame.size(0);
         let have = i32::from(sz.width).max(i32::from(sz.height)).max(1) as f32;
         let full = self.full.0.max(self.full.1) as f32;
-        let (_, _, w, h) = self.rect;
-        let fit = fit_rect(self.full.0 as f32, self.full.1 as f32, w, h);
+        let (_, _, w, _) = self.rect;
+        let fit = self.base(self.full.0 as f32, self.full.1 as f32);
         let shown = fit.2.max(fit.3) * self.zoom * (self.px_size.0 as f32 / w);
         (full > have * 1.05 && shown > have * 1.05) || self.enlarged()
     }
@@ -444,8 +506,8 @@ impl Pane {
         {
             return false;
         }
-        let (_, _, w, h) = self.rect;
-        let fit = fit_rect(self.full.0 as f32, self.full.1 as f32, w, h);
+        let (_, _, w, _) = self.rect;
+        let fit = self.base(self.full.0 as f32, self.full.1 as f32);
         let shown = fit.2.max(fit.3) * self.zoom * (self.px_size.0 as f32 / w);
         shown / self.full.0.max(self.full.1) as f32 >= NEAREST_FROM
     }
@@ -453,7 +515,14 @@ impl Pane {
     /// Where the picture sits in the pane now (x, y, width, height).
     pub fn placement(&self) -> (f32, f32, f32, f32) {
         let (_, _, w, h) = self.rect;
-        zoomed(fit_rect(self.full.0 as f32, self.full.1 as f32, w, h), w, h, self.zoom, self.pan)
+        zoomed(self.base(self.full.0 as f32, self.full.1 as f32), w, h, self.zoom, self.pan)
+    }
+
+    /// Where an `iw`x`ih` picture sits in this pane under its fit, before
+    /// zoom.
+    pub fn base(&self, iw: f32, ih: f32) -> (f32, f32, f32, f32) {
+        let (_, _, w, h) = self.rect;
+        base_rect(self.fit, iw, ih, w, h, self.full, self.px_size.0 as f32 / w.max(1.0))
     }
 }
 
@@ -692,6 +761,14 @@ mod tests {
     fn media_is_fitted_and_centered() {
         // 2:1 media in a square: full width, centered vertically.
         assert_eq!(fit_rect(200.0, 100.0, 100.0, 100.0), (0.0, 25.0, 100.0, 50.0));
+        // 200x100 in a 100x100 pane, 2 screen pixels per layout pixel.
+        let b = |f| base_rect(f, 200.0, 100.0, 100.0, 100.0, (200, 100), 2.0);
+        assert_eq!(b(Fit::Contain), (0.0, 25.0, 100.0, 50.0), "whole picture");
+        assert_eq!(b(Fit::Cover), (-50.0, 0.0, 200.0, 100.0), "pane filled, sides cut");
+        assert_eq!(b(Fit::Stretch), (0.0, 0.0, 100.0, 100.0), "pane filled, proportions ignored");
+        assert_eq!(b(Fit::Actual), (0.0, 25.0, 100.0, 50.0), "200 picture pixels on 200 screen pixels");
+        assert_eq!(Fit::from_key("cover"), Some(Fit::Cover));
+        assert_eq!(Fit::from_key("nope"), None);
         // Zoom 2 around the center, then pan.
         let fit = fit_rect(200.0, 100.0, 100.0, 100.0);
         assert_eq!(zoomed(fit, 100.0, 100.0, 2.0, (10.0, 0.0)), (-40.0, 0.0, 200.0, 100.0));

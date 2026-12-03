@@ -676,6 +676,32 @@ fn every_pane_keeps_its_sound_until_muted(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right right enter");
+    assert!(h.wait_frame(0));
+    let (w, hgt) = h.read(|r| (r.panes[0].rect.2, r.panes[0].rect.3));
+    // Stretch: the picture covers the whole pane.
+    h.update(|r, cx| r.set_fit(0, crate::pane::Fit::Stretch, cx));
+    let p = h.read(|r| r.panes[0].placement());
+    assert_eq!((p.2, p.3), (w, hgt));
+    // Actual size: one picture pixel per screen pixel; 0 goes to the whole
+    // picture and back.
+    h.update(|r, cx| r.set_fit(0, crate::pane::Fit::Actual, cx));
+    let (full, scale) = h.read(|r| (r.panes[0].full, r.panes[0].px_size.0 as f32 / r.panes[0].rect.2));
+    let p = h.read(|r| r.panes[0].placement());
+    assert!((p.2 * scale - full.0 as f32).abs() < 1.0, "{p:?} for {full:?}");
+    h.keys("0");
+    assert!(h.read(|r| r.panes[0].zoom) != 1.0);
+    h.keys("0");
+    assert_eq!(h.read(|r| r.panes[0].zoom), 1.0);
+    // Kept for the next picture in that pane.
+    h.keys("right");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].fit), crate::pane::Fit::Actual);
+}
+
+#[gpui::test]
 fn the_last_session_comes_back(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());
