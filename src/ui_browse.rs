@@ -19,14 +19,16 @@ impl Rosier {
         let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
         (self.cols, self.cell_w) = grid::columns(avail, self.tile_size, theme::TILE_GAP);
         self.grid_h = f32::from(vp.height) - self.titlebar_h - 2.0 * theme::GUTTER - theme::STATUS_H - 16.0;
-        self.update_ambient(cx);
         // Thumbnails at least as sharp as the tiles they fill.
         let side = crate::thumb::side_for(self.cell_w * window.scale_factor());
         self.set_thumb_side(side, cx);
         self.ensure_rows();
         // Rows are laid out after this returns; send their wanted thumbnails
         // to the workers once the frame is done.
-        cx.defer_in(window, |this, _, _| this.flush_wanted());
+        cx.defer_in(window, |this, _, cx| {
+            this.flush_wanted();
+            this.update_ambient(cx);
+        });
 
         // Rows drawn this frame say which tiles are on screen.
         self.thumbs.begin_frame();

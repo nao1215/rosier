@@ -77,7 +77,15 @@ Extract the zip and run `rosier.exe`. libmpv is included. The program is unsigne
 
 ### macOS
 
-Unzip and move `Rosier.app` to Applications. libmpv is included. The app is unsigned, so open it the first time by right-clicking it and choosing "Open".
+Unzip and move `Rosier.app` to Applications. libmpv is included. The app is not notarized by Apple, so macOS stops it the first time:
+
+| Step | |
+|:--|:--|
+| 1 | Open Rosier. macOS says it cannot check it; choose Done. |
+| 2 | Open System Settings > Privacy & Security, scroll to Security, and choose Open Anyway next to the message about Rosier. |
+| 3 | Confirm with your password. Rosier opens, and from then on it opens normally. |
+
+On macOS 14 and earlier, right-clicking Rosier.app and choosing Open does the same.
 
 ### From crates.io
 

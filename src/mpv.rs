@@ -483,18 +483,23 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) ->
     ])?;
     p.command(&["loadfile", &path.to_string_lossy()])?;
     let deadline = Instant::now() + Duration::from_secs(15);
-    // The first frame the paused player decodes is the one at `start`.
-    while Instant::now() < deadline {
-        match p.wait_event(Duration::from_millis(5)) {
+    // Wait until the paused player has sought to `start`: a frame ready
+    // before that is from the beginning of the file.
+    loop {
+        match p.wait_event(Duration::from_millis(200)) {
+            Event::Restarted => break,
             Event::Ended | Event::Failed | Event::Shutdown => bail!("mpv could not open the file"),
+            _ if Instant::now() > deadline => bail!("timed out opening the file"),
             _ => {}
         }
-        if p.frame_ready()
-            && let Some((vw, vh)) = p.video_size()
-        {
-            let (w, h) = fit_size(vw, vh, max_long);
+    }
+    let (vw, vh) = p.video_size().ok_or_else(|| anyhow::anyhow!("no video track"))?;
+    let (w, h) = fit_size(vw, vh, max_long);
+    while Instant::now() < deadline {
+        if p.frame_ready() {
             return Ok((p.render(w, h)?, (vw, vh)));
         }
+        p.wait_event(Duration::from_millis(5));
     }
     bail!("timed out waiting for a frame")
 }
