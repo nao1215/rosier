@@ -26,21 +26,19 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 | ![Two pictures, one above the other](docs/images/split-2-stacked.png) | ![Two pictures next to each other](docs/images/split-2-side.png) |
 | Four slideshows at once | Video |
 | ![Four panes, each running its own slideshow](docs/images/split-4-slideshow.gif) | ![A clip playing; the glass control bar appears, the seek bar is dragged, the bar fades](docs/images/video.gif) |
-| Picture in picture | |
-| ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.gif) | |
+| Picture in picture | Video tiles play under the pointer |
+| ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.gif) | ![Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way](docs/images/library-video.gif) |
+| The frame under the pointer on the seek bar | |
+| ![Moving the pointer along the seek bar shows the frame and time at each point](docs/images/seek-preview.gif) | |
 
-- Each pane gets its own folder, slideshow, shuffle and video. Only the selected pane plays sound.
-- Pictures saved into your folders while rosier runs show up right away, so it can sit beside an image generator.
-- Favorites, and folders you can hide from the library.
-- Pictures: JPEG, PNG, GIF and WebP (animations play), BMP, TIFF, and through libmpv AVIF, HEIC and JPEG XL. Video: anything libmpv plays, at 0.25× to 4× or frame by frame.
-- rosier opens where you left off: the panes, the file each one showed, and the library view.
-- Rest the pointer on a video tile and it plays there, muted.
-- Videos start where you stopped them, and the ones you stopped part way are listed under Continue watching. Tiles show each video's length and how far you got.
-- Switch audio tracks and subtitles, including subtitle files next to the video.
-- On the seek bar: the frame under the pointer, a notch at each chapter, and, once you have watched part of a video again, a soft ridge over the parts you watch most.
-- Pictures fade into the next one; a button in the controls turns it off.
-- Drop a folder or a file on the window to open it, from the first screen on; a file dropped on a pane plays there.
-- Languages: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português (Brasil), Français, Deutsch, Italiano and Русский. rosier starts in the system language, and the sidebar switches it.
+| | |
+|:--|:--|
+| Panes | 1, 2 or 4, each with its own folder, slideshow and shuffle; sound from the selected one |
+| Pictures | JPEG, PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL |
+| Video | Anything libmpv plays; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
+| Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
+| Library | Favorites, hidden folders, new files appear while it runs, drag and drop |
+| Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
 
 Measured on an AMD Ryzen AI Max+ 395 (32 threads):
 
