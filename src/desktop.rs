@@ -16,7 +16,26 @@ use std::path::PathBuf;
 
 /// Whether rosier can add itself to the app menu on this system.
 pub fn supported() -> bool {
-    cfg!(any(target_os = "linux", target_os = "freebsd", windows))
+    cfg!(any(target_os = "linux", target_os = "freebsd", windows)) && !packaged()
+}
+
+/// Installed by a package (.deb, .rpm) into /usr, which brings its own menu
+/// entry: one for this user would show Rosier twice.
+fn packaged() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::current_exe().is_ok_and(|e| e.starts_with("/usr/"))
+        && std::path::Path::new("/usr/share/applications/rosier.desktop").exists()
+}
+
+/// The program the menu entry starts: the AppImage file itself when run
+/// from one (the running binary sits in a mount that goes away), otherwise
+/// this binary.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn program() -> std::io::Result<PathBuf> {
+    match std::env::var_os("APPIMAGE") {
+        Some(p) if !p.is_empty() => Ok(PathBuf::from(p)),
+        _ => std::env::current_exe(),
+    }
 }
 
 /// Adds rosier to the app menu (or Start menu) for this user.
@@ -78,7 +97,7 @@ mod imp {
 
     pub fn install() -> anyhow::Result<Vec<PathBuf>> {
         let data = data_dir().ok_or_else(|| anyhow::anyhow!("cannot find the user data directory"))?;
-        let written = write_files(&data, &std::env::current_exe()?)?;
+        let written = write_files(&data, &super::program()?)?;
         refresh_caches(&data);
         Ok(written)
     }
@@ -88,7 +107,7 @@ mod imp {
     /// rebuilds mimeinfo.cache from it. The user's mimeapps.list is never
     /// touched: a default they chose themselves stays.
     pub fn refresh() {
-        let (Some(data), Ok(current)) = (data_dir(), std::env::current_exe()) else { return };
+        let (Some(data), Ok(current)) = (data_dir(), super::program()) else { return };
         let Some(exe) = rewrite_target(&data.join("applications/rosier.desktop"), &current) else { return };
         if write_entry(&data, &exe).is_ok() {
             refresh_caches(&data);

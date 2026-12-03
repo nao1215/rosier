@@ -74,25 +74,36 @@ More from the same machine:
 
 ## Install
 
-Download the archive for your system from [Releases](https://github.com/nao1215/rosier/releases).
+Download the file for your system from [Releases](https://github.com/nao1215/rosier/releases). Every system has an `x86_64` build (Intel and AMD) and an `aarch64` build (ARM: Apple silicon, Snapdragon, Raspberry Pi 5 and the like).
 
 ### Linux
 
-rosier plays video with libmpv from your distribution.
+| Package | For | libmpv (video) |
+|:--|:--|:--|
+| `.deb` | Debian, Ubuntu, Linux Mint | installed with it |
+| `.rpm` | Fedora, openSUSE | installed with it when your repositories have it |
+| `.AppImage` | any distribution | included |
+| `.tar.gz` | any distribution | install it yourself (below) |
+
+Ubuntu and Debian, with the file you downloaded:
 
 ```sh
-sudo apt install libmpv2
+sudo apt install ./rosier-*-x86_64-unknown-linux-gnu.deb
 ```
+
+Fedora:
 
 ```sh
-sudo dnf install mpv-libs
+sudo dnf install ./rosier-*-x86_64-unknown-linux-gnu.rpm
 ```
+
+AppImage: make it executable and run it.
 
 ```sh
-sudo pacman -S mpv
+chmod +x rosier-*-x86_64-unknown-linux-gnu.AppImage
 ```
 
-Extract the archive and run `rosier`. The first screen asks for your folders and adds rosier to the app menu.
+For the `.tar.gz`, install libmpv from your distribution (`libmpv2` on Debian and Ubuntu, `mpv-libs` on Fedora, `mpv` on Arch), extract it and run `rosier`. The first screen asks for your folders; outside a package it also adds rosier to the app menu.
 
 ### Windows
 
@@ -100,7 +111,7 @@ Extract the zip and run `rosier.exe`. libmpv is included. The program is unsigne
 
 ### macOS
 
-Unzip and move `Rosier.app` to Applications. libmpv is included. The app is not notarized by Apple, so macOS stops it the first time:
+Open the `.dmg` and drag Rosier to Applications, or unzip the `.zip` and move `Rosier.app` there. libmpv is included. The app is not notarized by Apple, so macOS stops it the first time:
 
 | Step | |
 |:--|:--|

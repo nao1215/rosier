@@ -53,6 +53,25 @@ moxcms = "0.8"
 # Comic archives and picture EPUBs: reading only, deflate only.
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+# packaging/linux/rpm.sh: `cargo generate-rpm` packs the files it staged
+# under target/rpmroot.
+[package.metadata.generate-rpm]
+name = "rosier"
+summary = "Fast viewer for huge folders of pictures and videos"
+license = "MIT"
+url = "https://github.com/nao1215/rosier"
+assets = [
+    { source = "target/rpmroot/usr/bin/rosier", dest = "/usr/bin/rosier", mode = "755" },
+    { source = "target/rpmroot/usr/share/applications/rosier.desktop", dest = "/usr/share/applications/rosier.desktop", mode = "644" },
+    { source = "target/rpmroot/usr/share/icons/hicolor/*/apps/rosier.*", dest = "/usr/share/icons/hicolor/", mode = "644" },
+    { source = "target/rpmroot/usr/share/doc/rosier/*", dest = "/usr/share/doc/rosier/", mode = "644", doc = true },
+    { source = "target/rpmroot/usr/share/doc/rosier/third_party/**/*", dest = "/usr/share/doc/rosier/third_party/", mode = "644", doc = true },
+]
+auto-req = "builtin"
+
+[package.metadata.generate-rpm.recommends]
+mpv-libs = "*"
+
 [features]
 # Without it, src/turbo.rs links the system libturbojpeg (2.x or 3.x).
 vendored-turbojpeg = ["dep:turbojpeg-sys"]

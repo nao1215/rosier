@@ -7,9 +7,14 @@ name: Build release artifacts
 #
 #   Linux    rosier-<tag>-<arch>-unknown-linux-gnu.tar.gz   rosier + licenses;
 #            libmpv comes from the distribution (libmpv2) at run time.
-#   Windows  rosier-<tag>-x86_64-pc-windows-msvc.zip         rosier.exe + libmpv-2.dll
-#   macOS    rosier-<tag>-aarch64-apple-darwin.zip           Rosier.app, libmpv and its
-#            libraries in Contents/Frameworks, ad-hoc signed, not notarized.
+#            .deb and .rpm of the same, installing to /usr with a menu entry
+#            and depending on the distribution's libmpv; .AppImage with
+#            libmpv and its libraries bundled.
+#   Windows  rosier-<tag>-<arch>-pc-windows-msvc.zip         rosier.exe + libmpv-2.dll
+#   macOS    rosier-<tag>-<arch>-apple-darwin.zip            Rosier.app, libmpv and its
+#            libraries in Contents/Frameworks, ad-hoc signed, not notarized;
+#            the same app in rosier-<tag>-<arch>-apple-darwin.dmg.
+#   <arch> is x86_64 and aarch64 on every system.
 #
 # Every archive carries THIRD_PARTY_LICENSES.html (the Rust crates) and
 # third_party/ (libjpeg-turbo, the GPL and LGPL texts for libmpv and FFmpeg,
@@ -102,16 +107,71 @@ jobs:
       - name: Pack
         run: packaging/linux/package.sh "${TAG}" "${{ matrix.target }}"
 
+      - name: Install the packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev libmpv1
+          cargo install cargo-generate-rpm --version 0.21.1 --locked
+
+      # linuxdeploy builds the AppImage (its AppImage plugin is bundled).
+      # Pinned by release and checked against the digest GitHub publishes.
+      - name: Download linuxdeploy
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          case "${TARGET}" in
+            x86_64-*) arch=x86_64; sum=c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d ;;
+            aarch64-*) arch=aarch64; sum=620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff ;;
+          esac
+          curl -fsSL --retry 5 --retry-all-errors -o "${RUNNER_TEMP}/linuxdeploy" \
+            "https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-${arch}.AppImage"
+          echo "${sum}  ${RUNNER_TEMP}/linuxdeploy" | sha256sum --check
+          chmod +x "${RUNNER_TEMP}/linuxdeploy"
+
+      - name: Build the .deb, .rpm and AppImage
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          packaging/linux/deb.sh "${TAG}" "${TARGET}"
+          packaging/linux/rpm.sh "${TAG}" "${TARGET}"
+          packaging/linux/appimage.sh "${TAG}" "${TARGET}" "${RUNNER_TEMP}/linuxdeploy"
+          ls -l dist
+
+      - name: Check the packages
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          dpkg-deb --info "dist/rosier-${TAG}-${TARGET}.deb"
+          dpkg-deb --contents "dist/rosier-${TAG}-${TARGET}.deb" | grep -q ' ./usr/bin/rosier$'
+          # The AppImage starts and carries libmpv.
+          APPIMAGE_EXTRACT_AND_RUN=1 "dist/rosier-${TAG}-${TARGET}.AppImage" --version
+          (cd "${RUNNER_TEMP}" && "${GITHUB_WORKSPACE}/dist/rosier-${TAG}-${TARGET}.AppImage" --appimage-extract > /dev/null)
+          ls "${RUNNER_TEMP}"/squashfs-root/usr/lib/libmpv.so.*
+
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ matrix.target }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
           if-no-files-found: error
 
   windows:
-    name: windows (x86_64-pc-windows-msvc)
-    runs-on: windows-latest
+    name: windows (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            mpv: x86_64
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+            mpv: aarch64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
       run:
@@ -128,7 +188,7 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: release-x86_64-pc-windows-msvc
+          key: release-${{ matrix.target }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build
@@ -141,6 +201,7 @@ jobs:
       - name: Download libmpv-2.dll
         env:
           GH_TOKEN: ${{ github.token }}
+          MPV_ARCH: ${{ matrix.mpv }}
         run: packaging/windows/fetch-libmpv.sh libmpv
 
       # Loads the DLL and calls into it, so a broken download or a DLL that
@@ -149,18 +210,27 @@ jobs:
         run: python -c "import ctypes, sys; v = ctypes.CDLL(sys.argv[1]).mpv_client_api_version(); print('mpv client API', v >> 16, v & 0xffff)" "$(cygpath -w "$PWD/libmpv/libmpv-2.dll")"
 
       - name: Pack
-        run: packaging/windows/package.sh "${TAG}" x86_64-pc-windows-msvc libmpv
+        run: packaging/windows/package.sh "${TAG}" "${{ matrix.target }}" libmpv
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-x86_64-pc-windows-msvc
+          name: dist-${{ matrix.target }}
           path: dist/*.zip
           if-no-files-found: error
 
   macos:
-    name: macos (aarch64-apple-darwin)
-    runs-on: macos-latest
+    name: macos (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          # Intel Macs: built natively, with Homebrew's Intel libmpv.
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -174,7 +244,7 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: release-aarch64-apple-darwin
+          key: release-${{ matrix.target }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build
@@ -211,11 +281,24 @@ jobs:
       - name: Pack
         run: |
           mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent target/release/Rosier.app "dist/rosier-${TAG}-aarch64-apple-darwin.zip"
+          ditto -c -k --sequesterRsrc --keepParent target/release/Rosier.app "dist/rosier-${TAG}-${{ matrix.target }}.zip"
+
+      # The same app in a disk image: open it and drag Rosier to Applications.
+      - name: Build the disk image
+        run: |
+          stage="${RUNNER_TEMP}/dmg"
+          mkdir -p "${stage}"
+          ditto target/release/Rosier.app "${stage}/Rosier.app"
+          ln -s /Applications "${stage}/Applications"
+          hdiutil create -volname Rosier -srcfolder "${stage}" -fs HFS+ -format UDZO -ov \
+            "dist/rosier-${TAG}-${{ matrix.target }}.dmg"
+          hdiutil verify "dist/rosier-${TAG}-${{ matrix.target }}.dmg"
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-aarch64-apple-darwin
-          path: dist/*.zip
+          name: dist-${{ matrix.target }}
+          path: |
+            dist/*.zip
+            dist/*.dmg
           if-no-files-found: error

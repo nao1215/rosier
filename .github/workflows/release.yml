@@ -117,8 +117,18 @@ jobs:
           for f in \
             "rosier-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.tar.gz" \
             "rosier-${GITHUB_REF_NAME}-aarch64-unknown-linux-gnu.tar.gz" \
+            "rosier-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.deb" \
+            "rosier-${GITHUB_REF_NAME}-aarch64-unknown-linux-gnu.deb" \
+            "rosier-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.rpm" \
+            "rosier-${GITHUB_REF_NAME}-aarch64-unknown-linux-gnu.rpm" \
+            "rosier-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.AppImage" \
+            "rosier-${GITHUB_REF_NAME}-aarch64-unknown-linux-gnu.AppImage" \
             "rosier-${GITHUB_REF_NAME}-x86_64-pc-windows-msvc.zip" \
+            "rosier-${GITHUB_REF_NAME}-aarch64-pc-windows-msvc.zip" \
             "rosier-${GITHUB_REF_NAME}-aarch64-apple-darwin.zip" \
+            "rosier-${GITHUB_REF_NAME}-aarch64-apple-darwin.dmg" \
+            "rosier-${GITHUB_REF_NAME}-x86_64-apple-darwin.zip" \
+            "rosier-${GITHUB_REF_NAME}-x86_64-apple-darwin.dmg" \
             "rosier-${GITHUB_REF_NAME}-sbom.cdx.json"; do
             test -s "dist/${f}" || { echo "::error::missing ${f}"; exit 1; }
           done
