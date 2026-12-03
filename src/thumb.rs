@@ -161,6 +161,12 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
         let full = (b.width, b.height);
         return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
     }
+    if crate::formats::is_webp(&data)
+        && let Some(r) = crate::formats::decode_webp(&data, max_long)
+    {
+        let (b, full) = r?;
+        return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
+    }
     let _slot = HEAVY.enter();
     if let Ok(Some(a)) = crate::anim::decode(&data, max_long) {
         return Ok(Decoded { image: a.frames[0].0.clone(), full: a.full, frames: a.frames });
@@ -205,6 +211,11 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     }
     if let Some(b) = decode_other(e, &data, side * 2) {
         return b;
+    }
+    if crate::formats::is_webp(&data)
+        && let Some(r) = crate::formats::decode_webp(&data, side * 2)
+    {
+        return r.map(|(b, _)| b);
     }
     let _slot = HEAVY.enter();
     decode_generic(&data)

@@ -15,6 +15,10 @@ libjpeg-turbo
   statically; see libjpeg-turbo-LICENSE.md and libjpeg-turbo-README.ijg.
   This software is based in part on the work of the Independent JPEG Group.
 
+libwebp
+  Still WebP pictures are decoded with libwebp (https://chromium.googlesource.com/webm/libwebp),
+  built from source into rosier; see libwebp-COPYING and libwebp-PATENTS.
+
 libmpv and FFmpeg
   rosier plays video, and reads AVIF, HEIC and JPEG XL pictures, with libmpv
   (https://mpv.io/), which uses FFmpeg (https://ffmpeg.org/). rosier loads it
