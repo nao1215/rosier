@@ -442,6 +442,25 @@ pub fn fit_size(w: u32, h: u32, max_long: u32) -> (u32, u32) {
 /// takes the first that works and decodes in software otherwise.
 pub const HWDEC_COPY: &str = "vaapi-copy,nvdec-copy,videotoolbox-copy,d3d11va-copy";
 
+/// HDR video (PQ or HLG) turned into SDR for an ordinary screen: the
+/// software renderer converts colors but cannot tone-map, so highlights
+/// above 100 nits all came out white. libplacebo (in FFmpeg) tone-maps with
+/// Hable on the GPU through Vulkan: 4K60 plays every frame on 2 cores,
+/// where the CPU chain below took 9 and fell to 49 fps. nv12 out: BGRA
+/// made it slower (four bytes a pixel back from the GPU against 1.5).
+pub const HDR_TO_SDR: &str =
+    "lavfi=[libplacebo=tonemapping=hable:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=nv12]";
+
+/// The same on the CPU with FFmpeg's zscale and tonemap, for an FFmpeg
+/// without libplacebo or a machine without Vulkan. Where FFmpeg lacks
+/// these too, mpv drops the filter and the video plays as before.
+pub const HDR_TO_SDR_CPU: &str = "lavfi=[zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p]";
+
+/// Whether mpv's `video-params/gamma` names an HDR transfer.
+pub fn is_hdr(gamma: &str) -> bool {
+    matches!(gamma, "pq" | "hlg")
+}
+
 /// Grabs one frame from `path` (at `start`, an mpv time spec such as "10%")
 /// scaled so its longer side is at most `max_long`, for a thumbnail.
 pub fn grab_frame(path: &std::path::Path, start: &str, max_long: u32) -> Result<Bgra> {
@@ -557,6 +576,35 @@ mod tests {
 
     pub fn clip() -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm")
+    }
+
+    #[test]
+    fn hdr_video_is_tone_mapped_to_sdr() {
+        if !available() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        // A PQ ramp from black to 10000 nits: without tone mapping everything
+        // above 100 nits (half of it) is white; with it, only the very top.
+        let clip = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hdr_ramp.mkv");
+        let (video, rx) = crate::video::Video::start(&clip, true, true, 0.0, 1.0, 0.0).unwrap();
+        video.set_target(256, 16);
+        // The filter goes in once mpv has read the transfer, a few frames
+        // in; the fewest white pixels any frame had is what counts.
+        let mut fewest = (usize::MAX, Vec::new());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if let Ok(crate::video::Msg::Frame(b, _)) = rx.recv_blocking() {
+                let row: Vec<u8> = (0..b.width).map(|x| b.pixels[(8 * b.width + x) as usize * 4 + 1]).collect();
+                let white = row.iter().filter(|&&v| v >= 250).count();
+                if white < fewest.0 {
+                    fewest = (white, row);
+                }
+            }
+        }
+        drop(video);
+        let (white, row) = fewest;
+        assert!(white * 100 < row.len() * 35, "{white} of {} white: {row:?}", row.len());
     }
 
     #[test]
