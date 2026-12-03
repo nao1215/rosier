@@ -6,6 +6,11 @@ shot single
 move 640 400
 wait 400
 shot controls
+# Resting on a button shows what it does.
+move 963 759
+wait 1500
+shot tooltip
+move 640 400
 # I opens the info panel (file, size and the camera's Exif, if any).
 key i
 wait 400

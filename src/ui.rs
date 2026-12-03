@@ -237,3 +237,27 @@ pub fn resize_edges(window: &Window) -> Vec<AnyElement> {
         edge("rz-br", E::BottomRight, C::ResizeUpLeftDownRight).bottom_0().right_0().size(px(T)).into_any_element(),
     ]
 }
+
+/// A short label shown when the pointer rests on a button.
+struct Tip(SharedString);
+
+impl gpui::Render for Tip {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        gpui::div()
+            .px_2()
+            .py_1()
+            .rounded(gpui::px(theme::R_SMALL))
+            .bg(gpui::rgba(0x18181cf0))
+            .border_1()
+            .border_color(theme::glass_edge())
+            .text_xs()
+            .text_color(theme::text())
+            .child(self.0.clone())
+    }
+}
+
+/// For `.tooltip(..)`: shows `text` by the button under the pointer.
+pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + 'static {
+    let text: SharedString = text.into();
+    move |_, cx| cx.new(|_| Tip(text.clone())).into()
+}

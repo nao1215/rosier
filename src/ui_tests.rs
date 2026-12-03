@@ -264,7 +264,7 @@ fn filters_and_sort_change_what_the_grid_shows(cx: &mut TestAppContext) {
         r.recompute_shown();
     });
     // The sidebar lists the source's top folders with their counts.
-    let folders = h.read(|r| r.lib.side_folders[0].iter().map(|f| (f.name.clone(), f.count)).collect::<Vec<_>>());
+    let folders = h.read(|r| r.lib.side_folders[0].iter().map(|f| (f.name.clone(), f.count.all)).collect::<Vec<_>>());
     assert_eq!(folders, vec![("pngs".to_string(), 3), ("trip".to_string(), 7)]);
 }
 
@@ -655,6 +655,27 @@ fn the_info_panel_reads_what_the_camera_recorded(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn every_pane_keeps_its_sound_until_muted(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let a = h.read(|r| r.lib.find(&src.join("trip/img_1.jpg")).unwrap());
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(0, a, cx);
+        r.play_in_pane(1, a, cx);
+    });
+    // Moving focus does not silence the other pane.
+    h.keys("tab");
+    assert_eq!(h.read(|r| (r.panes[0].muted, r.panes[1].muted)), (false, false));
+    // M mutes the focused pane only, and again lets it be heard.
+    let f = h.read(|r| r.focused);
+    h.keys("m");
+    assert!(h.read(|r| r.panes[f].muted && !r.panes[1 - f].muted));
+    h.keys("m");
+    assert!(!h.read(|r| r.panes[f].muted));
+}
+
+#[gpui::test]
 fn the_last_session_comes_back(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());
@@ -934,6 +955,8 @@ fn a_rescan_queued_behind_another_still_shows_the_new_file(cx: &mut TestAppConte
         r.rescan(cx);
     });
     assert!(h.wait_for(|r| r.lib.find(&path)).is_some(), "the new picture is in the library");
+    // The status bar says so.
+    assert!(h.read(|r| r.sync_note.clone()).is_some_and(|n| n.contains('1')), "a note about the new file");
 }
 
 #[gpui::test]

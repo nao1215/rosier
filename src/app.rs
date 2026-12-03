@@ -31,6 +31,9 @@ pub(crate) struct TilePlay {
     pub frame: Option<Arc<RenderImage>>,
 }
 
+/// How long a note such as "3 new" stays in the status bar.
+const NOTE_SHOWN: Duration = Duration::from_secs(6);
+
 /// How long a picture takes to fade into the next.
 pub const FADE: Duration = Duration::from_millis(350);
 
@@ -377,6 +380,7 @@ impl Rosier {
                     file: self.current_path(p),
                     shuffle: p.shuffle,
                     lock_view: p.lock_view,
+                    muted: p.muted,
                     interval: p.interval,
                     volume: p.volume,
                     speed: p.speed,
@@ -453,6 +457,7 @@ impl Rosier {
             pane.source = Some(state.source);
             pane.shuffle = state.shuffle;
             pane.lock_view = state.lock_view;
+            pane.muted = state.muted;
             pane.interval = state.interval;
             pane.volume = state.volume;
             pane.speed = state.speed;
@@ -896,6 +901,21 @@ impl Rosier {
         .detach();
     }
 
+    /// Shows `note` in the status bar for a few seconds.
+    fn flash_note(&mut self, note: String, cx: &mut Context<Self>) {
+        self.sync_note = Some(note.clone());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NOTE_SHOWN).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.sync_note.as_ref() == Some(&note) {
+                    this.sync_note = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Rescans every source in the background and refreshes the library if
     /// anything changed on disk. A request while a scan runs queues one more.
     pub(crate) fn rescan(&mut self, cx: &mut Context<Self>) {
@@ -930,10 +950,11 @@ impl Rosier {
                 match synced {
                     Ok((total, index)) => {
                         if total.added + total.missing > 0 {
-                            this.sync_note = Some(i18n::tf(
+                            let note = i18n::tf(
                                 "status.rescan",
                                 &[("added", total.added.to_string()), ("gone", total.missing.to_string())],
-                            ));
+                            );
+                            this.flash_note(note, cx);
                         }
                         // The sources may have changed while this ran; the
                         // queued rescan then reads them again.
@@ -1416,7 +1437,7 @@ impl Rosier {
 
     /// Shows `panes[ix].items[pos]`: decodes an image, or starts a video.
     pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let muted = ix != self.focused;
+        let muted = self.panes[ix].muted;
         let pane = &mut self.panes[ix];
         // Keep the picture leaving the screen, for stepping back to it.
         if let (Some(entry), Some(image), Some(strip)) = (pane.shown.take(), &pane.frame, &pane.glass_src)
@@ -1863,14 +1884,19 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Moves keyboard focus (and the sound) to pane `i`.
+    /// Moves keyboard focus to pane `i`. Every pane keeps its own sound.
     pub(crate) fn set_focus(&mut self, i: usize) {
         self.focused = i;
-        for (k, p) in self.panes.iter().enumerate() {
-            if let Some(v) = &p.video {
-                v.set_muted(k != i);
-            }
+    }
+
+    /// The speaker button or M: mutes pane `ix`, or lets it be heard again.
+    pub(crate) fn toggle_mute(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        p.muted = !p.muted;
+        if let Some(v) = &p.video {
+            v.set_muted(p.muted);
         }
+        cx.notify();
     }
 
     fn pause_videos(&self) {

@@ -53,12 +53,39 @@ pub const HEAT_BINS: usize = 100;
 /// starts from the beginning next time.
 const RESUME_MARGIN: f64 = 10.0;
 
+/// How many files a sidebar row holds: all of them, and the pictures and
+/// videos among them, so the counts follow the photo / video filter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub all: usize,
+    pub photos: usize,
+    pub videos: usize,
+}
+
+impl Counts {
+    pub fn of(&self, kind: KindFilter) -> usize {
+        match kind {
+            KindFilter::All => self.all,
+            KindFilter::Photos => self.photos,
+            KindFilter::Videos => self.videos,
+        }
+    }
+
+    fn add(&mut self, kind: Kind) {
+        self.all += 1;
+        match kind {
+            Kind::Image => self.photos += 1,
+            Kind::Video => self.videos += 1,
+        }
+    }
+}
+
 /// Sidebar entry for a folder directly under a source.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SideFolder {
     pub name: String,
     pub path: PathBuf,
-    pub count: usize,
+    pub count: Counts,
 }
 
 /// Lookups over one list of files: built off the UI thread, then handed to
@@ -69,7 +96,7 @@ pub struct Index {
     id_index: HashMap<i64, usize>,
     /// Files directly in each folder, in natural order.
     dirs: HashMap<PathBuf, Vec<usize>>,
-    source_counts: Vec<usize>,
+    source_counts: Vec<Counts>,
     side_folders: Vec<Vec<SideFolder>>,
 }
 
@@ -102,24 +129,31 @@ impl Index {
                 files.sort_unstable();
             }
         }
-        let (source_counts, side_folders) = sidebar(sources, &dirs);
+        let (source_counts, side_folders) = sidebar(sources, &dirs, &items);
         Index { entries: Arc::new(items), id_index, dirs, source_counts, side_folders }
     }
 }
 
 /// Files per source, and the folders right under each with their counts.
-fn sidebar(sources: &[Source], dirs: &HashMap<PathBuf, Vec<usize>>) -> (Vec<usize>, Vec<Vec<SideFolder>>) {
-    let mut counts = vec![0usize; sources.len()];
-    let mut folders: Vec<HashMap<String, usize>> = vec![HashMap::new(); sources.len()];
+fn sidebar(
+    sources: &[Source],
+    dirs: &HashMap<PathBuf, Vec<usize>>,
+    items: &[Entry],
+) -> (Vec<Counts>, Vec<Vec<SideFolder>>) {
+    let mut counts = vec![Counts::default(); sources.len()];
+    let mut folders: Vec<HashMap<String, Counts>> = vec![HashMap::new(); sources.len()];
     for (dir, files) in dirs {
         let Some((si, rel)) =
             sources.iter().enumerate().find_map(|(si, s)| Some((si, dir.strip_prefix(&s.path).ok()?)))
         else {
             continue;
         };
-        counts[si] += files.len();
-        if let Some(first) = rel.components().next() {
-            *folders[si].entry(first.as_os_str().to_string_lossy().into_owned()).or_default() += files.len();
+        let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned());
+        for &f in files {
+            counts[si].add(items[f].kind);
+            if let Some(first) = &first {
+                folders[si].entry(first.clone()).or_default().add(items[f].kind);
+            }
         }
     }
     let side = folders
@@ -157,7 +191,7 @@ pub struct Library {
     /// id: parts watched again stand out.
     pub heat: HashMap<i64, Vec<f32>>,
     /// Files per source, and the folders right under each, for the sidebar.
-    pub source_counts: Vec<usize>,
+    pub source_counts: Vec<Counts>,
     pub side_folders: Vec<Vec<SideFolder>>,
 }
 
@@ -208,6 +242,15 @@ impl Library {
             self.favorites.retain(|&f| f != id);
         }
         Some((id, on))
+    }
+
+    /// How many of the entries `v` the photo / video filter `kind` keeps.
+    pub fn count_kind(&self, v: &[usize], kind: KindFilter) -> usize {
+        match kind {
+            KindFilter::All => v.len(),
+            KindFilter::Photos => v.iter().filter(|&&i| self.entries[i].kind == Kind::Image).count(),
+            KindFilter::Videos => v.iter().filter(|&&i| self.entries[i].kind == Kind::Video).count(),
+        }
     }
 
     /// Favorites that are in the library now, in the order they were added.
@@ -568,8 +611,15 @@ pub(crate) mod tests {
     #[test]
     fn sidebar_counts_files_per_source_and_top_folder() {
         let lib = sample();
-        assert_eq!(lib.source_counts, vec![4, 1]);
-        assert_eq!(lib.side_folders[0], vec![SideFolder { name: "trip".into(), path: "/p/trip".into(), count: 3 }]);
+        assert_eq!(
+            lib.source_counts,
+            vec![Counts { all: 4, photos: 3, videos: 1 }, Counts { all: 1, photos: 0, videos: 1 }]
+        );
+        let trip = Counts { all: 3, photos: 2, videos: 1 };
+        assert_eq!(lib.side_folders[0], vec![SideFolder { name: "trip".into(), path: "/p/trip".into(), count: trip }]);
+        assert_eq!((trip.of(KindFilter::Photos), trip.of(KindFilter::Videos), trip.of(KindFilter::All)), (2, 1, 3));
+        let all: Vec<usize> = (0..lib.entries.len()).collect();
+        assert_eq!(lib.count_kind(&all, KindFilter::Videos), 2);
         assert!(lib.side_folders[1].is_empty(), "files at a source's root make no folder row");
     }
 
@@ -588,7 +638,7 @@ pub(crate) mod tests {
         lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
         assert_eq!(ids(&lib, &lib.items_for(&PaneSource::Folder("/s/A".into()))), vec![1, 3]);
         assert_eq!(ids(&lib, &lib.items_for(&PaneSource::Folder("/s/a".into()))), vec![2, 4]);
-        assert_eq!(lib.source_counts, vec![4]);
+        assert_eq!(lib.source_counts[0].all, 4);
         assert!(lib.items_for(&PaneSource::Folder("/nowhere".into())).is_empty());
     }
 

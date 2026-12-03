@@ -49,6 +49,8 @@ pub struct Pane {
     /// Zoom and pan carry over to the next picture (Z), to compare the
     /// same spot across a series.
     pub lock_view: bool,
+    /// The user muted this pane's sound (every pane plays its own).
+    pub muted: bool,
     pub interval: Duration,
     /// Paused by the user (slideshow timer and video both stop).
     pub paused: bool,
@@ -126,6 +128,7 @@ impl Pane {
             slideshow: false,
             shuffle: false,
             lock_view: false,
+            muted: false,
             interval: DEFAULT_INTERVAL,
             paused: false,
             frame: None,

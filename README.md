@@ -33,14 +33,11 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 
 | | |
 |:--|:--|
-| Panes | 1, 2 or 4, each with its own folder, slideshow and shuffle; sound from the selected one |
+| Panes | 1, 2 or 4, each with its own folder, slideshow, shuffle, sound and mute; zoom and pan in sync on request |
 | Pictures | JPEG, PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant |
-| Panes | 1, 2 or 4, each with its own folder, slideshow and shuffle; sound from the selected one; zoom and pan in sync on request |
-| Pictures | JPEG, PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview) |
 | Video | Anything libmpv plays; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
 | Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
-| Library | Favorites, stars (1 to 5), hidden folders, new files appear while it runs, drag and drop |
-| Library | Sort by name, date taken, date modified or size; favorites, hidden folders, new files appear while it runs, drag and drop |
+| Library | Sort by name, date taken, date modified or size; favorites, stars (1 to 5), hidden folders, new files appear while it runs, drag and drop |
 | Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
 
 Measured on an AMD Ryzen AI Max+ 395 (32 threads):
@@ -135,6 +132,7 @@ Press `?` in rosier for the full list.
 | Ctrl + wheel / wheel | Tile size | Zoom |
 | Ctrl + 1 to 5, Ctrl + 0 | Stars, none | Stars, none |
 | 0 | | Fit or actual size |
+| M | | Mute or unmute the pane |
 | Z | | Keep zoom for the next picture |
 | Y | | Zoom and pan all panes together |
 | I | | Info: camera, lens, exposure, date taken |

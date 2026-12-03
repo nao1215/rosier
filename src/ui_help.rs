@@ -45,6 +45,7 @@ const VIDEO: &[(&[&str], &str)] = &[
     (&["C"], "help.subs"),
     (&["A"], "help.audio"),
     (&["↑", "↓"], "help.volume"),
+    (&["M"], "help.mute"),
 ];
 
 fn keycap(k: &str) -> gpui::Div {

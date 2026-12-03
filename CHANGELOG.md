@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Transparent parts of pictures (PNG, WebP, GIF, TIFF, SVG, PSD) show a dark checkerboard, in the viewer and on the tiles, instead of vanishing into the black background.
 - Pictures larger than 8K show their own pixels when zoomed in: past what the whole view holds, the visible part is cut from the full-size picture at screen resolution and follows zoom and pan (up to 250 megapixels; larger ones at that size).
 
+- Every pane plays its own sound; the speaker button (or M) mutes a pane and lets it be heard again. Before, only the selected pane played sound and the speaker could not be clicked.
+- Resting the pointer on a button says what it does.
+- The status bar says when files were added to or removed from the library while Rosier runs.
+
 ### Changed
 
 - 4K and 8K videos play every frame: mpv no longer drops 10-20% of 4K60 frames as late. Videos start showing in about 0.1 s instead of 0.3 s at 4K.
@@ -31,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The sidebar's counts follow the photo / video filter, so "Photos only" shows how many photos each folder holds.
+- The info panel shows the whole file name, wrapped, and the folder it is in, instead of cutting the name off.
 - Opening a picture with Rosier (a double-click, "Open with", or `rosier photo.jpg`) showed the library instead of the picture. The picture now opens in the viewer, and its folder joins the library. A folder that is already inside one in the library is no longer added a second time.
 - A file added while the library was being rescanned could stay out of the library until something else changed on disk.
 - Tiles no longer show a thin line of a neighboring picture's color along their edges.
