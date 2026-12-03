@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 
-use crate::mpv::{Event, Player};
+use crate::mpv::{Event, Player, Track, TrackKind};
 use crate::turbo::Bgra;
 
 pub enum Msg {
@@ -36,6 +36,7 @@ impl Video {
         looping: bool,
         volume: f64,
         speed: f64,
+        start: f64,
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
         let player = Arc::new(Player::new(&[
             ("hwdec", "vaapi-copy,nvdec-copy"),
@@ -44,6 +45,7 @@ impl Video {
             ("keep-open", "no"),
             ("volume", &format!("{:.0}", volume)),
             ("speed", &format!("{speed}")),
+            ("start", &format!("{start:.1}")),
         ])?);
         player.command(&["loadfile", &path.to_string_lossy()])?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -75,6 +77,25 @@ impl Video {
         if self.player.get_flag("pause") == Some(true) {
             self.set_paused(false);
         }
+    }
+
+    /// The file's audio and subtitle tracks.
+    pub fn tracks(&self) -> Vec<Track> {
+        self.player.tracks()
+    }
+
+    /// Picks audio or subtitle track `id`, or none (subtitles off).
+    pub fn set_track(&self, kind: TrackKind, id: Option<i64>) {
+        let name = match kind {
+            TrackKind::Audio => "aid",
+            TrackKind::Sub => "sid",
+        };
+        let _ = self.player.set(name, &id.map_or("no".to_string(), |i| i.to_string()));
+    }
+
+    /// The next audio track, or the next subtitles (then off again).
+    pub fn cycle_track(&self, kind: TrackKind) {
+        let _ = self.player.command(&["cycle", if kind == TrackKind::Audio { "audio" } else { "sub" }]);
     }
 
     pub fn set_looping(&self, looping: bool) {

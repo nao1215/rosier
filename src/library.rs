@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::db::Source;
+use crate::db::{Source, Watch};
 use crate::media::{self, Entry, Kind};
 use crate::pane::PaneSource;
 
@@ -18,6 +18,8 @@ use crate::pane::PaneSource;
 pub enum Scope {
     All,
     Favorites,
+    /// Videos stopped part way, the most recent first.
+    Continue,
     /// A source or a folder inside one (includes subfolders).
     Folder(PathBuf),
 }
@@ -35,6 +37,10 @@ pub enum SortBy {
     Date,
     Size,
 }
+
+/// Positions this close to the start or the end are not kept: the video
+/// starts from the beginning next time.
+const RESUME_MARGIN: f64 = 10.0;
 
 /// Sidebar entry for a folder directly under a source.
 #[derive(Debug, PartialEq, Eq)]
@@ -130,6 +136,8 @@ pub struct Library {
     favorite_set: HashSet<i64>,
     /// Folders hidden from the library (and their subfolders).
     pub excluded: Vec<PathBuf>,
+    /// Length and stopping point of videos, by item id.
+    pub watch: HashMap<i64, Watch>,
     /// Files per source, and the folders right under each, for the sidebar.
     pub source_counts: Vec<usize>,
     pub side_folders: Vec<Vec<SideFolder>>,
@@ -189,12 +197,77 @@ impl Library {
         self.favorites.iter().filter_map(|id| self.id_index.get(id).copied()).collect()
     }
 
+    /// The video's length in seconds, once known.
+    pub fn duration(&self, i: usize) -> Option<f64> {
+        self.watch.get(&self.entries.get(i)?.id)?.duration
+    }
+
+    /// Where to start entry `i`: where the user stopped, unless that was
+    /// at the very start or end.
+    pub fn resume_at(&self, i: usize) -> Option<f64> {
+        let w = self.watch.get(&self.entries.get(i)?.id)?;
+        (w.position > 0.0).then_some(w.position)
+    }
+
+    /// How far into entry `i` the user got, 0 to 1, for the tile's bar.
+    pub fn progress(&self, i: usize) -> Option<f32> {
+        let w = self.watch.get(&self.entries.get(i)?.id)?;
+        let d = w.duration.filter(|d| *d > 0.0)?;
+        (w.position > 0.0).then(|| (w.position / d).clamp(0.0, 1.0) as f32)
+    }
+
+    /// Notes that entry `i` is at `pos` of `dur` seconds. Near the start
+    /// nothing is kept; near the end it counts as watched and starts over
+    /// next time. Returns the item id and what to save, when that changed.
+    pub fn record(&mut self, i: usize, pos: f64, dur: f64, now: i64) -> Option<(i64, Watch)> {
+        let id = self.entries.get(i)?.id;
+        let w = self.watch.entry(id).or_default();
+        if dur > 0.0 {
+            w.duration = Some(dur);
+        }
+        let near_end = dur > 0.0 && (pos >= dur - RESUME_MARGIN || pos >= dur * 0.95);
+        let position = if pos < RESUME_MARGIN || near_end { 0.0 } else { pos };
+        if position == 0.0 && w.position == 0.0 {
+            return None;
+        }
+        w.position = position;
+        w.at = now;
+        Some((id, *w))
+    }
+
+    /// Notes a video's length read in the background.
+    pub fn set_duration(&mut self, id: i64, dur: f64) {
+        self.watch.entry(id).or_default().duration = Some(dur);
+    }
+
+    /// Videos in the library whose length is not known yet.
+    pub fn without_duration(&self) -> Vec<Entry> {
+        self.entries
+            .iter()
+            .filter(|e| e.kind == Kind::Video && self.watch.get(&e.id).is_none_or(|w| w.duration.is_none()))
+            .cloned()
+            .collect()
+    }
+
+    /// Videos stopped part way, the most recently watched first.
+    pub fn continue_entries(&self) -> Vec<usize> {
+        let mut v: Vec<(i64, usize)> = self
+            .watch
+            .iter()
+            .filter(|(_, w)| w.position > 0.0)
+            .filter_map(|(id, w)| Some((w.at, *self.id_index.get(id)?)))
+            .collect();
+        v.sort_unstable_by(|a, b| b.cmp(a));
+        v.into_iter().map(|(_, i)| i).collect()
+    }
+
     /// Which files the grid shows for `scope` and `kind`, in `sort` order.
     pub fn shown(&self, scope: &Scope, kind: KindFilter, sort: SortBy) -> Vec<usize> {
         let e = &self.entries;
         let mut shown: Vec<usize> = match scope {
             Scope::All => (0..e.len()).collect(),
             Scope::Favorites => self.favorite_entries(),
+            Scope::Continue => self.continue_entries(),
             Scope::Folder(p) => self
                 .dirs
                 .iter()
@@ -209,8 +282,8 @@ impl Library {
         });
         match sort {
             // Index order is natural path order; favorites stay in the
-            // order they were added.
-            SortBy::Name if *scope != Scope::Favorites => shown.sort_unstable(),
+            // order they were added, and videos to continue most recent first.
+            SortBy::Name if !matches!(scope, Scope::Favorites | Scope::Continue) => shown.sort_unstable(),
             SortBy::Name => {}
             SortBy::Date => shown.sort_by_key(|&i| std::cmp::Reverse(e[i].mtime)),
             SortBy::Size => shown.sort_by_key(|&i| std::cmp::Reverse(e[i].size)),
@@ -254,6 +327,38 @@ pub(crate) mod tests {
 
     fn ids(lib: &Library, v: &[usize]) -> Vec<i64> {
         v.iter().map(|&i| lib.entries[i].id).collect()
+    }
+
+    #[test]
+    fn videos_resume_where_they_stopped_unless_at_either_end() {
+        let mut lib = sample();
+        let clip = lib.find(Path::new("/v/clip.mkv")).unwrap();
+        let c = lib.find(Path::new("/p/trip/c.mp4")).unwrap();
+        assert_eq!(lib.record(clip, 3.0, 600.0, 1), None, "the first seconds are not kept");
+        assert_eq!(lib.resume_at(clip), None);
+        assert_eq!(lib.duration(clip), Some(600.0), "the length is kept anyway");
+        let (id, w) = lib.record(clip, 120.0, 600.0, 2).unwrap();
+        assert_eq!((id, w.position, w.at), (5, 120.0, 2));
+        assert_eq!(lib.resume_at(clip), Some(120.0));
+        assert_eq!(lib.progress(clip), Some(0.2));
+        lib.record(c, 50.0, 100.0, 3);
+        assert_eq!(ids(&lib, &lib.shown(&Scope::Continue, KindFilter::All, SortBy::Name)), vec![3, 5]);
+        // Watched to the end: starts over, and leaves the list.
+        let (_, w) = lib.record(clip, 595.0, 600.0, 4).unwrap();
+        assert_eq!(w.position, 0.0);
+        assert_eq!(lib.resume_at(clip), None);
+        assert_eq!(ids(&lib, &lib.continue_entries()), vec![3]);
+        assert_eq!(lib.record(clip, 0.5, 600.0, 5), None, "nothing new to save");
+    }
+
+    #[test]
+    fn video_lengths_are_read_once() {
+        let mut lib = sample();
+        let ids_missing = |lib: &Library| lib.without_duration().iter().map(|e| e.id).collect::<Vec<_>>();
+        assert_eq!(ids_missing(&lib), vec![3, 5], "only videos");
+        lib.set_duration(5, 42.0);
+        assert_eq!(ids_missing(&lib), vec![3]);
+        assert_eq!(lib.duration(lib.find(Path::new("/v/clip.mkv")).unwrap()), Some(42.0));
     }
 
     #[test]

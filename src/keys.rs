@@ -3,6 +3,7 @@
 use gpui::{Context, KeyDownEvent, Window};
 
 use crate::app::{Rosier, Screen};
+use crate::mpv::TrackKind;
 
 impl Rosier {
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -94,6 +95,13 @@ impl Rosier {
             }
             (Screen::Split, "backspace") => self.panes[f].step_speed(0),
             (Screen::Split, "," | ".") => self.panes[f].frame_step(key == "."),
+            (Screen::Split, "c" | "a") => {
+                let p = &mut self.panes[f];
+                if let Some(v) = &p.video {
+                    v.cycle_track(if key == "a" { TrackKind::Audio } else { TrackKind::Sub });
+                    p.tracks = v.tracks();
+                }
+            }
             (Screen::Split, "]" | "[") => {
                 if let Some(v) = &self.panes[f].video {
                     v.seek(if key == "]" { 10.0 } else { -10.0 });

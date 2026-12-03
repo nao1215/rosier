@@ -8,6 +8,7 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 
 use crate::app::{Rosier, Screen};
 use crate::library::{KindFilter, Scope, SortBy};
+use crate::mpv::TrackKind;
 
 /// A temporary folder removed when dropped.
 struct TempDir(PathBuf);
@@ -630,4 +631,78 @@ fn the_sponsor_dialog_explains_then_opens_github_sponsors(cx: &mut TestAppContex
     h.update(|r, cx| r.open_sponsor_page(cx));
     assert_eq!(h.cx.opened_url().as_deref(), Some(crate::ui_sponsor::SPONSOR_URL));
     assert!(h.read(|r| !r.show_sponsor));
+}
+
+#[gpui::test]
+fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext) {
+    if !crate::mpv::available() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let films = h._dir.0.join("Pictures/films");
+    std::fs::create_dir_all(&films).unwrap();
+    let films = films.canonicalize().unwrap();
+    let movie = films.join("movie.mkv");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv"), &movie).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let mut i = None;
+    // The length is read in the background, for the tile.
+    for _ in 0..250 {
+        h.settle();
+        i = h.read(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some()));
+        if i.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let i = i.expect("the length of the video is read");
+    assert!((h.read(|r| r.lib.duration(i)).unwrap() - 30.0).abs() < 1.0);
+    assert_eq!(h.read(|r| r.lib.continue_entries().len()), 0);
+
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.tick(cx));
+    // Two audio tracks and subtitles: both can be picked.
+    let tracks = h.read(|r| r.panes[0].tracks.clone());
+    assert_eq!(tracks.iter().filter(|t| t.kind == TrackKind::Audio).count(), 2);
+    // Without a sound device (CI) mpv plays no audio track at all.
+    let sound = tracks.iter().any(|t| t.kind == TrackKind::Audio && t.selected);
+    let sub = tracks.iter().find(|t| t.kind == TrackKind::Sub).expect("the subtitles are listed").id;
+    let commentary = tracks.iter().find(|t| t.title.as_deref() == Some("Commentary")).unwrap().id;
+    h.update(|r, cx| r.set_track(0, TrackKind::Audio, Some(commentary), cx));
+    h.update(|r, cx| r.set_track(0, TrackKind::Sub, Some(sub), cx));
+    let picked = h.read(|r| r.panes[0].tracks.iter().filter(|t| t.selected).map(|t| t.id).collect::<Vec<_>>());
+    assert!(picked.contains(&sub), "{picked:?}");
+    assert!(!sound || picked.contains(&commentary), "{picked:?}");
+    h.update(|r, cx| r.set_track(0, TrackKind::Sub, None, cx));
+    assert!(h.read(|r| !r.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)));
+    h.keys("c");
+    assert!(h.read(|r| r.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)), "C turns them on");
+
+    // Stop half way: the video is listed to continue, and starts there.
+    h.update(|r, _| r.seek_pane(0, 0.5));
+    let mut pos = 0.0;
+    for _ in 0..100 {
+        h.update(|r, cx| r.tick(cx));
+        pos = h.read(|r| r.panes[0].time.0);
+        if pos > 12.0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(pos > 12.0, "seeked to {pos}");
+    h.update(|r, cx| r.save_watch(cx));
+    assert_eq!(h.read(|r| r.lib.continue_entries()), vec![i]);
+    assert!(h.read(|r| r.lib.progress(i)).is_some_and(|f| f > 0.3 && f < 0.7));
+
+    let mut h = h.restart(cx);
+    let i = h.read(|r| r.lib.find(&movie)).unwrap();
+    assert!(h.read(|r| r.lib.resume_at(i)).is_some_and(|p| p > 12.0), "kept across a restart");
+    h.update(|r, cx| r.set_scope(Scope::Continue, cx));
+    assert_eq!(h.read(|r| r.shown.clone()), vec![i]);
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.tick(cx));
+    assert!(h.read(|r| r.panes[0].time.0) > 12.0, "starts where it stopped");
 }

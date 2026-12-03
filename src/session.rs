@@ -59,6 +59,7 @@ impl Session {
         match &self.scope {
             Scope::All => put("scope", "all"),
             Scope::Favorites => put("scope", "favorites"),
+            Scope::Continue => put("scope", "continue"),
             Scope::Folder(p) => {
                 if let Some(p) = line_path(p) {
                     put("scope-folder", p);
@@ -111,6 +112,7 @@ impl Session {
             match (k, v) {
                 ("scope", "all") => s.scope = Scope::All,
                 ("scope", "favorites") => s.scope = Scope::Favorites,
+                ("scope", "continue") => s.scope = Scope::Continue,
                 ("scope-folder", p) => s.scope = Scope::Folder(PathBuf::from(p)),
                 ("kind", "all") => s.kind = KindFilter::All,
                 ("kind", "photos") => s.kind = KindFilter::Photos,
