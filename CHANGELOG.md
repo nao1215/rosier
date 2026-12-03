@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A damaged or crafted Photoshop file could make Rosier try to allocate gigabytes, or misread where the picture starts, and crash. Sizes the file cannot hold are now refused before anything is allocated. Found by the new fuzz tests.
 - Clicking the fit, audio and subtitle, or language button a second time left its menu open; it now closes it.
 - The sidebar's counts follow the photo / video filter, so "Photos only" shows how many photos each folder holds.
 - The info panel shows the whole file name, wrapped, and the folder it is in, instead of cutting the name off.

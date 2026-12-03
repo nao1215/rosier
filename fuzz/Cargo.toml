@@ -1,0 +1,44 @@
+[package]
+name = "rosier-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+# The parsers rosier runs on untrusted bytes, compiled from src/ as they are
+# (src/formats.rs, src/icc.rs) next to a stand-in for src/turbo.rs's Bgra.
+[dependencies]
+libfuzzer-sys = "0.4"
+anyhow = "1.0.105"
+image = "0.25.10"
+resvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts"] }
+libwebp-sys = "0.14"
+moxcms = "0.8"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "psd"
+path = "fuzz_targets/psd.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "raw_preview"
+path = "fuzz_targets/raw_preview.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "icc"
+path = "fuzz_targets/icc.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

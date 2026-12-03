@@ -137,26 +137,46 @@ pub fn decode_psd(d: &[u8]) -> Result<Bgra> {
         bail!("the Photoshop picture is too large");
     }
     // Color mode data, image resources, then layers and masks.
+    // Each starts with its length; a length past the file's end is refused.
+    let skip = |at: usize, len: Option<usize>, field: usize| {
+        len.and_then(|n| at.checked_add(field)?.checked_add(n)).filter(|&e| e <= d.len()).ok_or_else(short)
+    };
     let mut at = 26;
-    at += 4 + be32(at).ok_or_else(short)?;
-    at += 4 + be32(at).ok_or_else(short)?;
-    at += if psb { 8 + be64(at).ok_or_else(short)? } else { 4 + be32(at).ok_or_else(short)? };
+    at = skip(at, be32(at), 4)?;
+    at = skip(at, be32(at), 4)?;
+    at = if psb { skip(at, be64(at), 8)? } else { skip(at, be32(at), 4)? };
     let compression = be16(at).ok_or_else(short)?;
     at += 2;
-    // Planes: one per channel, `rows` scanlines each, 1 or 2 bytes a sample.
+    // Planes: one per channel, `height` scanlines each, 1 or 2 bytes a
+    // sample. Only the color planes and the alpha after them are read.
     let bps = depth / 8;
     let row_len = width * bps;
-    let rows = height * channels;
-    let mut planes = vec![0u8; rows * row_len];
+    let alpha = channels > colors;
+    let rows = height * (colors + usize::from(alpha));
+    let size = rows * row_len;
+    // The file must be able to hold what its header claims before anything
+    // that large is allocated: raw planes byte for byte, PackBits at most
+    // 128 bytes out for every 2 in.
+    let rest = d.len().saturating_sub(at);
+    let fits = match compression {
+        0 => size <= rest,
+        1 => size / 64 <= rest,
+        _ => bail!("Photoshop compression {compression} is not supported"),
+    };
+    if !fits {
+        return Err(short());
+    }
+    let mut planes = vec![0u8; size];
     match compression {
         0 => {
             let n = planes.len();
             planes.copy_from_slice(d.get(at..at + n).ok_or_else(short)?);
         }
-        1 => {
-            // PackBits: a table of each scanline's packed length, then the lines.
+        _ => {
+            // PackBits: a table of every channel's scanlines' packed lengths,
+            // then the lines.
             let len_size = if psb { 4 } else { 2 };
-            let mut src = at + rows * len_size;
+            let mut src = at + height * channels * len_size;
             for r in 0..rows {
                 let n = if psb { be32(at + r * 4) } else { be16(at + r * 2) }.ok_or_else(short)?;
                 let line = d.get(src..src + n).ok_or_else(short)?;
@@ -164,10 +184,8 @@ pub fn decode_psd(d: &[u8]) -> Result<Bgra> {
                 src += n;
             }
         }
-        _ => bail!("Photoshop compression {compression} is not supported"),
     }
     let sample = |ch: usize, i: usize| planes[(ch * height * width + i) * bps];
-    let alpha = channels > colors;
     let mut pixels = Vec::with_capacity(width * height * 4);
     for i in 0..width * height {
         let (r, g, b) = if colors == 1 {
@@ -462,6 +480,30 @@ pub(crate) mod tests {
         }
         psd[24..26].copy_from_slice(&[0, 4]);
         assert!(decode_psd(&psd).is_err(), "CMYK");
+    }
+
+    /// Found by fuzzing: a 52-byte file whose header claims 255 channels of
+    /// 16-bit samples asked for 4.4 GB before reading a single plane.
+    #[test]
+    fn a_header_bigger_than_its_file_is_refused_before_allocating() {
+        let mut d = b"8BPS".to_vec();
+        d.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 0]);
+        d.extend_from_slice(&255u16.to_be_bytes()); // channels
+        d.extend_from_slice(&10_000u32.to_be_bytes()); // height
+        d.extend_from_slice(&10_000u32.to_be_bytes()); // width
+        d.extend_from_slice(&16u16.to_be_bytes());
+        d.extend_from_slice(&3u16.to_be_bytes()); // RGB
+        d.extend_from_slice(&[0; 12]); // empty sections
+        d.extend_from_slice(&1u16.to_be_bytes()); // PackBits
+        d.extend_from_slice(&[0; 16]);
+        assert!(decode_psd(&d).is_err());
+        let at = d.len() - 18;
+        d[at..at + 2].copy_from_slice(&0u16.to_be_bytes()); // raw
+        assert!(decode_psd(&d).is_err());
+        // Also found by fuzzing: a section length near usize::MAX overflowed
+        // the offset of the next one.
+        let wrap = include_bytes!("../tests/fixtures/psd-offset-overflow.psd");
+        assert!(decode_psd(wrap).is_err());
     }
 
     #[test]
