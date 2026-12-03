@@ -9,6 +9,6 @@ key Escape
 click 223 766
 shot language-menu
 # 日本語 is the second entry in the menu.
-click 110 445
+click 110 430
 idle
 shot japanese
