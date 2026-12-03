@@ -546,6 +546,10 @@ impl Rosier {
                 ),
             )
             .children(pane.current().map(|i| self.star_row(ix, self.lib.rating(i), cx)))
+            .children((!is_video).then(|| {
+                toggle_btn(format!("lock-{ix}").into(), Icon::Lock, pane.lock_view)
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_lock_view(ix, cx)))
+            }))
             .child(toggle_btn(format!("shuffle-{ix}").into(), Icon::Shuffle, pane.shuffle).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.panes[ix].shuffle ^= true;

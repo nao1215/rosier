@@ -23,13 +23,7 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["←", "→"], "help.prevnext"),
     (&["Wheel"], "help.zoom"),
     (&["0"], "help.zoomreset"),
-    (&["[", "]"], "help.seek"),
-    (&[",", "."], "help.frame"),
-    (&["<", ">"], "help.speed"),
-    (&["PgUp", "PgDn"], "help.chapter"),
-    (&["C"], "help.subs"),
-    (&["A"], "help.audio"),
-    (&["↑", "↓"], "help.volume"),
+    (&["Z"], "help.lockview"),
     (&["−", "+"], "help.interval"),
     (&["Tab"], "help.nextpane"),
     (&["R"], "help.shuffle"),
@@ -38,6 +32,17 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["P"], "help.pip"),
     (&["F11"], "help.full"),
     (&["Esc"], "help.back"),
+];
+
+/// Keys that only do something while a video plays.
+const VIDEO: &[(&[&str], &str)] = &[
+    (&["[", "]"], "help.seek"),
+    (&[",", "."], "help.frame"),
+    (&["<", ">"], "help.speed"),
+    (&["PgUp", "PgDn"], "help.chapter"),
+    (&["C"], "help.subs"),
+    (&["A"], "help.audio"),
+    (&["↑", "↓"], "help.volume"),
 ];
 
 fn keycap(k: &str) -> gpui::Div {
@@ -63,7 +68,7 @@ fn group(title: &'static str, rows: &[(&[&str], &'static str)]) -> gpui::Div {
         .flex()
         .flex_col()
         .gap_2()
-        .w(px(360.0))
+        .w(px(340.0))
         .child(div().pb_1().text_xs().text_color(theme::text_faint()).child(t(title)))
         .children(rows.iter().map(|(keys, label)| {
             div()
@@ -75,7 +80,7 @@ fn group(title: &'static str, rows: &[(&[&str], &'static str)]) -> gpui::Div {
                 // instead of running into the other column.
                 .min_h(px(28.0))
                 .child(
-                    div().w(px(132.0)).flex_none().flex().flex_row().gap_1().children(keys.iter().map(|k| keycap(k))),
+                    div().w(px(112.0)).flex_none().flex().flex_row().gap_1().children(keys.iter().map(|k| keycap(k))),
                 )
                 .child(div().flex_grow().min_w_0().text_sm().text_color(theme::text_dim()).child(t(label)))
         }))
@@ -113,7 +118,8 @@ impl Rosier {
                             .flex_row()
                             .gap_8()
                             .child(group("help.browse", BROWSE))
-                            .child(group("help.player", PLAYER)),
+                            .child(group("help.player", PLAYER))
+                            .child(group("help.video", VIDEO)),
                     )
                     .child(div().text_xs().text_color(theme::text_faint()).child(t("help.close"))),
             )

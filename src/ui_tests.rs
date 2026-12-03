@@ -838,6 +838,35 @@ fn a_rescan_queued_behind_another_still_shows_the_new_file(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn a_locked_view_keeps_zoom_and_pan_for_the_next_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.zoom_pane(0, 3.0, (40.0, -20.0), cx));
+    let view = h.read(|r| (r.panes[0].zoom, r.panes[0].pan));
+    assert!(view.0 > 2.9, "{view:?}");
+    // Unlocked: the next picture starts fitted.
+    h.keys("right");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| (r.panes[0].zoom, r.panes[0].pan)), (1.0, (0.0, 0.0)));
+    // Locked: zoom and pan stay, and the picture is decoded sharp enough.
+    h.update(|r, cx| r.zoom_pane(0, 3.0, (40.0, -20.0), cx));
+    h.keys("z right");
+    assert!(h.read(|r| r.panes[0].lock_view));
+    assert!(h.wait_frame(0));
+    let shown = h.wait_for(|r| {
+        let p = &r.panes[0];
+        (p.frame.is_some() && p.decoded_long > p.px_size.0.max(p.px_size.1)).then_some(())
+    });
+    assert!(shown.is_some(), "decoded past the screen size for the kept zoom");
+    assert_eq!(h.read(|r| (r.panes[0].zoom, r.panes[0].pan)), view);
+    // Z again lets go: the next one is fitted.
+    h.keys("z right");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].zoom), 1.0);
+}
+
+#[gpui::test]
 fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     // 9000x300 of 1-pixel stripes: wider than a whole-view decode holds.
