@@ -34,7 +34,7 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 | | |
 |:--|:--|
 | Panes | 1, 2 or 4, each with its own folder, slideshow and shuffle; sound from the selected one |
-| Pictures | JPEG, PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL |
+| Pictures | JPEG, PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview) |
 | Video | Anything libmpv plays; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
 | Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
 | Library | Favorites, hidden folders, new files appear while it runs, drag and drop |
