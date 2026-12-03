@@ -17,6 +17,7 @@ mod icc;
 mod keys;
 mod library;
 mod media;
+mod motion;
 mod mpv;
 mod orient;
 mod pane;

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Motion photos: a Pixel or Samsung motion photo, or an iPhone Live Photo (the still with its .MOV beside it), plays its few seconds of motion once, muted, when it is opened, then rests on the still; LIVE in its corner plays it again. A Live Photo's .MOV is no longer listed as a separate video. Looking for the motion adds about 0.3 ms to opening a photo and happens after the photo is on screen.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

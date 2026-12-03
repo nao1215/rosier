@@ -440,6 +440,15 @@ impl Rosier {
                         .h(px((n[3] - n[1]) * dh)),
                 );
             }
+            // A motion photo's motion plays over the still, fitted the same way.
+            if let Some(m) = pane.motion_frame.as_ref().filter(|_| pane.zoom <= 1.0) {
+                let sz = m.size(0);
+                let (mx, my, mw, mh) = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
+                root = root.child(crate::ui::media(m).left(px(mx)).top(px(my)).w(px(mw)).h(px(mh)));
+            }
+            if pane.has_motion {
+                root = root.child(self.live_chip(ix, cx));
+            }
         } else {
             let msg = if pane.error.is_some() { t("pane.error") } else { t("pane.loading") };
             root = root.child(
@@ -853,6 +862,35 @@ impl Rosier {
                 });
                 menu_row(format!("fit-{ix}-{}", f.key()).into(), label.to_string(), f == current)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
+            }))
+            .into_any_element()
+    }
+
+    /// "LIVE" in the corner of a motion photo: plays its motion again.
+    fn live_chip(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let playing = self.panes[ix].motion.is_some();
+        div()
+            .id(("live", ix))
+            .absolute()
+            .top(px(14.0))
+            .right(px(14.0))
+            .px_2()
+            .py_1()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .rounded_full()
+            .bg(theme::scrim())
+            .text_xs()
+            .text_color(if playing { theme::accent().into() } else { gpui::white() })
+            .cursor_pointer()
+            .child(icon(Icon::Play, 10.0, if playing { theme::accent().into() } else { gpui::white() }))
+            .child(t("motion.live"))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.panes[ix].motion.is_none() {
+                    this.start_motion(ix, cx);
+                }
             }))
             .into_any_element()
     }

@@ -70,6 +70,68 @@ pub(crate) fn book_key(pages: &[crate::media::Entry], rtl: bool, long: u32) -> c
 }
 
 impl Rosier {
+    /// Looks for the motion of pane `ix`'s picture in the background and,
+    /// for a motion photo, plays it once over the still (muted).
+    pub(crate) fn start_motion(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get(ix) else { return };
+        let Some(i) = p.current() else { return };
+        let entry = &self.lib.entries[i];
+        if entry.kind != Kind::Image || p.layout.is_some() {
+            return;
+        }
+        let path = entry.path.clone();
+        let generation = p.generation;
+        cx.spawn(async move |this, cx| {
+            let clip = cx
+                .background_executor()
+                .spawn(async move { crate::motion::find(&path).and_then(|c| crate::motion::playable(&path, &c)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
+                let Some(clip) = clip else { return };
+                p.has_motion = true;
+                let Ok((video, rx)) = Video::start(&clip, true, false, p.volume, 1.0, 0.0) else { return };
+                video.set_target(p.px_size.0, p.px_size.1);
+                p.motion = Some(video);
+                cx.notify();
+                cx.spawn(async move |this, cx| {
+                    while let Ok(msg) = rx.recv().await {
+                        let keep = this
+                            .update(cx, |this, cx| {
+                                let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else {
+                                    return false;
+                                };
+                                match msg {
+                                    crate::video::Msg::Frame(b, _) => {
+                                        if let Some(image) = to_render_image(b) {
+                                            swap_image(&mut p.motion_frame, image, cx);
+                                        }
+                                        cx.notify();
+                                        true
+                                    }
+                                    // Played once: back to the still.
+                                    _ => {
+                                        p.motion = None;
+                                        if let Some(old) = p.motion_frame.take() {
+                                            cx.drop_image(old, None);
+                                        }
+                                        cx.notify();
+                                        false
+                                    }
+                                }
+                            })
+                            .unwrap_or(false);
+                        if !keep {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            });
+        })
+        .detach();
+    }
+
     /// Shows `panes[ix].items[pos]`: decodes an image, or starts a video.
     pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
         let muted = self.panes[ix].muted;
@@ -91,6 +153,11 @@ impl Rosier {
             cx.drop_image(old, None);
         }
         pane.video = None;
+        pane.motion = None;
+        pane.has_motion = false;
+        if let Some(old) = pane.motion_frame.take() {
+            cx.drop_image(old, None);
+        }
         pane.error = None;
         pane.time = (0.0, 0.0);
         // A locked view keeps zoom and pan for the next picture; videos
@@ -262,6 +329,9 @@ impl Rosier {
                 self.sharpen(ix, need, cx);
             }
             self.update_detail(ix, cx);
+        }
+        if !self.panes[ix].has_motion {
+            self.start_motion(ix, cx);
         }
         cx.notify();
     }

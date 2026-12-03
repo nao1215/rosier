@@ -62,6 +62,10 @@ pub fn scan(root: &Path) -> Vec<Entry> {
         .filter_map(|e| {
             let path = e.path();
             let kind = kind_of(&path)?;
+            // A Live Photo's MOV is shown as the motion of its still.
+            if kind == Kind::Video && crate::motion::is_live_video(&path) {
+                return None;
+            }
             let md = e.metadata().ok()?;
             let mtime = md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
             Some(Entry { id: 0, path, kind, size: md.len(), mtime })
