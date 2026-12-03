@@ -10,6 +10,8 @@ name: Build release artifacts
 #            .deb and .rpm of the same, installing to /usr with a menu entry
 #            and depending on the distribution's libmpv; .AppImage with
 #            libmpv and its libraries bundled.
+#   Alpine   rosier-<tag>-<arch>-alpine-linux-musl.apk       built on Alpine (musl),
+#            depending on mpv-libs.
 #   Windows  rosier-<tag>-<arch>-pc-windows-msvc.zip         rosier.exe + libmpv-2.dll
 #   macOS    rosier-<tag>-<arch>-apple-darwin.zip            Rosier.app, libmpv and its
 #            libraries in Contents/Frameworks, ad-hoc signed, not notarized;
@@ -157,6 +159,53 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.AppImage
+          if-no-files-found: error
+
+  # Alpine Linux: musl, so rosier is built inside Alpine (linked
+  # dynamically) and packed with apk-tools 3. The steps run through docker
+  # on the host, since JavaScript actions do not run in Alpine on arm64.
+  alpine:
+    name: alpine (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-latest
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and pack in Alpine
+        env:
+          ARCH: ${{ matrix.arch }}
+          IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+        run: |
+          docker run --rm -e TAG -e ARCH -v "${PWD}:/src" -w /src "${IMAGE}" sh -euc '
+            apk add -q rust cargo build-base cmake nasm pkgconf perl binutils git \
+              libxkbcommon-dev wayland-dev vulkan-loader-dev fontconfig-dev freetype-dev \
+              libx11-dev libxcb-dev alsa-lib-dev zstd-dev linux-headers
+            RUSTFLAGS="-C target-feature=-crt-static" TURBOJPEG_SOURCE=vendor TURBOJPEG_STATIC=1 \
+              cargo build --release --locked --features vendored-turbojpeg
+            packaging/third-party-licenses.sh
+            strip target/release/rosier
+            packaging/linux/apk.sh "${TAG}" "${ARCH}"
+            apk add -q --allow-untrusted "dist/rosier-${TAG}-${ARCH}-alpine-linux-musl.apk"
+            rosier --version
+            chown -R "$(stat -c %u:%g /src)" dist target
+          '
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.arch }}-alpine-linux-musl
+          path: dist/*.apk
           if-no-files-found: error
 
   windows:

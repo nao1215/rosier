@@ -82,6 +82,7 @@ Download the file for your system from [Releases](https://github.com/nao1215/ros
 |:--|:--|:--|
 | `.deb` | Debian, Ubuntu, Linux Mint | installed with it |
 | `.rpm` | Fedora, openSUSE | installed with it when your repositories have it |
+| `.apk` | Alpine Linux 3.24 and later | installed with it |
 | `.AppImage` | any distribution | included |
 | `.tar.gz` | any distribution | install it yourself (below) |
 
@@ -95,6 +96,12 @@ Fedora:
 
 ```sh
 sudo dnf install ./rosier-*-x86_64-unknown-linux-gnu.rpm
+```
+
+Alpine (the package is not signed):
+
+```sh
+sudo apk add --allow-untrusted ./rosier-*-x86_64-alpine-linux-musl.apk
 ```
 
 AppImage: make it executable and run it.
