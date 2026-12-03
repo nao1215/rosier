@@ -72,6 +72,7 @@ help-audio = 音軌
 help-volume = 音量
 help-interval = 幻燈片秀間隔
 help-nextpane = 下一個窗格
+help-syncview = 所有窗格一起縮放與平移
 help-shuffle = 隨機
 help-pip = 子母畫面
 help-full = 全螢幕

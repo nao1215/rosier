@@ -75,6 +75,7 @@ help-audio = Audio track
 help-volume = Volume
 help-interval = Slideshow interval
 help-nextpane = Next pane
+help-syncview = Zoom and pan all panes together
 help-shuffle = Shuffle
 help-pip = Picture in picture
 help-full = Full screen

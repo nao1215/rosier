@@ -72,6 +72,7 @@ help-audio = 音声トラック
 help-volume = 音量
 help-interval = スライドショーの間隔
 help-nextpane = 次のペイン
+help-syncview = 全ペインのズームと位置を揃える
 help-shuffle = ランダム
 help-pip = ピクチャーインピクチャー
 help-full = 全画面

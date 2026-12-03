@@ -76,6 +76,7 @@ help-audio = Звуковая дорожка
 help-volume = Громкость
 help-interval = Интервал слайд-шоу
 help-nextpane = Следующая панель
+help-syncview = Масштаб и сдвиг во всех панелях вместе
 help-shuffle = Случайный порядок
 help-pip = Картинка в картинке
 help-full = Полный экран

@@ -75,6 +75,7 @@ help-audio = Faixa de áudio
 help-volume = Volume
 help-interval = Intervalo da apresentação
 help-nextpane = Próximo painel
+help-syncview = Ampliar e mover todos os painéis juntos
 help-shuffle = Aleatório
 help-pip = Picture-in-picture
 help-full = Tela cheia
