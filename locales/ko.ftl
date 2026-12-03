@@ -122,6 +122,7 @@ fit-stretch = 늘이기
 fit-actual = 실제 크기
 tip-fit = 사진을 창에 맞추는 방식
 tip-book = 책 보기
+motion-live = LIVE
 book-off = 한 장씩
 book-single = 한 쪽
 book-spread = 두 쪽 펼침

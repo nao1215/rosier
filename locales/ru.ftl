@@ -126,6 +126,7 @@ fit-stretch = Растянуть
 fit-actual = Реальный размер
 tip-fit = Как снимок заполняет панель
 tip-book = Режим книги
+motion-live = LIVE
 book-off = По одному
 book-single = Одна страница
 book-spread = Разворот

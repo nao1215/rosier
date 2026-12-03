@@ -122,6 +122,7 @@ fit-stretch = 拉伸
 fit-actual = 实际大小
 tip-fit = 图片如何适应窗格
 tip-book = 书本视图
+motion-live = LIVE
 book-off = 逐张
 book-single = 单页
 book-spread = 双页

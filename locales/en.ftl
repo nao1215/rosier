@@ -125,6 +125,7 @@ fit-stretch = Stretch
 fit-actual = Actual size
 tip-fit = How the picture fits the pane
 tip-book = Book view
+motion-live = LIVE
 book-off = One item at a time
 book-single = One page
 book-spread = Two pages

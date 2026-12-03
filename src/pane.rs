@@ -131,6 +131,11 @@ pub struct Pane {
     /// user stepped to shows at once. `auto_step_next` marks the coming step.
     pub auto_step: bool,
     pub auto_step_next: bool,
+    /// The picture on screen is a motion photo (Pixel, Samsung, iPhone Live).
+    pub has_motion: bool,
+    /// Its motion playing over the still, and the latest frame of it.
+    pub motion: Option<Video>,
+    pub motion_frame: Option<Arc<RenderImage>>,
     /// Book views decoded ahead, at most two.
     pub book_ready: Vec<(BookKey, Ready)>,
 }
@@ -186,6 +191,9 @@ impl Pane {
             layout: None,
             book: None,
             page: 0,
+            has_motion: false,
+            motion: None,
+            motion_frame: None,
             auto_step: false,
             auto_step_next: false,
             book_ready: Vec::new(),

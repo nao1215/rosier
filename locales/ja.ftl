@@ -122,6 +122,7 @@ fit-stretch = 引き伸ばす
 fit-actual = 実寸
 tip-fit = 画像の合わせ方
 tip-book = 本の表示
+motion-live = LIVE
 book-off = 1 枚ずつ
 book-single = 1 ページ
 book-spread = 見開き

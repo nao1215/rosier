@@ -527,6 +527,38 @@ fn book_view_shows_a_folder_two_pictures_at_a_time(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_motion_photo_plays_its_motion_once_over_the_still(cx: &mut TestAppContext) {
+    if !crate::mpv::available() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/phone");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mp4 = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4")).unwrap();
+    let path = dir.join("PXL_20240101_120000.MP.jpg");
+    std::fs::write(&path, crate::motion::tests::pixel_motion_photo(&mp4)).unwrap();
+    let path = path.canonicalize().unwrap();
+    image::RgbImage::new(8, 8).save(dir.join("PXL_20240101_120001.jpg")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.wait_for(|r| {
+        (r.lib.items_for(&crate::pane::PaneSource::Folder(dir.canonicalize().unwrap())).len() == 2).then_some(())
+    });
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    assert!(h.wait_for(|r| r.panes[0].has_motion.then_some(())).is_some(), "found as a motion photo");
+    assert!(h.wait_for(|r| r.panes[0].motion_frame.as_ref().map(|_| ())).is_some(), "its motion plays");
+    // Once played, the still is back.
+    assert!(h.wait_for(|r| (r.panes[0].motion.is_none() && r.panes[0].motion_frame.is_none()).then_some(())).is_some());
+    assert!(h.read(|r| r.panes[0].frame.is_some()));
+    // A plain photo has none.
+    h.keys("right");
+    assert!(h.wait_for(|r| (r.panes[0].shown.is_some() && r.panes[0].shown != Some(i)).then_some(())).is_some());
+    assert!(!h.read(|r| r.panes[0].has_motion));
+}
+
+#[gpui::test]
 fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");

@@ -18,7 +18,8 @@ use crate::turbo::{self, Bgra};
 /// many pixels wide; larger tiles get 512 or 768 (see `side_for`).
 pub const SQUARE_PX: u32 = 320;
 
-fn cache_dir(side: u32) -> PathBuf {
+/// Rosier's folder in the user's cache (a fresh one per test run).
+pub fn cache_root() -> PathBuf {
     // Tests must not fill the user's own cache.
     #[cfg(test)]
     let base = std::env::temp_dir().join(format!("rosier-test-cache-{}", std::process::id()));
@@ -27,9 +28,13 @@ fn cache_dir(side: u32) -> PathBuf {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
         .unwrap_or_else(std::env::temp_dir);
+    base.join("rosier")
+}
+
+fn cache_dir(side: u32) -> PathBuf {
     // "-v2": thumbnails since EXIF orientation is applied. Older ones may
     // be sideways, so they are not reused (see `remove_old_cache`).
-    base.join("rosier").join(format!("square-{side}-v2"))
+    cache_root().join(format!("square-{side}-v2"))
 }
 
 /// Deletes thumbnail folders from before EXIF orientation was applied.

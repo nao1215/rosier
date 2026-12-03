@@ -125,6 +125,7 @@ fit-stretch = Strecken
 fit-actual = Originalgröße
 tip-fit = Wie das Bild den Bereich füllt
 tip-book = Buchansicht
+motion-live = LIVE
 book-off = Einzeln
 book-single = Eine Seite
 book-spread = Doppelseite

@@ -125,6 +125,7 @@ fit-stretch = Étirer
 fit-actual = Taille réelle
 tip-fit = Comment l'image remplit le panneau
 tip-book = Vue livre
+motion-live = LIVE
 book-off = Un à la fois
 book-single = Une page
 book-spread = Double page
