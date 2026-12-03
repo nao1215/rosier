@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Photoshop files (PSD and PSB) show the flattened picture saved with them (RGB or grayscale, 8 or 16 bit).
 - Camera RAW files (CR2, NEF, ARW, DNG) show the JPEG preview the camera stored in them, turned upright.
 - Sorting by date taken: "Taken" orders pictures by the date the camera wrote into them (Exif), newest first, so copied or re-saved photos still line up as shot; files without one go by their modification time. The dates are read once in the background and kept. The old "Date" sort is now labelled "Modified".
+- Info panel: I (or the button on the player bar) shows the file name, pixel size and file size, and what the camera recorded: camera, lens, aperture, shutter speed, ISO, focal length and when it was taken.
 - Pictures larger than 8K show their own pixels when zoomed in: past what the whole view holds, the visible part is cut from the full-size picture at screen resolution and follows zoom and pan (up to 250 megapixels; larger ones at that size).
 
 ### Changed

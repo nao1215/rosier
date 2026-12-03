@@ -110,6 +110,8 @@ pub struct Pane {
     /// A cut is being made; `detail_again` asks for another once it is done.
     pub detail_busy: bool,
     pub detail_again: bool,
+    /// What the info panel shows for the item on screen, once read.
+    pub info: Option<(usize, crate::exif::Info)>,
 }
 
 impl Pane {
@@ -153,6 +155,7 @@ impl Pane {
             detail: None,
             detail_busy: false,
             detail_again: false,
+            info: None,
         }
     }
 

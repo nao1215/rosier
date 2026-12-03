@@ -60,6 +60,52 @@ fn glass_fallback() -> gpui::Rgba {
 }
 
 impl Rosier {
+    /// The info panel (I): file, size and what the camera recorded, on
+    /// glass at the top right of a pane showing a picture.
+    fn info_panel(&self, ix: usize, w: f32) -> Option<AnyElement> {
+        let pane = &self.panes[ix];
+        let i = pane.current().filter(|_| self.show_info && pane.video.is_none())?;
+        let e = self.lib.entries.get(i)?;
+        let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map(|(_, info)| info.clone()).unwrap_or_default();
+        let name = e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let (fw, fh) = pane.full;
+        let size = if fw > 0 {
+            format!("{fw} × {fh}  ·  {}", crate::i18n::human_size(e.size))
+        } else {
+            crate::i18n::human_size(e.size)
+        };
+        let rows = [
+            (t("info.camera"), exif.camera),
+            (t("info.lens"), exif.lens),
+            (t("info.exposure"), exif.exposure),
+            (t("info.taken"), exif.taken),
+        ];
+        let line = |label: SharedString, value: String| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(div().text_xs().text_color(gpui::rgba(0xffffff90)).child(label))
+                .child(div().text_sm().text_color(gpui::white()).child(value))
+        };
+        Some(
+            crate::ui::glass(theme::R_PANEL)
+                .absolute()
+                .top(px(10.0))
+                .right(px(10.0))
+                .w(px(260.0f32.min(w - 20.0).max(120.0)))
+                .p_3()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(crate::ui::glass_sheen(theme::R_PANEL))
+                .child(div().text_sm().text_color(gpui::white()).truncate().child(name))
+                .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
+                .children(rows.into_iter().filter_map(|(label, v)| v.map(|v| line(label.into(), v))))
+                .into_any_element(),
+        )
+    }
+
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // Keep drawing while a picture fades in.
         if self.panes.iter().any(|p| p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE)) {
@@ -367,6 +413,9 @@ impl Rosier {
                 ))),
         );
 
+        if let Some(panel) = self.info_panel(ix, w) {
+            root = root.child(panel);
+        }
         root = root.child(self.glass_controls(ix, w, h, cx));
         root.children(focused.then(focus_ring)).into_any_element()
     }
@@ -510,6 +559,10 @@ impl Rosier {
                     }),
                 ),
             )
+            .children((!is_video).then(|| {
+                toggle_btn(format!("info-{ix}").into(), Icon::Info, self.show_info)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx)))
+            }))
             .child(toggle_btn(format!("shuffle-{ix}").into(), Icon::Shuffle, pane.shuffle).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.panes[ix].shuffle ^= true;
