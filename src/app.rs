@@ -344,7 +344,19 @@ impl Rosier {
             this.apply_view(&s);
             this.restore = Some(s);
         }
-        this.load_library(initial, cx);
+        // A file on the command line (a double-click) opens in the viewer
+        // once its folder is indexed, instead of the last session's panes.
+        let file = initial
+            .iter()
+            .find(|p| p.is_file() && crate::media::kind_of(p).is_some())
+            .map(|f| f.canonicalize().unwrap_or_else(|_| f.clone()));
+        let mut folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
+        if let Some(f) = file {
+            folders.extend(f.parent().map(PathBuf::from));
+            this.restore = None;
+            this.open_when_found = Some((f, 0));
+        }
+        this.load_library(folders, cx);
         this
     }
 
@@ -1653,11 +1665,14 @@ impl Rosier {
         }
         let (_, _, w, h) = pane.rect;
         let px_scale = pane.px_size.0 as f32 / w.max(1.0);
-        let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale) else { return };
+        let nearest = pane.enlarged();
+        let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale, nearest) else {
+            return;
+        };
         pane.detail_busy = true;
         pane.detail_again = false;
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { thumb::cut(&full, n, size) }).await;
+            let res = cx.background_executor().spawn(async move { thumb::cut(&full, n, size, nearest) }).await;
             let _ = this.update(cx, |this, cx| {
                 let Some(p) = this.panes.get_mut(ix) else { return };
                 p.detail_busy = false;

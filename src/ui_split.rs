@@ -111,8 +111,15 @@ impl Rosier {
         for ix in 0..self.panes.len() {
             let p = &mut self.panes[ix];
             let (col, row) = (ix % cols, ix / cols);
-            p.rect = (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h);
+            let rect = (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h);
+            // A new pane size (layout or window change) needs a new cut-out
+            // for pictures drawn from one.
+            let resized = (p.rect.2, p.rect.3, p.px_size) != (rect.2, rect.3, phys);
+            p.rect = rect;
             p.px_size = phys;
+            if resized && p.wants_detail() {
+                cx.defer_in(window, move |this, _, cx| this.update_detail(ix, cx));
+            }
             if let Some(v) = &p.video {
                 v.set_target(phys.0, phys.1);
             }
