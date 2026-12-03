@@ -71,6 +71,7 @@ help-audio = Traccia audio
 help-volume = Volume
 help-interval = Intervallo presentazione
 help-nextpane = Riquadro successivo
+help-syncview = Zoom e spostamento uguali in tutti i riquadri
 help-shuffle = Casuale
 help-pip = Picture-in-picture
 help-full = Schermo intero

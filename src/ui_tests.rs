@@ -528,6 +528,38 @@ fn zero_toggles_fit_and_actual_size(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let (a, b) = h
+        .read(|r| (r.lib.find(&src.join("trip/img_1.jpg")).unwrap(), r.lib.find(&src.join("trip/img_2.jpg")).unwrap()));
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(0, a, cx);
+        r.play_in_pane(1, b, cx);
+    });
+    assert!(h.wait_frame(0) && h.wait_frame(1));
+    // Apart: zooming one pane leaves the other.
+    h.update(|r, cx| r.zoom_pane(0, 2.0, (30.0, 10.0), cx));
+    assert_eq!(h.read(|r| r.panes[1].zoom), 1.0);
+    // Y: the other pane takes the view at once, and follows from then on.
+    h.keys("y");
+    assert!(h.read(|r| r.sync_view));
+    let view = |h: &mut Harness, ix: usize| h.read(|r| (r.panes[ix].zoom, r.panes[ix].pan));
+    assert_eq!(view(&mut h, 1), view(&mut h, 0));
+    h.update(|r, cx| r.zoom_pane(1, 1.5, (-50.0, 0.0), cx));
+    assert_eq!(view(&mut h, 0), view(&mut h, 1));
+    assert!(view(&mut h, 0).0 > 2.9);
+    h.keys("0");
+    assert_eq!(view(&mut h, 0), (1.0, (0.0, 0.0)), "0 fits both");
+    assert_eq!(view(&mut h, 1), (1.0, (0.0, 0.0)));
+    // Y again: apart once more.
+    h.keys("y");
+    h.update(|r, cx| r.zoom_pane(0, 2.0, (0.0, 0.0), cx));
+    assert_eq!(h.read(|r| r.panes[1].zoom), 1.0);
+}
+
+#[gpui::test]
 fn the_last_session_comes_back(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());

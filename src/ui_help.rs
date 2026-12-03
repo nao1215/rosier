@@ -31,6 +31,7 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["↑", "↓"], "help.volume"),
     (&["−", "+"], "help.interval"),
     (&["Tab"], "help.nextpane"),
+    (&["Y"], "help.syncview"),
     (&["R"], "help.shuffle"),
     (&["P"], "help.pip"),
     (&["F11"], "help.full"),

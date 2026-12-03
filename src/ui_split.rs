@@ -133,6 +133,13 @@ impl Rosier {
                     }),
                 ),
             )
+            .when(self.split > 1, |d| {
+                d.child(
+                    button("split-sync")
+                        .child(icon(Icon::Link, 16.0, if self.sync_view { theme::accent() } else { theme::text_dim() }))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_view(cx))),
+                )
+            })
             .child(div().w(px(1.0)).h(px(20.0)).bg(theme::line()))
             .child(
                 button("split-pip")
@@ -246,6 +253,7 @@ impl Rosier {
                         p.pan.1 += y - ly;
                         p.drag = Some((x, y));
                         this.update_detail(ix, cx);
+                        this.mirror_view(ix, cx);
                         cx.notify();
                     }
                     (Some(_), _) => p.drag = None,

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SVG pictures, drawn sharp at the size they are shown.
 - Photoshop files (PSD and PSB) show the flattened picture saved with them (RGB or grayscale, 8 or 16 bit).
 - Camera RAW files (CR2, NEF, ARW, DNG) show the JPEG preview the camera stored in them, turned upright.
+- Panes in sync: Y (or the link in the toolbar, shown with 2 or 4 panes) zooms and pans every pane showing a picture together, to compare shots side by side. Turning it on gives the others the view of the pane that was zoomed. Kept between sessions.
 - Pictures larger than 8K show their own pixels when zoomed in: past what the whole view holds, the visible part is cut from the full-size picture at screen resolution and follows zoom and pan (up to 250 megapixels; larger ones at that size).
 
 ### Changed

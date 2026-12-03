@@ -71,6 +71,7 @@ help-audio = Tonspur
 help-volume = Lautstärke
 help-interval = Diashow-Intervall
 help-nextpane = Nächster Bereich
+help-syncview = Alle Bereiche gemeinsam zoomen und verschieben
 help-shuffle = Zufällig
 help-pip = Bild im Bild
 help-full = Vollbild

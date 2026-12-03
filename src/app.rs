@@ -189,6 +189,9 @@ pub struct Rosier {
     pub(crate) sidebar_visible: bool,
     /// Pictures cross-fade into the next one (a toggle in the controls).
     pub(crate) fade: bool,
+    /// Zooming or panning one pane does the same in the others showing a
+    /// picture (Y, or the link in the toolbar), to compare them side by side.
+    pub(crate) sync_view: bool,
     /// Split pane waiting for the user to pick something in the grid.
     pub(crate) picking_for: Option<usize>,
 
@@ -301,6 +304,7 @@ impl Rosier {
             show_sponsor: false,
             sidebar_visible: true,
             fade: true,
+            sync_view: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
             pool,
@@ -367,6 +371,7 @@ impl Rosier {
             tile_size: self.tile_size,
             sidebar: self.sidebar_visible,
             fade: self.fade,
+            sync_view: self.sync_view,
             split: self.split,
             split_side: self.split_side,
             in_player: self.screen == Screen::Split,
@@ -400,6 +405,7 @@ impl Rosier {
         self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
         self.sidebar_visible = s.sidebar;
         self.fade = s.fade;
+        self.sync_view = s.sync_view;
         self.split = s.split;
         self.split_side = s.split_side;
         self.panes = (0..s.split).map(|_| Pane::empty()).collect();
@@ -1509,7 +1515,49 @@ impl Rosier {
             self.sharpen(ix, need, cx);
         }
         self.update_detail(ix, cx);
+        self.mirror_view(ix, cx);
         cx.notify();
+    }
+
+    /// Y: zooming or panning one pane does the same in the others.
+    pub(crate) fn toggle_sync_view(&mut self, cx: &mut Context<Self>) {
+        self.sync_view = !self.sync_view;
+        if self.sync_view {
+            // The focused pane's view, unless it is fitted and another pane
+            // was zoomed: that one is what to compare.
+            let zoomed = |p: &crate::pane::Pane| p.video.is_none() && p.frame.is_some() && p.zoom != 1.0;
+            let from = if zoomed(&self.panes[self.focused]) {
+                self.focused
+            } else {
+                (0..self.panes.len().min(self.split)).find(|&j| zoomed(&self.panes[j])).unwrap_or(self.focused)
+            };
+            self.mirror_view(from, cx);
+        }
+        cx.notify();
+    }
+
+    /// With the views in sync, gives every other pane showing a picture
+    /// the zoom and pan of pane `ix`, decoding each as sharp as it needs.
+    pub(crate) fn mirror_view(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if !self.sync_view || self.split < 2 {
+            return;
+        }
+        let Some(src) = self.panes.get(ix).filter(|p| p.video.is_none() && p.frame.is_some()) else { return };
+        let (zoom, pan) = (src.zoom, src.pan);
+        for j in 0..self.panes.len().min(self.split) {
+            let p = &mut self.panes[j];
+            if j == ix || p.video.is_some() || p.frame.is_none() || (p.zoom, p.pan) == (zoom, pan) {
+                continue;
+            }
+            p.zoom = zoom;
+            p.pan = pan;
+            let need = ((view_long(p) as f32) * zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
+            if zoom > 1.0 && need > p.decoded_long + p.decoded_long / 4 {
+                p.decoded_long = need;
+                self.sharpen(j, need, cx);
+            }
+            self.update_detail(j, cx);
+        }
     }
 
     /// Past what the whole view was decoded at, draws the visible part cut
@@ -1594,6 +1642,7 @@ impl Rosier {
             self.sharpen(ix, need, cx);
         }
         self.update_detail(ix, cx);
+        self.mirror_view(ix, cx);
         cx.notify();
     }
 

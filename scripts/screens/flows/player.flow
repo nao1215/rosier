@@ -26,6 +26,13 @@ click 888 414
 move 900 12
 idle
 shot split-2-filled
+# Y zooms and pans both panes together; the link in the toolbar lights up.
+key y
+move 640 40
+wait 400
+shot synced
+move 900 12
+key y
 key 4
 idle
 shot split-4

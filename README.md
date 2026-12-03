@@ -33,7 +33,7 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 
 | | |
 |:--|:--|
-| Panes | 1, 2 or 4, each with its own folder, slideshow and shuffle; sound from the selected one |
+| Panes | 1, 2 or 4, each with its own folder, slideshow and shuffle; sound from the selected one; zoom and pan in sync on request |
 | Pictures | JPEG, PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview) |
 | Video | Anything libmpv plays; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
 | Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
@@ -131,6 +131,7 @@ Press `?` in rosier for the full list.
 | Space | | Play, pause, start a slideshow |
 | Ctrl + wheel / wheel | Tile size | Zoom |
 | 0 | | Fit or actual size |
+| Y | | Zoom and pan all panes together |
 | `[` `]` | | Back or forward 10 s |
 | `,` `.` | | One frame back or forward |
 | `<` `>` | | Slower, faster (Backspace: normal) |
