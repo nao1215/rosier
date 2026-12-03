@@ -18,6 +18,8 @@ use crate::pane::PaneSource;
 pub enum Scope {
     All,
     Favorites,
+    /// Files rated `RATED_MIN` stars or more, the most stars first.
+    Rated,
     /// Videos stopped part way, the most recent first.
     Continue,
     /// A source or a folder inside one (includes subfolders).
@@ -37,6 +39,9 @@ pub enum SortBy {
     Date,
     Size,
 }
+
+/// The fewest stars a file needs to be listed under Rated.
+pub const RATED_MIN: u8 = 3;
 
 /// How many stretches a video is split into for its watch profile.
 pub const HEAT_BINS: usize = 100;
@@ -139,6 +144,8 @@ pub struct Library {
     favorite_set: HashSet<i64>,
     /// Folders hidden from the library (and their subfolders).
     pub excluded: Vec<PathBuf>,
+    /// Stars (1 to 5) of rated files, by item id.
+    pub ratings: HashMap<i64, u8>,
     /// Length and stopping point of videos, by item id.
     pub watch: HashMap<i64, Watch>,
     /// Seconds watched in each of `HEAT_BINS` stretches of a video, by item
@@ -201,6 +208,36 @@ impl Library {
     /// Favorites that are in the library now, in the order they were added.
     pub fn favorite_entries(&self) -> Vec<usize> {
         self.favorites.iter().filter_map(|id| self.id_index.get(id).copied()).collect()
+    }
+
+    /// Entry `i`'s stars, 0 when it has none.
+    pub fn rating(&self, i: usize) -> u8 {
+        self.entries.get(i).and_then(|e| self.ratings.get(&e.id)).copied().unwrap_or(0)
+    }
+
+    /// Gives entry `i` `stars` (0 to 5; 0 takes the rating away). Returns
+    /// its item id and the stars, for the caller to save.
+    pub fn set_rating(&mut self, i: usize, stars: u8) -> Option<(i64, u8)> {
+        let id = self.entries.get(i)?.id;
+        let stars = stars.min(5);
+        if stars == 0 {
+            self.ratings.remove(&id);
+        } else {
+            self.ratings.insert(id, stars);
+        }
+        Some((id, stars))
+    }
+
+    /// Files rated `RATED_MIN` or more that are in the library now.
+    pub fn rated_entries(&self) -> Vec<usize> {
+        let mut v: Vec<usize> = self
+            .ratings
+            .iter()
+            .filter(|&(_, &s)| s >= RATED_MIN)
+            .filter_map(|(id, _)| self.id_index.get(id).copied())
+            .collect();
+        v.sort_unstable();
+        v
     }
 
     /// The video's length in seconds, once known.
@@ -309,6 +346,7 @@ impl Library {
         let mut shown: Vec<usize> = match scope {
             Scope::All => (0..e.len()).collect(),
             Scope::Favorites => self.favorite_entries(),
+            Scope::Rated => self.rated_entries(),
             Scope::Continue => self.continue_entries(),
             Scope::Folder(p) => self
                 .dirs
@@ -325,6 +363,10 @@ impl Library {
         match sort {
             // Index order is natural path order; favorites stay in the
             // order they were added, and videos to continue most recent first.
+            // Rated: the most stars first, in path order within each.
+            SortBy::Name if *scope == Scope::Rated => {
+                shown.sort_unstable_by_key(|&i| (std::cmp::Reverse(self.rating(i)), i))
+            }
             SortBy::Name if !matches!(scope, Scope::Favorites | Scope::Continue) => shown.sort_unstable(),
             SortBy::Name => {}
             SortBy::Date => shown.sort_by_key(|&i| std::cmp::Reverse(e[i].mtime)),
@@ -451,6 +493,26 @@ pub(crate) mod tests {
         let items = lib.items_for(&PaneSource::Folder("/p/trip".into()));
         assert_eq!(ids(&lib, &items), vec![2, 3]);
         assert_eq!(ids(&lib, &lib.items_for(&PaneSource::Favorites)), vec![5, 2]);
+    }
+
+    #[test]
+    fn rated_lists_three_stars_and_up_with_the_most_first() {
+        let mut lib = sample();
+        let at = |lib: &Library, p: &str| lib.find(Path::new(p)).unwrap();
+        let (a, b, d, clip) =
+            (at(&lib, "/p/a.jpg"), at(&lib, "/p/trip/b.jpg"), at(&lib, "/p/trip/day2/d.jpg"), at(&lib, "/v/clip.mkv"));
+        assert_eq!(lib.set_rating(a, 3), Some((1, 3)));
+        lib.set_rating(b, 5);
+        lib.set_rating(d, 2);
+        lib.set_rating(clip, 9);
+        assert_eq!((lib.rating(a), lib.rating(d), lib.rating(clip)), (3, 2, 5), "capped at 5");
+        let rated = lib.shown(&Scope::Rated, KindFilter::All, SortBy::Name);
+        assert_eq!(ids(&lib, &rated), vec![2, 5, 1], "2 stars are left out; 5 before 3, path order within");
+        assert_eq!(ids(&lib, &lib.shown(&Scope::Rated, KindFilter::Photos, SortBy::Name)), vec![2, 1]);
+        assert_eq!(lib.set_rating(b, 0), Some((2, 0)));
+        assert_eq!(lib.rating(b), 0);
+        assert_eq!(ids(&lib, &lib.rated_entries()), vec![1, 5]);
+        assert_eq!(lib.set_rating(99, 3), None);
     }
 
     #[test]

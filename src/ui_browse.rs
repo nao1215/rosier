@@ -307,6 +307,20 @@ impl Rosier {
             .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Favorites, cx)))
             .into_any_element(),
         );
+        let rated_count = self.lib.rated_entries().len();
+        rows.push(
+            item(
+                "side-rated".into(),
+                Icon::Star,
+                t("side.rated").into(),
+                rated_count,
+                self.scope == Scope::Rated,
+                0.0,
+                None,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Rated, cx)))
+            .into_any_element(),
+        );
         // Shown once there is a video to continue.
         let cont_count = self.lib.continue_entries().len();
         if cont_count > 0 || self.scope == Scope::Continue {
@@ -547,6 +561,7 @@ impl Rosier {
         let crumbs: Vec<String> = match &self.scope {
             Scope::All => vec![t("side.all").into()],
             Scope::Favorites => vec![t("side.favorites").into()],
+            Scope::Rated => vec![t("side.rated").into()],
             Scope::Continue => vec![t("side.continue").into()],
             Scope::Folder(p) => grid::folder_title(p, &self.lib.sources).split(" / ").map(String::from).collect(),
         };
@@ -856,6 +871,22 @@ impl Rosier {
                 cx.stop_propagation();
                 this.toggle_favorite(i, cx);
             }));
+        // Stars, bottom right, for rated files.
+        let stars = self.lib.rating(i);
+        let rating = (stars > 0).then(|| {
+            div()
+                .absolute()
+                .bottom(px(8.0))
+                .right(px(6.0))
+                .px_1()
+                .py_0p5()
+                .flex()
+                .flex_row()
+                .gap_0p5()
+                .rounded(px(4.0))
+                .bg(theme::scrim_light())
+                .children((0..stars).map(|_| icon(Icon::StarFill, 10.0, theme::star())))
+        });
         let selected = self.selected == Some(i);
         div()
             .id(("tile", i))
@@ -875,6 +906,7 @@ impl Rosier {
             .child(thumb)
             .children(video_badge)
             .children(progress)
+            .children(rating)
             .child(fav)
             .child(info)
             .children(selected.then(|| {

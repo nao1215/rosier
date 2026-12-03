@@ -139,7 +139,7 @@ pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
 }
 
 pub struct Rosier {
-    db_path: PathBuf,
+    pub(crate) db_path: PathBuf,
     pub(crate) lib: Library,
     pub(crate) collapsed: std::collections::HashSet<i64>,
     /// True once the index has been read the first time.
@@ -784,7 +784,7 @@ impl Rosier {
                     }
                     let sources = db::sources(&conn)?;
                     let index = Index::build(&sources, db::visible_items(&conn)?);
-                    let watch = (db::watch(&conn)?, db::heat(&conn)?);
+                    let watch = (db::watch(&conn)?, db::heat(&conn)?, db::ratings(&conn)?);
                     Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?, watch))
                 })
                 .await;
@@ -800,7 +800,7 @@ impl Rosier {
                         this.replace_library(
                             |lib| {
                                 lib.replace(sources, index, favs, excluded);
-                                (lib.watch, lib.heat) = watch;
+                                (lib.watch, lib.heat, lib.ratings) = watch;
                             },
                             cx,
                         );
@@ -1128,6 +1128,23 @@ impl Rosier {
             self.scope = Scope::All;
         }
         self.change_db(move |conn| db::remove_source(conn, id), cx);
+    }
+
+    /// Gives entry `i` 1 to 5 stars (0 takes them away) and saves it.
+    pub(crate) fn set_rating(&mut self, i: usize, stars: u8, cx: &mut Context<Self>) {
+        let Some((id, stars)) = self.lib.set_rating(i, stars) else { return };
+        if self.scope == Scope::Rated {
+            self.recompute_shown();
+        }
+        let path = self.db_path.clone();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = db::open(&path) {
+                    let _ = db::set_rating(&conn, id, stars);
+                }
+            })
+            .detach();
+        cx.notify();
     }
 
     pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
