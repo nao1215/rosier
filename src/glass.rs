@@ -8,7 +8,7 @@
 use crate::turbo::Bgra;
 
 /// Fraction of the frame height, from the bottom, that the strip covers.
-pub const STRIP: f32 = 0.24;
+const STRIP: f32 = 0.24;
 const SHRINK: u32 = 8;
 const RADIUS: i32 = 2;
 

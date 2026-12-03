@@ -12,7 +12,7 @@ use crate::video::Video;
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Video speeds the speed keys step through.
-pub const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
+const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 
 /// How many decoded pictures a pane keeps ready besides the one on screen:
 /// the next one, the previous one, and one spare.
@@ -320,7 +320,7 @@ impl Pane {
         }
     }
 
-    pub fn toggle_pause(&mut self) {
+    fn toggle_pause(&mut self) {
         self.paused = !self.paused;
         self.shown_at = Instant::now();
         if let Some(v) = &self.video {
@@ -470,7 +470,7 @@ impl Fit {
 /// Where an `iw`x`ih` picture sits in a `w`x`h` pane under `fit`, before
 /// zoom. `full` is the picture's own size and `px_scale` the screen's
 /// pixels per layout pixel, for actual size.
-pub fn base_rect(fit: Fit, iw: f32, ih: f32, w: f32, h: f32, full: (u32, u32), px_scale: f32) -> (f32, f32, f32, f32) {
+fn base_rect(fit: Fit, iw: f32, ih: f32, w: f32, h: f32, full: (u32, u32), px_scale: f32) -> (f32, f32, f32, f32) {
     let (dw, dh) = match fit {
         Fit::Contain => return fit_rect(iw, ih, w, h),
         Fit::Cover => {
@@ -503,7 +503,7 @@ pub fn zoomed(fit: (f32, f32, f32, f32), w: f32, h: f32, zoom: f32, pan: (f32, f
 /// pixels per logical pixel). None when nothing of it is on screen.
 /// Screen pixels per picture pixel from which a picture is enlarged
 /// without smoothing.
-pub const NEAREST_FROM: f32 = 2.0;
+const NEAREST_FROM: f32 = 2.0;
 
 pub fn visible_part(
     full: (u32, u32),

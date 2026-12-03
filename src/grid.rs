@@ -87,7 +87,7 @@ impl Layout {
 
     /// The entry `step` rows away, keeping the column where the row is long
     /// enough (the last row may be short).
-    pub fn vertical(&self, from: usize, step: isize) -> Option<usize> {
+    fn vertical(&self, from: usize, step: isize) -> Option<usize> {
         let (r, c) = *self.place.get(from).filter(|p| **p != NOT_SHOWN)?;
         let r = r.checked_add_signed(step)?;
         let items = self.rows.get(r)?;

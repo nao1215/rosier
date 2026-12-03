@@ -18,7 +18,7 @@ use crate::turbo::{self, Bgra};
 /// many pixels wide; larger tiles get 512 or 768 (see `side_for`).
 pub const SQUARE_PX: u32 = 320;
 
-pub fn cache_dir(side: u32) -> PathBuf {
+fn cache_dir(side: u32) -> PathBuf {
     // Tests must not fill the user's own cache.
     #[cfg(test)]
     let base = std::env::temp_dir().join(format!("rosier-test-cache-{}", std::process::id()));
@@ -142,7 +142,7 @@ pub struct Decoded {
 /// opaque), the usual sign of "nothing here": drawn straight on the black
 /// stage, a logo or cut-out vanished into it. The squares are a fixed share
 /// of the picture, so they look the same size whatever it is decoded at.
-pub fn checker_under(b: &mut Bgra) {
+fn checker_under(b: &mut Bgra) {
     if !b.pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 255) {
         return;
     }

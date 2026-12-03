@@ -44,10 +44,10 @@ pub enum SortBy {
 }
 
 /// The fewest stars a file needs to be listed under Rated.
-pub const RATED_MIN: u8 = 3;
+const RATED_MIN: u8 = 3;
 
 /// How many stretches a video is split into for its watch profile.
-pub const HEAT_BINS: usize = 100;
+const HEAT_BINS: usize = 100;
 
 /// Positions this close to the start or the end are not kept: the video
 /// starts from the beginning next time.
@@ -295,7 +295,7 @@ impl Library {
     }
 
     /// When entry `i` was taken, or else when it was last modified.
-    pub fn taken_or_modified(&self, i: usize) -> i64 {
+    fn taken_or_modified(&self, i: usize) -> i64 {
         let e = &self.entries[i];
         self.taken.get(&e.id).copied().filter(|&t| t != 0).unwrap_or(e.mtime as i64)
     }
