@@ -793,6 +793,22 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
 }
 
+/// A rescan asked for while one runs (the file watcher does this) used to
+/// find the database already up to date and leave the new file out of the
+/// library until something else changed.
+#[gpui::test]
+fn a_rescan_queued_behind_another_still_shows_the_new_file(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/trip/late.jpg");
+    picture(&path, 40, 30, 7);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| {
+        r.rescan(cx);
+        r.rescan(cx);
+    });
+    assert!(h.wait_for(|r| r.lib.find(&path)).is_some(), "the new picture is in the library");
+}
+
 #[gpui::test]
 fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
