@@ -181,22 +181,35 @@ for f in sorted(info, key=lambda f: f["name"]):
 open(sys.argv[2], "w").write("\n".join(lines) + "\n")
 for name in missing:
     print(f"::warning::{name} has no license in Homebrew; check it by hand")
-# Every source link must open now, or the bundle fails here.
-import urllib.request
+# Every source link must open now, or the bundle fails here. Mirrors time
+# out now and then (ftpmirror.gnu.org did, failing a build on main), so
+# each link gets 5 tries, 5, 10, 20 and 40 s apart, before it counts.
+import time, urllib.request
+def opens(url):
+    headers = {"User-Agent": "rosier-release-check"}
+    try:
+        urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers=headers), timeout=30).close()
+    except Exception:
+        # Some hosts refuse HEAD; a plain GET decides.
+        urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30).close()
 bad = []
 for f in info:
     url = (f.get("urls", {}).get("stable") or {}).get("url")
     if not url or not url.startswith("http"):
         # Formulas built from git name a repository, checked as is.
         url = f.get("homepage", "")
-    try:
-        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "rosier-release-check"})
-        urllib.request.urlopen(req, timeout=30)
-    except Exception as e:
+    wait = 5
+    for attempt in range(5):
         try:
-            urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "rosier-release-check"}), timeout=30).close()
-        except Exception as e2:
-            bad.append(f"{f['name']}: {url} ({e2})")
+            opens(url)
+            break
+        except Exception as e:
+            if attempt == 4:
+                bad.append(f"{f['name']}: {url} ({e})")
+            else:
+                print(f"{f['name']}: {url} did not open ({e}), again in {wait}s", file=sys.stderr)
+                time.sleep(wait)
+                wait *= 2
 if bad:
     sys.exit("source links that do not open:\n" + "\n".join(bad))
 PY

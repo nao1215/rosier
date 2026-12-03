@@ -16,15 +16,32 @@ out=$1
 tag=${2:-}
 repo=shinchiro/mpv-winbuild-cmake
 
+# Runs a network command up to 5 times, waiting 5, 10, 20 and 40 s between
+# tries: GitHub's API and the source hosts time out now and then, and one
+# such blip used to fail the whole release.
+retry() {
+  local n=1 wait=5
+  until "$@"; do
+    if [ "$n" -ge 5 ]; then
+      echo "gave up after $n tries: $*" >&2
+      return 1
+    fi
+    echo "try $n failed, again in ${wait}s: $*" >&2
+    sleep "$wait"
+    n=$((n + 1))
+    wait=$((wait * 2))
+  done
+}
+
 if [ -z "$tag" ]; then
-  tag=$(gh release view --repo "$repo" --json tagName --jq .tagName)
+  tag=$(retry gh release view --repo "$repo" --json tagName --jq .tagName)
 fi
 # 7z is a native Windows program: hand it Windows paths.
 winpath() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 
 asset='' digest=''
 read -r asset digest < <(
-  gh release view "$tag" --repo "$repo" --json assets \
+  retry gh release view "$tag" --repo "$repo" --json assets \
     --jq '.assets[] | select(.name | test("^mpv-dev-x86_64-[0-9]{8}-git-[0-9a-f]+\\.7z$")) | "\(.name) \(.digest)"'
 ) || true
 if [ -z "$asset" ] || [[ "$digest" != sha256:* ]]; then
@@ -35,7 +52,7 @@ want=${digest#sha256:}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$work"
+retry gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$work"
 got=$(sha256sum "$work/$asset" | cut -d' ' -f1)
 if [ "$got" != "$want" ]; then
   echo "SHA-256 mismatch for $asset: got $got, GitHub lists $want" >&2
@@ -48,10 +65,10 @@ fi
 # used because shinchiro's releases are deleted after a few weeks.
 mpv_commit=${asset##*-git-}
 mpv_commit=${mpv_commit%.7z}
-ffmpeg_commit=$(gh release view "$tag" --repo "$repo" --json assets \
+ffmpeg_commit=$(retry gh release view "$tag" --repo "$repo" --json assets \
   --jq '.assets[].name | select(test("^ffmpeg-x86_64-git-[0-9a-f]+\\.7z$")) | sub("^ffmpeg-x86_64-git-"; "") | sub("\\.7z$"; "")' | head -n 1)
-published=$(gh release view "$tag" --repo "$repo" --json publishedAt --jq .publishedAt)
-scripts_commit=$(gh api "repos/$repo/commits?until=$published&per_page=1" --jq '.[0].sha')
+published=$(retry gh release view "$tag" --repo "$repo" --json publishedAt --jq .publishedAt)
+scripts_commit=$(retry gh api "repos/$repo/commits?until=$published&per_page=1" --jq '.[0].sha')
 sources="https://github.com/mpv-player/mpv/tree/$mpv_commit
 https://github.com/FFmpeg/FFmpeg/tree/$ffmpeg_commit
 https://github.com/$repo/tree/$scripts_commit"
@@ -61,7 +78,7 @@ if [ -z "$ffmpeg_commit" ] || [ -z "$scripts_commit" ]; then
 fi
 # Every source link must open now, or the release stops here.
 for url in $sources; do
-  code=$(curl -sSL -o /dev/null -w '%{http_code}' "$url")
+  code=$(curl -sSL --retry 4 --retry-all-errors --retry-delay 5 -o /dev/null -w '%{http_code}' "$url")
   if [ "$code" != 200 ]; then
     echo "source link $url answers $code" >&2
     exit 1

@@ -184,7 +184,10 @@ jobs:
       - name: Write the third-party licenses
         run: packaging/third-party-licenses.sh
 
+      # Homebrew retries each download this many times (3 by default).
       - name: Install mpv
+        env:
+          HOMEBREW_CURL_RETRIES: "6"
         run: brew install mpv
 
       - name: Bundle Rosier.app with libmpv
