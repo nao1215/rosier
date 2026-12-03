@@ -7,6 +7,7 @@ mod assets;
 mod bench;
 mod db;
 mod desktop;
+mod formats;
 mod glass;
 mod grid;
 mod i18n;

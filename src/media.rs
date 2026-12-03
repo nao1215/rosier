@@ -34,7 +34,7 @@ impl Entry {
 
 const MPV_IMAGES: [&str; 4] = ["avif", "heic", "heif", "jxl"];
 
-fn ext_lower(path: &Path) -> Option<String> {
+pub(crate) fn ext_lower(path: &Path) -> Option<String> {
     Some(path.extension()?.to_str()?.to_ascii_lowercase())
 }
 
@@ -42,6 +42,8 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
     match ext_lower(path)?.as_str() {
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "tif" | "tiff" => Some(Kind::Image),
         e if MPV_IMAGES.contains(&e) => Some(Kind::Image),
+        "svg" | "psd" => Some(Kind::Image),
+        e if crate::formats::RAW.contains(&e) => Some(Kind::Image),
         "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "ts" | "wmv" | "flv" => Some(Kind::Video),
         _ => None,
     }

@@ -156,6 +156,11 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
         let full = if orient::jpeg_orientation(&data) >= 5 { (h, w) } else { (w, h) };
         return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
     }
+    if let Some(b) = decode_other(e, &data, max_long) {
+        let b = b?;
+        let full = (b.width, b.height);
+        return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
+    }
     let _slot = HEAVY.enter();
     if let Ok(Some(a)) = crate::anim::decode(&data, max_long) {
         return Ok(Decoded { image: a.frames[0].0.clone(), full: a.full, frames: a.frames });
@@ -198,8 +203,39 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
             return Ok(b);
         }
     }
+    if let Some(b) = decode_other(e, &data, side * 2) {
+        return b;
+    }
     let _slot = HEAVY.enter();
     decode_generic(&data)
+}
+
+/// SVG, camera raw and Photoshop files, by extension (None for others).
+/// `min_long` is the long side wanted: SVGs are drawn at it, and a raw
+/// file's JPEG preview is decoded at reduced size when that is enough.
+fn decode_other(e: &Entry, data: &[u8], min_long: u32) -> Option<Result<Bgra>> {
+    use crate::formats;
+    let ext = crate::media::ext_lower(&e.path)?;
+    Some(match ext.as_str() {
+        "svg" => formats::decode_svg(data, min_long),
+        "psd" => {
+            let _slot = HEAVY.enter();
+            formats::decode_psd(data)
+        }
+        e if formats::RAW.contains(&e) => match formats::raw_preview(data) {
+            Some((jpeg, raw_orientation)) => {
+                // The preview's own EXIF tag wins; many previews have none
+                // and the raw file's tag says how to turn them.
+                let o = match orient::jpeg_orientation(jpeg) {
+                    1 => raw_orientation,
+                    o => o,
+                };
+                turbo::decode_scaled(jpeg, min_long).map(|b| orient::apply(b, o))
+            }
+            None => Err(anyhow::anyhow!("no preview in the raw file")),
+        },
+        _ => return None,
+    })
 }
 
 fn generate(e: &Entry, side: u32) -> Result<Bgra> {
@@ -345,6 +381,53 @@ mod orientation_tests {
                 Err(err) => panic!("{name}: {err:#}"),
             }
         }
+    }
+
+    /// How far `b` is from the reference picture tests/fixtures/still.png,
+    /// as the mean difference per channel (0 to 255).
+    fn off_reference(b: &Bgra) -> f64 {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let want = decode_generic(&std::fs::read(fixtures.join("still.png")).unwrap()).unwrap();
+        assert_eq!((b.width, b.height), (want.width, want.height));
+        let sum: u64 = b
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(want.pixels.as_chunks::<4>().0)
+            .map(|(p, q)| (0..3).map(|c| p[c].abs_diff(q[c]) as u64).sum::<u64>())
+            .sum();
+        sum as f64 / (b.width * b.height * 3) as f64
+    }
+
+    #[test]
+    fn svg_psd_and_raw_previews_match_the_reference_picture() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        // A raw file around a JPEG of the reference, turned a quarter by
+        // the raw file's orientation tag (as cameras record portraits).
+        let dir = std::env::temp_dir().join(format!("rosier-formats-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let reference = decode_generic(&std::fs::read(fixtures.join("still.png")).unwrap()).unwrap();
+        let turned = orient::apply(reference, 8);
+        let jpeg = turbo::encode(&turned, 95).unwrap();
+        let raw = crate::formats::tests::tiff(
+            &[(0x0112, 3, 1, 6), (0x0201, 4, 1, u32::MAX), (0x0202, 4, 1, jpeg.len() as u32)],
+            &[],
+            &[jpeg],
+        );
+        std::fs::write(dir.join("still.nef"), raw).unwrap();
+        let cases =
+            [(fixtures.join("still.svg"), 1.0), (fixtures.join("still.psd"), 0.0), (dir.join("still.nef"), 3.0)];
+        for (path, tolerance) in cases {
+            let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+            let d = decode_image(&e, 96).unwrap_or_else(|err| panic!("{}: {err:#}", path.display()));
+            assert_eq!(d.full, (96, 64), "{}", path.display());
+            let off = off_reference(&d.image);
+            assert!(off <= tolerance, "{}: {off:.2} off the reference", path.display());
+            let t = generate(&e, 16).unwrap();
+            assert_eq!((t.width, t.height), (16, 16), "{}", path.display());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

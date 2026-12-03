@@ -4852,6 +4852,7 @@ dependencies = [
  "mio",
  "notify",
  "rayon",
+ "resvg",
  "rusqlite",
  "sys-locale",
  "turbojpeg-sys",
