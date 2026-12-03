@@ -159,6 +159,22 @@ impl Harness {
     }
 }
 
+/// Double-clicking a photo (rosier started with the file) opens that photo,
+/// not the library.
+#[gpui::test]
+fn a_file_on_the_command_line_opens_in_the_viewer(cx: &mut TestAppContext) {
+    let dir = TempDir::new("app");
+    let src = library(&dir.0);
+    let file = src.join("trip/img_3.jpg");
+    let mut h = Harness::open_in(cx, dir, vec![file.clone()]);
+    assert!(h.wait_frame(0), "the photo is shown");
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(file.canonicalize().unwrap()));
+    // Its folder is the library, once.
+    assert_eq!(h.read(|r| r.lib.sources.len()), 1);
+}
+
 #[gpui::test]
 fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
@@ -556,6 +572,89 @@ fn zero_toggles_fit_and_actual_size(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn sorting_by_date_taken_reads_the_photos_dates(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // Copied photos: the file times say nothing, the Exif dates do.
+    let dir = h._dir.0.join("Pictures/copied");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, stamp) in [
+        ("a_last.jpg", "2024:05:01 09:00:00"),
+        ("b_first.jpg", "2019:01:01 08:00:00"),
+        ("c_middle.jpg", "2021:07:15 18:30:00"),
+    ] {
+        std::fs::write(dir.join(name), crate::exif::tests::jpeg_taken_at(stamp)).unwrap();
+    }
+    let dir = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let read = h.wait_for(|r| {
+        let ids: Vec<i64> = ["a_last.jpg", "b_first.jpg", "c_middle.jpg"]
+            .iter()
+            .filter_map(|n| r.lib.find(&dir.join(n)).map(|i| r.lib.entries[i].id))
+            .collect();
+        (ids.len() == 3 && ids.iter().all(|id| r.lib.taken.get(id).is_some_and(|&t| t > 0))).then_some(())
+    });
+    assert!(read.is_some(), "the dates are read in the background");
+    h.update(|r, cx| {
+        r.set_scope(Scope::Folder(dir.clone()), cx);
+        r.sort = SortBy::Taken;
+        r.recompute_shown();
+    });
+    let names: Vec<String> = h.read(|r| r.shown.clone()).into_iter().map(|i| h.name(Some(i))).collect();
+    assert_eq!(names, vec!["a_last.jpg", "c_middle.jpg", "b_first.jpg"], "newest taken first");
+}
+
+#[gpui::test]
+fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let (a, b) = h
+        .read(|r| (r.lib.find(&src.join("trip/img_1.jpg")).unwrap(), r.lib.find(&src.join("trip/img_2.jpg")).unwrap()));
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(0, a, cx);
+        r.play_in_pane(1, b, cx);
+    });
+    assert!(h.wait_frame(0) && h.wait_frame(1));
+    // Apart: zooming one pane leaves the other.
+    h.update(|r, cx| r.zoom_pane(0, 2.0, (30.0, 10.0), cx));
+    assert_eq!(h.read(|r| r.panes[1].zoom), 1.0);
+    // Y: the other pane takes the view at once, and follows from then on.
+    h.keys("y");
+    assert!(h.read(|r| r.sync_view));
+    let view = |h: &mut Harness, ix: usize| h.read(|r| (r.panes[ix].zoom, r.panes[ix].pan));
+    assert_eq!(view(&mut h, 1), view(&mut h, 0));
+    h.update(|r, cx| r.zoom_pane(1, 1.5, (-50.0, 0.0), cx));
+    assert_eq!(view(&mut h, 0), view(&mut h, 1));
+    assert!(view(&mut h, 0).0 > 2.9);
+    h.keys("0");
+    assert_eq!(view(&mut h, 0), (1.0, (0.0, 0.0)), "0 fits both");
+    assert_eq!(view(&mut h, 1), (1.0, (0.0, 0.0)));
+    // Y again: apart once more.
+    h.keys("y");
+    h.update(|r, cx| r.zoom_pane(0, 2.0, (0.0, 0.0), cx));
+    assert_eq!(h.read(|r| r.panes[1].zoom), 1.0);
+}
+
+#[gpui::test]
+fn the_info_panel_reads_what_the_camera_recorded(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/camera");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("shot.jpg"), crate::exif::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
+    let path = dir.join("shot.jpg").canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.panes[0].info.is_none()), "read only once the panel is open");
+    h.keys("i");
+    let taken = h.wait_for(|r| r.panes[0].info.as_ref().and_then(|(at, inf)| (*at == i).then(|| inf.taken.clone())));
+    assert_eq!(taken.flatten().as_deref(), Some("2016-02-03 10:33"));
+    h.keys("i");
+    assert!(!h.read(|r| r.show_info));
+}
+
+#[gpui::test]
 fn the_last_session_comes_back(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());
@@ -864,6 +963,35 @@ fn a_locked_view_keeps_zoom_and_pan_for_the_next_picture(cx: &mut TestAppContext
     h.keys("z right");
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.panes[0].zoom), 1.0);
+}
+
+#[gpui::test]
+fn enlarged_pictures_are_scaled_up_without_smoothing(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // 16x16 of 1-pixel checks: on screen far past 2x.
+    let path = h._dir.0.join("Pictures/trip/pixels.png");
+    image::RgbImage::from_fn(16, 16, |x, y| {
+        if (x + y) % 2 == 0 { image::Rgb([0, 0, 0]) } else { image::Rgb([255, 255, 255]) }
+    })
+    .save(&path)
+    .unwrap();
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    // Fitted, it stays smooth; zoomed in, it is enlarged without smoothing.
+    assert!(!h.read(|r| r.panes[0].enlarged()));
+    h.update(|r, cx| r.zoom_pane(0, 1.5, (0.0, 0.0), cx));
+    assert!(h.read(|r| r.panes[0].enlarged()));
+    let cut =
+        h.wait_for(|r| r.panes[0].detail.as_ref().map(|(img, _)| (img.size(0), img.as_bytes(0).map(<[u8]>::to_vec))));
+    let (size, bytes) = cut.expect("a cut-out at screen size");
+    let (w, hgt) = (i32::from(size.width) as usize, i32::from(size.height) as usize);
+    assert!(w > 16 * 2 && hgt > 16 * 2, "cut at screen size, not the picture's 16 px: {w}x{hgt}");
+    // Hard edges: every pixel is black or white, nothing in between.
+    let bytes = bytes.expect("pixels");
+    assert!(bytes.as_chunks::<4>().0.iter().all(|p| p[0] < 8 || p[0] > 247), "no smoothed grays");
 }
 
 #[gpui::test]

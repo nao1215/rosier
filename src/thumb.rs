@@ -138,8 +138,52 @@ pub struct Decoded {
     pub frames: Vec<(Bgra, std::time::Duration)>,
 }
 
+/// Puts a checkerboard under the transparent parts of `b` (and leaves it
+/// opaque), the usual sign of "nothing here": drawn straight on the black
+/// stage, a logo or cut-out vanished into it. The squares are a fixed share
+/// of the picture, so they look the same size whatever it is decoded at.
+pub fn checker_under(b: &mut Bgra) {
+    if !b.pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 255) {
+        return;
+    }
+    const LIGHT: u32 = 0x5a;
+    const DARK: u32 = 0x40;
+    let sq = (b.width.max(b.height) / 48).max(4);
+    let w = b.width as usize;
+    for (k, p) in b.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let a = u32::from(p[3]);
+        if a == 255 {
+            continue;
+        }
+        let (x, y) = ((k % w) as u32, (k / w) as u32);
+        let bg = if ((x / sq) + (y / sq)).is_multiple_of(2) { LIGHT } else { DARK };
+        for c in &mut p[..3] {
+            *c = ((u32::from(*c) * a + bg * (255 - a)) / 255) as u8;
+        }
+        p[3] = 255;
+    }
+}
+
 /// Decodes an image file so its longer side is at most `max_long`.
 pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
+    let mut d = decode_image_raw(e, max_long)?;
+    if d.frames.is_empty() && may_be_transparent(e) {
+        checker_under(&mut d.image);
+    }
+    Ok(d)
+}
+
+/// Whether a picture's format can hold transparency at all: JPEG, camera
+/// RAW and what mpv decodes come out opaque, so their pixels are not
+/// looked at.
+fn may_be_transparent(e: &Entry) -> bool {
+    let ext = crate::media::ext_lower(&e.path).unwrap_or_default();
+    !(e.decoded_by_mpv()
+        || matches!(ext.as_str(), "jpg" | "jpeg" | "jpe" | "jfif")
+        || crate::formats::RAW.contains(&ext.as_str()))
+}
+
+fn decode_image_raw(e: &Entry, max_long: u32) -> Result<Decoded> {
     if e.decoded_by_mpv() {
         let _slot = HEAVY.enter();
         let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
@@ -180,7 +224,7 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
 
 /// Cuts the part `n` ([x0, y0, x1, y1] as fractions) out of `b` and scales
 /// it to `size`, in one pass.
-pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32)) -> Result<Bgra> {
+pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32), nearest: bool) -> Result<Bgra> {
     let (w, h) = (b.width as f64, b.height as f64);
     let (x0, y0) = (n[0] as f64 * w, n[1] as f64 * h);
     let (cw, ch) = ((n[2] - n[0]) as f64 * w, (n[3] - n[1]) as f64 * h);
@@ -188,7 +232,7 @@ pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32)) -> Result<Bgra> {
     let src = fast_image_resize::images::ImageRef::new(b.width, b.height, &b.pixels, PixelType::U8x4)?;
     let mut dst = Image::new(size.0.max(1), size.1.max(1), PixelType::U8x4);
     let opts = ResizeOptions::new()
-        .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+        .resize_alg(if nearest { ResizeAlg::Nearest } else { ResizeAlg::Convolution(FilterType::Bilinear) })
         .use_alpha(false)
         .crop(x0, y0, cw, ch);
     Resizer::new().resize(&src, &mut dst, &opts)?;
@@ -270,7 +314,13 @@ fn decode_other(e: &Entry, data: &[u8], min_long: u32) -> Option<Result<Bgra>> {
 
 fn generate(e: &Entry, side: u32) -> Result<Bgra> {
     let full = match e.kind {
-        Kind::Image => decode_for_square(e, side)?,
+        Kind::Image => {
+            let mut b = decode_for_square(e, side)?;
+            if may_be_transparent(e) {
+                checker_under(&mut b);
+            }
+            b
+        }
         // 10% in skips most intros and title cards; very short or odd files
         // fall back to the first frame. Twice the side on the long edge keeps
         // the short edge above `side` for anything up to 2:1.
@@ -324,6 +374,32 @@ pub fn side_for(tile_px: f32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn transparent_parts_get_a_checkerboard_and_opaque_pictures_stay() {
+        // 96x2: left half clear, right half opaque red, one pixel half see-through.
+        let mut px = Vec::new();
+        for x in 0..96u32 {
+            for _ in 0..1 {
+                px.extend_from_slice(if x < 48 { &[0, 0, 0, 0] } else { &[0, 0, 255, 255] });
+            }
+        }
+        px.extend(px.clone());
+        px[50 * 4..50 * 4 + 4].copy_from_slice(&[0, 0, 255, 128]);
+        let mut b = Bgra { width: 96, height: 2, pixels: px };
+        checker_under(&mut b);
+        let at = |x: usize| &b.pixels[x * 4..x * 4 + 4];
+        assert!(b.pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255), "opaque afterwards");
+        // Squares of 96/48 = 2, at least 4 px: light at 0..4, dark at 4..8.
+        assert_eq!(at(0), &[0x5a, 0x5a, 0x5a, 255]);
+        assert_eq!(at(4), &[0x40, 0x40, 0x40, 255]);
+        assert_eq!(at(60), &[0, 0, 255, 255], "opaque pixels untouched");
+        assert!(at(50)[2] > 0x80 && at(50)[0] < 0x40, "half see-through red over the board: {:?}", at(50));
+        let mut opaque = Bgra { width: 1, height: 1, pixels: vec![1, 2, 3, 255] };
+        checker_under(&mut opaque);
+        assert_eq!(opaque.pixels, vec![1, 2, 3, 255]);
+    }
+
     use super::*;
 
     #[test]

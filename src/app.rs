@@ -188,7 +188,14 @@ pub struct Rosier {
     /// Whether the library sidebar is shown (Ctrl+B).
     pub(crate) sidebar_visible: bool,
     /// Pictures cross-fade into the next one (a toggle in the controls).
+    /// Dates taken are being read in the background.
+    reading_taken: bool,
     pub(crate) fade: bool,
+    /// The info panel (I) is open in every pane showing a picture.
+    pub(crate) show_info: bool,
+    /// Zooming or panning one pane does the same in the others showing a
+    /// picture (Y, or the link in the toolbar), to compare them side by side.
+    pub(crate) sync_view: bool,
     /// Split pane waiting for the user to pick something in the grid.
     pub(crate) picking_for: Option<usize>,
 
@@ -301,6 +308,9 @@ impl Rosier {
             show_sponsor: false,
             sidebar_visible: true,
             fade: true,
+            show_info: false,
+            sync_view: false,
+            reading_taken: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
             pool,
@@ -340,7 +350,19 @@ impl Rosier {
             this.apply_view(&s);
             this.restore = Some(s);
         }
-        this.load_library(initial, cx);
+        // A file on the command line (a double-click) opens in the viewer
+        // once its folder is indexed, instead of the last session's panes.
+        let file = initial
+            .iter()
+            .find(|p| p.is_file() && crate::media::kind_of(p).is_some())
+            .map(|f| f.canonicalize().unwrap_or_else(|_| f.clone()));
+        let mut folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
+        if let Some(f) = file {
+            folders.extend(f.parent().map(PathBuf::from));
+            this.restore = None;
+            this.open_when_found = Some((f, 0));
+        }
+        this.load_library(folders, cx);
         this
     }
 
@@ -368,6 +390,7 @@ impl Rosier {
             tile_size: self.tile_size,
             sidebar: self.sidebar_visible,
             fade: self.fade,
+            sync_view: self.sync_view,
             split: self.split,
             split_side: self.split_side,
             in_player: self.screen == Screen::Split,
@@ -401,6 +424,7 @@ impl Rosier {
         self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
         self.sidebar_visible = s.sidebar;
         self.fade = s.fade;
+        self.sync_view = s.sync_view;
         self.split = s.split;
         self.split_side = s.split_side;
         self.panes = (0..s.split).map(|_| Pane::empty()).collect();
@@ -661,6 +685,7 @@ impl Rosier {
         [
             (self.indexing, "indexing"),
             (self.probing, "video lengths"),
+            (self.reading_taken, "dates taken"),
             (self.ambient_loading || backdrop, "backdrop"),
             (self.thumbs.pending > 0, "thumbnails"),
             (waiting_pane, "pane picture"),
@@ -767,6 +792,59 @@ impl Rosier {
         .detach();
     }
 
+    /// Reads, in the background, when each picture not seen before was
+    /// taken, a batch at a time, and keeps it in the database. Sorting by
+    /// date taken picks the dates up as they come.
+    fn read_taken(&mut self, cx: &mut Context<Self>) {
+        if self.reading_taken {
+            return;
+        }
+        let todo = self.lib.without_taken();
+        if todo.is_empty() {
+            return;
+        }
+        self.reading_taken = true;
+        let path = self.db_path.clone();
+        cx.spawn(async move |this, cx| {
+            for batch in todo.chunks(256).map(<[Entry]>::to_vec) {
+                let path = path.clone();
+                let read = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let dates: Vec<(i64, i64)> =
+                            batch.iter().map(|e| (e.id, crate::exif::taken(&e.path).unwrap_or(0))).collect();
+                        if let Ok(conn) = db::open(&path) {
+                            let _ = conn.execute_batch("BEGIN");
+                            for &(id, at) in &dates {
+                                let _ = db::set_taken(&conn, id, at);
+                            }
+                            let _ = conn.execute_batch("COMMIT");
+                        }
+                        dates
+                    })
+                    .await;
+                let alive = this
+                    .update(cx, |this, cx| {
+                        this.lib.taken.extend(read);
+                        if this.sort == SortBy::Taken {
+                            this.recompute_shown();
+                        }
+                        cx.notify();
+                    })
+                    .is_ok();
+                if !alive {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.reading_taken = false;
+                // Files that arrived while reading get their turn.
+                this.read_taken(cx);
+            });
+        })
+        .detach();
+    }
+
     // ---- Library -------------------------------------------------------
 
     /// Registers `add` as sources, shows the indexed files right away, then
@@ -784,7 +862,7 @@ impl Rosier {
                     }
                     let sources = db::sources(&conn)?;
                     let index = Index::build(&sources, db::visible_items(&conn)?);
-                    let watch = (db::watch(&conn)?, db::heat(&conn)?, db::ratings(&conn)?);
+                    let watch = (db::watch(&conn)?, db::heat(&conn)?, db::ratings(&conn)?, db::taken(&conn)?);
                     Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?, watch))
                 })
                 .await;
@@ -800,7 +878,7 @@ impl Rosier {
                         this.replace_library(
                             |lib| {
                                 lib.replace(sources, index, favs, excluded);
-                                (lib.watch, lib.heat, lib.ratings) = watch;
+                                (lib.watch, lib.heat, lib.ratings, lib.taken) = watch;
                             },
                             cx,
                         );
@@ -932,6 +1010,7 @@ impl Rosier {
         }
         self.recompute_shown();
         self.probe_durations(cx);
+        self.read_taken(cx);
         if let Some((i, ix)) = found {
             self.open_when_found = None;
             self.play_in_pane(ix.min(self.panes.len() - 1), i, cx);
@@ -1370,6 +1449,10 @@ impl Rosier {
         let generation = pane.generation;
         let Some(entry_ix) = pane.current() else { return };
         let entry = self.lib.entries[entry_ix].clone();
+        if self.show_info {
+            self.read_info(ix, cx);
+        }
+        let pane = &mut self.panes[ix];
         match entry.kind {
             Kind::Image => {
                 let long = view_long(pane);
@@ -1473,6 +1556,37 @@ impl Rosier {
         cx.notify();
     }
 
+    /// I: opens or closes the info panel in every pane.
+    pub(crate) fn toggle_info(&mut self, cx: &mut Context<Self>) {
+        self.show_info = !self.show_info;
+        if self.show_info {
+            for ix in 0..self.panes.len() {
+                self.read_info(ix, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Reads the Exif lines for what pane `ix` shows, in the background.
+    fn read_info(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(i) = self.panes.get(ix).and_then(|p| p.current()) else { return };
+        if self.panes[ix].info.as_ref().is_some_and(|(at, _)| *at == i) {
+            return;
+        }
+        let Some(e) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image) else { return };
+        let path = e.path.clone();
+        cx.spawn(async move |this, cx| {
+            let info = cx.background_executor().spawn(async move { crate::exif::info(&path) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(p) = this.panes.get_mut(ix).filter(|p| p.current() == Some(i)) {
+                    p.info = Some((i, info));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Lets go of pictures that finished fading out.
     fn end_fades(&mut self, cx: &mut Context<Self>) {
         for p in &mut self.panes {
@@ -1552,7 +1666,49 @@ impl Rosier {
             self.sharpen(ix, need, cx);
         }
         self.update_detail(ix, cx);
+        self.mirror_view(ix, cx);
         cx.notify();
+    }
+
+    /// Y: zooming or panning one pane does the same in the others.
+    pub(crate) fn toggle_sync_view(&mut self, cx: &mut Context<Self>) {
+        self.sync_view = !self.sync_view;
+        if self.sync_view {
+            // The focused pane's view, unless it is fitted and another pane
+            // was zoomed: that one is what to compare.
+            let zoomed = |p: &crate::pane::Pane| p.video.is_none() && p.frame.is_some() && p.zoom != 1.0;
+            let from = if zoomed(&self.panes[self.focused]) {
+                self.focused
+            } else {
+                (0..self.panes.len().min(self.split)).find(|&j| zoomed(&self.panes[j])).unwrap_or(self.focused)
+            };
+            self.mirror_view(from, cx);
+        }
+        cx.notify();
+    }
+
+    /// With the views in sync, gives every other pane showing a picture
+    /// the zoom and pan of pane `ix`, decoding each as sharp as it needs.
+    pub(crate) fn mirror_view(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if !self.sync_view || self.split < 2 {
+            return;
+        }
+        let Some(src) = self.panes.get(ix).filter(|p| p.video.is_none() && p.frame.is_some()) else { return };
+        let (zoom, pan) = (src.zoom, src.pan);
+        for j in 0..self.panes.len().min(self.split) {
+            let p = &mut self.panes[j];
+            if j == ix || p.video.is_some() || p.frame.is_none() || (p.zoom, p.pan) == (zoom, pan) {
+                continue;
+            }
+            p.zoom = zoom;
+            p.pan = pan;
+            let need = ((view_long(p) as f32) * zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
+            if zoom > 1.0 && need > p.decoded_long + p.decoded_long / 4 {
+                p.decoded_long = need;
+                self.sharpen(j, need, cx);
+            }
+            self.update_detail(j, cx);
+        }
     }
 
     /// Past what the whole view was decoded at, draws the visible part cut
@@ -1605,11 +1761,14 @@ impl Rosier {
         }
         let (_, _, w, h) = pane.rect;
         let px_scale = pane.px_size.0 as f32 / w.max(1.0);
-        let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale) else { return };
+        let nearest = pane.enlarged();
+        let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale, nearest) else {
+            return;
+        };
         pane.detail_busy = true;
         pane.detail_again = false;
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { thumb::cut(&full, n, size) }).await;
+            let res = cx.background_executor().spawn(async move { thumb::cut(&full, n, size, nearest) }).await;
             let _ = this.update(cx, |this, cx| {
                 let Some(p) = this.panes.get_mut(ix) else { return };
                 p.detail_busy = false;
@@ -1637,6 +1796,7 @@ impl Rosier {
             self.sharpen(ix, need, cx);
         }
         self.update_detail(ix, cx);
+        self.mirror_view(ix, cx);
         cx.notify();
     }
 
