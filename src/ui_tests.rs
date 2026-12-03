@@ -2,7 +2,7 @@
 //! pictures on disk, keys and clicks in, state and drawn frames checked.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 
@@ -109,6 +109,23 @@ impl Harness {
         }
     }
 
+    /// Settles until `f` gives something, for up to 30 s: background work
+    /// (rescans, video lengths, full-size decodes) takes several times
+    /// longer on a 4-core CI runner under coverage than here.
+    fn wait_for<T>(&mut self, mut f: impl FnMut(&Rosier) -> Option<T>) -> Option<T> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            self.settle();
+            if let Some(v) = self.read(&mut f) {
+                return Some(v);
+            }
+            if Instant::now() > deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn read<T>(&mut self, f: impl FnOnce(&Rosier) -> T) -> T {
         self.cx.update(|_, cx| f(self.view.read(cx)))
     }
@@ -138,14 +155,7 @@ impl Harness {
 
     /// Waits until pane `ix` shows a decoded frame (or gives up).
     fn wait_frame(&mut self, ix: usize) -> bool {
-        for _ in 0..100 {
-            self.settle();
-            if self.read(|r| r.panes[ix].frame.is_some()) {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        false
+        self.wait_for(|r| r.panes[ix].frame.is_some().then_some(())).is_some()
     }
 }
 
@@ -471,16 +481,8 @@ fn new_files_appear_without_a_restart(cx: &mut TestAppContext) {
     let kept = h.read(|r| (0..11).filter(|&i| r.thumbs.get(i).is_some()).count());
     assert_eq!(kept, 10);
     picture(&h._dir.0.join("Pictures/trip/img_9.jpg"), 50, 50, 3);
-    let mut seen = false;
-    for _ in 0..250 {
-        h.settle();
-        if h.read(|r| r.lib.entries.len()) == 12 {
-            seen = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(seen, "the new picture was not picked up");
+    let seen = h.wait_for(|r| (r.lib.entries.len() == 12).then_some(()));
+    assert!(seen.is_some(), "the new picture was not picked up");
     assert_eq!(h.read(|r| r.shown.len()), 12);
     // Thumbnails already made followed their files to the new order.
     let broken = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("broken.jpg")).unwrap());
@@ -600,15 +602,7 @@ fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
     // The library keeps canonical paths (/private/var on macOS), and the
     // rescan runs in the background.
     let path = path.canonicalize().unwrap();
-    let mut found = None;
-    for _ in 0..250 {
-        h.settle();
-        found = h.read(|r| r.lib.find(&path));
-        if found.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let found = h.wait_for(|r| r.lib.find(&path));
     let i = found.expect("the rescan finds the GIF");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -646,16 +640,8 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     let movie = films.join("movie.mkv");
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv"), &movie).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    let mut i = None;
     // The length is read in the background, for the tile.
-    for _ in 0..250 {
-        h.settle();
-        i = h.read(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some()));
-        if i.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some()));
     let i = i.expect("the length of the video is read");
     assert!((h.read(|r| r.lib.duration(i)).unwrap() - 30.0).abs() < 1.0);
     assert_eq!(h.read(|r| r.lib.continue_entries().len()), 0);
@@ -781,15 +767,7 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     let clip = clips.canonicalize().unwrap().join("a.webm");
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    let mut i = None;
-    for _ in 0..250 {
-        h.settle();
-        i = h.read(|r| r.lib.find(&clip));
-        if i.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let i = h.wait_for(|r| r.lib.find(&clip));
     let i = i.unwrap();
     // A picture tile does nothing.
     let pic = h.read(|r| r.lib.entries.iter().position(|e| e.kind == crate::media::Kind::Image)).unwrap();
@@ -831,29 +809,13 @@ fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
     .unwrap();
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
-    let mut i = None;
-    for _ in 0..250 {
-        h.settle();
-        i = h.read(|r| r.lib.find(&path));
-        if i.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let i = h.wait_for(|r| r.lib.find(&path));
     h.update(|r, cx| r.play_in_pane(0, i.unwrap(), cx));
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.panes[0].detail.is_none()), "fitted: the whole view is enough");
     // Actual size: the visible part is cut from the full-size picture.
     h.update(|r, cx| r.toggle_actual_size(0, cx));
-    let mut detail = None;
-    for _ in 0..250 {
-        h.settle();
-        detail = h.read(|r| r.panes[0].detail.as_ref().map(|(img, n)| (img.size(0), *n)));
-        if detail.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let detail = h.wait_for(|r| r.panes[0].detail.as_ref().map(|(img, n)| (img.size(0), *n)));
     let (size, n) = detail.expect("a cut-out at full detail");
     let (pw, _) = h.read(|r| r.panes[0].px_size);
     // One picture pixel per screen pixel across the pane.
