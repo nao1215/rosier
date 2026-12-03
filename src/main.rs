@@ -28,6 +28,7 @@ mod ui_browse;
 mod ui_help;
 mod ui_onboard;
 mod ui_split;
+mod ui_sponsor;
 #[cfg(test)]
 mod ui_tests;
 mod video;

@@ -72,6 +72,10 @@ help-pip = Imagen en imagen
 help-full = Pantalla completa
 help-back = Volver a la biblioteca
 help-close = Pulsa ? o Esc para cerrar
+sponsor-title = Patrocinar rosier
+sponsor-body = rosier es gratuito y de código abierto. Si te resulta útil, puedes apoyar su desarrollo en GitHub Sponsors.
+sponsor-open = Abrir GitHub Sponsors
+sponsor-close = Cerrar
 
 key-wheel = Rueda
 key-ctrl = Ctrl

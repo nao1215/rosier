@@ -453,10 +453,12 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     let first = h.read(|r| r.panes[0].current());
     for _ in 0..300 {
         h.settle();
+        // The app ticks on a timer the test clock does not run; a late
+        // frame step that paused mpv is undone on the tick.
+        h.update(|r, cx| r.tick(cx));
         if h.read(|r| r.panes[0].current()) != first {
             break;
         }
-
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_ne!(h.read(|r| r.panes[0].current()), first);
@@ -594,11 +596,38 @@ fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, crate::anim::tests::gif(4, 40, 20, 8)).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    // The library keeps canonical paths (/private/var on macOS).
+    // The library keeps canonical paths (/private/var on macOS), and the
+    // rescan runs in the background.
     let path = path.canonicalize().unwrap();
-    let i = h.read(|r| r.lib.find(&path).unwrap());
+    let mut found = None;
+    for _ in 0..250 {
+        h.settle();
+        found = h.read(|r| r.lib.find(&path));
+        if found.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let i = found.expect("the rescan finds the GIF");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.panes[0].frame.as_ref().unwrap().frame_count()), 4);
     assert_eq!(h.read(|r| r.panes[0].full), (40, 20));
+}
+
+#[gpui::test]
+fn the_sponsor_dialog_explains_then_opens_github_sponsors(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        r.show_sponsor = true;
+        cx.notify();
+    });
+    h.settle();
+    h.keys("escape");
+    assert!(h.read(|r| !r.show_sponsor), "Esc closes it");
+    assert_eq!(h.cx.opened_url(), None, "nothing opens until asked");
+    h.update(|r, _| r.show_sponsor = true);
+    h.update(|r, cx| r.open_sponsor_page(cx));
+    assert_eq!(h.cx.opened_url().as_deref(), Some(crate::ui_sponsor::SPONSOR_URL));
+    assert!(h.read(|r| !r.show_sponsor));
 }

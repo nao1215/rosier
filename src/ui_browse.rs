@@ -442,6 +442,18 @@ impl Rosier {
                             .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
                     )
                     .child(
+                        button("side-sponsor")
+                            .flex_none()
+                            .w(px(theme::CONTROL_H))
+                            .px_0()
+                            .justify_center()
+                            .child(icon(Icon::Heart, 16.0, theme::text_dim()))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_sponsor = true;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
                         button("side-lang")
                             .flex_none()
                             .w(px(theme::CONTROL_H))
