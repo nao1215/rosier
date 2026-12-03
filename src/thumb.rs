@@ -141,7 +141,7 @@ pub struct Decoded {
 pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
     if e.decoded_by_mpv() {
         let _slot = HEAVY.enter();
-        let (image, full) = crate::mpv::grab(&e.path, "0", max_long)?;
+        let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
         return Ok(Decoded { image, full, frames: Vec::new() });
     }
     let data = fs::read(&e.path)?;

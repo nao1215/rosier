@@ -447,6 +447,13 @@ impl Rosier {
         }
         let mut changed = false;
         self.end_fades(cx);
+        // Videos blur the strip under the controls only while they show.
+        let shown: Vec<bool> = (0..self.panes.len()).map(|ix| self.controls_visible(ix)).collect();
+        for (p, on) in self.panes.iter().zip(shown) {
+            if let Some(v) = &p.video {
+                v.want_glass(on);
+            }
+        }
         // A tile preview stops once the library is left.
         if self.screen != Screen::Browse && self.tile_play.is_some() {
             self.hover_tile(None, 0, cx);
@@ -1395,8 +1402,10 @@ impl Rosier {
                 if let Some(image) = to_render_image(b) {
                     swap_image(&mut pane.frame, image, cx);
                 }
-                pane.glass_src = Some(s);
-                self.refresh_glass(ix, cx);
+                if let Some(s) = s {
+                    pane.glass_src = Some(s);
+                    self.refresh_glass(ix, cx);
+                }
                 cx.notify();
                 true
             }
@@ -1572,6 +1581,10 @@ impl Rosier {
         self.pointer_moved_at = Instant::now();
         if ix.is_some() {
             self.hover_pane = ix;
+        }
+        // The controls come up: the next frames bring their glass.
+        if let Some(v) = ix.and_then(|i| self.panes.get(i)).and_then(|p| p.video.as_ref()) {
+            v.want_glass(true);
         }
         if !was {
             cx.notify();

@@ -124,6 +124,35 @@ fn failures(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// `rosier decode <long side> <file>...`: how long each picture takes to
+/// open in the viewer at that long side, and to become a tile.
+fn decode(long: u32, files: &[String]) -> Result<()> {
+    for f in files {
+        let path = Path::new(f);
+        let Some(kind) = media::kind_of(path) else { continue };
+        let e = Entry { id: 0, path: path.to_path_buf(), kind, size: 0, mtime: 0 };
+        let t = Instant::now();
+        let d = thumb::decode_image(&e, long)?;
+        let view = t.elapsed();
+        let t = Instant::now();
+        let tile = thumb::make(&e, 320)?;
+        let tile_t = t.elapsed();
+        println!(
+            "{:>12}: viewer {:>4}x{:<4} in {:>6.1} ms (full {}x{}), tile {}x{} in {:>6.1} ms",
+            path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            d.image.width,
+            d.image.height,
+            view.as_secs_f64() * 1e3,
+            d.full.0,
+            d.full.1,
+            tile.width,
+            tile.height,
+            tile_t.as_secs_f64() * 1e3
+        );
+    }
+    Ok(())
+}
+
 /// `rosier play <dir> [panes] [secs] [WxH]`: play the largest videos under
 /// `dir` at once, the way the split view does, and report delivered frame
 /// rate and CPU use. No window is opened.
@@ -144,16 +173,19 @@ fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
     for e in &picked {
         let (v, rx) = Video::start(&e.path, true, true, 100.0, 1.0, 0.0)?;
         v.set_target(size.0, size.1);
+        v.want_glass(false);
         handles.push((v, rx));
     }
     let start_cpu = cpu(0);
     let t = Instant::now();
+    let mut first = vec![None::<f64>; handles.len()];
     let mut frames = vec![0usize; handles.len()];
     let mut dims = vec![(0u32, 0u32); handles.len()];
     while t.elapsed().as_secs() < secs {
         for (i, (_, rx)) in handles.iter().enumerate() {
             while let Ok(m) = rx.try_recv() {
                 if let Msg::Frame(b, _) = m {
+                    first[i].get_or_insert(t.elapsed().as_secs_f64());
                     frames[i] += 1;
                     dims[i] = (b.width, b.height);
                 }
@@ -165,9 +197,10 @@ fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
     let used = cpu(0) - start_cpu;
     for (i, e) in picked.iter().enumerate() {
         println!(
-            "pane {}: {:.0} MB file, {:.1} fps delivered at {}x{}",
+            "pane {}: {:.0} MB file, first frame after {:.0} ms, {:.1} fps delivered at {}x{}",
             i + 1,
             e.size as f64 / 1e6,
+            first[i].unwrap_or(f64::NAN) * 1e3,
             frames[i] as f64 / el,
             dims[i].0,
             dims[i].1
@@ -194,7 +227,7 @@ unsafe extern "C" {
 }
 
 /// Subcommands this module adds when built with `--features devtools`.
-pub const COMMANDS: &[&str] = &["bench", "warm", "failures", "index", "play"];
+pub const COMMANDS: &[&str] = &["bench", "warm", "failures", "index", "play", "decode"];
 
 /// Runs one of COMMANDS with its arguments.
 pub fn run_command(cmd: &str, args: Vec<String>) -> Result<()> {
@@ -205,6 +238,7 @@ pub fn run_command(cmd: &str, args: Vec<String>) -> Result<()> {
         "warm" => warm(&root),
         "failures" => failures(&root),
         "index" => index(&root),
+        "decode" => decode(root.to_str().and_then(|s| s.parse().ok()).unwrap_or(3840), &args.collect::<Vec<_>>()),
         _ => {
             let panes = args.next().and_then(|s| s.parse().ok()).unwrap_or(4);
             let secs = args.next().and_then(|s| s.parse().ok()).unwrap_or(10);

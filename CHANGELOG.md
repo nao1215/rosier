@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Photoshop files (PSD and PSB) show the flattened picture saved with them (RGB or grayscale, 8 or 16 bit).
 - Camera RAW files (CR2, NEF, ARW, DNG) show the JPEG preview the camera stored in them, turned upright.
 
+### Changed
+
+- 4K and 8K videos play every frame: mpv no longer drops 10-20% of 4K60 frames as late. Videos start showing in about 0.1 s instead of 0.3 s at 4K.
+- Videos are decoded on the GPU on macOS (VideoToolbox) and Windows (D3D11VA) as well, not only on Linux.
+- AVIF, HEIC and JPEG XL pictures, video thumbnails and video lengths each come about 0.2 s sooner; 4K HEIC pictures open in 0.14 s instead of 0.68 s.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
