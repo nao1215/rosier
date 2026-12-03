@@ -1,0 +1,27 @@
+version: 2
+# One grouped version-update PR a month per ecosystem. Security updates are
+# not grouped and open their own PR when an alert is raised.
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 10
+    groups:
+      cargo:
+        applies-to: version-updates
+        patterns:
+          - "*"
+    ignore:
+      # gpui 0.2.2 does not build with newer ones (see Cargo.toml).
+      - dependency-name: libc
+      - dependency-name: mio
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns:
+          - "*"
