@@ -191,6 +191,8 @@ pub struct Rosier {
     /// Dates taken are being read in the background.
     reading_taken: bool,
     pub(crate) fade: bool,
+    /// The info panel (I) is open in every pane showing a picture.
+    pub(crate) show_info: bool,
     /// Zooming or panning one pane does the same in the others showing a
     /// picture (Y, or the link in the toolbar), to compare them side by side.
     pub(crate) sync_view: bool,
@@ -306,6 +308,7 @@ impl Rosier {
             show_sponsor: false,
             sidebar_visible: true,
             fade: true,
+            show_info: false,
             sync_view: false,
             reading_taken: false,
             picking_for: None,
@@ -1446,6 +1449,10 @@ impl Rosier {
         let generation = pane.generation;
         let Some(entry_ix) = pane.current() else { return };
         let entry = self.lib.entries[entry_ix].clone();
+        if self.show_info {
+            self.read_info(ix, cx);
+        }
+        let pane = &mut self.panes[ix];
         match entry.kind {
             Kind::Image => {
                 let long = view_long(pane);
@@ -1547,6 +1554,37 @@ impl Rosier {
             p.lock_view = !p.lock_view;
         }
         cx.notify();
+    }
+
+    /// I: opens or closes the info panel in every pane.
+    pub(crate) fn toggle_info(&mut self, cx: &mut Context<Self>) {
+        self.show_info = !self.show_info;
+        if self.show_info {
+            for ix in 0..self.panes.len() {
+                self.read_info(ix, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Reads the Exif lines for what pane `ix` shows, in the background.
+    fn read_info(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(i) = self.panes.get(ix).and_then(|p| p.current()) else { return };
+        if self.panes[ix].info.as_ref().is_some_and(|(at, _)| *at == i) {
+            return;
+        }
+        let Some(e) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image) else { return };
+        let path = e.path.clone();
+        cx.spawn(async move |this, cx| {
+            let info = cx.background_executor().spawn(async move { crate::exif::info(&path) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(p) = this.panes.get_mut(ix).filter(|p| p.current() == Some(i)) {
+                    p.info = Some((i, info));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Lets go of pictures that finished fading out.

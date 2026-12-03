@@ -137,6 +137,7 @@ Press `?` in rosier for the full list.
 | 0 | | Fit or actual size |
 | Z | | Keep zoom for the next picture |
 | Y | | Zoom and pan all panes together |
+| I | | Info: camera, lens, exposure, date taken |
 | `[` `]` | | Back or forward 10 s |
 | `,` `.` | | One frame back or forward |
 | `<` `>` | | Slower, faster (Backspace: normal) |

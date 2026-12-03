@@ -26,6 +26,94 @@ pub fn taken(path: &Path) -> Option<i64> {
         })
 }
 
+/// What the info panel shows about a photo, each line ready to print.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Info {
+    /// Maker and model, e.g. "Canon EOS 5DS R".
+    pub camera: Option<String>,
+    pub lens: Option<String>,
+    /// Aperture, shutter speed, ISO and focal length, e.g.
+    /// "f/8 · 1/250 s · ISO 100 · 24 mm".
+    pub exposure: Option<String>,
+    /// When it was taken, "2016-02-03 10:33".
+    pub taken: Option<String>,
+}
+
+/// Reads the panel's lines from the picture at `path`; empty when it has
+/// no Exif.
+pub fn info(path: &Path) -> Info {
+    let Some(exif) = std::fs::File::open(path)
+        .ok()
+        .and_then(|f| Reader::new().read_from_container(&mut std::io::BufReader::new(f)).ok())
+    else {
+        return Info::default();
+    };
+    let text = |tag| {
+        let f = exif.get_field(tag, In::PRIMARY)?;
+        match &f.value {
+            Value::Ascii(v) => {
+                let s = String::from_utf8_lossy(v.first()?)
+                    .trim_matches(|c: char| c == '\0' || c.is_whitespace())
+                    .to_string();
+                (!s.is_empty()).then_some(s)
+            }
+            _ => None,
+        }
+    };
+    let rational = |tag| match &exif.get_field(tag, In::PRIMARY)?.value {
+        Value::Rational(v) => v.first().filter(|r| r.denom != 0).map(|r| (r.num, r.denom)),
+        _ => None,
+    };
+    let make = text(Tag::Make);
+    let camera = match (make, text(Tag::Model)) {
+        // Models often repeat the maker ("Canon EOS 5DS R").
+        (Some(mk), Some(md))
+            if md.to_lowercase().starts_with(&mk.split_whitespace().next().unwrap_or_default().to_lowercase()) =>
+        {
+            Some(md)
+        }
+        (Some(mk), Some(md)) => Some(format!("{mk} {md}")),
+        (mk, md) => mk.or(md),
+    };
+    let mut parts = Vec::new();
+    if let Some((n, d)) = rational(Tag::FNumber) {
+        parts.push(format!("f/{}", trim(n as f64 / d as f64)));
+    }
+    if let Some((n, d)) = rational(Tag::ExposureTime) {
+        let secs = n as f64 / d as f64;
+        parts.push(if secs >= 1.0 || n == 0 {
+            format!("{} s", trim(secs))
+        } else {
+            format!("1/{} s", (1.0 / secs).round() as u64)
+        });
+    }
+    if let Some(iso) = exif.get_field(Tag::PhotographicSensitivity, In::PRIMARY).and_then(|f| f.value.get_uint(0)) {
+        parts.push(format!("ISO {iso}"));
+    }
+    if let Some((n, d)) = rational(Tag::FocalLength) {
+        parts.push(format!("{} mm", trim(n as f64 / d as f64)));
+    }
+    let taken = [Tag::DateTimeOriginal, Tag::DateTimeDigitized, Tag::DateTime].into_iter().find_map(|tag| match &exif
+        .get_field(tag, In::PRIMARY)?
+        .value
+    {
+        Value::Ascii(v) => v.first().and_then(|s| exif::DateTime::from_ascii(s).ok()),
+        _ => None,
+    });
+    Info {
+        camera,
+        lens: text(Tag::LensModel),
+        exposure: (!parts.is_empty()).then(|| parts.join(" · ")),
+        taken: taken.map(|d| format!("{:04}-{:02}-{:02} {:02}:{:02}", d.year, d.month, d.day, d.hour, d.minute)),
+    }
+}
+
+/// 2.8 stays 2.8, 8.0 prints as 8.
+fn trim(v: f64) -> String {
+    let s = format!("{:.1}", v);
+    s.strip_suffix(".0").map(str::to_string).unwrap_or(s)
+}
+
 /// Days from 1970-01-01 to the given date (proleptic Gregorian), after
 /// Howard Hinnant's `days_from_civil`.
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -40,6 +128,11 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_print_without_a_trailing_zero() {
+        assert_eq!((trim(8.0), trim(2.8), trim(5.6)), ("8".into(), "2.8".into(), "5.6".into()));
+    }
 
     #[test]
     fn days_from_civil_matches_known_dates() {
@@ -99,6 +192,10 @@ pub(crate) mod tests {
         image::RgbImage::new(4, 4).save(&without).unwrap();
         assert_eq!(taken(&without), None);
         assert_eq!(taken(&dir.join("missing.jpg")), None);
+        let i = info(&with);
+        assert_eq!(i.taken.as_deref(), Some("2016-02-03 10:33"));
+        assert_eq!((i.camera, i.exposure), (None, None), "only what the file has");
+        assert_eq!(info(&without), Info::default());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

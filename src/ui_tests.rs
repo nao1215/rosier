@@ -636,6 +636,25 @@ fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_info_panel_reads_what_the_camera_recorded(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/camera");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("shot.jpg"), crate::exif::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
+    let path = dir.join("shot.jpg").canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.panes[0].info.is_none()), "read only once the panel is open");
+    h.keys("i");
+    let taken = h.wait_for(|r| r.panes[0].info.as_ref().and_then(|(at, inf)| (*at == i).then(|| inf.taken.clone())));
+    assert_eq!(taken.flatten().as_deref(), Some("2016-02-03 10:33"));
+    h.keys("i");
+    assert!(!h.read(|r| r.show_info));
+}
+
+#[gpui::test]
 fn the_last_session_comes_back(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());

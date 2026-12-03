@@ -6,6 +6,11 @@ shot single
 move 640 400
 wait 400
 shot controls
+# I opens the info panel (file, size and the camera's Exif, if any).
+key i
+wait 400
+shot info
+key i
 # Off the pane, so the controls are hidden in every later shot.
 move 900 12
 key 0
