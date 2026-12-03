@@ -100,10 +100,14 @@ Fedora:
 sudo dnf install ./rosier-*-x86_64-unknown-linux-gnu.rpm
 ```
 
-Alpine (the package is not signed):
+Alpine: trust the key the packages are signed with (once), then install.
 
 ```sh
-sudo apk add --allow-untrusted ./rosier-*-x86_64-alpine-linux-musl.apk
+sudo wget -O /etc/apk/keys/rosier-apk.rsa.pub https://github.com/nao1215/rosier/releases/latest/download/rosier-apk.rsa.pub
+```
+
+```sh
+sudo apk add ./rosier-*-x86_64-alpine-linux-musl.apk
 ```
 
 AppImage: make it executable and run it.
@@ -119,6 +123,14 @@ For the `.tar.gz`, install libmpv from your distribution (`libmpv2` on Debian an
 Extract the zip and run `rosier.exe`. libmpv is included. The program is unsigned, so SmartScreen warns on the first run: choose "More info", then "Run anyway".
 
 ### macOS
+
+With Homebrew:
+
+```sh
+brew install --cask nao1215/tap/rosier
+```
+
+Or download it:
 
 Open the `.dmg` and drag Rosier to Applications, or unzip the `.zip` and move `Rosier.app` there. libmpv is included. The app is not notarized by Apple, so macOS stops it the first time:
 

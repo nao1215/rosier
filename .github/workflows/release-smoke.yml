@@ -106,6 +106,8 @@ jobs:
     uses: ./.github/workflows/build-artifacts.yml
     with:
       tag: ${{ needs.config.outputs.tag }}
+    secrets:
+      APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
 
   checksums:
     needs: [config, build]
