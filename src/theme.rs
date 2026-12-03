@@ -82,6 +82,10 @@ pub fn accent() -> Rgba {
 pub fn accent_hover() -> Rgba {
     rgb(0xf283a6)
 }
+/// Stars of a rating: warm gold, apart from the rose of favorites.
+pub fn star() -> Rgba {
+    rgb(0xf5c451)
+}
 pub fn accent_soft() -> Rgba {
     rgba(0xe8678f2e)
 }

@@ -139,7 +139,7 @@ pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
 }
 
 pub struct Rosier {
-    db_path: PathBuf,
+    pub(crate) db_path: PathBuf,
     pub(crate) lib: Library,
     pub(crate) collapsed: std::collections::HashSet<i64>,
     /// True once the index has been read the first time.
@@ -357,6 +357,7 @@ impl Rosier {
                     source: p.source.clone()?,
                     file: self.current_path(p),
                     shuffle: p.shuffle,
+                    lock_view: p.lock_view,
                     interval: p.interval,
                     volume: p.volume,
                     speed: p.speed,
@@ -430,6 +431,7 @@ impl Rosier {
             pane.items = items;
             pane.source = Some(state.source);
             pane.shuffle = state.shuffle;
+            pane.lock_view = state.lock_view;
             pane.interval = state.interval;
             pane.volume = state.volume;
             pane.speed = state.speed;
@@ -839,7 +841,7 @@ impl Rosier {
                     }
                     let sources = db::sources(&conn)?;
                     let index = Index::build(&sources, db::visible_items(&conn)?);
-                    let watch = (db::watch(&conn)?, db::heat(&conn)?, db::taken(&conn)?);
+                    let watch = (db::watch(&conn)?, db::heat(&conn)?, db::ratings(&conn)?, db::taken(&conn)?);
                     Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?, watch))
                 })
                 .await;
@@ -855,7 +857,7 @@ impl Rosier {
                         this.replace_library(
                             |lib| {
                                 lib.replace(sources, index, favs, excluded);
-                                (lib.watch, lib.heat, lib.taken) = watch;
+                                (lib.watch, lib.heat, lib.ratings, lib.taken) = watch;
                             },
                             cx,
                         );
@@ -1186,6 +1188,23 @@ impl Rosier {
         self.change_db(move |conn| db::remove_source(conn, id), cx);
     }
 
+    /// Gives entry `i` 1 to 5 stars (0 takes them away) and saves it.
+    pub(crate) fn set_rating(&mut self, i: usize, stars: u8, cx: &mut Context<Self>) {
+        let Some((id, stars)) = self.lib.set_rating(i, stars) else { return };
+        if self.scope == Scope::Rated {
+            self.recompute_shown();
+        }
+        let path = self.db_path.clone();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = db::open(&path) {
+                    let _ = db::set_rating(&conn, id, stars);
+                }
+            })
+            .detach();
+        cx.notify();
+    }
+
     pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_favorite(i) else { return };
         if self.scope == Scope::Favorites {
@@ -1397,7 +1416,12 @@ impl Rosier {
         pane.video = None;
         pane.error = None;
         pane.time = (0.0, 0.0);
-        pane.reset_view();
+        // A locked view keeps zoom and pan for the next picture; videos
+        // always start fitted.
+        let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
+        if !pane.lock_view || video_next {
+            pane.reset_view();
+        }
         pane.drag = None;
         pane.generation += 1;
         pane.shown_at = Instant::now();
@@ -1485,6 +1509,25 @@ impl Rosier {
         });
         drop_images(gone, cx);
         self.refresh_glass(ix, cx);
+        // A locked, zoomed-in view: decode the new picture as sharp as the
+        // zoom needs, and cut its full-size part past 8K.
+        let pane = &self.panes[ix];
+        if pane.zoom > 1.0 {
+            let need = ((view_long(pane) as f32) * pane.zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
+            if need > pane.decoded_long + pane.decoded_long / 4 {
+                self.panes[ix].decoded_long = need;
+                self.sharpen(ix, need, cx);
+            }
+            self.update_detail(ix, cx);
+        }
+        cx.notify();
+    }
+
+    /// Z in the player: keep zoom and pan for the next picture, or not.
+    pub(crate) fn toggle_lock_view(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(p) = self.panes.get_mut(ix) {
+            p.lock_view = !p.lock_view;
+        }
         cx.notify();
     }
 

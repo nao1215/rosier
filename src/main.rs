@@ -12,6 +12,7 @@ mod formats;
 mod glass;
 mod grid;
 mod i18n;
+mod icc;
 mod keys;
 mod library;
 mod media;
@@ -72,8 +73,8 @@ fn parse_args(args: Vec<String>) -> Command {
         Some("install-desktop") => Command::InstallDesktop,
         #[cfg(feature = "devtools")]
         Some(cmd) if bench::COMMANDS.contains(&cmd) => Command::Bench(cmd.to_string(), args[1..].to_vec()),
-        // Folders on the command line (or from "Open with" in a file
-        // manager) are added to the library; for a file, its folder is.
+        // Folders on the command line are added to the library; for a
+        // file (also from "Open with" in a file manager), its folder is.
         _ => Command::Open(
             args.into_iter()
                 .map(PathBuf::from)
