@@ -23,7 +23,28 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 
 ![Seconds from launching with a folder of 20,000 photos to its first screen of thumbnails: rosier 0.23 s first time and 0.11 s again; qimgv 0.71 and 0.53; Gwenview 3.20 and 1.73](docs/images/bench-folder.png)
 
-Measured on Ubuntu 26.04 with an AMD Ryzen AI Max+ 395, each viewer maximized on a 1920 × 1080 screen: from launch to the moment the screen stops changing, median of 10 runs. qView 7.1, qimgv 1.0.2, Gwenview 25.12.3, Loupe 50.0. The first screen holds about 30 thumbnails in rosier, 50 in qimgv and 77 in Gwenview. The harness is in [scripts/bench](scripts/bench). On the same machine rosier indexes 200,000 files in 2.0 s, opens that library again in 0.04 s, scrolls 21,000 pictures at 60 fps and plays four videos (4K and 1080p) on 1.3 to 1.8 cores.
+<details>
+<summary>How this was measured</summary>
+
+| | |
+|:--|:--|
+| Machine | Ubuntu 26.04, AMD Ryzen AI Max+ 395 |
+| Screen | Each viewer maximized on 1920 × 1080 |
+| Time | From launch until the screen stops changing, median of 10 runs |
+| Versions | qView 7.1, qimgv 1.0.2, Gwenview 25.12.3, Loupe 50.0 |
+| Thumbnails on the first screen | rosier about 30, qimgv 50, Gwenview 77 |
+| Harness | [scripts/bench](scripts/bench) |
+
+More from the same machine:
+
+| | |
+|:--|:--|
+| Indexing 200,000 files | 2.0 s |
+| Opening that library again | 0.04 s |
+| Scrolling 21,000 pictures | 60 fps |
+| Four videos at once (4K and 1080p) | 1.3 to 1.8 cores |
+
+</details>
 
 ## Features
 
