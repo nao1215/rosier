@@ -1,0 +1,62 @@
+# osv-scanner configuration, also read by OpenSSF Scorecard's Vulnerabilities check.
+# Every entry is a crate that gpui 0.2.2 pulls in; rosier cannot replace it
+# without leaving gpui 0.2.2, which the libc/mio pins in Cargo.toml hold in
+# place. Each reason says why rosier is not affected. Remove an entry when a
+# gpui upgrade drops the crate (osv-scanner then no longer lists it).
+# The unmaintained notices are the same ones deny.toml ignores.
+
+[[IgnoredVulns]]
+id = "GHSA-38c5-483c-4qqp"
+reason = "grid: integer overflow in Grid::expand_rows, used by taffy's CSS grid layout. rosier lays out only with flexbox (no display: grid anywhere in src/), so that code is never run. The fix (grid 1.0.1) is outside the ^0.18 range taffy 0.9 asks for."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0183"
+reason = "git2: only in gpui_util's test-support build, which rosier enables in dev-dependencies for its UI tests. Not compiled into the program, and the tests open no git repository."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0184"
+reason = "git2: only in gpui_util's test-support build, which rosier enables in dev-dependencies for its UI tests. Not compiled into the program, and the tests open no git repository."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0052"
+reason = "async-std (unmaintained, no vulnerability): through gpui_http_client; rosier makes no HTTP requests."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0134"
+reason = "rustls-pemfile (unmaintained, no vulnerability): through gpui_http_client; rosier makes no HTTP requests."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0384"
+reason = "instant (unmaintained, no vulnerability): through futures-lite 1 in gpui_util."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+reason = "paste (unmaintained, no vulnerability): a build-time macro, through gpui's metal and image's rav1e."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0173"
+reason = "proc-macro-error2 (unmaintained, no vulnerability): a build-time macro, through gpui's stacksafe."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+reason = "ttf-parser (unmaintained, no vulnerability): gpui's font stack (fontdb, cosmic-text)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0206"
+reason = "rustybuzz (unmaintained, no vulnerability): gpui's text shaping (cosmic-text) and SVG (usvg)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "zvariant (unmaintained, no vulnerability): D-Bus portals through gpui's ashpd and oo7 (Linux)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "zbus_names (unmaintained, no vulnerability): D-Bus portals through gpui's ashpd and oo7 (Linux)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "zvariant_derive (unmaintained, no vulnerability): D-Bus portals through gpui's ashpd and oo7 (Linux)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0441"
+reason = "pin-utils (unmaintained, no vulnerability): through gpui_http_client's zed-async-tar."

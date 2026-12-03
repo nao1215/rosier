@@ -93,6 +93,26 @@ sudo apt install libturbojpeg0-dev libxkbcommon-x11-dev libwayland-dev libvulkan
 cargo install rosier
 ```
 
+### Verifying a release
+
+From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.3.0`):
+
+```sh
+sha256sum --ignore-missing --check checksums.txt
+```
+
+```sh
+cosign verify-blob --bundle checksums.txt.sigstore.json --certificate-identity "https://github.com/nao1215/rosier/.github/workflows/release.yml@refs/tags/<tag>" --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
+```
+
+```sh
+slsa-verifier verify-artifact <archive> --provenance-path rosier-<tag>.intoto.jsonl --source-uri github.com/nao1215/rosier --source-tag <tag>
+```
+
+```sh
+gh attestation verify <archive> --repo nao1215/rosier
+```
+
 ## Keys
 
 Press `?` in rosier for the full list.
