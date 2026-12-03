@@ -40,3 +40,12 @@ idle
 shot favorites
 click 80 105
 idle
+# Ctrl+4 and Ctrl+5 give stars; the sidebar lists 3 stars and up.
+key ctrl+4 Right ctrl+5
+idle
+shot stars
+click 80 175
+idle
+shot rated
+click 80 105
+idle

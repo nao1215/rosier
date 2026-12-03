@@ -60,6 +60,41 @@ fn glass_fallback() -> gpui::Rgba {
 }
 
 impl Rosier {
+    /// Five stars on the control bar of pane `ix`: clicking the nth gives
+    /// the shown file n stars, clicking its own rating again takes it away.
+    pub(crate) fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .px_1()
+            .children((1..=5u8).map(|n| {
+                let lit = n <= stars;
+                div()
+                    .id(SharedString::from(format!("star-{ix}-{n}")))
+                    .size(px(22.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(gpui::rgba(0xffffff30)))
+                    .child(icon(
+                        if lit { Icon::StarFill } else { Icon::Star },
+                        15.0,
+                        if lit { theme::star() } else { gpui::rgba(0xffffffa0) },
+                    ))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(i) = this.panes[ix].current() {
+                            let now = this.lib.rating(i);
+                            this.set_rating(i, if now == n { 0 } else { n }, cx);
+                        }
+                    }))
+            }))
+            .into_any_element()
+    }
+
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // Keep drawing while a picture fades in.
         if self.panes.iter().any(|p| p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE)) {
@@ -245,6 +280,7 @@ impl Rosier {
                         p.pan.0 += x - lx;
                         p.pan.1 += y - ly;
                         p.drag = Some((x, y));
+                        this.update_detail(ix, cx);
                         cx.notify();
                     }
                     (Some(_), _) => p.drag = None,
@@ -308,6 +344,18 @@ impl Rosier {
                     .h(px(dh))
                     .when_some(fade, |d, (_, t)| d.opacity(t * t * (3.0 - 2.0 * t))),
             );
+            // Zoomed past the whole view's resolution: the visible part at
+            // full detail on top, placed where it sits in the picture now.
+            if let Some((detail, n)) = pane.detail.as_ref().filter(|_| pane.wants_detail()) {
+                root = root.child(
+                    img(detail.clone())
+                        .absolute()
+                        .left(px(ox + n[0] * dw))
+                        .top(px(oy + n[1] * dh))
+                        .w(px((n[2] - n[0]) * dw))
+                        .h(px((n[3] - n[1]) * dh)),
+                );
+            }
         } else {
             let msg = if pane.error.is_some() { t("pane.error") } else { t("pane.loading") };
             root = root.child(
@@ -497,6 +545,7 @@ impl Rosier {
                     }),
                 ),
             )
+            .children(pane.current().map(|i| self.star_row(ix, self.lib.rating(i), cx)))
             .child(toggle_btn(format!("shuffle-{ix}").into(), Icon::Shuffle, pane.shuffle).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.panes[ix].shuffle ^= true;

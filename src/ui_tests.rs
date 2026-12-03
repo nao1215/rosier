@@ -2,7 +2,7 @@
 //! pictures on disk, keys and clicks in, state and drawn frames checked.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 
@@ -109,6 +109,23 @@ impl Harness {
         }
     }
 
+    /// Settles until `f` gives something, for up to 30 s: background work
+    /// (rescans, video lengths, full-size decodes) takes several times
+    /// longer on a 4-core CI runner under coverage than here.
+    fn wait_for<T>(&mut self, mut f: impl FnMut(&Rosier) -> Option<T>) -> Option<T> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            self.settle();
+            if let Some(v) = self.read(&mut f) {
+                return Some(v);
+            }
+            if Instant::now() > deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn read<T>(&mut self, f: impl FnOnce(&Rosier) -> T) -> T {
         self.cx.update(|_, cx| f(self.view.read(cx)))
     }
@@ -138,14 +155,7 @@ impl Harness {
 
     /// Waits until pane `ix` shows a decoded frame (or gives up).
     fn wait_frame(&mut self, ix: usize) -> bool {
-        for _ in 0..100 {
-            self.settle();
-            if self.read(|r| r.panes[ix].frame.is_some()) {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        false
+        self.wait_for(|r| r.panes[ix].frame.is_some().then_some(())).is_some()
     }
 }
 
@@ -240,6 +250,34 @@ fn filters_and_sort_change_what_the_grid_shows(cx: &mut TestAppContext) {
     // The sidebar lists the source's top folders with their counts.
     let folders = h.read(|r| r.lib.side_folders[0].iter().map(|f| (f.name.clone(), f.count)).collect::<Vec<_>>());
     assert_eq!(folders, vec![("pngs".to_string(), 3), ("trip".to_string(), 7)]);
+}
+
+#[gpui::test]
+fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right ctrl-4");
+    let (i, stars) = h.read(|r| (r.selected.unwrap(), r.lib.rating(r.selected.unwrap())));
+    assert_eq!(stars, 4);
+    // 2 stars stay out of "3 stars and up"; the 4 is listed first.
+    h.keys("right ctrl-2 right ctrl-5");
+    h.update(|r, cx| r.set_scope(Scope::Rated, cx));
+    assert_eq!(h.read(|r| r.shown.iter().map(|&j| r.lib.rating(j)).collect::<Vec<_>>()), vec![5, 4]);
+    // Plain digits still pick the panes; Ctrl+0 in the player takes the
+    // stars away.
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    h.keys("ctrl-0");
+    assert_eq!(h.read(|r| (r.lib.rating(i), r.split)), (0, 1));
+    assert_eq!(h.read(|r| r.shown.len()), 1);
+    // Saved: a fresh read of the database has them.
+    let db = h.read(|r| r.db_path.clone());
+    let saved = h.wait_for(|_| {
+        let r = crate::db::ratings(&crate::db::open(&db).ok()?).ok()?;
+        (r.len() == 2).then_some(r)
+    });
+    let mut stars: Vec<u8> = saved.expect("two files keep their stars").into_values().collect();
+    stars.sort_unstable();
+    assert_eq!(stars, vec![2, 5]);
 }
 
 #[gpui::test]
@@ -471,16 +509,8 @@ fn new_files_appear_without_a_restart(cx: &mut TestAppContext) {
     let kept = h.read(|r| (0..11).filter(|&i| r.thumbs.get(i).is_some()).count());
     assert_eq!(kept, 10);
     picture(&h._dir.0.join("Pictures/trip/img_9.jpg"), 50, 50, 3);
-    let mut seen = false;
-    for _ in 0..250 {
-        h.settle();
-        if h.read(|r| r.lib.entries.len()) == 12 {
-            seen = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(seen, "the new picture was not picked up");
+    let seen = h.wait_for(|r| (r.lib.entries.len() == 12).then_some(()));
+    assert!(seen.is_some(), "the new picture was not picked up");
     assert_eq!(h.read(|r| r.shown.len()), 12);
     // Thumbnails already made followed their files to the new order.
     let broken = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("broken.jpg")).unwrap());
@@ -600,15 +630,7 @@ fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
     // The library keeps canonical paths (/private/var on macOS), and the
     // rescan runs in the background.
     let path = path.canonicalize().unwrap();
-    let mut found = None;
-    for _ in 0..250 {
-        h.settle();
-        found = h.read(|r| r.lib.find(&path));
-        if found.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let found = h.wait_for(|r| r.lib.find(&path));
     let i = found.expect("the rescan finds the GIF");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -646,16 +668,8 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     let movie = films.join("movie.mkv");
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv"), &movie).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    let mut i = None;
     // The length is read in the background, for the tile.
-    for _ in 0..250 {
-        h.settle();
-        i = h.read(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some()));
-        if i.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some()));
     let i = i.expect("the length of the video is read");
     assert!((h.read(|r| r.lib.duration(i)).unwrap() - 30.0).abs() < 1.0);
     assert_eq!(h.read(|r| r.lib.continue_entries().len()), 0);
@@ -781,15 +795,7 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     let clip = clips.canonicalize().unwrap().join("a.webm");
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    let mut i = None;
-    for _ in 0..250 {
-        h.settle();
-        i = h.read(|r| r.lib.find(&clip));
-        if i.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let i = h.wait_for(|r| r.lib.find(&clip));
     let i = i.unwrap();
     // A picture tile does nothing.
     let pic = h.read(|r| r.lib.entries.iter().position(|e| e.kind == crate::media::Kind::Image)).unwrap();
@@ -813,4 +819,58 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     assert!(frame, "the tile shows the playing video");
     h.update(|r, cx| r.hover_tile(None, 0, cx));
     assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
+}
+
+/// A rescan asked for while one runs (the file watcher does this) used to
+/// find the database already up to date and leave the new file out of the
+/// library until something else changed.
+#[gpui::test]
+fn a_rescan_queued_behind_another_still_shows_the_new_file(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/trip/late.jpg");
+    picture(&path, 40, 30, 7);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| {
+        r.rescan(cx);
+        r.rescan(cx);
+    });
+    assert!(h.wait_for(|r| r.lib.find(&path)).is_some(), "the new picture is in the library");
+}
+
+#[gpui::test]
+fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // 9000x300 of 1-pixel stripes: wider than a whole-view decode holds.
+    let dir = h._dir.0.join("Pictures/wide");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("stripes.png");
+    image::RgbImage::from_fn(
+        9000,
+        300,
+        |x, _| if x % 2 == 0 { image::Rgb([0, 0, 0]) } else { image::Rgb([255, 255, 255]) },
+    )
+    .save(&path)
+    .unwrap();
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path));
+    h.update(|r, cx| r.play_in_pane(0, i.unwrap(), cx));
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.panes[0].detail.is_none()), "fitted: the whole view is enough");
+    // Actual size: the visible part is cut from the full-size picture.
+    h.update(|r, cx| r.toggle_actual_size(0, cx));
+    let detail = h.wait_for(|r| r.panes[0].detail.as_ref().map(|(img, n)| (img.size(0), *n)));
+    let (size, n) = detail.expect("a cut-out at full detail");
+    let (pw, _) = h.read(|r| r.panes[0].px_size);
+    // One picture pixel per screen pixel across the pane.
+    let cut_w = i32::from(size.width) as f32;
+    let span = (n[2] - n[0]) * 9000.0;
+    assert!(
+        (cut_w - span).abs() <= 1.0 && cut_w <= pw as f32 + 1.0,
+        "cut {cut_w} for {span} px of the picture, pane {pw}"
+    );
+    assert!(h.read(|r| r.panes[0].full_res.is_some()));
+    // A new picture lets go of the full-size one.
+    h.keys("left");
+    assert!(h.read(|r| r.panes[0].full_res.is_none() && r.panes[0].detail.is_none()));
 }

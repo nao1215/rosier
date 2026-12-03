@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SVG pictures, drawn sharp at the size they are shown.
 - Photoshop files (PSD and PSB) show the flattened picture saved with them (RGB or grayscale, 8 or 16 bit).
 - Camera RAW files (CR2, NEF, ARW, DNG) show the JPEG preview the camera stored in them, turned upright.
+- Stars: Ctrl+1 to Ctrl+5 (or the stars on the player bar) give a file 1 to 5 stars, Ctrl+0 takes them away. Tiles show them, and "3 stars and up" in the sidebar lists the best, the most stars first. Favorites stay as they are, apart from stars.
+- Pictures larger than 8K show their own pixels when zoomed in: past what the whole view holds, the visible part is cut from the full-size picture at screen resolution and follows zoom and pan (up to 250 megapixels; larger ones at that size).
 
 ### Changed
 
@@ -18,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Videos are decoded on the GPU on macOS (VideoToolbox) and Windows (D3D11VA) as well, not only on Linux.
 - AVIF, HEIC and JPEG XL pictures, video thumbnails and video lengths each come about 0.2 s sooner; 4K HEIC pictures open in 0.14 s instead of 0.68 s.
 - Still WebP pictures are decoded with libwebp, scaled while decoding: an 8K WebP opens in 0.21 s instead of 0.59 s.
+- HDR videos (PQ and HLG, such as phone videos and 4K HDR films) are tone-mapped to the screen: the bright parts no longer all come out white. The tone mapping runs on the GPU (libplacebo through Vulkan), so 4K60 HDR plays every frame on about 2 cores; where that is not available it runs on the CPU.
+
+### Fixed
+
+- A file added while the library was being rescanned could stay out of the library until something else changed on disk.
+- Tiles no longer show a thin line of a neighboring picture's color along their edges.
+- On Linux, adding Rosier to the app menu made it the default app for opening folders: `xdg-open` on a folder, a browser's "show in folder" and other apps' "open containing folder" all opened Rosier. Its menu entry no longer lists folders among the types it opens. Starting the fixed version rewrites an entry an older version added; a default you chose yourself in your file manager or `mimeapps.list` is left as it is. Folders still open in Rosier from the command line (`rosier <folder>`) and by dropping them on the window.
 
 ## [0.3.0] - 2026-12-03
 

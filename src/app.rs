@@ -139,7 +139,7 @@ pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
 }
 
 pub struct Rosier {
-    db_path: PathBuf,
+    pub(crate) db_path: PathBuf,
     pub(crate) lib: Library,
     pub(crate) collapsed: std::collections::HashSet<i64>,
     /// True once the index has been read the first time.
@@ -148,6 +148,10 @@ pub struct Rosier {
     pub(crate) indexing: bool,
     /// Another rescan was asked for while one ran.
     rescan_again: bool,
+    /// A rescan wrote changes to the database but left the library as it
+    /// was, because another rescan was queued: that one must rebuild the
+    /// library even when it finds nothing new on disk.
+    index_stale: bool,
     /// Watches the sources for changes on disk.
     watch: Option<watch::Watch>,
     /// Folders picked during onboarding, not yet added.
@@ -271,6 +275,7 @@ impl Rosier {
             loaded: false,
             indexing: false,
             rescan_again: false,
+            index_stale: false,
             watch: None,
             pending_sources: Vec::new(),
             sync_note: None,
@@ -657,6 +662,7 @@ impl Rosier {
             (self.ambient_loading || backdrop, "backdrop"),
             (self.thumbs.pending > 0, "thumbnails"),
             (waiting_pane, "pane picture"),
+            (self.panes.iter().any(|p| p.detail_busy || p.full_res_loading.is_some()), "full resolution"),
         ]
         .into_iter()
         .find_map(|(on, why)| on.then_some(why))
@@ -776,7 +782,7 @@ impl Rosier {
                     }
                     let sources = db::sources(&conn)?;
                     let index = Index::build(&sources, db::visible_items(&conn)?);
-                    let watch = (db::watch(&conn)?, db::heat(&conn)?);
+                    let watch = (db::watch(&conn)?, db::heat(&conn)?, db::ratings(&conn)?);
                     Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?, watch))
                 })
                 .await;
@@ -792,7 +798,7 @@ impl Rosier {
                         this.replace_library(
                             |lib| {
                                 lib.replace(sources, index, favs, excluded);
-                                (lib.watch, lib.heat) = watch;
+                                (lib.watch, lib.heat, lib.ratings) = watch;
                             },
                             cx,
                         );
@@ -818,7 +824,7 @@ impl Rosier {
             return;
         }
         self.indexing = true;
-        let (db_path, sources) = (self.db_path.clone(), self.lib.sources.clone());
+        let (db_path, sources, stale) = (self.db_path.clone(), self.lib.sources.clone(), self.index_stale);
         cx.spawn(async move |this, cx| {
             let synced = cx
                 .background_executor()
@@ -831,8 +837,11 @@ impl Rosier {
                         total.changed += s.changed;
                         total.missing += s.missing;
                     }
-                    let index =
-                        if total.is_empty() { None } else { Some(Index::build(&sources, db::visible_items(&conn)?)) };
+                    let index = if total.is_empty() && !stale {
+                        None
+                    } else {
+                        Some(Index::build(&sources, db::visible_items(&conn)?))
+                    };
                     Ok::<_, anyhow::Error>((total, index))
                 })
                 .await;
@@ -848,10 +857,13 @@ impl Rosier {
                         }
                         // The sources may have changed while this ran; the
                         // queued rescan then reads them again.
-                        if let Some(index) = index
-                            && !this.rescan_again
-                        {
-                            this.replace_library(|lib| lib.set_index(index), cx);
+                        if let Some(index) = index {
+                            if this.rescan_again {
+                                this.index_stale = true;
+                            } else {
+                                this.index_stale = false;
+                                this.replace_library(|lib| lib.set_index(index), cx);
+                            }
                         }
                     }
                     Err(e) => this.sync_note = Some(i18n::tf("status.rescan_error", &[("error", format!("{e:#}"))])),
@@ -1116,6 +1128,23 @@ impl Rosier {
         self.change_db(move |conn| db::remove_source(conn, id), cx);
     }
 
+    /// Gives entry `i` 1 to 5 stars (0 takes them away) and saves it.
+    pub(crate) fn set_rating(&mut self, i: usize, stars: u8, cx: &mut Context<Self>) {
+        let Some((id, stars)) = self.lib.set_rating(i, stars) else { return };
+        if self.scope == Scope::Rated {
+            self.recompute_shown();
+        }
+        let path = self.db_path.clone();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = db::open(&path) {
+                    let _ = db::set_rating(&conn, id, stars);
+                }
+            })
+            .detach();
+        cx.notify();
+    }
+
     pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_favorite(i) else { return };
         if self.scope == Scope::Favorites {
@@ -1318,6 +1347,12 @@ impl Rosier {
             drop_images(evicted, cx);
         }
         let pane = &mut self.panes[ix];
+        // The full-size picture and its cut-outs belong to the one leaving.
+        pane.full_res = None;
+        pane.full_res_loading = None;
+        if let Some((old, _)) = pane.detail.take() {
+            cx.drop_image(old, None);
+        }
         pane.video = None;
         pane.error = None;
         pane.time = (0.0, 0.0);
@@ -1490,7 +1525,84 @@ impl Rosier {
         if let Some(need) = self.panes[ix].zoom_by(factor, at) {
             self.sharpen(ix, need, cx);
         }
+        self.update_detail(ix, cx);
         cx.notify();
+    }
+
+    /// Past what the whole view was decoded at, draws the visible part cut
+    /// from the full-size picture at screen resolution: a 100-megapixel
+    /// photo zoomed in shows its own pixels, not a blown-up 8K copy. The
+    /// full-size picture is decoded once; cuts follow the view, one at a
+    /// time, the newest view next.
+    pub(crate) fn update_detail(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(ix) else { return };
+        if !pane.wants_detail() {
+            if let Some((old, _)) = pane.detail.take() {
+                cx.drop_image(old, None);
+            }
+            return;
+        }
+        let Some(entry) = pane.shown else { return };
+        let full = match &pane.full_res {
+            Some((e, b)) if *e == entry => b.clone(),
+            _ => {
+                if pane.full_res_loading != Some(entry) {
+                    pane.full_res_loading = Some(entry);
+                    let e = self.lib.entries[entry].clone();
+                    let long = crate::pane::full_res_long(pane.full);
+                    cx.spawn(async move |this, cx| {
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move { thumb::decode_image(&e, long).map(|d| d.image) })
+                            .await;
+                        let _ = this.update(cx, |this, cx| {
+                            let Some(p) = this.panes.get_mut(ix) else { return };
+                            if p.full_res_loading == Some(entry) {
+                                p.full_res_loading = None;
+                                if let Ok(b) = res
+                                    && p.shown == Some(entry)
+                                {
+                                    p.full_res = Some((entry, Arc::new(b)));
+                                    this.update_detail(ix, cx);
+                                }
+                            }
+                        });
+                    })
+                    .detach();
+                }
+                return;
+            }
+        };
+        if pane.detail_busy {
+            pane.detail_again = true;
+            return;
+        }
+        let (_, _, w, h) = pane.rect;
+        let px_scale = pane.px_size.0 as f32 / w.max(1.0);
+        let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale) else { return };
+        pane.detail_busy = true;
+        pane.detail_again = false;
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { thumb::cut(&full, n, size) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(p) = this.panes.get_mut(ix) else { return };
+                p.detail_busy = false;
+                if p.shown != Some(entry) {
+                    return;
+                }
+                if let Some(image) = res.ok().and_then(to_render_image) {
+                    let old = p.detail.replace((image, n));
+                    if let Some((old, _)) = old {
+                        cx.drop_image(old, None);
+                    }
+                }
+                if p.detail_again {
+                    this.update_detail(ix, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// "0" in the player: fit, or actual size.
@@ -1498,6 +1610,7 @@ impl Rosier {
         if let Some(need) = self.panes[ix].toggle_actual_size() {
             self.sharpen(ix, need, cx);
         }
+        self.update_detail(ix, cx);
         cx.notify();
     }
 

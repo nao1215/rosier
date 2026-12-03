@@ -99,6 +99,17 @@ pub struct Pane {
     pub preview_busy: bool,
     /// The picture shown before, fading out since then.
     pub fade_from: Option<(Arc<RenderImage>, Instant)>,
+    /// The picture at full size, once zooming needs more than the whole
+    /// view was decoded at: (entry, pixels).
+    pub full_res: Option<(usize, Arc<crate::turbo::Bgra>)>,
+    /// The entry whose full-size picture is being decoded.
+    pub full_res_loading: Option<usize>,
+    /// The visible part cut from `full_res` at screen resolution, and which
+    /// part ([x0, y0, x1, y1] fractions of the picture).
+    pub detail: Option<(Arc<RenderImage>, [f32; 4])>,
+    /// A cut is being made; `detail_again` asks for another once it is done.
+    pub detail_busy: bool,
+    pub detail_again: bool,
 }
 
 impl Pane {
@@ -137,6 +148,11 @@ impl Pane {
             preview: None,
             preview_busy: false,
             fade_from: None,
+            full_res: None,
+            full_res_loading: None,
+            detail: None,
+            detail_busy: false,
+            detail_again: false,
         }
     }
 
@@ -322,7 +338,7 @@ impl Pane {
             // Snap back to exactly "fit" when passing through it.
             self.reset_view();
         }
-        let need = ((self.px_size.0.max(self.px_size.1) as f32) * new).min(8192.0) as u32;
+        let need = ((self.px_size.0.max(self.px_size.1) as f32) * new).min(WHOLE_MAX as f32) as u32;
         if self.video.is_none() && need > self.decoded_long + self.decoded_long / 4 {
             self.decoded_long = need;
             return Some(need);
@@ -354,6 +370,77 @@ pub fn zoomed(fit: (f32, f32, f32, f32), w: f32, h: f32, zoom: f32, pan: (f32, f
     let (zw, zh) = (fit.2 * zoom, fit.3 * zoom);
     (w / 2.0 - zw / 2.0 + pan.0, h / 2.0 - zh / 2.0 + pan.1, zw, zh)
 }
+
+/// The part of a `full`-sized picture placed at `place` (x, y, width,
+/// height in logical pixels) that a `w`x`h` pane shows, as fractions of
+/// the picture [x0, y0, x1, y1], and the size to cut it at: its source
+/// pixels, but no more than the screen pixels it covers (`px_scale` device
+/// pixels per logical pixel). None when nothing of it is on screen.
+pub fn visible_part(
+    full: (u32, u32),
+    place: (f32, f32, f32, f32),
+    w: f32,
+    h: f32,
+    px_scale: f32,
+) -> Option<([f32; 4], (u32, u32))> {
+    let (ox, oy, dw, dh) = place;
+    if dw <= 0.0 || dh <= 0.0 || full.0 == 0 || full.1 == 0 {
+        return None;
+    }
+    let frac = |v: f32, len: f32| (v / len).clamp(0.0, 1.0);
+    let n = [frac(-ox, dw), frac(-oy, dh), frac(w - ox, dw), frac(h - oy, dh)];
+    if n[2] <= n[0] || n[3] <= n[1] {
+        return None;
+    }
+    let size = |a: f32, b: f32, src: u32, shown: f32| {
+        let source = (b - a) * src as f32;
+        let screen = (b - a) * shown * px_scale;
+        source.min(screen).round().max(1.0) as u32
+    };
+    Some((n, (size(n[0], n[2], full.0, dw), size(n[1], n[3], full.1, dh))))
+}
+
+impl Pane {
+    /// Whether the view shows the picture larger than `frame` holds it, and
+    /// the full-size picture has more to give: then cut-outs are drawn.
+    pub fn wants_detail(&self) -> bool {
+        let Some(frame) = &self.frame else { return false };
+        if self.video.is_some() || self.shown.is_none() || self.rect.2 <= 0.0 {
+            return false;
+        }
+        let sz = frame.size(0);
+        let have = i32::from(sz.width).max(i32::from(sz.height)).max(1) as f32;
+        let full = self.full.0.max(self.full.1) as f32;
+        let (_, _, w, h) = self.rect;
+        let fit = fit_rect(self.full.0 as f32, self.full.1 as f32, w, h);
+        let shown = fit.2.max(fit.3) * self.zoom * (self.px_size.0 as f32 / w);
+        full > have * 1.05 && shown > have * 1.05
+    }
+
+    /// Where the picture sits in the pane now (x, y, width, height).
+    pub fn placement(&self) -> (f32, f32, f32, f32) {
+        let (_, _, w, h) = self.rect;
+        zoomed(fit_rect(self.full.0 as f32, self.full.1 as f32, w, h), w, h, self.zoom, self.pan)
+    }
+}
+
+/// The long side to decode a picture of `full` size at for cut-outs: all
+/// of it, unless it has more than 250 megapixels (a gigabyte in memory);
+/// then as large as fits in that.
+pub fn full_res_long(full: (u32, u32)) -> u32 {
+    const MAX_PIXELS: f64 = 250e6;
+    let (w, h) = (full.0.max(1) as f64, full.1.max(1) as f64);
+    let long = w.max(h);
+    if w * h <= MAX_PIXELS {
+        return long as u32;
+    }
+    (long * (MAX_PIXELS / (w * h)).sqrt()) as u32
+}
+
+/// Above this long side a picture is decoded for the whole view only up to
+/// it; zooming further shows cut-outs of the full-size picture instead
+/// (GPUs refuse textures much larger, and memory would balloon).
+pub const WHOLE_MAX: u32 = 8192;
 
 /// Tiny xorshift so shuffle needs no extra dependency.
 pub struct Rng(u64);
@@ -575,6 +662,34 @@ mod tests {
         // Zoom 2 around the center, then pan.
         let fit = fit_rect(200.0, 100.0, 100.0, 100.0);
         assert_eq!(zoomed(fit, 100.0, 100.0, 2.0, (10.0, 0.0)), (-40.0, 0.0, 200.0, 100.0));
+    }
+
+    #[test]
+    fn full_size_is_capped_at_a_gigabyte() {
+        assert_eq!(full_res_long((12000, 8000)), 12000);
+        // 40000x20000 is 800 megapixels: decoded at 250.
+        let long = full_res_long((40000, 20000));
+        assert!((22360..=22361).contains(&long), "{long}");
+    }
+
+    #[test]
+    fn the_visible_part_is_cut_at_screen_or_source_size() {
+        // A 12000x8000 picture fitted into 1200x800 and zoomed 4x about the
+        // center: the middle quarter shows, 3000x2000 source pixels on
+        // 1200x800 logical (2400x1600 device) pixels.
+        let place = zoomed(fit_rect(12000.0, 8000.0, 1200.0, 800.0), 1200.0, 800.0, 4.0, (0.0, 0.0));
+        let (n, size) = visible_part((12000, 8000), place, 1200.0, 800.0, 2.0).unwrap();
+        assert_eq!(n, [0.375, 0.375, 0.625, 0.625]);
+        assert_eq!(size, (2400, 1600), "no more than the screen's pixels");
+        // At 40x the source pixels are fewer than the screen's: cut at those.
+        let place = zoomed(fit_rect(12000.0, 8000.0, 1200.0, 800.0), 1200.0, 800.0, 40.0, (0.0, 0.0));
+        let (_, size) = visible_part((12000, 8000), place, 1200.0, 800.0, 2.0).unwrap();
+        assert_eq!(size, (300, 200));
+        // Panned to the left edge, and off screen entirely.
+        let place = zoomed(fit_rect(12000.0, 8000.0, 1200.0, 800.0), 1200.0, 800.0, 4.0, (1800.0, 0.0));
+        let (n, _) = visible_part((12000, 8000), place, 1200.0, 800.0, 1.0).unwrap();
+        assert_eq!(n[0], 0.0);
+        assert!(visible_part((12000, 8000), (5000.0, 0.0, 100.0, 100.0), 1200.0, 800.0, 1.0).is_none());
     }
 
     #[test]

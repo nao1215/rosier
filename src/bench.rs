@@ -132,8 +132,25 @@ fn decode(long: u32, files: &[String]) -> Result<()> {
         let Some(kind) = media::kind_of(path) else { continue };
         let e = Entry { id: 0, path: path.to_path_buf(), kind, size: 0, mtime: 0 };
         let t = Instant::now();
-        let d = thumb::decode_image(&e, long)?;
+        let d = match kind {
+            // A video's frame as the player draws it, 1 s in.
+            Kind::Video => {
+                let (image, full) = crate::mpv::grab(path, "1", long, true)?;
+                thumb::Decoded { image, full, frames: Vec::new() }
+            }
+            Kind::Image => thumb::decode_image(&e, long)?,
+        };
         let view = t.elapsed();
+        // ROSIER_DECODE_OUT: also save what the viewer would show, as PNG.
+        if let Some(dir) = std::env::var_os("ROSIER_DECODE_OUT") {
+            let mut rgba = d.image.pixels.clone();
+            for px in rgba.as_chunks_mut::<4>().0 {
+                px.swap(0, 2);
+            }
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            image::RgbaImage::from_raw(d.image.width, d.image.height, rgba)
+                .map(|img| img.save(Path::new(&dir).join(format!("{name}.png"))));
+        }
         let t = Instant::now();
         let tile = thumb::make(&e, 320)?;
         let tile_t = t.elapsed();
