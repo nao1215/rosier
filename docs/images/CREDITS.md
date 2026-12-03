@@ -1,6 +1,6 @@
 # Credits for the README images
 
-The screenshots and animations in this folder show rosier with a sample library. rosier's own interface is covered by the project license; every photo, wallpaper and clip shown keeps its own license, listed below.
+The screenshots and animations in this folder show rosier with a sample library. rosier's own interface is covered by the project license; every photo, wallpaper and clip shown keeps its own license, listed below. A screenshot or recording that shows a picture licensed CC BY-SA is an adaptation of it and is shared under CC BY-SA 4.0, with the credits here.
 
 ## Travel
 
@@ -160,7 +160,7 @@ The videos in the sample library are not third-party footage: each is a slow pan
 
 ## Blender open movies
 
-library-video.gif and seek-preview.gif show clips of the Blender Foundation's open movies, cut into one-minute parts.
+video.webp, library-video.webp and seek-preview.webp show clips of the Blender Foundation's open movies, cut into one-minute parts.
 
 | Film | Author | License | Source |
 | --- | --- | --- | --- |
@@ -168,9 +168,9 @@ library-video.gif and seek-preview.gif show clips of the Blender Foundation's op
 | Sintel | (c) copyright Blender Foundation | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0) | <https://durian.blender.org/> |
 | Tears of Steel | (CC) Blender Foundation | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0) | <https://mango.blender.org/> |
 
-## Also in the top recording
+## Also in the 23,112-photo recording
 
-The top recording (hero.gif) shows crops of these pictures as well.
+The 23,112-photo recording (library-23k.webp) shows crops of these pictures as well.
 
 | Picture | Author or source | License |
 |:--|:--|:--|
@@ -199,9 +199,9 @@ Unsplash photos, [Unsplash License](https://unsplash.com/license):
 - <https://unsplash.com/photos/Ef3AOkt6hHg>
 - <https://unsplash.com/photos/x-5gD8z8d0o>
 
-## Pictures added in v0.4
+## Sample library from v0.4 on
 
-The library, owls, compare and info pictures show these photos from Wikimedia Commons.
+The top recording (tour.webp), the gallery pictures added in v0.4 (library, owls, compare, info, picture-4k) and comics.webp are taken from one sample library. Its photos come from Wikimedia Commons, listed by folder below. The photo book in the books folder is a CBZ made from the first 13 Atacama photos, each cropped to a portrait page.
 
 ### Flowers and fruit (transparent backgrounds)
 
@@ -224,6 +224,12 @@ The library, owls, compare and info pictures show these photos from Wikimedia Co
 | [Mlade lisice u rupi.jpg](https://commons.wikimedia.org/wiki/File:Mlade_lisice_u_rupi.jpg) | Divlja Srbija | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 | [Portrait of a red fox in Rautas fjällurskog.jpg](https://commons.wikimedia.org/wiki/File:Portrait_of_a_red_fox_in_Rautas_fj%C3%A4llurskog.jpg) | ClaudiaTen | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 | [Red fox catches a vole - Tolyatti, Russia.jpg](https://commons.wikimedia.org/wiki/File:Red_fox_catches_a_vole_-_Tolyatti,_Russia.jpg) | Andrey Gulivanov | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) |
+| [Red fox kits playing Bombay Hook (36455).jpg](https://commons.wikimedia.org/wiki/File:Red_fox_kits_playing_Bombay_Hook_(36455).jpg) | Rhododendrites | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Rufous-backed Dwarf-Kingfisher 0A2A6720.jpg](https://commons.wikimedia.org/wiki/File:Rufous-backed_Dwarf-Kingfisher_0A2A6720.jpg) | JJ Harrison | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
+| [Snow leopard portrait-2010-07-09.jpg](https://commons.wikimedia.org/wiki/File:Snow_leopard_portrait-2010-07-09.jpg) | Original: Tambako The Jaguar Derivative work: User:Niabot | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) |
+| [Streifenhoernchen.jpg](https://commons.wikimedia.org/wiki/File:Streifenhoernchen.jpg) | AndiW 10:51:45, 2005-09-04 (UTC) | Public domain |
+| [Tamias striatus CT.jpg](https://commons.wikimedia.org/wiki/File:Tamias_striatus_CT.jpg) | Cephas | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
+| [White-throated Kingfisher in Ludhiana district, Punjab 03.jpg](https://commons.wikimedia.org/wiki/File:White-throated_Kingfisher_in_Ludhiana_district,_Punjab_03.jpg) | Satdeep Gill | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 
 ### Owls
 
@@ -238,16 +244,75 @@ The library, owls, compare and info pictures show these photos from Wikimedia Co
 | [Short-eared Owl 5.jpg](https://commons.wikimedia.org/wiki/File:Short-eared_Owl_5.jpg) | Manojkiri photography | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 | [Southern burrowing owl (Athene cunicularia cunicularia) Colonia.jpg](https://commons.wikimedia.org/wiki/File:Southern_burrowing_owl_(Athene_cunicularia_cunicularia)_Colonia.jpg) | Charles J. Sharp | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 
-### Atacama
+### Turtles
 
 | Picture | Author | License |
 |:--|:--|:--|
+| [A butterfly feeding on the tears of a turtle in Ecuador.jpg](https://commons.wikimedia.org/wiki/File:A_butterfly_feeding_on_the_tears_of_a_turtle_in_Ecuador.jpg) | amalavida.tv (Dirección de Información Turística del Ministerio de Turismo del Ecuador) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) |
+| [Radiated tortoise (Astrochelys radiata) Tsimanampetsotsa.jpg](https://commons.wikimedia.org/wiki/File:Radiated_tortoise_(Astrochelys_radiata)_Tsimanampetsotsa.jpg) | Charles J. Sharp | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Tortuga carey (Eretmochelys imbricata), islas Ad Dimaniyat, Omán, 2024-08-13, DD 69.jpg](https://commons.wikimedia.org/wiki/File:Tortuga_carey_(Eretmochelys_imbricata),_islas_Ad_Dimaniyat,_Om%C3%A1n,_2024-08-13,_DD_69.jpg) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Tortuga carey (Eretmochelys imbricata), islas Ad Dimaniyat, Omán, 2024-08-15, DD 15.jpg](https://commons.wikimedia.org/wiki/File:Tortuga_carey_(Eretmochelys_imbricata),_islas_Ad_Dimaniyat,_Om%C3%A1n,_2024-08-15,_DD_15.jpg) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Tortuga carey (Eretmochelys imbricata), parque nacional Ras Muhammad, Egipto, 2022-03-28, DD 56.jpg](https://commons.wikimedia.org/wiki/File:Tortuga_carey_(Eretmochelys_imbricata),_parque_nacional_Ras_Muhammad,_Egipto,_2022-03-28,_DD_56.jpg) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Yellow Bellied Slider Basking.jpg](https://commons.wikimedia.org/wiki/File:Yellow_Bellied_Slider_Basking.jpg) | Joe Ravi | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
+
+### Landscapes
+
+| Picture | Author | License |
+|:--|:--|:--|
+| [Breil-Brigels, Lag da Breil- Flem. 23-09-2022. (d.j.b) 04.jpg](https://commons.wikimedia.org/wiki/File:Breil-Brigels,_Lag_da_Breil-_Flem._23-09-2022._(d.j.b)_04.jpg) | Dominicus Johannes Bergsma | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Dead Vlei, Sossusvlei, Namibia, 2018-08-06, DD 086.jpg](https://commons.wikimedia.org/wiki/File:Dead_Vlei,_Sossusvlei,_Namibia,_2018-08-06,_DD_086.jpg) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Gullfoss, Suðurland, Islandia, 2014-08-16, DD 123.JPG](https://commons.wikimedia.org/wiki/File:Gullfoss,_Su%C3%B0urland,_Islandia,_2014-08-16,_DD_123.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Lake Sylvester during the sunrise, Kahurangi, New Zealand.jpg](https://commons.wikimedia.org/wiki/File:Lake_Sylvester_during_the_sunrise,_Kahurangi,_New_Zealand.jpg) | Michal Klajban | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Ponta de São Lourenço north north east.jpg](https://commons.wikimedia.org/wiki/File:Ponta_de_S%C3%A3o_Louren%C3%A7o_north_north_east.jpg) | Richard Bartz | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) |
+| [Reformierte Kirche Scuol. 11-10-2024. (actm.) 02.jpg](https://commons.wikimedia.org/wiki/File:Reformierte_Kirche_Scuol._11-10-2024._(actm.)_02.jpg) | Agnes Monkelbaan | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Salineras de Maras, Maras, Perú, 2015-07-30, DD 12.JPG](https://commons.wikimedia.org/wiki/File:Salineras_de_Maras,_Maras,_Per%C3%BA,_2015-07-30,_DD_12.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Scuol-Motta Naluns, 11-10-2024. (actm.) 21.jpg](https://commons.wikimedia.org/wiki/File:Scuol-Motta_Naluns,_11-10-2024._(actm.)_21.jpg) | Agnes Monkelbaan | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Spechtensee gegen Westen 01.JPG](https://commons.wikimedia.org/wiki/File:Spechtensee_gegen_Westen_01.JPG) | Uoaei1 | [CC BY-SA 3.0 at](https://creativecommons.org/licenses/by-sa/3.0/at/deed.en) |
+
+### Atacama and the Altiplano
+
+| Picture | Author | License |
+|:--|:--|:--|
+| [Catedrales de Tara, Chile, 2016-02-07, DD 61.JPG](https://commons.wikimedia.org/wiki/File:Catedrales_de_Tara,_Chile,_2016-02-07,_DD_61.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Catedrales de Tara, Chile, 2016-02-07, DD 62.JPG](https://commons.wikimedia.org/wiki/File:Catedrales_de_Tara,_Chile,_2016-02-07,_DD_62.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Cerro Aucanquilcha, Chile, 2016-02-10, DD 15.JPG](https://commons.wikimedia.org/wiki/File:Cerro_Aucanquilcha,_Chile,_2016-02-10,_DD_15.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Cerro del Azufre, Chile, 2016-02-09, DD 37.JPG](https://commons.wikimedia.org/wiki/File:Cerro_del_Azufre,_Chile,_2016-02-09,_DD_37.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 | [Duna Mayor, Valle de la Luna, San Pedro de Atacama, Chile, 2016-02-01, DD 164.JPG](https://commons.wikimedia.org/wiki/File:Duna_Mayor,_Valle_de_la_Luna,_San_Pedro_de_Atacama,_Chile,_2016-02-01,_DD_164.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Ferrocarril en el salar de Ascotán, Chile, 2016-02-09, DD 45.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Ascot%C3%A1n,_Chile,_2016-02-09,_DD_45.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Ferrocarril en el salar de Ascotán, Chile, 2016-02-09, DD 46.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Ascot%C3%A1n,_Chile,_2016-02-09,_DD_46.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Ferrocarril en el salar de Carcote, Chile, 2016-02-09, DD 70.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Carcote,_Chile,_2016-02-09,_DD_70.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Ferrocarril en el salar de Carcote, Chile, 2016-02-09, DD 71.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Carcote,_Chile,_2016-02-09,_DD_71.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Flamenco andino (Phoenicoparrus andinus), Laguna Colorada, Bolivia, 2016-02-02, DD 97.JPG](https://commons.wikimedia.org/wiki/File:Flamenco_andino_(Phoenicoparrus_andinus),_Laguna_Colorada,_Bolivia,_2016-02-02,_DD_97.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Géiseres Sol de Mañana, Bolivia, 2016-02-02, DD 56.JPG](https://commons.wikimedia.org/wiki/File:G%C3%A9iseres_Sol_de_Ma%C3%B1ana,_Bolivia,_2016-02-02,_DD_56.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Géiseres del Tatio, Atacama, Chile, 2016-02-01, DD 24-26 HDR.JPG](https://commons.wikimedia.org/wiki/File:G%C3%A9iseres_del_Tatio,_Atacama,_Chile,_2016-02-01,_DD_24-26_HDR.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Géiseres del Tatio, Atacama, Chile, 2016-02-01, DD 36-38 HDR.JPG](https://commons.wikimedia.org/wiki/File:G%C3%A9iseres_del_Tatio,_Atacama,_Chile,_2016-02-01,_DD_36-38_HDR.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Laguna Colorada, Bolivia, 2016-02-02, DD 71-73 PAN.JPG](https://commons.wikimedia.org/wiki/File:Laguna_Colorada,_Bolivia,_2016-02-02,_DD_71-73_PAN.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Laguna Honda, Bolivia, 2016-02-03, DD 34.JPG](https://commons.wikimedia.org/wiki/File:Laguna_Honda,_Bolivia,_2016-02-03,_DD_34.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Laguna Honda, Bolivia, 2016-02-03, DD 42.JPG](https://commons.wikimedia.org/wiki/File:Laguna_Honda,_Bolivia,_2016-02-03,_DD_42.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Ojo de San Pedro, Chile, 2016-02-09, DD 30.JPG](https://commons.wikimedia.org/wiki/File:Ojo_de_San_Pedro,_Chile,_2016-02-09,_DD_30.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Salar de Carcote, Chile, 2016-02-09, DD 53.JPG](https://commons.wikimedia.org/wiki/File:Salar_de_Carcote,_Chile,_2016-02-09,_DD_53.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Salar de Uyuni, Bolivia, 2016-02-04, DD 10-12 HDR.JPG](https://commons.wikimedia.org/wiki/File:Salar_de_Uyuni,_Bolivia,_2016-02-04,_DD_10-12_HDR.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Salar de Uyuni, Bolivia, 2016-02-04, DD 16-18 HDR.JPG](https://commons.wikimedia.org/wiki/File:Salar_de_Uyuni,_Bolivia,_2016-02-04,_DD_16-18_HDR.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Tren de la FCA en el trayecto Ollagüe-Uyuni, Bolivia, 2016-02-03, DD 96.JPG](https://commons.wikimedia.org/wiki/File:Tren_de_la_FCA_en_el_trayecto_Ollag%C3%BCe-Uyuni,_Bolivia,_2016-02-03,_DD_96.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Volcán Aucanquilcha, Chile, 2016-02-10, DD 01.JPG](https://commons.wikimedia.org/wiki/File:Volc%C3%A1n_Aucanquilcha,_Chile,_2016-02-10,_DD_01.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Volcán Paniri, Chile, 2016-02-09, DD 23.JPG](https://commons.wikimedia.org/wiki/File:Volc%C3%A1n_Paniri,_Chile,_2016-02-09,_DD_23.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 
-### Illustration
+### Space
 
-The 4K street illustration (picture-4k.jpg and picture-4k-zoomed.jpg) was made for this README with an image model and is covered by the project license.
+| Picture | Author | License |
+|:--|:--|:--|
+| [Crab Nebula imaged using James Webb Space Telescope.png](https://commons.wikimedia.org/wiki/File:Crab_Nebula_imaged_using_James_Webb_Space_Telescope.png) | NASA, ESA, CSA, STScI, T. Temim (Princeton University) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) |
+| [HH288, The Dragon Jet, as seen with JWST (55064076389).jpg](https://commons.wikimedia.org/wiki/File:HH288,_The_Dragon_Jet,_as_seen_with_JWST_(55064076389).jpg) | Mark McCaughrean | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| [Webb Uncovers New Details in Pandora’s Cluster (weic2305a).jpeg](https://commons.wikimedia.org/wiki/File:Webb_Uncovers_New_Details_in_Pandora%E2%80%99s_Cluster_(weic2305a).jpeg) | NASA, ESA, CSA, I. Labbe (Swinburne University of Technology), R. Bezanson (University of Pittsburgh), A. Pagan (STScI) | Public domain |
+
+### Illustrations
+
+The two 4K street illustrations in the oneshots-4k folder were made for this README with an image model and are covered by the project license.
 
 ### Comics
 
-comics.gif shows episodes 21 to 28 of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0), packed as CBZ files (the episode's title banner left out). Each episode's last page credits everyone who worked on it.
+The comics folder and comics.webp show episodes 21 to 28 of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0), packed as CBZ files (each episode's title banner left out). Each episode's last page credits everyone who worked on it.
+
+### Videos
+
+The videos folder holds clips of Big Buck Bunny and Sintel, credited under Blender open movies above.
