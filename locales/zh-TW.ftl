@@ -126,5 +126,6 @@ motion-live = LIVE
 book-off = 逐張
 book-single = 單頁
 book-spread = 雙頁
+book-vertical = 直向捲動
 book-rtl = 由右至左
 book-ltr = 由左至右

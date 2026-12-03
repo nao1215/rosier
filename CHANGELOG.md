@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Alpine packages are signed; the public key is published with each release (`rosier-apk.rsa.pub`) for `/etc/apk/keys`.
 - Packages for Linux: a `.deb` (Debian, Ubuntu) and an `.rpm` (Fedora, openSUSE) that install Rosier with its menu entry and icons and bring in libmpv, an `.apk` for Alpine Linux, and an AppImage with libmpv inside that runs on any distribution, all for x86_64 and aarch64. Windows on ARM and Intel Macs get builds of their own. A `.dmg` for macOS holds the same app as the `.zip`. Installed from a package, Rosier does not add a second menu entry of its own; run from an AppImage, its menu entry points at the AppImage file.
 - Motion photos: a Pixel or Samsung motion photo, or an iPhone Live Photo (the still with its .MOV beside it), plays its few seconds of motion once, muted, when it is opened, then rests on the still; LIVE in its corner plays it again. A Live Photo's .MOV is no longer listed as a separate video. Looking for the motion adds about 0.3 ms to opening a photo and happens after the photo is on screen.
+- Vertical scroll for books: "Vertical scroll" in the book menu puts the pages one under another, as comics made for phones are read. The wheel or a touchpad scrolls the column, the arrow keys move most of a screen, and past the last page the next item opens. Pages are decoded as they come near the screen. Kept per folder and per book like the other book views.
 
 ## [0.4.0] - 2026-12-04
 

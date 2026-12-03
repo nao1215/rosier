@@ -23,6 +23,7 @@ mod orient;
 mod pane;
 mod pip;
 mod session;
+mod strip;
 mod theme;
 mod thumb;
 mod thumbcache;

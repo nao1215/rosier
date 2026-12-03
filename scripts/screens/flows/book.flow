@@ -23,3 +23,15 @@ key b
 idle
 wait 3000
 shot one-page
+# Vertical scroll: the pages one under another, moved by the wheel.
+move 640 400
+wait 400
+click 927 759
+wait 500
+click 870 641
+idle
+wheel 640 400 3
+idle
+move 900 12
+wait 3000
+shot vertical

@@ -333,6 +333,15 @@ impl Rosier {
                     this.zoom_pane(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, at, cx);
                     return;
                 }
+                // A column of pages scrolls with the wheel.
+                if this.strip_at(ix).is_some() {
+                    let dy = match ev.delta {
+                        gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
+                        gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
+                    };
+                    this.scroll_strip(ix, dy, cx);
+                    return;
+                }
                 let n = notches(&mut this.wheel_rest, &ev.delta);
                 if n != 0 {
                     // Wheel up (away from the user) goes back.
@@ -404,8 +413,17 @@ impl Rosier {
                 .into_any_element();
         }
 
-        // Media, fitted and centered.
-        if let Some(frame) = &pane.frame {
+        // Media, fitted and centered; a column of pages for vertical scroll.
+        if let Some((cw, pages)) = self.strip_visible(ix) {
+            let x = (w - cw) / 2.0;
+            for (y, ph, image) in pages {
+                root = root.child(match image {
+                    Some(image) => crate::ui::media(&image).left(px(x)).top(px(y)).w(px(cw)).h(px(ph)),
+                    // Not decoded yet: its place, so the column does not jump.
+                    None => div().absolute().left(px(x)).top(px(y)).w(px(cw)).h(px(ph)).bg(theme::stage()),
+                });
+            }
+        } else if let Some(frame) = &pane.frame {
             // While a picture fades in, the one before stays under it.
             let fade = pane
                 .fade_from
@@ -939,8 +957,17 @@ impl Rosier {
             rows.push(("book.off", cur.is_none(), None));
         }
         rows.extend([
-            ("book.single", cur.is_some_and(|l| !l.spread), Some(Layout { spread: false, ..base })),
-            ("book.spread", cur.is_some_and(|l| l.spread), Some(Layout { spread: true, ..base })),
+            (
+                "book.single",
+                cur.is_some_and(|l| !l.spread && !l.vertical),
+                Some(Layout { spread: false, vertical: false, ..base }),
+            ),
+            (
+                "book.spread",
+                cur.is_some_and(|l| l.spread && !l.vertical),
+                Some(Layout { spread: true, vertical: false, ..base }),
+            ),
+            ("book.vertical", cur.is_some_and(|l| l.vertical), Some(Layout { vertical: true, ..base })),
             ("book.rtl", cur.is_some_and(|l| l.rtl), Some(Layout { rtl: true, ..base })),
             ("book.ltr", cur.is_some_and(|l| !l.rtl), Some(Layout { rtl: false, ..base })),
         ]);
@@ -1141,6 +1168,9 @@ pub(crate) fn notches(rest: &mut f32, delta: &gpui::ScrollDelta) -> i32 {
         }
     }
 }
+
+/// How far one wheel notch scrolls a column of pages, in layout pixels.
+const STRIP_LINE_PX: f32 = 120.0;
 
 /// Touchpad travel that counts as one wheel notch.
 const WHEEL_NOTCH_PX: f32 = 60.0;
