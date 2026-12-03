@@ -180,7 +180,7 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
 
 /// Cuts the part `n` ([x0, y0, x1, y1] as fractions) out of `b` and scales
 /// it to `size`, in one pass.
-pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32)) -> Result<Bgra> {
+pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32), nearest: bool) -> Result<Bgra> {
     let (w, h) = (b.width as f64, b.height as f64);
     let (x0, y0) = (n[0] as f64 * w, n[1] as f64 * h);
     let (cw, ch) = ((n[2] - n[0]) as f64 * w, (n[3] - n[1]) as f64 * h);
@@ -188,7 +188,7 @@ pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32)) -> Result<Bgra> {
     let src = fast_image_resize::images::ImageRef::new(b.width, b.height, &b.pixels, PixelType::U8x4)?;
     let mut dst = Image::new(size.0.max(1), size.1.max(1), PixelType::U8x4);
     let opts = ResizeOptions::new()
-        .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+        .resize_alg(if nearest { ResizeAlg::Nearest } else { ResizeAlg::Convolution(FilterType::Bilinear) })
         .use_alpha(false)
         .crop(x0, y0, cw, ch);
     Resizer::new().resize(&src, &mut dst, &opts)?;
