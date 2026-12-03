@@ -49,6 +49,11 @@ CREATE TABLE IF NOT EXISTS heat (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
     bins    BLOB NOT NULL
 );
+-- Stars the user gave a file (1 to 5; no row is unrated).
+CREATE TABLE IF NOT EXISTS rating (
+    item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
+    stars   INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5)
+);
 CREATE TABLE IF NOT EXISTS playlist (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL UNIQUE,
@@ -244,6 +249,27 @@ pub fn set_favorite(conn: &Connection, item_id: i64, on: bool) -> Result<()> {
     Ok(())
 }
 
+/// Stars of every rated file, by item id.
+pub fn ratings(conn: &Connection) -> Result<HashMap<i64, u8>> {
+    let mut st = conn.prepare("SELECT item_id, stars FROM rating")?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Gives a file 1 to 5 stars; 0 takes its rating away.
+pub fn set_rating(conn: &Connection, item_id: i64, stars: u8) -> Result<()> {
+    if stars == 0 {
+        conn.execute("DELETE FROM rating WHERE item_id = ?1", [item_id])?;
+    } else {
+        conn.execute(
+            "INSERT INTO rating (item_id, stars) VALUES (?1, ?2)
+             ON CONFLICT(item_id) DO UPDATE SET stars = excluded.stars",
+            params![item_id, stars.min(5)],
+        )?;
+    }
+    Ok(())
+}
+
 /// Length and stopping point of every video rosier has seen.
 pub fn watch(conn: &Connection) -> Result<HashMap<i64, Watch>> {
     let mut st = conn.prepare("SELECT item_id, duration, position, at FROM watch")?;
@@ -419,6 +445,29 @@ mod tests {
         // Removing the source drops its playlist entries too.
         remove_source(&c, src.id).unwrap();
         assert!(favorites(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn ratings_are_set_changed_and_taken_away() {
+        let (d, mut c) = tmpdb();
+        let media = d.0.join("m");
+        std::fs::create_dir_all(&media).unwrap();
+        for n in ["1.jpg", "2.jpg"] {
+            std::fs::write(media.join(n), b"x").unwrap();
+        }
+        add_source(&c, &media).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let ids: Vec<i64> = present_items(&c).unwrap().iter().map(|e| e.id).collect();
+        set_rating(&c, ids[0], 3).unwrap();
+        set_rating(&c, ids[1], 5).unwrap();
+        set_rating(&c, ids[0], 4).unwrap();
+        assert_eq!(ratings(&c).unwrap(), HashMap::from([(ids[0], 4), (ids[1], 5)]));
+        set_rating(&c, ids[1], 0).unwrap();
+        assert_eq!(ratings(&c).unwrap(), HashMap::from([(ids[0], 4)]));
+        // Forgetting the folder forgets its ratings.
+        remove_source(&c, src.id).unwrap();
+        assert!(ratings(&c).unwrap().is_empty());
     }
 
     #[test]

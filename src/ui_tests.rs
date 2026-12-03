@@ -253,6 +253,34 @@ fn filters_and_sort_change_what_the_grid_shows(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right ctrl-4");
+    let (i, stars) = h.read(|r| (r.selected.unwrap(), r.lib.rating(r.selected.unwrap())));
+    assert_eq!(stars, 4);
+    // 2 stars stay out of "3 stars and up"; the 4 is listed first.
+    h.keys("right ctrl-2 right ctrl-5");
+    h.update(|r, cx| r.set_scope(Scope::Rated, cx));
+    assert_eq!(h.read(|r| r.shown.iter().map(|&j| r.lib.rating(j)).collect::<Vec<_>>()), vec![5, 4]);
+    // Plain digits still pick the panes; Ctrl+0 in the player takes the
+    // stars away.
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    h.keys("ctrl-0");
+    assert_eq!(h.read(|r| (r.lib.rating(i), r.split)), (0, 1));
+    assert_eq!(h.read(|r| r.shown.len()), 1);
+    // Saved: a fresh read of the database has them.
+    let db = h.read(|r| r.db_path.clone());
+    let saved = h.wait_for(|_| {
+        let r = crate::db::ratings(&crate::db::open(&db).ok()?).ok()?;
+        (r.len() == 2).then_some(r)
+    });
+    let mut stars: Vec<u8> = saved.expect("two files keep their stars").into_values().collect();
+    stars.sort_unstable();
+    assert_eq!(stars, vec![2, 5]);
+}
+
+#[gpui::test]
 fn favorites_toggle_from_the_grid_and_the_player(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right f");
@@ -807,6 +835,35 @@ fn a_rescan_queued_behind_another_still_shows_the_new_file(cx: &mut TestAppConte
         r.rescan(cx);
     });
     assert!(h.wait_for(|r| r.lib.find(&path)).is_some(), "the new picture is in the library");
+}
+
+#[gpui::test]
+fn a_locked_view_keeps_zoom_and_pan_for_the_next_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.zoom_pane(0, 3.0, (40.0, -20.0), cx));
+    let view = h.read(|r| (r.panes[0].zoom, r.panes[0].pan));
+    assert!(view.0 > 2.9, "{view:?}");
+    // Unlocked: the next picture starts fitted.
+    h.keys("right");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| (r.panes[0].zoom, r.panes[0].pan)), (1.0, (0.0, 0.0)));
+    // Locked: zoom and pan stay, and the picture is decoded sharp enough.
+    h.update(|r, cx| r.zoom_pane(0, 3.0, (40.0, -20.0), cx));
+    h.keys("z right");
+    assert!(h.read(|r| r.panes[0].lock_view));
+    assert!(h.wait_frame(0));
+    let shown = h.wait_for(|r| {
+        let p = &r.panes[0];
+        (p.frame.is_some() && p.decoded_long > p.px_size.0.max(p.px_size.1)).then_some(())
+    });
+    assert!(shown.is_some(), "decoded past the screen size for the kept zoom");
+    assert_eq!(h.read(|r| (r.panes[0].zoom, r.panes[0].pan)), view);
+    // Z again lets go: the next one is fitted.
+    h.keys("z right");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].zoom), 1.0);
 }
 
 #[gpui::test]

@@ -118,13 +118,14 @@ fn decode_generic(data: &[u8]) -> Result<Bgra> {
     for px in pixels.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
-    Ok(Bgra { width, height, pixels })
+    Ok(crate::icc::correct(data, Bgra { width, height, pixels }))
 }
 
 /// Decodes a JPEG at reduced size, turned upright. `min_long` is the
 /// smallest long side wanted (see `turbo::decode_scaled`).
 fn decode_jpeg(data: &[u8], min_long: u32) -> Result<Bgra> {
-    Ok(orient::apply(turbo::decode_scaled(data, min_long)?, orient::jpeg_orientation(data)))
+    let b = crate::icc::correct(data, turbo::decode_scaled(data, min_long)?);
+    Ok(orient::apply(b, orient::jpeg_orientation(data)))
 }
 
 /// A picture decoded for the viewer, and its full upright size.
@@ -165,6 +166,7 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
         && let Some(r) = crate::formats::decode_webp(&data, max_long)
     {
         let (b, full) = r?;
+        let b = crate::icc::correct(&data, b);
         return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
     }
     let _slot = HEAVY.enter();
@@ -232,7 +234,7 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     if crate::formats::is_webp(&data)
         && let Some(r) = crate::formats::decode_webp(&data, side * 2)
     {
-        return r.map(|(b, _)| b);
+        return r.map(|(b, _)| crate::icc::correct(&data, b));
     }
     let _slot = HEAVY.enter();
     decode_generic(&data)
