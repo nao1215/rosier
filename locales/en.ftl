@@ -65,6 +65,7 @@ help-zoomreset = Fit to pane or actual size
 help-seek = Back or forward 10 s
 help-frame = One frame back or forward (video)
 help-speed = Slower or faster video; Backspace: normal speed
+help-chapter = Previous, next chapter
 help-subs = Subtitles
 help-audio = Audio track
 help-volume = Volume

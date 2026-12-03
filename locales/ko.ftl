@@ -62,6 +62,7 @@ help-zoomreset = 창에 맞추기 / 실제 크기
 help-seek = 10초 뒤로 또는 앞으로
 help-frame = 한 프레임 뒤로 또는 앞으로 (동영상)
 help-speed = 동영상 느리게 또는 빠르게 (Backspace: 보통 속도)
+help-chapter = 이전·다음 챕터
 help-subs = 자막
 help-audio = 오디오 트랙
 help-volume = 음량

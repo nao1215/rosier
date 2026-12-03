@@ -62,6 +62,7 @@ help-zoomreset = ペインに合わせる / 等倍
 help-seek = 10 秒戻る・進む
 help-frame = 1 コマ戻る・進む（動画）
 help-speed = 動画を遅く・速く（Backspace で通常速度）
+help-chapter = 前・次のチャプター
 help-subs = 字幕
 help-audio = 音声トラック
 help-volume = 音量

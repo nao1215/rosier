@@ -89,6 +89,16 @@ pub struct Pane {
     upcoming: Option<usize>,
     /// Audio and subtitle tracks of the playing video.
     pub tracks: Vec<crate::mpv::Track>,
+    /// Chapter start times of the playing video, in seconds.
+    pub chapters: Vec<f64>,
+    /// Where the pointer is over the seek bar (0 to 1), while it is.
+    pub seek_hover: Option<f32>,
+    /// The frame under the pointer on the seek bar: for which second.
+    pub preview: Option<(u32, Arc<RenderImage>)>,
+    /// A preview frame is being grabbed.
+    pub preview_busy: bool,
+    /// The picture shown before, fading out since then.
+    pub fade_from: Option<(Arc<RenderImage>, Instant)>,
 }
 
 impl Pane {
@@ -122,6 +132,11 @@ impl Pane {
             ready: Vec::new(),
             upcoming: None,
             tracks: Vec::new(),
+            chapters: Vec::new(),
+            seek_hover: None,
+            preview: None,
+            preview_busy: false,
+            fade_from: None,
         }
     }
 

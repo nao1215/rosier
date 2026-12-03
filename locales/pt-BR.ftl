@@ -65,6 +65,7 @@ help-zoomreset = Ajustar ao painel ou tamanho real
 help-seek = Voltar ou avançar 10 s
 help-frame = Um quadro para trás ou para a frente (vídeo)
 help-speed = Vídeo mais lento ou mais rápido; Backspace: velocidade normal
+help-chapter = Capítulo anterior, próximo
 help-subs = Legendas
 help-audio = Faixa de áudio
 help-volume = Volume

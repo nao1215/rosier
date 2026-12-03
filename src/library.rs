@@ -38,6 +38,9 @@ pub enum SortBy {
     Size,
 }
 
+/// How many stretches a video is split into for its watch profile.
+pub const HEAT_BINS: usize = 100;
+
 /// Positions this close to the start or the end are not kept: the video
 /// starts from the beginning next time.
 const RESUME_MARGIN: f64 = 10.0;
@@ -138,6 +141,9 @@ pub struct Library {
     pub excluded: Vec<PathBuf>,
     /// Length and stopping point of videos, by item id.
     pub watch: HashMap<i64, Watch>,
+    /// Seconds watched in each of `HEAT_BINS` stretches of a video, by item
+    /// id: parts watched again stand out.
+    pub heat: HashMap<i64, Vec<f32>>,
     /// Files per source, and the folders right under each, for the sidebar.
     pub source_counts: Vec<usize>,
     pub side_folders: Vec<Vec<SideFolder>>,
@@ -233,6 +239,42 @@ impl Library {
         w.position = position;
         w.at = now;
         Some((id, *w))
+    }
+
+    /// Adds `secs` of playback at `pos` of `dur` seconds to entry `i`'s
+    /// watch profile. Returns the item id.
+    pub fn add_watched(&mut self, i: usize, pos: f64, dur: f64, secs: f64) -> Option<i64> {
+        if dur <= 0.0 || secs <= 0.0 || !(0.0..dur).contains(&pos) {
+            return None;
+        }
+        let id = self.entries.get(i)?.id;
+        let bins = self.heat.entry(id).or_insert_with(|| vec![0.0; HEAT_BINS]);
+        let b = ((pos * HEAT_BINS as f64 / dur) as usize).min(HEAT_BINS - 1);
+        bins[b] += secs as f32;
+        Some(id)
+    }
+
+    /// Entry `i`'s watch profile, smoothed over neighboring stretches and
+    /// scaled to 0..=1, once some part of it has been watched about twice;
+    /// a video watched once through is flat and shows nothing.
+    pub fn heat_profile(&self, i: usize) -> Option<Vec<f32>> {
+        let e = self.entries.get(i)?;
+        let bins = self.heat.get(&e.id)?;
+        let per_bin = (self.watch.get(&e.id)?.duration? / HEAT_BINS as f64) as f32;
+        // Playback is sampled a few times a second, so one stretch can get
+        // a sample of its neighbor's; averaging over three evens that out.
+        let smooth: Vec<f32> = (0..bins.len())
+            .map(|k| {
+                let lo = k.saturating_sub(1);
+                let hi = (k + 2).min(bins.len());
+                bins[lo..hi].iter().sum::<f32>() / (hi - lo) as f32
+            })
+            .collect();
+        let max = smooth.iter().copied().fold(0.0, f32::max);
+        if per_bin <= 0.0 || max < 1.8 * per_bin {
+            return None;
+        }
+        Some(smooth.iter().map(|b| b / max).collect())
     }
 
     /// Notes a video's length read in the background.
@@ -349,6 +391,31 @@ pub(crate) mod tests {
         assert_eq!(lib.resume_at(clip), None);
         assert_eq!(ids(&lib, &lib.continue_entries()), vec![3]);
         assert_eq!(lib.record(clip, 0.5, 600.0, 5), None, "nothing new to save");
+    }
+
+    #[test]
+    fn parts_watched_again_stand_out() {
+        let mut lib = sample();
+        let clip = lib.find(Path::new("/v/clip.mkv")).unwrap();
+        lib.set_duration(5, 100.0);
+        // Once through, a second at a time: flat, nothing to show.
+        for s in 0..100 {
+            lib.add_watched(clip, s as f64, 100.0, 1.0);
+        }
+        assert_eq!(lib.heat_profile(clip), None);
+        // Seconds 40 to 49 again, twice.
+        for _ in 0..2 {
+            for s in 40..50 {
+                lib.add_watched(clip, s as f64, 100.0, 1.0);
+            }
+        }
+        let p = lib.heat_profile(clip).unwrap();
+        assert_eq!(p.len(), HEAT_BINS);
+        assert_eq!(p[45], 1.0);
+        assert!((p[10] - 1.0 / 3.0).abs() < 1e-6);
+        assert!(p[40] > p[30] && p[40] < 1.0, "the edges of the stretch are smoothed");
+        assert_eq!(lib.add_watched(clip, 120.0, 100.0, 1.0), None, "past the end");
+        assert_eq!(lib.add_watched(clip, 10.0, 0.0, 1.0), None, "length unknown");
     }
 
     #[test]

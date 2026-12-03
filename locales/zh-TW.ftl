@@ -62,6 +62,7 @@ help-zoomreset = 符合窗格大小 / 實際大小
 help-seek = 倒轉或快轉 10 秒
 help-frame = 倒退或前進一格（影片）
 help-speed = 影片放慢或加快（Backspace 恢復正常速度）
+help-chapter = 上一章、下一章
 help-subs = 字幕
 help-audio = 音軌
 help-volume = 音量

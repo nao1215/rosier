@@ -79,6 +79,16 @@ impl Video {
         }
     }
 
+    pub fn chapters(&self) -> Vec<f64> {
+        self.player.chapters()
+    }
+
+    /// Jumps to the next chapter (`dir` 1) or back one (-1); mpv goes to the
+    /// start of the current chapter first when it is a few seconds in.
+    pub fn step_chapter(&self, dir: i32) {
+        let _ = self.player.command(&["add", "chapter", &dir.to_string()]);
+    }
+
     /// The file's audio and subtitle tracks.
     pub fn tracks(&self) -> Vec<Track> {
         self.player.tracks()

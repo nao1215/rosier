@@ -21,6 +21,19 @@ use crate::turbo::Bgra;
 use crate::video::{Msg, Video};
 use crate::{db, desktop, glass, grid, i18n, pip, session, theme, thumb, thumbpool, ui, watch};
 
+/// How long the pointer rests on a video tile before it starts playing.
+pub const TILE_PLAY_DELAY: Duration = Duration::from_millis(450);
+
+/// A video playing muted in its library tile.
+pub(crate) struct TilePlay {
+    pub entry: usize,
+    _video: Video,
+    pub frame: Option<Arc<RenderImage>>,
+}
+
+/// How long a picture takes to fade into the next.
+pub const FADE: Duration = Duration::from_millis(350);
+
 /// Player controls fade out after this long without pointer movement.
 pub const CONTROLS_IDLE: Duration = Duration::from_millis(2500);
 
@@ -135,6 +148,8 @@ pub struct Rosier {
     pub(crate) show_sponsor: bool,
     /// Whether the library sidebar is shown (Ctrl+B).
     pub(crate) sidebar_visible: bool,
+    /// Pictures cross-fade into the next one (a toggle in the controls).
+    pub(crate) fade: bool,
     /// Split pane waiting for the user to pick something in the grid.
     pub(crate) picking_for: Option<usize>,
 
@@ -178,6 +193,15 @@ pub struct Rosier {
     ticks: u32,
     /// Video positions noted since the last save, by item id.
     watch_unsaved: HashMap<i64, db::Watch>,
+    /// Videos whose watch profile changed since the last save.
+    heat_unsaved: HashSet<i64>,
+    /// The video tile under the pointer in the library, playing muted once
+    /// the pointer has rested on it: its entry, the player, the newest frame.
+    pub(crate) tile_play: Option<TilePlay>,
+    /// The library tile under the pointer, if it is a video.
+    pub(crate) tile_hovered: Option<usize>,
+    /// Counts tile hovers, so a late start for a tile already left is dropped.
+    tile_hover_seq: u64,
     /// The pane whose audio and subtitle menu is open.
     pub(crate) track_menu: Option<usize>,
     /// Whether video lengths are being read in the background.
@@ -232,6 +256,7 @@ impl Rosier {
             show_help: false,
             show_sponsor: false,
             sidebar_visible: true,
+            fade: true,
             picking_for: None,
             thumbs: ThumbCache::new(),
             pool,
@@ -255,6 +280,10 @@ impl Rosier {
             saved_session: String::new(),
             ticks: 0,
             watch_unsaved: HashMap::new(),
+            heat_unsaved: HashSet::new(),
+            tile_play: None,
+            tile_hovered: None,
+            tile_hover_seq: 0,
             track_menu: None,
             probing: false,
             probe_failed: HashSet::new(),
@@ -291,6 +320,7 @@ impl Rosier {
             sort: self.sort,
             tile_size: self.tile_size,
             sidebar: self.sidebar_visible,
+            fade: self.fade,
             split: self.split,
             split_side: self.split_side,
             in_player: self.screen == Screen::Split,
@@ -323,6 +353,7 @@ impl Rosier {
         self.sort = s.sort;
         self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
         self.sidebar_visible = s.sidebar;
+        self.fade = s.fade;
         self.split = s.split;
         self.split_side = s.split_side;
         self.panes = (0..s.split).map(|_| Pane::empty()).collect();
@@ -395,6 +426,11 @@ impl Rosier {
             return;
         }
         let mut changed = false;
+        self.end_fades(cx);
+        // A tile preview stops once the library is left.
+        if self.screen != Screen::Browse && self.tile_play.is_some() {
+            self.hover_tile(None, 0, cx);
+        }
         let now = now_secs();
         for p in &mut self.panes {
             if let Some(v) = &p.video {
@@ -402,10 +438,23 @@ impl Rosier {
                     v.keep_playing();
                 }
                 let (pos, dur, vol) = v.status();
+                // Playback since the last tick counts toward the profile;
+                // a jump (a seek) does not.
+                let last = p.time.0;
+                if (0.0..2.0).contains(&(pos - last))
+                    && pos > last
+                    && let Some(i) = p.current()
+                    && let Some(id) = self.lib.add_watched(i, last, dur, pos - last)
+                {
+                    self.heat_unsaved.insert(id);
+                }
                 p.time = (pos, dur);
                 let tracks = v.tracks();
                 if tracks != p.tracks {
                     p.tracks = tracks;
+                }
+                if p.chapters.is_empty() {
+                    p.chapters = v.chapters();
                 }
                 p.volume = vol;
                 changed = true;
@@ -434,6 +483,113 @@ impl Rosier {
         }
     }
 
+    /// The pointer is at `f` (0 to 1) over pane `ix`'s seek bar, or left it
+    /// (None). Grabs the frame there in the background, one at a time; the
+    /// latest spot is fetched once the one in flight is done.
+    pub(crate) fn hover_seek(&mut self, ix: usize, f: Option<f32>, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        p.seek_hover = f;
+        cx.notify();
+        let (Some(f), Some(i)) = (f, p.current()) else { return };
+        let dur = p.time.1;
+        if dur <= 0.0 || p.preview_busy {
+            return;
+        }
+        // One frame per second of video (or per 1% of a long one).
+        let step = (dur / 100.0).max(1.0);
+        let secs = ((f as f64 * dur / step).round() * step).min(dur - 0.5).max(0.0);
+        let key = secs as u32;
+        if p.preview.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
+        p.preview_busy = true;
+        let path = self.lib.entries[i].path.clone();
+        let generation = p.generation;
+        cx.spawn(async move |this, cx| {
+            let grabbed = cx
+                .background_executor()
+                .spawn(async move { crate::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(p) = this.panes.get_mut(ix) else { return };
+                p.preview_busy = false;
+                if p.generation != generation {
+                    return;
+                }
+                if let Some(image) = grabbed.ok().and_then(to_render_image)
+                    && let Some((_, old)) = p.preview.replace((key, image))
+                {
+                    cx.drop_image(old, None);
+                }
+                // The pointer moved on while this one was grabbed.
+                let now = p.seek_hover;
+                this.hover_seek(ix, now, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// The pointer entered (`Some`) or left (`None`) library tile `i`. A video
+    /// tile starts playing, muted, once the pointer has rested on it.
+    pub(crate) fn hover_tile(&mut self, i: Option<usize>, side_px: u32, cx: &mut Context<Self>) {
+        self.tile_hover_seq += 1;
+        if let Some(old) = self.tile_play.take()
+            && let Some(f) = old.frame
+        {
+            cx.drop_image(f, None);
+            cx.notify();
+        }
+        let i = i.filter(|&i| self.lib.entries.get(i).is_some_and(|e| e.kind == Kind::Video));
+        self.tile_hovered = i;
+        let Some(i) = i else { return };
+        let seq = self.tile_hover_seq;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TILE_PLAY_DELAY).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.tile_hover_seq == seq && this.screen == Screen::Browse {
+                    this.start_tile_play(i, side_px, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn start_tile_play(&mut self, i: usize, side_px: u32, cx: &mut Context<Self>) {
+        let path = self.lib.entries[i].path.clone();
+        // From where the tile's still was taken, so the picture moves on.
+        let start = self.lib.duration(i).map_or(0.0, |d| d * 0.1);
+        let Ok((video, rx)) = Video::start(&path, true, true, 0.0, 1.0, start) else { return };
+        video.set_target(side_px.max(2), side_px.max(2));
+        let seq = self.tile_hover_seq;
+        self.tile_play = Some(TilePlay { entry: i, _video: video, frame: None });
+        cx.spawn(async move |this, cx| {
+            while let Ok(msg) = rx.recv().await {
+                let keep = this
+                    .update(cx, |this, cx| {
+                        if this.tile_hover_seq != seq {
+                            return false;
+                        }
+                        let Some(tp) = this.tile_play.as_mut() else { return false };
+                        match msg {
+                            Msg::Frame(b, _) => {
+                                if let Some(image) = to_render_image(b) {
+                                    swap_image(&mut tp.frame, image, cx);
+                                }
+                                cx.notify();
+                                true
+                            }
+                            Msg::Ended | Msg::Failed => false,
+                        }
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     /// Picks an audio or subtitle track in pane `ix` (None: subtitles off).
     pub(crate) fn set_track(
         &mut self,
@@ -453,16 +609,23 @@ impl Rosier {
 
     /// Writes the video positions noted since the last save.
     pub(crate) fn save_watch(&mut self, cx: &mut Context<Self>) {
-        if self.watch_unsaved.is_empty() {
+        if self.watch_unsaved.is_empty() && self.heat_unsaved.is_empty() {
             return;
         }
         let batch = std::mem::take(&mut self.watch_unsaved);
+        let heat: Vec<(i64, Vec<f32>)> = std::mem::take(&mut self.heat_unsaved)
+            .into_iter()
+            .filter_map(|id| Some((id, self.lib.heat.get(&id)?.clone())))
+            .collect();
         let path = self.db_path.clone();
         cx.background_executor()
             .spawn(async move {
                 if let Ok(conn) = db::open(&path) {
                     for (id, w) in batch {
                         let _ = db::set_position(&conn, id, &w);
+                    }
+                    for (id, bins) in heat {
+                        let _ = db::set_heat(&conn, id, &bins);
                     }
                 }
             })
@@ -541,7 +704,7 @@ impl Rosier {
                     }
                     let sources = db::sources(&conn)?;
                     let index = Index::build(&sources, db::visible_items(&conn)?);
-                    let watch = db::watch(&conn)?;
+                    let watch = (db::watch(&conn)?, db::heat(&conn)?);
                     Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?, watch))
                 })
                 .await;
@@ -557,7 +720,7 @@ impl Rosier {
                         this.replace_library(
                             |lib| {
                                 lib.replace(sources, index, favs, excluded);
-                                lib.watch = watch;
+                                (lib.watch, lib.heat) = watch;
                             },
                             cx,
                         );
@@ -1106,6 +1269,11 @@ impl Rosier {
                         video.set_paused(pane.paused);
                         pane.video = Some(video);
                         pane.tracks.clear();
+                        pane.chapters.clear();
+                        if let Some((_, old)) = pane.preview.take() {
+                            cx.drop_image(old, None);
+                        }
+                        pane.time = (0.0, 0.0);
                         cx.spawn(async move |this, cx| {
                             while let Ok(msg) = rx.recv().await {
                                 let keep =
@@ -1132,14 +1300,36 @@ impl Rosier {
         pane.full = r.full;
         pane.glass_src = Some(r.strip);
         pane.shown_at = Instant::now();
-        let ready = &pane.ready;
-        if let Some(old) = pane.frame.replace(r.image)
-            && !ready.iter().any(|k| Arc::ptr_eq(&k.image, &old))
-        {
-            cx.drop_image(old, None);
+        let old = pane.frame.replace(r.image);
+        // The picture before fades out over the new one; one that was
+        // still fading is let go.
+        let fading_out = old.filter(|_| self.fade && pane.zoom <= 1.0).map(|o| (o, Instant::now()));
+        let mut gone: Vec<Arc<RenderImage>> = Vec::new();
+        if let Some((o, _)) = std::mem::replace(&mut pane.fade_from, fading_out) {
+            gone.push(o);
         }
+        let ready = &pane.ready;
+        gone.retain(|o| {
+            !ready.iter().any(|k| Arc::ptr_eq(&k.image, o))
+                && !pane.fade_from.as_ref().is_some_and(|(f, _)| Arc::ptr_eq(f, o))
+                && !pane.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, o))
+        });
+        drop_images(gone, cx);
         self.refresh_glass(ix, cx);
         cx.notify();
+    }
+
+    /// Lets go of pictures that finished fading out.
+    fn end_fades(&mut self, cx: &mut Context<Self>) {
+        for p in &mut self.panes {
+            if p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() >= FADE)
+                && let Some((o, _)) = p.fade_from.take()
+                && !p.ready.iter().any(|k| Arc::ptr_eq(&k.image, &o))
+                && !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &o))
+            {
+                cx.drop_image(o, None);
+            }
+        }
     }
 
     /// Decodes the picture pane `ix` shows next, so stepping forward (by

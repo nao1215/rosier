@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS watch (
     -- When the position was saved (seconds since the epoch).
     at       INTEGER NOT NULL DEFAULT 0
 );
+-- Seconds watched in each stretch of a video (little-endian f32s).
+CREATE TABLE IF NOT EXISTS heat (
+    item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
+    bins    BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS playlist (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL UNIQUE,
@@ -268,6 +273,23 @@ pub fn set_position(conn: &Connection, item_id: i64, w: &Watch) -> Result<()> {
     Ok(())
 }
 
+/// Watch profiles of the videos, by item id.
+pub fn heat(conn: &Connection) -> Result<HashMap<i64, Vec<f32>>> {
+    let mut st = conn.prepare("SELECT item_id, bins FROM heat")?;
+    let rows = st.query_map([], |r| {
+        let b: Vec<u8> = r.get(1)?;
+        let bins = b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
+        Ok((r.get(0)?, bins))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn set_heat(conn: &Connection, item_id: i64, bins: &[f32]) -> Result<()> {
+    let b: Vec<u8> = bins.iter().flat_map(|v| v.to_le_bytes()).collect();
+    conn.execute("INSERT OR REPLACE INTO heat (item_id, bins) VALUES (?1, ?2)", params![item_id, b])?;
+    Ok(())
+}
+
 /// Folders the user hid from the library.
 pub fn excluded(conn: &Connection) -> Result<Vec<PathBuf>> {
     let mut st = conn.prepare("SELECT path FROM excluded ORDER BY path")?;
@@ -420,7 +442,10 @@ mod tests {
         let w = watch(&c).unwrap();
         assert_eq!(w[&ids[0]], Watch { duration: Some(120.0), position: 30.0, at: 7 });
         assert_eq!(w[&ids[1]], Watch { duration: Some(61.0), position: 12.5, at: 9 });
+        set_heat(&c, ids[0], &[0.0, 1.5, 3.25]).unwrap();
+        assert_eq!(heat(&c).unwrap()[&ids[0]], vec![0.0, 1.5, 3.25]);
         remove_source(&c, src.id).unwrap();
         assert!(watch(&c).unwrap().is_empty(), "removing the source forgets its videos");
+        assert!(heat(&c).unwrap().is_empty());
     }
 }

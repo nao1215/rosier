@@ -95,6 +95,11 @@ impl Rosier {
             }
             (Screen::Split, "backspace") => self.panes[f].step_speed(0),
             (Screen::Split, "," | ".") => self.panes[f].frame_step(key == "."),
+            (Screen::Split, "pageup" | "pagedown") => {
+                if let Some(v) = &self.panes[f].video {
+                    v.step_chapter(if key == "pagedown" { 1 } else { -1 });
+                }
+            }
             (Screen::Split, "c" | "a") => {
                 let p = &mut self.panes[f];
                 if let Some(v) = &p.video {
