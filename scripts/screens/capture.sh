@@ -28,7 +28,10 @@ bin=$(realpath "$1")
 out=$(realpath -m "$2")
 shift 2
 root=$(cd "$(dirname "$0")/../.." && pwd)
-lib="$root/tests/screens/library"
+# ROSIER_SCREENS_LIB and ROSIER_SCREENS_FLOWS point at another library and
+# flows (the README pictures are taken this way, from real photos).
+lib="${ROSIER_SCREENS_LIB:-$root/tests/screens/library}"
+flowdir="${ROSIER_SCREENS_FLOWS:-$root/scripts/screens/flows}"
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'kill "${pid:-0}" "${labwc_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
@@ -63,9 +66,9 @@ wait_idle() {
 }
 
 flows=("$@")
-[ ${#flows[@]} -gt 0 ] || flows=($(cd "$root/scripts/screens/flows" && ls *.flow | sed 's/\.flow$//'))
+[ ${#flows[@]} -gt 0 ] || flows=($(cd "$flowdir" && ls *.flow | sed 's/\.flow$//'))
 for flow in "${flows[@]}"; do
-  file="$root/scripts/screens/flows/$flow.flow"
+  file="$flowdir/$flow.flow"
   home="$work/$flow"
   mkdir -p "$home/data" "$home/cache"
   busy="$home/busy"

@@ -9,7 +9,7 @@
 
 # rosier
 
-A fast viewer for huge folders of pictures and videos. Watch up to four at once.
+A fast viewer for huge folders of pictures and videos. Watch up to four at once, or read a comic.
 
 rosier reads your folders where they are and never moves, renames or uploads a file. It runs on Linux, Windows and macOS, in 11 languages.
 
@@ -17,19 +17,29 @@ rosier reads your folders where they are and never moves, renames or uploads a f
 
 Recorded in real time on Linux with 23,112 photos that rosier had opened once before.
 
+## Faster than the viewers you know
+
+![Seconds from launching with a photo to the photo on screen: rosier 0.14 s (12 MP JPEG), 0.20 s (50 MP JPEG), 0.24 s (12 MP HEIC); qimgv 0.27, 0.40, cannot open HEIC; qView 0.49, 0.74, 0.94; Gwenview 0.47, 0.47, 1.27; Loupe 0.65, 0.71, 0.94](docs/images/bench-open.png)
+
+![Seconds from launching with a folder of 20,000 photos to its first screen of thumbnails: rosier 0.23 s first time and 0.11 s again; qimgv 0.71 and 0.53; Gwenview 3.20 and 1.73](docs/images/bench-folder.png)
+
+Measured on Ubuntu 26.04 with an AMD Ryzen AI Max+ 395, each viewer maximized on a 1920 × 1080 screen: from launch to the moment the screen stops changing, median of 10 runs. qView 7.1, qimgv 1.0.2, Gwenview 25.12.3, Loupe 50.0. The first screen holds about 30 thumbnails in rosier, 50 in qimgv and 77 in Gwenview. The harness is in [scripts/bench](scripts/bench). On the same machine rosier indexes 200,000 files in 2.0 s, opens that library again in 0.04 s, scrolls 21,000 pictures at 60 fps and plays four videos (4K and 1080p) on 1.3 to 1.8 cores.
+
 ## Features
 
-| Scroll through tens of thousands of files | Zoom in and out |
+| Your whole library, transparency shown | One folder at a time |
 |:--|:--|
-| ![Scrolling fast through a large library; thumbnails fill in as it moves](docs/images/scroll.gif) | ![Zooming into a photo with the wheel and back to fit](docs/images/zoom.gif) |
-| Two panes, stacked | Two panes, side by side |
-| ![Two pictures, one above the other](docs/images/split-2-stacked.png) | ![Two pictures next to each other](docs/images/split-2-side.png) |
-| Four slideshows at once | Video |
-| ![Four panes, each running its own slideshow](docs/images/split-4-slideshow.gif) | ![A clip playing; the glass control bar appears, the seek bar is dragged, the bar fades](docs/images/video.gif) |
-| Picture in picture | Video tiles play under the pointer |
-| ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.gif) | ![Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way](docs/images/library-video.gif) |
-| The frame under the pointer on the seek bar | |
-| ![Moving the pointer along the seek bar shows the frame and time at each point](docs/images/seek-preview.gif) | |
+| ![The library: flowers with transparent backgrounds over a checkerboard, foxes and a kingfisher](docs/images/library.jpg) | ![A folder of owl photos](docs/images/owls.jpg) |
+| Books: comic archives and picture EPUBs, two pages side by side | Two photos compared, zoomed and panned together |
+| ![A photo book of the Atacama desert open at a two-page spread](docs/images/book.jpg) | ![Two owls side by side in two panes](docs/images/compare.jpg) |
+| A 4K picture | Zoomed in, pixels stay crisp |
+| ![A 4K illustration of a woman on a street of old Japanese houses under cherry blossoms](docs/images/picture-4k.jpg) | ![The same picture zoomed into her face](docs/images/picture-4k-zoomed.jpg) |
+| What the camera recorded | Four slideshows at once |
+| ![A photo of a desert dune with the info panel: Canon EOS 5DS R, 24-105 mm, f/11, 1/50 s, ISO 100](docs/images/info.jpg) | ![Four panes, each running its own slideshow](docs/images/split-4-slideshow.gif) |
+| Video | Picture in picture |
+| ![A clip playing; the glass control bar appears, the seek bar is dragged, the bar fades](docs/images/video.gif) | ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.gif) |
+| Video tiles play under the pointer | The frame under the pointer on the seek bar |
+| ![Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way](docs/images/library-video.gif) | ![Moving the pointer along the seek bar shows the frame and time at each point](docs/images/seek-preview.gif) |
 
 | | |
 |:--|:--|
@@ -40,15 +50,6 @@ Recorded in real time on Linux with 23,112 photos that rosier had opened once be
 | Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
 | Library | Sort by name, date taken, date modified or size; favorites, stars (1 to 5), hidden folders, new files appear while it runs, drag and drop |
 | Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
-
-Measured on an AMD Ryzen AI Max+ 395 (32 threads):
-
-| | |
-|:--|:--|
-| First index of 200,000 files | 2.0 s |
-| Opening that library again | 0.04 s |
-| Scrolling 21,000 pictures | 60 fps |
-| Four videos at once (4K and 1080p) | 1.3 to 1.8 cores |
 
 ## Install
 
@@ -88,7 +89,8 @@ Unzip and move `Rosier.app` to Applications. libmpv is included. The app is not 
 
 On macOS 14 and earlier, right-clicking Rosier.app and choosing Open does the same.
 
-### From crates.io
+<details>
+<summary>From crates.io</summary>
 
 You need Rust, libmpv (see Linux above) and libjpeg-turbo. On Debian and Ubuntu, the build also needs these packages:
 
@@ -100,7 +102,10 @@ sudo apt install libturbojpeg0-dev libxkbcommon-x11-dev libwayland-dev libvulkan
 cargo install rosier
 ```
 
-### Verifying a release
+</details>
+
+<details>
+<summary>Verifying a release</summary>
 
 From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.3.0`):
 
@@ -119,6 +124,8 @@ slsa-verifier verify-artifact <archive> --provenance-path rosier-<tag>.intoto.js
 ```sh
 gh attestation verify <archive> --repo nao1215/rosier
 ```
+
+</details>
 
 ## Keys
 
