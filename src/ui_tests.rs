@@ -814,3 +814,57 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     h.update(|r, cx| r.hover_tile(None, 0, cx));
     assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
 }
+
+#[gpui::test]
+fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // 9000x300 of 1-pixel stripes: wider than a whole-view decode holds.
+    let dir = h._dir.0.join("Pictures/wide");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("stripes.png");
+    image::RgbImage::from_fn(
+        9000,
+        300,
+        |x, _| if x % 2 == 0 { image::Rgb([0, 0, 0]) } else { image::Rgb([255, 255, 255]) },
+    )
+    .save(&path)
+    .unwrap();
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let mut i = None;
+    for _ in 0..250 {
+        h.settle();
+        i = h.read(|r| r.lib.find(&path));
+        if i.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    h.update(|r, cx| r.play_in_pane(0, i.unwrap(), cx));
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.panes[0].detail.is_none()), "fitted: the whole view is enough");
+    // Actual size: the visible part is cut from the full-size picture.
+    h.update(|r, cx| r.toggle_actual_size(0, cx));
+    let mut detail = None;
+    for _ in 0..250 {
+        h.settle();
+        detail = h.read(|r| r.panes[0].detail.as_ref().map(|(img, n)| (img.size(0), *n)));
+        if detail.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (size, n) = detail.expect("a cut-out at full detail");
+    let (pw, _) = h.read(|r| r.panes[0].px_size);
+    // One picture pixel per screen pixel across the pane.
+    let cut_w = i32::from(size.width) as f32;
+    let span = (n[2] - n[0]) * 9000.0;
+    assert!(
+        (cut_w - span).abs() <= 1.0 && cut_w <= pw as f32 + 1.0,
+        "cut {cut_w} for {span} px of the picture, pane {pw}"
+    );
+    assert!(h.read(|r| r.panes[0].full_res.is_some()));
+    // A new picture lets go of the full-size one.
+    h.keys("left");
+    assert!(h.read(|r| r.panes[0].full_res.is_none() && r.panes[0].detail.is_none()));
+}
