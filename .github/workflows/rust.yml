@@ -14,17 +14,8 @@ on:
       - "rust-toolchain.toml"
       - ".github/actions/setup-build/**"
       - ".github/workflows/rust.yml"
+  # Every pull request, so "rust ok" (a required check) always reports.
   pull_request:
-    paths:
-      - "src/**"
-      - "assets/**"
-      - "locales/**"
-      - "build.rs"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".github/actions/setup-build/**"
-      - ".github/workflows/rust.yml"
 
 # Every job only reads the repository.
 permissions:
@@ -45,8 +36,40 @@ env:
 # cache and does not write its own, so pull requests do not push main's
 # entries out of the repository's 10 GB cache.
 jobs:
+  # Decides whether the code changed. The workflow runs on every pull
+  # request so the check below always reports, and the heavy jobs skip
+  # themselves when only documentation changed.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Look at the changed paths
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.sha }}
+        run: |
+          if [ "${EVENT}" != pull_request ]; then
+            echo "code=true" >> "${GITHUB_OUTPUT}"
+          elif git diff --name-only "${BASE}" "${HEAD}" | grep -qE '^(src/|assets/|locales/|build\.rs|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|\.github/workflows/rust\.yml)'; then
+            echo "code=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "code=false" >> "${GITHUB_OUTPUT}"
+          fi
+
   # The release ships all three systems, so the tests run on all three.
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -72,6 +95,8 @@ jobs:
         run: cargo test --release --locked --features vendored-turbojpeg
 
   clippy:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -92,6 +117,8 @@ jobs:
         run: cargo clippy --locked --all-features --all-targets -- -D warnings
 
   fmt:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -109,3 +136,21 @@ jobs:
 
       - name: Check formatting
         run: cargo fmt --all -- --check
+
+  # The one check the branch rule requires: it passes when the jobs above
+  # passed or were skipped (no code changed), and fails otherwise.
+  rust-ok:
+    name: rust ok
+    needs: [changes, test, clippy, fmt]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "${RESULTS}"
+          for r in ${RESULTS}; do
+            case "${r}" in success|skipped) ;; *) exit 1 ;; esac
+          done
