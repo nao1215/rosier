@@ -253,6 +253,34 @@ fn filters_and_sort_change_what_the_grid_shows(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right ctrl-4");
+    let (i, stars) = h.read(|r| (r.selected.unwrap(), r.lib.rating(r.selected.unwrap())));
+    assert_eq!(stars, 4);
+    // 2 stars stay out of "3 stars and up"; the 4 is listed first.
+    h.keys("right ctrl-2 right ctrl-5");
+    h.update(|r, cx| r.set_scope(Scope::Rated, cx));
+    assert_eq!(h.read(|r| r.shown.iter().map(|&j| r.lib.rating(j)).collect::<Vec<_>>()), vec![5, 4]);
+    // Plain digits still pick the panes; Ctrl+0 in the player takes the
+    // stars away.
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    h.keys("ctrl-0");
+    assert_eq!(h.read(|r| (r.lib.rating(i), r.split)), (0, 1));
+    assert_eq!(h.read(|r| r.shown.len()), 1);
+    // Saved: a fresh read of the database has them.
+    let db = h.read(|r| r.db_path.clone());
+    let saved = h.wait_for(|_| {
+        let r = crate::db::ratings(&crate::db::open(&db).ok()?).ok()?;
+        (r.len() == 2).then_some(r)
+    });
+    let mut stars: Vec<u8> = saved.expect("two files keep their stars").into_values().collect();
+    stars.sort_unstable();
+    assert_eq!(stars, vec![2, 5]);
+}
+
+#[gpui::test]
 fn favorites_toggle_from_the_grid_and_the_player(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right f");
