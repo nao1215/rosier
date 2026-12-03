@@ -5,6 +5,8 @@
 #
 #   GH_TOKEN=... packaging/windows/fetch-libmpv.sh <outdir> [release-tag]
 #
+# MPV_ARCH picks the build: x86_64 (the default) or aarch64.
+#
 # Without a release tag it takes the latest release. shinchiro keeps only
 # about the last 30 daily builds, so a fixed tag stops resolving within weeks;
 # the archive is instead checked against the SHA-256 GitHub records for the
@@ -15,6 +17,7 @@ set -euo pipefail
 out=$1
 tag=${2:-}
 repo=shinchiro/mpv-winbuild-cmake
+arch=${MPV_ARCH:-x86_64}
 
 # Runs a network command up to 5 times, waiting 5, 10, 20 and 40 s between
 # tries: GitHub's API and the source hosts time out now and then, and one
@@ -41,11 +44,11 @@ winpath() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf 
 
 asset='' digest=''
 read -r asset digest < <(
-  retry gh release view "$tag" --repo "$repo" --json assets \
-    --jq '.assets[] | select(.name | test("^mpv-dev-x86_64-[0-9]{8}-git-[0-9a-f]+\\.7z$")) | "\(.name) \(.digest)"'
+  retry gh release view "$tag" --repo "$repo" --json assets --jq '.assets[] | "\(.name) \(.digest)"' |
+    grep -E "^mpv-dev-${arch}-[0-9]{8}-git-[0-9a-f]+\.7z "
 ) || true
 if [ -z "$asset" ] || [[ "$digest" != sha256:* ]]; then
-  echo "no mpv-dev-x86_64 asset with a SHA-256 digest in $repo $tag" >&2
+  echo "no mpv-dev-${arch} asset with a SHA-256 digest in $repo $tag" >&2
   exit 1
 fi
 want=${digest#sha256:}

@@ -114,6 +114,10 @@ fn candidates() -> Vec<std::path::PathBuf> {
             if cfg!(target_os = "macos") {
                 out.push(dir.join("../Frameworks").join(n));
             }
+            // The AppImage keeps its libraries in usr/lib beside usr/bin.
+            if cfg!(target_os = "linux") {
+                out.push(dir.join("../lib").join(n));
+            }
         }
     }
     if cfg!(target_os = "macos") {
