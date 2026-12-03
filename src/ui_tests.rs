@@ -677,6 +677,36 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     h.keys("c");
     assert!(h.read(|r| r.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)), "C turns them on");
 
+    // Chapters: notches on the seek bar, and PgDn jumps to the next one.
+    let chapters = h.read(|r| r.panes[0].chapters.clone());
+    assert_eq!(chapters.iter().map(|t| t.round()).collect::<Vec<_>>(), vec![0.0, 10.0, 20.0]);
+    h.keys("pagedown");
+    let mut pos = 0.0;
+    for _ in 0..100 {
+        h.update(|r, cx| r.tick(cx));
+        pos = h.read(|r| r.panes[0].time.0);
+        if pos >= 9.0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!((9.0..15.0).contains(&pos), "PgDn went to {pos}");
+
+    // Over the seek bar, the frame under the pointer shows.
+    h.update(|r, cx| r.hover_seek(0, Some(0.75), cx));
+    let mut key = None;
+    for _ in 0..200 {
+        h.settle();
+        key = h.read(|r| r.panes[0].preview.as_ref().map(|(k, _)| *k));
+        if key.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(matches!(key, Some(22 | 23)), "the frame at 0:22 of 0:30, got {key:?}");
+    h.update(|r, cx| r.hover_seek(0, None, cx));
+    assert_eq!(h.read(|r| r.panes[0].seek_hover), None);
+
     // Stop half way: the video is listed to continue, and starts there.
     h.update(|r, _| r.seek_pane(0, 0.5));
     let mut pos = 0.0;
@@ -702,4 +732,36 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.tick(cx));
     assert!(h.read(|r| r.panes[0].time.0) > 12.0, "starts where it stopped");
+}
+
+#[gpui::test]
+fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.fade), "on by default");
+    let next = |h: &mut Harness| {
+        h.keys("right");
+        for _ in 0..100 {
+            h.settle();
+            if h.read(|r| r.panes[0].shown.is_some() && r.panes[0].shown == r.panes[0].current()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the next picture did not show");
+    };
+    next(&mut h);
+    assert!(h.read(|r| r.panes[0].fade_from.is_some()), "the picture before fades out");
+    // Turned off: the next picture replaces it at once.
+    h.update(|r, cx| {
+        r.fade = false;
+        cx.notify();
+    });
+    next(&mut h);
+    assert!(h.read(|r| r.panes[0].fade_from.is_none()));
+    // The choice is kept for next time.
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.read(|r| !r.fade));
 }

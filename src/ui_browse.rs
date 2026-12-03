@@ -602,8 +602,8 @@ impl Rosier {
             .child(div().w(px(96.0)).child(self.slider(
                 "tile-size".into(),
                 ((self.tile_size - theme::TILE_MIN) / range) as f64,
-                false,
                 crate::ui_split::SliderStyle::on_chrome(),
+                None,
                 cx,
                 move |this, f| {
                     this.tile_size = theme::TILE_MIN + f as f32 * range;

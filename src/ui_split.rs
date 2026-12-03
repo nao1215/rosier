@@ -61,6 +61,10 @@ fn glass_fallback() -> gpui::Rgba {
 
 impl Rosier {
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        // Keep drawing while a picture fades in.
+        if self.panes.iter().any(|p| p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE)) {
+            window.request_animation_frame();
+        }
         let vp = window.viewport_size();
         let scale = window.scale_factor();
         let (cols, rows) = pane::layout(self.split, self.split_side);
@@ -282,10 +286,28 @@ impl Rosier {
 
         // Media, fitted and centered.
         if let Some(frame) = &pane.frame {
+            // While a picture fades in, the one before stays under it.
+            let fade = pane
+                .fade_from
+                .as_ref()
+                .map(|(old, at)| (old, at.elapsed().as_secs_f32() / crate::app::FADE.as_secs_f32()))
+                .filter(|(_, t)| *t < 1.0);
+            if let Some((old, _)) = fade {
+                let sz = old.size(0);
+                let (ox, oy, dw, dh) = pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, w, h);
+                root = root.child(crate::ui::media(old).left(px(ox)).top(px(oy)).w(px(dw)).h(px(dh)));
+            }
             let sz = frame.size(0);
             let fit = pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, w, h);
             let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
-            root = root.child(crate::ui::media(frame).left(px(ox)).top(px(oy)).w(px(dw)).h(px(dh)));
+            root = root.child(
+                crate::ui::media(frame)
+                    .left(px(ox))
+                    .top(px(oy))
+                    .w(px(dw))
+                    .h(px(dh))
+                    .when_some(fade, |d, (_, t)| d.opacity(t * t * (3.0 - 2.0 * t))),
+            );
         } else {
             let msg = if pane.error.is_some() { t("pane.error") } else { t("pane.loading") };
             root = root.child(
@@ -410,14 +432,7 @@ impl Rosier {
             let (pos, dur) = pane.time;
             row = row
                 .child(div().flex_none().w(px(52.0)).text_right().child(clock(pos)))
-                .child(self.slider(
-                    format!("seek-{ix}").into(),
-                    if dur > 0.0 { pos / dur } else { 0.0 },
-                    true,
-                    SliderStyle::on_glass(),
-                    cx,
-                    move |this, f| this.seek_pane(ix, f),
-                ))
+                .child(self.seek_bar(ix, cx))
                 .child(div().flex_none().w(px(52.0)).text_color(gpui::rgba(0xffffffb0)).child(clock(dur)))
                 // The speed, only when it is not normal.
                 .children((pane.speed != 1.0).then(|| div().flex_none().text_sm().child(format!("{}×", pane.speed))));
@@ -494,6 +509,14 @@ impl Rosier {
                     cx.notify();
                 },
             )));
+        if !is_video {
+            row = row.child(toggle_btn(format!("fade-{ix}").into(), Icon::Fade, self.fade).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.fade ^= true;
+                    cx.notify();
+                },
+            )));
+        }
         let has_tracks = pane.tracks.iter().filter(|t| t.kind == TrackKind::Audio).count() > 1
             || pane.tracks.iter().any(|t| t.kind == TrackKind::Sub);
         if is_video && has_tracks {
@@ -516,8 +539,8 @@ impl Rosier {
                 .child(div().flex_none().w(px(72.0)).child(self.slider(
                     format!("vol-{ix}").into(),
                     pane.volume / 100.0,
-                    false,
                     SliderStyle::on_glass(),
+                    None,
                     cx,
                     move |this, f| this.panes[ix].set_volume(f * 100.0),
                 )));
@@ -550,6 +573,67 @@ impl Rosier {
             )))
             .child(row)
             .children((self.track_menu == Some(ix) && is_video).then(|| self.track_menu_el(ix, cx)))
+            .into_any_element()
+    }
+
+    /// The seek bar of video pane `ix`, with what was watched most, the
+    /// chapters, and the frame under the pointer while it hovers.
+    fn seek_bar(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let pane = &self.panes[ix];
+        let (pos, dur) = pane.time;
+        let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
+        let b1 = bounds.clone();
+        let at = move |x: Pixels| {
+            let b = bounds.get();
+            (f32::from(x - b.origin.x) / f32::from(b.size.width).max(1.0)).clamp(0.0, 1.0)
+        };
+        let preview = pane.seek_hover.filter(|_| dur > 0.0).map(|f| {
+            div()
+                .absolute()
+                .bottom(px(30.0))
+                .left(gpui::relative(f))
+                .ml(px(-PREVIEW_W / 2.0 - 4.0))
+                .p_1()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_1()
+                .rounded(px(theme::RADIUS))
+                .bg(gpui::rgba(0x1c1c21f2))
+                .border_1()
+                .border_color(theme::glass_edge())
+                .shadow_lg()
+                .children(pane.preview.as_ref().map(|(_, image)| {
+                    let sz = image.size(0);
+                    let (w, h) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
+                    img(image.clone()).w(px(PREVIEW_W)).h(px(PREVIEW_W * h / w)).rounded(px(theme::R_SMALL))
+                }))
+                .child(div().text_xs().text_color(gpui::white()).child(clock(f as f64 * dur)))
+        });
+        div()
+            .id(("seek-wrap", ix))
+            .relative()
+            .flex_grow()
+            .min_w(px(40.0))
+            .mx_1()
+            .child(canvas(move |b, _, _| b1.set(b), |_, _, _, _| {}).absolute().size_full())
+            .child(self.slider(
+                format!("seek-{ix}").into(),
+                if dur > 0.0 { pos / dur } else { 0.0 },
+                SliderStyle::on_glass(),
+                Some(seek_marks(pane.current().and_then(|i| self.lib.heat_profile(i)), &pane.chapters, dur)),
+                cx,
+                move |this, f| this.seek_pane(ix, f),
+            ))
+            .children(preview)
+            .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                this.hover_seek(ix, Some(at(ev.position.x)), cx);
+            }))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if !*hovered {
+                    this.hover_seek(ix, None, cx);
+                }
+            }))
             .into_any_element()
     }
 
@@ -637,8 +721,8 @@ impl Rosier {
         &self,
         id: SharedString,
         value: f64,
-        grow: bool,
         style: SliderStyle,
+        under: Option<AnyElement>,
         cx: &mut Context<Self>,
         on_set: impl Fn(&mut Self, f64) + Clone + 'static,
     ) -> AnyElement {
@@ -657,12 +741,12 @@ impl Rosier {
             .id(id)
             .relative()
             .h(px(24.0))
-            .when(grow, |d| d.flex_grow().min_w(px(40.0)).mx_1())
-            .when(!grow, |d| d.w_full())
+            .w_full()
             .flex()
             .items_center()
             .cursor_pointer()
             .child(canvas(move |b, _, _| b1.set(b), |_, _, _, _| {}).absolute().size_full())
+            .children(under)
             .child(div().relative().w_full().h(px(4.0)).rounded_full().bg(style.track).child(
                 div().absolute().left_0().top_0().h_full().rounded_full().bg(style.fill).w(gpui::relative(value)),
             ))
@@ -707,6 +791,38 @@ impl Rosier {
 
 fn focus_ring() -> gpui::Div {
     div().absolute().top_0().left_0().size_full().border_2().border_color(theme::accent())
+}
+
+/// Width of the frame shown over the seek bar.
+const PREVIEW_W: f32 = 168.0;
+
+/// What sits on the seek bar besides the position: the parts watched most,
+/// as a soft ridge just above it (one column per stretch, its height the
+/// share of the most watched), and a notch where each chapter starts.
+fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64) -> AnyElement {
+    let ridge = profile.map(|p| {
+        div()
+            .absolute()
+            .left_0()
+            .bottom(px(14.0))
+            .w_full()
+            .h(px(9.0))
+            .flex()
+            .flex_row()
+            .items_end()
+            .children(p.into_iter().map(|v| div().flex_1().h(px(9.0 * v.max(0.08))).bg(gpui::rgba(0xffffff73))))
+    });
+    let notches = chapters.iter().filter(|&&t| dur > 0.0 && t > 0.0 && t < dur).map(|&t| {
+        div()
+            .absolute()
+            .top(px(8.0))
+            .left(gpui::relative((t / dur) as f32))
+            .w(px(2.0))
+            .h(px(8.0))
+            .rounded_full()
+            .bg(gpui::rgba(0x000000d0))
+    });
+    div().absolute().top_0().left_0().size_full().children(ridge).children(notches).into_any_element()
 }
 
 /// A track's name as the file gives it: its title, its language, or both.

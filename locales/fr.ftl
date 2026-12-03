@@ -65,6 +65,7 @@ help-zoomreset = Ajuster au volet ou taille réelle
 help-seek = Reculer ou avancer de 10 s
 help-frame = Une image en arrière ou en avant (vidéo)
 help-speed = Vidéo plus lente ou plus rapide ; Retour arrière : vitesse normale
+help-chapter = Chapitre précédent, suivant
 help-subs = Sous-titres
 help-audio = Piste audio
 help-volume = Volume

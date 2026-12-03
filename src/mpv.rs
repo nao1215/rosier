@@ -299,6 +299,12 @@ impl Player {
         Some(out)
     }
 
+    /// Start times of the file's chapters, in seconds.
+    pub fn chapters(&self) -> Vec<f64> {
+        let n = self.get_i64("chapter-list/count").unwrap_or(0);
+        (0..n).filter_map(|i| self.get_f64(&format!("chapter-list/{i}/time"))).collect()
+    }
+
     /// The file's audio and subtitle tracks, in mpv's order.
     pub fn tracks(&self) -> Vec<Track> {
         let n = self.get_i64("track-list/count").unwrap_or(0);

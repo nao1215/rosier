@@ -16,6 +16,8 @@ pub struct Session {
     pub sort: SortBy,
     pub tile_size: f32,
     pub sidebar: bool,
+    /// Pictures cross-fade into the next one.
+    pub fade: bool,
     pub split: usize,
     pub split_side: bool,
     /// The player was on screen (not the library).
@@ -70,6 +72,7 @@ impl Session {
         put("sort", ["name", "date", "size"][self.sort as usize]);
         put("tile", &self.tile_size.round().to_string());
         put("sidebar", if self.sidebar { "1" } else { "0" });
+        put("fade", if self.fade { "1" } else { "0" });
         put("split", &self.split.to_string());
         put("side", if self.split_side { "1" } else { "0" });
         put("player", if self.in_player { "1" } else { "0" });
@@ -122,6 +125,7 @@ impl Session {
                 ("sort", "size") => s.sort = SortBy::Size,
                 ("tile", v) => s.tile_size = v.parse().unwrap_or(s.tile_size),
                 ("sidebar", v) => s.sidebar = v == "1",
+                ("fade", v) => s.fade = v == "1",
                 ("split", v) => s.split = v.parse().ok().filter(|n| [1, 2, 4].contains(n)).unwrap_or(s.split),
                 ("side", v) => s.split_side = v == "1",
                 ("player", v) => s.in_player = v == "1",
@@ -197,6 +201,7 @@ mod tests {
             sort: SortBy::Name,
             tile_size: 180.0,
             sidebar: true,
+            fade: true,
             split: 1,
             split_side: false,
             in_player: false,
@@ -213,6 +218,7 @@ mod tests {
             sort: SortBy::Date,
             tile_size: 240.0,
             sidebar: false,
+            fade: false,
             split: 2,
             split_side: true,
             in_player: true,
