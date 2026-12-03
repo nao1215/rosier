@@ -1,0 +1,78 @@
+name: Screenshots
+
+# Takes screenshots of rosier's main screens (scripts/screens/scenes.txt) on a
+# headless compositor with software rendering and compares them with the
+# approved ones in tests/screens/approved. A screen fails when more than 0.5%
+# of its pixels changed.
+#
+# When a change is meant: the run's "screens" artifact holds the new
+# screenshots (and, for failing ones, a copy with the changed pixels in
+# magenta). Look at them, then copy the new ones into tests/screens/approved
+# in the same pull request. They are taken here, not locally, because fonts
+# and rendering differ between machines.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "locales/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "scripts/screens/**"
+      - "tests/screens/**"
+      - ".github/workflows/screens.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  TURBOJPEG_SOURCE: vendor
+  TURBOJPEG_STATIC: "1"
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the build
+        uses: ./.github/actions/setup-build
+
+      - name: Install the compositor and software Vulkan
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: screens
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build
+        run: cargo build --release --locked --features devtools,vendored-turbojpeg
+
+      - name: Take the screenshots
+        run: scripts/screens/capture.sh target/release/rosier screens/new
+
+      - name: Compare with the approved ones
+        run: python3 scripts/screens/compare.py tests/screens/approved screens/new --diff screens/diff
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screens
+          path: screens
+          if-no-files-found: ignore

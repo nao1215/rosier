@@ -294,6 +294,14 @@ impl Rosier {
             this.apply_view(&s);
             this.restore = Some(s);
         }
+        // Screenshot tests (scripts/screens) open an overlay the headless
+        // compositor cannot click or type into.
+        #[cfg(feature = "devtools")]
+        match std::env::var("ROSIER_OVERLAY").as_deref() {
+            Ok("help") => this.show_help = true,
+            Ok("sponsor") => this.show_sponsor = true,
+            _ => {}
+        }
         this.load_library(initial, cx);
         this
     }
