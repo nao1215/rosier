@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hovering the seek bar shows the frame at that point. Chapters show as notches on the seek bar, and PgUp / PgDn jump between them.
 - The seek bar shows which parts of a video you watch most, from your own viewing: a ridge appears once part of it has been watched again.
 - Pictures cross-fade into the next one, in slideshows and when stepping. A button in the picture controls turns it off, and the choice is remembered.
+- Releases come with a cosign signature of `checksums.txt`, SLSA provenance and a CycloneDX SBOM; README has the commands to verify them.
 - A sponsor button (the heart next to Add folder) says in one line that rosier is free and that development can be supported on GitHub Sponsors, which it opens in the browser.
 
 ### Changed

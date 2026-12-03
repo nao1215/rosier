@@ -1,0 +1,23 @@
+# cargo-mutants configuration (https://mutants.rs), for .github/workflows/mutation.yml.
+#
+# Mutation testing changes one operator, constant or return value at a time and
+# checks that some test fails. It is pointed at the code that decides what is
+# shown and played: the library views, panes, the session file, animation and
+# grid arithmetic, the thumbnail cache, file kinds and orientation. The ui_*
+# modules draw with gpui and are covered by the UI tests instead.
+examine_globs = [
+  "src/library.rs",
+  "src/pane.rs",
+  "src/session.rs",
+  "src/anim.rs",
+  "src/grid.rs",
+  "src/thumbcache.rs",
+  "src/media.rs",
+  "src/orient.rs",
+]
+
+# As in CI: libjpeg-turbo built from source (TURBOJPEG_* in the workflow).
+features = ["vendored-turbojpeg"]
+
+# A mutant that turns a loop condition around can spin forever.
+timeout_multiplier = 3.0
