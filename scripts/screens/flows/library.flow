@@ -3,11 +3,14 @@
 idle
 shot grid
 key Right Right Down
+idle
 shot selection-moved
 ctrlwheel 640 400 -3
+wait 1500
 idle
 shot tiles-larger
 ctrlwheel 640 400 6
+wait 1500
 idle
 shot tiles-smaller
 ctrlwheel 640 400 -3

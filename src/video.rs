@@ -15,8 +15,9 @@ use crate::mpv::{Event, Player, Track, TrackKind};
 use crate::turbo::Bgra;
 
 pub enum Msg {
-    /// A frame, and the blurred strip for the glass controls over it.
-    Frame(Bgra, Bgra),
+    /// A frame, and the blurred strip for the glass controls over it while
+    /// they are shown.
+    Frame(Bgra, Option<Bgra>),
     Ended,
     Failed,
 }
@@ -27,6 +28,8 @@ pub struct Video {
     stop: Arc<AtomicBool>,
     /// Target size packed as (w << 32 | h), in physical pixels.
     target: Arc<AtomicU64>,
+    /// Whether the controls are up, so each frame needs its blurred strip.
+    glass: Arc<AtomicBool>,
 }
 
 impl Video {
@@ -39,23 +42,39 @@ impl Video {
         start: f64,
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
         let player = Arc::new(Player::new(&[
-            ("hwdec", "vaapi-copy,nvdec-copy"),
+            ("hwdec", crate::mpv::HWDEC_COPY),
             ("mute", if muted { "yes" } else { "no" }),
             ("loop-file", if looping { "inf" } else { "no" }),
             ("keep-open", "no"),
             ("volume", &format!("{:.0}", volume)),
             ("speed", &format!("{speed}")),
             ("start", &format!("{start:.1}")),
+            // mpv guesses the display's timing, wrongly with nothing on
+            // screen of its own, and then drops 10-20% of 4K60 frames as
+            // late. Every frame is drawn instead.
+            ("framedrop", "no"),
+            // The first frame comes as soon as it is decoded, not 200 ms
+            // later (mpv waits that long for a display it does not have).
+            ("video-latency-hacks", "yes"),
         ])?);
         player.command(&["loadfile", &path.to_string_lossy()])?;
         let stop = Arc::new(AtomicBool::new(false));
         let target = Arc::new(AtomicU64::new((640u64 << 32) | 360));
+        let glass = Arc::new(AtomicBool::new(true));
         let (tx, rx) = async_channel::bounded(2);
         {
-            let (player, stop, target) = (player.clone(), stop.clone(), target.clone());
-            std::thread::Builder::new().name("rosier-video".into()).spawn(move || run(&player, &stop, &target, &tx))?;
+            let (player, stop, target, glass) = (player.clone(), stop.clone(), target.clone(), glass.clone());
+            std::thread::Builder::new()
+                .name("rosier-video".into())
+                .spawn(move || run(&player, &stop, &target, &glass, &tx))?;
         }
-        Ok((Video { player, stop, target }, rx))
+        Ok((Video { player, stop, target, glass }, rx))
+    }
+
+    /// Whether frames come with the blurred strip for the controls: only
+    /// while they are shown (it costs 1.5 ms a frame at 4K).
+    pub fn want_glass(&self, on: bool) {
+        self.glass.store(on, Relaxed);
     }
 
     pub fn set_target(&self, w: u32, h: u32) {
@@ -151,7 +170,7 @@ impl Drop for Video {
     }
 }
 
-fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, tx: &async_channel::Sender<Msg>) {
+fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, glass: &AtomicBool, tx: &async_channel::Sender<Msg>) {
     while !stop.load(Relaxed) {
         // With loop-file the file restarts without ending, so these only
         // come when playback really finished or failed.
@@ -176,7 +195,7 @@ fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, tx: &async_channe
             match player.render(w, h) {
                 // force_send drops the oldest frame if the UI is behind.
                 Ok(frame) => {
-                    let strip = crate::glass::strip(&frame);
+                    let strip = glass.load(Relaxed).then(|| crate::glass::strip(&frame));
                     _ = tx.force_send(Msg::Frame(frame, strip));
                 }
                 Err(_) => {

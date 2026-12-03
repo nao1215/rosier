@@ -65,13 +65,16 @@ impl Pool {
             heavy_cv: Condvar::new(),
         });
         let (tx, rx) = async_channel::unbounded();
+        // One worker for everything: thumbnails then reach the GPU in the
+        // same order every run, which screenshot tests need (see serial()).
+        let (light_workers, heavy_workers) = if serial() { (1, 0) } else { (light_workers, HEAVY_WORKERS) };
         for k in 0..light_workers.max(1) {
             let (shared, tx) = (shared.clone(), tx.clone());
             let _ = std::thread::Builder::new()
                 .name(format!("rosier-thumb-{k}"))
                 .spawn(move || worker(&shared, &tx, false));
         }
-        for k in 0..HEAVY_WORKERS {
+        for k in 0..heavy_workers {
             let (shared, tx) = (shared.clone(), tx.clone());
             let _ = std::thread::Builder::new()
                 .name(format!("rosier-thumb-heavy-{k}"))
@@ -117,6 +120,20 @@ fn finish(shared: &Shared, key: (usize, u32, u64)) {
     st.running.remove(&key);
 }
 
+/// Screenshot tests (ROSIER_SERIAL_THUMBS, devtools builds) make every
+/// thumbnail on one thread. gpui packs images into its texture atlas in the
+/// order they arrive and samples a scaled image's edges together with its
+/// neighbors there, so a different arrival order shifts a few edge pixels.
+fn serial() -> bool {
+    #[cfg(feature = "devtools")]
+    {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("ROSIER_SERIAL_THUMBS").is_some())
+    }
+    #[cfg(not(feature = "devtools"))]
+    false
+}
+
 fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
     loop {
         let job = next(shared, heavy);
@@ -130,7 +147,7 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
                 }
                 continue;
             }
-            if thumb::is_heavy(&job.entry) {
+            if thumb::is_heavy(&job.entry) && !serial() {
                 // Hand slow formats to the heavy workers and move on.
                 let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.running.remove(&key);

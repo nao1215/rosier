@@ -141,7 +141,7 @@ pub struct Decoded {
 pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
     if e.decoded_by_mpv() {
         let _slot = HEAVY.enter();
-        let (image, full) = crate::mpv::grab(&e.path, "0", max_long)?;
+        let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
         return Ok(Decoded { image, full, frames: Vec::new() });
     }
     let data = fs::read(&e.path)?;
@@ -159,6 +159,12 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
     if let Some(b) = decode_other(e, &data, max_long) {
         let b = b?;
         let full = (b.width, b.height);
+        return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
+    }
+    if crate::formats::is_webp(&data)
+        && let Some(r) = crate::formats::decode_webp(&data, max_long)
+    {
+        let (b, full) = r?;
         return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
     }
     let _slot = HEAVY.enter();
@@ -205,6 +211,11 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     }
     if let Some(b) = decode_other(e, &data, side * 2) {
         return b;
+    }
+    if crate::formats::is_webp(&data)
+        && let Some(r) = crate::formats::decode_webp(&data, side * 2)
+    {
+        return r.map(|(b, _)| b);
     }
     let _slot = HEAVY.enter();
     decode_generic(&data)
