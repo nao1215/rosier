@@ -36,6 +36,7 @@ mod ui_sponsor;
 #[cfg(test)]
 mod ui_tests;
 mod video;
+mod viewer;
 mod watch;
 
 use std::path::PathBuf;

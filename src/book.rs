@@ -80,7 +80,7 @@ pub fn pages(path: &Path) -> Result<Vec<String>> {
 }
 
 /// Is `path` a book (by its name)?
-pub fn is_book(path: &Path) -> bool {
+fn is_book(path: &Path) -> bool {
     crate::media::kind_of(path) == Some(crate::media::Kind::Book)
 }
 
@@ -114,7 +114,7 @@ pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
 }
 
 /// The bytes of page `name` of the book at `path`.
-pub fn read_page(path: &Path, name: &str) -> Result<Vec<u8>> {
+fn read_page(path: &Path, name: &str) -> Result<Vec<u8>> {
     let z = open(path)?;
     let mut z = z.lock().unwrap_or_else(|e| e.into_inner());
     let mut f = z.by_name(name)?;

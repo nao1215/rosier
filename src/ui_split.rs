@@ -24,12 +24,12 @@ const PILL_H: f32 = 48.0;
 pub(crate) struct SliderStyle {
     pub track: gpui::Rgba,
     pub fill: gpui::Rgba,
-    pub knob: gpui::Rgba,
+    knob: gpui::Rgba,
 }
 
 impl SliderStyle {
     /// White on glass, for the player controls.
-    pub fn on_glass() -> Self {
+    fn on_glass() -> Self {
         SliderStyle { track: gpui::rgba(0xffffff40), fill: gpui::rgba(0xffffffff), knob: gpui::rgba(0xffffffff) }
     }
     /// Accent on chrome, for toolbars.
@@ -111,7 +111,7 @@ impl Rosier {
 
     /// Five stars on the control bar of pane `ix`: clicking the nth gives
     /// the shown file n stars, clicking its own rating again takes it away.
-    pub(crate) fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Self>) -> AnyElement {
+    fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex_none()
             .flex()
@@ -657,18 +657,14 @@ impl Rosier {
             }))
             .child(toggle_btn(format!("fit-{ix}").into(), Icon::Fit, self.fit_menu == Some(ix), "tip.fit").on_click(
                 cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                    let closed = this.click_closed_a_menu(ev);
-                    this.fit_menu = if this.fit_menu == Some(ix) || closed { None } else { Some(ix) };
-                    cx.notify();
+                    this.toggle_menu(ev, ix, |r| &mut r.fit_menu, cx);
                 }),
             ))
             .children((!is_video).then(|| {
                 let on = pane.layout.is_some() || self.book_menu == Some(ix);
                 toggle_btn(format!("book-{ix}").into(), Icon::Book, on, "tip.book").on_click(cx.listener(
                     move |this, ev: &gpui::ClickEvent, _, cx| {
-                        let closed = this.click_closed_a_menu(ev);
-                        this.book_menu = if this.book_menu == Some(ix) || closed { None } else { Some(ix) };
-                        cx.notify();
+                        this.toggle_menu(ev, ix, |r| &mut r.book_menu, cx);
                     },
                 ))
             }))
@@ -700,9 +696,7 @@ impl Rosier {
             let open = self.track_menu == Some(ix);
             row = row.child(toggle_btn(format!("tracks-{ix}").into(), Icon::Captions, open, "tip.tracks").on_click(
                 cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                    let closed = this.click_closed_a_menu(ev);
-                    this.track_menu = if this.track_menu == Some(ix) || closed { None } else { Some(ix) };
-                    cx.notify();
+                    this.toggle_menu(ev, ix, |r| &mut r.track_menu, cx);
                 }),
             ));
         }
@@ -846,17 +840,40 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The audio and subtitle list, above the controls.
     /// The fit menu: how the picture fills the pane, one choice a line.
     fn fit_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let current = self.panes[ix].fit;
+        self.menu_panel("fit-menu", ix, 220.0, cx, |this| this.fit_menu = None)
+            .children(pane::Fit::ALL.into_iter().map(|f| {
+                let label = t(match f {
+                    pane::Fit::Contain => "fit.contain",
+                    pane::Fit::Cover => "fit.cover",
+                    pane::Fit::Stretch => "fit.stretch",
+                    pane::Fit::Actual => "fit.actual",
+                });
+                menu_row(format!("fit-{ix}-{}", f.key()).into(), label.to_string(), f == current)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
+            }))
+            .into_any_element()
+    }
+
+    /// A menu above the player bar: closes when a press lands outside it
+    /// (`close` clears which menu is open).
+    fn menu_panel(
+        &self,
+        id: &'static str,
+        ix: usize,
+        w: f32,
+        cx: &mut Context<Self>,
+        close: fn(&mut Self),
+    ) -> gpui::Stateful<gpui::Div> {
         div()
-            .id(("fit-menu", ix))
+            .id((id, ix))
             .occlude()
             .absolute()
             .right(px(48.0))
             .bottom(px(PILL_H + 8.0))
-            .w(px(220.0))
+            .w(px(w))
             .p_1()
             .flex()
             .flex_col()
@@ -865,37 +882,11 @@ impl Rosier {
             .border_1()
             .border_color(theme::glass_edge())
             .shadow_lg()
-            .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
+            .on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
                 this.menu_closed_by(ev);
-                this.fit_menu = None;
+                close(this);
                 cx.notify();
             }))
-            .children(pane::Fit::ALL.into_iter().map(|f| {
-                let on = f == current;
-                div()
-                    .id(SharedString::from(format!("fit-{ix}-{}", f.key())))
-                    .h(px(theme::ROW_H))
-                    .px_2()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .rounded(px(theme::R_SMALL))
-                    .text_sm()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme::raised_hover()))
-                    .child(
-                        div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
-                    )
-                    .child(div().text_color(if on { theme::text() } else { theme::text_dim() }).child(t(match f {
-                        pane::Fit::Contain => "fit.contain",
-                        pane::Fit::Cover => "fit.cover",
-                        pane::Fit::Stretch => "fit.stretch",
-                        pane::Fit::Actual => "fit.actual",
-                    })))
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
-            }))
-            .into_any_element()
     }
 
     /// The book menu: book view off (folders only), one page or two, and
@@ -915,100 +906,28 @@ impl Rosier {
             ("book.rtl", cur.is_some_and(|l| l.rtl), Some(Layout { rtl: true, ..base })),
             ("book.ltr", cur.is_some_and(|l| !l.rtl), Some(Layout { rtl: false, ..base })),
         ]);
-        div()
-            .id(("book-menu", ix))
-            .occlude()
-            .absolute()
-            .right(px(48.0))
-            .bottom(px(PILL_H + 8.0))
-            .w(px(220.0))
-            .p_1()
-            .flex()
-            .flex_col()
-            .rounded(px(theme::RADIUS + 4.0))
-            .bg(gpui::rgba(0x1c1c21f2))
-            .border_1()
-            .border_color(theme::glass_edge())
-            .shadow_lg()
-            .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                this.menu_closed_by(ev);
-                this.book_menu = None;
-                cx.notify();
-            }))
+        self.menu_panel("book-menu", ix, 220.0, cx, |this| this.book_menu = None)
             .children(rows.into_iter().map(|(key, on, layout)| {
-                div()
-                    .id(SharedString::from(format!("{key}-{ix}")))
-                    .h(px(theme::ROW_H))
-                    .px_2()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .rounded(px(theme::R_SMALL))
-                    .text_sm()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme::raised_hover()))
-                    .child(
-                        div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
-                    )
-                    .child(div().text_color(if on { theme::text() } else { theme::text_dim() }).child(t(key)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                menu_row(format!("{key}-{ix}").into(), t(key).to_string(), on).on_click(cx.listener(
+                    move |this, _, _, cx| {
                         this.book_menu = None;
                         this.set_layout(ix, layout, cx);
-                    }))
+                    },
+                ))
             }))
             .into_any_element()
     }
 
+    /// The audio and subtitle list, above the controls.
     fn track_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let tracks = &self.panes[ix].tracks;
-        let row = |id: SharedString, label: String, on: bool| {
-            div()
-                .id(id)
-                .h(px(theme::ROW_H))
-                .px_2()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .rounded(px(theme::R_SMALL))
-                .text_sm()
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::raised_hover()))
-                .child(div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))))
-                .child(
-                    div()
-                        .flex_grow()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(if on { theme::text() } else { theme::text_dim() })
-                        .child(label),
-                )
-        };
+        let row = menu_row;
         let heading =
             |k: &'static str| div().px_2().pt_1().pb_0p5().text_xs().text_color(theme::text_faint()).child(t(k));
-        let mut menu = div()
-            .id(("track-menu", ix))
-            .occlude()
-            .absolute()
-            .right(px(48.0))
-            .bottom(px(PILL_H + 8.0))
-            .w(px(240.0))
+        let mut menu = self
+            .menu_panel("track-menu", ix, 240.0, cx, |this| this.track_menu = None)
             .max_h(px(320.0))
-            .overflow_y_scroll()
-            .p_1()
-            .flex()
-            .flex_col()
-            .rounded(px(theme::RADIUS + 4.0))
-            .bg(gpui::rgba(0x1c1c21f2))
-            .border_1()
-            .border_color(theme::glass_edge())
-            .shadow_lg()
-            .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                this.menu_closed_by(ev);
-                this.track_menu = None;
-                cx.notify();
-            }));
+            .overflow_y_scroll();
         let audio: Vec<&Track> = tracks.iter().filter(|t| t.kind == TrackKind::Audio).collect();
         if audio.len() > 1 {
             menu = menu.child(heading("tracks.audio"));
@@ -1101,7 +1020,7 @@ impl Rosier {
     }
 
     /// Seeks video pane `ix` by `secs` (negative goes back).
-    pub(crate) fn seek_pane_by(&mut self, ix: usize, secs: f64) {
+    fn seek_pane_by(&mut self, ix: usize, secs: f64) {
         let p = &mut self.panes[ix];
         let (pos, dur) = p.time;
         if let Some(v) = &p.video {
@@ -1120,6 +1039,31 @@ impl Rosier {
             p.time.0 = f * dur;
         }
     }
+}
+
+/// One choice in a menu, with a check mark when it is the current one.
+fn menu_row(id: SharedString, label: String, on: bool) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .h(px(theme::ROW_H))
+        .px_2()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .rounded(px(theme::R_SMALL))
+        .text_sm()
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::raised_hover()))
+        .child(div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))))
+        .child(
+            div()
+                .flex_grow()
+                .min_w_0()
+                .truncate()
+                .text_color(if on { theme::text() } else { theme::text_dim() })
+                .child(label),
+        )
 }
 
 /// "5 / 15": where the pane is in its folder, or in book view which pages

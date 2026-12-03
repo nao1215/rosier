@@ -279,7 +279,7 @@ impl Player {
         Ok(())
     }
 
-    pub fn get_i64(&self, name: &str) -> Option<i64> {
+    fn get_i64(&self, name: &str) -> Option<i64> {
         let k = cstr(name);
         let mut v: i64 = 0;
         let rc =
@@ -432,7 +432,7 @@ fn opaque(pixels: &mut [u8]) {
 }
 
 /// Fits (w, h) inside a `max_long` square, keeping the aspect ratio.
-pub fn fit_size(w: u32, h: u32, max_long: u32) -> (u32, u32) {
+fn fit_size(w: u32, h: u32, max_long: u32) -> (u32, u32) {
     let long = w.max(h);
     if long <= max_long {
         return (w, h);

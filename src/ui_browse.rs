@@ -780,7 +780,7 @@ impl Rosier {
 
     /// Draws grid row `ix` and queues thumbnails for its tiles. The list
     /// calls this for rows on screen and in the overdraw band.
-    pub(crate) fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(items) = self.rows.rows.get(ix).cloned() else { return div().into_any_element() };
         for &i in &items {
             self.thumbs.saw(i);
@@ -835,48 +835,18 @@ impl Rosier {
             .group_hover("tile", |s| s.opacity(1.0))
             .child(div().truncate().child(name))
             .child(div().text_color(gpui::rgba(0xffffffb0)).child(human_size(entry.size)));
-        // Videos: a play mark with the length once it is known, and how far
-        // the user got along the bottom edge.
-        let video_badge = (entry.kind == Kind::Video).then(|| {
-            div()
-                .absolute()
-                .top(px(6.0))
-                .left(px(6.0))
-                .p_1()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .rounded(px(4.0))
-                .bg(theme::scrim_light())
-                .child(icon(Icon::Play, 10.0, gpui::white()))
-                .children(self.lib.duration(i).map(|d| {
-                    div().pr_0p5().text_size(px(11.0)).line_height(px(12.0)).text_color(gpui::white()).child(clock(d))
-                }))
-        });
-        // Books: a book mark with the page count once it is known.
-        let book_badge = (entry.kind == Kind::Book).then(|| {
-            div()
-                .absolute()
-                .top(px(6.0))
-                .left(px(6.0))
-                .p_1()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .rounded(px(4.0))
-                .bg(theme::scrim_light())
-                .child(icon(Icon::Book, 12.0, gpui::white()))
-                .children(self.book_pages.get(&entry.path).filter(|&&n| n > 0).map(|n| {
-                    div()
-                        .pr_0p5()
-                        .text_size(px(11.0))
-                        .line_height(px(12.0))
-                        .text_color(gpui::white())
-                        .child(n.to_string())
-                }))
-        });
+        // Videos show their length and books their page count once known;
+        // how far a video was watched runs along the bottom edge.
+        let badge = match entry.kind {
+            Kind::Video => Some(tile_badge(Icon::Play, 10.0, self.lib.duration(i).map(clock))),
+            // Books: a book mark with the page count once it is known.
+            Kind::Book => Some(tile_badge(
+                Icon::Book,
+                12.0,
+                self.book_pages.get(&entry.path).filter(|&&n| n > 0).map(|&n| crate::i18n::thousands(n)),
+            )),
+            Kind::Image => None,
+        };
         let progress = self.lib.progress(i).map(|f| {
             div()
                 .absolute()
@@ -943,8 +913,7 @@ impl Rosier {
             .bg(theme::raised())
             .cursor_pointer()
             .child(thumb)
-            .children(video_badge)
-            .children(book_badge)
+            .children(badge)
             .children(progress)
             .children(rating)
             .child(fav)
@@ -979,4 +948,23 @@ impl Rosier {
             }))
             .into_any_element()
     }
+}
+
+/// The mark in a tile's corner: an icon and, once known, a label.
+fn tile_badge(ic: Icon, size: f32, label: Option<String>) -> gpui::Div {
+    div()
+        .absolute()
+        .top(px(6.0))
+        .left(px(6.0))
+        .p_1()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .rounded(px(4.0))
+        .bg(theme::scrim_light())
+        .child(icon(ic, size, gpui::white()))
+        .children(
+            label.map(|l| div().pr_0p5().text_size(px(11.0)).line_height(px(12.0)).text_color(gpui::white()).child(l)),
+        )
 }

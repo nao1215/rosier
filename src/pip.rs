@@ -16,7 +16,7 @@ use crate::assets::Icon;
 use crate::pane;
 use crate::ui::icon;
 
-pub const TITLE: &str = "Rosier PiP";
+const TITLE: &str = "Rosier PiP";
 
 pub struct PipView {
     rosier: Entity<Rosier>,

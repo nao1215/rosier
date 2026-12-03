@@ -150,14 +150,6 @@ mod imp {
         (text != entry(&exe)).then_some(exe)
     }
 
-    /// True when the entry's program no longer exists (the binary moved or
-    /// was replaced by another install).
-    #[cfg(test)]
-    fn stale_entry(path: &Path) -> bool {
-        let Ok(text) = std::fs::read_to_string(path) else { return false };
-        exec_path(&text).is_some_and(|exe| !exe.exists())
-    }
-
     /// The program path in an entry's `Exec="<path>" %F` line.
     fn exec_path(entry: &str) -> Option<PathBuf> {
         let line = entry.lines().find_map(|l| l.strip_prefix("Exec="))?;
@@ -203,10 +195,13 @@ mod imp {
             let icon = image::open(data.join("icons/hicolor/48x48/apps/rosier.png")).unwrap();
             assert_eq!((icon.width(), icon.height()), (48, 48));
             let desktop = data.join("applications/rosier.desktop");
-            assert!(!stale_entry(&desktop));
+            // Up to date: nothing to rewrite.
+            assert_eq!(rewrite_target(&desktop, &exe), None);
+            // The program is gone: the entry is rewritten for the one running.
             std::fs::remove_file(&exe).unwrap();
-            assert!(stale_entry(&desktop));
-            assert!(!stale_entry(&data.join("missing.desktop")));
+            let current = data.join("bin/rosier-new");
+            assert_eq!(rewrite_target(&desktop, &current), Some(current));
+            assert_eq!(rewrite_target(&data.join("missing.desktop"), &exe), None);
             let _ = std::fs::remove_dir_all(&data);
         }
 
