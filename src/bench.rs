@@ -139,6 +139,11 @@ fn decode(long: u32, files: &[String]) -> Result<()> {
                 thumb::Decoded { image, full, frames: Vec::new() }
             }
             Kind::Image => thumb::decode_image(&e, long)?,
+            // A book: its cover.
+            Kind::Book => {
+                let pages = crate::book::pages(path)?;
+                thumb::decode_image(&crate::book::page_entry(&e, &pages[0]), long)?
+            }
         };
         let view = t.elapsed();
         // ROSIER_DECODE_OUT: also save what the viewer would show, as PNG.

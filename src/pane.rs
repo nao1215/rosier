@@ -119,6 +119,14 @@ pub struct Pane {
     pub detail_again: bool,
     /// What the info panel shows for the item on screen, once read.
     pub info: Option<(usize, crate::exif::Info)>,
+    /// Book view: pages one or two at a time (None: one item at a time, as
+    /// usual). Always on for a book; for a folder, the user turns it on.
+    pub layout: Option<crate::book::Layout>,
+    /// The book on screen: its entry and its pages.
+    pub book: Option<(usize, Arc<Vec<String>>)>,
+    /// First page of the view on screen, in `book`; `usize::MAX` asks for
+    /// the last view (stepping back into a book).
+    pub page: usize,
 }
 
 impl Pane {
@@ -166,6 +174,9 @@ impl Pane {
             detail_busy: false,
             detail_again: false,
             info: None,
+            layout: None,
+            book: None,
+            page: 0,
         }
     }
 

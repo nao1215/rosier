@@ -479,11 +479,7 @@ impl Rosier {
                 .text_xs()
                 .when(!self.controls_visible(ix), |d| d.opacity(0.0))
                 .child(div().truncate().text_color(gpui::rgba(0xffffffc0)).child(title))
-                .child(div().truncate().text_color(gpui::white()).child(format!(
-                    "{} / {}  ·  {name}",
-                    pane.pos + 1,
-                    pane.items.len()
-                ))),
+                .child(div().truncate().text_color(gpui::white()).child(format!("{}  ·  {name}", counter(pane)))),
         );
 
         if let Some(panel) = self.info_panel(ix, w) {
@@ -598,11 +594,15 @@ impl Rosier {
                     .child(icon(ic, 14.0, gpui::rgba(0xffffffd0)))
             };
             row = row
-                .child(div().flex_grow().min_w_0().px_2().truncate().text_color(gpui::rgba(0xffffffd0)).child(format!(
-                    "{} / {}",
-                    pane.pos + 1,
-                    pane.items.len()
-                )))
+                .child(
+                    div()
+                        .flex_grow()
+                        .min_w_0()
+                        .px_2()
+                        .truncate()
+                        .text_color(gpui::rgba(0xffffffd0))
+                        .child(counter(pane)),
+                )
                 .child(
                     div()
                         .flex()
@@ -662,6 +662,16 @@ impl Rosier {
                     cx.notify();
                 }),
             ))
+            .children((!is_video).then(|| {
+                let on = pane.layout.is_some() || self.book_menu == Some(ix);
+                toggle_btn(format!("book-{ix}").into(), Icon::Book, on, "tip.book").on_click(cx.listener(
+                    move |this, ev: &gpui::ClickEvent, _, cx| {
+                        let closed = this.click_closed_a_menu(ev);
+                        this.book_menu = if this.book_menu == Some(ix) || closed { None } else { Some(ix) };
+                        cx.notify();
+                    },
+                ))
+            }))
             .child(toggle_btn(format!("shuffle-{ix}").into(), Icon::Shuffle, pane.shuffle, "help.shuffle").on_click(
                 cx.listener(move |this, _, _, cx| {
                     this.panes[ix].shuffle ^= true;
@@ -762,6 +772,7 @@ impl Rosier {
             .child(row)
             .children((self.track_menu == Some(ix) && is_video).then(|| self.track_menu_el(ix, cx)))
             .children((self.fit_menu == Some(ix)).then(|| self.fit_menu_el(ix, cx)))
+            .children((self.book_menu == Some(ix) && !is_video).then(|| self.book_menu_el(ix, cx)))
             .into_any_element()
     }
 
@@ -883,6 +894,68 @@ impl Rosier {
                         pane::Fit::Actual => "fit.actual",
                     })))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
+            }))
+            .into_any_element()
+    }
+
+    /// The book menu: book view off (folders only), one page or two, and
+    /// which way the pages read.
+    fn book_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        use crate::book::Layout;
+        let pane = &self.panes[ix];
+        let cur = pane.layout;
+        let base = cur.unwrap_or_default();
+        let mut rows: Vec<(&str, bool, Option<Layout>)> = Vec::new();
+        if pane.book.is_none() {
+            rows.push(("book.off", cur.is_none(), None));
+        }
+        rows.extend([
+            ("book.single", cur.is_some_and(|l| !l.spread), Some(Layout { spread: false, ..base })),
+            ("book.spread", cur.is_some_and(|l| l.spread), Some(Layout { spread: true, ..base })),
+            ("book.rtl", cur.is_some_and(|l| l.rtl), Some(Layout { rtl: true, ..base })),
+            ("book.ltr", cur.is_some_and(|l| !l.rtl), Some(Layout { rtl: false, ..base })),
+        ]);
+        div()
+            .id(("book-menu", ix))
+            .occlude()
+            .absolute()
+            .right(px(48.0))
+            .bottom(px(PILL_H + 8.0))
+            .w(px(220.0))
+            .p_1()
+            .flex()
+            .flex_col()
+            .rounded(px(theme::RADIUS + 4.0))
+            .bg(gpui::rgba(0x1c1c21f2))
+            .border_1()
+            .border_color(theme::glass_edge())
+            .shadow_lg()
+            .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
+                this.menu_closed_by(ev);
+                this.book_menu = None;
+                cx.notify();
+            }))
+            .children(rows.into_iter().map(|(key, on, layout)| {
+                div()
+                    .id(SharedString::from(format!("{key}-{ix}")))
+                    .h(px(theme::ROW_H))
+                    .px_2()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .rounded(px(theme::R_SMALL))
+                    .text_sm()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme::raised_hover()))
+                    .child(
+                        div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
+                    )
+                    .child(div().text_color(if on { theme::text() } else { theme::text_dim() }).child(t(key)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.book_menu = None;
+                        this.set_layout(ix, layout, cx);
+                    }))
             }))
             .into_any_element()
     }
@@ -1046,6 +1119,19 @@ impl Rosier {
             v.seek_to(f * dur);
             p.time.0 = f * dur;
         }
+    }
+}
+
+/// "5 / 15": where the pane is in its folder, or in book view which pages
+/// are shown ("12-13 / 120").
+fn counter(pane: &pane::Pane) -> String {
+    let (start, n) = match &pane.book {
+        Some((_, pages)) => (pane.page, pages.len()),
+        None => (pane.pos, pane.items.len()),
+    };
+    match pane.layout.map(|l| l.view(start, n)) {
+        Some(v) if v.len() == 2 => format!("{}-{} / {n}", v[0] + 1, v[1] + 1),
+        _ => format!("{} / {n}", start + 1),
     }
 }
 

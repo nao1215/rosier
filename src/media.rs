@@ -7,6 +7,8 @@ use std::time::UNIX_EPOCH;
 pub enum Kind {
     Image,
     Video,
+    /// A comic archive (ZIP, CBZ) or picture EPUB: one tile, read as pages.
+    Book,
 }
 
 #[derive(Debug, Clone)]
@@ -44,6 +46,7 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
         e if MPV_IMAGES.contains(&e) => Some(Kind::Image),
         "svg" | "psd" => Some(Kind::Image),
         e if crate::formats::RAW.contains(&e) => Some(Kind::Image),
+        "zip" | "cbz" | "epub" => Some(Kind::Book),
         "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "ts" | "wmv" | "flv" => Some(Kind::Video),
         _ => None,
     }

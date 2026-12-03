@@ -50,6 +50,8 @@ resvg = { version = "0.50.0", default-features = false, features = ["text", "sys
 libwebp-sys = "0.14"
 kamadak-exif = "0.6"
 moxcms = "0.8"
+# Comic archives and picture EPUBs: reading only, deflate only.
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [features]
 # Without it, src/turbo.rs links the system libturbojpeg (2.x or 3.x).

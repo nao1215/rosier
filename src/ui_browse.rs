@@ -854,6 +854,29 @@ impl Rosier {
                     div().pr_0p5().text_size(px(11.0)).line_height(px(12.0)).text_color(gpui::white()).child(clock(d))
                 }))
         });
+        // Books: a book mark with the page count once it is known.
+        let book_badge = (entry.kind == Kind::Book).then(|| {
+            div()
+                .absolute()
+                .top(px(6.0))
+                .left(px(6.0))
+                .p_1()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .rounded(px(4.0))
+                .bg(theme::scrim_light())
+                .child(icon(Icon::Book, 12.0, gpui::white()))
+                .children(self.book_pages.get(&entry.path).filter(|&&n| n > 0).map(|n| {
+                    div()
+                        .pr_0p5()
+                        .text_size(px(11.0))
+                        .line_height(px(12.0))
+                        .text_color(gpui::white())
+                        .child(n.to_string())
+                }))
+        });
         let progress = self.lib.progress(i).map(|f| {
             div()
                 .absolute()
@@ -921,6 +944,7 @@ impl Rosier {
             .cursor_pointer()
             .child(thumb)
             .children(video_badge)
+            .children(book_badge)
             .children(progress)
             .children(rating)
             .child(fav)

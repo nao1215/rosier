@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Books: comic archives (ZIP, CBZ) and picture EPUBs show as one tile with their cover, a book mark and the page count, and open as a book: the cover alone, then two pages side by side, read right to left. B or the book button on the player bar switches between one page and two, and the menu sets the reading direction. A folder of scans can be read the same way (B turns book view on for it). The choice is kept per folder and per book. Text EPUBs, RAR and 7z are not read.
 - SVG pictures, drawn sharp at the size they are shown.
 - Photoshop files (PSD and PSB) show the flattened picture saved with them (RGB or grayscale, 8 or 16 bit).
 - Camera RAW files (CR2, NEF, ARW, DNG) show the JPEG preview the camera stored in them, turned upright.

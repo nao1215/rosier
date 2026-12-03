@@ -76,6 +76,7 @@ impl Counts {
         match kind {
             Kind::Image => self.photos += 1,
             Kind::Video => self.videos += 1,
+            Kind::Book => {}
         }
     }
 }
