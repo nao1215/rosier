@@ -11,10 +11,10 @@ move 963 759
 wait 1500
 shot tooltip
 # The fit button opens a menu of how the picture fills the pane.
-click 928 759
+click 891 759
 wait 500
 shot fit-menu
-click 928 759
+click 891 759
 move 640 400
 # I opens the info panel (file, size and the camera's Exif, if any).
 key i
