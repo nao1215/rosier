@@ -148,6 +148,10 @@ pub struct Rosier {
     pub(crate) indexing: bool,
     /// Another rescan was asked for while one ran.
     rescan_again: bool,
+    /// A rescan wrote changes to the database but left the library as it
+    /// was, because another rescan was queued: that one must rebuild the
+    /// library even when it finds nothing new on disk.
+    index_stale: bool,
     /// Watches the sources for changes on disk.
     watch: Option<watch::Watch>,
     /// Folders picked during onboarding, not yet added.
@@ -271,6 +275,7 @@ impl Rosier {
             loaded: false,
             indexing: false,
             rescan_again: false,
+            index_stale: false,
             watch: None,
             pending_sources: Vec::new(),
             sync_note: None,
@@ -819,7 +824,7 @@ impl Rosier {
             return;
         }
         self.indexing = true;
-        let (db_path, sources) = (self.db_path.clone(), self.lib.sources.clone());
+        let (db_path, sources, stale) = (self.db_path.clone(), self.lib.sources.clone(), self.index_stale);
         cx.spawn(async move |this, cx| {
             let synced = cx
                 .background_executor()
@@ -832,8 +837,11 @@ impl Rosier {
                         total.changed += s.changed;
                         total.missing += s.missing;
                     }
-                    let index =
-                        if total.is_empty() { None } else { Some(Index::build(&sources, db::visible_items(&conn)?)) };
+                    let index = if total.is_empty() && !stale {
+                        None
+                    } else {
+                        Some(Index::build(&sources, db::visible_items(&conn)?))
+                    };
                     Ok::<_, anyhow::Error>((total, index))
                 })
                 .await;
@@ -849,10 +857,13 @@ impl Rosier {
                         }
                         // The sources may have changed while this ran; the
                         // queued rescan then reads them again.
-                        if let Some(index) = index
-                            && !this.rescan_again
-                        {
-                            this.replace_library(|lib| lib.set_index(index), cx);
+                        if let Some(index) = index {
+                            if this.rescan_again {
+                                this.index_stale = true;
+                            } else {
+                                this.index_stale = false;
+                                this.replace_library(|lib| lib.set_index(index), cx);
+                            }
                         }
                     }
                     Err(e) => this.sync_note = Some(i18n::tf("status.rescan_error", &[("error", format!("{e:#}"))])),

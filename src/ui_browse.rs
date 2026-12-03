@@ -771,7 +771,13 @@ impl Rosier {
                 // the rest. Sized by hand; object_fit did not constrain.
                 let sz = image.size(0);
                 let (w, h) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
-                let scale = (side / w).max(side / h);
+                // 2 px over on every side: the GPU samples the outermost
+                // texels of a scaled sprite together with its neighbor in
+                // the texture atlas, which showed as a line of another
+                // picture's color along the tile's edge (and differed from
+                // one Mesa build to the next). The tile clips the overscan.
+                let fill = side + 4.0;
+                let scale = (fill / w).max(fill / h);
                 img(image.clone()).w(px(w * scale)).h(px(h * scale)).flex_none().into_any_element()
             }
             None if self.thumbs.failed(i) => {
