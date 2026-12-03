@@ -61,14 +61,16 @@ More from the same machine:
 | ![Four panes, each running its own slideshow](docs/images/split-4-slideshow.webp) | ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.webp) |
 | Video | The frame under the pointer on the seek bar |
 | ![Big Buck Bunny playing; the control bar appears, the pointer moves along the seek bar showing the frame at each point, and a click jumps there](docs/images/video.webp) | ![Moving the pointer along the seek bar shows the frame and time at each point](docs/images/seek-preview.webp) |
-| Video tiles play under the pointer |  |
-| ![Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way](docs/images/library-video.webp) |  |
+| Video tiles play under the pointer | Comics scrolled vertically |
+| ![Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way](docs/images/library-video.webp) | ![A Pepper&Carrot episode read as one long column of pages, scrolled with the wheel](docs/images/comics-vertical.webp) |
+| Motion photos play their few seconds |  |
+| ![A motion photo opens: its few seconds of motion play once over the still, then it rests on the still](docs/images/motion-photo.webp) |  |
 
 | | |
 |:--|:--|
 | Panes | 1, 2 or 4, each with its own folder, slideshow, shuffle, sound and mute; fit, fill, stretch or actual size; zoom and pan in sync on request |
 | Pictures | JPEG, PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant |
-| Books | Comic archives (ZIP, CBZ) and picture EPUBs: one page or two side by side, right to left or left to right; a folder of scans too |
+| Books | Comic archives (ZIP, CBZ) and picture EPUBs: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too |
 | Video | Anything libmpv plays; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
 | Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
 | Library | Sort by name, date taken, date modified or size; favorites, stars (1 to 5), hidden folders, new files appear while it runs, drag and drop |
