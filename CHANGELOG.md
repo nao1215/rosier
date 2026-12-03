@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Videos are decoded on the GPU on macOS (VideoToolbox) and Windows (D3D11VA) as well, not only on Linux.
 - AVIF, HEIC and JPEG XL pictures, video thumbnails and video lengths each come about 0.2 s sooner; 4K HEIC pictures open in 0.14 s instead of 0.68 s.
 - Still WebP pictures are decoded with libwebp, scaled while decoding: an 8K WebP opens in 0.21 s instead of 0.59 s.
+- HDR videos (PQ and HLG, such as phone videos and 4K HDR films) are tone-mapped to the screen: the bright parts no longer all come out white. 4K30 HDR plays every frame; 4K60 HDR about 40 frames a second.
 
 ## [0.3.0] - 2026-12-03
 

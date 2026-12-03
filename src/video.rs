@@ -171,6 +171,8 @@ impl Drop for Video {
 }
 
 fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, glass: &AtomicBool, tx: &async_channel::Sender<Msg>) {
+    // Whether the video's transfer has been looked at yet.
+    let mut checked_hdr = false;
     while !stop.load(Relaxed) {
         // With loop-file the file restarts without ending, so these only
         // come when playback really finished or failed.
@@ -185,6 +187,12 @@ fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, glass: &AtomicBoo
             }
             Event::Shutdown => return,
             Event::Other | Event::Restarted => {}
+        }
+        if !checked_hdr && let Some(gamma) = player.get_string("video-params/gamma") {
+            checked_hdr = true;
+            if crate::mpv::is_hdr(&gamma) {
+                let _ = player.set("vf", crate::mpv::HDR_TO_SDR);
+            }
         }
         if player.frame_ready() {
             let Some((vw, vh)) = player.video_size() else { continue };
