@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stars: Ctrl+1 to Ctrl+5 (or the stars on the player bar) give a file 1 to 5 stars, Ctrl+0 takes them away. Tiles show them, and "3 stars and up" in the sidebar lists the best, the most stars first. Favorites stay as they are, apart from stars.
 - Locked view: Z (or the lock on the player bar) keeps zoom and position for the next picture, to compare the same spot across a series. The next picture is decoded as sharp as the zoom needs. Videos still start fitted. Kept per pane between sessions.
 - Color profiles: pictures with an embedded ICC profile (Display P3 from phones, Adobe RGB from cameras, ProPhoto from editors) are converted to sRGB, in the viewer and in thumbnails, so wide-gamut photos no longer look dull or shifted. JPEG, PNG, WebP and TIFF; sRGB pictures and pictures without a profile are left as they are.
+- Zoomed in past 2 screen pixels per picture pixel, pictures are enlarged without smoothing, so pixel art, line art and fine detail stay crisp instead of going soft. Fitted pictures and animations are drawn as before.
+- Panes in sync: Y (or the link in the toolbar, shown with 2 or 4 panes) zooms and pans every pane showing a picture together, to compare shots side by side. Turning it on gives the others the view of the pane that was zoomed. Kept between sessions.
+- Sorting by date taken: "Taken" orders pictures by the date the camera wrote into them (Exif), newest first, so copied or re-saved photos still line up as shot; files without one go by their modification time. The dates are read once in the background and kept. The old "Date" sort is now labelled "Modified".
+- Info panel: I (or the button on the player bar) shows the file name, pixel size and file size, and what the camera recorded: camera, lens, aperture, shutter speed, ISO, focal length and when it was taken.
 - Transparent parts of pictures (PNG, WebP, GIF, TIFF, SVG, PSD) show a dark checkerboard, in the viewer and on the tiles, instead of vanishing into the black background.
 - Pictures larger than 8K show their own pixels when zoomed in: past what the whole view holds, the visible part is cut from the full-size picture at screen resolution and follows zoom and pan (up to 250 megapixels; larger ones at that size).
 
@@ -27,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Opening a picture with Rosier (a double-click, "Open with", or `rosier photo.jpg`) showed the library instead of the picture. The picture now opens in the viewer, and its folder joins the library. A folder that is already inside one in the library is no longer added a second time.
 - A file added while the library was being rescanned could stay out of the library until something else changed on disk.
 - Tiles no longer show a thin line of a neighboring picture's color along their edges.
 - On Linux, adding Rosier to the app menu made it the default app for opening folders: `xdg-open` on a folder, a browser's "show in folder" and other apps' "open containing folder" all opened Rosier. Its menu entry no longer lists folders among the types it opens. Starting the fixed version rewrites an entry an older version added; a default you chose yourself in your file manager or `mimeapps.list` is left as it is. Folders still open in Rosier from the command line (`rosier <folder>`) and by dropping them on the window.
