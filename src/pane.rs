@@ -87,6 +87,8 @@ pub struct Pane {
     /// With shuffle on, the position the next step forward goes to, picked
     /// early so that picture can be decoded ahead.
     upcoming: Option<usize>,
+    /// Audio and subtitle tracks of the playing video.
+    pub tracks: Vec<crate::mpv::Track>,
 }
 
 impl Pane {
@@ -119,6 +121,7 @@ impl Pane {
             full: (0, 0),
             ready: Vec::new(),
             upcoming: None,
+            tracks: Vec::new(),
         }
     }
 

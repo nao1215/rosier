@@ -2,6 +2,7 @@
 //! in the `ui_*` modules and key handling in `keys`; the rules for what the
 //! library shows live in `library`, and pane behavior in `pane`.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,7 +13,7 @@ use gpui::{
 };
 
 use crate::library::{Index, KindFilter, Library, Scope, SortBy};
-use crate::media::Kind;
+use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneSource, Ready, Rng};
 use crate::session::{PaneState, Session};
 use crate::thumbcache::ThumbCache;
@@ -64,6 +65,10 @@ fn swap_image(slot: &mut Option<Arc<RenderImage>>, new: Arc<RenderImage>, cx: &m
     if let Some(old) = slot.replace(new) {
         cx.drop_image(old, None);
     }
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
@@ -171,6 +176,14 @@ pub struct Rosier {
     /// The session as last written, so it is written only when it changes.
     saved_session: String,
     ticks: u32,
+    /// Video positions noted since the last save, by item id.
+    watch_unsaved: HashMap<i64, db::Watch>,
+    /// The pane whose audio and subtitle menu is open.
+    pub(crate) track_menu: Option<usize>,
+    /// Whether video lengths are being read in the background.
+    probing: bool,
+    /// Videos whose length could not be read, not tried again this run.
+    probe_failed: HashSet<i64>,
 
     pub(crate) focus: FocusHandle,
 }
@@ -241,6 +254,10 @@ impl Rosier {
             open_when_found: None,
             saved_session: String::new(),
             ticks: 0,
+            watch_unsaved: HashMap::new(),
+            track_menu: None,
+            probing: false,
+            probe_failed: HashSet::new(),
             focus: cx.focus_handle(),
         };
         if let Some(s) = Session::load(&session::file(&this.db_path), this.session()) {
@@ -378,6 +395,7 @@ impl Rosier {
             return;
         }
         let mut changed = false;
+        let now = now_secs();
         for p in &mut self.panes {
             if let Some(v) = &p.video {
                 if !p.paused {
@@ -385,9 +403,24 @@ impl Rosier {
                 }
                 let (pos, dur, vol) = v.status();
                 p.time = (pos, dur);
+                let tracks = v.tracks();
+                if tracks != p.tracks {
+                    p.tracks = tracks;
+                }
                 p.volume = vol;
                 changed = true;
+                // A just-started video reads 0 until it reaches its resume
+                // point; that must not wipe the point.
+                if pos > 0.5
+                    && let Some(i) = p.current()
+                    && let Some((id, w)) = self.lib.record(i, pos, dur, now)
+                {
+                    self.watch_unsaved.insert(id, w);
+                }
             }
+        }
+        if self.ticks.is_multiple_of(25) {
+            self.save_watch(cx);
         }
         let due: Vec<usize> = (0..self.panes.len()).filter(|&i| self.panes[i].slide_due()).collect();
         for i in due {
@@ -399,6 +432,96 @@ impl Rosier {
         if changed {
             cx.notify();
         }
+    }
+
+    /// Picks an audio or subtitle track in pane `ix` (None: subtitles off).
+    pub(crate) fn set_track(
+        &mut self,
+        ix: usize,
+        kind: crate::mpv::TrackKind,
+        id: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(p) = self.panes.get_mut(ix)
+            && let Some(v) = &p.video
+        {
+            v.set_track(kind, id);
+            p.tracks = v.tracks();
+        }
+        cx.notify();
+    }
+
+    /// Writes the video positions noted since the last save.
+    pub(crate) fn save_watch(&mut self, cx: &mut Context<Self>) {
+        if self.watch_unsaved.is_empty() {
+            return;
+        }
+        let batch = std::mem::take(&mut self.watch_unsaved);
+        let path = self.db_path.clone();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = db::open(&path) {
+                    for (id, w) in batch {
+                        let _ = db::set_position(&conn, id, &w);
+                    }
+                }
+            })
+            .detach();
+        if self.scope == Scope::Continue {
+            self.recompute_shown();
+        }
+    }
+
+    /// Reads, in the background, the length of every video that does not
+    /// have one yet, for the tiles.
+    fn probe_durations(&mut self, cx: &mut Context<Self>) {
+        if self.probing || !crate::mpv::can_load() {
+            return;
+        }
+        let todo: Vec<Entry> =
+            self.lib.without_duration().into_iter().filter(|e| !self.probe_failed.contains(&e.id)).collect();
+        if todo.is_empty() {
+            return;
+        }
+        self.probing = true;
+        let path = self.db_path.clone();
+        let (tx, rx) = async_channel::unbounded::<(i64, Option<f64>)>();
+        cx.background_executor()
+            .spawn(async move {
+                let conn = db::open(&path).ok();
+                for e in todo {
+                    let d = crate::mpv::probe_duration(&e.path).ok();
+                    if let (Some(c), Some(d)) = (&conn, d) {
+                        let _ = db::set_duration(c, e.id, d);
+                    }
+                    if tx.send((e.id, d)).await.is_err() {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        cx.spawn(async move |this, cx| {
+            while let Ok((id, d)) = rx.recv().await {
+                let alive = this
+                    .update(cx, |this, cx| {
+                        match d {
+                            Some(d) => this.lib.set_duration(id, d),
+                            None => _ = this.probe_failed.insert(id),
+                        }
+                        cx.notify();
+                    })
+                    .is_ok();
+                if !alive {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.probing = false;
+                // Files that arrived while reading get their turn.
+                this.probe_durations(cx);
+            });
+        })
+        .detach();
     }
 
     // ---- Library -------------------------------------------------------
@@ -418,19 +541,26 @@ impl Rosier {
                     }
                     let sources = db::sources(&conn)?;
                     let index = Index::build(&sources, db::visible_items(&conn)?);
-                    Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?))
+                    let watch = db::watch(&conn)?;
+                    Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?, watch))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let first = !std::mem::replace(&mut this.loaded, true);
                 this.indexing = false;
                 match read {
-                    Ok((sources, index, favs, excluded)) => {
+                    Ok((sources, index, favs, excluded, watch)) => {
                         if first && sources.is_empty() {
                             this.screen = Screen::Onboarding;
                             this.restore = None;
                         }
-                        this.replace_library(|lib| lib.replace(sources, index, favs, excluded), cx);
+                        this.replace_library(
+                            |lib| {
+                                lib.replace(sources, index, favs, excluded);
+                                lib.watch = watch;
+                            },
+                            cx,
+                        );
                         this.restore_panes(cx);
                         this.watch_sources(cx);
                         this.rescan(cx);
@@ -552,6 +682,7 @@ impl Rosier {
             p.shown = if on_screen { p.current() } else { None };
         }
         self.recompute_shown();
+        self.probe_durations(cx);
         if let Some((i, ix)) = found {
             self.open_when_found = None;
             self.play_in_pane(ix.min(self.panes.len() - 1), i, cx);
@@ -968,11 +1099,13 @@ impl Rosier {
             }
             Kind::Video => {
                 let looping = !pane.slideshow;
-                match Video::start(&entry.path, muted, looping, pane.volume, pane.speed) {
+                let start = self.lib.resume_at(entry_ix).unwrap_or(0.0);
+                match Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start) {
                     Ok((video, rx)) => {
                         video.set_target(pane.px_size.0, pane.px_size.1);
                         video.set_paused(pane.paused);
                         pane.video = Some(video);
+                        pane.tracks.clear();
                         cx.spawn(async move |this, cx| {
                             while let Ok(msg) = rx.recv().await {
                                 let keep =
@@ -1048,6 +1181,13 @@ impl Rosier {
                 true
             }
             Msg::Ended => {
+                // Played to the end: next time it starts over.
+                if let Some(i) = pane.current()
+                    && let Some(d) = self.lib.duration(i)
+                    && let Some((id, w)) = self.lib.record(i, d, d, now_secs())
+                {
+                    self.watch_unsaved.insert(id, w);
+                }
                 self.advance(ix, 1, cx);
                 false
             }
@@ -1200,8 +1340,10 @@ impl Rosier {
     /// Whether pane `ix` shows its controls: the pointer is over it and has
     /// moved recently, or the user is dragging.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
-        self.hover_pane == Some(ix)
-            && (self.pointer_moved_at.elapsed() < CONTROLS_IDLE || self.panes.get(ix).is_some_and(|p| p.drag.is_some()))
+        self.track_menu == Some(ix)
+            || self.hover_pane == Some(ix)
+                && (self.pointer_moved_at.elapsed() < CONTROLS_IDLE
+                    || self.panes.get(ix).is_some_and(|p| p.drag.is_some()))
     }
 
     /// Records pointer movement over pane `ix`.

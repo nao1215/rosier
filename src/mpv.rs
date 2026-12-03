@@ -43,6 +43,7 @@ const PARAM_SW_FORMAT: c_int = 18;
 const PARAM_SW_STRIDE: c_int = 19;
 const PARAM_SW_POINTER: c_int = 20;
 const UPDATE_FRAME: u64 = 1;
+const FORMAT_STRING: c_int = 1;
 const FORMAT_FLAG: c_int = 3;
 const FORMAT_INT64: c_int = 4;
 const FORMAT_DOUBLE: c_int = 5;
@@ -85,6 +86,7 @@ struct Api {
     set_option_string: unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int,
     set_property_string: unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int,
     get_property: unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int,
+    free: unsafe extern "C" fn(*mut c_void),
     command: unsafe extern "C" fn(*mut MpvHandle, *mut *const c_char) -> c_int,
     wait_event: unsafe extern "C" fn(*mut MpvHandle, c_double) -> *mut MpvEvent,
     error_string: unsafe extern "C" fn(c_int) -> *const c_char,
@@ -148,6 +150,7 @@ fn load() -> Result<Api, String> {
             set_option_string: sym!("mpv_set_option_string"),
             set_property_string: sym!("mpv_set_property_string"),
             get_property: sym!("mpv_get_property"),
+            free: sym!("mpv_free"),
             command: sym!("mpv_command"),
             wait_event: sym!("mpv_wait_event"),
             error_string: sym!("mpv_error_string"),
@@ -178,6 +181,22 @@ fn err(code: c_int) -> String {
 
 fn cstr(s: &str) -> CString {
     CString::new(s).unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackKind {
+    Audio,
+    Sub,
+}
+
+/// An audio or subtitle track of the playing file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Track {
+    pub kind: TrackKind,
+    pub id: i64,
+    pub lang: Option<String>,
+    pub title: Option<String>,
+    pub selected: bool,
 }
 
 /// One mpv player that renders into memory.
@@ -262,6 +281,43 @@ impl Player {
         let rc =
             unsafe { (self.api.get_property)(self.h, k.as_ptr(), FORMAT_INT64, &mut v as *mut i64 as *mut c_void) };
         (rc >= 0).then_some(v)
+    }
+
+    pub fn get_string(&self, name: &str) -> Option<String> {
+        let k = cstr(name);
+        let mut v: *mut c_char = ptr::null_mut();
+        let rc = unsafe {
+            (self.api.get_property)(self.h, k.as_ptr(), FORMAT_STRING, &mut v as *mut *mut c_char as *mut c_void)
+        };
+        if rc < 0 || v.is_null() {
+            return None;
+        }
+        // SAFETY: mpv returned a NUL-terminated string it allocated; it is
+        // copied and then handed back to mpv_free.
+        let out = unsafe { CStr::from_ptr(v) }.to_string_lossy().into_owned();
+        unsafe { (self.api.free)(v as *mut c_void) };
+        Some(out)
+    }
+
+    /// The file's audio and subtitle tracks, in mpv's order.
+    pub fn tracks(&self) -> Vec<Track> {
+        let n = self.get_i64("track-list/count").unwrap_or(0);
+        (0..n)
+            .filter_map(|i| {
+                let kind = match self.get_string(&format!("track-list/{i}/type"))?.as_str() {
+                    "audio" => TrackKind::Audio,
+                    "sub" => TrackKind::Sub,
+                    _ => return None,
+                };
+                Some(Track {
+                    kind,
+                    id: self.get_i64(&format!("track-list/{i}/id"))?,
+                    lang: self.get_string(&format!("track-list/{i}/lang")),
+                    title: self.get_string(&format!("track-list/{i}/title")),
+                    selected: self.get_flag(&format!("track-list/{i}/selected")).unwrap_or(false),
+                })
+            })
+            .collect()
     }
 
     pub fn get_flag(&self, name: &str) -> Option<bool> {
@@ -398,6 +454,23 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32) -> Result<(Bgra,
     bail!("timed out waiting for a frame")
 }
 
+/// The length of the video at `path` in seconds, read without decoding.
+pub fn probe_duration(path: &std::path::Path) -> Result<f64> {
+    let p =
+        Player::new(&[("pause", "yes"), ("audio", "no"), ("sid", "no"), ("hwdec", "no"), ("vd-lavc-threads", "1")])?;
+    p.command(&["loadfile", &path.to_string_lossy()])?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        if let Some(d) = p.get_f64("duration").filter(|d| *d > 0.0) {
+            return Ok(d);
+        }
+        if matches!(p.wait_event(Duration::from_millis(50)), Event::Ended | Event::Failed | Event::Shutdown) {
+            bail!("mpv could not open the file");
+        }
+    }
+    bail!("timed out reading the duration")
+}
+
 /// Keeps one silent mpv instance alive for the whole process.
 ///
 /// libmpv routes FFmpeg's log output through the first mpv instance. Once
@@ -424,6 +497,11 @@ pub fn init_quiet_logging() {
             Keep(h)
         }
     });
+}
+
+/// Whether libmpv can be loaded here.
+pub fn can_load() -> bool {
+    api().is_ok()
 }
 
 /// Whether libmpv can be loaded here. Tests that play video skip without it.
@@ -460,5 +538,39 @@ mod tests {
         assert_eq!((b.width, b.height), (48, 32));
         assert_eq!(b.pixels.len(), 48 * 32 * 4);
         assert!(grab_frame(std::path::Path::new("/no/such/clip.mp4"), "0", 48).is_err());
+    }
+
+    #[test]
+    fn subtitle_files_beside_a_video_are_tracks() {
+        if !available() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("rosier-subs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("film.webm");
+        std::fs::copy(clip(), &video).unwrap();
+        std::fs::write(dir.join("film.srt"), "1\n00:00:00,000 --> 00:00:01,000\nhi\n").unwrap();
+        let p = Player::new(&[("pause", "yes"), ("audio", "no")]).unwrap();
+        p.command(&["loadfile", &video.to_string_lossy()]).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut subs = 0;
+        while Instant::now() < deadline && subs == 0 {
+            p.wait_event(Duration::from_millis(50));
+            subs = p.tracks().iter().filter(|t| t.kind == TrackKind::Sub).count();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(subs, 1);
+    }
+
+    #[test]
+    fn probes_the_duration() {
+        if !available() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let d = probe_duration(&clip()).unwrap();
+        assert!((d - 1.0).abs() < 0.1, "{d}");
+        assert!(probe_duration(std::path::Path::new("/no/such/clip.mp4")).is_err());
     }
 }

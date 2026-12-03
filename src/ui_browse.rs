@@ -7,6 +7,7 @@ use crate::assets::Icon;
 use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{KindFilter, Scope, SortBy};
 use crate::media::Kind;
+use crate::pane::clock;
 use crate::ui::{button, glass, glass_sheen, icon, segment, segmented};
 use crate::{grid, theme};
 
@@ -304,6 +305,23 @@ impl Rosier {
             .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Favorites, cx)))
             .into_any_element(),
         );
+        // Shown once there is a video to continue.
+        let cont_count = self.lib.continue_entries().len();
+        if cont_count > 0 || self.scope == Scope::Continue {
+            rows.push(
+                item(
+                    "side-continue".into(),
+                    Icon::Play,
+                    t("side.continue").into(),
+                    cont_count,
+                    self.scope == Scope::Continue,
+                    0.0,
+                    None,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Continue, cx)))
+                .into_any_element(),
+            );
+        }
         rows.push(section(t("side.sources")).into_any_element());
         for (si, src) in self.lib.sources.iter().enumerate() {
             let path = src.path.clone();
@@ -527,6 +545,7 @@ impl Rosier {
         let crumbs: Vec<String> = match &self.scope {
             Scope::All => vec![t("side.all").into()],
             Scope::Favorites => vec![t("side.favorites").into()],
+            Scope::Continue => vec![t("side.continue").into()],
             Scope::Folder(p) => grid::folder_title(p, &self.lib.sources).split(" / ").map(String::from).collect(),
         };
         let last = crumbs.len().saturating_sub(1);
@@ -775,12 +794,34 @@ impl Rosier {
             .group_hover("tile", |s| s.opacity(1.0))
             .child(div().truncate().child(name))
             .child(div().text_color(gpui::rgba(0xffffffb0)).child(human_size(entry.size)));
+        // Videos: a play mark with the length once it is known, and how far
+        // the user got along the bottom edge.
         let video_badge = (entry.kind == Kind::Video).then(|| {
-            div().absolute().top(px(6.0)).left(px(6.0)).p_1().rounded(px(4.0)).bg(theme::scrim_light()).child(icon(
-                Icon::Play,
-                10.0,
-                gpui::white(),
-            ))
+            div()
+                .absolute()
+                .top(px(6.0))
+                .left(px(6.0))
+                .p_1()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .rounded(px(4.0))
+                .bg(theme::scrim_light())
+                .child(icon(Icon::Play, 10.0, gpui::white()))
+                .children(self.lib.duration(i).map(|d| {
+                    div().pr_0p5().text_size(px(11.0)).line_height(px(12.0)).text_color(gpui::white()).child(clock(d))
+                }))
+        });
+        let progress = self.lib.progress(i).map(|f| {
+            div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .w_full()
+                .h(px(3.0))
+                .bg(gpui::rgba(0xffffff40))
+                .child(div().h_full().w(px(side * f)).bg(theme::accent()))
         });
         // Heart: always shown for favorites, on hover otherwise; click toggles.
         let is_fav = self.lib.is_favorite(i);
@@ -823,6 +864,7 @@ impl Rosier {
             .cursor_pointer()
             .child(thumb)
             .children(video_badge)
+            .children(progress)
             .child(fav)
             .child(info)
             .children(selected.then(|| {

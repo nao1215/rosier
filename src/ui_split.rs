@@ -12,6 +12,7 @@ use gpui::{
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
+use crate::mpv::{Track, TrackKind};
 use crate::pane::{self, clock};
 use crate::ui::{button, icon, primary_button, segment, segmented};
 use crate::{grid, theme};
@@ -493,6 +494,17 @@ impl Rosier {
                     cx.notify();
                 },
             )));
+        let has_tracks = pane.tracks.iter().filter(|t| t.kind == TrackKind::Audio).count() > 1
+            || pane.tracks.iter().any(|t| t.kind == TrackKind::Sub);
+        if is_video && has_tracks {
+            let open = self.track_menu == Some(ix);
+            row = row.child(toggle_btn(format!("tracks-{ix}").into(), Icon::Captions, open).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.track_menu = if this.track_menu == Some(ix) { None } else { Some(ix) };
+                    cx.notify();
+                },
+            )));
+        }
         if is_video {
             let muted = ix != self.focused || pane.volume <= 0.0;
             row = row
@@ -537,7 +549,86 @@ impl Rosier {
                 gpui::linear_color_stop(gpui::rgba(0xffffff00), 0.55),
             )))
             .child(row)
+            .children((self.track_menu == Some(ix) && is_video).then(|| self.track_menu_el(ix, cx)))
             .into_any_element()
+    }
+
+    /// The audio and subtitle list, above the controls.
+    fn track_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let tracks = &self.panes[ix].tracks;
+        let row = |id: SharedString, label: String, on: bool| {
+            div()
+                .id(id)
+                .h(px(theme::ROW_H))
+                .px_2()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .rounded(px(theme::R_SMALL))
+                .text_sm()
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::raised_hover()))
+                .child(div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))))
+                .child(
+                    div()
+                        .flex_grow()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(if on { theme::text() } else { theme::text_dim() })
+                        .child(label),
+                )
+        };
+        let heading =
+            |k: &'static str| div().px_2().pt_1().pb_0p5().text_xs().text_color(theme::text_faint()).child(t(k));
+        let mut menu = div()
+            .id(("track-menu", ix))
+            .occlude()
+            .absolute()
+            .right(px(48.0))
+            .bottom(px(PILL_H + 8.0))
+            .w(px(240.0))
+            .max_h(px(320.0))
+            .overflow_y_scroll()
+            .p_1()
+            .flex()
+            .flex_col()
+            .rounded(px(theme::RADIUS + 4.0))
+            .bg(gpui::rgba(0x1c1c21f2))
+            .border_1()
+            .border_color(theme::glass_edge())
+            .shadow_lg()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.track_menu = None;
+                cx.notify();
+            }));
+        let audio: Vec<&Track> = tracks.iter().filter(|t| t.kind == TrackKind::Audio).collect();
+        if audio.len() > 1 {
+            menu = menu.child(heading("tracks.audio"));
+            for t in audio {
+                let id = t.id;
+                menu =
+                    menu.child(row(format!("aid-{ix}-{id}").into(), track_label(t), t.selected).on_click(
+                        cx.listener(move |this, _, _, cx| this.set_track(ix, TrackKind::Audio, Some(id), cx)),
+                    ));
+            }
+        }
+        let subs: Vec<&Track> = tracks.iter().filter(|t| t.kind == TrackKind::Sub).collect();
+        if !subs.is_empty() {
+            let none_on = !subs.iter().any(|t| t.selected);
+            menu = menu.child(heading("tracks.subs")).child(
+                row(format!("sid-{ix}-off").into(), t("tracks.off").to_string(), none_on)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_track(ix, TrackKind::Sub, None, cx))),
+            );
+            for t in subs {
+                let id = t.id;
+                menu = menu.child(
+                    row(format!("sid-{ix}-{id}").into(), track_label(t), t.selected)
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_track(ix, TrackKind::Sub, Some(id), cx))),
+                );
+            }
+        }
+        menu.into_any_element()
     }
 
     /// A horizontal slider (seek or volume). `on_set` gets 0..=1 on click
@@ -616,4 +707,65 @@ impl Rosier {
 
 fn focus_ring() -> gpui::Div {
     div().absolute().top_0().left_0().size_full().border_2().border_color(theme::accent())
+}
+
+/// A track's name as the file gives it: its title, its language, or both.
+fn track_label(tr: &Track) -> String {
+    let lang = tr.lang.as_deref().map(language_name);
+    match (&tr.title, lang) {
+        (Some(title), Some(lang)) => format!("{title} ({lang})"),
+        (Some(title), None) => title.clone(),
+        (None, Some(lang)) => lang,
+        (None, None) => tf("tracks.n", &[("n", tr.id.to_string())]),
+    }
+}
+
+/// A language tag (ISO 639-1 or -2, as files carry them) as the language
+/// calls itself; unknown tags as they are.
+fn language_name(code: &str) -> String {
+    let name = match code.to_ascii_lowercase().as_str() {
+        "en" | "eng" => "English",
+        "ja" | "jpn" => "日本語",
+        "de" | "ger" | "deu" => "Deutsch",
+        "es" | "spa" => "Español",
+        "fr" | "fre" | "fra" => "Français",
+        "it" | "ita" => "Italiano",
+        "ko" | "kor" => "한국어",
+        "pt" | "por" => "Português",
+        "ru" | "rus" => "Русский",
+        "zh" | "chi" | "zho" => "中文",
+        "nl" | "dut" | "nld" => "Nederlands",
+        "sv" | "swe" => "Svenska",
+        "pl" | "pol" => "Polski",
+        "tr" | "tur" => "Türkçe",
+        "ar" | "ara" => "العربية",
+        "hi" | "hin" => "हिन्दी",
+        "th" | "tha" => "ไทย",
+        "und" => return t("tracks.unknown").to_string(),
+        _ => code,
+    };
+    name.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(id: i64, lang: Option<&str>, title: Option<&str>) -> Track {
+        Track {
+            kind: TrackKind::Audio,
+            id,
+            lang: lang.map(String::from),
+            title: title.map(String::from),
+            selected: false,
+        }
+    }
+
+    #[test]
+    fn tracks_are_named_by_title_and_language() {
+        assert_eq!(track_label(&track(1, Some("jpn"), None)), "日本語");
+        assert_eq!(track_label(&track(2, Some("en"), Some("Commentary"))), "Commentary (English)");
+        assert_eq!(track_label(&track(3, Some("xyz"), None)), "xyz");
+        assert_eq!(track_label(&track(4, None, Some("Director"))), "Director");
+    }
 }

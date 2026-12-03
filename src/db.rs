@@ -35,6 +35,15 @@ CREATE INDEX IF NOT EXISTS item_source ON item(source_id);
 CREATE TABLE IF NOT EXISTS excluded (
     path BLOB PRIMARY KEY
 );
+-- What rosier knows about each video: its length (read once in the
+-- background, for the tiles) and where the user stopped watching it.
+CREATE TABLE IF NOT EXISTS watch (
+    item_id  INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
+    duration REAL,
+    position REAL NOT NULL DEFAULT 0,
+    -- When the position was saved (seconds since the epoch).
+    at       INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS playlist (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL UNIQUE,
@@ -80,6 +89,15 @@ fn blob_path(b: Vec<u8>) -> PathBuf {
     // is a valid encoding of an OS string here. The database lives in this
     // user's data directory and is not shared between systems.
     PathBuf::from(unsafe { std::ffi::OsString::from_encoded_bytes_unchecked(b) })
+}
+
+/// A video's length and where playback stopped. `position` 0 means from
+/// the start (never watched, or watched to the end).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Watch {
+    pub duration: Option<f64>,
+    pub position: f64,
+    pub at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -221,6 +239,35 @@ pub fn set_favorite(conn: &Connection, item_id: i64, on: bool) -> Result<()> {
     Ok(())
 }
 
+/// Length and stopping point of every video rosier has seen.
+pub fn watch(conn: &Connection) -> Result<HashMap<i64, Watch>> {
+    let mut st = conn.prepare("SELECT item_id, duration, position, at FROM watch")?;
+    let rows =
+        st.query_map([], |r| Ok((r.get(0)?, Watch { duration: r.get(1)?, position: r.get(2)?, at: r.get(3)? })))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn set_duration(conn: &Connection, item_id: i64, duration: f64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO watch (item_id, duration) VALUES (?1, ?2)
+         ON CONFLICT(item_id) DO UPDATE SET duration = excluded.duration",
+        params![item_id, duration],
+    )?;
+    Ok(())
+}
+
+/// Saves where the user is in a video (0 once it was watched to the end).
+pub fn set_position(conn: &Connection, item_id: i64, w: &Watch) -> Result<()> {
+    conn.execute(
+        "INSERT INTO watch (item_id, duration, position, at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(item_id) DO UPDATE SET
+             duration = COALESCE(excluded.duration, watch.duration),
+             position = excluded.position, at = excluded.at",
+        params![item_id, w.duration, w.position, w.at],
+    )?;
+    Ok(())
+}
+
 /// Folders the user hid from the library.
 pub fn excluded(conn: &Connection) -> Result<Vec<PathBuf>> {
     let mut st = conn.prepare("SELECT path FROM excluded ORDER BY path")?;
@@ -350,5 +397,30 @@ mod tests {
         // Removing the source drops its playlist entries too.
         remove_source(&c, src.id).unwrap();
         assert!(favorites(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn watch_keeps_length_and_position_apart() {
+        let (d, mut c) = tmpdb();
+        let media = d.0.join("m");
+        std::fs::create_dir_all(&media).unwrap();
+        for n in ["a.mp4", "b.mp4"] {
+            std::fs::write(media.join(n), b"x").unwrap();
+        }
+        add_source(&c, &media).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let ids: Vec<i64> = present_items(&c).unwrap().iter().map(|e| e.id).collect();
+        set_duration(&c, ids[0], 120.0).unwrap();
+        // A position saved without a length keeps the one already known.
+        set_position(&c, ids[0], &Watch { duration: None, position: 30.0, at: 7 }).unwrap();
+        set_position(&c, ids[1], &Watch { duration: Some(60.0), position: 12.5, at: 9 }).unwrap();
+        // And a length read later keeps the position.
+        set_duration(&c, ids[1], 61.0).unwrap();
+        let w = watch(&c).unwrap();
+        assert_eq!(w[&ids[0]], Watch { duration: Some(120.0), position: 30.0, at: 7 });
+        assert_eq!(w[&ids[1]], Watch { duration: Some(61.0), position: 12.5, at: 9 });
+        remove_source(&c, src.id).unwrap();
+        assert!(watch(&c).unwrap().is_empty(), "removing the source forgets its videos");
     }
 }

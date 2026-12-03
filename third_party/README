@@ -8,6 +8,7 @@ Rust crates
 Icons
   Icons in assets/icons/ come from Lucide (https://lucide.dev), ISC License,
   see lucide-LICENSE. Stroke width changed to 1.5; some media icons filled.
+  captions.svg is drawn for rosier in the same style.
 
 libjpeg-turbo
   The release builds link libjpeg-turbo (https://libjpeg-turbo.org/)

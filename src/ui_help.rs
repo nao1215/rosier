@@ -25,6 +25,8 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["[", "]"], "help.seek"),
     (&[",", "."], "help.frame"),
     (&["<", ">"], "help.speed"),
+    (&["C"], "help.subs"),
+    (&["A"], "help.audio"),
     (&["↑", "↓"], "help.volume"),
     (&["−", "+"], "help.interval"),
     (&["Tab"], "help.nextpane"),
