@@ -201,7 +201,7 @@ Unsplash photos, [Unsplash License](https://unsplash.com/license):
 
 ## Pictures added in v0.4
 
-The library, owls, compare, book and info pictures show these photos from Wikimedia Commons. The photo book is a CBZ made for the README from the Atacama photos below, each cropped to a portrait page.
+The library, owls, compare and info pictures show these photos from Wikimedia Commons.
 
 ### Flowers and fruit (transparent backgrounds)
 
@@ -238,24 +238,16 @@ The library, owls, compare, book and info pictures show these photos from Wikime
 | [Short-eared Owl 5.jpg](https://commons.wikimedia.org/wiki/File:Short-eared_Owl_5.jpg) | Manojkiri photography | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 | [Southern burrowing owl (Athene cunicularia cunicularia) Colonia.jpg](https://commons.wikimedia.org/wiki/File:Southern_burrowing_owl_(Athene_cunicularia_cunicularia)_Colonia.jpg) | Charles J. Sharp | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 
-### Atacama and the Altiplano
+### Atacama
 
 | Picture | Author | License |
 |:--|:--|:--|
-| [Catedrales de Tara, Chile, 2016-02-07, DD 61.JPG](https://commons.wikimedia.org/wiki/File:Catedrales_de_Tara,_Chile,_2016-02-07,_DD_61.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| [Catedrales de Tara, Chile, 2016-02-07, DD 62.JPG](https://commons.wikimedia.org/wiki/File:Catedrales_de_Tara,_Chile,_2016-02-07,_DD_62.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| [Cerro Aucanquilcha, Chile, 2016-02-10, DD 15.JPG](https://commons.wikimedia.org/wiki/File:Cerro_Aucanquilcha,_Chile,_2016-02-10,_DD_15.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| [Cerro del Azufre, Chile, 2016-02-09, DD 37.JPG](https://commons.wikimedia.org/wiki/File:Cerro_del_Azufre,_Chile,_2016-02-09,_DD_37.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 | [Duna Mayor, Valle de la Luna, San Pedro de Atacama, Chile, 2016-02-01, DD 164.JPG](https://commons.wikimedia.org/wiki/File:Duna_Mayor,_Valle_de_la_Luna,_San_Pedro_de_Atacama,_Chile,_2016-02-01,_DD_164.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| [Ferrocarril en el salar de Ascotán, Chile, 2016-02-09, DD 45.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Ascot%C3%A1n,_Chile,_2016-02-09,_DD_45.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| [Ferrocarril en el salar de Ascotán, Chile, 2016-02-09, DD 46.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Ascot%C3%A1n,_Chile,_2016-02-09,_DD_46.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| [Ferrocarril en el salar de Carcote, Chile, 2016-02-09, DD 70.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Carcote,_Chile,_2016-02-09,_DD_70.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| [Ferrocarril en el salar de Carcote, Chile, 2016-02-09, DD 71.JPG](https://commons.wikimedia.org/wiki/File:Ferrocarril_en_el_salar_de_Carcote,_Chile,_2016-02-09,_DD_71.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| [Flamenco andino (Phoenicoparrus andinus), Laguna Colorada, Bolivia, 2016-02-02, DD 97.JPG](https://commons.wikimedia.org/wiki/File:Flamenco_andino_(Phoenicoparrus_andinus),_Laguna_Colorada,_Bolivia,_2016-02-02,_DD_97.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| [Géiseres Sol de Mañana, Bolivia, 2016-02-02, DD 56.JPG](https://commons.wikimedia.org/wiki/File:G%C3%A9iseres_Sol_de_Ma%C3%B1ana,_Bolivia,_2016-02-02,_DD_56.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| [Géiseres del Tatio, Atacama, Chile, 2016-02-01, DD 24-26 HDR.JPG](https://commons.wikimedia.org/wiki/File:G%C3%A9iseres_del_Tatio,_Atacama,_Chile,_2016-02-01,_DD_24-26_HDR.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
-| [Géiseres del Tatio, Atacama, Chile, 2016-02-01, DD 36-38 HDR.JPG](https://commons.wikimedia.org/wiki/File:G%C3%A9iseres_del_Tatio,_Atacama,_Chile,_2016-02-01,_DD_36-38_HDR.JPG) | Diego Delso | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 
 ### Illustration
 
 The 4K street illustration (picture-4k.jpg and picture-4k-zoomed.jpg) was made for this README with an image model and is covered by the project license.
+
+### Comics
+
+comics.gif shows episodes 21 to 28 of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0), packed as CBZ files (the episode's title banner left out). Each episode's last page credits everyone who worked on it.
