@@ -111,8 +111,15 @@ impl Rosier {
         for ix in 0..self.panes.len() {
             let p = &mut self.panes[ix];
             let (col, row) = (ix % cols, ix / cols);
-            p.rect = (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h);
+            let rect = (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h);
+            // A new pane size (layout or window change) needs a new cut-out
+            // for pictures drawn from one.
+            let resized = (p.rect.2, p.rect.3, p.px_size) != (rect.2, rect.3, phys);
+            p.rect = rect;
             p.px_size = phys;
+            if resized && p.wants_detail() {
+                cx.defer_in(window, move |this, _, cx| this.update_detail(ix, cx));
+            }
             if let Some(v) = &p.video {
                 v.set_target(phys.0, phys.1);
             }
@@ -168,6 +175,13 @@ impl Rosier {
                     }),
                 ),
             )
+            .when(self.split > 1, |d| {
+                d.child(
+                    button("split-sync")
+                        .child(icon(Icon::Link, 16.0, if self.sync_view { theme::accent() } else { theme::text_dim() }))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_view(cx))),
+                )
+            })
             .child(div().w(px(1.0)).h(px(20.0)).bg(theme::line()))
             .child(
                 button("split-pip")
@@ -281,6 +295,7 @@ impl Rosier {
                         p.pan.1 += y - ly;
                         p.drag = Some((x, y));
                         this.update_detail(ix, cx);
+                        this.mirror_view(ix, cx);
                         cx.notify();
                     }
                     (Some(_), _) => p.drag = None,

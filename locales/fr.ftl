@@ -76,6 +76,7 @@ help-audio = Piste audio
 help-volume = Volume
 help-interval = Intervalle du diaporama
 help-nextpane = Volet suivant
+help-syncview = Zoomer et déplacer tous les panneaux ensemble
 help-shuffle = Aléatoire
 help-pip = Image dans l'image
 help-full = Plein écran

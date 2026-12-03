@@ -380,12 +380,17 @@ pub fn zoomed(fit: (f32, f32, f32, f32), w: f32, h: f32, zoom: f32, pan: (f32, f
 /// the picture [x0, y0, x1, y1], and the size to cut it at: its source
 /// pixels, but no more than the screen pixels it covers (`px_scale` device
 /// pixels per logical pixel). None when nothing of it is on screen.
+/// Screen pixels per picture pixel from which a picture is enlarged
+/// without smoothing.
+pub const NEAREST_FROM: f32 = 2.0;
+
 pub fn visible_part(
     full: (u32, u32),
     place: (f32, f32, f32, f32),
     w: f32,
     h: f32,
     px_scale: f32,
+    upscale: bool,
 ) -> Option<([f32; 4], (u32, u32))> {
     let (ox, oy, dw, dh) = place;
     if dw <= 0.0 || dh <= 0.0 || full.0 == 0 || full.1 == 0 {
@@ -399,7 +404,9 @@ pub fn visible_part(
     let size = |a: f32, b: f32, src: u32, shown: f32| {
         let source = (b - a) * src as f32;
         let screen = (b - a) * shown * px_scale;
-        source.min(screen).round().max(1.0) as u32
+        // Enlarged pictures are cut at screen size (scaled up without
+        // smoothing); others at no more than their own pixels.
+        if upscale { screen } else { source.min(screen) }.round().max(1.0) as u32
     };
     Some((n, (size(n[0], n[2], full.0, dw), size(n[1], n[3], full.1, dh))))
 }
@@ -418,7 +425,23 @@ impl Pane {
         let (_, _, w, h) = self.rect;
         let fit = fit_rect(self.full.0 as f32, self.full.1 as f32, w, h);
         let shown = fit.2.max(fit.3) * self.zoom * (self.px_size.0 as f32 / w);
-        full > have * 1.05 && shown > have * 1.05
+        (full > have * 1.05 && shown > have * 1.05) || self.enlarged()
+    }
+
+    /// Whether a still picture, zoomed in by the user, is shown at
+    /// `NEAREST_FROM` screen pixels per picture pixel or more: from there it
+    /// is scaled up without smoothing, so pixel art and fine detail stay
+    /// crisp instead of going soft. Fitted pictures stay smooth.
+    pub fn enlarged(&self) -> bool {
+        let Some(frame) = &self.frame else { return false };
+        if self.zoom <= 1.0 || self.video.is_some() || frame.frame_count() > 1 || self.rect.2 <= 0.0 || self.full.0 == 0
+        {
+            return false;
+        }
+        let (_, _, w, h) = self.rect;
+        let fit = fit_rect(self.full.0 as f32, self.full.1 as f32, w, h);
+        let shown = fit.2.max(fit.3) * self.zoom * (self.px_size.0 as f32 / w);
+        shown / self.full.0.max(self.full.1) as f32 >= NEAREST_FROM
     }
 
     /// Where the picture sits in the pane now (x, y, width, height).
@@ -682,18 +705,22 @@ mod tests {
         // center: the middle quarter shows, 3000x2000 source pixels on
         // 1200x800 logical (2400x1600 device) pixels.
         let place = zoomed(fit_rect(12000.0, 8000.0, 1200.0, 800.0), 1200.0, 800.0, 4.0, (0.0, 0.0));
-        let (n, size) = visible_part((12000, 8000), place, 1200.0, 800.0, 2.0).unwrap();
+        let (n, size) = visible_part((12000, 8000), place, 1200.0, 800.0, 2.0, false).unwrap();
         assert_eq!(n, [0.375, 0.375, 0.625, 0.625]);
         assert_eq!(size, (2400, 1600), "no more than the screen's pixels");
         // At 40x the source pixels are fewer than the screen's: cut at those.
         let place = zoomed(fit_rect(12000.0, 8000.0, 1200.0, 800.0), 1200.0, 800.0, 40.0, (0.0, 0.0));
-        let (_, size) = visible_part((12000, 8000), place, 1200.0, 800.0, 2.0).unwrap();
+        let (_, size) = visible_part((12000, 8000), place, 1200.0, 800.0, 2.0, false).unwrap();
         assert_eq!(size, (300, 200));
         // Panned to the left edge, and off screen entirely.
         let place = zoomed(fit_rect(12000.0, 8000.0, 1200.0, 800.0), 1200.0, 800.0, 4.0, (1800.0, 0.0));
-        let (n, _) = visible_part((12000, 8000), place, 1200.0, 800.0, 1.0).unwrap();
+        let (n, _) = visible_part((12000, 8000), place, 1200.0, 800.0, 1.0, false).unwrap();
         assert_eq!(n[0], 0.0);
-        assert!(visible_part((12000, 8000), (5000.0, 0.0, 100.0, 100.0), 1200.0, 800.0, 1.0).is_none());
+        assert!(visible_part((12000, 8000), (5000.0, 0.0, 100.0, 100.0), 1200.0, 800.0, 1.0, false).is_none());
+        // Enlarged: cut at screen size, past the picture's own pixels.
+        let place = (0.0, 0.0, 1200.0, 800.0);
+        assert_eq!(visible_part((120, 80), place, 1200.0, 800.0, 2.0, false).unwrap().1, (120, 80));
+        assert_eq!(visible_part((120, 80), place, 1200.0, 800.0, 2.0, true).unwrap().1, (2400, 1600));
     }
 
     #[test]

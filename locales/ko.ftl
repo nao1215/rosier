@@ -73,6 +73,7 @@ help-audio = 오디오 트랙
 help-volume = 음량
 help-interval = 슬라이드쇼 간격
 help-nextpane = 다음 창
+help-syncview = 모든 창을 함께 확대·이동
 help-shuffle = 무작위
 help-pip = PIP 모드
 help-full = 전체 화면

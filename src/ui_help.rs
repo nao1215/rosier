@@ -26,6 +26,7 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["Z"], "help.lockview"),
     (&["−", "+"], "help.interval"),
     (&["Tab"], "help.nextpane"),
+    (&["Y"], "help.syncview"),
     (&["R"], "help.shuffle"),
     (&["F"], "help.fav"),
     (&["Ctrl", "1–5"], "help.rate"),
