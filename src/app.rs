@@ -657,6 +657,7 @@ impl Rosier {
             (self.ambient_loading || backdrop, "backdrop"),
             (self.thumbs.pending > 0, "thumbnails"),
             (waiting_pane, "pane picture"),
+            (self.panes.iter().any(|p| p.detail_busy || p.full_res_loading.is_some()), "full resolution"),
         ]
         .into_iter()
         .find_map(|(on, why)| on.then_some(why))
@@ -1318,6 +1319,12 @@ impl Rosier {
             drop_images(evicted, cx);
         }
         let pane = &mut self.panes[ix];
+        // The full-size picture and its cut-outs belong to the one leaving.
+        pane.full_res = None;
+        pane.full_res_loading = None;
+        if let Some((old, _)) = pane.detail.take() {
+            cx.drop_image(old, None);
+        }
         pane.video = None;
         pane.error = None;
         pane.time = (0.0, 0.0);
@@ -1490,7 +1497,84 @@ impl Rosier {
         if let Some(need) = self.panes[ix].zoom_by(factor, at) {
             self.sharpen(ix, need, cx);
         }
+        self.update_detail(ix, cx);
         cx.notify();
+    }
+
+    /// Past what the whole view was decoded at, draws the visible part cut
+    /// from the full-size picture at screen resolution: a 100-megapixel
+    /// photo zoomed in shows its own pixels, not a blown-up 8K copy. The
+    /// full-size picture is decoded once; cuts follow the view, one at a
+    /// time, the newest view next.
+    pub(crate) fn update_detail(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(ix) else { return };
+        if !pane.wants_detail() {
+            if let Some((old, _)) = pane.detail.take() {
+                cx.drop_image(old, None);
+            }
+            return;
+        }
+        let Some(entry) = pane.shown else { return };
+        let full = match &pane.full_res {
+            Some((e, b)) if *e == entry => b.clone(),
+            _ => {
+                if pane.full_res_loading != Some(entry) {
+                    pane.full_res_loading = Some(entry);
+                    let e = self.lib.entries[entry].clone();
+                    let long = crate::pane::full_res_long(pane.full);
+                    cx.spawn(async move |this, cx| {
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move { thumb::decode_image(&e, long).map(|d| d.image) })
+                            .await;
+                        let _ = this.update(cx, |this, cx| {
+                            let Some(p) = this.panes.get_mut(ix) else { return };
+                            if p.full_res_loading == Some(entry) {
+                                p.full_res_loading = None;
+                                if let Ok(b) = res
+                                    && p.shown == Some(entry)
+                                {
+                                    p.full_res = Some((entry, Arc::new(b)));
+                                    this.update_detail(ix, cx);
+                                }
+                            }
+                        });
+                    })
+                    .detach();
+                }
+                return;
+            }
+        };
+        if pane.detail_busy {
+            pane.detail_again = true;
+            return;
+        }
+        let (_, _, w, h) = pane.rect;
+        let px_scale = pane.px_size.0 as f32 / w.max(1.0);
+        let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale) else { return };
+        pane.detail_busy = true;
+        pane.detail_again = false;
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { thumb::cut(&full, n, size) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(p) = this.panes.get_mut(ix) else { return };
+                p.detail_busy = false;
+                if p.shown != Some(entry) {
+                    return;
+                }
+                if let Some(image) = res.ok().and_then(to_render_image) {
+                    let old = p.detail.replace((image, n));
+                    if let Some((old, _)) = old {
+                        cx.drop_image(old, None);
+                    }
+                }
+                if p.detail_again {
+                    this.update_detail(ix, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// "0" in the player: fit, or actual size.
@@ -1498,6 +1582,7 @@ impl Rosier {
         if let Some(need) = self.panes[ix].toggle_actual_size() {
             self.sharpen(ix, need, cx);
         }
+        self.update_detail(ix, cx);
         cx.notify();
     }
 

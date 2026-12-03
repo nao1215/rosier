@@ -245,6 +245,7 @@ impl Rosier {
                         p.pan.0 += x - lx;
                         p.pan.1 += y - ly;
                         p.drag = Some((x, y));
+                        this.update_detail(ix, cx);
                         cx.notify();
                     }
                     (Some(_), _) => p.drag = None,
@@ -308,6 +309,18 @@ impl Rosier {
                     .h(px(dh))
                     .when_some(fade, |d, (_, t)| d.opacity(t * t * (3.0 - 2.0 * t))),
             );
+            // Zoomed past the whole view's resolution: the visible part at
+            // full detail on top, placed where it sits in the picture now.
+            if let Some((detail, n)) = pane.detail.as_ref().filter(|_| pane.wants_detail()) {
+                root = root.child(
+                    img(detail.clone())
+                        .absolute()
+                        .left(px(ox + n[0] * dw))
+                        .top(px(oy + n[1] * dh))
+                        .w(px((n[2] - n[0]) * dw))
+                        .h(px((n[3] - n[1]) * dh)),
+                );
+            }
         } else {
             let msg = if pane.error.is_some() { t("pane.error") } else { t("pane.loading") };
             root = root.child(

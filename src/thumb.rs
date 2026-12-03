@@ -176,6 +176,23 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
     Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() })
 }
 
+/// Cuts the part `n` ([x0, y0, x1, y1] as fractions) out of `b` and scales
+/// it to `size`, in one pass.
+pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32)) -> Result<Bgra> {
+    let (w, h) = (b.width as f64, b.height as f64);
+    let (x0, y0) = (n[0] as f64 * w, n[1] as f64 * h);
+    let (cw, ch) = ((n[2] - n[0]) as f64 * w, (n[3] - n[1]) as f64 * h);
+    // The resizer takes the source by value; the pixels are borrowed.
+    let src = fast_image_resize::images::ImageRef::new(b.width, b.height, &b.pixels, PixelType::U8x4)?;
+    let mut dst = Image::new(size.0.max(1), size.1.max(1), PixelType::U8x4);
+    let opts = ResizeOptions::new()
+        .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+        .use_alpha(false)
+        .crop(x0, y0, cw, ch);
+    Resizer::new().resize(&src, &mut dst, &opts)?;
+    Ok(Bgra { width: dst.width(), height: dst.height(), pixels: dst.into_vec() })
+}
+
 /// Center-crops to a square and scales it to `side`.
 pub fn square(b: Bgra, side: u32) -> Result<Bgra> {
     let short = b.width.min(b.height).max(1);
