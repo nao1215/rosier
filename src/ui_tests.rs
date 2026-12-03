@@ -810,6 +810,35 @@ fn a_rescan_queued_behind_another_still_shows_the_new_file(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn enlarged_pictures_are_scaled_up_without_smoothing(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // 16x16 of 1-pixel checks: on screen far past 2x.
+    let path = h._dir.0.join("Pictures/trip/pixels.png");
+    image::RgbImage::from_fn(16, 16, |x, y| {
+        if (x + y) % 2 == 0 { image::Rgb([0, 0, 0]) } else { image::Rgb([255, 255, 255]) }
+    })
+    .save(&path)
+    .unwrap();
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    // Fitted, it stays smooth; zoomed in, it is enlarged without smoothing.
+    assert!(!h.read(|r| r.panes[0].enlarged()));
+    h.update(|r, cx| r.zoom_pane(0, 1.5, (0.0, 0.0), cx));
+    assert!(h.read(|r| r.panes[0].enlarged()));
+    let cut =
+        h.wait_for(|r| r.panes[0].detail.as_ref().map(|(img, _)| (img.size(0), img.as_bytes(0).map(<[u8]>::to_vec))));
+    let (size, bytes) = cut.expect("a cut-out at screen size");
+    let (w, hgt) = (i32::from(size.width) as usize, i32::from(size.height) as usize);
+    assert!(w > 16 * 2 && hgt > 16 * 2, "cut at screen size, not the picture's 16 px: {w}x{hgt}");
+    // Hard edges: every pixel is black or white, nothing in between.
+    let bytes = bytes.expect("pixels");
+    assert!(bytes.as_chunks::<4>().0.iter().all(|p| p[0] < 8 || p[0] > 247), "no smoothed grays");
+}
+
+#[gpui::test]
 fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     // 9000x300 of 1-pixel stripes: wider than a whole-view decode holds.

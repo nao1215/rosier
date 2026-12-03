@@ -1427,6 +1427,10 @@ impl Rosier {
         });
         drop_images(gone, cx);
         self.refresh_glass(ix, cx);
+        // A locked zoom can enlarge the new picture: draw it crisp.
+        if self.panes[ix].enlarged() {
+            self.update_detail(ix, cx);
+        }
         cx.notify();
     }
 
@@ -1562,11 +1566,14 @@ impl Rosier {
         }
         let (_, _, w, h) = pane.rect;
         let px_scale = pane.px_size.0 as f32 / w.max(1.0);
-        let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale) else { return };
+        let nearest = pane.enlarged();
+        let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale, nearest) else {
+            return;
+        };
         pane.detail_busy = true;
         pane.detail_again = false;
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { thumb::cut(&full, n, size) }).await;
+            let res = cx.background_executor().spawn(async move { thumb::cut(&full, n, size, nearest) }).await;
             let _ = this.update(cx, |this, cx| {
                 let Some(p) = this.panes.get_mut(ix) else { return };
                 p.detail_busy = false;
