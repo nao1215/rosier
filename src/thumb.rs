@@ -155,7 +155,7 @@ pub fn checker_under(b: &mut Bgra) {
             continue;
         }
         let (x, y) = ((k % w) as u32, (k / w) as u32);
-        let bg = if ((x / sq) + (y / sq)) % 2 == 0 { LIGHT } else { DARK };
+        let bg = if ((x / sq) + (y / sq)).is_multiple_of(2) { LIGHT } else { DARK };
         for c in &mut p[..3] {
             *c = ((u32::from(*c) * a + bg * (255 - a)) / 255) as u8;
         }
