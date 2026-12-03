@@ -203,6 +203,8 @@ pub struct Rosier {
     /// Blurred image of the selection, behind the glass panels.
     pub(crate) ambient: Option<Arc<RenderImage>>,
     ambient_for: Option<usize>,
+    /// The backdrop for `ambient_for` is being made.
+    ambient_loading: bool,
 
     /// The last session, waiting for the library to put the panes back.
     restore: Option<Session>,
@@ -295,6 +297,7 @@ impl Rosier {
             rng: Rng::seeded(),
             ambient: None,
             ambient_for: None,
+            ambient_loading: false,
             restore: None,
             open_when_found: None,
             saved_session: String::new(),
@@ -623,6 +626,10 @@ impl Rosier {
     pub(crate) fn busy_for_drive(&self) -> bool {
         self.indexing
             || self.probing
+            || self.ambient_loading
+            || self
+                .selected
+                .is_some_and(|i| self.screen == Screen::Browse && self.ambient_for != Some(i) && !self.thumbs.failed(i))
             || self.thumbs.pending > 0
             || self.panes.iter().any(|p| p.current().is_some() && p.frame.is_none() && p.error.is_none())
     }
@@ -1114,10 +1121,13 @@ impl Rosier {
     /// Refreshes the ambient backdrop when the selection moves.
     pub(crate) fn update_ambient(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        if self.ambient_for == Some(i) {
+        // Made from the tile's thumbnail: wait until the tile has one, or
+        // the first selection of a new library never got its backdrop.
+        if self.ambient_for == Some(i) || self.thumbs.get(i).is_none() {
             return;
         }
         self.ambient_for = Some(i);
+        self.ambient_loading = true;
         let Some(entry) = self.lib.entries.get(i).cloned() else { return };
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -1128,6 +1138,7 @@ impl Rosier {
                 if this.ambient_for != Some(i) {
                     return;
                 }
+                this.ambient_loading = false;
                 if let Some(image) = res.and_then(to_render_image) {
                     swap_image(&mut this.ambient, image, cx);
                 }
