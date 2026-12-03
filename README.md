@@ -51,8 +51,8 @@ More from the same machine:
 | Your whole library, transparency shown | One folder at a time |
 |:--|:--|
 | ![The library: flowers with transparent backgrounds over a checkerboard, foxes and a kingfisher](docs/images/library.jpg) | ![A folder of owl photos](docs/images/owls.jpg) |
-| Books: comic archives and picture EPUBs, two pages side by side | Two photos compared, zoomed and panned together |
-| ![A photo book of the Atacama desert open at a two-page spread](docs/images/book.jpg) | ![Two owls side by side in two panes](docs/images/compare.jpg) |
+| Comics: CBZ, ZIP and picture EPUB, two pages side by side | Two photos compared, zoomed and panned together |
+| ![A shelf of Pepper&Carrot episodes with their page counts; one opens at its cover, then turns two pages at a time](docs/images/comics.gif) | ![Two owls side by side in two panes](docs/images/compare.jpg) |
 | A 4K picture | Zoomed in, pixels stay crisp |
 | ![A 4K illustration of a woman on a street of old Japanese houses under cherry blossoms](docs/images/picture-4k.jpg) | ![The same picture zoomed into her face](docs/images/picture-4k-zoomed.jpg) |
 | What the camera recorded | Four slideshows at once |
