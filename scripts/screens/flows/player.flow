@@ -38,6 +38,9 @@ key y
 move 640 40
 wait 400
 shot synced
+# Off the toolbar through the pane (leaving for the title bar alone does
+# not tell rosier the pointer left the toolbar).
+move 640 400
 move 900 12
 key y
 # The controls fade 2.5 s after the pointer last moved.
