@@ -20,6 +20,14 @@ runs:
         channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
         components="rustfmt,clippy${EXTRA_COMPONENTS:+,${EXTRA_COMPONENTS}}"
         rustup toolchain install "${channel}" --profile minimal --component "${components}" --no-self-update
+        # rust-cache puts the version of every installed toolchain into its
+        # key, so the stable one some runner images carry and others do not
+        # made the key change between runs and the cache miss (a 7 minute
+        # build instead of 1). Only the pinned toolchain stays.
+        rustup toolchain list | awk '{print $1}' | grep -v "^${channel}-" | while read -r other; do
+          rustup toolchain uninstall "${other}"
+        done
+        rustup toolchain list
         rustc --version
         cargo --version
 
