@@ -76,3 +76,20 @@ shot wheel-zoom
 key Escape
 idle
 shot back-in-library
+# The picture's bar: the slideshow interval, shuffle, the slideshow and the
+# fade, each pressed twice so the setting ends as it began. No shot: these
+# run for coverage.
+key Return
+idle
+move 640 400
+wait 400
+click 539 759
+click 625 759
+click 963 759
+click 963 759
+click 999 759
+click 999 759
+click 1035 759
+click 1035 759
+key Escape
+idle
