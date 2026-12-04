@@ -6,6 +6,7 @@
 //! ffmpeg command.
 
 use std::ffi::{CStr, CString, c_char, c_double, c_int, c_void};
+use std::path::Path;
 use std::ptr;
 use std::time::{Duration, Instant};
 
@@ -244,6 +245,15 @@ impl Player {
             let rc = unsafe { (p.api.set_option_string)(p.h, k.as_ptr(), v.as_ptr()) };
             if rc < 0 {
                 bail!("mpv option {}: {}", k.to_string_lossy(), err(rc));
+            }
+        }
+        if let Some(lists) = audio_outputs() {
+            let k = cstr("ao");
+            for list in lists {
+                let v = cstr(list);
+                if unsafe { (p.api.set_option_string)(p.h, k.as_ptr(), v.as_ptr()) } >= 0 {
+                    break;
+                }
             }
         }
         let rc = unsafe { (p.api.initialize)(p.h) };
@@ -528,6 +538,41 @@ pub fn probe_duration(path: &std::path::Path) -> Result<f64> {
         }
     }
     bail!("timed out reading the duration")
+}
+
+/// The audio outputs mpv may try, when its own order could hang: with no
+/// PipeWire server, libpipewire sometimes never returns from the failed
+/// connection (it waits on a loop that does not wake), mpv stops, and the
+/// video stays black. PipeWire is left out then, and so is ALSA when its
+/// default device is PipeWire's, which would play nothing anyway. The lists
+/// are tried in turn in case this libmpv lacks some of the outputs.
+fn audio_outputs() -> Option<&'static [&'static str]> {
+    if !cfg!(target_os = "linux") || pipewire_running() {
+        return None;
+    }
+    let alsa_to_pipewire = ["/etc/alsa/conf.d", "/usr/share/alsa/alsa.conf.d"]
+        .iter()
+        .any(|d| Path::new(d).join("99-pipewire-default.conf").exists());
+    Some(if alsa_to_pipewire {
+        &["pulse,jack,sndio", "pulse"]
+    } else {
+        &["pulse,alsa,jack,sndio", "pulse,alsa", "alsa"]
+    })
+}
+
+/// Whether a PipeWire server can be reached: its socket is where libpipewire
+/// looks for it.
+fn pipewire_running() -> bool {
+    let env = |k| std::env::var_os(k).filter(|v| !v.is_empty());
+    let name = env("PIPEWIRE_REMOTE").unwrap_or_else(|| "pipewire-0".into());
+    let name = Path::new(&name);
+    if name.is_absolute() {
+        return name.exists();
+    }
+    ["PIPEWIRE_RUNTIME_DIR", "XDG_RUNTIME_DIR"]
+        .into_iter()
+        .filter_map(env)
+        .any(|dir| Path::new(&dir).join(name).exists())
 }
 
 /// Keeps one silent mpv instance alive for the whole process.
