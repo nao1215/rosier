@@ -264,6 +264,20 @@ pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Option<WindowHandle<PipView
 }
 
 /// Asks KWin to keep the PiP window above others and on every desktop.
+/// The KWin script that keeps the window titled `title` above the others,
+/// on every desktop and out of the task bar.
+fn kwin_script(title: &str) -> String {
+    format!(
+        "for (const w of workspace.windowList()) {{ if (w.caption === {title:?}) {{ w.keepAbove = true; w.onAllDesktops = true; w.skipTaskbar = true; }} }}"
+    )
+}
+
+/// The script id in KWin's reply to loadScript, which looks like "(3,)".
+fn script_id(reply: &str) -> Option<String> {
+    let id: String = reply.chars().filter(|c| c.is_ascii_digit()).collect();
+    (!id.is_empty()).then_some(id)
+}
+
 fn pin_on_kde() {
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE"));
     if !kde {
@@ -272,9 +286,7 @@ fn pin_on_kde() {
     std::thread::spawn(|| {
         // Give the compositor a moment to map the window.
         std::thread::sleep(std::time::Duration::from_millis(400));
-        let script = format!(
-            "for (const w of workspace.windowList()) {{ if (w.caption === {TITLE:?}) {{ w.keepAbove = true; w.onAllDesktops = true; w.skipTaskbar = true; }} }}"
-        );
+        let script = kwin_script(TITLE);
         let path = std::env::temp_dir().join(format!("rosier-pip-{}.js", std::process::id()));
         if std::fs::write(&path, script).is_err() {
             return;
@@ -291,13 +303,32 @@ fn pin_on_kde() {
         let name = "rosier-pip";
         let _ = call("/Scripting", "org.kde.kwin.Scripting.unloadScript", &[name]);
         let path_s = path.to_string_lossy().into_owned();
-        if let Some(out) = call("/Scripting", "org.kde.kwin.Scripting.loadScript", &[&path_s, name]) {
-            // Reply looks like "(3,)": the script id.
-            let id: String = out.chars().filter(|c| c.is_ascii_digit()).collect();
-            if !id.is_empty() {
-                let _ = call(&format!("/Scripting/Script{id}"), "org.kde.kwin.Script.run", &[]);
-            }
+        if let Some(out) = call("/Scripting", "org.kde.kwin.Scripting.loadScript", &[&path_s, name])
+            && let Some(id) = script_id(&out)
+        {
+            let _ = call(&format!("/Scripting/Script{id}"), "org.kde.kwin.Script.run", &[]);
         }
         let _ = std::fs::remove_file(&path);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_kwin_script_pins_only_the_window_with_this_title() {
+        let s = kwin_script(TITLE);
+        assert!(s.contains("w.caption === \"Rosier PiP\""), "{s}");
+        assert!(s.contains("w.keepAbove = true") && s.contains("w.onAllDesktops = true"), "{s}");
+        // A quote in the title stays inside the string literal.
+        assert!(kwin_script("a\"b").contains("=== \"a\\\"b\""));
+    }
+
+    #[test]
+    fn the_script_id_is_read_from_kwins_reply() {
+        assert_eq!(script_id("(3,)\n").as_deref(), Some("3"));
+        assert_eq!(script_id("(42,)").as_deref(), Some("42"));
+        assert_eq!(script_id("()"), None);
+    }
 }
