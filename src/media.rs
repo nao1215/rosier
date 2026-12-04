@@ -67,14 +67,20 @@ pub fn entry(path: PathBuf, metadata: impl FnOnce() -> Option<std::fs::Metadata>
 
 /// Walks `root` in parallel and returns every image and video, sorted by path.
 pub fn scan(root: &Path) -> Vec<Entry> {
-    let mut v: Vec<Entry> = jwalk::WalkDir::new(root)
+    use rayon::prelude::*;
+    // jwalk reads folders in parallel but hands back one folder's files on
+    // one thread, so a folder of 20,000 photos made 20,000 metadata reads in
+    // a row (most of a first scan). They run on every core instead.
+    let files: Vec<PathBuf> = jwalk::WalkDir::new(root)
         .skip_hidden(true)
         .into_iter()
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .filter_map(|e| entry(e.path(), || e.metadata().ok()))
+        .filter(|e| e.file_type().is_file() && kind_of(Path::new(&e.file_name)).is_some())
+        .map(|e| e.path())
         .collect();
-    v.sort_by(|a, b| natural_cmp(&a.path, &b.path));
+    let mut v: Vec<Entry> =
+        files.into_par_iter().filter_map(|p| entry(p.clone(), || std::fs::metadata(&p).ok())).collect();
+    v.par_sort_by(|a, b| natural_cmp(&a.path, &b.path));
     v
 }
 
