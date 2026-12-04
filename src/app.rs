@@ -242,6 +242,8 @@ pub struct Rosier {
     restore: Option<Session>,
     /// A dropped file outside the library: opened once its folder is read.
     open_when_found: Option<(PathBuf, usize)>,
+    /// The command line's picture, decoding since startup (see `Early`).
+    pub(crate) early: Option<crate::viewer::Early>,
     /// The session as last written, so it is written only when it changes.
     saved_session: String,
     ticks: u32,
@@ -269,7 +271,12 @@ pub struct Rosier {
 }
 
 impl Rosier {
-    pub fn new(db_path: PathBuf, initial: Vec<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        db_path: PathBuf,
+        initial: Vec<PathBuf>,
+        early: Option<crate::viewer::Early>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self::spawn_clock(cx);
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         let (pool, done) = thumbpool::Pool::start(cores.saturating_sub(4).max(2));
@@ -344,6 +351,7 @@ impl Rosier {
             ambient_missing: false,
             restore: None,
             open_when_found: None,
+            early,
             saved_session: String::new(),
             ticks: 0,
             watch_unsaved: HashMap::new(),
