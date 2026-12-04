@@ -160,7 +160,7 @@ The videos in the sample library are not third-party footage: each is a slow pan
 
 ## Blender open movies
 
-video.webp, library-video.webp and seek-preview.webp show clips of the Blender Foundation's open movies, cut into one-minute parts.
+video.webp, library-video.webp, seek-preview.webp and motion-photo.webp show clips of the Blender Foundation's open movies, cut into one-minute parts.
 
 | Film | Author | License | Source |
 | --- | --- | --- | --- |
@@ -311,7 +311,7 @@ The two 4K street illustrations in the oneshots-4k folder were made for this REA
 
 ### Comics
 
-The comics folder and comics.webp show episodes 21 to 28 of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0), packed as CBZ files (each episode's title banner left out). Each episode's last page credits everyone who worked on it.
+The comics folder, comics.webp and comics-vertical.webp show episodes 21 to 28 of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0), packed as CBZ files (each episode's title banner left out). Each episode's last page credits everyone who worked on it.
 
 ### Videos
 

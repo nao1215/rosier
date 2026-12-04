@@ -129,5 +129,6 @@ motion-live = LIVE
 book-off = One item at a time
 book-single = One page
 book-spread = Two pages
+book-vertical = Vertical scroll
 book-rtl = Right to left
 book-ltr = Left to right

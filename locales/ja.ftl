@@ -126,5 +126,6 @@ motion-live = LIVE
 book-off = 1 枚ずつ
 book-single = 1 ページ
 book-spread = 見開き
+book-vertical = 縦スクロール
 book-rtl = 右開き
 book-ltr = 左開き

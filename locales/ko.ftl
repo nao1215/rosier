@@ -126,5 +126,6 @@ motion-live = LIVE
 book-off = 한 장씩
 book-single = 한 쪽
 book-spread = 두 쪽 펼침
+book-vertical = 세로 스크롤
 book-rtl = 오른쪽에서 왼쪽
 book-ltr = 왼쪽에서 오른쪽

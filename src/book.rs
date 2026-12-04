@@ -240,27 +240,30 @@ pub struct Layout {
     /// Read right to left, as Japanese manga: in a spread the later page is
     /// on the left.
     pub rtl: bool,
+    /// The pages one under another, scrolled (see strip.rs); `spread`
+    /// does not apply then.
+    pub vertical: bool,
 }
 
 impl Default for Layout {
     fn default() -> Self {
-        Layout { spread: true, rtl: true }
+        Layout { spread: true, rtl: true, vertical: false }
     }
 }
 
 impl Layout {
     pub fn to_bits(self) -> i64 {
-        i64::from(self.spread) | i64::from(self.rtl) << 1
+        i64::from(self.spread) | i64::from(self.rtl) << 1 | i64::from(self.vertical) << 2
     }
 
     pub fn from_bits(v: i64) -> Self {
-        Layout { spread: v & 1 != 0, rtl: v & 2 != 0 }
+        Layout { spread: v & 1 != 0, rtl: v & 2 != 0, vertical: v & 4 != 0 }
     }
 
     /// The first page of the view holding page `p` of `n`: the cover alone,
     /// then pages 1-2, 3-4 and so on.
     pub fn view_start(self, p: usize) -> usize {
-        if !self.spread || p == 0 { p } else { p - (p + 1) % 2 }
+        if !self.two() || p == 0 { p } else { p - (p + 1) % 2 }
     }
 
     /// The pages of the view starting at `start`: one, or two in a spread
@@ -269,7 +272,12 @@ impl Layout {
         if start >= n {
             return Vec::new();
         }
-        if self.spread && start > 0 && start + 1 < n { vec![start, start + 1] } else { vec![start] }
+        if self.two() && start > 0 && start + 1 < n { vec![start, start + 1] } else { vec![start] }
+    }
+
+    /// Two pages side by side.
+    fn two(self) -> bool {
+        self.spread && !self.vertical
     }
 
     /// Where the view `delta` views away from the one starting at `start`
@@ -437,7 +445,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_spread_keeps_the_cover_alone() {
-        let s = Layout { spread: true, rtl: true };
+        let s = Layout { spread: true, rtl: true, vertical: false };
         assert_eq!(s.view(0, 6), [0]);
         assert_eq!(s.view(1, 6), [1, 2]);
         assert_eq!(s.view(5, 6), [5], "a last odd page stays alone");
@@ -450,11 +458,16 @@ pub(crate) mod tests {
         assert_eq!(s.step(3, -1, 6), Some(1));
         assert_eq!(s.step(1, -1, 6), Some(0));
         assert_eq!(s.step(0, -1, 6), None);
-        let one = Layout { spread: false, rtl: false };
+        let one = Layout { spread: false, rtl: false, vertical: false };
         assert_eq!(one.view(3, 6), [3]);
         assert_eq!(one.step(3, 2, 6), Some(5));
         assert_eq!(Layout::from_bits(s.to_bits()), s);
         assert_eq!(Layout::from_bits(one.to_bits()), one);
+        // Vertical scroll goes one page at a time, even from a spread.
+        let v = Layout { vertical: true, ..s };
+        assert_eq!(v.view(1, 6), [1]);
+        assert_eq!(v.step(1, 1, 6), Some(2));
+        assert_eq!(Layout::from_bits(v.to_bits()), v);
     }
 
     #[test]

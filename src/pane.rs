@@ -138,6 +138,22 @@ pub struct Pane {
     pub motion_frame: Option<Arc<RenderImage>>,
     /// Book views decoded ahead, at most two.
     pub book_ready: Vec<(BookKey, Ready)>,
+    /// Vertical scroll (strip.rs): how far the top page has scrolled above
+    /// the pane, the pages decoded for it, those being decoded, and the
+    /// height over width of every page seen, so the column keeps its length.
+    pub scroll: f32,
+    pub strip: Vec<StripPage>,
+    pub strip_loading: Vec<PathBuf>,
+    pub aspects: std::collections::HashMap<PathBuf, f32>,
+}
+
+/// A page decoded for vertical scroll.
+pub struct StripPage {
+    pub path: PathBuf,
+    pub image: Arc<RenderImage>,
+    /// Its blurred strip for the glass controls.
+    pub glass: crate::turbo::Bgra,
+    pub full: (u32, u32),
 }
 
 /// A book view's pages, direction and decode size.
@@ -197,6 +213,10 @@ impl Pane {
             auto_step: false,
             auto_step_next: false,
             book_ready: Vec::new(),
+            scroll: 0.0,
+            strip: Vec::new(),
+            strip_loading: Vec::new(),
+            aspects: std::collections::HashMap::new(),
         }
     }
 

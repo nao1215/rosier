@@ -167,6 +167,7 @@ impl Rosier {
             pane.reset_view();
         }
         pane.drag = None;
+        pane.scroll = 0.0;
         pane.generation += 1;
         pane.shown_at = Instant::now();
         let generation = pane.generation;
@@ -262,6 +263,14 @@ impl Rosier {
     /// Shows pane `ix`'s book view, if it is in one: from the views decoded
     /// ahead, or decoded now. Returns whether it was a book view.
     pub(crate) fn show_book(&mut self, ix: usize, generation: u64, cx: &mut Context<Self>) -> bool {
+        if self.strip_at(ix).is_some() {
+            self.panes[ix].shown = None;
+            // Stepping back into a book lands on its last page: keep the
+            // column within its end.
+            self.scroll_strip(ix, 0.0, cx);
+            return true;
+        }
+        self.clear_strip(ix, cx);
         let Some((pages, rtl)) = self.book_view(ix) else { return false };
         let long = page_long(&self.panes[ix], pages.len());
         self.panes[ix].shown = None;
@@ -408,6 +417,10 @@ impl Rosier {
     /// Zooms pane `ix` by `factor` around `at` (relative to the pane's
     /// center), decoding the image sharper once zoomed past its decode.
     pub(crate) fn zoom_pane(&mut self, ix: usize, factor: f32, at: (f32, f32), cx: &mut Context<Self>) {
+        // A column of pages does not zoom.
+        if self.strip_at(ix).is_some() {
+            return;
+        }
         if let Some(need) = self.panes[ix].zoom_by(factor, at) {
             self.sharpen(ix, need, cx);
         }
@@ -596,6 +609,26 @@ impl Rosier {
         if p.items.is_empty() {
             return;
         }
+        // Vertical scroll moves most of a pane down or up; past either end,
+        // the next or previous item.
+        if let Some((_, n)) = self.strip_at(ix) {
+            let h = self.panes[ix].rect.3;
+            if !self.scroll_strip(ix, delta as f32 * h * 0.85, cx) {
+                return;
+            }
+            let p = &mut self.panes[ix];
+            match (p.book.is_some(), delta > 0) {
+                (true, fwd) => {
+                    p.step(delta.signum(), &mut self.rng);
+                    p.page = if fwd { 0 } else { usize::MAX };
+                }
+                (false, true) => p.pos = 0,
+                (false, false) => p.pos = n - 1,
+            }
+            self.load_current(ix, cx);
+            return;
+        }
+        let p = &mut self.panes[ix];
         // Book view turns pages: one or two at a time, the cover alone.
         if let Some(layout) = p.layout
             && !(p.shuffle && p.book.is_none())
@@ -724,8 +757,11 @@ impl Rosier {
             return;
         };
         // A book is always read as a book: "off" is one page at a time.
-        let layout =
-            if in_book { Some(layout.unwrap_or(crate::book::Layout { spread: false, rtl: true })) } else { layout };
+        let layout = if in_book {
+            Some(layout.unwrap_or(crate::book::Layout { spread: false, rtl: true, vertical: false }))
+        } else {
+            layout
+        };
         match layout {
             Some(l) => self.layouts.insert(key.clone(), l),
             None => self.layouts.remove(&key),
@@ -746,10 +782,181 @@ impl Rosier {
     pub(crate) fn toggle_book(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get(ix) else { return };
         let next = match (p.book.is_some(), p.layout) {
-            (true, Some(l)) => Some(crate::book::Layout { spread: !l.spread, ..l }),
+            (true, Some(l)) => Some(crate::book::Layout { spread: !l.spread || l.vertical, vertical: false, ..l }),
             (_, Some(_)) => None,
             (_, None) => Some(crate::book::Layout::default()),
         };
         self.set_layout(ix, next, cx);
+    }
+}
+
+/// A page of a column on screen: its top, its height, and its picture once
+/// decoded.
+pub(crate) type StripShown = (f32, f32, Option<Arc<RenderImage>>);
+
+/// Vertical scroll: the pages of a book one under another (strip.rs).
+impl Rosier {
+    /// The top page of pane `ix`'s column and how many pages it has, when
+    /// the pane scrolls its book vertically.
+    pub(crate) fn strip_at(&self, ix: usize) -> Option<(usize, usize)> {
+        let p = self.panes.get(ix)?;
+        if !p.layout?.vertical || (p.shuffle && p.book.is_none()) {
+            return None;
+        }
+        match &p.book {
+            Some((_, pages)) => Some((p.page, pages.len())),
+            None => {
+                let first = self.lib.entries.get(*p.items.get(p.pos)?)?;
+                (first.kind == Kind::Image).then_some((p.pos, p.items.len()))
+            }
+        }
+    }
+
+    /// Page `k` of pane `ix`'s column.
+    pub(crate) fn strip_entry(&self, ix: usize, k: usize) -> Option<Entry> {
+        let p = &self.panes[ix];
+        match &p.book {
+            Some((b, pages)) => Some(crate::book::page_entry(&self.lib.entries[*b], pages.get(k)?)),
+            None => self.lib.entries.get(*p.items.get(k)?).cloned(),
+        }
+    }
+
+    /// The height of page `k` in a column `cw` wide: as decoded, or a
+    /// common page's until it is.
+    fn strip_height(&self, ix: usize, k: usize, cw: f32) -> f32 {
+        let aspect = self
+            .strip_entry(ix, k)
+            .and_then(|e| self.panes[ix].aspects.get(&e.path).copied())
+            .unwrap_or(crate::strip::GUESS);
+        cw * aspect
+    }
+
+    /// The pages pane `ix` shows in its column: page, top, height, and the
+    /// picture once decoded. The column is `cw` wide.
+    pub(crate) fn strip_visible(&self, ix: usize) -> Option<(f32, Vec<StripShown>)> {
+        let (top, n) = self.strip_at(ix)?;
+        let p = &self.panes[ix];
+        let (_, _, w, h) = p.rect;
+        let cw = crate::strip::column(w, h);
+        let pos = crate::strip::Pos { top, offset: p.scroll };
+        let shown = crate::strip::visible(pos, n, h, |k| self.strip_height(ix, k, cw));
+        let pages = shown
+            .into_iter()
+            .map(|(k, y, ph)| {
+                let image = self
+                    .strip_entry(ix, k)
+                    .and_then(|e| p.strip.iter().find(|s| s.path == e.path))
+                    .map(|s| s.image.clone());
+                (y, ph, image)
+            })
+            .collect();
+        Some((cw, pages))
+    }
+
+    /// Scrolls pane `ix`'s column by `dy` pixels (down when positive).
+    /// Returns whether it stopped at the top or the end.
+    pub(crate) fn scroll_strip(&mut self, ix: usize, dy: f32, cx: &mut Context<Self>) -> bool {
+        let Some((top, n)) = self.strip_at(ix) else { return true };
+        let (_, _, w, h) = self.panes[ix].rect;
+        let cw = crate::strip::column(w, h);
+        let pos = crate::strip::Pos { top, offset: self.panes[ix].scroll };
+        let (pos, stopped) = crate::strip::scroll(pos, dy, n, h, |k| self.strip_height(ix, k, cw));
+        let p = &mut self.panes[ix];
+        if p.book.is_some() {
+            p.page = pos.top;
+        } else {
+            p.pos = pos.top;
+        }
+        p.scroll = pos.offset;
+        self.fill_strip(ix, cx);
+        cx.notify();
+        stopped
+    }
+
+    /// Keeps the pages on screen and around them decoded for pane `ix`'s
+    /// column, lets go of the others, and puts the top page under the glass
+    /// controls.
+    pub(crate) fn fill_strip(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some((top, n)) = self.strip_at(ix) else { return };
+        let (_, _, w, h) = self.panes[ix].rect;
+        let cw = crate::strip::column(w, h);
+        let pos = crate::strip::Pos { top, offset: self.panes[ix].scroll };
+        let last = crate::strip::visible(pos, n, h, |k| self.strip_height(ix, k, cw)).last().map_or(top, |v| v.0);
+        let lo = top.saturating_sub(crate::strip::BEHIND);
+        let hi = (last + crate::strip::AHEAD).min(n.saturating_sub(1));
+        // Nearest first: the top page, the rest on screen, then ahead.
+        let want: Vec<Entry> = (top..=hi).chain(lo..top).filter_map(|k| self.strip_entry(ix, k)).collect();
+        let px_scale = self.panes[ix].px_size.0 as f32 / w.max(1.0);
+        let p = &mut self.panes[ix];
+        let mut gone = Vec::new();
+        p.strip.retain(|s| {
+            let keep = want.iter().any(|e| e.path == s.path);
+            if !keep {
+                gone.push(s.image.clone());
+            }
+            keep
+        });
+        // The top page under the glass controls.
+        if let Some(s) = want.first().and_then(|e| p.strip.iter().find(|s| s.path == e.path))
+            && !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &s.image))
+        {
+            p.glass_src = Some(s.glass.clone());
+            p.full = s.full;
+            if let Some(old) = p.frame.replace(s.image.clone()) {
+                gone.push(old);
+            }
+        }
+        let p = &self.panes[ix];
+        gone.retain(|g| {
+            !p.strip.iter().any(|s| Arc::ptr_eq(&s.image, g)) && !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, g))
+        });
+        drop_images(gone, cx);
+        self.refresh_glass(ix, cx);
+        for e in want {
+            let p = &mut self.panes[ix];
+            if e.kind != Kind::Image || p.strip.iter().any(|s| s.path == e.path) || p.strip_loading.contains(&e.path) {
+                continue;
+            }
+            p.strip_loading.push(e.path.clone());
+            // Wide enough for the column; a tall page needs a longer side.
+            let aspect = p.aspects.get(&e.path).copied().unwrap_or(crate::strip::GUESS).max(1.0);
+            let long = (cw * px_scale * aspect).clamp(256.0, 16384.0) as u32;
+            cx.spawn(async move |this, cx| {
+                let path = e.path.clone();
+                let res = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let d = thumb::decode_image(&e, long)?;
+                        let glass = glass::strip(&d.image);
+                        let full = d.full;
+                        let image = to_render_image(d.image).ok_or_else(|| anyhow::anyhow!("cannot draw the page"))?;
+                        anyhow::Ok(crate::pane::StripPage { path: e.path, image, glass, full })
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    let Some(p) = this.panes.get_mut(ix) else { return };
+                    p.strip_loading.retain(|q| *q != path);
+                    let Ok(page) = res else { return };
+                    p.aspects.insert(path, page.full.1 as f32 / page.full.0.max(1) as f32);
+                    if this.strip_at(ix).is_none() {
+                        cx.drop_image(page.image, None);
+                        return;
+                    }
+                    this.panes[ix].strip.push(page);
+                    this.fill_strip(ix, cx);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// Lets go of the pages decoded for vertical scroll.
+    pub(crate) fn clear_strip(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let p = &mut self.panes[ix];
+        let frame = p.frame.clone();
+        let gone: Vec<_> =
+            p.strip.drain(..).map(|s| s.image).filter(|i| !frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, i))).collect();
+        drop_images(gone, cx);
     }
 }
