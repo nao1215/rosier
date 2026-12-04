@@ -30,3 +30,16 @@ key bracketright bracketleft
 move 640 400
 wait 600
 shot keys
+# The wheel over the seek bar and the volume knob; chapters, the audio and
+# subtitle keys, and F11 in and out of full screen. No shot: these run for
+# coverage.
+wheel 500 759 1
+wheel 500 759 -1
+wheel 1015 759 -1
+wheel 1015 759 1
+key Next Prior c a
+key F11
+wait 600
+key F11
+wait 600
+idle
