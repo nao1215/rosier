@@ -9,6 +9,9 @@ Example: bench.py open.json 10 "rosier|rosier {}|photo-12mp.jpg|open" "qimgv|qim
 
 The screen is captured with grim every frame; a run ends when nothing has
 changed for 2 s, and its time is the first capture equal to the final one.
+A run still changing (or still empty) after 30 s (a picture) or 180 s (a
+folder) is recorded as null; after two in a row that viewer's remaining runs
+are skipped.
 Needs labwc, Xwayland, grim, wlr-randr, numpy and Pillow. BENCH_DIR (default:
 the current directory) holds the run's files; VK_ICD_FILENAMES picks the
 Vulkan driver.
@@ -59,19 +62,23 @@ def run_once(cmd, path, xd, wenv, settle=2.0, limit=120.0, home=None):
     frames = []
     t0 = time.monotonic()
     p = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    last_change = t0
+    last_change = None
     while True:
         t = time.monotonic() - t0
         a = shot(wenv)
         if frames and not same(a, frames[-1][1]):
             last_change = time.monotonic()
         frames.append((t, a))
-        if t > 1.0 and time.monotonic() - last_change > settle:
+        # Settled only once the screen has changed at all: a viewer slow to
+        # map its window would otherwise end the run on the empty screen.
+        if last_change is not None and t > 1.0 and time.monotonic() - last_change > settle:
             break
         if t > limit:
             break
     final = frames[-1][1]
-    done = next(t for t, a in frames if same(a, final))
+    # Still changing (or never drawn) at the limit: no time, recorded as null.
+    timed_out = t > limit
+    done = None if timed_out else next(t for t, a in frames if same(a, final))
     try:
         os.killpg(p.pid, signal.SIGKILL)
     except ProcessLookupError:
@@ -84,30 +91,41 @@ def run_once(cmd, path, xd, wenv, settle=2.0, limit=120.0, home=None):
 
 def main():
     out, runs = sys.argv[1], int(sys.argv[2])
+    cases = [c.split("|") for c in sys.argv[3:]]
+    load = os.getloadavg()[0]
+    if load > 1.5:
+        print(f"warning: load average {load:.1f} before the first run; other work will skew the times", flush=True)
     comp, xd, wenv = start_compositor()
     results = json.load(open(out)) if os.path.exists(out) else {}
+    times = [[] for _ in cases]
+    loads = [[] for _ in cases]
+    # "-warm": one untimed run fills the caches, then every run reuses them.
+    homes = [tempfile.mkdtemp(prefix="vb-warm-") if kind.endswith("-warm") else None for _, _, _, kind in cases]
     try:
-        for case in sys.argv[3:]:
-            name, cmd, path, kind = case.split("|")
-            times = []
-            # "-warm": one untimed run fills the caches, then every run reuses them.
-            home = None
-            if kind.endswith("-warm"):
-                home = tempfile.mkdtemp(prefix="vb-warm-")
+        for (name, cmd, path, kind), home in zip(cases, homes):
+            if home:
                 run_once(cmd, path, xd, wenv, limit=180.0, home=home)
-            for k in range(runs):
+        # Round k runs every viewer once, so a burst of other work on the
+        # machine slows all of them instead of one viewer's ten runs.
+        for k in range(runs):
+            for i, ((name, cmd, path, kind), home) in enumerate(zip(cases, homes)):
+                if times[i][-2:] == [None, None]:
+                    continue  # timed out twice in a row; the rest would as well
+                loads[i].append(round(os.getloadavg()[0], 2))
                 t, final = run_once(cmd, path, xd, wenv, limit=180.0 if kind.startswith("folder") else 30.0, home=home)
-                times.append(round(t, 3))
+                times[i].append(None if t is None else round(t, 3))
                 if k == 0:
                     from PIL import Image
                     Image.fromarray(final.astype(np.uint8)).save(f"{B}/final-{name}-{kind}-{os.path.basename(path)}.png")
-                print(name, kind, os.path.basename(path), k, f"{t:.3f}", flush=True)
-            if home:
-                shutil.rmtree(home, ignore_errors=True)
-            results.setdefault(kind, {}).setdefault(os.path.basename(path), {})[name] = times
-            json.dump(results, open(out, "w"), indent=1)
+                print(name, kind, os.path.basename(path), k, "timeout" if t is None else f"{t:.3f}", f"load {loads[i][-1]}", flush=True)
+                results.setdefault(kind, {}).setdefault(os.path.basename(path), {})[name] = times[i]
+                results.setdefault("load", {}).setdefault(kind, {}).setdefault(os.path.basename(path), {})[name] = loads[i]
+                json.dump(results, open(out, "w"), indent=1)
     finally:
         comp.kill()
+        for home in homes:
+            if home:
+                shutil.rmtree(home, ignore_errors=True)
 
 if __name__ == "__main__":
     main()
