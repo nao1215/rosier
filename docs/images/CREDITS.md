@@ -142,25 +142,24 @@ Photos from Unsplash under the [Unsplash License](https://unsplash.com/license) 
 
 ## Video clips
 
-The videos in the sample library are not third-party footage: each is a slow pan made with ffmpeg from one of the photos above, so that photo's author and license apply.
+Besides the Blender open movies below, the videos folder of the sample library holds slow pans made with ffmpeg (scripts/screens/readme/films.py) from photos above, so each photo's author and license apply. They show in pip.webp and library-video.webp.
 
 | Clip | Made from | Author | License | Source |
 | --- | --- | --- | --- | --- |
-| Videos/Sea & Sky/Grand_Canyon_sunset_panorama_4k_wide.mp4 | Grand Canyon South Rim at Sunset.jpg | Mgimelfarb | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) | <https://commons.wikimedia.org/wiki/File:Grand_Canyon_South_Rim_at_Sunset.jpg> |
-| Videos/Sea & Sky/Itsukushima_torii_sunset_pan_4k.mp4 | Itsukushima-jinja torii at sunset, Miyajima, Japan, 20240816 1812 4144.jpg | Jakub Hałun | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:Itsukushima-jinja_torii_at_sunset,_Miyajima,_Japan,_20240816_1812_4144.jpg> |
-| Videos/Sea & Sky/La_Silla_cloudscape_1080p.mp4 | A 360 degree panorama of a unique cloudscape over La Silla.jpg | ESO/F. Kamphues | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:A_360_degree_panorama_of_a_unique_cloudscape_over_La_Silla.jpg> |
-| Videos/Sea & Sky/Paijanne_sunset_pan_1080p.mp4 | Päijänne and päijätsalo.jpg | Joonas Lyytinen | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) | <https://commons.wikimedia.org/wiki/File:P%C3%A4ij%C3%A4nne_and_p%C3%A4ij%C3%A4tsalo.jpg> |
-| Videos/Sea & Sky/Sete_sunset_pan_4k.mp4 | Sète's sunset.jpg | Christian Ferrer | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:S%C3%A8te%27s_sunset.jpg> |
-| Videos/Sea & Sky/West_Bay_Cliffs_pan_4k.mp4 | West Bay Cliffs1.jpg | Jorge Franganillo | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:West_Bay_Cliffs1.jpg> |
-| Videos/Travel/Annapurna_panorama_pan_4k_wide.mp4 | Snowy Annapurna Range - panorama.jpg | Ali Sabbagh | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) | <https://commons.wikimedia.org/wiki/File:Snowy_Annapurna_Range_-_panorama.jpg> |
-| Videos/Travel/Himalayas_Nepal_pan_4k.mp4 | Himalayas, Nepal.jpg | Vyacheslav Argenberg | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:Himalayas,_Nepal.jpg> |
-| Videos/Travel/Kirkjufell_pan_4k.mp4 | Kirkjufell, Iceland, 20240714 1631 0713.jpg | Jakub Hałun | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:Kirkjufell,_Iceland,_20240714_1631_0713.jpg> |
-| Videos/Travel/Lake_Sherburne_panorama_1080p.mp4 | Lake-sherburne-964855.jpg | GlacierNPS | Public domain | <https://commons.wikimedia.org/wiki/File:Lake-sherburne-964855.jpg> |
-| Videos/Travel/Stuor_Dahta_lake_pan_4k.mp4 | Stuor Dáhtá lake along the Kungsleden trail during golden hour in Kvikkjokk-Kabla fjällurskog (DSCF2557).jpg | Trougnouf (Benoit Brummer) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:Stuor_D%C3%A1ht%C3%A1_lake_along_the_Kungsleden_trail_during_golden_hour_in_Kvikkjokk-Kabla_fj%C3%A4llurskog_(DSCF2557).jpg> |
+| videos/Sea & Sky/Aresquiers_beach_sunset_pan.mp4 | Sunset on the Aresquiers beach.jpg | Christian Ferrer | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:Sunset_on_the_Aresquiers_beach.jpg> |
+| videos/Sea & Sky/Coal_Oil_Point_sunset_pan.mp4 | Sunset at Coal Oil Point.jpg | Glenn Beltz | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:Sunset_at_Coal_Oil_Point.jpg> |
+| videos/Sea & Sky/Grand_Canyon_sunset_pan.mp4 | Grand Canyon South Rim at Sunset.jpg | Mgimelfarb | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) | <https://commons.wikimedia.org/wiki/File:Grand_Canyon_South_Rim_at_Sunset.jpg> |
+| videos/Sea & Sky/Itsukushima_torii_sunset_pan.mp4 | Itsukushima-jinja torii at sunset, Miyajima, Japan, 20240816 1812 4144.jpg | Jakub Hałun | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:Itsukushima-jinja_torii_at_sunset,_Miyajima,_Japan,_20240816_1812_4144.jpg> |
+| videos/Sea & Sky/Paijanne_sunset_pan.mp4 | Päijänne and päijätsalo.jpg | Joonas Lyytinen | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) | <https://commons.wikimedia.org/wiki/File:P%C3%A4ij%C3%A4nne_and_p%C3%A4ij%C3%A4tsalo.jpg> |
+| videos/Sea & Sky/Sete_sunset_pan.mp4 | Sète's sunset.jpg | Christian Ferrer | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:S%C3%A8te%27s_sunset.jpg> |
+| videos/Travel/Annapurna_panorama_pan.mp4 | Snowy Annapurna Range - panorama.jpg | Ali Sabbagh | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) | <https://commons.wikimedia.org/wiki/File:Snowy_Annapurna_Range_-_panorama.jpg> |
+| videos/Travel/Himalayas_Nepal_pan.mp4 | Himalayas, Nepal.jpg | Vyacheslav Argenberg | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:Himalayas,_Nepal.jpg> |
+| videos/Travel/Kirkjufell_pan.mp4 | Kirkjufell, Iceland, 20240714 1631 0713.jpg | Jakub Hałun | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:Kirkjufell,_Iceland,_20240714_1631_0713.jpg> |
+| videos/Travel/West_Bay_Cliffs_pan.mp4 | West Bay Cliffs1.jpg | Jorge Franganillo | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | <https://commons.wikimedia.org/wiki/File:West_Bay_Cliffs1.jpg> |
 
 ## Blender open movies
 
-video.webp, library-video.webp, seek-preview.webp and motion-photo.webp show clips of the Blender Foundation's open movies, cut into one-minute parts.
+tour.webp, video.webp, seek-preview.webp, library-video.webp and motion-photo.webp show the Blender Foundation's open movies, downloaded from download.blender.org (720p) and cut into one-minute parts. The motion photo in the phone folder is a still and a few seconds of Big Buck Bunny.
 
 | Film | Author | License | Source |
 | --- | --- | --- | --- |
@@ -199,9 +198,9 @@ Unsplash photos, [Unsplash License](https://unsplash.com/license):
 - <https://unsplash.com/photos/Ef3AOkt6hHg>
 - <https://unsplash.com/photos/x-5gD8z8d0o>
 
-## Sample library from v0.4 on
+## Sample library
 
-The top recording (tour.webp), the gallery pictures added in v0.4 (library, owls, compare, info, picture-4k) and comics.webp are taken from one sample library. Its photos come from Wikimedia Commons, listed by folder below. The photo book in the books folder is a CBZ made from the first 13 Atacama photos, each cropped to a portrait page.
+All the README pictures but library-23k.webp are taken from one sample library (put together by scripts/screens/readme/library.py). Its folders flowers, portraits and sea hold photos listed above under Flowers, Portraits and Sea & Sky (sea also holds West Bay Cliffs1.jpg from Travel); its videos folder holds the clips above. The other folders hold the pictures listed below. The photo book in the books folder is a CBZ made from the first 13 Atacama photos, each cropped to a portrait page.
 
 ### Flowers and fruit (transparent backgrounds)
 
@@ -315,4 +314,4 @@ The comics folder, comics.webp and comics-vertical.webp show episodes 21 to 28 o
 
 ### Videos
 
-The videos folder holds clips of Big Buck Bunny and Sintel, credited under Blender open movies above.
+The videos folder holds the one-minute parts of Big Buck Bunny, Sintel and Tears of Steel and the slow pans, credited under Blender open movies and Video clips above.
