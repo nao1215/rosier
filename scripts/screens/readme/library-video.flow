@@ -1,0 +1,27 @@
+# library-video.webp: resting the pointer on a video tile plays it, muted;
+# tiles show each length, and Continue watching lists videos stopped part way.
+session scope-folder @LIB@/videos
+session sort date
+idle
+# Twelve seconds of a one-minute clip, so Continue watching lists it
+# (the first 10 s are not kept).
+key Down Down Right Right Return
+idle
+wait 12000
+key Escape
+idle
+move 900 12
+wait 1000
+record hover
+wait 800
+move 391 175
+wait 2500
+move 1138 424
+wait 2500
+move 640 175
+wait 2500
+move 391 673
+wait 2500
+click 90 216
+wait 2500
+stop

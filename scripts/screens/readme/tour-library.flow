@@ -1,0 +1,22 @@
+# The tour's first part: the library sorted by Modified, scrolled down and
+# back up.
+session sort date
+idle
+# The same scrolling once unrecorded, so its thumbnails are made.
+wheel 760 400 5
+idle
+wheel 760 400 5
+idle
+wheel 760 400 -10
+idle
+move 900 12
+wait 500
+record browse
+wait 1500
+wheel 760 400 5
+wait 1200
+wheel 760 400 5
+wait 1200
+wheel 760 400 -10
+wait 1500
+stop

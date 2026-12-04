@@ -1,0 +1,12 @@
+# picture-4k.jpg and picture-4k-zoomed.jpg: a 4K illustration, then zoomed
+# into her face with Ctrl + wheel.
+session player 1
+session pane-folder @LIB@/oneshots-4k
+session file @LIB@/oneshots-4k/taisho_street_4k.png
+idle
+wait 3000
+shot whole
+ctrlwheel 545 140 -5
+idle
+wait 3000
+shot zoomed

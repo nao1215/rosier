@@ -1,0 +1,15 @@
+# library.jpg: the library sorted by Modified opens on a mix of everything
+# (library.py gives the files their times).
+session sort date
+idle
+move 900 12
+wait 300
+shot library
+# owls.jpg: one folder, by name.
+click 885 772
+idle
+click 82 535
+idle
+move 900 12
+wait 300
+shot owls
