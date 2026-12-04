@@ -135,32 +135,57 @@ pub fn segmented() -> Div {
         .border_color(theme::line())
 }
 
-/// Who draws the window's title bar. GNOME, and elementary's Pantheon on the
-/// same compositor, never draw one for Wayland apps, so rosier draws its own
-/// there. Everywhere else the desktop's title bar stays.
+/// rosier draws its own title bar on every system, so the window looks the
+/// same everywhere instead of wearing each desktop's (KDE's was a light gray
+/// strip over the dark window). On Linux the desktop is asked to leave it to
+/// rosier; an X11 session without a compositor, or a Wayland compositor that
+/// insists, keeps its own, and rosier then draws none (see `own_titlebar`).
+/// macOS and Windows hide theirs through `TitlebarOptions::appears_transparent`.
 pub fn decorations() -> gpui::WindowDecorations {
-    let gnome_like = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| {
-        let d = d.to_ascii_uppercase();
-        ["GNOME", "PANTHEON"].iter().any(|n| d.contains(n))
-    });
-    if gnome_like && std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        gpui::WindowDecorations::Client
-    } else {
-        gpui::WindowDecorations::Server
+    gpui::WindowDecorations::Client
+}
+
+/// The title bar options for the main window: the system's is hidden and
+/// rosier's drawn in its place. macOS keeps its traffic lights, set in the
+/// middle of rosier's bar.
+pub fn titlebar_options() -> gpui::TitlebarOptions {
+    gpui::TitlebarOptions {
+        title: Some(crate::i18n::t("app.title").into()),
+        appears_transparent: true,
+        traffic_light_position: Some(gpui::point(px(12.0), px((TITLEBAR_H - 14.0) / 2.0))),
     }
+}
+
+/// Whether rosier draws the title bar of `window` now: always on macOS and
+/// Windows, on Linux when the desktop left it to rosier; never in full screen.
+pub fn own_titlebar(window: &Window) -> bool {
+    let left_to_us = cfg!(any(target_os = "macos", target_os = "windows"))
+        || matches!(window.window_decorations(), gpui::Decorations::Client { .. });
+    left_to_us && !window.is_fullscreen()
+}
+
+/// Whether rosier has to provide resize handles: only where it took the
+/// decorations from a Linux desktop (macOS and Windows keep their borders).
+pub fn own_resize_edges(window: &Window) -> bool {
+    cfg!(target_os = "linux") && own_titlebar(window)
 }
 
 /// Height of the title bar rosier draws when the desktop does not.
 pub const TITLEBAR_H: f32 = 36.0;
 
-/// A title bar for desktops that leave it to the app (GNOME on Wayland):
-/// the name, and minimize, maximize and close. Drag to move, double-click
-/// to maximize, right-click for the window menu.
+/// rosier's title bar: the name, and minimize, maximize and close. Drag to
+/// move, double-click to maximize, right-click for the window menu. On
+/// Windows each part also tells the system what it is, so snapping and the
+/// system menu work; on macOS the system's traffic lights take the left end
+/// and rosier draws no buttons of its own.
 pub fn titlebar(window: &Window) -> AnyElement {
+    use gpui::WindowControlArea as Area;
     let maximized = window.is_maximized();
-    let control = |id: &'static str, ic: Icon| {
+    let mac = cfg!(target_os = "macos");
+    let control = |id: &'static str, ic: Icon, area: Area| {
         div()
             .id(id)
+            .window_control_area(area)
             .size(px(26.0))
             .flex()
             .items_center()
@@ -191,6 +216,7 @@ pub fn titlebar(window: &Window) -> AnyElement {
             }
         })
         .on_mouse_down(MouseButton::Right, |ev, window, _| window.show_window_menu(ev.position))
+        .window_control_area(Area::Drag)
         .child(div().w(px(84.0)))
         .child(
             div()
@@ -201,20 +227,14 @@ pub fn titlebar(window: &Window) -> AnyElement {
                 .text_color(theme::text_dim())
                 .child(crate::i18n::t("app.title")),
         )
-        .child(
-            div()
-                .w(px(84.0))
-                .flex()
-                .flex_row()
-                .justify_end()
-                .gap_1()
-                .child(control("tb-min", Icon::Minus).on_click(|_, window, _| window.minimize_window()))
+        .child(div().w(px(84.0)).flex().flex_row().justify_end().gap_1().when(!mac, |d| {
+            d.child(control("tb-min", Icon::Minus, Area::Min).on_click(|_, window, _| window.minimize_window()))
                 .child(
-                    control("tb-max", if maximized { Icon::Split1 } else { Icon::Fullscreen })
+                    control("tb-max", if maximized { Icon::Split1 } else { Icon::Fullscreen }, Area::Max)
                         .on_click(|_, window, _| window.zoom_window()),
                 )
-                .child(control("tb-close", Icon::Close).on_click(|_, _, cx| cx.quit())),
-        )
+                .child(control("tb-close", Icon::Close, Area::Close).on_click(|_, _, cx| cx.quit()))
+        }))
         .into_any_element()
 }
 

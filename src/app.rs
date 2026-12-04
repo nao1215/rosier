@@ -1763,9 +1763,8 @@ impl Rosier {
 
 impl Render for Rosier {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // GNOME (and other desktops without server-side decorations) leave
-        // the title bar to the app; draw one, except in full screen.
-        let csd = matches!(window.window_decorations(), gpui::Decorations::Client { .. }) && !window.is_fullscreen();
+        // rosier draws its own title bar (see ui::decorations).
+        let csd = ui::own_titlebar(window);
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
         let body = match self.screen {
             Screen::Onboarding => self.render_onboarding(cx),
@@ -1788,6 +1787,6 @@ impl Render for Rosier {
             .child(div().relative().flex_grow().min_h_0().child(body))
             .children(help)
             .children(sponsor)
-            .children(csd.then(|| ui::resize_edges(window)).into_iter().flatten())
+            .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
     }
 }
