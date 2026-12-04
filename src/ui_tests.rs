@@ -973,7 +973,10 @@ fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
     let i = found.expect("the rescan finds the GIF");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.panes[0].frame.as_ref().unwrap().frame_count()), 4);
+    // The first frame shows at once; every frame follows.
+    let frames = h.wait_for(|r| r.panes[0].frame.as_ref().map(|f| f.frame_count()).filter(|n| *n > 1));
+    assert_eq!(frames, Some(4));
+    assert!(h.read(|r| !r.panes[0].partial));
     assert_eq!(h.read(|r| r.panes[0].full), (40, 20));
 }
 

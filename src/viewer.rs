@@ -58,12 +58,14 @@ impl Early {
 }
 
 /// Decodes entry `i` for the viewer, with its glass strip.
+/// An animation comes as its first frame (`partial`); `show_ready` decodes
+/// the rest.
 pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<Ready> {
-    let d = thumb::decode_image(e, long)?;
+    let d = thumb::decode_first(e, long)?;
     let strip = glass::strip(&d.image);
-    let full = d.full;
+    let (full, partial) = (d.full, d.more);
     let image = render_decoded(d).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
-    Ok(Ready { entry: i, long, image, strip, full })
+    Ok(Ready { entry: i, long, image, strip, full, partial })
 }
 
 /// Decodes the pages of a book view and puts them side by side.
@@ -91,7 +93,7 @@ pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32) 
     let image = crate::book::join_pages(decoded, rtl);
     let strip = glass::strip(&image);
     let image = to_render_image(image).ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
-    Ok(Ready { entry: usize::MAX, long, image, strip, full })
+    Ok(Ready { entry: usize::MAX, long, image, strip, full, partial: false })
 }
 
 /// What a decoded book view shows: its pages, direction and size.
@@ -170,8 +172,14 @@ impl Rosier {
         if let (Some(entry), Some(image), Some(strip)) = (pane.shown.take(), &pane.frame, &pane.glass_src)
             && !pane.is_ready(entry)
         {
-            let r =
-                Ready { entry, long: pane.decoded_long, image: image.clone(), strip: strip.clone(), full: pane.full };
+            let r = Ready {
+                entry,
+                long: pane.decoded_long,
+                image: image.clone(),
+                strip: strip.clone(),
+                full: pane.full,
+                partial: pane.partial,
+            };
             let evicted = pane.keep(r);
             drop_images(evicted, cx);
         }
@@ -360,6 +368,7 @@ impl Rosier {
         pane.shown = Some(r.entry);
         pane.decoded_long = r.long;
         pane.full = r.full;
+        pane.partial = r.partial;
         pane.glass_src = Some(r.strip);
         pane.shown_at = Instant::now();
         let old = pane.frame.replace(r.image);
@@ -382,13 +391,20 @@ impl Rosier {
         // A locked, zoomed-in view: decode the new picture as sharp as the
         // zoom needs, and cut its full-size part past 8K.
         let pane = &self.panes[ix];
+        let mut sharpening = false;
         if pane.zoom > 1.0 {
             let need = ((view_long(pane) as f32) * pane.zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
             if need > pane.decoded_long + pane.decoded_long / 4 {
                 self.panes[ix].decoded_long = need;
                 self.sharpen(ix, need, cx);
+                sharpening = true;
             }
             self.update_detail(ix, cx);
+        }
+        // An animation shows its first frame at once; every frame follows.
+        if r.partial && !sharpening {
+            let long = self.panes[ix].decoded_long;
+            self.sharpen(ix, long, cx);
         }
         if !self.panes[ix].has_motion {
             self.start_motion(ix, cx);
@@ -634,6 +650,7 @@ impl Rosier {
                 let Some(pane) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
                 if let Ok(image) = res {
                     swap_image(&mut pane.frame, image, cx);
+                    pane.partial = false;
                 }
                 cx.notify();
             });

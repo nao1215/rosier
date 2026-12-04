@@ -136,9 +136,10 @@ fn decode(long: u32, files: &[String]) -> Result<()> {
             // A video's frame as the player draws it, 1 s in.
             Kind::Video => {
                 let (image, full) = crate::mpv::grab(path, "1", long, true)?;
-                thumb::Decoded { image, full, frames: Vec::new() }
+                thumb::Decoded { image, full, frames: Vec::new(), more: false }
             }
-            Kind::Image => thumb::decode_image(&e, long)?,
+            // What the viewer shows first: an animation's first frame.
+            Kind::Image => thumb::decode_first(&e, long)?,
             // A book: its cover.
             Kind::Book => {
                 let pages = crate::book::pages(path)?;
