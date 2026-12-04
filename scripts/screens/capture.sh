@@ -9,7 +9,7 @@
 # with Mesa's lavapipe, so no GPU is needed and CI runs it the same way. Each
 # flow starts from a fresh database over tests/screens/library, indexed before
 # rosier starts. Needs labwc, Xwayland, grim, wlr-randr, xdotool and
-# mesa-vulkan-drivers.
+# mesa-vulkan-drivers, and python3-xlib for x11-csd.py.
 #
 # A flow is one step per line ('#' starts a comment):
 #   session <line>      a line of the session file rosier starts from
@@ -34,7 +34,9 @@ lib="${ROSIER_SCREENS_LIB:-$root/tests/screens/library}"
 flowdir="${ROSIER_SCREENS_FLOWS:-$root/scripts/screens/flows}"
 mkdir -p "$out"
 work=$(mktemp -d)
-trap 'kill "${pid:-0}" "${labwc_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
+# Only the processes started so far: "kill 0" would stop this script's
+# whole process group, the caller included, and hide why it stopped.
+trap 'kill ${pid:+"$pid"} ${csd_pid:+"$csd_pid"} ${labwc_pid:+"$labwc_pid"} 2>/dev/null || true; rm -rf "$work"' EXIT
 
 export XDG_RUNTIME_DIR="$work/run"
 mkdir -p "$XDG_RUNTIME_DIR"
@@ -50,6 +52,11 @@ for _ in $(seq 1 100); do
 done
 [ -n "$display" ] || { cat "$work/labwc.log"; echo "XWayland did not start" >&2; exit 1; }
 WAYLAND_DISPLAY=wayland-0 wlr-randr --output HEADLESS-1 --custom-mode 1280x800
+# rosier draws its own title bar, as on a desktop with a compositor.
+DISPLAY="$display" python3 "$(dirname "$0")/x11-csd.py" > "$work/csd.log" 2>&1 &
+csd_pid=$!
+for _ in $(seq 1 50); do grep -q ready "$work/csd.log" && break; sleep 0.1; done
+grep -q ready "$work/csd.log" || { cat "$work/csd.log"; echo "x11-csd.py did not start" >&2; exit 1; }
 lvp=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)
 x() { DISPLAY="$display" xdotool "$@"; }
 

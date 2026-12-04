@@ -47,7 +47,7 @@ mod watch;
 
 use std::path::PathBuf;
 
-use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{App, Application, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
 
 use app::Rosier;
 
@@ -122,7 +122,7 @@ fn main() -> anyhow::Result<()> {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions { title: Some(i18n::t("app.title").into()), ..Default::default() }),
+                titlebar: Some(ui::titlebar_options()),
                 window_decorations: Some(ui::decorations()),
                 app_id: Some("rosier".into()),
                 window_background: if theme::glass_window() {
