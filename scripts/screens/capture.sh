@@ -183,6 +183,10 @@ for flow in "${flows[@]}"; do
       *) echo "$file: unknown step $step" >&2; exit 1 ;;
     esac
   done < "$file"
-  kill "$pid" 2>/dev/null || true
+  # Ask rosier to quit on its own (a coverage build then writes its counts),
+  # and stop it if it has not within 10 s.
+  touch "$busy.quit"
+  for _ in $(seq 1 100); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  if kill "$pid" 2>/dev/null; then echo "$flow: rosier did not quit within 10 s; stopped it" >&2; fi
   wait "$pid" 2>/dev/null || true
 done

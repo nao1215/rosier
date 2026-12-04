@@ -42,7 +42,7 @@ jobs:
   coverage:
     name: Coverage (unit tests)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     # octocov reads and writes its report in the Actions-artifact datastore and
     # comments on pull requests, so this job alone gets those scopes. The
     # central repository (nao1215/octocovs-central-repo) collects the report
@@ -85,13 +85,31 @@ jobs:
           # minutes instead.
           save-if: false
 
+      # The screenshot flows run the instrumented rosier too, so what only a
+      # real window reaches (start-up, the title bar, the player) is counted.
+      - name: Install the compositor, software Vulkan and CJK fonts
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil python3-xlib fonts-noto-cjk
+
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-llvm-cov@0.9.1
 
-      - name: Measure unit test coverage
-        run: cargo llvm-cov --locked --features vendored-turbojpeg --lcov --output-path lcov.info
+      # One release build with coverage counters serves the unit tests and
+      # the screenshot flows (a debug build is too slow for the flows); each
+      # process writes its counts when it exits, and the report merges them.
+      - name: Measure unit test and screenshot coverage
+        run: |
+          source <(cargo llvm-cov show-env --export-prefix)
+          cargo llvm-cov clean --workspace
+          cargo test --release --locked --features vendored-turbojpeg
+          cargo build --release --locked --features devtools,vendored-turbojpeg
+          bin="${CARGO_TARGET_DIR:-target}/release/rosier"
+          scripts/screens/capture.sh "${bin}" screens/new
+          cargo llvm-cov report --release --lcov --output-path lcov.info
+          cargo llvm-cov report --release --summary-only
 
       - uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1.5.2
         with:
