@@ -1,0 +1,13 @@
+# Picture in picture: the pane keeps playing in a small window while the
+# library is browsed, and a click sends another file to it.
+idle
+key Right Return
+idle
+key p
+wait 1500
+idle
+shot open
+click 600 300
+wait 1000
+idle
+shot sent
