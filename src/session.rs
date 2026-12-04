@@ -283,6 +283,28 @@ mod tests {
     }
 
     #[test]
+    fn every_scope_filter_and_sort_comes_back() {
+        for scope in [Scope::All, Scope::Favorites, Scope::Rated, Scope::Continue] {
+            for (kind, sort) in [
+                (KindFilter::All, SortBy::Name),
+                (KindFilter::Photos, SortBy::Taken),
+                (KindFilter::Videos, SortBy::Size),
+            ] {
+                let s = Session { scope: scope.clone(), kind, sort, ..base() };
+                assert_eq!(Session::parse(&s.to_text(), base()), s);
+            }
+        }
+    }
+
+    #[test]
+    fn pane_settings_before_any_pane_are_ignored() {
+        let text = "file /a.jpg\nmuted 1\nfit cover\nlock-view 1\nshuffle 1\ninterval 9\nvolume 5\nspeed 2\n\
+                    split 2\npane empty\nmuted 1\npane favorites\n";
+        let s = Session::parse(text, base());
+        assert_eq!(s.panes, vec![None, Some(PaneState::new(PaneSource::Favorites))]);
+    }
+
+    #[test]
     fn broken_lines_keep_the_defaults() {
         let text = "tile wide\nsplit 3\nkind music\nfile /orphan.jpg\nvolume 400\nfocused 9\nnonsense\n\
                     pane-folder /a\nvolume 400\nspeed 99\ninterval 0\n";

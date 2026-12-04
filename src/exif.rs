@@ -64,35 +64,9 @@ pub fn info(path: &Path) -> Info {
         Value::Rational(v) => v.first().filter(|r| r.denom != 0).map(|r| (r.num, r.denom)),
         _ => None,
     };
-    let make = text(Tag::Make);
-    let camera = match (make, text(Tag::Model)) {
-        // Models often repeat the maker ("Canon EOS 5DS R").
-        (Some(mk), Some(md))
-            if md.to_lowercase().starts_with(&mk.split_whitespace().next().unwrap_or_default().to_lowercase()) =>
-        {
-            Some(md)
-        }
-        (Some(mk), Some(md)) => Some(format!("{mk} {md}")),
-        (mk, md) => mk.or(md),
-    };
-    let mut parts = Vec::new();
-    if let Some((n, d)) = rational(Tag::FNumber) {
-        parts.push(format!("f/{}", trim(n as f64 / d as f64)));
-    }
-    if let Some((n, d)) = rational(Tag::ExposureTime) {
-        let secs = n as f64 / d as f64;
-        parts.push(if secs >= 1.0 || n == 0 {
-            format!("{} s", trim(secs))
-        } else {
-            format!("1/{} s", (1.0 / secs).round() as u64)
-        });
-    }
-    if let Some(iso) = exif.get_field(Tag::PhotographicSensitivity, In::PRIMARY).and_then(|f| f.value.get_uint(0)) {
-        parts.push(format!("ISO {iso}"));
-    }
-    if let Some((n, d)) = rational(Tag::FocalLength) {
-        parts.push(format!("{} mm", trim(n as f64 / d as f64)));
-    }
+    let camera = camera_name(text(Tag::Make), text(Tag::Model));
+    let iso = exif.get_field(Tag::PhotographicSensitivity, In::PRIMARY).and_then(|f| f.value.get_uint(0));
+    let exposure = exposure_line(rational(Tag::FNumber), rational(Tag::ExposureTime), iso, rational(Tag::FocalLength));
     let taken = [Tag::DateTimeOriginal, Tag::DateTimeDigitized, Tag::DateTime].into_iter().find_map(|tag| match &exif
         .get_field(tag, In::PRIMARY)?
         .value
@@ -103,9 +77,53 @@ pub fn info(path: &Path) -> Info {
     Info {
         camera,
         lens: text(Tag::LensModel),
-        exposure: (!parts.is_empty()).then(|| parts.join(" · ")),
+        exposure,
         taken: taken.map(|d| format!("{:04}-{:02}-{:02} {:02}:{:02}", d.year, d.month, d.day, d.hour, d.minute)),
     }
+}
+
+/// The camera as people call it: maker and model, but the model alone
+/// when it already starts with the maker ("Canon EOS 5DS R").
+fn camera_name(make: Option<String>, model: Option<String>) -> Option<String> {
+    match (make, model) {
+        (Some(mk), Some(md))
+            if md.to_lowercase().starts_with(&mk.split_whitespace().next().unwrap_or_default().to_lowercase()) =>
+        {
+            Some(md)
+        }
+        (Some(mk), Some(md)) => Some(format!("{mk} {md}")),
+        (mk, md) => mk.or(md),
+    }
+}
+
+/// "f/2.8 · 1/250 s · ISO 400 · 35 mm" from the aperture, exposure time
+/// and focal length (as numerator and denominator) and the ISO speed; the
+/// parts the file lacks are left out, and None when it has none.
+fn exposure_line(
+    f_number: Option<(u32, u32)>,
+    time: Option<(u32, u32)>,
+    iso: Option<u32>,
+    focal: Option<(u32, u32)>,
+) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some((n, d)) = f_number {
+        parts.push(format!("f/{}", trim(n as f64 / d as f64)));
+    }
+    if let Some((n, d)) = time {
+        let secs = n as f64 / d as f64;
+        parts.push(if secs >= 1.0 || n == 0 {
+            format!("{} s", trim(secs))
+        } else {
+            format!("1/{} s", (1.0 / secs).round() as u64)
+        });
+    }
+    if let Some(iso) = iso {
+        parts.push(format!("ISO {iso}"));
+    }
+    if let Some((n, d)) = focal {
+        parts.push(format!("{} mm", trim(n as f64 / d as f64)));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// 2.8 stays 2.8, 8.0 prints as 8.
@@ -132,6 +150,31 @@ pub(crate) mod tests {
     #[test]
     fn numbers_print_without_a_trailing_zero() {
         assert_eq!((trim(8.0), trim(2.8), trim(5.6)), ("8".into(), "2.8".into(), "5.6".into()));
+    }
+
+    #[test]
+    fn the_camera_is_named_once() {
+        let s = |v: &str| Some(v.to_string());
+        assert_eq!(camera_name(s("Canon"), s("Canon EOS 5DS R")), s("Canon EOS 5DS R"));
+        assert_eq!(camera_name(s("NIKON CORPORATION"), s("NIKON D850")), s("NIKON D850"));
+        assert_eq!(camera_name(s("FUJIFILM"), s("X-T5")), s("FUJIFILM X-T5"));
+        assert_eq!(camera_name(s("Apple"), None), s("Apple"));
+        assert_eq!(camera_name(None, s("Pixel 8")), s("Pixel 8"));
+        assert_eq!(camera_name(None, None), None);
+    }
+
+    #[test]
+    fn exposure_reads_as_photographers_write_it() {
+        assert_eq!(
+            exposure_line(Some((28, 10)), Some((1, 250)), Some(400), Some((350, 10))).as_deref(),
+            Some("f/2.8 · 1/250 s · ISO 400 · 35 mm")
+        );
+        // Long exposures in seconds; a zero time is not divided by.
+        assert_eq!(exposure_line(None, Some((5, 2)), None, None).as_deref(), Some("2.5 s"));
+        assert_eq!(exposure_line(None, Some((0, 1)), None, None).as_deref(), Some("0 s"));
+        // 1/3 s rounds to a whole denominator.
+        assert_eq!(exposure_line(Some((8, 1)), Some((10, 30)), None, None).as_deref(), Some("f/8 · 1/3 s"));
+        assert_eq!(exposure_line(None, None, None, None), None);
     }
 
     #[test]

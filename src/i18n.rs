@@ -96,6 +96,19 @@ pub fn init(saved: Option<&str>) {
 
 fn system() -> Option<usize> {
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    let found = from_env(var);
+    // A locale that is set decides, even one with no catalog (C): English.
+    if found.is_some() || ["LC_ALL", "LC_MESSAGES", "LANG"].iter().any(|k| var(k).is_some()) {
+        return found;
+    }
+    // Windows and macOS keep the language in system settings, not variables.
+    sys_locale::get_locales().find_map(|l| from_code(&l))
+}
+
+/// The language the environment variables ask for, as gettext reads them
+/// (`var` looks one up); None when they name none.
+fn from_env(var: impl Fn(&str) -> Option<String>) -> Option<usize> {
+    let var = |k: &str| var(k).filter(|v| !v.trim().is_empty());
     // gettext ignores LANGUAGE when the locale is plain C.
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|k| var(k));
     let c_locale = locale.as_deref().is_some_and(|l| l == "C" || l == "POSIX");
@@ -109,11 +122,7 @@ fn system() -> Option<usize> {
             return Some(i);
         }
     }
-    if let Some(l) = locale {
-        return from_code(&l);
-    }
-    // Windows and macOS keep the language in system settings, not variables.
-    sys_locale::get_locales().find_map(|l| from_code(&l))
+    from_code(&locale?)
 }
 
 /// Index into LANGS of the language in use.
@@ -223,6 +232,26 @@ pub fn tn(key: &'static str, count: usize, args: &[(&str, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_environment_picks_the_language_as_gettext_does() {
+        let code = |c: &str| LANGS.iter().position(|(l, _, _)| *l == c);
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
+        };
+        // LANGUAGE first: its first entry with a catalog.
+        assert_eq!(from_env(env(&[("LANGUAGE", "xx:ja:de"), ("LANG", "fr_FR.UTF-8")])), code("ja"));
+        // An unknown language in the list is skipped, not English.
+        assert_eq!(from_env(env(&[("LANGUAGE", "xx"), ("LANG", "de_DE.UTF-8")])), code("de"));
+        // English when the list asks for it.
+        assert_eq!(from_env(env(&[("LANGUAGE", "en_US:ja"), ("LANG", "ja_JP.UTF-8")])), Some(0));
+        // A plain C locale turns LANGUAGE off.
+        assert_eq!(from_env(env(&[("LANGUAGE", "ja"), ("LC_ALL", "C")])), None);
+        // LC_ALL over LC_MESSAGES over LANG; blank ones do not count.
+        assert_eq!(from_env(env(&[("LC_ALL", " "), ("LC_MESSAGES", "zh_TW.UTF-8"), ("LANG", "ko_KR")])), code("zh-TW"));
+        assert_eq!(from_env(env(&[("LANG", "pt_PT.UTF-8")])), code("pt-BR"));
+        assert_eq!(from_env(env(&[])), None);
+    }
 
     /// Message ids and the variables each one uses, read from the source.
     fn messages(src: &str) -> HashMap<String, Vec<String>> {
