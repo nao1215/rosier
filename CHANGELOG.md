@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- An animated GIF or WebP shows its first frame at once and starts playing when every frame is decoded. Before, nothing showed until the last frame was read: a 100-frame 800 x 600 GIF took about 0.6 s to appear, now under 10 ms.
+
+### Fixed
+
+- On Linux without a running PipeWire server, a video sometimes stayed black: mpv's PipeWire audio output (directly, or through ALSA's default device) could wait forever for the missing server. Rosier now leaves those outputs out when no PipeWire server is running.
+
 ## [0.5.1] - 2026-12-04
 
 ### Changed

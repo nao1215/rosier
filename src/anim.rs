@@ -31,9 +31,26 @@ pub fn decode(data: &[u8], max_long: u32) -> Result<Option<Animation>> {
     decode_within(data, max_long, BUDGET_BYTES)
 }
 
-fn decode_within(data: &[u8], max_long: u32, budget: usize) -> Result<Option<Animation>> {
+/// The first frame of `data`, fitted like `decode`, and the full size, if
+/// it is an animated GIF or WebP: what the viewer shows while the rest is
+/// decoded. Reads one frame past it to tell an animation from a still.
+pub fn first(data: &[u8], max_long: u32) -> Result<Option<(Bgra, (u32, u32))>> {
+    let Some(mut frames) = frames_of(data)? else { return Ok(None) };
+    let Some(frame) = frames.next() else { return Ok(None) };
+    let buf = frame?.into_buffer();
+    if frames.next().is_none() {
+        return Ok(None);
+    }
+    let full = buf.dimensions();
+    let b = Bgra::from_rgba(full.0, full.1, buf.into_raw());
+    Ok(Some((fit(b, max_long.min(full.0.max(full.1)))?, full)))
+}
+
+/// The frames of an animated GIF or WebP; None for other formats and for a
+/// still WebP.
+fn frames_of(data: &[u8]) -> Result<Option<image::Frames<'_>>> {
     let cursor = Cursor::new(data);
-    let frames = match image::guess_format(data) {
+    Ok(Some(match image::guess_format(data) {
         Ok(image::ImageFormat::Gif) => image::codecs::gif::GifDecoder::new(cursor)?.into_frames(),
         Ok(image::ImageFormat::WebP) => {
             let d = image::codecs::webp::WebPDecoder::new(cursor)?;
@@ -43,7 +60,11 @@ fn decode_within(data: &[u8], max_long: u32, budget: usize) -> Result<Option<Ani
             d.into_frames()
         }
         _ => return Ok(None),
-    };
+    }))
+}
+
+fn decode_within(data: &[u8], max_long: u32, budget: usize) -> Result<Option<Animation>> {
+    let Some(frames) = frames_of(data)? else { return Ok(None) };
     let mut out: Vec<(Bgra, Duration)> = Vec::new();
     let (mut long, mut bytes, mut full) = (max_long, 0, (0, 0));
     for frame in frames.take(MAX_FRAMES) {
@@ -101,6 +122,18 @@ pub(crate) mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn the_first_frame_comes_alone_and_stills_are_not_animations() {
+        let (b, full) = first(&gif(3, 40, 20, 5), 1000).unwrap().unwrap();
+        assert_eq!(full, (40, 20));
+        assert_eq!((b.width, b.height), (40, 20));
+        assert_eq!(&b.pixels[..4], &[255, 0, 0, 255], "the first frame");
+        let (small, _) = first(&gif(2, 400, 200, 5), 100).unwrap().unwrap();
+        assert_eq!((small.width, small.height), (100, 50));
+        assert!(first(&gif(1, 40, 20, 5), 1000).unwrap().is_none(), "one frame is a still");
+        assert!(first(b"not a picture", 1000).unwrap().is_none());
     }
 
     #[test]

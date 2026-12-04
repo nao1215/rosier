@@ -131,6 +131,15 @@ pub struct Decoded {
     /// Every frame of an animated GIF or WebP and how long it shows; empty
     /// for a still picture.
     pub frames: Vec<(Bgra, std::time::Duration)>,
+    /// An animation of which only the first frame was decoded
+    /// (`decode_first`): `decode_image` gives every frame.
+    pub more: bool,
+}
+
+impl Decoded {
+    fn still(image: Bgra, full: (u32, u32)) -> Self {
+        Self { image, full, frames: Vec::new(), more: false }
+    }
 }
 
 /// Puts a checkerboard under the transparent parts of `b` (and leaves it
@@ -161,8 +170,19 @@ fn checker_under(b: &mut Bgra) {
 
 /// Decodes an image file so its longer side is at most `max_long`.
 pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
-    let mut d = decode_image_raw(e, max_long)?;
-    if d.frames.is_empty() && may_be_transparent(e) {
+    decode_with(e, max_long, true)
+}
+
+/// Like `decode_image`, but an animated GIF or WebP gives only its first
+/// frame, with `more` set: a hundred frames take a second to decode, and
+/// the first one can show long before.
+pub fn decode_first(e: &Entry, max_long: u32) -> Result<Decoded> {
+    decode_with(e, max_long, false)
+}
+
+fn decode_with(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
+    let mut d = decode_image_raw(e, max_long, all_frames)?;
+    if d.frames.is_empty() && !d.more && may_be_transparent(e) {
         checker_under(&mut d.image);
     }
     Ok(d)
@@ -178,11 +198,11 @@ fn may_be_transparent(e: &Entry) -> bool {
         || crate::formats::RAW.contains(&ext.as_str()))
 }
 
-fn decode_image_raw(e: &Entry, max_long: u32) -> Result<Decoded> {
+fn decode_image_raw(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
     if e.decoded_by_mpv() {
         let _slot = HEAVY.enter();
         let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
-        return Ok(Decoded { image, full, frames: Vec::new() });
+        return Ok(Decoded::still(image, full));
     }
     let data = crate::book::read(&e.path)?;
     if data.is_empty() {
@@ -194,27 +214,30 @@ fn decode_image_raw(e: &Entry, max_long: u32) -> Result<Decoded> {
     {
         // Orientations 5 to 8 turn the picture a quarter.
         let full = if orient::jpeg_orientation(&data) >= 5 { (h, w) } else { (w, h) };
-        return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
+        return Ok(Decoded::still(fit(b, max_long)?, full));
     }
     if let Some(b) = decode_other(e, &data, max_long) {
         let b = b?;
         let full = (b.width, b.height);
-        return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
+        return Ok(Decoded::still(fit(b, max_long)?, full));
     }
     if crate::formats::is_webp(&data)
         && let Some(r) = crate::formats::decode_webp(&data, max_long)
     {
         let (b, full) = r?;
         let b = crate::icc::correct(&data, b);
-        return Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() });
+        return Ok(Decoded::still(fit(b, max_long)?, full));
     }
     let _slot = HEAVY.enter();
+    if !all_frames && let Ok(Some((image, full))) = crate::anim::first(&data, max_long) {
+        return Ok(Decoded { image, full, frames: Vec::new(), more: true });
+    }
     if let Ok(Some(a)) = crate::anim::decode(&data, max_long) {
-        return Ok(Decoded { image: a.frames[0].0.clone(), full: a.full, frames: a.frames });
+        return Ok(Decoded { image: a.frames[0].0.clone(), full: a.full, frames: a.frames, more: false });
     }
     let b = decode_generic(&data)?;
     let full = (b.width, b.height);
-    Ok(Decoded { image: fit(b, max_long)?, full, frames: Vec::new() })
+    Ok(Decoded::still(fit(b, max_long)?, full))
 }
 
 /// Cuts the part `n` ([x0, y0, x1, y1] as fractions) out of `b` and scales

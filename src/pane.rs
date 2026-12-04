@@ -29,6 +29,9 @@ pub struct Ready {
     pub strip: crate::turbo::Bgra,
     /// The picture's full upright size.
     pub full: (u32, u32),
+    /// The first frame of an animation whose other frames are still to be
+    /// decoded.
+    pub partial: bool,
 }
 
 /// Where a pane takes its items from.
@@ -85,6 +88,9 @@ pub struct Pane {
     /// Long side the current image was decoded at, to know when zooming in
     /// needs a sharper decode.
     pub decoded_long: u32,
+    /// `frame` is only the first frame of an animation; the rest is being
+    /// decoded (see `Rosier::show_ready`).
+    pub partial: bool,
     /// Entry of the picture in `frame` (None for video frames).
     pub shown: Option<usize>,
     /// Full upright size of the picture on screen, for actual size.
@@ -188,6 +194,7 @@ impl Pane {
             drag: None,
             rect: (0.0, 0.0, 1.0, 1.0),
             decoded_long: 0,
+            partial: false,
             shown: None,
             full: (0, 0),
             ready: Vec::new(),
