@@ -97,7 +97,7 @@ jobs:
       - name: Install the compositor, software Vulkan and CJK fonts
         run: |
           sudo apt-get install -y --no-install-recommends \
-            labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil fonts-noto-cjk
+            labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil python3-xlib fonts-noto-cjk
 
       # Reads the Linux test job's cache (same dependencies, same release
       # profile) and saves none of its own, to stay inside the 10 GB the
