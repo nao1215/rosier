@@ -1,0 +1,22 @@
+# The last session had a video on screen: it comes back paused.
+session player 1
+session split 1
+session focused 0
+session pane-folder @LIB@
+session file @LIB@/clip.webm
+session shuffle 0
+session interval 5
+session volume 100
+session speed 1
+idle
+wait 2000
+shot restored
+move 640 400
+wait 600
+shot controls
+# R shuffles the folder; the speaker mutes this pane. Both buttons light.
+key r
+click 959 759
+move 640 400
+wait 600
+shot shuffled-muted

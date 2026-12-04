@@ -223,7 +223,7 @@ fn unpack_bits(mut src: &[u8], out: &mut [u8]) {
 /// The largest JPEG preview inside a TIFF-based raw file (CR2, NEF, ARW,
 /// DNG), and the orientation the raw file records (1 to 8).
 pub fn raw_preview(data: &[u8]) -> Option<(&[u8], u8)> {
-    let t = Tiff::new(data)?;
+    let t = crate::meta::Tiff::new(data)?;
     let mut best: Option<&[u8]> = None;
     let mut orientation = 1;
     let mut queue = vec![t.u32(4)? as usize];
@@ -278,64 +278,10 @@ pub fn raw_preview(data: &[u8]) -> Option<(&[u8], u8)> {
 /// Whether a JPEG is a picture a normal decoder reads (baseline, extended
 /// or progressive), not the lossless kind raw files keep sensor data in.
 fn is_plain_jpeg(j: &[u8]) -> bool {
-    let mut i = 2;
-    while i + 4 <= j.len() {
-        if j[i] != 0xFF {
-            return false;
-        }
-        let marker = j[i + 1];
-        if matches!(marker, 0xC0..=0xC2) {
-            return true;
-        }
-        if matches!(marker, 0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF | 0xDA | 0xD9) {
-            return false;
-        }
-        i += 2 + u16::from_be_bytes([j[i + 2], j[i + 3]]) as usize;
-    }
-    false
-}
-
-/// Reads values out of a TIFF block, in its byte order.
-struct Tiff<'a> {
-    t: &'a [u8],
-    le: bool,
-}
-
-impl<'a> Tiff<'a> {
-    fn new(t: &'a [u8]) -> Option<Self> {
-        let le = match t.get(..4)? {
-            b"II*\0" => true,
-            b"MM\0*" => false,
-            _ => return None,
-        };
-        Some(Tiff { t, le })
-    }
-
-    fn u16(&self, o: usize) -> Option<u16> {
-        let b = [*self.t.get(o)?, *self.t.get(o + 1)?];
-        Some(if self.le { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) })
-    }
-
-    fn u32(&self, o: usize) -> Option<u32> {
-        let b = [*self.t.get(o)?, *self.t.get(o + 1)?, *self.t.get(o + 2)?, *self.t.get(o + 3)?];
-        Some(if self.le { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) })
-    }
-
-    /// The first value of IFD entry `e` (SHORT or LONG).
-    fn value(&self, e: usize) -> Option<u32> {
-        match self.u16(e + 2)? {
-            3 => self.u16(e + 8).map(u32::from),
-            4 | 13 => self.u32(e + 8),
-            _ => None,
-        }
-    }
-
-    /// Every LONG value of entry `e` (inline when one, else at the offset).
-    fn offsets(&self, e: usize) -> Vec<usize> {
-        let n = self.u32(e + 4).unwrap_or(0).min(16) as usize;
-        let at = if n <= 1 { e + 8 } else { self.u32(e + 8).unwrap_or(0) as usize };
-        (0..n).filter_map(|k| self.u32(at + k * 4).map(|v| v as usize)).collect()
-    }
+    // The first frame header says which kind; the image data starts after.
+    crate::meta::segments(j)
+        .find(|(m, _)| matches!(m, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF))
+        .is_some_and(|(m, _)| matches!(m, 0xC0..=0xC2))
 }
 
 #[cfg(test)]

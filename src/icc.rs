@@ -28,21 +28,10 @@ pub fn embedded(data: &[u8]) -> Option<Vec<u8>> {
 
 /// Joins the "ICC_PROFILE" APP2 segments of a JPEG, in their numbered order.
 fn jpeg_profile(data: &[u8]) -> Option<Vec<u8>> {
-    let mut parts: Vec<(u8, &[u8])> = Vec::new();
-    let mut i = 2;
-    while i + 4 <= data.len() && data[i] == 0xFF {
-        let marker = data[i + 1];
-        // Start of scan: no more headers.
-        if marker == 0xDA {
-            break;
-        }
-        let len = u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize;
-        let body = data.get(i + 4..i + 2 + len)?;
-        if marker == 0xE2 && body.len() > 14 && body.starts_with(b"ICC_PROFILE\0") {
-            parts.push((body[12], &body[14..]));
-        }
-        i += 2 + len;
-    }
+    let mut parts: Vec<(u8, &[u8])> = crate::meta::segments(data)
+        .filter(|(m, body)| *m == 0xE2 && body.len() > 14 && body.starts_with(b"ICC_PROFILE\0"))
+        .map(|(_, body)| (body[12], &body[14..]))
+        .collect();
     if parts.is_empty() {
         return None;
     }

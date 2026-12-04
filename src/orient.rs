@@ -11,47 +11,13 @@ pub fn jpeg_orientation(data: &[u8]) -> u8 {
 
 /// The TIFF block of the JPEG's EXIF segment (APP1 "Exif\0\0").
 fn exif_in_jpeg(data: &[u8]) -> Option<&[u8]> {
-    if !data.starts_with(&[0xFF, 0xD8]) {
-        return None;
-    }
-    let mut i = 2;
-    while i + 4 <= data.len() {
-        if data[i] != 0xFF {
-            return None;
-        }
-        let marker = data[i + 1];
-        // Start of scan: the metadata segments are over.
-        if marker == 0xDA || marker == 0xD9 {
-            return None;
-        }
-        let len = u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize;
-        let body = data.get(i + 4..i + 2 + len)?;
-        if marker == 0xE1 && body.starts_with(b"Exif\0\0") {
-            return Some(&body[6..]);
-        }
-        i += 2 + len;
-    }
-    None
+    crate::meta::segments(data).find(|(m, body)| *m == 0xE1 && body.starts_with(b"Exif\0\0")).map(|(_, b)| &b[6..])
 }
 
 /// Reads tag 0x0112 from IFD0 of a TIFF block.
 fn tiff_orientation(t: &[u8]) -> Option<u8> {
-    let le = match t.get(..4)? {
-        b"II*\0" => true,
-        b"MM\0*" => false,
-        _ => return None,
-    };
-    let u16_at = |o: usize| -> Option<u16> {
-        let b = [*t.get(o)?, *t.get(o + 1)?];
-        Some(if le { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) })
-    };
-    let u32_at = |o: usize| -> Option<u32> {
-        let b = [*t.get(o)?, *t.get(o + 1)?, *t.get(o + 2)?, *t.get(o + 3)?];
-        Some(if le { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) })
-    };
-    let ifd = u32_at(4)? as usize;
-    let count = u16_at(ifd)? as usize;
-    (0..count).map(|k| ifd + 2 + k * 12).find(|&e| u16_at(e) == Some(0x0112)).and_then(|e| Some(u16_at(e + 8)? as u8))
+    let t = crate::meta::Tiff::new(t)?;
+    Some(t.u16(t.entry(0x0112)? + 8)? as u8)
 }
 
 /// Turns `b` upright for EXIF orientation `o`.
