@@ -1784,9 +1784,8 @@ impl Render for Rosier {
             .flex_col()
             .text_color(theme::text())
             .children(csd.then(|| ui::titlebar(window)))
-            .child(div().relative().flex_grow().min_h_0().child(body))
-            .children(help)
-            .children(sponsor)
+            // The overlays cover the body only: the title bar stays usable.
+            .child(div().relative().flex_grow().min_h_0().child(body).children(help).children(sponsor))
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
     }
 }
