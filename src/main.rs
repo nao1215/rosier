@@ -8,6 +8,7 @@ mod bench;
 mod book;
 mod db;
 mod desktop;
+mod dirs;
 mod exif;
 mod formats;
 mod glass;

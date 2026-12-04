@@ -80,11 +80,7 @@ CREATE TABLE IF NOT EXISTS playlist_item (
 ";
 
 pub fn default_path() -> PathBuf {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("rosier").join("rosier.db")
+    crate::dirs::data_home().unwrap_or_else(std::env::temp_dir).join("rosier").join("rosier.db")
 }
 
 pub fn open(path: &Path) -> Result<Connection> {
@@ -419,6 +415,11 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_database_lives_in_a_rosier_folder() {
+        assert!(default_path().ends_with("rosier/rosier.db"), "{}", default_path().display());
+    }
 
     fn tmpdb() -> (tempdir::Dir, Connection) {
         let d = tempdir::Dir::new();
