@@ -125,6 +125,18 @@ For the `.tar.gz`, install libmpv from your distribution (`libmpv2` on Debian an
 
 ### Windows
 
+With Scoop:
+
+```sh
+scoop bucket add nao1215 https://github.com/nao1215/scoop-bucket
+```
+
+```sh
+scoop install rosier
+```
+
+Or download it:
+
 Extract the zip and run `rosier.exe`. libmpv is included. The program is unsigned, so SmartScreen warns on the first run: choose "More info", then "Run anyway".
 
 ### macOS
