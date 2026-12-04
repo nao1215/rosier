@@ -1,0 +1,30 @@
+# video.webp, seek-preview.webp and the tour's video: Big Buck Bunny plays;
+# the control bar appears, the pointer moves along the seek bar, which shows
+# the frame under it, and a click jumps there.
+session player 1
+session pane-folder @LIB@/videos/Big Buck Bunny
+session file @LIB@/videos/Big Buck Bunny/big_buck_bunny_02.mp4
+idle
+wait 1500
+move 900 12
+wait 500
+record play
+key space
+wait 3500
+move 640 500
+wait 800
+move 420 760
+wait 500
+move 440 760
+move 460 760
+move 480 760
+move 500 760
+move 520 760
+move 540 760
+move 560 760
+move 580 760
+move 600 760
+wait 500
+click 560 760
+wait 3000
+stop

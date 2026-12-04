@@ -1,0 +1,48 @@
+# split-4-slideshow.webp and the tour's end: four panes, each running its
+# own slideshow, then picture in picture over the library.
+session sort date
+session split 4
+session player 1
+session focused 0
+session pane-folder @LIB@/owls
+session interval 3
+session pane-folder @LIB@/turtles
+session interval 4
+session pane-folder @LIB@/portraits
+session interval 3
+session pane-folder @LIB@/sea
+session interval 4
+idle
+# The library once unrecorded, so its thumbnails are made before the
+# end goes back to it; Escape goes there and back to the panes.
+key Escape
+idle
+key Escape
+idle
+wait 2000
+move 900 12
+wait 500
+record four
+key space
+wait 700
+key Tab space
+wait 700
+key Tab space
+wait 700
+key Tab space
+wait 13000
+stop
+# Escape goes back to the library; P puts the panes in a small window
+# over it.
+record pip
+key Escape
+wait 800
+key p
+wait 2000
+wheel 760 400 3
+wait 1500
+wheel 760 400 3
+wait 1500
+wheel 760 400 -6
+wait 2000
+stop

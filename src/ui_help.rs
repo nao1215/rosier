@@ -103,14 +103,21 @@ impl Rosier {
             .flex()
             .items_center()
             .justify_center()
+            .p_4()
+            .overflow_hidden()
             .bg(gpui::rgba(0x000000a8))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.show_help = false;
                 cx.notify();
             }))
             .child(
-                // A reading surface: denser than the floating panels.
+                // A reading surface: denser than the floating panels. It
+                // never grows past the window below the title bar; in a
+                // short window its list scrolls.
                 glass(theme::R_PANEL)
+                    .id("help-sheet")
+                    .max_h_full()
+                    .overflow_y_scroll()
                     .bg(gpui::rgba(0x18181cf0))
                     .p_6()
                     .flex()

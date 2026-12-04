@@ -1,0 +1,11 @@
+# motion-photo.webp: a motion photo opens; its few seconds of motion play
+# once over the still, then it rests on the still.
+session scope-folder @LIB@/phone
+idle
+move 900 12
+wait 500
+record open
+wait 1000
+key Return
+wait 9000
+stop

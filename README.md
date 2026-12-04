@@ -15,7 +15,7 @@ rosier reads your folders where they are and never moves, renames or uploads a f
 
 ![A tour of rosier: browsing the library, stepping through owl photos and zooming in, a video, reading a comic two pages at a time, four slideshows at once, and picture in picture over the library](docs/images/tour.webp)
 
-Recorded on Linux; some parts play up to twice as fast.
+Recorded on Linux, at the speed it happened.
 
 ## Faster than the viewers you know
 
@@ -53,7 +53,7 @@ More from the same machine:
 
 | 23,112 photos, in real time | Your whole library, transparency shown |
 |:--|:--|
-| ![rosier scrolling through 23,112 photos, jumping to the end, resizing the tiles and zooming into a photo](docs/images/library-23k.webp) | ![The library: flowers with transparent backgrounds over a checkerboard, foxes and a kingfisher](docs/images/library.jpg) |
+| ![rosier scrolling through 23,112 photos, jumping to the end, resizing the tiles and zooming into a photo](docs/images/library-23k.webp) | ![The library sorted by date modified: flowers with transparent backgrounds over a checkerboard, portraits, owls, turtles and the sea](docs/images/library.jpg) |
 | Comics: CBZ, ZIP and picture EPUB, two pages side by side | Two photos compared, zoomed and panned together |
 | ![A shelf of Pepper&Carrot episodes with their page counts; one opens at its cover, then turns two pages at a time](docs/images/comics.webp) | ![Two owls side by side in two panes](docs/images/compare.jpg) |
 | A 4K picture | Zoomed in, pixels stay crisp |
