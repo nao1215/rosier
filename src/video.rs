@@ -262,7 +262,7 @@ mod tests {
     /// mpv drops the filter and the CPU one takes over.
     #[test]
     fn hdr_falls_back_to_the_cpu_filter() {
-        if !crate::mpv::available() {
+        if !crate::mpv::can_load() {
             eprintln!("libmpv not found: skipped");
             return;
         }

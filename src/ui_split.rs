@@ -806,7 +806,7 @@ impl Rosier {
         let b1 = bounds.clone();
         let at = move |x: Pixels| {
             let b = bounds.get();
-            (f32::from(x - b.origin.x) / f32::from(b.size.width).max(1.0)).clamp(0.0, 1.0)
+            crate::pane::fraction_at(f32::from(x), f32::from(b.origin.x), f32::from(b.size.width))
         };
         let preview = pane.seek_hover.filter(|_| dur > 0.0).map(|f| {
             div()
@@ -1041,8 +1041,7 @@ impl Rosier {
         let set_down = on_set.clone();
         let frac = move |b: &Rc<Cell<Bounds<Pixels>>>, x: Pixels| -> f64 {
             let b = b.get();
-            let w = f32::from(b.size.width).max(1.0);
-            (f32::from(x - b.origin.x) / w).clamp(0.0, 1.0) as f64
+            crate::pane::fraction_at(f32::from(x), f32::from(b.origin.x), f32::from(b.size.width)) as f64
         };
         div()
             .id(id)

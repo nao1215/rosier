@@ -645,6 +645,21 @@ impl Rng {
 }
 
 /// "1:05" or "1:02:05".
+/// Where `x` falls along a bar starting at `left` and `width` wide, from 0
+/// at its left end to 1 at its right; outside it, the nearer end.
+pub fn fraction_at(x: f32, left: f32, width: f32) -> f32 {
+    ((x - left) / width.max(1.0)).clamp(0.0, 1.0)
+}
+
+/// The second the seek preview shows for fraction `f` of a `dur` second
+/// video: whole seconds (or 1% steps of a long video), so nearby pointer
+/// positions share one grabbed frame, and never the very end, where there
+/// may be no frame to grab.
+pub fn preview_second(f: f32, dur: f64) -> f64 {
+    let step = (dur / 100.0).max(1.0);
+    ((f as f64 * dur / step).round() * step).min(dur - 0.5).max(0.0)
+}
+
 pub fn clock(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
@@ -654,6 +669,27 @@ pub fn clock(secs: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_seek_bar_maps_the_pointer_to_a_fraction() {
+        assert_eq!(fraction_at(150.0, 100.0, 200.0), 0.25);
+        assert_eq!(fraction_at(50.0, 100.0, 200.0), 0.0);
+        assert_eq!(fraction_at(400.0, 100.0, 200.0), 1.0);
+        // A bar not laid out yet (no width) does not divide by zero.
+        assert_eq!(fraction_at(100.5, 100.0, 0.0), 0.5);
+    }
+
+    #[test]
+    fn previews_snap_to_seconds_and_stay_off_the_end() {
+        // Short video: whole seconds.
+        assert_eq!(preview_second(0.26, 10.0), 3.0);
+        // Long video: 1% steps (36 s of an hour).
+        assert_eq!(preview_second(0.5, 3600.0), 1800.0);
+        assert_eq!(preview_second(0.51, 3600.0), 1836.0);
+        // The end is pulled back half a second; under a second it is 0.
+        assert_eq!(preview_second(1.0, 10.0), 9.5);
+        assert_eq!(preview_second(1.0, 0.3), 0.0);
+    }
 
     fn pane(n: usize) -> Pane {
         let mut p = Pane::empty();

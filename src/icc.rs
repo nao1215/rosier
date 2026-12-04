@@ -96,11 +96,7 @@ fn to_srgb(b: &mut Bgra, icc: &[u8]) -> bool {
         return false;
     }
     // BGRA in, BGRA out: swap to RGBA around the transform.
-    let swap = |px: &mut [u8]| {
-        for p in px.as_chunks_mut::<4>().0 {
-            p.swap(0, 2);
-        }
-    };
+    let swap = crate::turbo::swap_red_blue;
     swap(&mut b.pixels);
     let mut dst = vec![0u8; b.pixels.len()];
     let ok = t.transform(&b.pixels, &mut dst).is_ok();

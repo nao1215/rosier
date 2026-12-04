@@ -35,6 +35,41 @@ pub fn row_offset(top: f32, row_h: f32) -> (usize, f32) {
     (ix as usize, top - ix * row_h)
 }
 
+/// The library's scrollbar: a thumb in a track `track` px tall, for a list
+/// `content` px tall seen through `view` px and scrolled `top` px down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scrollbar {
+    /// Height of the thumb: the part of the list on screen, but at least
+    /// 32 px (or the whole track, when shorter) so it can be grabbed.
+    pub thumb: f32,
+    /// How far the thumb's top is below the track's.
+    pub thumb_y: f32,
+    /// How far the thumb can move.
+    pub room: f32,
+    /// How far the list can scroll.
+    pub max_scroll: f32,
+}
+
+impl Scrollbar {
+    /// None when the whole list fits and there is nothing to scroll.
+    pub fn new(track: f32, view: f32, content: f32, top: f32) -> Option<Self> {
+        if view <= 0.0 || content <= view + 1.0 {
+            return None;
+        }
+        let max_scroll = content - view;
+        let thumb = (track * view / content).clamp(32.0_f32.min(track), track.max(0.0));
+        let room = (track - thumb).max(1.0);
+        let thumb_y = room * top.clamp(0.0, max_scroll) / max_scroll;
+        Some(Scrollbar { thumb, thumb_y, room, max_scroll })
+    }
+
+    /// The scroll position that puts the thumb's top at `y` (from the
+    /// track's top) less `grab`, where the pointer holds the thumb.
+    pub fn scroll_for(&self, y: f32, grab: f32) -> f32 {
+        ((y - grab) / self.room).clamp(0.0, 1.0) * self.max_scroll
+    }
+}
+
 /// Folder title as the user thinks of it: relative to its source, or the
 /// source's own name for files at the source root.
 pub fn folder_title(dir: &Path, sources: &[Source]) -> String {
@@ -119,6 +154,31 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_scrollbar_thumb_shows_the_part_on_screen() {
+        // Everything fits: no scrollbar.
+        assert_eq!(Scrollbar::new(400.0, 500.0, 500.0, 0.0), None);
+        assert_eq!(Scrollbar::new(400.0, 0.0, 900.0, 0.0), None);
+        // A quarter on screen: a quarter-long thumb, at the bottom at the end.
+        let s = Scrollbar::new(400.0, 500.0, 2000.0, 1500.0).unwrap();
+        assert_eq!((s.thumb, s.thumb_y, s.room, s.max_scroll), (100.0, 300.0, 300.0, 1500.0));
+        // A long list keeps a thumb big enough to grab.
+        assert_eq!(Scrollbar::new(400.0, 500.0, 1_000_000.0, 0.0).unwrap().thumb, 32.0);
+        // A track shorter than that: the thumb fills it.
+        assert_eq!(Scrollbar::new(20.0, 500.0, 2000.0, 0.0).unwrap().thumb, 20.0);
+        // Scrolled past the end (the list shrank): the thumb stays in the track.
+        assert_eq!(Scrollbar::new(400.0, 500.0, 2000.0, 9999.0).unwrap().thumb_y, 300.0);
+    }
+
+    #[test]
+    fn dragging_the_thumb_scrolls_in_step_and_stops_at_the_ends() {
+        let s = Scrollbar::new(400.0, 500.0, 2000.0, 0.0).unwrap();
+        // Held 10 px below its top, moved to 160: the thumb's top at 150.
+        assert_eq!(s.scroll_for(160.0, 10.0), 750.0);
+        assert_eq!(s.scroll_for(-50.0, 10.0), 0.0);
+        assert_eq!(s.scroll_for(900.0, 10.0), 1500.0);
+    }
     use crate::media::Kind;
     use std::path::PathBuf;
 
