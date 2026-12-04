@@ -46,6 +46,20 @@ FOLDERS = [
     ("videos/Travel", "pans/Travel", None),
 ]
 
+# Parts of the films left out: the end credits, title cards and other parts
+# whose thumbnail (the frame 10% in) is mostly text or a wireframe.
+LEFT_OUT = {
+    "films/Big Buck Bunny/big_buck_bunny_09.mp4",
+    "films/Sintel/sintel_00.mp4",
+    "films/Sintel/sintel_13.mp4",
+    "films/Sintel/sintel_14.mp4",
+    "films/Tears of Steel/tears_of_steel_00.mp4",
+    "films/Tears of Steel/tears_of_steel_01.mp4",
+    "films/Tears of Steel/tears_of_steel_10.mp4",
+    "films/Tears of Steel/tears_of_steel_11.mp4",
+    "films/Tears of Steel/tears_of_steel_12.mp4",
+}
+
 FEATURED = [
     "alpha/Blue_Flower_Transparent_Background.png",
     "portraits/Veil_by_the_sea.jpg",
@@ -84,7 +98,7 @@ def main():
         names = files if files is not None else sorted(os.listdir(os.path.join(src, frm)))
         for name in names:
             path = os.path.join(src, frm, name)
-            if os.path.isfile(path) and ".part" not in name:
+            if os.path.isfile(path) and ".part" not in name and f"{frm}/{name}" not in LEFT_OUT:
                 shutil.copyfile(path, os.path.join(d, name))
                 copied.append(os.path.join(to, name))
     for rel in FEATURED:

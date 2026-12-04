@@ -14,14 +14,13 @@ move 900 12
 wait 1000
 record hover
 wait 800
-move 391 175
-wait 2500
-move 1138 424
-wait 2500
-move 640 175
-wait 2500
+# Three film tiles in turn, each playing while the pointer rests on it.
 move 391 673
-wait 2500
+wait 2200
+move 1138 424
+wait 2200
+move 640 673
+wait 2200
 click 90 216
 wait 2500
 stop
