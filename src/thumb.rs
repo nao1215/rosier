@@ -95,7 +95,7 @@ fn cache_path(e: &Entry, side: u32) -> PathBuf {
 
 /// Resizes BGRA pixels so the longer side is at most `max_long`.
 pub fn fit(b: Bgra, max_long: u32) -> Result<Bgra> {
-    let (w, h) = crate::turbo::fit_size(b.width, b.height, max_long);
+    let (w, h) = crate::pixels::fit_size(b.width, b.height, max_long);
     if (w, h) == (b.width, b.height) {
         return Ok(b);
     }

@@ -499,7 +499,7 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) ->
         }
     }
     let (vw, vh) = p.video_size().ok_or_else(|| anyhow::anyhow!("no video track"))?;
-    let (w, h) = crate::turbo::fit_size(vw, vh, max_long);
+    let (w, h) = crate::pixels::fit_size(vw, vh, max_long);
     while Instant::now() < deadline {
         if p.frame_ready() {
             return Ok((p.render(w, h)?, (vw, vh)));

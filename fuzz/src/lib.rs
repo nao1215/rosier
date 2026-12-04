@@ -1,13 +1,12 @@
 //! rosier's byte parsers, built from the app's own source files for fuzzing.
 
+#[path = "../../src/pixels.rs"]
+pub mod pixels;
+
 /// Stand-in for `crate::turbo` (which links libjpeg-turbo): only the pixel
 /// buffer type the parsers return.
 pub mod turbo {
-    pub struct Bgra {
-        pub width: u32,
-        pub height: u32,
-        pub pixels: Vec<u8>,
-    }
+    pub use crate::pixels::Bgra;
 }
 
 #[path = "../../src/formats.rs"]

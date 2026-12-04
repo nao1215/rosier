@@ -22,6 +22,7 @@ mod mpv;
 mod orient;
 mod pane;
 mod pip;
+mod pixels;
 mod session;
 mod strip;
 mod theme;
