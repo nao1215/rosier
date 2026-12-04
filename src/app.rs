@@ -474,6 +474,9 @@ impl Rosier {
             pane.interval = state.interval;
             pane.volume = state.volume;
             pane.speed = state.speed;
+            // What was playing comes back paused: a video starting by itself
+            // on launch is a surprise.
+            pane.paused = true;
         }
         if s.in_player && self.panes.iter().any(|p| p.source.is_some()) {
             self.screen = Screen::Split;
