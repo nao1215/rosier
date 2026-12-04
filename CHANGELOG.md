@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- AVIF, HEIC and JPEG XL pictures, and the thumbnails of videos and these formats, no longer wait up to 0.2 s for mpv to close after the picture is ready. A 12 MP AVIF opens in 0.30 s instead of 0.30 to 0.52 s (most often 0.5 s), and its thumbnail takes 0.34 s instead of up to 0.54 s.
+
 ## [0.5.2] - 2026-12-05
 
 ### Changed
