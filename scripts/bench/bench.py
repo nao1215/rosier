@@ -12,6 +12,12 @@ changed for 2 s, and its time is the first capture equal to the final one.
 A run still changing (or still empty) after 30 s (a picture) or 180 s (a
 folder) is recorded as null; after two in a row that viewer's remaining runs
 are skipped.
+
+Each run starts with empty viewer caches (thumbnails, databases), but the
+GPU driver's shader cache is shared by every run and filled by one untimed
+run of each viewer first: on a desktop it is kept between launches, and
+without it every GPU-drawn viewer compiled its shaders on each launch while
+the CPU-drawn ones (feh, nsxiv) paid nothing.
 Needs labwc, Xwayland, grim, wlr-randr, numpy and Pillow. BENCH_DIR (default:
 the current directory) holds the run's files; VK_ICD_FILENAMES picks the
 Vulkan driver.
@@ -22,6 +28,7 @@ import numpy as np
 B = os.environ.get("BENCH_DIR", os.getcwd())
 RUNTIME = os.path.join(tempfile.gettempdir(), "viewer-bench-runtime")
 SIZE = "1920x1080"
+DRIVER_CACHE = os.path.join(B, "driver-cache")
 
 def start_compositor():
     shutil.rmtree(RUNTIME, ignore_errors=True); os.makedirs(RUNTIME, mode=0o700)
@@ -56,6 +63,7 @@ def run_once(cmd, path, xd, wenv, settle=2.0, limit=120.0, home=None):
     home = home or tempfile.mkdtemp(prefix="vb-")
     env = dict(os.environ, DISPLAY=xd, XDG_RUNTIME_DIR=RUNTIME, XDG_CACHE_HOME=f"{home}/cache",
                ROSIER_DB=f"{home}/rosier.db", QT_QPA_PLATFORM="xcb", GDK_BACKEND="x11",
+               MESA_SHADER_CACHE_DIR=DRIVER_CACHE, __GL_SHADER_DISK_CACHE_PATH=DRIVER_CACHE,
                )
     env.pop("WAYLAND_DISPLAY", None)
     argv = [a.replace("{}", path) for a in cmd.split()]
@@ -102,6 +110,10 @@ def main():
     # "-warm": one untimed run fills the caches, then every run reuses them.
     homes = [tempfile.mkdtemp(prefix="vb-warm-") if kind.endswith("-warm") else None for _, _, _, kind in cases]
     try:
+        # The driver's shader cache, filled once per viewer (see above).
+        for cmd in dict.fromkeys(cmd for _, cmd, _, _ in cases):
+            path = next(p for _, c, p, _ in cases if c == cmd)
+            run_once(cmd, path, xd, wenv, limit=30.0)
         for (name, cmd, path, kind), home in zip(cases, homes):
             if home:
                 run_once(cmd, path, xd, wenv, limit=180.0, home=home)
