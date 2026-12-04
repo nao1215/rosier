@@ -115,6 +115,12 @@ pub fn segment(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
 }
 
 /// Container that groups `segment`s into one glass pill.
+/// A round button holding one icon, for the controls over a picture: a
+/// `size` px circle that lightens under the pointer.
+pub fn round_button(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
+    div().id(id).size(px(size)).flex_none().flex().items_center().justify_center().rounded_full().cursor_pointer()
+}
+
 pub fn segmented() -> Div {
     div()
         .flex()

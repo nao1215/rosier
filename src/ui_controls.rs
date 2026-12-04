@@ -161,30 +161,14 @@ impl Rosier {
         // pointer that stopped on a button would float over a faded bar.
         let shown = self.controls_visible(ix);
         let round_btn = |id: SharedString, ic: Icon, size: f32, tip: &'static str| {
-            div()
-                .id(id)
+            crate::ui::round_button(id, 32.0)
                 .when(shown, |d| d.tooltip(crate::ui::tip(t(tip))))
-                .size(px(32.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .cursor_pointer()
                 .hover(|s| s.bg(gpui::rgba(0xffffff24)))
                 .child(icon(ic, size, gpui::white()))
         };
         let toggle_btn = |id: SharedString, ic: Icon, on: bool, tip: &'static str| {
-            div()
-                .id(id)
+            crate::ui::round_button(id, 32.0)
                 .when(shown, |d| d.tooltip(crate::ui::tip(t(tip))))
-                .size(px(32.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .cursor_pointer()
                 .when(on, |d| d.bg(gpui::rgba(0xffffff26)))
                 .hover(|s| s.bg(gpui::rgba(0xffffff30)))
                 .child(icon(ic, 17.0, if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) }))
