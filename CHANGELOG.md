@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A photo opened from the file manager or the command line shows sooner: it no longer waits for the rest of its folder to be read into the library, and it decodes while the window opens. On the README's test machine a 12 MP JPEG went from 0.18 s to 0.11 s, a 50 MP JPEG from 0.26 s to 0.13 s.
+- HEIC photos and the thumbnails of formats decoded through mpv are scaled on one thread, which was faster than spreading one picture over every core: a 12 MP HEIC opens in 0.17 s instead of 0.31 s.
+- Reading a folder into the library looks at its files on every core: a folder of 20,000 photos is read in about half the time, and 200,000 files in 0.23 s instead of 0.53 s.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

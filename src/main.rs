@@ -111,6 +111,8 @@ fn main() -> anyhow::Result<()> {
     };
     let db_path = std::env::var_os("ROSIER_DB").map(PathBuf::from).unwrap_or_else(db::default_path);
 
+    // Before gpui starts: its window takes about as long as the decode.
+    let mut early = viewer::Early::start(&initial);
     i18n::init(std::fs::read_to_string(app::lang_file(&db_path)).ok().as_deref());
     // The menu entry's program is gone (moved or deleted): point it here.
     std::thread::spawn(desktop::refresh);
@@ -133,7 +135,7 @@ fn main() -> anyhow::Result<()> {
             |window, cx| {
                 let handle = window.window_handle();
                 let view = cx.new(|cx| {
-                    let mut r = Rosier::new(db_path.clone(), initial.clone(), cx);
+                    let mut r = Rosier::new(db_path.clone(), initial.clone(), early.take(), cx);
                     r.main_window = Some(handle);
                     r
                 });

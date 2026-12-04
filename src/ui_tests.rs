@@ -83,7 +83,7 @@ impl Harness {
     fn open_in(cx: &mut TestAppContext, dir: TempDir, initial: Vec<PathBuf>) -> Self {
         let db_path = dir.0.join("data/rosier.db");
         let window = cx.add_window(|_, cx| {
-            let mut r = Rosier::new(db_path, initial, cx);
+            let mut r = Rosier::new(db_path, initial, None, cx);
             r.register_app = false;
             r
         });

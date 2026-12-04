@@ -27,6 +27,36 @@ pub(crate) fn page_long(p: &Pane, n: usize) -> u32 {
     h.max(w / n.max(1) as u32).max(256)
 }
 
+/// The picture given on the command line, decoding on its own thread from
+/// the moment rosier starts: the window and the library take long enough
+/// that it is usually ready when its pane asks for it.
+/// Long side the early picture decodes at: a full HD screen's.
+const EARLY_LONG: u32 = 1920;
+
+pub(crate) struct Early {
+    path: PathBuf,
+    rx: async_channel::Receiver<anyhow::Result<Ready>>,
+}
+
+impl Early {
+    /// Starts decoding the first picture in `args`. The window's size is not
+    /// known yet; the decode fills a maximized full HD window (a JPEG costs
+    /// about the same at that size as at a smaller one, other formats decode
+    /// whole either way), and a larger screen sharpens it after it shows.
+    pub(crate) fn start(args: &[PathBuf]) -> Option<Self> {
+        let path = args.iter().find(|p| p.is_file())?;
+        let path = path.canonicalize().unwrap_or_else(|_| path.clone());
+        let entry = crate::media::entry(path.clone(), || std::fs::metadata(&path).ok())?;
+        if entry.kind != Kind::Image {
+            return None;
+        }
+        let long = view_long(&Pane::empty()).max(EARLY_LONG);
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || tx.send_blocking(decode_ready(&entry, 0, long)));
+        Some(Self { path, rx })
+    }
+}
+
 /// Decodes entry `i` for the viewer, with its glass strip.
 pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<Ready> {
     let d = thumb::decode_image(e, long)?;
@@ -206,19 +236,40 @@ impl Rosier {
             Kind::Book => pane.error = Some(i18n::t("pane.error").into()),
             Kind::Image => {
                 let long = view_long(pane);
+                let early = self.early.take().filter(|e| e.path == entry.path);
                 if let Some(r) = pane.take_ready(entry_ix, long) {
                     self.show_ready(ix, r, cx);
                     self.prefetch(ix, cx);
                 } else {
                     cx.spawn(async move |this, cx| {
-                        let res =
-                            cx.background_executor().spawn(async move { decode_ready(&entry, entry_ix, long) }).await;
+                        let res = match early {
+                            Some(e) => {
+                                e.rx.recv()
+                                    .await
+                                    .unwrap_or_else(|e| Err(e.into()))
+                                    .map(|r| Ready { entry: entry_ix, ..r })
+                            }
+                            None => {
+                                cx.background_executor()
+                                    .spawn(async move { decode_ready(&entry, entry_ix, long) })
+                                    .await
+                            }
+                        };
                         let _ = this.update(cx, |this, cx| {
                             if this.panes.get(ix).is_none_or(|p| p.generation != generation) {
                                 return;
                             }
                             match res {
-                                Ok(r) => this.show_ready(ix, r, cx),
+                                Ok(r) => {
+                                    // The early picture can be smaller than a
+                                    // large screen needs: shown now, sharpened.
+                                    let short = r.long < long;
+                                    this.show_ready(ix, r, cx);
+                                    if short {
+                                        this.panes[ix].decoded_long = long;
+                                        this.sharpen(ix, long, cx);
+                                    }
+                                }
                                 Err(_) => this.panes[ix].error = Some(i18n::t("pane.error").into()),
                             }
                             this.prefetch(ix, cx);

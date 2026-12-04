@@ -52,26 +52,35 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
     }
 }
 
+/// The library entry for the file at `path`, or None when rosier does not
+/// show it. `metadata` is read only for a file rosier shows.
+pub fn entry(path: PathBuf, metadata: impl FnOnce() -> Option<std::fs::Metadata>) -> Option<Entry> {
+    let kind = kind_of(&path)?;
+    // A Live Photo's MOV is shown as the motion of its still.
+    if kind == Kind::Video && crate::motion::is_live_video(&path) {
+        return None;
+    }
+    let md = metadata()?;
+    let mtime = md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    Some(Entry { id: 0, path, kind, size: md.len(), mtime })
+}
+
 /// Walks `root` in parallel and returns every image and video, sorted by path.
 pub fn scan(root: &Path) -> Vec<Entry> {
-    let mut v: Vec<Entry> = jwalk::WalkDir::new(root)
+    use rayon::prelude::*;
+    // jwalk reads folders in parallel but hands back one folder's files on
+    // one thread, so a folder of 20,000 photos made 20,000 metadata reads in
+    // a row (most of a first scan). They run on every core instead.
+    let files: Vec<PathBuf> = jwalk::WalkDir::new(root)
         .skip_hidden(true)
         .into_iter()
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .filter_map(|e| {
-            let path = e.path();
-            let kind = kind_of(&path)?;
-            // A Live Photo's MOV is shown as the motion of its still.
-            if kind == Kind::Video && crate::motion::is_live_video(&path) {
-                return None;
-            }
-            let md = e.metadata().ok()?;
-            let mtime = md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-            Some(Entry { id: 0, path, kind, size: md.len(), mtime })
-        })
+        .filter(|e| e.file_type().is_file() && kind_of(Path::new(&e.file_name)).is_some())
+        .map(|e| e.path())
         .collect();
-    v.sort_by(|a, b| natural_cmp(&a.path, &b.path));
+    let mut v: Vec<Entry> =
+        files.into_par_iter().filter_map(|p| entry(p.clone(), || std::fs::metadata(&p).ok())).collect();
+    v.par_sort_by(|a, b| natural_cmp(&a.path, &b.path));
     v
 }
 

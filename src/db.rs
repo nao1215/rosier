@@ -189,6 +189,28 @@ impl SyncStats {
     }
 }
 
+fn kind_code(kind: Kind) -> i64 {
+    match kind {
+        Kind::Image => 0,
+        Kind::Video => 1,
+        Kind::Book => 2,
+    }
+}
+
+/// Puts one file into the index ahead of its source's scan, so a file
+/// opened from the command line shows before the rest of its folder is
+/// read. The scan then finds it known and leaves it alone. Does nothing for
+/// a file no source holds or rosier does not show.
+pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
+    let Some(src) = sources(conn)?.into_iter().find(|s| path.starts_with(&s.path)) else { return Ok(()) };
+    let Some(e) = media::entry(path.to_path_buf(), || std::fs::metadata(path).ok()) else { return Ok(()) };
+    conn.execute(
+        "INSERT OR IGNORE INTO item (source_id, path, kind, size, mtime, missing) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+        params![src.id, path_blob(&e.path), kind_code(e.kind), e.size as i64, e.mtime as i64],
+    )?;
+    Ok(())
+}
+
 /// Rescans one source and reconciles the index with what is on disk.
 pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
     let scanned = media::scan(&src.path);
@@ -213,11 +235,7 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
             .prepare("INSERT INTO item (source_id, path, kind, size, mtime, missing) VALUES (?1, ?2, ?3, ?4, ?5, 0)")?;
         let mut update = tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, missing = 0 WHERE id = ?1")?;
         for e in &scanned {
-            let kind = match e.kind {
-                Kind::Image => 0,
-                Kind::Video => 1,
-                Kind::Book => 2,
-            };
+            let kind = kind_code(e.kind);
             match known.remove(path_blob(&e.path)) {
                 None => {
                     insert.execute(params![src.id, path_blob(&e.path), kind, e.size as i64, e.mtime as i64])?;
@@ -452,6 +470,27 @@ mod tests {
         std::fs::write(media.join("a.jpg"), b"x").unwrap();
         let s = sync_source(&mut c, &src).unwrap();
         assert_eq!((s.added, s.changed), (0, 1));
+    }
+
+    #[test]
+    fn a_file_added_ahead_is_in_the_index_before_the_scan_and_once_after() {
+        let (d, mut c) = tmpdb();
+        std::fs::create_dir_all(d.0.join("media/sub")).unwrap();
+        // Sources are kept canonical (/private/var on macOS).
+        let media = d.0.join("media").canonicalize().unwrap();
+        std::fs::write(media.join("a.jpg"), b"x").unwrap();
+        std::fs::write(media.join("sub/b.jpg"), b"y").unwrap();
+        std::fs::write(media.join("notes.txt"), b"z").unwrap();
+        add_source(&c, &media).unwrap();
+        add_file(&c, &media.join("a.jpg")).unwrap();
+        // Not shown by rosier, or outside every source: left out.
+        add_file(&c, &media.join("notes.txt")).unwrap();
+        add_file(&c, &d.0.join("elsewhere.jpg")).unwrap();
+        let items = present_items(&c).unwrap();
+        assert_eq!(items.iter().map(|e| e.path.clone()).collect::<Vec<_>>(), vec![media.join("a.jpg")]);
+        let src = sources(&c).unwrap().remove(0);
+        assert_eq!(sync_source(&mut c, &src).unwrap(), SyncStats { added: 1, changed: 0, missing: 0 });
+        assert_eq!(present_items(&c).unwrap().len(), 2);
     }
 
     #[test]
