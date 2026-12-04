@@ -1,0 +1,44 @@
+# The README's pictures, made by cut.py from what capture.sh took with the
+# flows here (see README.md). Times are seconds into each recording.
+
+still library.jpg library-library
+still owls.jpg library-owls crop 0 0 1280 560
+still compare.jpg compare-compare
+still info.jpg info-info
+still picture-4k.jpg picture-4k-whole
+still picture-4k-zoomed.jpg picture-4k-zoomed
+
+anim tour.webp width 960
+cut tour-library-browse 0.5 7.0 Browse the library
+cut tour-owls-steps 0.8 9.8 Step through photos, zoom in
+cut video-play 0.3 6.8 Play videos
+cut comics-read 1.0 7.6 Read comics, two pages at a time
+cut slideshow-four 2.0 10.5 Four slideshows at once
+cut slideshow-pip 0 7.5 Picture in picture over the library
+
+anim library-23k.webp width 880
+cut library-23k-scroll 0.3 21.0
+
+anim comics.webp width 960
+cut comics-read 0.5 end
+
+anim comics-vertical.webp width 800
+cut comics-vertical-scroll 0 7.0
+
+anim split-4-slideshow.webp width 1280
+cut slideshow-four 2.0 end
+
+anim pip.webp width 1280 quality 60
+cut pip-pip 1.5 13.5
+
+anim video.webp width 800 quality 60
+cut video-play 0 end
+
+anim seek-preview.webp crop 200 500 880 300 width 704
+cut video-play 4.2 10.0
+
+anim library-video.webp width 960
+cut library-video-hover 0 end
+
+anim motion-photo.webp width 800
+cut motion-photo-open 0 8.5

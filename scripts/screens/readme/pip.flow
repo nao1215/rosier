@@ -1,0 +1,46 @@
+# pip.webp: four panes of slow pans keep playing in a small window while
+# the library is browsed underneath.
+session sort date
+session split 4
+session player 1
+session focused 0
+session pane-folder @LIB@/videos/Travel
+session file @LIB@/videos/Travel/Annapurna_panorama_pan.mp4
+session pane-folder @LIB@/videos/Sea & Sky
+session file @LIB@/videos/Sea & Sky/Grand_Canyon_sunset_pan.mp4
+session pane-folder @LIB@/videos/Travel
+session file @LIB@/videos/Travel/Kirkjufell_pan.mp4
+session pane-folder @LIB@/videos/Sea & Sky
+session file @LIB@/videos/Sea & Sky/Itsukushima_torii_sunset_pan.mp4
+idle
+# The library pages the recording shows, once unrecorded, so their
+# thumbnails are made; Escape goes to the library and back to the panes.
+key Escape
+idle
+click 82 603
+idle
+click 82 637
+idle
+click 80 114
+idle
+key Escape
+idle
+key space Tab space Tab space Tab space
+wait 500
+move 900 12
+wait 500
+record pip
+wait 2000
+# Escape goes back to the library; P puts the panes in a small window
+# over it.
+key Escape
+wait 800
+key p
+wait 2500
+click 82 603
+wait 2500
+click 82 637
+wait 2500
+click 80 114
+wait 2500
+stop

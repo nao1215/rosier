@@ -1,0 +1,31 @@
+# The tour's owls: one folder opened, stepped through, then zoomed in.
+session scope-folder @LIB@/owls
+idle
+# The same pictures once unrecorded, so they are read before the recording.
+key Right Right Return
+idle
+key Right
+idle
+key Right
+idle
+key Right
+idle
+key Escape
+idle
+key Left Left Left
+idle
+move 900 12
+wait 500
+record steps
+wait 1000
+key Return
+wait 1300
+key Right
+wait 1300
+key Right
+wait 1300
+key Right
+wait 1000
+ctrlwheel 640 300 -4
+wait 2000
+stop

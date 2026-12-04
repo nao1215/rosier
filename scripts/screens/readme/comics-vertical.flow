@@ -1,0 +1,39 @@
+# comics-vertical.webp: an episode read as one long column of pages,
+# scrolled with the wheel.
+session player 1
+session pane-folder @LIB@/comics
+session file @LIB@/comics/Pepper&Carrot 27 - Coriander's Invention.cbz
+idle
+wait 1500
+# Vertical scroll, from the book menu on the player bar.
+move 640 400
+wait 400
+click 927 759
+wait 500
+click 870 641
+idle
+move 900 12
+# The column once unrecorded, so its pages are read.
+wheel 640 400 12
+idle
+wheel 640 400 12
+idle
+wheel 640 400 -24
+idle
+wait 3000
+record scroll
+wait 800
+wheel 640 400 3
+wait 800
+wheel 640 400 3
+wait 800
+wheel 640 400 3
+wait 800
+wheel 640 400 3
+wait 800
+wheel 640 400 3
+wait 800
+wheel 640 400 3
+wait 800
+wait 400
+stop

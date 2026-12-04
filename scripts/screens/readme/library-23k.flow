@@ -1,0 +1,36 @@
+# library-23k.webp, from collect.py's 23,112 photos (run with
+# ROSIER_SCREENS_LIB at that folder): scrolling, jumping to the end,
+# resizing the tiles and zooming into a photo.
+idle
+# The same steps once unrecorded, so their thumbnails are made.
+wheel 760 400 20
+idle
+wheel 760 400 20
+idle
+key End
+idle
+ctrlwheel 760 400 4
+idle
+ctrlwheel 760 400 -4
+idle
+key Home
+idle
+move 900 12
+wait 500
+record scroll
+wait 1000
+wheel 760 400 20
+wait 800
+wheel 760 400 20
+wait 800
+key End
+wait 1500
+ctrlwheel 760 400 4
+wait 1500
+ctrlwheel 760 400 -4
+wait 1200
+key Return
+wait 1500
+ctrlwheel 640 420 -4
+wait 1500
+stop

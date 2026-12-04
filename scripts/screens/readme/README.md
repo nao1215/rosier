@@ -1,0 +1,67 @@
+# README pictures
+
+The pictures and animations in the top README (docs/images, except bench-*.png) are taken with [capture.sh](../capture.sh) from the flows in this folder, over a sample library of real photos, comics and films. Animations play at the speed they were recorded. Each picture's sources are credited in [docs/images/CREDITS.md](../../../docs/images/CREDITS.md).
+
+## 1. Collect the sample library
+
+Keep it somewhere that lasts (here `~/rosier-bench/readme-library`). collect.py fetches the photos credited for the library recording and makes the 23,112 photos; films.py downloads the Blender open movies, cuts them into one-minute parts and makes the slow pans.
+
+```sh
+python3 scripts/screens/readme/collect.py ~/rosier-bench/readme-library/library23k
+```
+
+```sh
+python3 scripts/screens/readme/films.py ~/rosier-bench/readme-library ~/rosier-bench/readme-library/library23k/sources
+```
+
+The folders alpha, animals, books, comics, landscapes, oneshots-4k, owls, phone, space, trip and turtles hold the pictures listed under "Sample library" in CREDITS.md; they are not downloaded by a script.
+
+## 2. Put the library together
+
+The library is copied to a folder whose path shows nothing private, since rosier shows the library's name and the info panel its path:
+
+```sh
+python3 scripts/screens/readme/library.py ~/rosier-bench/readme-library /tmp/Pictures
+```
+
+```sh
+cp -r ~/rosier-bench/readme-library/library23k/photos23k /tmp/Photos
+```
+
+## 3. Take the pictures
+
+Build rosier with the devtools feature:
+
+```sh
+cargo build --release --features devtools
+```
+
+A recording keeps its raw frames in capture.sh's temporary folder, about 150 MB a second, so point TMPDIR at a disk with room:
+
+```sh
+mkdir -p ~/rosier-bench/readme-out/tmp
+```
+
+```sh
+export TMPDIR=~/rosier-bench/readme-out/tmp
+```
+
+Every flow but library-23k runs over /tmp/Pictures (`setsid -w` keeps the shell waiting for it):
+
+```sh
+ROSIER_SCREENS_FRAMES=1 ROSIER_SCREENS_LIB=/tmp/Pictures ROSIER_SCREENS_FLOWS=scripts/screens/readme setsid -w scripts/screens/capture.sh target/release/rosier ~/rosier-bench/readme-out/capture library compare info picture-4k tour-library tour-owls video comics comics-vertical slideshow pip library-video motion-photo
+```
+
+```sh
+ROSIER_SCREENS_FRAMES=1 ROSIER_SCREENS_LIB=/tmp/Photos ROSIER_SCREENS_FLOWS=scripts/screens/readme setsid -w scripts/screens/capture.sh target/release/rosier ~/rosier-bench/readme-out/capture library-23k
+```
+
+## 4. Make the README's files
+
+cut.py makes each file listed in [media.txt](media.txt) from the screenshots and recorded frames: stills become JPEG, recordings are cut (never sped up), cropped, captioned and saved as animated WebP.
+
+```sh
+python3 scripts/screens/readme/cut.py scripts/screens/readme/media.txt ~/rosier-bench/readme-out/capture docs/images
+```
+
+Look at every frame before committing: a wrong click, an empty pane or a thumbnail still loading means a flow needs another wait or another unrecorded pass.

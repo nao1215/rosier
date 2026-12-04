@@ -1,0 +1,9 @@
+# info.jpg: I shows what the camera recorded.
+session player 1
+session pane-folder @LIB@/trip
+session file @LIB@/trip/Duna_Mayor,_Valle_de_la_Luna,_San_Pedro_de_Atacama,_Chile,_2016-02-01,_DD_164.JPG
+idle
+wait 3000
+key i
+wait 600
+shot info

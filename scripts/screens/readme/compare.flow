@@ -1,0 +1,14 @@
+# compare.jpg: two owls side by side in two panes, each filling its pane.
+session split 2
+session side 1
+session player 1
+session focused 0
+session pane-folder @LIB@/owls
+session file @LIB@/owls/004_Great_horned_owl_under_a_Pink_Ipê_tree_in_Encontro_das_Águas_State_Park_Photo_by_Giles_Laurent.jpg
+session fit cover
+session pane-folder @LIB@/owls
+session file @LIB@/owls/Asian_Barn_Owl_in_Joka_June_2024_by_Tisha_Mukherjee_01.jpg
+session fit cover
+idle
+wait 3000
+shot compare
