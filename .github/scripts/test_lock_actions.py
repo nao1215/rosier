@@ -42,6 +42,17 @@ class LockActionsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'exact SHA dependency'):
             lock_actions.check_exact_refs(converted.replace("commit: 'sha1-"+'a'*40, "commit: 'sha1-"+'b'*40), expected)
 
+    def test_alias_of_a_transitive_sha_entry_is_dropped(self):
+        sha = 'c'*40
+        entry = lambda key: f"    '{key}':\n        ref: 'v5'\n        commit: 'sha1-{sha}'\n        owner_id: 1\n        repo_id: 2\n"
+        text = ("version: 'v0.0.3'\nworkflows:\n    '.github/workflows/test.yml':\n        - 'actions/cache@v5'\n"
+                "dependencies:\n" + entry('actions/cache@'+sha) + entry('actions/cache@v5'))
+        expected = {'.github/workflows/test.yml': {'actions/cache@'+sha}}
+        converted = lock_actions.retain_sha_keys(text, expected)
+        lock_actions.check_exact_refs(converted, expected)
+        self.assertEqual(converted.count(f"    'actions/cache@{sha}':"), 1)
+        self.assertNotIn('actions/cache@v5', converted)
+
     def test_subpath_and_owner_case_share_repository_pin(self):
         root = lock_actions.ROOT
         originals = {root/'.github/workflows/test.yml': ('uses: k1LoW/action/step@'+'a'*40+'\n  uses: ./.github/workflows/local.yml\n').encode()}

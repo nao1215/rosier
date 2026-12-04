@@ -8,6 +8,16 @@ inputs:
     description: Extra rustup components, comma-separated (for example llvm-tools-preview).
     required: false
     default: ""
+  video:
+    description: Also install libmpv2 so the video tests run ("false" for builds that only compile).
+    required: false
+    default: "true"
+outputs:
+  new-packages:
+    description: >
+      "true" when apt downloaded packages that ~/.cache/rosier-apt did not
+      hold, so a workflow that caches that directory should save it again.
+    value: ${{ steps.linux.outputs.new-packages }}
 runs:
   using: composite
   steps:
@@ -36,16 +46,60 @@ runs:
     # run (rosier loads it at run time; elsewhere those tests skip). Ubuntu
     # 22.04, which the release builds use, has no libmpv2, and the build
     # does not need it.
+    #
+    # libmpv2 brings about a hundred packages (FFmpeg and its codecs), which
+    # took over 20 minutes on a slow mirror. The .deb files go to
+    # ~/.cache/rosier-apt, which rust.yml, coverage.yml and screens.yml keep
+    # in the Actions cache; apt then downloads only what changed. (A local
+    # action cannot use actions/cache itself: the lockfile does not cover it.)
     - name: Install build dependencies (Linux)
+      id: linux
       if: runner.os == 'Linux'
       shell: bash
+      env:
+        VIDEO: ${{ inputs.video }}
       run: |
+        debs="${HOME}/.cache/rosier-apt"
+        mkdir -p "${debs}/partial"
+        list() { find "${debs}" -maxdepth 1 -name '*.deb' -printf '%f\n' | sort; }
+        before="$(list)"
+        # Some runners reach the mirror at a few kB/s (the same packages
+        # take 3 s on another). An attempt that stalls is stopped and run
+        # again, the second time from archive.ubuntu.com; what was already
+        # downloaded stays in ${debs}.
+        install() {
+          for attempt in 1 2 3; do
+            if timeout 480 sudo apt-get install -y --no-install-recommends \
+              -o Dir::Cache::Archives="${debs}" -o APT::Keep-Downloaded-Packages=true \
+              -o Acquire::http::Timeout=30 -o Acquire::Retries=3 "$@"; then
+              return 0
+            fi
+            echo "::warning::apt-get install did not finish (attempt ${attempt}); trying again"
+            sudo dpkg --configure -a || true
+            if [ "${attempt}" = 1 ] && [ -f /etc/apt/apt-mirrors.txt ]; then
+              echo "http://archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt
+              sudo apt-get update
+            fi
+          done
+          return 1
+        }
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends \
-          libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
+        install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
           libfontconfig-dev libfreetype-dev libx11-xcb-dev cmake nasm
-        if apt-cache show libmpv2 >/dev/null 2>&1; then
-          sudo apt-get install -y --no-install-recommends libmpv2
+        if [ "${VIDEO}" = true ] && apt-cache show libmpv2 >/dev/null 2>&1; then
+          install libmpv2
+        fi
+        sudo rm -rf "${debs}/partial" "${debs}/lock"
+        sudo chown -R "$(id -u):$(id -g)" "${debs}"
+        # Keep only the versions installed now, so old ones do not pile up.
+        for f in "${debs}"/*.deb; do
+          [ -e "${f}" ] || continue
+          name="$(dpkg-deb -f "${f}" Package)"
+          [ "$(dpkg-query -W -f='${Version}' "${name}" 2>/dev/null)" = "$(dpkg-deb -f "${f}" Version)" ] || rm -f "${f}"
+        done
+        du -sh "${debs}"
+        if [ "$(list)" != "${before}" ]; then
+          echo "new-packages=true" >> "${GITHUB_OUTPUT}"
         fi
 
     # cmake ships with the Windows image; NASM comes from Chocolatey.

@@ -72,9 +72,12 @@ def retain_sha_keys(text, expected):
                 raise ValueError(f'official generator did not resolve the reviewed pin: {key}')
             for name in matches:
                 if name != key:
-                    if key in dependencies:
-                        raise ValueError(f'ambiguous aliases for {key}; review the lockfile')
                     aliases[name] = key
+    # An action that is also a transitive dependency is already listed by its
+    # SHA; its tag-named entry is the same commit, so it is dropped.
+    for name, key in aliases.items():
+        if key in dependencies:
+            text = re.sub(rf"^    '{re.escape(name)}':\n(?:        .*\n)*", '', text, flags=re.M)
     # Only complete quoted keys and list entries are replaced. Metadata (ref,
     # commit, owner/repository IDs) and every transitive edge remain intact.
     text = re.sub(r"'([^']+)'", lambda m: "'"+aliases.get(m[1], m[1])+"'", text)
