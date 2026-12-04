@@ -484,6 +484,10 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) ->
         // Without it mpv holds the first frame of a paused file for 200 ms
         // before handing it over: every still and thumbnail paid that.
         ("video-latency-hacks", "yes"),
+        // zimg splits the scaling of one frame over every core, which for a
+        // single still cost more than it saved: a 12 MP HEIC to 1920 took
+        // 0.37 s, on one thread 0.14 s (same scaler, same picture).
+        ("zimg-threads", "1"),
         ("start", start),
     ])?;
     p.command(&["loadfile", &path.to_string_lossy()])?;
