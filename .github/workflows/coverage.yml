@@ -108,8 +108,16 @@ jobs:
           cargo build --release --locked --features devtools,vendored-turbojpeg
           bin="${CARGO_TARGET_DIR:-target}/release/rosier"
           scripts/screens/capture.sh "${bin}" screens/new
-          cargo llvm-cov report --release --lcov --output-path lcov.info
-          cargo llvm-cov report --release --summary-only
+          # bench.rs is the devtools measuring command, not part of rosier.
+          ignore='src/bench\.rs$'
+          cargo llvm-cov report --release --ignore-filename-regex "${ignore}" --lcov --output-path lcov.info
+          cargo llvm-cov report --release --ignore-filename-regex "${ignore}" --summary-only
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lcov
+          path: lcov.info
+          if-no-files-found: ignore
 
       - uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1.5.2
         with:
