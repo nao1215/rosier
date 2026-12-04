@@ -24,10 +24,7 @@ pub fn cache_root() -> PathBuf {
     #[cfg(test)]
     let base = std::env::temp_dir().join(format!("rosier-test-cache-{}", std::process::id()));
     #[cfg(not(test))]
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir);
+    let base = crate::dirs::cache_home().unwrap_or_else(std::env::temp_dir);
     base.join("rosier")
 }
 

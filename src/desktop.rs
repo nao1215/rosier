@@ -61,11 +61,7 @@ pub fn refresh() {
 mod imp {
     use std::path::{Path, PathBuf};
 
-    fn data_dir() -> Option<PathBuf> {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-    }
+    use crate::dirs::data_home as data_dir;
 
     fn entry_path() -> Option<PathBuf> {
         data_dir().map(|d| d.join("applications/rosier.desktop"))
@@ -108,10 +104,16 @@ mod imp {
     /// touched: a default they chose themselves stays.
     pub fn refresh() {
         let (Some(data), Ok(current)) = (data_dir(), super::program()) else { return };
-        let Some(exe) = rewrite_target(&data.join("applications/rosier.desktop"), &current) else { return };
-        if write_entry(&data, &exe).is_ok() {
+        if refresh_entry(&data, &current) {
             refresh_caches(&data);
         }
+    }
+
+    /// Rewrites the entry under `data` if it needs it (see
+    /// `rewrite_target`); true when it did.
+    fn refresh_entry(data: &Path, current: &Path) -> bool {
+        rewrite_target(&data.join("applications/rosier.desktop"), current)
+            .is_some_and(|exe| write_entry(data, &exe).is_ok())
     }
 
     /// Desktops cache icons and menus; a newer directory time makes them
@@ -243,7 +245,8 @@ mod imp {
             std::fs::write(&desktop, &old).unwrap();
             let target = rewrite_target(&desktop, &running);
             assert_eq!(target.as_deref(), Some(exe.as_path()), "rewritten for the program it names");
-            write_entry(&data, &exe).unwrap();
+            assert!(refresh_entry(&data, &running));
+            assert!(!refresh_entry(&data, &running), "nothing left to rewrite");
             let now = std::fs::read_to_string(&desktop).unwrap();
             assert!(!now.contains("inode/directory"), "{now}");
             assert_eq!(rewrite_target(&desktop, &running), None);

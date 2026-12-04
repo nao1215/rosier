@@ -1,0 +1,10 @@
+# Dragging the library's scroll bar, and the tiles at their largest.
+idle
+drag 1262 80 1262 500
+wait 500
+idle
+shot dragged
+ctrlwheel 640 400 -5
+wait 500
+idle
+shot large

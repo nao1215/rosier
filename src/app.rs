@@ -77,8 +77,16 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
     let view = view.downgrade();
     cx.spawn(async move |cx| {
         let mut last = None;
+        // A file next to it ending in .quit asks rosier to close as if the
+        // user had: a coverage build writes its counts only when the
+        // process exits normally, not when the screenshot script kills it.
+        let quit = path.with_extension("quit");
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
+            if quit.exists() {
+                let _ = cx.update(|cx| cx.quit());
+                return;
+            }
             let Ok(reason) = view.read_with(cx, |r, _| r.busy_reason()) else { return };
             if last != Some(reason) {
                 let _ = std::fs::write(&path, reason.map_or("idle".to_string(), |r| format!("busy: {r}")));

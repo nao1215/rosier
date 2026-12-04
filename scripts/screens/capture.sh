@@ -18,6 +18,7 @@
 #   key <keys>          xdotool key names, e.g. Right, Return, ctrl+b, question
 #   click <x> <y>       a left click at window pixels (x, y)
 #   move <x> <y>        the pointer moves there
+#   drag <x> <y> <x2> <y2>  the left button pressed at (x, y), moved to (x2, y2), let go
 #   wheel <x> <y> <n>   n wheel notches there (negative: up); ctrlwheel holds Ctrl
 #   wait <ms>           a pause
 #   idle                until rosier has indexed, made its thumbnails and pictures
@@ -162,6 +163,13 @@ for flow in "${flows[@]}"; do
       key) x key --delay 80 $a $b $c; sleep 0.3 ;;
       click) x mousemove "$a" "$b" click 1; sleep 0.4 ;;
       move) x mousemove "$a" "$b"; sleep 0.3 ;;
+      drag)
+        read -r x2 y2 <<< "$c"
+        x mousemove "$a" "$b" mousedown 1; sleep 0.2
+        for t in 1 2 3 4 5; do
+          x mousemove $((a + (x2 - a) * t / 5)) $((b + (y2 - b) * t / 5)); sleep 0.08
+        done
+        x mouseup 1; sleep 0.4 ;;
       wheel|ctrlwheel)
         button=5; n=$c; [ "$n" -lt 0 ] && { button=4; n=$((-n)); }
         x mousemove "$a" "$b"
@@ -183,6 +191,10 @@ for flow in "${flows[@]}"; do
       *) echo "$file: unknown step $step" >&2; exit 1 ;;
     esac
   done < "$file"
-  kill "$pid" 2>/dev/null || true
+  # Ask rosier to quit on its own (a coverage build then writes its counts),
+  # and stop it if it has not within 10 s.
+  touch "$busy.quit"
+  for _ in $(seq 1 100); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  if kill "$pid" 2>/dev/null; then echo "$flow: rosier did not quit within 10 s; stopped it" >&2; fi
   wait "$pid" 2>/dev/null || true
 done

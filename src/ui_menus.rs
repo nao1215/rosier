@@ -224,4 +224,37 @@ mod tests {
         assert_eq!(track_label(&track(3, Some("xyz"), None)), "xyz");
         assert_eq!(track_label(&track(4, None, Some("Director"))), "Director");
     }
+
+    /// Both the two-letter and the three-letter tags of a language give its
+    /// own name, whatever the case.
+    #[test]
+    fn every_known_tag_names_its_language() {
+        let tags: [(&[&str], &str); 18] = [
+            (&["en", "eng"], "English"),
+            (&["ja", "jpn"], "日本語"),
+            (&["de", "ger", "deu"], "Deutsch"),
+            (&["es", "spa"], "Español"),
+            (&["fr", "fre", "fra"], "Français"),
+            (&["it", "ita"], "Italiano"),
+            (&["ko", "kor"], "한국어"),
+            (&["pt", "por"], "Português"),
+            (&["ru", "rus"], "Русский"),
+            (&["zh", "chi", "zho"], "中文"),
+            (&["nl", "dut", "nld"], "Nederlands"),
+            (&["sv", "swe"], "Svenska"),
+            (&["pl", "pol"], "Polski"),
+            (&["tr", "tur"], "Türkçe"),
+            (&["ar", "ara"], "العربية"),
+            (&["hi", "hin"], "हिन्दी"),
+            (&["th", "tha"], "ไทย"),
+            (&["EN", "Eng"], "English"),
+        ];
+        for (codes, name) in tags {
+            for c in codes {
+                assert_eq!(language_name(c), name, "{c}");
+            }
+        }
+        assert_eq!(language_name("und"), t("tracks.unknown"));
+        assert_eq!(track_label(&track(5, None, None)), tf("tracks.n", &[("n", "5".to_string())]));
+    }
 }
