@@ -74,8 +74,24 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restore downloaded packages
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ~/.cache/rosier-apt
+          key: apt-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: apt-${{ runner.arch }}-
+
       - name: Set up the build
+        id: setup
         uses: ./.github/actions/setup-build
+
+      - name: Save downloaded packages
+        if: runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.setup.outputs.new-packages == 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ~/.cache/rosier-apt
+          key: apt-${{ runner.arch }}-${{ github.run_id }}
 
       # Noto CJK: the language menu and the Japanese screen need it.
       - name: Install the compositor, software Vulkan and CJK fonts
