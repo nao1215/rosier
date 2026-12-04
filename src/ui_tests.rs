@@ -854,6 +854,7 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
     let cur = h.read(|r| r.panes[1].current());
     assert_eq!(h.name(cur), "img_3.jpg");
     assert_eq!(h.read(|r| (r.panes[1].shuffle, r.panes[1].speed)), (true, 1.5));
+    assert!(h.read(|r| r.panes[1].paused), "nothing starts playing by itself");
     // Back in the library, then the player again: nothing is lost.
     h.keys("escape escape");
     assert_eq!(h.read(|r| r.screen), Screen::Split);

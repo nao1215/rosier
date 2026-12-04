@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Motion photos: a Pixel or Samsung motion photo, or an iPhone Live Photo (the still with its .MOV beside it), plays its few seconds of motion once, muted, when it is opened, then rests on the still; LIVE in its corner plays it again. A Live Photo's .MOV is no longer listed as a separate video. Looking for the motion adds about 0.3 ms to opening a photo and happens after the photo is on screen.
 - Vertical scroll for books: "Vertical scroll" in the book menu puts the pages one under another, as comics made for phones are read. The wheel or a touchpad scrolls the column, the arrow keys move most of a screen, and past the last page the next item opens. Pages are decoded as they come near the screen. Kept per folder and per book like the other book views.
 
+### Changed
+
+- The panes put back at launch come back paused: the video or slideshow on screen when Rosier was closed no longer starts playing by itself. Space or the play button resumes it.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
