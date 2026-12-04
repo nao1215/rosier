@@ -115,15 +115,7 @@ impl Render for PipView {
             }
         };
         let round = |id: &'static str, ic: Icon| {
-            div()
-                .id(id)
-                .size(px(28.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .cursor_pointer()
+            crate::ui::round_button(id, 28.0)
                 .hover(|s| s.bg(gpui::rgba(0xffffff24)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(icon(ic, 15.0, gpui::white()))
