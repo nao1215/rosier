@@ -506,6 +506,68 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
     assert_eq!(h.wait_for(|r| r.book_pages.get(&path).copied()), Some(5));
 }
 
+#[gpui::test]
+fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    // Eight short wide pages: a few on screen at once, not all.
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(120, 60, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let pages: Vec<(String, Vec<u8>)> = (1..=8).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let path = dir.join("long.cbz");
+    crate::book::tests::zip_of(&path, &files);
+    picture(&dir.join("zz_after.jpg"), 40, 40, 3);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    assert_eq!(h.read(|r| r.strip_at(0)), Some((0, 8)));
+    // The pages on screen and the ones after them are decoded, and the
+    // column learns each page's real height.
+    assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 2).then_some(())).is_some());
+    let (cw, shown) = h.read(|r| r.strip_visible(0)).unwrap();
+    assert!(cw > 0.0);
+    assert!(shown.len() >= 2, "{} pages on screen", shown.len());
+    assert!(shown[0].2.is_some(), "the top page is drawn");
+    assert!(h.read(|r| r.panes[0].aspects.values().all(|a| (*a - 0.5).abs() < 0.01)));
+    // Scrolling moves the top page down the book; above the first page it
+    // stops.
+    assert!(h.update(|r, cx| r.scroll_strip(0, -10.0, cx)));
+    assert!(!h.update(|r, cx| r.scroll_strip(0, (cw * 0.5 + crate::strip::GAP) * 2.5, cx)));
+    assert_eq!(h.read(|r| r.panes[0].page), 2);
+    assert!(h.wait_for(|r| (r.panes[0].strip.iter().any(|s| s.path.ends_with("03.png"))).then_some(())).is_some());
+    // Pages far behind the top one are let go.
+    assert!(!h.read(|r| r.panes[0].strip.iter().any(|s| s.path.ends_with("01.png"))));
+    // At the end it stops; one more step goes to the next item.
+    assert!(h.update(|r, cx| r.scroll_strip(0, 1.0e6, cx)));
+    let last = h.read(|r| r.panes[0].page);
+    assert!(last >= 5, "{last}");
+    h.keys("right");
+    assert!(h.wait_frame(0));
+    assert_ne!(h.read(|r| r.panes[0].current()), Some(i), "past the end: the next item");
+    h.keys("left");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(i));
+    // Back to one page at a time lets go of the column.
+    h.keys("b");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| (r.strip_at(0), r.panes[0].strip.len())), (None, 0));
+    assert_eq!(
+        h.read(|r| r.layouts.get(&path).copied()),
+        Some(crate::book::Layout { spread: true, rtl: true, vertical: false })
+    );
+}
+
 fn frame_changed(r: &Rosier, before: Option<(i32, i32)>) -> bool {
     r.panes[0].frame.as_ref().map(|f| (i32::from(f.size(0).width), i32::from(f.size(0).height))) != before
 }
@@ -528,7 +590,7 @@ fn book_view_shows_a_folder_two_pictures_at_a_time(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_motion_photo_plays_its_motion_once_over_the_still(cx: &mut TestAppContext) {
-    if !crate::mpv::available() {
+    if !crate::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -593,7 +655,7 @@ fn picture_in_picture_opens_and_closes(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
-    if !crate::mpv::available() {
+    if !crate::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -934,7 +996,7 @@ fn the_sponsor_dialog_explains_then_opens_github_sponsors(cx: &mut TestAppContex
 
 #[gpui::test]
 fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext) {
-    if !crate::mpv::available() {
+    if !crate::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -1073,7 +1135,7 @@ fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
-    if !crate::mpv::available() {
+    if !crate::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }

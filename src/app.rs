@@ -130,7 +130,6 @@ pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
 pub struct Rosier {
     pub(crate) db_path: PathBuf,
     pub(crate) lib: Library,
-    pub(crate) collapsed: std::collections::HashSet<i64>,
     /// True once the index has been read the first time.
     pub(crate) loaded: bool,
     /// True while the database is read or sources are rescanned.
@@ -285,7 +284,6 @@ impl Rosier {
         let mut this = Self {
             db_path,
             lib: Library::default(),
-            collapsed: Default::default(),
             loaded: false,
             indexing: false,
             rescan_again: false,
@@ -596,9 +594,7 @@ impl Rosier {
         if dur <= 0.0 || p.preview_busy {
             return;
         }
-        // One frame per second of video (or per 1% of a long one).
-        let step = (dur / 100.0).max(1.0);
-        let secs = ((f as f64 * dur / step).round() * step).min(dur - 0.5).max(0.0);
+        let secs = crate::pane::preview_second(f, dur);
         let key = secs as u32;
         if p.preview.as_ref().is_some_and(|(k, _)| *k == key) {
             return;

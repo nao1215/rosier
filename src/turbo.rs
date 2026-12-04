@@ -80,13 +80,7 @@ impl Handle {
     }
 }
 
-/// A decoded image in BGRA order (what gpui uploads as a texture).
-#[derive(Clone)]
-pub struct Bgra {
-    pub width: u32,
-    pub height: u32,
-    pub pixels: Vec<u8>,
-}
+pub use crate::pixels::Bgra;
 
 /// Returns the JPEG's full-size dimensions without decoding pixels.
 pub fn dimensions(data: &[u8]) -> Result<(u32, u32)> {

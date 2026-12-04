@@ -377,41 +377,39 @@ impl Rosier {
                 .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(path.clone()), cx)))
                 .into_any_element(),
             );
-            if !self.collapsed.contains(&src.id) {
-                for (fi, f) in self.lib.side_folders.get(si).map(|v| v.as_slice()).unwrap_or(&[]).iter().enumerate() {
-                    let p = f.path.clone();
-                    let active = self.scope == Scope::Folder(p.clone());
-                    let hide_path = p.clone();
-                    rows.push(
-                        item(
-                            format!("side-f-{si}-{fi}").into(),
-                            Icon::Folder,
-                            f.name.clone(),
-                            f.count.of(self.kind),
-                            active,
-                            16.0,
-                            Some("side-sub"),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("side-hide-{si}-{fi}")))
-                                .absolute()
-                                .right(px(8.0))
-                                .p_0p5()
-                                .rounded(px(4.0))
-                                .opacity(0.0)
-                                .group_hover("side-sub", |s| s.opacity(1.0))
-                                .hover(|s| s.bg(theme::raised_hover()))
-                                .child(icon(Icon::Close, 12.0, theme::text_dim()))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.set_hidden(hide_path.clone(), true, cx);
-                                })),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(p.clone()), cx)))
-                        .into_any_element(),
-                    );
-                }
+            for (fi, f) in self.lib.side_folders.get(si).map(|v| v.as_slice()).unwrap_or(&[]).iter().enumerate() {
+                let p = f.path.clone();
+                let active = self.scope == Scope::Folder(p.clone());
+                let hide_path = p.clone();
+                rows.push(
+                    item(
+                        format!("side-f-{si}-{fi}").into(),
+                        Icon::Folder,
+                        f.name.clone(),
+                        f.count.of(self.kind),
+                        active,
+                        16.0,
+                        Some("side-sub"),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("side-hide-{si}-{fi}")))
+                            .absolute()
+                            .right(px(8.0))
+                            .p_0p5()
+                            .rounded(px(4.0))
+                            .opacity(0.0)
+                            .group_hover("side-sub", |s| s.opacity(1.0))
+                            .hover(|s| s.bg(theme::raised_hover()))
+                            .child(icon(Icon::Close, 12.0, theme::text_dim()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.set_hidden(hide_path.clone(), true, cx);
+                            })),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(p.clone()), cx)))
+                    .into_any_element(),
+                );
             }
         }
 
@@ -677,11 +675,10 @@ impl Rosier {
         let rows = self.rows.rows.len();
         let view_h = f32::from(self.list.viewport_bounds().size.height);
         let content = rows as f32 * row_h;
-        if view_h <= 0.0 || content <= view_h + 1.0 {
-            return None;
-        }
-        let max_scroll = content - view_h;
-        let top_px = self.scroll_top().min(max_scroll);
+        // Nothing to scroll: no scrollbar (the track's height is not known
+        // yet, so any will do here).
+        grid::Scrollbar::new(1.0, view_h, content, 0.0)?;
+        let top_px = self.scroll_top();
         let dragging = self.scroll_drag.is_some();
         let list = self.list.clone();
         let view = cx.entity().downgrade();
@@ -696,10 +693,12 @@ impl Rosier {
                     gpui::canvas(
                         |_, _, _| {},
                         move |bounds, _, window, _| {
-                            let track_h = f32::from(bounds.size.height);
-                            let thumb_h = (track_h * view_h / content).clamp(32.0_f32.min(track_h), track_h);
-                            let room = (track_h - thumb_h).max(1.0);
-                            let thumb_y = room * top_px / max_scroll;
+                            let Some(bar) =
+                                grid::Scrollbar::new(f32::from(bounds.size.height), view_h, content, top_px)
+                            else {
+                                return;
+                            };
+                            let (thumb_h, thumb_y) = (bar.thumb, bar.thumb_y);
                             let thumb = gpui::Bounds::new(
                                 gpui::point(bounds.origin.x + px(3.0), bounds.origin.y + px(thumb_y)),
                                 gpui::size(px(4.0), px(thumb_h)),
@@ -711,8 +710,8 @@ impl Rosier {
                             let scroll_to = {
                                 let list = list.clone();
                                 move |y: f32, grab: f32| {
-                                    let f = ((y - f32::from(bounds.origin.y) - grab) / room).clamp(0.0, 1.0);
-                                    let (item_ix, offset) = grid::row_offset(f * max_scroll, row_h);
+                                    let top = bar.scroll_for(y - f32::from(bounds.origin.y), grab);
+                                    let (item_ix, offset) = grid::row_offset(top, row_h);
                                     list.scroll_to(gpui::ListOffset { item_ix, offset_in_item: px(offset) });
                                 }
                             };

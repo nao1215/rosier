@@ -435,16 +435,6 @@ fn opaque(pixels: &mut [u8]) {
     }
 }
 
-/// Fits (w, h) inside a `max_long` square, keeping the aspect ratio.
-fn fit_size(w: u32, h: u32, max_long: u32) -> (u32, u32) {
-    let long = w.max(h);
-    if long <= max_long {
-        return (w, h);
-    }
-    let s = max_long as f64 / long as f64;
-    (((w as f64 * s).round() as u32).max(1), ((h as f64 * s).round() as u32).max(1))
-}
-
 /// Hardware decoders that hand frames back to memory, for each platform:
 /// VA-API (Linux), NVDEC, VideoToolbox (macOS) and D3D11VA (Windows). mpv
 /// takes the first that works and decodes in software otherwise.
@@ -509,7 +499,7 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) ->
         }
     }
     let (vw, vh) = p.video_size().ok_or_else(|| anyhow::anyhow!("no video track"))?;
-    let (w, h) = fit_size(vw, vh, max_long);
+    let (w, h) = crate::pixels::fit_size(vw, vh, max_long);
     while Instant::now() < deadline {
         if p.frame_ready() {
             return Ok((p.render(w, h)?, (vw, vh)));
@@ -566,12 +556,6 @@ pub fn can_load() -> bool {
     api().is_ok()
 }
 
-/// Whether libmpv can be loaded here. Tests that play video skip without it.
-#[cfg(test)]
-pub fn available() -> bool {
-    api().is_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -582,7 +566,7 @@ mod tests {
 
     #[test]
     fn hdr_video_is_tone_mapped_to_sdr() {
-        if !available() {
+        if !can_load() {
             eprintln!("libmpv not found: skipped");
             return;
         }
@@ -621,15 +605,8 @@ mod tests {
     }
 
     #[test]
-    fn sizes_fit_within_the_long_side() {
-        assert_eq!(fit_size(1920, 1080, 960), (960, 540));
-        assert_eq!(fit_size(100, 50, 960), (100, 50));
-        assert_eq!(fit_size(10_000, 1, 100), (100, 1));
-    }
-
-    #[test]
     fn grabs_a_scaled_frame() {
-        if !available() {
+        if !can_load() {
             eprintln!("libmpv not found: skipped");
             return;
         }
@@ -641,7 +618,7 @@ mod tests {
 
     #[test]
     fn subtitle_files_beside_a_video_are_tracks() {
-        if !available() {
+        if !can_load() {
             eprintln!("libmpv not found: skipped");
             return;
         }
@@ -664,7 +641,7 @@ mod tests {
 
     #[test]
     fn probes_the_duration() {
-        if !available() {
+        if !can_load() {
             eprintln!("libmpv not found: skipped");
             return;
         }

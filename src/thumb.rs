@@ -95,13 +95,10 @@ fn cache_path(e: &Entry, side: u32) -> PathBuf {
 
 /// Resizes BGRA pixels so the longer side is at most `max_long`.
 pub fn fit(b: Bgra, max_long: u32) -> Result<Bgra> {
-    let long = b.width.max(b.height);
-    if long <= max_long {
+    let (w, h) = crate::pixels::fit_size(b.width, b.height, max_long);
+    if (w, h) == (b.width, b.height) {
         return Ok(b);
     }
-    let scale = max_long as f64 / long as f64;
-    let w = ((b.width as f64 * scale).round() as u32).max(1);
-    let h = ((b.height as f64 * scale).round() as u32).max(1);
     let src = Image::from_vec_u8(b.width, b.height, b.pixels, PixelType::U8x4)?;
     let mut dst = Image::new(w, h, PixelType::U8x4);
     // Pixels are opaque, so skip alpha premultiplication.
@@ -119,11 +116,7 @@ fn decode_generic(data: &[u8]) -> Result<Bgra> {
     img.apply_orientation(orientation);
     let img = img.into_rgba8();
     let (width, height) = img.dimensions();
-    let mut pixels = img.into_raw();
-    for px in pixels.as_chunks_mut::<4>().0 {
-        px.swap(0, 2);
-    }
-    Ok(crate::icc::correct(data, Bgra { width, height, pixels }))
+    Ok(crate::icc::correct(data, Bgra::from_rgba(width, height, img.into_raw())))
 }
 
 /// Decodes a JPEG at reduced size, turned upright. `min_long` is the
@@ -477,7 +470,7 @@ mod orientation_tests {
 
     #[test]
     fn avif_heic_and_jpeg_xl_decode_through_libmpv() {
-        if !crate::mpv::available() {
+        if !crate::mpv::can_load() {
             eprintln!("libmpv not found: skipped");
             return;
         }

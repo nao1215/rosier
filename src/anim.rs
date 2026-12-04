@@ -51,10 +51,7 @@ fn decode_within(data: &[u8], max_long: u32, budget: usize) -> Result<Option<Ani
         let delay = shown_for(frame.delay());
         let buf = frame.into_buffer();
         full = buf.dimensions();
-        let mut b = Bgra { width: full.0, height: full.1, pixels: buf.into_raw() };
-        for px in b.pixels.as_chunks_mut::<4>().0 {
-            px.swap(0, 2);
-        }
+        let b = Bgra::from_rgba(full.0, full.1, buf.into_raw());
         long = long.min(full.0.max(full.1));
         let b = fit(b, long)?;
         bytes += b.pixels.len();
