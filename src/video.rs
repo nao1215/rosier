@@ -217,6 +217,9 @@ impl Hdr {
 
 fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, glass: &AtomicBool, tx: &async_channel::Sender<Msg>) {
     let mut hdr = Hdr::Unchecked;
+    // The first frame always brings its strip: a video that starts paused
+    // draws no other, and its controls would show without the glass.
+    let mut first = true;
     while !stop.load(Relaxed) {
         // With loop-file the file restarts without ending, so these only
         // come when playback really finished or failed.
@@ -242,7 +245,8 @@ fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, glass: &AtomicBoo
             match player.render(w, h) {
                 // force_send drops the oldest frame if the UI is behind.
                 Ok(frame) => {
-                    let strip = glass.load(Relaxed).then(|| crate::glass::strip(&frame));
+                    let strip = (glass.load(Relaxed) || first).then(|| crate::glass::strip(&frame));
+                    first = false;
                     _ = tx.force_send(Msg::Frame(frame, strip));
                 }
                 Err(_) => {
