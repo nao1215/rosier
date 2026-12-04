@@ -1,5 +1,8 @@
 //! rosier's byte parsers, built from the app's own source files for fuzzing.
 
+#[path = "../../src/meta.rs"]
+pub mod meta;
+
 #[path = "../../src/pixels.rs"]
 pub mod pixels;
 
