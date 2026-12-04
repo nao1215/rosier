@@ -911,6 +911,9 @@ impl Rosier {
     /// rescans every source in the background.
     fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
         let db_path = self.db_path.clone();
+        // The file waiting to open goes in first, so it shows without
+        // waiting for the scan of its folder.
+        let file = self.open_when_found.as_ref().map(|(f, _)| f.clone());
         self.indexing = true;
         cx.spawn(async move |this, cx| {
             let read = cx
@@ -919,6 +922,9 @@ impl Rosier {
                     let conn = db::open(&db_path)?;
                     for p in &add {
                         db::add_source(&conn, p)?;
+                    }
+                    if let Some(f) = &file {
+                        db::add_file(&conn, f)?;
                     }
                     let sources = db::sources(&conn)?;
                     let index = Index::build(&sources, db::visible_items(&conn)?);
