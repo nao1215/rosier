@@ -135,7 +135,7 @@ mod imp {
         let mut written = Vec::new();
         // Drop the SVG an older rosier wrote; the PNGs below replace it.
         let _ = std::fs::remove_file(hicolor.join("scalable/apps/rosier.svg"));
-        let master = image::load_from_memory(include_bytes!("../assets/rosier-1024.png"))?;
+        let master = image::load_from_memory(crate::assets::APP_ICON_PNG)?;
         for side in PNG_SIZES {
             let dir = hicolor.join(format!("{side}x{side}/apps"));
             std::fs::create_dir_all(&dir)?;

@@ -55,9 +55,9 @@ impl Rosier {
             crate::ui::glass(theme::R_PANEL)
                 .absolute()
                 // Panes along the top keep clear of the top bar.
-                .top(px(if pane.rect.1 == 0.0 { 62.0 } else { 10.0 }))
-                .right(px(10.0))
-                .w(px(260.0f32.min(w - 20.0).max(120.0)))
+                .top(px(if pane.rect.1 == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER }))
+                .right(px(theme::GUTTER))
+                .w(px(260.0f32.min(w - 2.0 * theme::GUTTER).max(120.0)))
                 .p_3()
                 .flex()
                 .flex_col()
@@ -122,6 +122,17 @@ impl Rosier {
             }
             if let Some(v) = &p.video {
                 v.set_target(phys.0, phys.1);
+            }
+        }
+        // A slideshow in vertical scroll glides a little every frame.
+        for ix in 0..self.panes.len() {
+            if self.gliding(ix) {
+                window.request_animation_frame();
+                cx.defer_in(window, move |this, _, cx| {
+                    this.glide_strip(ix, cx);
+                });
+            } else {
+                self.panes[ix].glided_at = None;
             }
         }
         self.controls_shown = (0..self.panes.len()).any(|i| self.controls_visible(i));
@@ -336,7 +347,7 @@ impl Rosier {
                         .p_1()
                         .flex()
                         .flex_col()
-                        .rounded(px(theme::RADIUS + 4.0))
+                        .rounded(px(theme::R_MENU))
                         .bg(gpui::rgba(0x1c1c21f2))
                         .border_1()
                         .border_color(theme::glass_edge())
@@ -350,7 +361,7 @@ impl Rosier {
                                 .items_center()
                                 .gap_2()
                                 .px_2()
-                                .py_1p5()
+                                .h(px(theme::ROW_H))
                                 .rounded(px(theme::RADIUS))
                                 .cursor_pointer()
                                 .text_sm()
@@ -445,6 +456,8 @@ impl Rosier {
                         gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
                         gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
                     };
+                    // Scrolled back from the end, a slideshow glides on.
+                    this.panes[ix].glide_stopped = false;
                     this.scroll_strip(ix, dy, cx);
                     return;
                 }
@@ -620,8 +633,10 @@ pub(crate) fn notches(rest: &mut f32, delta: &gpui::ScrollDelta) -> i32 {
     }
 }
 
-/// How far one wheel notch scrolls a column of pages, in layout pixels.
-const STRIP_LINE_PX: f32 = 120.0;
+/// How far one line of the wheel scrolls a column of pages, in layout
+/// pixels. A notch is three lines on Linux and Windows: 120 px, about what
+/// a browser scrolls.
+const STRIP_LINE_PX: f32 = 40.0;
 /// Narrower windows get a top bar with the layout and full screen only.
 const NARROW_W: f32 = 720.0;
 

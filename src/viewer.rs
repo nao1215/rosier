@@ -681,6 +681,7 @@ impl Rosier {
         let p = &mut self.panes[ix];
         // Set by the slideshow just before; any other step is the user's.
         p.auto_step = std::mem::take(&mut p.auto_step_next);
+        p.glide_stopped = false;
         if p.items.is_empty() {
             return;
         }
@@ -1031,6 +1032,45 @@ impl Rosier {
         self.fill_strip(ix, cx);
         cx.notify();
         stopped
+    }
+
+    /// Whether pane `ix` runs a slideshow in vertical scroll that still
+    /// glides (has not reached the end of its column).
+    pub(crate) fn gliding(&self, ix: usize) -> bool {
+        let p = &self.panes[ix];
+        p.slideshow && !p.paused && p.video.is_none() && !p.glide_stopped && self.strip_at(ix).is_some()
+    }
+
+    /// One frame of a slideshow in vertical scroll: the column moves down
+    /// steadily, a pane's height per interval, instead of jumping a screen
+    /// each beat. At the end it stops; the beat after that goes on to the
+    /// next item, as a slideshow does. Returns whether it moved.
+    pub(crate) fn glide_strip(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
+        if !self.gliding(ix) {
+            self.panes[ix].glided_at = None;
+            return false;
+        }
+        let now = Instant::now();
+        let p = &mut self.panes[ix];
+        // The first frame only starts the clock; a long gap (the window
+        // hidden) moves no more than a short one.
+        let Some(last) = p.glided_at.replace(now) else {
+            p.shown_at = now;
+            return true;
+        };
+        let dt = now.duration_since(last).as_secs_f32().min(0.1);
+        let dy = p.rect.3 * dt / p.interval.as_secs_f32().max(1.0);
+        let at = |p: &Pane| (p.page, p.pos, p.scroll);
+        let before = at(p);
+        self.scroll_strip(ix, dy, cx);
+        let p = &mut self.panes[ix];
+        if at(p) == before {
+            // At the end: the beat counts from here.
+            p.glide_stopped = true;
+            return false;
+        }
+        p.shown_at = now;
+        true
     }
 
     /// Keeps the pages on screen and around them decoded for pane `ix`'s

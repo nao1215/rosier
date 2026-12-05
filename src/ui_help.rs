@@ -56,7 +56,7 @@ fn keycap(k: &str) -> gpui::Div {
         .flex_none()
         .min_w(px(22.0))
         .h(px(22.0))
-        .px_1p5()
+        .px_2()
         .flex()
         .items_center()
         .justify_center()
@@ -96,6 +96,8 @@ impl Rosier {
     pub(crate) fn render_help(&mut self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("help")
+            // Nothing under the sheet hears the pointer or the wheel.
+            .occlude()
             .absolute()
             .top_0()
             .left_0()
@@ -114,27 +116,37 @@ impl Rosier {
                 // A reading surface: denser than the floating panels. It
                 // never grows past the window below the title bar; in a
                 // short window its list scrolls.
+                // The sheen stays outside the scrolling list: drawn inside it,
+                // its full height counted as content and let a list that fits
+                // scroll anyway.
                 glass(theme::R_PANEL)
-                    .id("help-sheet")
                     .max_h_full()
-                    .overflow_y_scroll()
-                    .bg(gpui::rgba(0x18181cf0))
-                    .p_6()
                     .flex()
                     .flex_col()
-                    .gap_5()
+                    .overflow_hidden()
+                    .bg(gpui::rgba(0x18181cf0))
                     .child(glass_sheen(theme::R_PANEL))
-                    .child(div().text_lg().child(t("help.title")))
                     .child(
                         div()
+                            .id("help-sheet")
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .p_6()
                             .flex()
-                            .flex_row()
-                            .gap_8()
-                            .child(group("help.browse", BROWSE))
-                            .child(group("help.player", PLAYER))
-                            .child(group("help.video", VIDEO)),
-                    )
-                    .child(div().text_xs().text_color(theme::text_faint()).child(t("help.close"))),
+                            .flex_col()
+                            .gap_5()
+                            .child(div().text_lg().child(t("help.title")))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_8()
+                                    .child(group("help.browse", BROWSE))
+                                    .child(group("help.player", PLAYER))
+                                    .child(group("help.video", VIDEO)),
+                            )
+                            .child(div().text_xs().text_color(theme::text_faint()).child(t("help.close"))),
+                    ),
             )
             .into_any_element()
     }

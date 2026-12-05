@@ -109,6 +109,7 @@ tip-next = 下一个
 tip-slideshow = 幻灯片
 tip-fade = 幻灯片播放时图片淡入淡出
 tip-tracks = 字幕和音轨
+tip-speed = 播放速度
 tip-split1 = 一个窗格
 tip-split2stacked = 两个窗格（上下）
 tip-split2side = 两个窗格（左右）

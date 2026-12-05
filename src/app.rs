@@ -290,6 +290,8 @@ pub struct Rosier {
     tile_hover_seq: u64,
     /// The pane whose audio and subtitle menu is open.
     pub(crate) track_menu: Option<usize>,
+    /// The pane whose speed menu is open.
+    pub(crate) speed_menu: Option<usize>,
     /// The pane whose fit menu is open.
     pub(crate) fit_menu: Option<usize>,
     /// Whether video lengths are being read in the background.
@@ -399,6 +401,7 @@ impl Rosier {
             tile_hovered: None,
             tile_hover_seq: 0,
             track_menu: None,
+            speed_menu: None,
             fit_menu: None,
             probing: false,
             probe_failed: HashSet::new(),
@@ -1777,7 +1780,7 @@ impl Rosier {
     /// moved recently, or the user is dragging.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
         // An open menu keeps its controls up.
-        [self.track_menu, self.fit_menu, self.book_menu, self.stars_open].contains(&Some(ix))
+        [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu, self.stars_open].contains(&Some(ix))
             // The pointer resting on the filmstrip (it may be scrolling it).
             || self.strip_x.is_some() && self.hover_pane == Some(ix)
             || self.hover_pane == Some(ix)
@@ -1867,7 +1870,7 @@ impl Rosier {
     /// is one bar, for the chosen pane, up while any pane shows controls.
     pub(crate) fn bar_visible(&self, ix: usize) -> bool {
         if self.panes.len() > 1 {
-            self.controls_shown || [self.track_menu, self.fit_menu, self.book_menu].contains(&Some(ix))
+            self.controls_shown || [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu].contains(&Some(ix))
         } else {
             self.controls_visible(ix)
         }
@@ -1964,7 +1967,15 @@ impl Render for Rosier {
             .flex()
             .flex_col()
             .text_color(theme::text())
-            .children(csd.then(|| ui::titlebar(window)))
+            .children(csd.then(|| {
+                ui::titlebar(
+                    window,
+                    cx.listener(|this, _, _, cx| {
+                        this.show_help = !this.show_help;
+                        cx.notify();
+                    }),
+                )
+            }))
             // The overlays cover the body only: the title bar stays usable.
             .child(div().relative().flex_grow().min_h_0().child(body).children(help).children(sponsor))
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())

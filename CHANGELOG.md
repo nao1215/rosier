@@ -6,7 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A ? button in the title bar opens the keyboard shortcuts, which only the ? key opened before.
+- A video's player bar has a speed button (1×): a click opens the speeds from 0.25× to 4×. It lights up when the speed is not normal. In a narrow pane it is left out with the sound controls, and the speed shows as before when it is not normal.
+- The first screen shows rosier's icon, and the place to drop folders has a clear dashed edge and a folder in the middle.
+
+### Changed
+
+- A slideshow in vertical scroll moves the pages down steadily, a pane's height per interval, instead of jumping most of a screen each beat. At the end of a book it waits one interval, then goes on to the next item.
+- The wheel scrolls a column of pages a third as far: about 120 pixels a notch, where it was about 360.
+- Corners and spacing follow a few fixed sizes: buttons, check boxes and badges lost odd radii, the sidebar's rows line up with its headings, and the file details panel lines up with the button that opens it.
+
 ### Fixed
+
+- The keyboard shortcuts no longer scroll when they fit the window, and the wheel over them or over the sponsor dialog no longer scrolls the library underneath.
 
 - Two pages side by side in a folder pair only pictures: a video or a book among them stands alone, where turning the pages skipped it, and opening it showed the picture before it instead. The same in vertical scroll, where a video's row now plays it.
 - Another book opens at its cover, not at the page the last book was left on.

@@ -64,7 +64,7 @@ pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) 
         .gap_2()
         .h(px(40.0))
         .px_5()
-        .rounded(px(theme::RADIUS + 2.0))
+        .rounded(px(theme::RADIUS))
         .bg(theme::primary())
         .text_color(theme::on_primary())
         .text_sm()
@@ -99,7 +99,7 @@ pub fn segment(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
-        .gap_1p5()
+        .gap_2()
         .h(px(theme::CONTROL_H - 6.0))
         .px_3()
         .rounded(px(theme::R_SMALL))
@@ -178,19 +178,28 @@ pub fn own_resize_edges(window: &Window) -> bool {
 /// Height of the title bar rosier draws when the desktop does not.
 pub const TITLEBAR_H: f32 = 36.0;
 
-/// rosier's title bar: the name, and minimize, maximize and close. Drag to
+/// Width of each end of the title bar: room for four 26 px buttons (help,
+/// minimize, maximize, close), and the same on the left so the name stays
+/// in the middle.
+const SIDE_W: f32 = 116.0;
+
+/// rosier's title bar: the name, the shortcuts (?), and minimize, maximize
+/// and close. Drag to
 /// move, double-click to maximize, right-click for the window menu. On
 /// Windows each part also tells the system what it is, so snapping and the
 /// system menu work; on macOS the system's traffic lights take the left end
 /// and rosier draws no buttons of its own.
-pub fn titlebar(window: &Window) -> AnyElement {
+pub fn titlebar(
+    window: &Window,
+    on_help: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> AnyElement {
     use gpui::WindowControlArea as Area;
     let maximized = window.is_maximized();
     let mac = cfg!(target_os = "macos");
-    let control = |id: &'static str, ic: Icon, area: Area| {
+    let control = |id: &'static str, ic: Icon, area: Option<Area>| {
         div()
             .id(id)
-            .window_control_area(area)
+            .when_some(area, |d, a| d.window_control_area(a))
             .size(px(26.0))
             .flex()
             .items_center()
@@ -222,7 +231,7 @@ pub fn titlebar(window: &Window) -> AnyElement {
         })
         .on_mouse_down(MouseButton::Right, |ev, window, _| window.show_window_menu(ev.position))
         .window_control_area(Area::Drag)
-        .child(div().w(px(84.0)))
+        .child(div().w(px(SIDE_W)))
         .child(
             div()
                 .flex_grow()
@@ -232,14 +241,28 @@ pub fn titlebar(window: &Window) -> AnyElement {
                 .text_color(theme::text_dim())
                 .child(crate::i18n::t("app.title")),
         )
-        .child(div().w(px(84.0)).flex().flex_row().justify_end().gap_1().when(!mac, |d| {
-            d.child(control("tb-min", Icon::Minus, Area::Min).on_click(|_, window, _| window.minimize_window()))
+        .child(
+            div()
+                .w(px(SIDE_W))
+                .flex()
+                .flex_row()
+                .justify_end()
+                .gap_1()
                 .child(
-                    control("tb-max", if maximized { Icon::Split1 } else { Icon::Fullscreen }, Area::Max)
-                        .on_click(|_, window, _| window.zoom_window()),
+                    control("tb-help", Icon::Help, None).tooltip(tip(crate::i18n::t("help.title"))).on_click(on_help),
                 )
-                .child(control("tb-close", Icon::Close, Area::Close).on_click(|_, _, cx| cx.quit()))
-        }))
+                .when(!mac, |d| {
+                    d.child(
+                        control("tb-min", Icon::Minus, Some(Area::Min))
+                            .on_click(|_, window, _| window.minimize_window()),
+                    )
+                    .child(
+                        control("tb-max", if maximized { Icon::Split1 } else { Icon::Fullscreen }, Some(Area::Max))
+                            .on_click(|_, window, _| window.zoom_window()),
+                    )
+                    .child(control("tb-close", Icon::Close, Some(Area::Close)).on_click(|_, _, cx| cx.quit()))
+                }),
+        )
         .into_any_element()
 }
 

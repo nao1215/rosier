@@ -20,3 +20,9 @@ click 824 759
 move 640 400
 wait 600
 shot shuffled-muted
+# The speed button opens the speeds.
+move 640 400
+wait 600
+click 955 760
+wait 300
+shot speed-menu

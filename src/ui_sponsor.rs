@@ -44,6 +44,7 @@ impl Rosier {
         };
         div()
             .id("sponsor")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()
