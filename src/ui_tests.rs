@@ -532,7 +532,7 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true };
+    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     assert_eq!(h.read(|r| r.strip_at(0)), Some((0, 8)));
     // The pages on screen and the ones after them are decoded, and the
@@ -567,13 +567,13 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.strip_at(0), r.panes[0].strip.len())), (None, 0));
     assert_eq!(
         h.read(|r| r.layouts.get(&path).copied()),
-        Some(crate::book::Layout { spread: true, rtl: true, vertical: false })
+        Some(crate::book::Layout { spread: true, rtl: true, vertical: false, cover: true })
     );
     // Two pages side by side in the column too: the cover alone in the
     // middle, then pairs, the later page on the left (right to left).
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let spreads = crate::book::Layout { spread: true, rtl: true, vertical: true };
+    let spreads = crate::book::Layout { spread: true, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(spreads), cx));
     assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 3).then_some(())).is_some());
     let (_, shown) = h.read(|r| r.strip_visible(0)).unwrap();
@@ -835,7 +835,7 @@ fn book_view_carries_on_into_the_next_folder(cx: &mut TestAppContext) {
     h.update(|r, _| r.select(first_png));
     h.keys("enter");
     assert!(h.wait_frame(0));
-    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false };
+    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(spread), cx));
     // On past the folder's three pictures, into trip/.
     for _ in 0..4 {

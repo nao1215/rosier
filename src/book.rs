@@ -241,29 +241,40 @@ pub struct Layout {
     /// on the left.
     pub rtl: bool,
     /// The pages one under another, scrolled (see strip.rs); with `spread`
-    /// the rows hold two pages side by side, the cover alone.
+    /// the rows hold two pages side by side.
     pub vertical: bool,
+    /// With `spread`, the first page alone, as a comic's cover ("comic"),
+    /// or paired from the first page on ("two pages").
+    pub cover: bool,
 }
 
 impl Default for Layout {
     fn default() -> Self {
-        Layout { spread: true, rtl: true, vertical: false }
+        Layout { spread: true, rtl: true, vertical: false, cover: true }
     }
 }
 
 impl Layout {
+    /// Bit 3 set means no cover: layouts saved before it existed kept the
+    /// cover alone, and still do.
     pub fn to_bits(self) -> i64 {
-        i64::from(self.spread) | i64::from(self.rtl) << 1 | i64::from(self.vertical) << 2
+        i64::from(self.spread) | i64::from(self.rtl) << 1 | i64::from(self.vertical) << 2 | i64::from(!self.cover) << 3
     }
 
     pub fn from_bits(v: i64) -> Self {
-        Layout { spread: v & 1 != 0, rtl: v & 2 != 0, vertical: v & 4 != 0 }
+        Layout { spread: v & 1 != 0, rtl: v & 2 != 0, vertical: v & 4 != 0, cover: v & 8 == 0 }
+    }
+
+    /// The first page that starts a pair: 1 with the cover alone, else 0.
+    fn first_pair(self) -> usize {
+        usize::from(self.cover)
     }
 
     /// The first page of the view holding page `p` of `n`: the cover alone,
-    /// then pages 1-2, 3-4 and so on.
+    /// then pages 1-2, 3-4 and so on; without the cover 0-1, 2-3.
     pub fn view_start(self, p: usize) -> usize {
-        if !self.two() || p == 0 { p } else { p - (p + 1) % 2 }
+        let f = self.first_pair();
+        if !self.two() || p < f { p } else { p - (p - f) % 2 }
     }
 
     /// The pages of the view starting at `start`: one, or two in a spread
@@ -272,7 +283,7 @@ impl Layout {
         if start >= n {
             return Vec::new();
         }
-        if self.two() && start > 0 && start + 1 < n { vec![start, start + 1] } else { vec![start] }
+        if self.two() && start >= self.first_pair() && start + 1 < n { vec![start, start + 1] } else { vec![start] }
     }
 
     /// Two pages side by side.
@@ -281,15 +292,16 @@ impl Layout {
     }
 
     /// The first page of each row of a vertical column of `n` pages: every
-    /// page, or with `spread` the cover alone and then two at a time.
+    /// page, or with `spread` two at a time (after the cover, alone).
     pub fn rows(self, n: usize) -> Vec<usize> {
-        if self.spread { (0..n).filter(|&p| p == 0 || p % 2 == 1).collect() } else { (0..n).collect() }
+        let f = self.first_pair();
+        if self.spread { (0..n).filter(|&p| p < f || (p - f).is_multiple_of(2)).collect() } else { (0..n).collect() }
     }
 
     /// The pages of the column's row starting at `start`, left to right on
     /// screen (the later page on the left when right to left).
     pub fn row_pages(self, start: usize, n: usize) -> Vec<usize> {
-        if self.spread && start > 0 && start + 1 < n {
+        if self.spread && start >= self.first_pair() && start + 1 < n {
             if self.rtl { vec![start + 1, start] } else { vec![start, start + 1] }
         } else {
             vec![start]
@@ -356,7 +368,7 @@ pub(crate) mod tests {
     /// row, the later one on the left when reading right to left.
     #[test]
     fn a_column_of_spreads_has_the_cover_alone_then_pairs() {
-        let rtl = Layout { spread: true, rtl: true, vertical: true };
+        let rtl = Layout { spread: true, rtl: true, vertical: true, cover: true };
         assert_eq!(rtl.rows(6), vec![0, 1, 3, 5]);
         assert_eq!(rtl.row_pages(0, 6), vec![0]);
         assert_eq!(rtl.row_pages(1, 6), vec![2, 1]);
@@ -364,6 +376,17 @@ pub(crate) mod tests {
         assert_eq!(rtl.row_pages(5, 6), vec![5], "a last odd page alone");
         let one = Layout { spread: false, ..rtl };
         assert_eq!(one.rows(4), vec![0, 1, 2, 3]);
+        // Two pages without a cover: paired from the first page on.
+        let pairs = Layout { cover: false, ..rtl };
+        assert_eq!(pairs.rows(5), vec![0, 2, 4]);
+        assert_eq!(pairs.row_pages(0, 5), vec![1, 0]);
+        let flat = Layout { vertical: false, ..pairs };
+        assert_eq!(flat.view_start(1), 0);
+        assert_eq!(flat.view(0, 5), vec![0, 1]);
+        assert_eq!(flat.view(4, 5), vec![4], "a last odd page alone");
+        // Saved before the cover was a choice: the cover stays alone.
+        assert!(Layout::from_bits(Layout { cover: true, ..flat }.to_bits() & 7).cover);
+        assert_eq!(Layout::from_bits(pairs.to_bits()), pairs);
         assert_eq!(one.row_pages(2, 4), vec![2]);
     }
 
@@ -476,7 +499,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_spread_keeps_the_cover_alone() {
-        let s = Layout { spread: true, rtl: true, vertical: false };
+        let s = Layout { spread: true, rtl: true, vertical: false, cover: true };
         assert_eq!(s.view(0, 6), [0]);
         assert_eq!(s.view(1, 6), [1, 2]);
         assert_eq!(s.view(5, 6), [5], "a last odd page stays alone");
@@ -489,7 +512,7 @@ pub(crate) mod tests {
         assert_eq!(s.step(3, -1, 6), Some(1));
         assert_eq!(s.step(1, -1, 6), Some(0));
         assert_eq!(s.step(0, -1, 6), None);
-        let one = Layout { spread: false, rtl: false, vertical: false };
+        let one = Layout { spread: false, rtl: false, vertical: false, cover: true };
         assert_eq!(one.view(3, 6), [3]);
         assert_eq!(one.step(3, 2, 6), Some(5));
         assert_eq!(Layout::from_bits(s.to_bits()), s);

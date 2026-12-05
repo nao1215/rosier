@@ -20,7 +20,7 @@ wait 400
 click 516 692
 idle
 shot clicked
-move 1074 692
+move 1100 692
 wait 2500
 shot slid
 move 640 400

@@ -828,7 +828,7 @@ impl Rosier {
         };
         // A book is always read as a book: "off" is one page at a time.
         let layout = if in_book {
-            Some(layout.unwrap_or(crate::book::Layout { spread: false, rtl: true, vertical: false }))
+            Some(layout.unwrap_or(crate::book::Layout { spread: false, rtl: true, vertical: false, cover: true }))
         } else {
             layout
         };
@@ -858,7 +858,9 @@ impl Rosier {
         let next = match (p.book.is_some(), p.layout) {
             (true, Some(l)) => Some(crate::book::Layout { spread: !l.spread || l.vertical, vertical: false, ..l }),
             (_, Some(_)) => None,
-            (_, None) => Some(crate::book::Layout::default()),
+            // A folder of pictures: two at a time from the first (a book
+            // keeps its cover alone).
+            (_, None) => Some(crate::book::Layout { cover: false, ..Default::default() }),
         };
         self.set_layout(ix, next, cx);
     }

@@ -57,7 +57,7 @@ def main():
             # with a click now and then.
             phase = (step // 20) % 2
             x("mousemove", "640", "400")
-            x("mousemove", "1074" if phase == 0 else "206", "692")
+            x("mousemove", "1100" if phase == 0 else "180", "692")
             if step % 37 == 0:
                 x("click", "1")
         threads = len(os.listdir(f"/proc/{p.pid}/task")) if os.path.exists(f"/proc/{p.pid}") else 0

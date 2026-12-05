@@ -653,6 +653,8 @@ const STRIP_STEPS: [f32; 6] = [140.0, 118.0, 98.0, 80.0, 66.0, 56.0];
 const STRIP_GAPS: [f32; 6] = [-24.0, -16.0, -8.0, -2.0, 3.0, 6.0];
 /// Pictures each side of the centre, at most (fewer in a narrow window).
 pub(crate) const STRIP_EACH_SIDE: usize = 7;
+/// How far in from either end of the strip resting the pointer slides it.
+const STRIP_EDGE: f32 = 24.0;
 /// The smallest pane that gets a filmstrip.
 const STRIP_MIN_W: f32 = 560.0;
 const STRIP_MIN_H: f32 = 360.0;
@@ -897,10 +899,12 @@ impl Rosier {
                             let x = f32::from(ev.position.x) - origin_x;
                             this.strip_x = Some(x);
                             this.pointer_moved(Some(ix), cx);
-                            // On the first or last slot: slide that way.
-                            let edge = if x < glass_left + pitch {
+                            // At the very ends of the strip: slide that way.
+                            // Only the outer edge, so moving over the end
+                            // thumbnails to compare them does not slide.
+                            let edge = if x < glass_left + STRIP_EDGE {
                                 -1
-                            } else if x > glass_left + glass_w - pitch {
+                            } else if x > glass_left + glass_w - STRIP_EDGE {
                                 1
                             } else {
                                 0

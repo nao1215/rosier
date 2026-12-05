@@ -129,6 +129,7 @@ motion-live = LIVE
 book-off = De uno en uno
 book-single = Una página
 book-spread = Dos páginas
+book-comic = Cómic (portada sola)
 book-vertical = Desplazamiento vertical
 book-rtl = De derecha a izquierda
 book-ltr = De izquierda a derecha
