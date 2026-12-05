@@ -72,17 +72,21 @@ impl Rosier {
             rows.push(("book.off", cur.is_none(), None));
         }
         rows.extend([
-            (
-                "book.single",
-                cur.is_some_and(|l| !l.spread && !l.vertical),
-                Some(Layout { spread: false, vertical: false, ..base }),
-            ),
+            // One page or two, and apart from that whether the pages scroll
+            // one under another: two side by side in a column too.
+            ("book.single", cur.is_some_and(|l| !l.spread), Some(Layout { spread: false, ..base })),
+            // Two pages from the first on, or a comic: its cover alone first.
             (
                 "book.spread",
-                cur.is_some_and(|l| l.spread && !l.vertical),
-                Some(Layout { spread: true, vertical: false, ..base }),
+                cur.is_some_and(|l| l.spread && !l.cover),
+                Some(Layout { spread: true, cover: false, ..base }),
             ),
-            ("book.vertical", cur.is_some_and(|l| l.vertical), Some(Layout { vertical: true, ..base })),
+            (
+                "book.comic",
+                cur.is_some_and(|l| l.spread && l.cover),
+                Some(Layout { spread: true, cover: true, ..base }),
+            ),
+            ("book.vertical", cur.is_some_and(|l| l.vertical), Some(Layout { vertical: !base.vertical, ..base })),
             ("book.rtl", cur.is_some_and(|l| l.rtl), Some(Layout { rtl: true, ..base })),
             ("book.ltr", cur.is_some_and(|l| !l.rtl), Some(Layout { rtl: false, ..base })),
         ]);

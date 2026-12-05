@@ -1530,7 +1530,13 @@ impl Rosier {
             self.screen == Screen::Browse && !matches!(source, PaneSource::Favorites) && self.shown.contains(&i);
         let items = if from_grid { self.shown.clone() } else { self.lib.items_for(&source) };
         let pos = items.iter().position(|&k| k == i).unwrap_or(0);
+        // The folder's remembered book view, if it has one; else the pane
+        // keeps the one it reads in.
+        let remembered = self.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.layouts.get(d)).copied();
         let pane = &mut self.panes[ix];
+        if remembered.is_some() {
+            pane.folder_layout = remembered;
+        }
         pane.source = Some(source);
         pane.items = items;
         pane.pos = pos;

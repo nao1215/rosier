@@ -130,6 +130,7 @@ motion-live = LIVE
 book-off = По одному
 book-single = Одна страница
 book-spread = Разворот
+book-comic = Комикс (обложка отдельно)
 book-vertical = Вертикальная прокрутка
 book-rtl = Справа налево
 book-ltr = Слева направо

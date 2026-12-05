@@ -518,13 +518,12 @@ impl Rosier {
         }
 
         // Media, fitted and centered; a column of pages for vertical scroll.
-        if let Some((cw, pages)) = self.strip_visible(ix) {
-            let x = (w - cw) / 2.0;
-            for (y, ph, image) in pages {
+        if let Some((_, pages)) = self.strip_visible(ix) {
+            for (x, y, pw, ph, image) in pages {
                 root = root.child(match image {
-                    Some(image) => crate::ui::media(&image, cw, ph).left(px(x)).top(px(y)),
+                    Some(image) => crate::ui::media(&image, pw, ph).left(px(x)).top(px(y)),
                     // Not decoded yet: its place, so the column does not jump.
-                    None => div().absolute().left(px(x)).top(px(y)).w(px(cw)).h(px(ph)).bg(theme::stage()),
+                    None => div().absolute().left(px(x)).top(px(y)).w(px(pw)).h(px(ph)).bg(theme::stage()),
                 });
             }
         } else if let Some(frame) = &pane.frame {

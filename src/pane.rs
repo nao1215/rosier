@@ -128,6 +128,9 @@ pub struct Pane {
     /// Book view: pages one or two at a time (None: one item at a time, as
     /// usual). Always on for a book; for a folder, the user turns it on.
     pub layout: Option<crate::book::Layout>,
+    /// The book view this pane reads folders of pictures in, kept while it
+    /// steps on across folders (None: the folder's own, if it has one).
+    pub folder_layout: Option<crate::book::Layout>,
     /// The book on screen: its entry and its pages.
     pub book: Option<(usize, Arc<Vec<String>>)>,
     /// First page of the view on screen, in `book`; `usize::MAX` asks for
@@ -212,6 +215,7 @@ impl Pane {
             detail_again: false,
             info: None,
             layout: None,
+            folder_layout: None,
             book: None,
             page: 0,
             has_motion: false,

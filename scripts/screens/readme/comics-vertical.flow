@@ -10,7 +10,7 @@ move 640 400
 wait 400
 click 674 66
 wait 500
-click 680 181
+click 680 213
 idle
 move 900 12
 # The column once unrecorded, so its pages are read.

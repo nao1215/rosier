@@ -7,7 +7,7 @@ key Right Right Right Right Right Right Right Right Right Return
 idle
 move 640 400
 wait 400
-move 1074 692
+move 1100 692
 wait 4000
 move 640 400
 wait 300
@@ -32,7 +32,7 @@ move 720 692
 wait 300
 move 780 692
 wait 600
-move 1074 692
+move 1100 692
 wait 3000
 move 950 692
 wait 600
