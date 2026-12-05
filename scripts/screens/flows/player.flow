@@ -7,14 +7,14 @@ move 640 400
 wait 400
 shot controls
 # Resting on a button shows what it does.
-move 963 759
+move 777 759
 wait 1500
 shot tooltip
 # The fit button opens a menu of how the picture fills the pane.
-click 891 759
+click 578 66
 wait 500
 shot fit-menu
-click 891 759
+click 578 66
 move 640 400
 # I opens the info panel (file, size and the camera's Exif, if any).
 key i
@@ -83,13 +83,13 @@ key Return
 idle
 move 640 400
 wait 400
-click 539 759
-click 625 759
-click 963 759
-click 963 759
-click 999 759
-click 999 759
-click 1035 759
-click 1035 759
+click 655 759
+click 741 759
+click 777 759
+click 777 759
+click 813 759
+click 813 759
+click 849 759
+click 849 759
 key Escape
 idle

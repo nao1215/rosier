@@ -133,3 +133,6 @@ book-spread = Разворот
 book-vertical = Вертикальная прокрутка
 book-rtl = Справа налево
 book-ltr = Слева направо
+about-license = Распространяется по лицензии MIT.
+about-third-party = Лицензии сторонних компонентов
+about-source = Исходный код

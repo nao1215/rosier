@@ -1,0 +1,16 @@
+# With two panes, the bar and the filmstrip are in the chosen pane and act
+# on it; an empty chosen pane (the new one) has neither, so nothing covers
+# its "Choose from library".
+idle
+key Right Right Right Return
+idle
+key 2
+idle
+move 640 560
+wait 400
+shot empty-chosen
+click 640 200
+wait 300
+move 640 300
+wait 400
+shot top-chosen

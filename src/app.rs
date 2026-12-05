@@ -231,6 +231,25 @@ pub struct Rosier {
     pointer_moved_at: Instant,
     /// Whether controls were drawn in the last frame (for the idle timer).
     pub(crate) controls_shown: bool,
+    /// Where the pointer is over the filmstrip (window x), for its
+    /// magnification; None when it is elsewhere.
+    pub(crate) strip_x: Option<f32>,
+    /// How far the filmstrip has been scrolled past the current picture
+    /// (by resting on its ends), and for which position of which pane.
+    pub(crate) strip_shift: (usize, usize, f32),
+    /// The end of the filmstrip the pointer rests on: -1 left, 1 right; and
+    /// since when, and the last frame it moved on.
+    pub(crate) strip_edge: (i8, Instant, Instant),
+    /// How many thumbnails the filmstrip last had room for.
+    pub(crate) strip_slots: usize,
+    /// The pane whose star row is open (the pointer is over it).
+    pub(crate) stars_open: Option<usize>,
+    /// The star under the pointer in the open row: the rating a click gives.
+    pub(crate) star_hover: Option<u8>,
+    /// The layout menu under the top bar's layout button is open.
+    pub(crate) layout_open: bool,
+    /// The slideshow interval button held down (pane, -1 or 1): repeats.
+    pub(crate) interval_held: Option<(usize, i32)>,
     pub(crate) split: usize,
     /// Two panes side by side instead of stacked (stacked fits wide video better).
     pub(crate) split_side: bool,
@@ -348,6 +367,14 @@ impl Rosier {
             menu_closed_at: None,
             pointer_moved_at: Instant::now(),
             controls_shown: false,
+            strip_x: None,
+            strip_shift: (0, 0, 0.0),
+            strip_edge: (0, Instant::now(), Instant::now()),
+            strip_slots: 1,
+            stars_open: None,
+            star_hover: None,
+            layout_open: false,
+            interval_held: None,
             split: 1,
             split_side: false,
             panes: vec![Pane::empty()],
@@ -1496,7 +1523,12 @@ impl Rosier {
                 None => return,
             }
         };
-        let items = self.lib.items_for(&source);
+        // Opened from the library: the pane goes through what the library
+        // lists, in its order (across folders when it shows several), so the
+        // next picture is the next tile. Otherwise the picture's folder.
+        let from_grid =
+            self.screen == Screen::Browse && !matches!(source, PaneSource::Favorites) && self.shown.contains(&i);
+        let items = if from_grid { self.shown.clone() } else { self.lib.items_for(&source) };
         let pos = items.iter().position(|&k| k == i).unwrap_or(0);
         let pane = &mut self.panes[ix];
         pane.source = Some(source);
@@ -1704,16 +1736,102 @@ impl Rosier {
     /// moved recently, or the user is dragging.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
         // An open menu keeps its controls up.
-        [self.track_menu, self.fit_menu, self.book_menu].contains(&Some(ix))
+        [self.track_menu, self.fit_menu, self.book_menu, self.stars_open].contains(&Some(ix))
+            // The pointer resting on the filmstrip (it may be scrolling it).
+            || self.strip_x.is_some() && self.hover_pane == Some(ix)
             || self.hover_pane == Some(ix)
                 && (self.pointer_moved_at.elapsed() < CONTROLS_IDLE
                     || self.panes.get(ix).is_some_and(|p| p.drag.is_some()))
+    }
+
+    /// The filmstrip's scroll for pane `ix`, in pictures: kept while its
+    /// picture stays.
+    pub(crate) fn strip_shift(&self, ix: usize) -> f32 {
+        let (pane, pos, shift) = self.strip_shift;
+        if pane == ix && self.panes.get(ix).is_some_and(|p| p.pos == pos) { shift } else { 0.0 }
+    }
+
+    /// The pointer rests on an end of the filmstrip (`edge` -1 or 1), or on
+    /// neither (0).
+    pub(crate) fn rest_on_strip_edge(&mut self, edge: i8) {
+        if self.strip_edge.0 != edge {
+            let now = Instant::now();
+            self.strip_edge = (edge, now, now);
+        }
+    }
+
+    /// Moves pane `ix`'s filmstrip on while the pointer rests on one of its
+    /// ends: smoothly, a frame at a time, slow at first and faster the longer
+    /// it rests, up to the ends of the folder. True while it is moving.
+    pub(crate) fn tick_strip(&mut self, ix: usize) -> bool {
+        let (edge, since, last) = self.strip_edge;
+        let Some(p) = self.panes.get(ix) else { return false };
+        if edge == 0 || self.strip_x.is_none() {
+            return false;
+        }
+        let now = Instant::now();
+        let dt = now.duration_since(last).as_secs_f32().min(0.1);
+        let held = now.duration_since(since).as_secs_f32();
+        // Pictures a second: 2 at first, then faster and faster (the gain
+        // itself grows), at most 24.
+        let speed = (2.0 + 4.0 * held + 3.0 * held * held).min(24.0);
+        // Kept where the strip can show it, so going back moves at once.
+        let shift = self.strip_shift(ix) + edge as f32 * speed * dt;
+        let (centre, _, _) = crate::ui_controls::strip_window(p.pos, p.items.len(), self.strip_slots, shift);
+        self.strip_shift = (ix, p.pos, centre - p.pos as f32);
+        self.strip_edge.2 = now;
+        true
+    }
+
+    /// The interval's - or + is held on pane `ix`: after a moment it keeps
+    /// stepping until let go.
+    pub(crate) fn hold_interval(&mut self, ix: usize, dir: i32, cx: &mut Context<Self>) {
+        self.interval_held = Some((ix, dir));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+            loop {
+                let go = this
+                    .update(cx, |this, cx| {
+                        if this.interval_held != Some((ix, dir)) {
+                            return false;
+                        }
+                        if let Some(p) = this.panes.get_mut(ix) {
+                            p.step_interval(dir);
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !go {
+                    break;
+                }
+                cx.background_executor().timer(std::time::Duration::from_millis(110)).await;
+            }
+        })
+        .detach();
+    }
+
+    /// Whether the player bar of pane `ix` shows. With several panes there
+    /// is one bar, for the chosen pane, up while any pane shows controls.
+    pub(crate) fn bar_visible(&self, ix: usize) -> bool {
+        if self.panes.len() > 1 {
+            self.controls_shown || [self.track_menu, self.fit_menu, self.book_menu].contains(&Some(ix))
+        } else {
+            self.controls_visible(ix)
+        }
     }
 
     /// Records pointer movement over pane `ix`.
     pub(crate) fn pointer_moved(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
         let was = ix.map(|i| self.controls_visible(i)).unwrap_or(false);
         self.pointer_moved_at = Instant::now();
+        // Over a pane, away from the layout button and its menu.
+        if self.layout_open || self.stars_open.is_some() {
+            self.layout_open = false;
+            self.stars_open = None;
+            self.star_hover = None;
+            cx.notify();
+        }
         if ix.is_some() {
             self.hover_pane = ix;
         }

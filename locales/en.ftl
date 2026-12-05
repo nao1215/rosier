@@ -132,3 +132,6 @@ book-spread = Two pages
 book-vertical = Vertical scroll
 book-rtl = Right to left
 book-ltr = Left to right
+about-license = Released under the MIT License.
+about-third-party = Third-party licenses
+about-source = Source code

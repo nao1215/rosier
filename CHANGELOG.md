@@ -6,9 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A filmstrip over a picture: the pictures around it in a strip above the player bar, the one under the pointer magnified and its neighbours less so, overlapping near the pointer like the macOS Dock. A click shows that picture; resting on either end slides the strip, slowly at first and faster the longer the pointer stays. It shows only in a pane at least 560 x 360.
+- The sponsor dialog also shows rosier's version, copyright and license, with links to the licenses of what it is built from and to its source.
+- Holding the slideshow interval's - or + keeps changing it.
+
 ### Changed
 
+- Opened from the library, a pane goes through the pictures as the library lists them, across folders in the All view, instead of only through the picture's own folder; at the end of a folder the next picture is the first of the next folder.
+- The player bar is shorter: fit, view lock and book view moved to the top bar, whose layouts are now one button that opens a menu of the four. Browse sits apart at the top left, and the file details button at the top right; the details panel shows the folder and the position too, in place of the label over the picture, and has a close button.
+- One star shows on the bar at rest (with the rating beside it); under the pointer the bar grows to hold all five, lit up to the one a click would give.
+- With several panes there is one bar, in the chosen pane, and none when that pane is empty.
+- A narrow window or pane leaves out the controls that do not fit (first the slideshow's, then favourite and stars) instead of letting them overlap.
 - AVIF, HEIC and JPEG XL pictures, and the thumbnails of videos and these formats, no longer wait up to 0.2 s for mpv to close after the picture is ready. A 12 MP AVIF opens in 0.30 s instead of 0.30 to 0.52 s (most often 0.5 s), and its thumbnail takes 0.34 s instead of up to 0.54 s.
+
+### Fixed
+
+- Clicking a button on the player bar twice quickly (the slideshow interval, next) no longer counts as a double click on the pane under it, which went full screen.
 
 ## [0.5.2] - 2026-12-05
 

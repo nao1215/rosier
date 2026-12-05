@@ -1,5 +1,6 @@
-//! The split view: 1, 2 or 4 panes, each with floating glass controls that
-//! appear while the pointer is over the pane.
+//! The split view: 1, 2 or 4 panes. The chosen pane, when it shows
+//! something, has the player bar and the filmstrip along its bottom; the
+//! top bar holds the layout and how the chosen pane shows pictures.
 
 use gpui::{
     AnyElement, Context, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window, div, img, prelude::*, px,
@@ -9,14 +10,14 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::pane;
-use crate::ui::{button, icon, primary_button, segment, segmented};
+use crate::ui::{button, icon, primary_button};
 use crate::ui_controls::counter;
 use crate::{grid, theme};
 
 impl Rosier {
     /// The info panel (I): file, size and what the camera recorded, on
     /// glass at the top right of a pane showing a picture.
-    fn info_panel(&self, ix: usize, w: f32) -> Option<AnyElement> {
+    fn info_panel(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pane = &self.panes[ix];
         let i = pane.current().filter(|_| self.show_info && pane.video.is_none())?;
         let e = self.lib.entries.get(i)?;
@@ -29,6 +30,14 @@ impl Rosier {
         } else {
             crate::i18n::human_size(e.size)
         };
+        // Where the pane plays from and how far along (shown only here, so
+        // nothing sits over the picture unasked).
+        let source = match &pane.source {
+            Some(crate::pane::PaneSource::Favorites) => t("side.favorites").to_string(),
+            Some(crate::pane::PaneSource::Folder(p)) => grid::folder_title(p, &self.lib.sources),
+            None => String::new(),
+        };
+        let place = if source.is_empty() { counter(pane) } else { format!("{source}  ·  {}", counter(pane)) };
         let rows = [
             (t("info.camera"), exif.camera),
             (t("info.lens"), exif.lens),
@@ -46,7 +55,8 @@ impl Rosier {
         Some(
             crate::ui::glass(theme::R_PANEL)
                 .absolute()
-                .top(px(10.0))
+                // Panes along the top keep clear of the top bar.
+                .top(px(if pane.rect.1 == 0.0 { 62.0 } else { 10.0 }))
                 .right(px(10.0))
                 .w(px(260.0f32.min(w - 20.0).max(120.0)))
                 .p_3()
@@ -54,8 +64,31 @@ impl Rosier {
                 .flex_col()
                 .gap_2()
                 .child(crate::ui::glass_sheen(theme::R_PANEL))
-                // The whole name, wrapped, and the folder it is in.
-                .child(div().text_sm().text_color(gpui::white()).child(name))
+                // The whole name, wrapped, and the folder it is in; × closes
+                // the panel (as I and the button at the top right do).
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_start()
+                        .gap_2()
+                        .child(div().flex_grow().min_w_0().text_sm().text_color(gpui::white()).child(name))
+                        .child(
+                            div()
+                                .id(("info-close", ix))
+                                .flex_none()
+                                .size(px(22.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .cursor_pointer()
+                                .hover(|s| s.bg(gpui::rgba(0xffffff24)))
+                                .child(icon(Icon::Close, 12.0, gpui::rgba(0xffffffc0)))
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
+                        ),
+                )
+                .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(place))
                 .children(folder.map(|f| div().text_xs().text_color(gpui::rgba(0xffffff90)).child(f)))
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
                 .children(rows.into_iter().filter_map(|(label, v)| v.map(|v| line(label.into(), v))))
@@ -105,6 +138,36 @@ impl Rosier {
             grid_rows.push(div().flex().flex_row().children(row));
         }
 
+        // The bars act on the chosen pane, and show only when it shows
+        // something (an empty pane has nothing for them to act on). They sit
+        // in that pane, along its bottom: over another pane they would cover
+        // what it shows, or its "Choose from library".
+        let tix = self.focused.min(self.panes.len().saturating_sub(1));
+        let (rx, ry, rw, rh) = self.panes[tix].rect;
+        let has = self.panes[tix].current().is_some();
+        // Resting on an end of the strip slides it, a frame at a time.
+        if has && self.tick_strip(tix) {
+            window.request_animation_frame();
+        }
+        let strip = if has { self.filmstrip(tix, rw, rx, cx) } else { None };
+        let (strip_in_bar, strip_alone) = if self.panes.len() > 1 { (strip, None) } else { (None, strip) };
+        let shared_bar = (self.panes.len() > 1 && has).then(|| {
+            div()
+                .id("shared-bar")
+                .absolute()
+                .left(px(rx))
+                .top(px(ry))
+                .w(px(rw))
+                .h(px(rh))
+                .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.pointer_moved(Some(tix), cx)))
+                .child(self.glass_controls(tix, rw, rh, cx))
+                .children(strip_in_bar)
+        });
+        // A narrow window: the top bar keeps the layout and full screen, and
+        // Browse shows its icon only, so nothing piles up.
+        let narrow = f32::from(vp.width) < NARROW_W;
+        let view_settings = if narrow { Vec::new() } else { self.view_settings(tix, cx) };
+
         // Floating glass toolbar, shown with the pane controls or while the
         // pointer is near the top.
         let toolbar = crate::ui::glass(theme::R_PANEL)
@@ -115,41 +178,10 @@ impl Rosier {
             .h(px(theme::TOOLBAR_H - 8.0))
             .px_2()
             .child(crate::ui::glass_sheen(theme::R_PANEL))
-            .child(
-                button("split-back")
-                    .child(icon(Icon::Grid, 16.0, theme::text_dim()))
-                    .child(t("tool.view.grid"))
-                    .on_click(cx.listener(|this, _, _, cx| this.go_browse(None, cx))),
-            )
-            .child(div().w(px(1.0)).h(px(20.0)).bg(theme::line()))
-            .child(
-                segmented().children(
-                    [
-                        (1usize, false, Icon::Split1),
-                        (2, false, Icon::Split2v),
-                        (2, true, Icon::Split2),
-                        (4, false, Icon::Split4),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(k, (n, side, ic))| {
-                        let active = self.split == n && (n != 2 || self.split_side == side);
-                        segment(("split-n", k), active)
-                            .tooltip(crate::ui::tip(t([
-                                "tip.split1",
-                                "tip.split2stacked",
-                                "tip.split2side",
-                                "tip.split4",
-                            ][k])))
-                            .child(icon(ic, 16.0, if active { theme::text() } else { theme::text_dim() }))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.split_side = side;
-                                this.set_split(n, cx);
-                            }))
-                    }),
-                ),
-            )
-            .when(self.split > 1, |d| {
+            .child(self.layout_button(cx))
+            .when(!narrow, |d| d.child(div().w(px(1.0)).h(px(20.0)).bg(theme::line())))
+            .children(view_settings)
+            .when(self.split > 1 && !narrow, |d| {
                 d.child(
                     button("split-sync")
                         .tooltip(crate::ui::tip(t("help.syncview")))
@@ -158,12 +190,18 @@ impl Rosier {
                 )
             })
             .child(div().w(px(1.0)).h(px(20.0)).bg(theme::line()))
-            .child(
-                button("split-pip")
-                    .tooltip(crate::ui::tip(t("help.pip")))
-                    .child(icon(Icon::Pip, 16.0, if self.pip.is_some() { theme::accent() } else { theme::text_dim() }))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_pip(cx))),
-            )
+            .when(!narrow, |d| {
+                d.child(
+                    button("split-pip")
+                        .tooltip(crate::ui::tip(t("help.pip")))
+                        .child(icon(
+                            Icon::Pip,
+                            16.0,
+                            if self.pip.is_some() { theme::accent() } else { theme::text_dim() },
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_pip(cx))),
+                )
+            })
             .child(
                 button("split-full")
                     .tooltip(crate::ui::tip(t("help.full")))
@@ -185,8 +223,70 @@ impl Rosier {
             .pt(px(theme::GUTTER))
             .child(
                 div()
-                    .when(!self.controls_shown, |d| d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0)))
-                    .child(toolbar),
+                    .relative()
+                    .when(
+                        !self.controls_shown
+                            && self.fit_menu.is_none()
+                            && self.book_menu.is_none()
+                            && !self.layout_open,
+                        |d| d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0)),
+                    )
+                    .child(toolbar)
+                    .children(self.fit_menu.map(|ix| self.fit_menu_el(ix, cx)))
+                    .children(self.book_menu.map(|ix| self.book_menu_el(ix, cx))),
+            )
+            // File details: apart, at the right; the panel opens below it.
+            .children((self.panes[tix].video.is_none() && self.panes[tix].current().is_some()).then(|| {
+                div()
+                    .absolute()
+                    .top(px(theme::GUTTER))
+                    .right(px(theme::GUTTER))
+                    .when(!self.controls_shown && !self.layout_open && !self.show_info, |d| {
+                        d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
+                    })
+                    .child(
+                        crate::ui::glass(theme::R_PANEL)
+                            .flex()
+                            .items_center()
+                            .h(px(theme::TOOLBAR_H - 8.0))
+                            .px_2()
+                            .child(crate::ui::glass_sheen(theme::R_PANEL))
+                            .child(
+                                button("split-info")
+                                    .tooltip(crate::ui::tip(t("help.info")))
+                                    .child(icon(
+                                        Icon::Info,
+                                        16.0,
+                                        if self.show_info { theme::accent() } else { theme::text_dim() },
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
+                            ),
+                    )
+            }))
+            // Back to the library: apart from the settings, at the left.
+            .child(
+                div()
+                    .absolute()
+                    .top(px(theme::GUTTER))
+                    .left(px(theme::GUTTER))
+                    .when(!self.controls_shown && !self.layout_open, |d| {
+                        d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
+                    })
+                    .child(
+                        crate::ui::glass(theme::R_PANEL)
+                            .flex()
+                            .items_center()
+                            .h(px(theme::TOOLBAR_H - 8.0))
+                            .px_2()
+                            .child(crate::ui::glass_sheen(theme::R_PANEL))
+                            .child(
+                                button("split-back")
+                                    .tooltip(crate::ui::tip(t("tool.view.grid")))
+                                    .child(icon(Icon::Grid, 16.0, theme::text_dim()))
+                                    .when(!narrow, |d| d.child(t("tool.view.grid")))
+                                    .on_click(cx.listener(|this, _, _, cx| this.go_browse(None, cx))),
+                            ),
+                    ),
             );
 
         div()
@@ -196,7 +296,91 @@ impl Rosier {
             .flex_col()
             .bg(gpui::black())
             .children(grid_rows)
+            .children(shared_bar)
+            .children(strip_alone)
             .child(top_zone)
+            .into_any_element()
+    }
+
+    /// The layout button of the top bar: the current layout's icon; under
+    /// the pointer the four layouts open below it.
+    fn layout_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let layouts = [
+            (1usize, false, Icon::Split1, "tip.split1"),
+            (2, false, Icon::Split2v, "tip.split2stacked"),
+            (2, true, Icon::Split2, "tip.split2side"),
+            (4, false, Icon::Split4, "tip.split4"),
+        ];
+        let now = layouts
+            .iter()
+            .find(|(n, side, _, _)| self.split == *n && (*n != 2 || self.split_side == *side))
+            .map_or(Icon::Split1, |l| l.2);
+        let menu = self.layout_open.then(|| {
+            div()
+                .id("layout-menu")
+                // The panes under it must not see the pointer, which would
+                // close it (see pointer_moved).
+                .occlude()
+                .absolute()
+                // Right below the button, its top padding bridging the gap:
+                // the pointer never crosses a pane on its way down.
+                .top_full()
+                .left(px(-8.0))
+                .pt(px(12.0))
+                .child(
+                    div()
+                        .w(px(220.0))
+                        .p_1()
+                        .flex()
+                        .flex_col()
+                        .rounded(px(theme::RADIUS + 4.0))
+                        .bg(gpui::rgba(0x1c1c21f2))
+                        .border_1()
+                        .border_color(theme::glass_edge())
+                        .shadow_lg()
+                        .children(layouts.into_iter().enumerate().map(|(k, (n, side, ic, tip))| {
+                            let active = self.split == n && (n != 2 || self.split_side == side);
+                            div()
+                                .id(("layout", k))
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .px_2()
+                                .py_1p5()
+                                .rounded(px(theme::RADIUS))
+                                .cursor_pointer()
+                                .text_sm()
+                                .text_color(if active { theme::text() } else { theme::text_dim() })
+                                .when(active, |d| d.bg(gpui::rgba(0xffffff14)))
+                                .hover(|s| s.bg(gpui::rgba(0xffffff1f)))
+                                .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_dim() }))
+                                .child(t(tip))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.split_side = side;
+                                    this.layout_open = false;
+                                    this.set_split(n, cx);
+                                }))
+                        })),
+                )
+        });
+        div()
+            .id("layout-wrap")
+            .relative()
+            .occlude()
+            // Opens under the pointer; moving on over a pane closes it.
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if *hovered && !this.layout_open {
+                    this.layout_open = true;
+                    cx.notify();
+                }
+            }))
+            .child(button("layout").child(icon(now, 16.0, theme::text())).child(icon(
+                Icon::Chevron,
+                12.0,
+                theme::text_dim(),
+            )))
+            .children(menu)
             .into_any_element()
     }
 
@@ -277,7 +461,8 @@ impl Rosier {
                 }),
             )
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if !*hovered && this.hover_pane == Some(ix) {
+                // Onto the filmstrip over it is not off the pane.
+                if !*hovered && this.hover_pane == Some(ix) && this.strip_x.is_none() {
                     this.hover_pane = None;
                     cx.notify();
                 }
@@ -400,38 +585,12 @@ impl Rosier {
             );
         }
 
-        // Top-left chip: where this pane plays from and how far along.
-        let title = match &pane.source {
-            Some(crate::pane::PaneSource::Favorites) => t("side.favorites").to_string(),
-            Some(crate::pane::PaneSource::Folder(p)) => grid::folder_title(p, &self.lib.sources),
-            None => String::new(),
-        };
-        let name = pane
-            .current()
-            .and_then(|i| self.lib.path(i))
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        root = root.child(
-            div()
-                .absolute()
-                .top(px(10.0))
-                .left(px(10.0))
-                .max_w(px((w - 20.0).max(40.0)))
-                .px_2p5()
-                .py_1()
-                .rounded(px(theme::RADIUS))
-                .bg(theme::scrim())
-                .text_xs()
-                .when(!self.controls_visible(ix), |d| d.opacity(0.0))
-                .child(div().truncate().text_color(gpui::rgba(0xffffffc0)).child(title))
-                .child(div().truncate().text_color(gpui::white()).child(format!("{}  ·  {name}", counter(pane)))),
-        );
-
-        if let Some(panel) = self.info_panel(ix, w) {
+        if let Some(panel) = self.info_panel(ix, w, cx) {
             root = root.child(panel);
         }
-        root = root.child(self.glass_controls(ix, w, h, cx));
+        if self.panes.len() == 1 {
+            root = root.child(self.glass_controls(ix, w, h, cx));
+        }
         root.children(focused.then(focus_ring)).into_any_element()
     }
 }
@@ -463,6 +622,8 @@ pub(crate) fn notches(rest: &mut f32, delta: &gpui::ScrollDelta) -> i32 {
 
 /// How far one wheel notch scrolls a column of pages, in layout pixels.
 const STRIP_LINE_PX: f32 = 120.0;
+/// Narrower windows get a top bar with the layout and full screen only.
+const NARROW_W: f32 = 720.0;
 
 /// Touchpad travel that counts as one wheel notch.
 const WHEEL_NOTCH_PX: f32 = 60.0;
