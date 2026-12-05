@@ -84,7 +84,7 @@ impl Render for PipView {
                     let sz = f.size(0);
                     let (x, y, dw, dh) =
                         pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, pw, ph);
-                    crate::ui::media(&f).left(px(x)).top(px(y)).w(px(dw)).h(px(dh))
+                    crate::ui::media(&f, dw, dh).left(px(x)).top(px(y))
                 });
                 cells.push(
                     div()

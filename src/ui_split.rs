@@ -522,7 +522,7 @@ impl Rosier {
             let x = (w - cw) / 2.0;
             for (y, ph, image) in pages {
                 root = root.child(match image {
-                    Some(image) => crate::ui::media(&image).left(px(x)).top(px(y)).w(px(cw)).h(px(ph)),
+                    Some(image) => crate::ui::media(&image, cw, ph).left(px(x)).top(px(y)),
                     // Not decoded yet: its place, so the column does not jump.
                     None => div().absolute().left(px(x)).top(px(y)).w(px(cw)).h(px(ph)).bg(theme::stage()),
                 });
@@ -537,17 +537,15 @@ impl Rosier {
             if let Some((old, _)) = fade {
                 let sz = old.size(0);
                 let (ox, oy, dw, dh) = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
-                root = root.child(crate::ui::media(old).left(px(ox)).top(px(oy)).w(px(dw)).h(px(dh)));
+                root = root.child(crate::ui::media(old, dw, dh).left(px(ox)).top(px(oy)));
             }
             let sz = frame.size(0);
             let fit = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
             let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
             root = root.child(
-                crate::ui::media(frame)
+                crate::ui::media(frame, dw, dh)
                     .left(px(ox))
                     .top(px(oy))
-                    .w(px(dw))
-                    .h(px(dh))
                     .when_some(fade, |d, (_, t)| d.opacity(t * t * (3.0 - 2.0 * t))),
             );
             // Zoomed past the whole view's resolution: the visible part at
@@ -566,7 +564,7 @@ impl Rosier {
             if let Some(m) = pane.motion_frame.as_ref().filter(|_| pane.zoom <= 1.0) {
                 let sz = m.size(0);
                 let (mx, my, mw, mh) = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
-                root = root.child(crate::ui::media(m).left(px(mx)).top(px(my)).w(px(mw)).h(px(mh)));
+                root = root.child(crate::ui::media(m, mw, mh).left(px(mx)).top(px(my)));
             }
             if pane.has_motion {
                 root = root.child(self.live_chip(ix, cx));
