@@ -1,6 +1,8 @@
 //! First run: welcome, pick folders, watch the library being read.
 
-use gpui::{AnyElement, Context, div, prelude::*, px};
+use std::sync::{Arc, OnceLock};
+
+use gpui::{AnyElement, Context, RenderImage, div, img, prelude::*, px};
 
 use crate::app::Rosier;
 use crate::assets::Icon;
@@ -29,24 +31,30 @@ impl Rosier {
 
     fn onboard_folders(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let list: AnyElement = if self.pending_sources.is_empty() {
+            // A drop target has to be seen: a dashed edge in the dim text
+            // color, a folder in the middle, on a slightly raised ground.
             div()
-                .h(px(120.0))
-                .rounded(px(theme::RADIUS + 2.0))
-                .border_1()
+                .h(px(136.0))
+                .rounded(px(theme::RADIUS))
+                .border_2()
                 .border_dashed()
-                .border_color(theme::line())
+                .border_color(theme::text_faint())
+                .bg(theme::raised())
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
+                .gap_2()
                 .text_sm()
-                .text_color(theme::text_faint())
+                .text_color(theme::text_dim())
+                .child(icon(Icon::Folder, 28.0, theme::text_dim()))
                 .child(t("onboard.folders.none"))
                 .into_any_element()
         } else {
             div()
                 .flex()
                 .flex_col()
-                .rounded(px(theme::RADIUS + 2.0))
+                .rounded(px(theme::RADIUS))
                 .bg(theme::raised())
                 .children(self.pending_sources.clone().into_iter().enumerate().map(|(k, p)| {
                     div()
@@ -74,7 +82,7 @@ impl Rosier {
         // the list lights up while something is dragged over it.
         let list = div()
             .id("onboard-drop")
-            .rounded(px(theme::RADIUS + 2.0))
+            .rounded(px(theme::RADIUS))
             .drag_over::<gpui::ExternalPaths>(|style, _, _, _| style.bg(theme::accent_soft()))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
             .child(list);
@@ -83,6 +91,7 @@ impl Rosier {
             .flex()
             .flex_col()
             .gap_4()
+            .children(app_icon().map(|i| img(i).size(px(64.0)).flex_none()))
             .child(div().text_2xl().font_weight(gpui::FontWeight::SEMIBOLD).child(t("onboard.folders.title")))
             .child(div().text_color(theme::text_dim()).line_height(px(24.0)).child(t("onboard.folders.body")))
             .child(list)
@@ -104,7 +113,7 @@ impl Rosier {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded(px(5.0))
+                                .rounded(px(theme::R_BADGE))
                                 .border_1()
                                 .when(on, |b| b.bg(theme::accent()).border_color(theme::accent()))
                                 .when(!on, |b| b.border_color(theme::text_faint()))
@@ -142,4 +151,19 @@ impl Rosier {
             )
             .into_any_element()
     }
+}
+
+/// The app icon for the first screen, decoded once at the size it is drawn
+/// (64 px, twice that for high-density screens). gpui takes BGRA.
+fn app_icon() -> Option<Arc<RenderImage>> {
+    static ICON: OnceLock<Option<Arc<RenderImage>>> = OnceLock::new();
+    ICON.get_or_init(|| {
+        let master = image::load_from_memory(crate::assets::APP_ICON_PNG).ok()?;
+        let mut rgba = master.resize_exact(128, 128, image::imageops::FilterType::Lanczos3).into_rgba8();
+        for p in rgba.pixels_mut() {
+            p.0.swap(0, 2);
+        }
+        Some(Arc::new(RenderImage::new(vec![image::Frame::new(rgba)])))
+    })
+    .clone()
 }

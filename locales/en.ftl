@@ -112,6 +112,7 @@ tip-next = Next
 tip-slideshow = Slideshow
 tip-fade = Cross-fade between pictures in a slideshow
 tip-tracks = Subtitles and audio tracks
+tip-speed = Playback speed
 tip-split1 = One pane
 tip-split2stacked = Two panes, stacked
 tip-split2side = Two panes, side by side

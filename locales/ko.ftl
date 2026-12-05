@@ -109,6 +109,7 @@ tip-next = 다음
 tip-slideshow = 슬라이드쇼
 tip-fade = 슬라이드 쇼에서 사진 사이를 부드럽게 전환
 tip-tracks = 자막과 오디오 트랙
+tip-speed = 재생 속도
 tip-split1 = 창 1개
 tip-split2stacked = 창 2개 (위아래)
 tip-split2side = 창 2개 (좌우)

@@ -1629,3 +1629,95 @@ fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
     h.keys("left");
     assert!(h.read(|r| r.panes[0].full_res.is_none() && r.panes[0].detail.is_none()));
 }
+
+#[gpui::test]
+fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(120, 60, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let pages: Vec<(String, Vec<u8>)> = (1..=8).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let path = dir.join("long.cbz");
+    crate::book::tests::zip_of(&path, &files);
+    picture(&dir.join("zz_after.jpg"), 40, 40, 3);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 2).then_some(())).is_some());
+    // Frames would keep it gliding between the steps here (the harness
+    // draws until nothing asks for another frame), so each step runs the
+    // slideshow only inside one update.
+    let ph = h.read(|r| r.panes[0].rect.3);
+    let (moved, page, due) = h.update(|r, cx| {
+        r.panes[0].interval = std::time::Duration::from_secs(5);
+        r.panes[0].toggle_slideshow();
+        assert!(r.gliding(0));
+        // The first frame starts the clock; the next moves the column by
+        // the time since, a pane's height per interval: 0.1 s of 5 s is 2%.
+        assert!(r.glide_strip(0, cx));
+        r.panes[0].glided_at = Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
+        assert!(r.glide_strip(0, cx));
+        let out = (r.panes[0].scroll, r.panes[0].page, r.panes[0].slide_due());
+        r.panes[0].toggle_slideshow();
+        out
+    });
+    assert!((moved - ph * 0.02).abs() < ph * 0.005, "moved {moved} of {ph}");
+    assert_eq!(page, 0, "a small step, not a screen");
+    assert!(!due, "while it glides, the beat never jumps");
+    // At the end it stops, and the beat after that goes on to the next item.
+    // (Glided there step by step, the pages decoding between the steps as
+    // they would in the app: the end moves as their heights become known.)
+    for _ in 0..400 {
+        let moved = h.update(|r, cx| {
+            r.panes[0].slideshow = true;
+            r.panes[0].glided_at = Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
+            let m = r.glide_strip(0, cx);
+            r.panes[0].slideshow = false;
+            m
+        });
+        if !moved {
+            break;
+        }
+    }
+    assert!(h.read(|r| r.panes[0].glide_stopped && r.panes[0].page > 0));
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(i), "it waits at the end");
+    h.update(|r, cx| {
+        r.panes[0].slideshow = true;
+        assert!(!r.gliding(0));
+        r.panes[0].shown_at = std::time::Instant::now() - std::time::Duration::from_secs(6);
+        // What the tick does with a slideshow that is due.
+        assert!(r.panes[0].slide_due());
+        r.panes[0].auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert!(h.wait_frame(0));
+    assert_ne!(h.read(|r| r.panes[0].current()), Some(i), "then the next item");
+    // The next item glides again.
+    assert!(!h.read(|r| r.panes[0].glide_stopped));
+}
+
+#[gpui::test]
+fn a_speed_chosen_from_the_menu_plays_the_videos_after_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, _| {
+        r.speed_menu = Some(0);
+        r.panes[0].set_speed(1.5);
+    });
+    assert_eq!(h.read(|r| r.panes[0].speed), 1.5);
+    // The keys step from where the menu left it.
+    h.update(|r, _| r.panes[0].step_speed(1));
+    assert_eq!(h.read(|r| r.panes[0].speed), 2.0);
+    h.update(|r, _| r.panes[0].step_speed(0));
+    assert_eq!(h.read(|r| r.panes[0].speed), 1.0);
+}

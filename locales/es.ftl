@@ -112,6 +112,7 @@ tip-next = Siguiente
 tip-slideshow = Presentación
 tip-fade = Fundido entre imágenes en la presentación
 tip-tracks = Subtítulos y pistas de audio
+tip-speed = Velocidad de reproducción
 tip-split1 = Un panel
 tip-split2stacked = Dos paneles, apilados
 tip-split2side = Dos paneles, lado a lado

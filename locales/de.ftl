@@ -112,6 +112,7 @@ tip-next = Weiter
 tip-slideshow = Diashow
 tip-fade = Bilder in der Diashow überblenden
 tip-tracks = Untertitel und Tonspuren
+tip-speed = Wiedergabegeschwindigkeit
 tip-split1 = Ein Bereich
 tip-split2stacked = Zwei Bereiche übereinander
 tip-split2side = Zwei Bereiche nebeneinander

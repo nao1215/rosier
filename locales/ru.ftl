@@ -113,6 +113,7 @@ tip-next = Вперёд
 tip-slideshow = Слайд-шоу
 tip-fade = Плавная смена снимков в слайд-шоу
 tip-tracks = Субтитры и звуковые дорожки
+tip-speed = Скорость воспроизведения
 tip-split1 = Одна панель
 tip-split2stacked = Две панели, друг над другом
 tip-split2side = Две панели, рядом

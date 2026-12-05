@@ -109,6 +109,7 @@ tip-next = 下一個
 tip-slideshow = 投影片
 tip-fade = 投影片播放時圖片淡入淡出
 tip-tracks = 字幕與音軌
+tip-speed = 播放速度
 tip-split1 = 一個窗格
 tip-split2stacked = 兩個窗格（上下）
 tip-split2side = 兩個窗格（左右）

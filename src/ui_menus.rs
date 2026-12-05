@@ -1,5 +1,5 @@
 //! The menus above the player bar: how the picture fills the pane, the
-//! book layout, and the audio and subtitle tracks.
+//! book layout, a video's speed, and the audio and subtitle tracks.
 
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
@@ -48,7 +48,7 @@ impl Rosier {
             .p_1()
             .flex()
             .flex_col()
-            .rounded(px(theme::RADIUS + 4.0))
+            .rounded(px(theme::R_MENU))
             .bg(gpui::rgba(0x1c1c21f2))
             .border_1()
             .border_color(theme::glass_edge())
@@ -96,6 +96,22 @@ impl Rosier {
                     move |this, _, _, cx| {
                         this.book_menu = None;
                         this.set_layout(ix, layout, cx);
+                    },
+                ))
+            }))
+            .into_any_element()
+    }
+
+    /// The speeds a video plays at, above the controls.
+    pub(crate) fn speed_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let current = self.panes[ix].speed;
+        self.menu_panel("speed-menu", ix, 120.0, false, cx, |this| this.speed_menu = None)
+            .children(pane::SPEEDS.into_iter().enumerate().map(|(k, s)| {
+                menu_row(format!("speed-{ix}-{k}").into(), format!("{s}×"), s == current).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.speed_menu = None;
+                        this.panes[ix].set_speed(s);
+                        cx.notify();
                     },
                 ))
             }))

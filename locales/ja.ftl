@@ -109,6 +109,7 @@ tip-next = 次へ
 tip-slideshow = スライドショー
 tip-fade = スライドショーで画像をふわっと切り替える
 tip-tracks = 字幕と音声トラック
+tip-speed = 再生速度
 tip-split1 = 1 ペイン
 tip-split2stacked = 2 ペイン（上下）
 tip-split2side = 2 ペイン（左右）

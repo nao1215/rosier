@@ -9,6 +9,9 @@ use gpui::{AssetSource, SharedString};
 
 pub struct Assets;
 
+/// The app icon, drawn on the first screen and written for the desktop menu.
+pub const APP_ICON_PNG: &[u8] = include_bytes!("../assets/rosier-1024.png");
+
 fn bytes(path: &str) -> Option<&'static [u8]> {
     Some(match path {
         "icons/book.svg" => include_bytes!("../assets/icons/book.svg"),
@@ -24,6 +27,7 @@ fn bytes(path: &str) -> Option<&'static [u8]> {
         "icons/grid.svg" => include_bytes!("../assets/icons/grid.svg"),
         "icons/heart.svg" => include_bytes!("../assets/icons/heart.svg"),
         "icons/heart-fill.svg" => include_bytes!("../assets/icons/heart-fill.svg"),
+        "icons/help.svg" => include_bytes!("../assets/icons/help.svg"),
         "icons/image.svg" => include_bytes!("../assets/icons/image.svg"),
         "icons/info.svg" => include_bytes!("../assets/icons/info.svg"),
         "icons/languages.svg" => include_bytes!("../assets/icons/languages.svg"),
@@ -81,6 +85,7 @@ pub enum Icon {
     Grid,
     Heart,
     HeartFill,
+    Help,
     Image,
     Info,
     Languages,
@@ -126,6 +131,7 @@ impl Icon {
             Icon::Grid => "icons/grid.svg",
             Icon::Heart => "icons/heart.svg",
             Icon::HeartFill => "icons/heart-fill.svg",
+            Icon::Help => "icons/help.svg",
             Icon::Image => "icons/image.svg",
             Icon::Info => "icons/info.svg",
             Icon::Languages => "icons/languages.svg",

@@ -228,6 +228,8 @@ impl Rosier {
         let mut marks: Vec<AnyElement> = Vec::new();
         let mut sound: Vec<AnyElement> = Vec::new();
 
+        let has_tracks = pane.tracks.iter().filter(|t| t.kind == TrackKind::Audio).count() > 1
+            || pane.tracks.iter().any(|t| t.kind == TrackKind::Sub);
         if is_video {
             let (pos, dur) = pane.time;
             core.push(div().flex_none().w(px(52.0)).text_right().child(clock(pos)).into_any_element());
@@ -235,10 +237,35 @@ impl Rosier {
             core.push(
                 div().flex_none().w(px(52.0)).text_color(gpui::rgba(0xffffffb0)).child(clock(dur)).into_any_element(),
             );
-            // The speed, only when it is not normal.
-            if pane.speed != 1.0 {
+            // The speed: a button opening the speeds where there is room
+            // (with the sound's controls), else only when it is not normal.
+            if pane.speed != 1.0 && !bar_fits(is_video, has_tracks, w).0 {
                 core.push(div().flex_none().text_sm().child(format!("{}×", pane.speed)).into_any_element());
             }
+            let open = self.speed_menu == Some(ix);
+            sound.push(
+                div()
+                    .id(("speed", ix))
+                    .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.speed"))))
+                    .flex_none()
+                    .h(px(28.0))
+                    .min_w(px(40.0))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_sm()
+                    .when(open, |d| d.bg(gpui::rgba(0xffffff26)))
+                    .hover(|s| s.bg(gpui::rgba(0xffffff30)))
+                    .text_color(if pane.speed != 1.0 { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
+                    .child(format!("{}×", pane.speed))
+                    .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                        this.toggle_menu(ev, ix, |r| &mut r.speed_menu, cx);
+                    }))
+                    .into_any_element(),
+            );
         } else {
             // Position, then the slideshow interval with -/+ right beside it.
             let secs = pane.interval.as_secs();
@@ -340,8 +367,6 @@ impl Rosier {
                     .into_any_element(),
             );
         }
-        let has_tracks = pane.tracks.iter().filter(|t| t.kind == TrackKind::Audio).count() > 1
-            || pane.tracks.iter().any(|t| t.kind == TrackKind::Sub);
         if is_video && has_tracks {
             let open = self.track_menu == Some(ix);
             sound.push(
@@ -444,7 +469,8 @@ impl Rosier {
                 gpui::linear_color_stop(gpui::rgba(0xffffff00), 0.55),
             )))
             .child(row)
-            .children((self.track_menu == Some(ix) && is_video).then(|| self.track_menu_el(ix, cx)));
+            .children((self.track_menu == Some(ix) && is_video).then(|| self.track_menu_el(ix, cx)))
+            .children((self.speed_menu == Some(ix) && is_video).then(|| self.speed_menu_el(ix, cx)));
         // Centred across the area: grows to both sides alike.
         div().absolute().left_0().top(px(pill_top)).w(px(w)).flex().justify_center().child(pill).into_any_element()
     }
@@ -525,8 +551,8 @@ impl Rosier {
         div()
             .id(("live", ix))
             .absolute()
-            .top(px(14.0))
-            .right(px(14.0))
+            .top_4()
+            .right_4()
             .px_2()
             .py_1()
             .flex()
@@ -659,7 +685,7 @@ pub(crate) fn bar_fits(is_video: bool, has_tracks: bool, w: f32) -> (bool, bool)
     let core = if is_video { 16.0 + 108.0 + 104.0 + 120.0 + 36.0 } else { 16.0 + 108.0 + 60.0 };
     let marks = 36.0 + 44.0;
     let slides = if is_video { 72.0 } else { 124.0 + 108.0 };
-    let sound = if is_video { 76.0 + if has_tracks { 36.0 } else { 0.0 } } else { 0.0 };
+    let sound = if is_video { 76.0 + 44.0 + if has_tracks { 36.0 } else { 0.0 } } else { 0.0 };
     (core + marks + slides + sound <= room, core + marks <= room)
 }
 
@@ -852,7 +878,7 @@ impl Rosier {
                     .items_center()
                     .justify_center()
                     .overflow_hidden()
-                    .rounded(px(8.0))
+                    .rounded(px(theme::RADIUS))
                     .bg(gpui::rgba(0xffffff18))
                     .cursor_pointer()
                     .when(k == cur, |d| d.border_2().border_color(theme::accent()))
@@ -917,7 +943,7 @@ impl Rosier {
                         .bottom_0()
                         .w_full()
                         .h(px(STRIP_SIDE + 12.0))
-                        .rounded(px(16.0))
+                        .rounded(px(theme::R_PANEL))
                         .bg(glass_fallback())
                         .border_1()
                         .border_color(glass_edge())
@@ -933,11 +959,13 @@ impl Rosier {
                                 .top_0()
                                 .left_0()
                                 .size_full()
-                                .rounded(px(16.0))
+                                .rounded(px(theme::R_PANEL))
                                 .object_fit(gpui::ObjectFit::Fill)
                         }))
-                        .child(div().absolute().top_0().left_0().size_full().rounded(px(16.0)).bg(glass_tint()))
-                        .child(div().absolute().top_0().left_0().size_full().rounded(px(16.0)).bg(
+                        .child(
+                            div().absolute().top_0().left_0().size_full().rounded(px(theme::R_PANEL)).bg(glass_tint()),
+                        )
+                        .child(div().absolute().top_0().left_0().size_full().rounded(px(theme::R_PANEL)).bg(
                             gpui::linear_gradient(
                                 180.0,
                                 gpui::linear_color_stop(gpui::rgba(0xffffff2a), 0.0),

@@ -12,7 +12,7 @@ use crate::video::Video;
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Video speeds the speed keys step through.
-const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
+pub const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 
 /// How many decoded pictures a pane keeps ready besides the one on screen:
 /// the next one, the previous one, and one spare.
@@ -157,6 +157,10 @@ pub struct Pane {
     pub strip: Vec<StripPage>,
     pub strip_loading: Vec<PathBuf>,
     pub aspects: std::collections::HashMap<PathBuf, f32>,
+    /// A slideshow in vertical scroll glides down: when it last moved, and
+    /// whether it has reached the end and waits for the next beat.
+    pub glided_at: Option<Instant>,
+    pub glide_stopped: bool,
 }
 
 /// A page decoded for vertical scroll.
@@ -232,6 +236,8 @@ impl Pane {
             strip: Vec::new(),
             strip_loading: Vec::new(),
             aspects: std::collections::HashMap::new(),
+            glided_at: None,
+            glide_stopped: false,
         }
     }
 
@@ -267,6 +273,7 @@ impl Pane {
         self.upcoming = None;
         self.auto_step = false;
         self.auto_step_next = false;
+        self.glide_stopped = false;
     }
 
     /// Forgets the shuffle's next step (the list changed under it).
@@ -426,6 +433,15 @@ impl Pane {
 
     /// One step faster (`dir` > 0) or slower along `SPEEDS`; 0 goes back
     /// to normal speed.
+    /// Plays a video at `speed` (one of `SPEEDS`), here and in the videos
+    /// after it.
+    pub fn set_speed(&mut self, speed: f64) {
+        self.speed = speed;
+        if let Some(v) = &self.video {
+            v.set_speed(self.speed);
+        }
+    }
+
     pub fn step_speed(&mut self, dir: i32) {
         let k = SPEEDS.iter().position(|&s| s >= self.speed).unwrap_or(SPEEDS.len() - 1);
         self.speed = match dir.signum() {

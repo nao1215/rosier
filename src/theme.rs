@@ -119,10 +119,16 @@ pub const TOOLBAR_H: f32 = 52.0;
 pub const STATUS_H: f32 = 32.0;
 pub const GRID_PAD: f32 = 12.0;
 pub const TILE_GAP: f32 = 4.0;
-/// Radii: panels, controls, small things.
+/// Radii: panels, controls, small things (more below).
 pub const R_PANEL: f32 = 16.0;
 pub const RADIUS: f32 = 8.0;
 pub const R_SMALL: f32 = 6.0;
+/// Menus that open over the screen.
+pub const R_MENU: f32 = 12.0;
+/// Badges, check boxes and the small buttons that show on hover.
+pub const R_BADGE: f32 = 4.0;
+/// Library tiles: barely rounded, so the pictures keep their corners.
+pub const R_TILE: f32 = 2.0;
 pub const CONTROL_H: f32 = 32.0;
 pub const ROW_H: f32 = 32.0;
 

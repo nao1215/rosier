@@ -2,6 +2,13 @@
 idle
 key question
 shot help
+# The list fits the window: the wheel moves nothing.
+wheel 640 400 3
+shot help-wheeled
+key Escape
+# The ? in the title bar opens it too.
+click 1169 18
+shot help-from-title-bar
 key Escape
 click 187 766
 shot sponsor
