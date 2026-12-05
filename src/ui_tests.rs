@@ -173,6 +173,30 @@ fn a_file_on_the_command_line_opens_in_the_viewer(cx: &mut TestAppContext) {
     assert_eq!(shown, Some(file.canonicalize().unwrap()));
     // Its folder is the library, once.
     assert_eq!(h.read(|r| r.lib.sources.len()), 1);
+    // The photo shows before the rest of the library is read; once its
+    // folder is in, the pane goes through the folder, not the photo alone.
+    assert!(h.wait_for(|r| (r.panes[0].items.len() > 1).then_some(())).is_some(), "the folder is queued");
+    h.keys("right");
+    let next = h.read(|r| r.panes[0].current());
+    assert_eq!(h.name(next), "img_4.jpg");
+}
+
+/// Started again with a photo from a library that is already indexed: the
+/// photo shows, with its whole folder around it.
+#[gpui::test]
+fn a_file_on_the_command_line_opens_in_an_indexed_library(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    let Harness { cx: mut old, _dir: dir, .. } = h;
+    old.update(|window, _| window.remove_window());
+    let mut h = Harness::open_in(cx, dir, vec![file.clone()]);
+    assert!(h.wait_frame(0), "the photo is shown");
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(file));
+    assert_eq!(h.read(|r| r.lib.entries.len()), 11, "the whole library is read");
+    h.keys("left");
+    let prev = h.read(|r| r.panes[0].current());
+    assert_eq!(h.name(prev), "img_0.jpg");
 }
 
 #[gpui::test]

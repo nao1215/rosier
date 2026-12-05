@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
+use rayon::slice::ParallelSliceMut as _;
 use rusqlite::{Connection, params};
 
 use crate::media::{self, Entry, Kind};
@@ -145,22 +146,25 @@ pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
 /// Every file that the last scans found, sorted by path.
 pub fn present_items(conn: &Connection) -> Result<Vec<Entry>> {
     let mut st = conn.prepare("SELECT id, path, kind, size, mtime FROM item WHERE missing = 0")?;
-    let rows = st.query_map([], |r| {
-        Ok(Entry {
-            id: r.get(0)?,
-            path: blob_path(r.get(1)?),
-            kind: match r.get::<_, i64>(2)? {
-                1 => Kind::Video,
-                2 => Kind::Book,
-                _ => Kind::Image,
-            },
-            size: r.get::<_, i64>(3)? as u64,
-            mtime: r.get::<_, i64>(4)? as u64,
-        })
-    })?;
-    let mut v: Vec<Entry> = rows.collect::<Result<_, _>>()?;
-    v.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
+    let mut v: Vec<Entry> = st.query_map([], entry_row)?.collect::<Result<_, _>>()?;
+    // A large library has hundreds of thousands of paths: sorted on every
+    // core, the sort takes a quarter of the time.
+    v.par_sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
     Ok(v)
+}
+
+fn entry_row(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
+    Ok(Entry {
+        id: r.get(0)?,
+        path: blob_path(r.get(1)?),
+        kind: match r.get::<_, i64>(2)? {
+            1 => Kind::Video,
+            2 => Kind::Book,
+            _ => Kind::Image,
+        },
+        size: r.get::<_, i64>(3)? as u64,
+        mtime: r.get::<_, i64>(4)? as u64,
+    })
 }
 
 /// Every file that the last scans found outside the hidden folders.
@@ -169,6 +173,16 @@ pub fn visible_items(conn: &Connection) -> Result<Vec<Entry>> {
     let mut items = present_items(conn)?;
     items.retain(|e| !hidden.iter().any(|x| e.path.starts_with(x)));
     Ok(items)
+}
+
+/// The file at `path`, if it is in the index, present and not hidden: one
+/// row of `visible_items`, read without reading the rest.
+pub fn visible_item(conn: &Connection, path: &Path) -> Result<Option<Entry>> {
+    if excluded(conn)?.iter().any(|x| path.starts_with(x)) {
+        return Ok(None);
+    }
+    let mut st = conn.prepare("SELECT id, path, kind, size, mtime FROM item WHERE missing = 0 AND path = ?1")?;
+    Ok(st.query_map([path_blob(path)], entry_row)?.next().transpose()?)
 }
 
 /// What a source sync changed.
@@ -521,6 +535,12 @@ mod tests {
         let names: Vec<String> =
             visible_items(&c).unwrap().iter().map(|e| e.path.file_name().unwrap().to_string_lossy().into()).collect();
         assert_eq!(names, vec!["1.jpg", "top.mp4"]);
+        // One file read alone agrees with the whole list.
+        let keep = visible_item(&c, &src.path.join("keep/1.jpg")).unwrap().expect("a visible file");
+        let listed = visible_items(&c).unwrap().into_iter().find(|e| e.path == keep.path).unwrap();
+        assert_eq!((keep.id, keep.kind, keep.size, keep.mtime), (listed.id, listed.kind, listed.size, listed.mtime));
+        assert!(visible_item(&c, &src.path.join("hide/2.jpg")).unwrap().is_none(), "hidden");
+        assert!(visible_item(&c, &src.path.join("nope.jpg")).unwrap().is_none(), "not indexed");
     }
 
     #[test]

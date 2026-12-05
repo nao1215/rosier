@@ -6,7 +6,7 @@
 //! have been quiet for a moment, and then one rescan is asked for.
 
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use notify::{EventKind, RecursiveMode, Watcher as _};
@@ -18,48 +18,77 @@ const MAX_WAIT: Duration = Duration::from_secs(2);
 
 pub struct Watch {
     dirs: Vec<PathBuf>,
-    /// Dropping it stops watching, which also ends the gathering thread.
-    _watcher: Option<notify::RecommendedWatcher>,
+    /// The watcher, once its thread has registered every folder. Dropping
+    /// the Watch drops it (or the thread does, if it finishes later), which
+    /// stops watching and ends the gathering thread.
+    _watcher: Arc<Mutex<Option<notify::RecommendedWatcher>>>,
+    /// Closed when every folder is registered (or could not be).
+    ready: async_channel::Receiver<()>,
 }
 
 impl Watch {
     /// Starts watching `dirs` and their subfolders. The receiver gets one
-    /// message per burst of changes.
+    /// message per burst of changes. Registering walks every subfolder
+    /// (a tenth of a second for a large library), so it runs on its own
+    /// thread: the window does not wait for it. `ready` says when it ends.
     pub fn start(dirs: Vec<PathBuf>) -> (Watch, async_channel::Receiver<()>) {
         let (tx, rx) = async_channel::bounded(1);
         let (ev_tx, ev_rx) = mpsc::channel::<()>();
-        let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if res.is_ok_and(|e| relevant(&e)) {
-                let _ = ev_tx.send(());
-            }
-        })
-        .map(|mut w| {
-            for d in &dirs {
-                // A folder that cannot be watched (gone, or too many
-                // watches) is still rescanned at start.
-                if let Err(e) = w.watch(d, RecursiveMode::Recursive) {
-                    eprintln!("not watching {}: {e}", d.display());
+        let (ready_tx, ready) = async_channel::bounded::<()>(1);
+        let slot = Arc::new(Mutex::new(None));
+        let weak = Arc::downgrade(&slot);
+        let to_watch = dirs.clone();
+        std::thread::Builder::new()
+            .name("rosier-watch-setup".into())
+            .spawn(move || {
+                let watcher = register(ev_tx, &to_watch);
+                if let (Some(w), Some(slot)) = (watcher, weak.upgrade()) {
+                    *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(w);
                 }
-            }
-            w
-        });
-        let watcher = match watcher {
-            Ok(w) => Some(w),
-            Err(e) => {
-                eprintln!("folder watching is unavailable: {e}");
-                None
-            }
-        };
+                drop(ready_tx);
+            })
+            .ok();
         std::thread::Builder::new()
             .name("rosier-watch".into())
             .spawn(move || gather(&ev_rx, &tx, QUIET, MAX_WAIT))
             .ok();
-        (Watch { dirs, _watcher: watcher }, rx)
+        (Watch { dirs, _watcher: slot, ready }, rx)
+    }
+
+    /// Ends (with an error) once every folder is registered: a scan that
+    /// starts after it misses no change.
+    pub fn ready(&self) -> async_channel::Receiver<()> {
+        self.ready.clone()
     }
 
     pub fn dirs(&self) -> &[PathBuf] {
         &self.dirs
     }
+}
+
+/// A watcher on `dirs` and their subfolders whose events go to `events`;
+/// None when the system has none to give.
+fn register(events: mpsc::Sender<()>, dirs: &[PathBuf]) -> Option<notify::RecommendedWatcher> {
+    let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        if res.is_ok_and(|e| relevant(&e)) {
+            let _ = events.send(());
+        }
+    });
+    let mut w = match watcher {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("folder watching is unavailable: {e}");
+            return None;
+        }
+    };
+    for d in dirs {
+        // A folder that cannot be watched (gone, or too many watches) is
+        // still rescanned at start.
+        if let Err(e) = w.watch(d, RecursiveMode::Recursive) {
+            eprintln!("not watching {}: {e}", d.display());
+        }
+    }
+    Some(w)
 }
 
 /// Whether an event can change what the library holds: a picture or video
@@ -125,8 +154,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rosier-watch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (_w, rx) = Watch::start(vec![dir.clone()]);
-        std::thread::sleep(Duration::from_millis(100));
+        let (w, rx) = Watch::start(vec![dir.clone()]);
+        assert!(w.ready().recv_blocking().is_err(), "ready closes once registered");
         std::fs::write(dir.join("new.jpg"), b"x").unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while rx.try_recv().is_err() {
