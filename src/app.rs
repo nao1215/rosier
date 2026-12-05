@@ -249,7 +249,10 @@ pub struct Rosier {
     /// The layout menu under the top bar's layout button is open.
     pub(crate) layout_open: bool,
     /// The slideshow interval button held down (pane, -1 or 1): repeats.
-    pub(crate) interval_held: Option<(usize, i32)>,
+    pub(crate) interval_held: Option<(usize, i32, Instant)>,
+    /// Whether the press of the interval's - or + held now (or last) has
+    /// repeated: its click then adds nothing more.
+    pub(crate) interval_repeated: bool,
     pub(crate) split: usize,
     /// Two panes side by side instead of stacked (stacked fits wide video better).
     pub(crate) split_side: bool,
@@ -375,6 +378,7 @@ impl Rosier {
             star_hover: None,
             layout_open: false,
             interval_held: None,
+            interval_repeated: false,
             split: 1,
             split_side: false,
             panes: vec![Pane::empty()],
@@ -1118,6 +1122,11 @@ impl Rosier {
     /// pointing at the same files.
     fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
         let old_current: Vec<Option<PathBuf>> = self.panes.iter().map(|p| self.current_path(p)).collect();
+        let old_items: Vec<Option<Vec<PathBuf>>> = self
+            .panes
+            .iter()
+            .map(|p| p.listed.then(|| p.items.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect()))
+            .collect();
         let old_selected = self.selected.and_then(|i| self.lib.path(i)).map(PathBuf::from);
         let old = self.lib.entries.clone();
         update(&mut self.lib);
@@ -1135,12 +1144,16 @@ impl Rosier {
         );
         self.selected = old_selected.and_then(|p| self.lib.find(&p));
         let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
-        for (ix, current) in old_current.into_iter().enumerate() {
+        for (ix, (current, kept)) in old_current.into_iter().zip(old_items).enumerate() {
             let on_screen = self.panes[ix].shown.is_some();
             drop_images(self.panes[ix].clear_ready(), cx);
-            self.refresh_pane_items(ix, current);
+            let moved = self.refresh_pane_items(ix, current, kept);
             let p = &mut self.panes[ix];
             p.shown = if on_screen { p.current() } else { None };
+            // The file shown went: show what took its place.
+            if moved && on_screen {
+                self.load_current(ix, cx);
+            }
         }
         self.recompute_shown();
         self.probe_durations(cx);
@@ -1369,7 +1382,9 @@ impl Rosier {
         for ix in 0..self.panes.len() {
             if self.panes[ix].source == Some(PaneSource::Favorites) {
                 let cur = self.current_path(&self.panes[ix]);
-                self.refresh_pane_items(ix, cur);
+                if self.refresh_pane_items(ix, cur, None) && self.panes[ix].shown.is_some() {
+                    self.load_current(ix, cx);
+                }
             }
         }
         let path = self.db_path.clone();
@@ -1500,16 +1515,35 @@ impl Rosier {
 
     // ---- Split view ------------------------------------------------------
 
-    fn refresh_pane_items(&mut self, ix: usize, current: Option<PathBuf>) {
-        let Some(source) = self.panes[ix].source.clone() else { return };
-        let items = self.lib.items_for(&source);
-        let pos = current
-            .and_then(|p| items.iter().position(|&k| self.lib.entries[k].path == p))
-            .unwrap_or(0)
-            .min(items.len().saturating_sub(1));
+    /// Rebuilds pane `ix`'s list after the library changed: from its source,
+    /// or for a list opened from the library the files of `kept` still
+    /// there. The pane stays on `current`; when that is gone, on what took
+    /// its place. Returns whether the pane now shows another file.
+    fn refresh_pane_items(&mut self, ix: usize, current: Option<PathBuf>, kept: Option<Vec<PathBuf>>) -> bool {
+        let Some(source) = self.panes[ix].source.clone() else { return false };
+        let items = match kept {
+            Some(paths) if self.panes[ix].listed => paths.iter().filter_map(|p| self.lib.find(p)).collect(),
+            _ => self.lib.items_for(&source),
+        };
+        let found = current.as_ref().and_then(|p| items.iter().position(|&k| self.lib.entries[k].path == *p));
         let pane = &mut self.panes[ix];
+        let pos = found.unwrap_or(pane.pos).min(items.len().saturating_sub(1));
         pane.items = items;
-        pane.pos = pos;
+        // An open book's entry moved with it, or went.
+        if pane.book.is_some() {
+            match found {
+                Some(_) => pane.book.as_mut().unwrap().0 = pane.items[pos],
+                None => pane.book = None,
+            }
+        }
+        if found.is_some() {
+            pane.pos = pos;
+            pane.upcoming_reset();
+            false
+        } else {
+            pane.jump(pos);
+            current.is_some()
+        }
     }
 
     /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the
@@ -1539,7 +1573,8 @@ impl Rosier {
         }
         pane.source = Some(source);
         pane.items = items;
-        pane.pos = pos;
+        pane.listed = from_grid;
+        pane.jump(pos);
         pane.paused = false;
         self.picking_for = None;
         // With picture in picture open, the main window stays on the library
@@ -1789,21 +1824,32 @@ impl Rosier {
         true
     }
 
+    /// Forgets the pointer over the filmstrip, for when the strip is no
+    /// longer drawn: it stops sliding and the controls can hide.
+    pub(crate) fn let_go_of_strip(&mut self) {
+        self.strip_x = None;
+        self.strip_edge.0 = 0;
+    }
+
     /// The interval's - or + is held on pane `ix`: after a moment it keeps
     /// stepping until let go.
     pub(crate) fn hold_interval(&mut self, ix: usize, dir: i32, cx: &mut Context<Self>) {
-        self.interval_held = Some((ix, dir));
+        // This press only: one let go and pressed again quickly is another.
+        let press = (ix, dir, Instant::now());
+        self.interval_held = Some(press);
+        self.interval_repeated = false;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
             loop {
                 let go = this
                     .update(cx, |this, cx| {
-                        if this.interval_held != Some((ix, dir)) {
+                        if this.interval_held != Some(press) {
                             return false;
                         }
                         if let Some(p) = this.panes.get_mut(ix) {
                             p.step_interval(dir);
                         }
+                        this.interval_repeated = true;
                         cx.notify();
                         true
                     })
@@ -1898,6 +1944,9 @@ impl Render for Rosier {
         // rosier draws its own title bar (see ui::decorations).
         let csd = ui::own_titlebar(window);
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
+        if self.screen != Screen::Split {
+            self.let_go_of_strip();
+        }
         let body = match self.screen {
             Screen::Onboarding => self.render_onboarding(cx),
             Screen::Browse => self.render_browse(window, cx),

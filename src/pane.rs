@@ -47,6 +47,9 @@ pub struct Pane {
     pub items: Vec<usize>,
     /// Position in `items` of what is shown now.
     pub pos: usize,
+    /// Whether `items` is the library's list it was opened from (across
+    /// folders), kept as it was rather than rebuilt from `source`.
+    pub listed: bool,
     pub slideshow: bool,
     pub shuffle: bool,
     /// Zoom and pan carry over to the next picture (Z), to compare the
@@ -172,6 +175,7 @@ impl Pane {
     pub fn empty() -> Self {
         Pane {
             source: None,
+            listed: false,
             items: Vec::new(),
             pos: 0,
             slideshow: false,
@@ -255,6 +259,21 @@ impl Pane {
         self.upcoming = None;
     }
 
+    /// Shows item `pos` (a book from its first page), as a jump by the
+    /// user: no fade, and shuffle picks the next step anew.
+    pub fn jump(&mut self, pos: usize) {
+        self.pos = pos;
+        self.page = 0;
+        self.upcoming = None;
+        self.auto_step = false;
+        self.auto_step_next = false;
+    }
+
+    /// Forgets the shuffle's next step (the list changed under it).
+    pub fn upcoming_reset(&mut self) {
+        self.upcoming = None;
+    }
+
     /// The position one step forward will go to.
     pub fn peek_next(&mut self, rng: &mut Rng) -> Option<usize> {
         let n = self.items.len();
@@ -264,8 +283,12 @@ impl Pane {
         if !self.shuffle || n == 1 {
             return Some((self.pos + 1) % n);
         }
-        // Anything but the current item.
+        // Anything but the current item; picked anew when the list or the
+        // position changed under the one picked before.
         let pos = self.pos;
+        if self.upcoming.is_some_and(|u| u >= n || u == pos) {
+            self.upcoming = None;
+        }
         Some(*self.upcoming.get_or_insert_with(|| (pos + 1 + rng.below(n - 1)) % n))
     }
 
@@ -706,6 +729,28 @@ mod tests {
         let mut p = Pane::empty();
         p.items = (0..n).collect();
         p
+    }
+
+    #[test]
+    fn a_shuffle_step_picked_before_the_list_changed_is_picked_anew() {
+        let mut rng = Rng(1);
+        let mut p = pane(50);
+        p.shuffle = true;
+        // Picked ahead in a long list, then the pane is given a short one.
+        let mut u = p.peek_next(&mut rng).unwrap();
+        while u < 5 {
+            p.upcoming = None;
+            u = p.peek_next(&mut rng).unwrap();
+        }
+        p.items = (0..5).collect();
+        p.pos = 0;
+        p.step(1, &mut rng);
+        assert!(p.pos < 5, "{}", p.pos);
+        // Jumped onto the step picked ahead: the next step goes elsewhere.
+        let u = p.peek_next(&mut rng).unwrap();
+        p.pos = u;
+        p.step(1, &mut rng);
+        assert_ne!(p.pos, u);
     }
 
     #[test]

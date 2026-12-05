@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Two pages side by side in a folder pair only pictures: a video or a book among them stands alone, where turning the pages skipped it, and opening it showed the picture before it instead. The same in vertical scroll, where a video's row now plays it.
+- Another book opens at its cover, not at the page the last book was left on.
+- A broken page leaves the other page of its spread shown, where the whole spread showed an error.
+- In vertical scroll, a key step that reaches the end of a book stops there, so its last screen shows; the next step goes on to the next item. Likewise at the top.
+- Taking the shown picture out of the favorites it plays shows the next favorite. The picture stayed on screen while the pane had moved on, so the next F or star went to a picture not shown.
+- When the shown file is deleted, the pane shows the one that took its place, where the deleted picture stayed and could later show under another file's name.
+- A pane opened from the library keeps going through the library's list when files come and go, where it fell back to the picture's folder alone.
+- A book open in vertical scroll while files before it come or go keeps reading the same book, where it could read pages of another file or crash.
+- With shuffle on, the next step picked before the list changed is picked again, where it could point past the end and stop the slideshow, or repeat the picture just jumped to from the filmstrip.
+- A filmstrip that goes away under the pointer (a video shown, the pane made smaller) lets go of it: the controls hide again and the strip no longer slides on by itself.
+- Holding the slideshow interval's - or + no longer adds one more step when let go, and pressing it again quickly no longer steps twice as fast.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added

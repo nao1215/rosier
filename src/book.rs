@@ -273,17 +273,34 @@ impl Layout {
     /// The first page of the view holding page `p` of `n`: the cover alone,
     /// then pages 1-2, 3-4 and so on; without the cover 0-1, 2-3.
     pub fn view_start(self, p: usize) -> usize {
+        self.view_start_in(p, &|_| false)
+    }
+
+    /// As `view_start`, with the pages `alone` says stand alone (a video or
+    /// a book among a folder's pictures) never paired.
+    pub fn view_start_in(self, p: usize, alone: &dyn Fn(usize) -> bool) -> usize {
+        if p > 0 && self.pairs(self.two(), p - 1, p + 1, alone) { p - 1 } else { p }
+    }
+
+    /// Whether page `s` and the next are side by side (`two` pages a view or
+    /// row) among `n`.
+    fn pairs(self, two: bool, s: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> bool {
         let f = self.first_pair();
-        if !self.two() || p < f { p } else { p - (p - f) % 2 }
+        two && s >= f && (s - f).is_multiple_of(2) && s + 1 < n && !alone(s) && !alone(s + 1)
     }
 
     /// The pages of the view starting at `start`: one, or two in a spread
     /// (the cover and a last odd page stay alone).
     pub fn view(self, start: usize, n: usize) -> Vec<usize> {
+        self.view_in(start, n, &|_| false)
+    }
+
+    /// As `view`, with the pages `alone` says stand alone never paired.
+    pub fn view_in(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
         if start >= n {
             return Vec::new();
         }
-        if self.two() && start >= self.first_pair() && start + 1 < n { vec![start, start + 1] } else { vec![start] }
+        if self.pairs(self.two(), start, n, alone) { vec![start, start + 1] } else { vec![start] }
     }
 
     /// Two pages side by side.
@@ -293,15 +310,26 @@ impl Layout {
 
     /// The first page of each row of a vertical column of `n` pages: every
     /// page, or with `spread` two at a time (after the cover, alone).
+    #[cfg(test)]
     pub fn rows(self, n: usize) -> Vec<usize> {
-        let f = self.first_pair();
-        if self.spread { (0..n).filter(|&p| p < f || (p - f).is_multiple_of(2)).collect() } else { (0..n).collect() }
+        self.rows_in(n, &|_| false)
+    }
+
+    /// As `rows`, with the pages `alone` says stand alone in rows of their own.
+    pub fn rows_in(self, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
+        (0..n).filter(|&p| p == 0 || !self.pairs(self.spread, p - 1, n, alone)).collect()
     }
 
     /// The pages of the column's row starting at `start`, left to right on
     /// screen (the later page on the left when right to left).
+    #[cfg(test)]
     pub fn row_pages(self, start: usize, n: usize) -> Vec<usize> {
-        if self.spread && start >= self.first_pair() && start + 1 < n {
+        self.row_pages_in(start, n, &|_| false)
+    }
+
+    /// As `row_pages`, with the pages `alone` says stand alone never paired.
+    pub fn row_pages_in(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
+        if self.pairs(self.spread, start, n, alone) {
             if self.rtl { vec![start + 1, start] } else { vec![start, start + 1] }
         } else {
             vec![start]
@@ -310,14 +338,20 @@ impl Layout {
 
     /// Where the view `delta` views away from the one starting at `start`
     /// starts, or None past either end.
+    #[cfg(test)]
     pub fn step(self, start: usize, delta: isize, n: usize) -> Option<usize> {
-        let mut s = self.view_start(start);
+        self.step_in(start, delta, n, &|_| false)
+    }
+
+    /// As `step`, with the pages `alone` says stand alone never paired.
+    pub fn step_in(self, start: usize, delta: isize, n: usize, alone: &dyn Fn(usize) -> bool) -> Option<usize> {
+        let mut s = self.view_start_in(start, alone);
         for _ in 0..delta.unsigned_abs() {
             s = if delta > 0 {
-                let next = s + self.view(s, n).len();
+                let next = s + self.view_in(s, n, alone).len();
                 (next < n).then_some(next)?
             } else {
-                (s > 0).then(|| self.view_start(s - 1))?
+                (s > 0).then(|| self.view_start_in(s - 1, alone))?
             };
         }
         Some(s)
@@ -366,6 +400,28 @@ pub(crate) mod tests {
 
     /// A vertical column in a spread: the cover alone, then two pages a
     /// row, the later one on the left when reading right to left.
+    #[test]
+    fn pages_that_stand_alone_are_never_paired() {
+        // A folder of pictures with a video at 1: 0 | 1 | 2-3 | 4.
+        let two = Layout { spread: true, rtl: false, vertical: false, cover: false };
+        let alone = |k: usize| k == 1;
+        assert_eq!(two.view_in(0, 5, &alone), vec![0]);
+        assert_eq!(two.view_in(1, 5, &alone), vec![1]);
+        assert_eq!(two.view_in(2, 5, &alone), vec![2, 3]);
+        assert_eq!(two.view_start_in(1, &alone), 1);
+        assert_eq!(two.view_start_in(3, &alone), 2);
+        assert_eq!(two.step_in(0, 1, 5, &alone), Some(1));
+        assert_eq!(two.step_in(1, 1, 5, &alone), Some(2));
+        assert_eq!(two.step_in(2, 1, 5, &alone), Some(4));
+        assert_eq!(two.step_in(4, -1, 5, &alone), Some(2));
+        assert_eq!(two.step_in(2, -1, 5, &alone), Some(1));
+        // The same rows in a column.
+        let column = Layout { vertical: true, ..two };
+        assert_eq!(column.rows_in(5, &alone), vec![0, 1, 2, 4]);
+        assert_eq!(column.row_pages_in(2, 5, &alone), vec![2, 3]);
+        assert_eq!(column.row_pages_in(0, 5, &alone), vec![0]);
+    }
+
     #[test]
     fn a_column_of_spreads_has_the_cover_alone_then_pairs() {
         let rtl = Layout { spread: true, rtl: true, vertical: true, cover: true };

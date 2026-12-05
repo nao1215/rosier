@@ -11,7 +11,6 @@ use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::pane;
 use crate::ui::{button, icon, primary_button};
-use crate::ui_controls::counter;
 use crate::{grid, theme};
 
 impl Rosier {
@@ -37,7 +36,7 @@ impl Rosier {
             Some(crate::pane::PaneSource::Folder(p)) => grid::folder_title(p, &self.lib.sources),
             None => String::new(),
         };
-        let place = if source.is_empty() { counter(pane) } else { format!("{source}  ·  {}", counter(pane)) };
+        let place = if source.is_empty() { self.counter(ix) } else { format!("{source}  ·  {}", self.counter(ix)) };
         let rows = [
             (t("info.camera"), exif.camera),
             (t("info.lens"), exif.lens),
@@ -145,11 +144,15 @@ impl Rosier {
         let tix = self.focused.min(self.panes.len().saturating_sub(1));
         let (rx, ry, rw, rh) = self.panes[tix].rect;
         let has = self.panes[tix].current().is_some();
-        // Resting on an end of the strip slides it, a frame at a time.
-        if has && self.tick_strip(tix) {
+        let strip = if has { self.filmstrip(tix, rw, rx, cx) } else { None };
+        // Resting on an end of the strip slides it, a frame at a time. A strip
+        // gone from under the pointer (a video shown, the pane too small)
+        // never hears the pointer leave: it is let go here.
+        if strip.is_none() {
+            self.let_go_of_strip();
+        } else if self.tick_strip(tix) {
             window.request_animation_frame();
         }
-        let strip = if has { self.filmstrip(tix, rw, rx, cx) } else { None };
         let (strip_in_bar, strip_alone) = if self.panes.len() > 1 { (strip, None) } else { (None, strip) };
         let shared_bar = (self.panes.len() > 1 && has).then(|| {
             div()
