@@ -193,9 +193,7 @@ fn decode_with(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
 /// looked at.
 fn may_be_transparent(e: &Entry) -> bool {
     let ext = crate::media::ext_lower(&e.path).unwrap_or_default();
-    !(e.decoded_by_mpv()
-        || matches!(ext.as_str(), "jpg" | "jpeg" | "jpe" | "jfif")
-        || crate::formats::RAW.contains(&ext.as_str()))
+    !(e.decoded_by_mpv() || crate::media::JPEG.contains(&ext.as_str()) || crate::formats::RAW.contains(&ext.as_str()))
 }
 
 fn decode_image_raw(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
