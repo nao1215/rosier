@@ -89,7 +89,30 @@ fn parse_args(args: Vec<String>) -> Command {
     }
 }
 
+/// Keeps memory that is not in use from staying resident.
+/// The C libraries (Mesa, libmpv) allocate through glibc, which gives each
+/// thread that allocates its own arena. With dozens of worker threads these
+/// held about 220 MB for one open photo. Two arenas are enough.
+/// mimalloc keeps freed pages committed for a while by default. Handing them
+/// back at once costs no measurable time. One 12 MP photo opened went from
+/// about 1,000 MB at its peak to 660 MB.
+fn trim_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: mallopt only sets a tunable; called before any other thread starts.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+    // mi_option_purge_delay in the bundled mimalloc v2's mimalloc.h (right
+    // after eager_commit_delay, 14); libmimalloc-sys does not name it.
+    const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
+    // SAFETY: mi_option_set only stores an option value.
+    unsafe {
+        libmimalloc_sys::mi_option_set(PURGE_DELAY, 0);
+    }
+}
+
 fn main() -> anyhow::Result<()> {
+    trim_memory();
     env_logger::init();
     let initial = match parse_args(std::env::args().skip(1).collect()) {
         Command::Help => {
