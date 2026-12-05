@@ -27,7 +27,7 @@ pub fn find(path: &Path) -> Option<Clip> {
         return Some(Clip::File(mov));
     }
     let ext = crate::media::ext_lower(path)?;
-    if !matches!(ext.as_str(), "jpg" | "jpeg") {
+    if !crate::media::JPEG.contains(&ext.as_str()) {
         return None;
     }
     let mut f = std::fs::File::open(path).ok()?;

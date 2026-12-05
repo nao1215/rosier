@@ -23,7 +23,7 @@ pub struct Entry {
 
 impl Entry {
     pub fn is_jpeg(&self) -> bool {
-        matches!(ext_lower(&self.path).as_deref(), Some("jpg" | "jpeg"))
+        ext_lower(&self.path).is_some_and(|e| JPEG.contains(&e.as_str()))
     }
 
     /// Pictures that libmpv decodes (through FFmpeg) rather than the image
@@ -36,18 +36,29 @@ impl Entry {
 
 const MPV_IMAGES: [&str; 4] = ["avif", "heic", "heif", "jxl"];
 
+/// A JPEG's extensions: .jfif is what browsers on Windows long saved
+/// downloads as, and .jpe an old short form.
+pub(crate) const JPEG: [&str; 4] = ["jpg", "jpeg", "jpe", "jfif"];
+
+/// Video extensions. libmpv plays many more containers; these are the ones
+/// found in photo and video folders: phones (.3gp), camcorders (.mts and
+/// .m2ts, AVCHD), DVD-era MPEG and Ogg Theora among them.
+const VIDEO: [&str; 15] =
+    ["mp4", "mkv", "avi", "mov", "webm", "m4v", "ts", "wmv", "flv", "m2ts", "mts", "mpg", "mpeg", "3gp", "ogv"];
+
 pub(crate) fn ext_lower(path: &Path) -> Option<String> {
     Some(path.extension()?.to_str()?.to_ascii_lowercase())
 }
 
 pub fn kind_of(path: &Path) -> Option<Kind> {
     match ext_lower(path)?.as_str() {
-        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "tif" | "tiff" => Some(Kind::Image),
+        e if JPEG.contains(&e) => Some(Kind::Image),
+        "png" | "gif" | "webp" | "bmp" | "tif" | "tiff" => Some(Kind::Image),
         e if MPV_IMAGES.contains(&e) => Some(Kind::Image),
         "svg" | "psd" => Some(Kind::Image),
         e if crate::formats::RAW.contains(&e) => Some(Kind::Image),
         "zip" | "cbz" | "epub" => Some(Kind::Book),
-        "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "ts" | "wmv" | "flv" => Some(Kind::Video),
+        e if VIDEO.contains(&e) => Some(Kind::Video),
         _ => None,
     }
 }
@@ -136,5 +147,19 @@ mod tests {
         assert_eq!(c("x", "x"), Equal);
         // A folder's files stay together: "a/z" sorts before "a_b/a".
         assert_eq!(c("a/z.jpg", "a/zz.jpg"), Less);
+    }
+
+    #[test]
+    fn every_listed_extension_has_its_kind() {
+        use super::{Kind, kind_of};
+        for e in ["jpg", "JPEG", "jpe", "jfif", "png", "tiff", "heic", "svg", "cr2"] {
+            assert_eq!(kind_of(Path::new(&format!("a.{e}"))), Some(Kind::Image), "{e}");
+        }
+        for e in ["mp4", "MKV", "m2ts", "mts", "mpg", "mpeg", "3gp", "ogv", "ts"] {
+            assert_eq!(kind_of(Path::new(&format!("a.{e}"))), Some(Kind::Video), "{e}");
+        }
+        for e in ["txt", "cbr", "mp3", "xmp"] {
+            assert_eq!(kind_of(Path::new(&format!("a.{e}"))), None, "{e}");
+        }
     }
 }

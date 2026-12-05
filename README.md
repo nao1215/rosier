@@ -72,9 +72,9 @@ More from the same machine:
 | | |
 |:--|:--|
 | Panes | 1, 2 or 4, each with its own folder, slideshow, shuffle, sound and mute; fit, fill, stretch or actual size; zoom and pan in sync on request |
-| Pictures | JPEG, PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant |
+| Pictures | JPEG (also .jfif, .jpe), PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant |
 | Books | Comic archives (ZIP, CBZ) and picture EPUBs: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too |
-| Video | Anything libmpv plays; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
+| Video | MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
 | Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
 | Library | Sort by name, date taken, date modified or size; favorites, stars (1 to 5), hidden folders, new files appear while it runs, drag and drop |
 | Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |

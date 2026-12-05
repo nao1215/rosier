@@ -41,14 +41,14 @@ impl Video {
         speed: f64,
         start: f64,
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
-        let player = Arc::new(Player::new(&[
+        let (volume, speed, start_at) = (format!("{volume:.0}"), format!("{speed}"), format!("{start:.1}"));
+        let mut opts = vec![
             ("hwdec", crate::mpv::HWDEC_COPY),
             ("mute", if muted { "yes" } else { "no" }),
             ("loop-file", if looping { "inf" } else { "no" }),
             ("keep-open", "no"),
-            ("volume", &format!("{:.0}", volume)),
-            ("speed", &format!("{speed}")),
-            ("start", &format!("{start:.1}")),
+            ("volume", volume.as_str()),
+            ("speed", speed.as_str()),
             // mpv guesses the display's timing, wrongly with nothing on
             // screen of its own, and then drops 10-20% of 4K60 frames as
             // late. Every frame is drawn instead.
@@ -56,7 +56,14 @@ impl Video {
             // The first frame comes as soon as it is decoded, not 200 ms
             // later (mpv waits that long for a display it does not have).
             ("video-latency-hacks", "yes"),
-        ])?);
+        ];
+        // Only a resume point is passed: with "start=0" mpv seeks before the
+        // first frame, needlessly, and an MPEG-TS file with a single keyframe
+        // (it has no index to seek by) found nothing to show after it.
+        if start > 0.0 {
+            opts.push(("start", start_at.as_str()));
+        }
+        let player = Arc::new(Player::new(&opts)?);
         player.command(&["loadfile", &path.to_string_lossy()])?;
         let stop = Arc::new(AtomicBool::new(false));
         let target = Arc::new(AtomicU64::new((640u64 << 32) | 360));
