@@ -136,10 +136,19 @@ pub fn sources(conn: &Connection) -> Result<Vec<Source>> {
 /// files are already in the library).
 pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    if sources(conn)?.iter().any(|s| path.starts_with(&s.path)) {
+    let tx = conn.unchecked_transaction()?;
+    let existing = sources(&tx)?;
+    if existing.iter().any(|s| path.starts_with(&s.path)) {
         return Ok(());
     }
-    conn.execute("INSERT OR IGNORE INTO source (path, added) VALUES (?1, ?2)", params![path_blob(&path), now()])?;
+    tx.execute("INSERT INTO source (path, added) VALUES (?1, ?2)", params![path_blob(&path), now()])?;
+    let parent = tx.last_insert_rowid();
+    // Keep item ids: favorites, ratings and playback history refer to them.
+    for child in existing.iter().filter(|s| s.path.starts_with(&path)) {
+        tx.execute("UPDATE item SET source_id = ?1 WHERE source_id = ?2", params![parent, child.id])?;
+        tx.execute("DELETE FROM source WHERE id = ?1", [child.id])?;
+    }
+    tx.commit()?;
     Ok(())
 }
 
@@ -433,6 +442,35 @@ mod tests {
     #[test]
     fn the_database_lives_in_a_rosier_folder() {
         assert!(default_path().ends_with("rosier/rosier.db"), "{}", default_path().display());
+    }
+
+    #[test]
+    fn regression_parent_source_preserves_items_and_metadata() {
+        let (d, mut c) = tmpdb();
+        let parent = d.0.join("pictures");
+        let child = parent.join("trip");
+        std::fs::create_dir_all(&child).unwrap();
+        std::fs::write(child.join("a.jpg"), b"a").unwrap();
+        add_source(&c, &child).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_favorite(&c, id, true).unwrap();
+        set_rating(&c, id, 4).unwrap();
+        set_position(&c, id, &Watch { duration: Some(60.0), position: 12.0, at: 7 }).unwrap();
+        set_heat(&c, id, &[1.0, 2.0]).unwrap();
+        std::fs::write(parent.join("b.jpg"), b"b").unwrap();
+        add_source(&c, &parent).unwrap();
+        let all = sources(&c).unwrap();
+        let src = all.iter().find(|s| s.path == parent).unwrap();
+        sync_source(&mut c, src).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(present_items(&c).unwrap().len(), 2);
+        assert_eq!(present_items(&c).unwrap().iter().find(|e| e.path == child.join("a.jpg")).unwrap().id, id);
+        assert_eq!(favorites(&c).unwrap(), vec![id]);
+        assert_eq!(ratings(&c).unwrap()[&id], 4);
+        assert_eq!(watch(&c).unwrap()[&id].position, 12.0);
+        assert_eq!(heat(&c).unwrap()[&id], vec![1.0, 2.0]);
     }
 
     fn tmpdb() -> (tempdir::Dir, Connection) {

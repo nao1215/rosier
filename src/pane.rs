@@ -175,7 +175,48 @@ pub struct StripPage {
 /// A book view's pages, direction and decode size.
 pub type BookKey = (Vec<PathBuf>, bool, u32);
 
+/// Requests from a removed pane must never match a new pane in its slot.
+fn next_generation() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 impl Pane {
+    pub fn invalidate(&mut self) {
+        self.generation = next_generation();
+    }
+
+    /// Takes every uploaded image, once even when caches share the frame.
+    pub fn take_images(&mut self) -> Vec<Arc<RenderImage>> {
+        let mut images = Vec::new();
+        let mut add = |image: Arc<RenderImage>| {
+            if !images.iter().any(|old| Arc::ptr_eq(old, &image)) {
+                images.push(image);
+            }
+        };
+        for image in [
+            self.frame.take(),
+            self.glass.take(),
+            self.motion_frame.take(),
+            self.fade_from.take().map(|v| v.0),
+            self.detail.take().map(|v| v.0),
+            self.preview.take().map(|v| v.1),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            add(image);
+        }
+        for page in self.strip.drain(..) {
+            add(page.image);
+        }
+        for ready in self.ready.drain(..).chain(self.book_ready.drain(..).map(|(_, r)| r)) {
+            add(ready.image);
+        }
+        images
+    }
+
     pub fn empty() -> Self {
         Pane {
             source: None,
@@ -196,7 +237,7 @@ impl Pane {
             time: (0.0, 0.0),
             volume: 80.0,
             speed: 1.0,
-            generation: 0,
+            generation: next_generation(),
             shown_at: Instant::now(),
             error: None,
             px_size: (1280, 720),

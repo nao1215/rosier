@@ -215,8 +215,7 @@ fn decode_image_raw(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decode
         return Ok(Decoded::still(fit(b, max_long)?, full));
     }
     if let Some(b) = decode_other(e, &data, max_long) {
-        let b = b?;
-        let full = (b.width, b.height);
+        let (b, full) = b?;
         return Ok(Decoded::still(fit(b, max_long)?, full));
     }
     if crate::formats::is_webp(&data)
@@ -289,7 +288,7 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
         }
     }
     if let Some(b) = decode_other(e, &data, side * 2) {
-        return b;
+        return b.map(|(b, _)| b);
     }
     if crate::formats::is_webp(&data)
         && let Some(r) = crate::formats::decode_webp(&data, side * 2)
@@ -303,14 +302,18 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
 /// SVG, camera raw and Photoshop files, by extension (None for others).
 /// `min_long` is the long side wanted: SVGs are drawn at it, and a raw
 /// file's JPEG preview is decoded at reduced size when that is enough.
-fn decode_other(e: &Entry, data: &[u8], min_long: u32) -> Option<Result<Bgra>> {
+fn decode_other(e: &Entry, data: &[u8], min_long: u32) -> Option<Result<(Bgra, (u32, u32))>> {
     use crate::formats;
     let ext = crate::media::ext_lower(&e.path)?;
+    let sized = |b: Bgra| {
+        let full = (b.width, b.height);
+        (b, full)
+    };
     Some(match ext.as_str() {
-        "svg" => formats::decode_svg(data, min_long),
+        "svg" => formats::decode_svg(data, min_long).map(sized),
         "psd" => {
             let _slot = HEAVY.enter();
-            formats::decode_psd(data)
+            formats::decode_psd(data).map(sized)
         }
         e if formats::RAW.contains(&e) => match formats::raw_preview(data) {
             Some((jpeg, raw_orientation)) => {
@@ -320,7 +323,10 @@ fn decode_other(e: &Entry, data: &[u8], min_long: u32) -> Option<Result<Bgra>> {
                     1 => raw_orientation,
                     o => o,
                 };
-                turbo::decode_scaled(jpeg, min_long).map(|b| orient::apply(b, o))
+                turbo::dimensions(jpeg).and_then(|(w, h)| {
+                    let full = if o >= 5 { (h, w) } else { (w, h) };
+                    turbo::decode_scaled(jpeg, min_long).map(|b| (orient::apply(b, o), full))
+                })
             }
             None => Err(anyhow::anyhow!("no preview in the raw file")),
         },
@@ -451,6 +457,53 @@ mod tests {
 mod orientation_tests {
     use super::*;
     use crate::library::tests::entry;
+
+    #[test]
+    fn regression_still_webp_is_upright_in_viewer_and_thumbnail() {
+        use image::ImageEncoder;
+        let dir = std::env::temp_dir().join(format!("rosier-webp-orient-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("portrait.webp");
+        let img = image::RgbImage::from_fn(64, 32, |x, _| image::Rgb([if x < 32 { 0 } else { 255 }; 3]));
+        let exif = crate::orient::tests::exif_jpeg(6, true);
+        let start = exif.windows(6).position(|p| p == b"Exif\0\0").unwrap() + 6;
+        let mut data = Vec::new();
+        let mut encoder = image::codecs::webp::WebPEncoder::new_lossless(&mut data);
+        encoder.set_exif_metadata(exif[start..exif.len() - 6].to_vec()).unwrap();
+        encoder.write_image(img.as_raw(), 64, 32, image::ExtendedColorType::Rgb8).unwrap();
+        std::fs::write(&path, data).unwrap();
+        let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+        let d = decode_image(&e, 64).unwrap();
+        assert_eq!(d.full, (32, 64));
+        assert_eq!((d.image.width, d.image.height), (32, 64));
+        for b in [d.image, generate(&e, 16).unwrap()] {
+            assert!(b.pixels[..b.width as usize * 4].as_chunks::<4>().0.iter().all(|p| p[0] < 60));
+            assert!(b.pixels[b.pixels.len() - b.width as usize * 4..].as_chunks::<4>().0.iter().all(|p| p[0] > 190));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn regression_raw_full_size_survives_reduced_decode() {
+        let dir = std::env::temp_dir().join(format!("rosier-raw-size-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("portrait.nef");
+        let b = Bgra { width: 800, height: 400, pixels: vec![255; 800 * 400 * 4] };
+        let jpeg = turbo::encode(&b, 90).unwrap();
+        let raw = crate::formats::tests::tiff(
+            &[(0x0112, 3, 1, 6), (0x0201, 4, 1, u32::MAX), (0x0202, 4, 1, jpeg.len() as u32)],
+            &[],
+            &[jpeg],
+        );
+        std::fs::write(&path, raw).unwrap();
+        let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+        for long in [100, 200, 800] {
+            let d = decode_image(&e, long).unwrap();
+            assert_eq!(d.full, (400, 800), "decode at {long}");
+            assert_eq!((d.image.width, d.image.height), (long / 2, long));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// A real JPEG, `w`x`h`, carrying EXIF orientation `o`.
     fn rotated_jpeg(path: &Path, w: u32, h: u32, o: u16) {

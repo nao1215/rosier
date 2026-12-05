@@ -37,6 +37,9 @@ impl PipView {
             app.defer(move |app| {
                 r.update(app, |this, cx| {
                     this.pip = None;
+                    if this.screen != crate::app::Screen::Split {
+                        this.pause_videos();
+                    }
                     cx.notify();
                 });
             });

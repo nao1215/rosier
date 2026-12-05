@@ -256,6 +256,16 @@ impl Player {
                 }
             }
         }
+        // Tests decode real audio tracks without connecting to the user's
+        // sound server, whose sockets may be visible but sandboxed.
+        #[cfg(test)]
+        {
+            let (k, v) = (cstr("ao"), cstr("null"));
+            let rc = unsafe { (p.api.set_option_string)(p.h, k.as_ptr(), v.as_ptr()) };
+            if rc < 0 {
+                bail!("mpv test audio output: {}", err(rc));
+            }
+        }
         let rc = unsafe { (p.api.initialize)(p.h) };
         if rc < 0 {
             bail!("mpv_initialize: {}", err(rc));

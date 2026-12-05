@@ -99,7 +99,14 @@ pub fn decode_webp(data: &[u8], min_long: u32) -> Option<Result<(Bgra, (u32, u32
             pixels.extend_from_slice(row);
         }
         w::WebPFreeDecBuffer(&mut cfg.output);
-        Some(Ok((Bgra { width, height, pixels }, (fw, fh))))
+        let orientation = exif::Reader::new()
+            .read_from_container(&mut std::io::Cursor::new(data))
+            .ok()
+            .and_then(|e| e.get_field(exif::Tag::Orientation, exif::In::PRIMARY).and_then(|f| f.value.get_uint(0)))
+            .filter(|o| (1..=8).contains(o))
+            .unwrap_or(1) as u8;
+        let full = if orientation >= 5 { (fh, fw) } else { (fw, fh) };
+        Some(Ok((crate::orient::apply(Bgra { width, height, pixels }, orientation), full)))
     }
 }
 
