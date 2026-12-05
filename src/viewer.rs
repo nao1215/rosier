@@ -71,9 +71,16 @@ pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyh
 /// Decodes the pages of a book view and puts them side by side.
 pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32) -> anyhow::Result<Ready> {
     use rayon::prelude::*;
-    // The pages of a spread decode side by side.
-    let each: Vec<thumb::Decoded> =
-        pages.par_iter().map(|e| thumb::decode_image(e, long)).collect::<anyhow::Result<_>>()?;
+    // The pages of a spread decode side by side. A page that cannot be
+    // read leaves the other shown; only when none can is it an error.
+    let (each, failed): (Vec<_>, Vec<_>) =
+        pages.par_iter().map(|e| thumb::decode_image(e, long)).collect::<Vec<_>>().into_iter().partition(Result::is_ok);
+    if each.is_empty()
+        && let Some(Err(e)) = failed.into_iter().next()
+    {
+        return Err(e);
+    }
+    let each: Vec<thumb::Decoded> = each.into_iter().flatten().collect();
     let mut decoded = Vec::with_capacity(each.len());
     let mut full = (0u32, 0u32);
     for d in each {
@@ -681,7 +688,11 @@ impl Rosier {
         // the next or previous item.
         if let Some((_, n)) = self.strip_at(ix) {
             let h = self.panes[ix].rect.3;
-            if !self.scroll_strip(ix, delta as f32 * h * 0.85, cx) {
+            let at = |p: &Pane| (p.page, p.pos, p.scroll);
+            let before = at(&self.panes[ix]);
+            // Moved, even if only up to the end: stay there; already at the
+            // end: on to the next item.
+            if !self.scroll_strip(ix, delta as f32 * h * 0.85, cx) || at(&self.panes[ix]) != before {
                 return;
             }
             let p = &mut self.panes[ix];
@@ -706,7 +717,12 @@ impl Rosier {
                 Some((_, pages)) => (p.page, pages.len()),
                 None => (p.pos, p.items.len()),
             };
-            match layout.step(start, delta, n) {
+            let (to, last) = {
+                let alone = self.alone(ix);
+                (layout.step_in(start, delta, n, &alone), layout.view_start_in(n - 1, &alone))
+            };
+            let p = &mut self.panes[ix];
+            match to {
                 Some(s) if in_book => p.page = s,
                 Some(s) => p.pos = s,
                 // Past either end of a book: the next or previous item,
@@ -716,13 +732,41 @@ impl Rosier {
                     p.page = if delta < 0 { usize::MAX } else { 0 };
                 }
                 // Past either end of a folder: around to the other end.
-                None => p.pos = if delta > 0 { 0 } else { layout.view_start(n - 1) },
+                None => p.pos = if delta > 0 { 0 } else { last },
             }
         } else {
             p.step(delta, &mut self.rng);
             p.page = 0;
         }
         self.load_current(ix, cx);
+    }
+
+    /// Which of pane `ix`'s pages stand alone in book view: in a folder,
+    /// anything but a picture (a video plays, a book opens); none in a book.
+    pub(crate) fn alone(&self, ix: usize) -> impl Fn(usize) -> bool + '_ {
+        let p = &self.panes[ix];
+        let folder = p.book.is_none();
+        move |k| folder && p.items.get(k).and_then(|&i| self.lib.entries.get(i)).is_none_or(|e| e.kind != Kind::Image)
+    }
+
+    /// "5 / 15": where pane `ix` is in its folder, or in book view which
+    /// pages are shown ("12-13 / 120"), in vertical scroll the top row's.
+    pub(crate) fn counter(&self, ix: usize) -> String {
+        let pane = &self.panes[ix];
+        let (start, n) = match &pane.book {
+            Some((_, pages)) => (pane.page, pages.len()),
+            None => (pane.pos, pane.items.len()),
+        };
+        let alone = self.alone(ix);
+        let shown = pane.layout.map(|l| {
+            let mut v = if l.vertical { l.row_pages_in(start, n, &alone) } else { l.view_in(start, n, &alone) };
+            v.sort_unstable();
+            v
+        });
+        match shown {
+            Some(v) if v.len() == 2 => format!("{}-{} / {n}", v[0] + 1, v[1] + 1),
+            _ => format!("{} / {n}", start + 1),
+        }
     }
 
     /// Before showing pane `ix`'s item `i`: lists the pages when it is a
@@ -749,7 +793,9 @@ impl Rosier {
             // remembered for this folder.
             p.layout = p.folder_layout.or_else(|| entry.path.parent().and_then(|d| self.layouts.get(d)).copied());
             if let Some(l) = p.layout {
-                p.pos = l.view_start(p.pos);
+                let pos = p.pos;
+                let start = l.view_start_in(pos, &self.alone(ix));
+                self.panes[ix].pos = start;
             }
         }
         true
@@ -777,11 +823,9 @@ impl Rosier {
             return None;
         }
         let pics = layout
-            .view(start, p.items.len())
+            .view_in(start, p.items.len(), &self.alone(ix))
             .into_iter()
-            .map(|k| &self.lib.entries[p.items[k]])
-            .take_while(|e| e.kind == Kind::Image)
-            .cloned();
+            .map(|k| self.lib.entries[p.items[k]].clone());
         Some((pics.collect(), layout.rtl))
     }
 
@@ -794,7 +838,7 @@ impl Rosier {
             Some((_, pages)) => (p.page, pages.len()),
             None => (p.pos, p.items.len()),
         };
-        let Some(next) = layout.step(start, 1, n) else { return };
+        let Some(next) = layout.step_in(start, 1, n, &self.alone(ix)) else { return };
         let Some((pages, rtl)) = self.book_view_at(ix, next) else { return };
         let long = page_long(p, pages.len());
         let key = book_key(&pages, rtl, long);
@@ -905,7 +949,7 @@ impl Rosier {
         let p = &self.panes[ix];
         let layout = p.layout?;
         let (_, _, w, h) = p.rect;
-        let rows = layout.rows(n);
+        let rows = layout.rows_in(n, &self.alone(ix));
         let row = rows.partition_point(|&r| r <= top).saturating_sub(1);
         // Two pages side by side: a wider column, each page half of it.
         let (cw, pw) = if layout.spread {
@@ -931,7 +975,11 @@ impl Rosier {
     /// The height of the row starting at page `start`: its tallest page.
     fn row_height(&self, ix: usize, start: usize, pw: f32) -> f32 {
         let (layout, n) = (self.panes[ix].layout.unwrap_or_default(), self.strip_at(ix).map_or(0, |s| s.1));
-        layout.row_pages(start, n).into_iter().map(|k| self.strip_height(ix, k, pw)).fold(0.0, f32::max)
+        layout
+            .row_pages_in(start, n, &self.alone(ix))
+            .into_iter()
+            .map(|k| self.strip_height(ix, k, pw))
+            .fold(0.0, f32::max)
     }
 
     /// The pages pane `ix` shows in its column: where each sits, how big,
@@ -946,7 +994,7 @@ impl Rosier {
         let shown = crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows[r], pw));
         let mut pages = Vec::new();
         for (r, y, _) in shown {
-            let in_row = layout.row_pages(rows[r], n);
+            let in_row = layout.row_pages_in(rows[r], n, &self.alone(ix));
             // A row of one (the cover, a last odd page) sits in the middle.
             let x0 = (w - pw * in_row.len() as f32) / 2.0;
             for (slot, k) in in_row.into_iter().enumerate() {
@@ -975,6 +1023,11 @@ impl Rosier {
             p.pos = top;
         }
         p.scroll = pos.offset;
+        // A video or a book among a folder's pictures: shown as itself.
+        if self.strip_at(ix).is_none() {
+            self.load_current(ix, cx);
+            return stopped;
+        }
         self.fill_strip(ix, cx);
         cx.notify();
         stopped
@@ -995,13 +1048,16 @@ impl Rosier {
         let hi = (last + crate::strip::AHEAD).min(rows.len().saturating_sub(1));
         // Nearest first: the top row, the rest on screen, then ahead; the
         // top row's first page in reading order first of all.
-        let mut top_pages = layout.row_pages(rows[row], n);
-        top_pages.sort_unstable();
-        let want: Vec<Entry> = top_pages
-            .into_iter()
-            .chain((row + 1..=hi).chain(lo..row).flat_map(|r| layout.row_pages(rows[r], n)))
-            .filter_map(|k| self.strip_entry(ix, k))
-            .collect();
+        let want: Vec<Entry> = {
+            let alone = self.alone(ix);
+            let mut top_pages = layout.row_pages_in(rows[row], n, &alone);
+            top_pages.sort_unstable();
+            top_pages
+                .into_iter()
+                .chain((row + 1..=hi).chain(lo..row).flat_map(|r| layout.row_pages_in(rows[r], n, &alone)))
+                .filter_map(|k| self.strip_entry(ix, k))
+                .collect()
+        };
         let px_scale = self.panes[ix].px_size.0 as f32 / w.max(1.0);
         let p = &mut self.panes[ix];
         let mut gone = Vec::new();

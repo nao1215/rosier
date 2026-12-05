@@ -14,7 +14,7 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::mpv::TrackKind;
-use crate::pane::{self, clock};
+use crate::pane::clock;
 use crate::theme;
 use crate::ui::icon;
 use crate::ui_split::notches;
@@ -60,19 +60,6 @@ fn glass_edge() -> gpui::Rgba {
 
 fn glass_fallback() -> gpui::Rgba {
     gpui::rgba(0x1c1c22c0)
-}
-
-/// "5 / 15": where the pane is in its folder, or in book view which pages
-/// are shown ("12-13 / 120").
-pub(crate) fn counter(pane: &pane::Pane) -> String {
-    let (start, n) = match &pane.book {
-        Some((_, pages)) => (pane.page, pages.len()),
-        None => (pane.pos, pane.items.len()),
-    };
-    match pane.layout.map(|l| l.view(start, n)) {
-        Some(v) if v.len() == 2 => format!("{}-{} / {n}", v[0] + 1, v[1] + 1),
-        _ => format!("{} / {n}", start + 1),
-    }
 }
 
 /// Width of the frame shown over the seek bar.
@@ -272,7 +259,10 @@ impl Rosier {
             let step = |name: &str, ic: Icon, dir: i32| {
                 step_btn(format!("{name}-{ix}").into(), ic, "help.interval")
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.panes[ix].step_interval(dir);
+                        // A press that repeated has stepped enough.
+                        if !this.interval_repeated {
+                            this.panes[ix].step_interval(dir);
+                        }
                         cx.notify();
                     }))
                     // Held down: keeps stepping (see hold_interval).
@@ -289,7 +279,7 @@ impl Rosier {
                     .min_w(px(48.0))
                     .px_2()
                     .text_color(gpui::rgba(0xffffffd0))
-                    .child(counter(pane))
+                    .child(self.counter(ix))
                     .into_any_element(),
             );
             slides.push(
@@ -869,12 +859,9 @@ impl Rosier {
                     .when(k != cur, |d| d.opacity(0.85))
                     .children(thumb)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let p = &mut this.panes[ix];
-                        if p.pos != k {
+                        if this.panes[ix].pos != k {
                             // A jump by the user, like a key: shown at once, no fade.
-                            p.auto_step = false;
-                            p.auto_step_next = false;
-                            p.pos = k;
+                            this.panes[ix].jump(k);
                             this.load_current(ix, cx);
                         }
                     }))

@@ -296,6 +296,50 @@ fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext
     assert_eq!(stars, vec![2, 5]);
 }
 
+/// Taking the shown picture out of the favorites it plays shows the next
+/// one, and the next F acts on what is shown.
+#[gpui::test]
+fn unfavoriting_the_shown_picture_shows_the_next_favorite(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let find = |h: &mut Harness, n: &str| h.read(|r| r.lib.find(&r.lib.sources[0].path.join(n)).unwrap());
+    let favs = [find(&mut h, "trip/img_0.jpg"), find(&mut h, "trip/img_1.jpg"), find(&mut h, "trip/img_2.jpg")];
+    for i in favs {
+        h.update(|r, cx| r.toggle_favorite(i, cx));
+    }
+    h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+    h.update(|r, _| r.select(favs[1]));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    h.keys("f");
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(favs[2]), "on to the next favorite");
+    assert!(h.wait_for(|r| (r.panes[0].shown == Some(favs[2])).then_some(())).is_some(), "and it is shown");
+    h.keys("f");
+    assert!(h.read(|r| r.lib.is_favorite(favs[0])), "F took out the shown picture, not another");
+    assert!(!h.read(|r| r.lib.is_favorite(favs[2])));
+}
+
+/// A pane opened from the library keeps going through the library's list
+/// when files come and go; when the shown file goes, the next one shows.
+#[gpui::test]
+fn a_pane_opened_from_the_library_keeps_its_list_when_files_change(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let first = h.read(|r| r.lib.find(&root.join("trip/img_2.jpg")).unwrap());
+    h.update(|r, _| r.select(first));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    let before = h.read(|r| r.panes[0].items.len());
+    // A new picture elsewhere, and the shown one deleted.
+    picture(&root.join("pngs/shot_9.png"), 32, 32, 9);
+    std::fs::remove_file(root.join("trip/img_2.jpg")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&root.join("pngs/shot_9.png"))).is_some());
+    assert_eq!(h.read(|r| r.panes[0].items.len()), before - 1, "the same list less the deleted file");
+    let cur = h.read(|r| r.panes[0].current());
+    assert_eq!(h.name(cur), "img_3.jpg", "the next picture took its place");
+    assert!(h.wait_for(|r| (r.panes[0].shown == cur).then_some(())).is_some(), "and shows");
+}
+
 #[gpui::test]
 fn favorites_toggle_from_the_grid_and_the_player(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -509,6 +553,91 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
     assert_eq!(h.wait_for(|r| r.book_pages.get(&path).copied()), Some(5));
 }
 
+/// A page that cannot be read leaves the other page of its spread shown.
+#[gpui::test]
+fn a_broken_page_leaves_the_other_page_of_its_spread(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(60, 90, image::Rgb([80, 80, 80]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
+        .unwrap();
+    let files: [(&str, &[u8]); 4] =
+        [("01.png", &page), ("02.png", b"not a picture"), ("03.png", &page), ("04.png", &page)];
+    crate::book::tests::zip_of(&dir.join("vol.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let b = h.wait_for(|r| r.lib.find(&dir.join("vol.cbz").canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, b, cx));
+    assert!(h.wait_frame(0));
+    // The cover alone, then pages 2-3: page 2 cannot be read.
+    h.keys("right");
+    assert_eq!(h.wait_for(|r| (r.panes[0].page == 1 && r.panes[0].full == (60, 90)).then_some(())), Some(()));
+    assert!(h.read(|r| r.panes[0].error.is_none()), "page 3 shows");
+}
+
+/// A book open while the library changes around it keeps reading the same
+/// book: its entry is looked up again.
+#[gpui::test]
+fn an_open_book_follows_its_file_when_the_library_changes(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(120, 60, image::Rgb([80, 80, 80]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
+        .unwrap();
+    let files: [(&str, &[u8]); 3] = [("01.png", &page), ("02.png", &page), ("03.png", &page)];
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::book::tests::zip_of(&dir.join("zz.cbz"), &files);
+    picture(&dir.join("a.jpg"), 40, 40, 1);
+    let book = dir.join("zz.cbz").canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let b = h.wait_for(|r| r.lib.find(&book)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, b, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    // Files before it in the library go: every entry after them moves.
+    std::fs::remove_file(dir.join("a.jpg")).unwrap();
+    std::fs::remove_file(h._dir.0.join("Pictures/broken.jpg")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&dir.join("a.jpg")).is_none().then_some(())).is_some());
+    h.settle();
+    let (open, current) = h.read(|r| (r.panes[0].book.as_ref().map(|b| b.0), r.panes[0].current()));
+    assert_eq!(open, current, "the book open is the pane's item");
+    assert_eq!(h.read(|r| open.and_then(|k| r.lib.path(k)).map(Path::to_path_buf)), Some(book));
+    assert!(h.read(|r| r.strip_visible(0)).is_some(), "the column still draws");
+}
+
+/// Another book opens at its cover, not at the page the last one was on.
+#[gpui::test]
+fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
+    crate::book::tests::zip_of(&dir.join("b.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
+    let b = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    h.keys("right right");
+    assert_eq!(h.read(|r| r.panes[0].page), 3);
+    h.update(|r, cx| r.play_in_pane(0, b, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(k, _)| *k == b).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.panes[0].page), 0);
+}
+
 #[gpui::test]
 fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -555,6 +684,11 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     assert!(h.update(|r, cx| r.scroll_strip(0, 1.0e6, cx)));
     let last = h.read(|r| r.panes[0].page);
     assert!(last >= 5, "{last}");
+    // A step that reaches the end stops there; only the next moves on.
+    let ph = h.read(|r| r.panes[0].rect.3);
+    h.update(|r, cx| r.scroll_strip(0, -0.3 * ph, cx));
+    h.keys("right");
+    assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].page)), (Some(i), last), "the last screen shows");
     h.keys("right");
     assert!(h.wait_frame(0));
     assert_ne!(h.read(|r| r.panes[0].current()), Some(i), "past the end: the next item");
@@ -678,6 +812,53 @@ fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].current()), h.read(|r| Some(r.panes[0].items[k])));
     // A click is not a step of the slideshow: no fade.
     assert!(h.read(|r| r.panes[0].fade_from.is_none()));
+}
+
+/// A strip that stops being drawn under the pointer (the folder down to one
+/// picture here) lets go of it: it does not slide on, and the controls can
+/// hide.
+#[gpui::test]
+fn the_filmstrip_lets_go_of_the_pointer_when_it_goes(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
+    h.settle();
+    // On the strip's very right end.
+    let slots = h.read(|r| crate::ui_controls::strip_slots(w, r.panes[0].items.len()));
+    let glass_w = slots as f32 * 62.0 - 6.0 + 20.0;
+    let at = point(px(x0 + (w + glass_w) / 2.0 - 10.0), px(y0 + ph - 108.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| (r.strip_x.is_some(), r.strip_edge.0)), (true, 1), "resting on the end");
+    h.update(|r, cx| {
+        r.panes[0].items.truncate(1);
+        r.panes[0].pos = 0;
+        cx.notify();
+    });
+    h.settle();
+    assert_eq!(h.read(|r| (r.strip_x, r.strip_edge.0)), (None, 0));
+}
+
+/// Holding the interval's + steps on until let go, and letting go adds no
+/// extra step; pressed again quickly, it does not step twice as fast.
+#[gpui::test]
+fn holding_the_interval_steps_once_per_beat(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let secs = |h: &mut Harness| h.read(|r| r.panes[0].interval.as_secs());
+    let start = secs(&mut h);
+    // Pressed, let go and pressed again within the first moment.
+    h.update(|r, cx| r.hold_interval(0, 1, cx));
+    h.update(|r, _| r.interval_held = None);
+    h.update(|r, cx| r.hold_interval(0, 1, cx));
+    h.cx.executor().advance_clock(Duration::from_millis(400 + 110 * 4 + 50));
+    h.settle();
+    let stepped = secs(&mut h) - start;
+    assert!((4..=5).contains(&stepped), "one press repeating: {stepped} steps");
+    assert!(h.read(|r| r.interval_repeated), "its click then adds nothing");
 }
 
 /// Sliding the filmstrip far keeps only the strip's own thumbnails marked
@@ -850,6 +1031,44 @@ fn book_view_carries_on_into_the_next_folder(cx: &mut TestAppContext) {
         "now in another folder"
     );
     assert_eq!(h.read(|r| r.panes[0].layout), Some(spread), "still two pages side by side");
+}
+
+/// Two pages side by side in a folder pair only pictures: a book among
+/// them stands alone, and turning the pages reaches it.
+#[gpui::test]
+fn two_pages_in_a_folder_leave_a_book_among_them_alone(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/mixed");
+    picture(&dir.join("a.jpg"), 40, 60, 1);
+    let page = {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([90, 90, 90]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let book = dir.join("b.cbz");
+    crate::book::tests::zip_of(&book, &[("01.png", &page), ("02.png", &page)]);
+    picture(&dir.join("c.jpg"), 40, 60, 2);
+    picture(&dir.join("d.jpg"), 40, 60, 3);
+    let (a, book) = (dir.join("a.jpg").canonicalize().unwrap(), book.canonicalize().unwrap());
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&a)).unwrap();
+    let book = h.wait_for(|r| r.lib.find(&book)).unwrap();
+    // Opened outside the library: the pane goes through the folder alone.
+    h.update(|r, _| r.screen = Screen::Split);
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_frame(0));
+    let two = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(two), cx));
+    assert_eq!(h.read(|r| r.book_view(0).map(|v| v.0.len())), Some(1), "the picture before the book alone");
+    assert_eq!(h.read(|r| r.counter(0)), "1 / 4");
+    h.keys("right");
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(book), "the book is not skipped");
+    let c = h.read(|r| r.panes[0].items[2]);
+    h.update(|r, cx| r.play_in_pane(0, c, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.counter(0)), "3-4 / 4", "the two pictures after it side by side");
 }
 
 /// From the library's All view, the next picture after a folder's last is
