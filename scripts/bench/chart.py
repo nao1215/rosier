@@ -1,4 +1,5 @@
-"""Charts for the README from open.json and folder.json in BENCH_DIR (medians, seconds).
+"""Charts for the README from open.json (JPEG, HEIC and the other formats) and
+folder.json in BENCH_DIR (medians, seconds).
 
 Usage: chart.py [out dir]
 """
@@ -14,6 +15,9 @@ NAMES = {"rosier": "Rosier", "nsxiv": "nsxiv", "imv": "imv", "pqiv": "pqiv", "fe
          "qview": "qView", "geeqie": "geeqie", "gwenview": "Gwenview", "loupe": "Loupe"}
 # What a viewer cannot do, shown in place of its bar so the chart says so.
 CANT_OPEN_HEIC = {"qimgv": "can't open HEIC"}
+# qimgv opened these as an empty window; its time is of that window.
+CANT_OPEN = {f: {"qimgv": f"can't open {n}"} for f, n in
+             [("photo-12mp.tiff", "TIFF"), ("photo-12mp.webp", "WebP"), ("photo-12mp.avif", "AVIF")]}
 NO_GRID = {a: "no thumbnail grid" for a in ("imv", "qview", "geeqie", "loupe")}
 ACCENT, OTHER, INK, FAINT = "#e8678f", "#9a9aa2", "#8b8b93", "#8b8b9340"
 plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10, "text.color": INK, "axes.labelcolor": INK,
@@ -24,7 +28,7 @@ def median(runs):
     done = [t for t in runs if t is not None]
     return st.median(done) if done else None
 
-def panel(ax, title, data, xmax, missing={}, timeout="not shown in time"):
+def panel(ax, title, data, xmax, missing={}, timeout="not shown in time", unit="s", digits=2):
     """One chart: a bar per viewer, or why it has none (`missing`, or a
     timeout when none of its runs finished)."""
     apps = [a for a in NAMES if a in data or a in missing]
@@ -38,7 +42,7 @@ def panel(ax, title, data, xmax, missing={}, timeout="not shown in time"):
         # A bar past the axis is cut at its end, its value written inside.
         cut = v > xmax
         ax.barh(y, min(v, xmax), height=0.56, color=ACCENT if a == "rosier" else OTHER, edgecolor="none")
-        ax.text(xmax * 0.985 if cut else v + xmax * 0.015, y, f"{v:.2f} s" + (" ▸" if cut else ""), va="center",
+        ax.text(xmax * 0.985 if cut else v + xmax * 0.015, y, f"{v:.{digits}f} {unit}" + (" ▸" if cut else ""), va="center",
                 ha="right" if cut else "left", fontsize=9, color="white" if cut else INK,
                 fontweight="bold" if a == "rosier" else "normal")
     ax.set_yticks(ys, [NAMES[a] for a in apps])
@@ -63,6 +67,28 @@ for ax, (f, title) in zip(axs, cases):
 fig.text(0.01, 0.01, "Seconds from launching with the file to the picture on screen; median of 10, shorter is faster.", fontsize=8.5, color=INK)
 fig.tight_layout(rect=(0, 0.06, 1, 1))
 fig.savefig(f"{OUT}/bench-open.png", transparent=True, dpi=180)
+
+fig, axs = plt.subplots(1, 4, figsize=(13, 5.0), sharey=False)
+cases = [("photo-12mp.png", "PNG"), ("photo-12mp.tiff", "TIFF"), ("photo-12mp.webp", "WebP"), ("photo-12mp.avif", "AVIF")]
+xmax = max(m for f, _ in cases for k, v in o[f].items()
+           if k in NAMES and k not in CANT_OPEN.get(f, {}) and (m := median(v)) is not None) * 1.3
+for ax, (f, title) in zip(axs, cases):
+    panel(ax, f"12 MP {title}", o[f], xmax, CANT_OPEN.get(f, {}))
+fig.text(0.01, 0.01, "The same 12 MP photo in other formats: seconds from launching with the file to the picture on screen; median of 10.", fontsize=8.5, color=INK)
+fig.tight_layout(rect=(0, 0.06, 1, 1))
+fig.savefig(f"{OUT}/bench-formats.png", transparent=True, dpi=180)
+
+# Memory: the most the viewer's processes held at once while showing it.
+m = json.load(open(f"{B}/open.json"))["mem"]["open"]
+fig, axs = plt.subplots(1, 3, figsize=(11, 5.0), sharey=False)
+cases = [("photo-12mp.jpg", "12 MP JPEG"), ("photo-50mp.jpg", "50 MP JPEG"), ("photo-12mp.heic", "12 MP HEIC")]
+xmax = max(v for f, _ in cases for k, runs in m[f].items()
+           if k in NAMES and not (f.endswith(".heic") and k in CANT_OPEN_HEIC) and (v := median(runs)) is not None) * 1.3
+for ax, (f, title) in zip(axs, cases):
+    panel(ax, title, m[f], xmax, CANT_OPEN_HEIC if f.endswith(".heic") else {}, unit="MB", digits=0)
+fig.text(0.01, 0.01, "Memory (resident, MB) of the viewer and the processes it starts, at its peak while opening the photo; median of 10, smaller is better.", fontsize=8.5, color=INK)
+fig.tight_layout(rect=(0, 0.06, 1, 1))
+fig.savefig(f"{OUT}/bench-memory.png", transparent=True, dpi=180)
 
 f = json.load(open(f"{B}/folder.json"))
 fig, axs = plt.subplots(1, 2, figsize=(9, 5.0))

@@ -5,12 +5,12 @@ session pane-folder @LIB@/comics
 session file @LIB@/comics/Pepper&Carrot 27 - Coriander's Invention.cbz
 idle
 wait 1500
-# Vertical scroll, from the book menu on the player bar.
+# Vertical scroll, from the book menu on the top bar.
 move 640 400
 wait 400
-click 927 759
+click 674 66
 wait 500
-click 870 641
+click 680 181
 idle
 move 900 12
 # The column once unrecorded, so its pages are read.

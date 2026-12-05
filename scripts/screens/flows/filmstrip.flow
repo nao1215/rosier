@@ -5,6 +5,9 @@ idle
 key Right Right Right Return
 idle
 move 640 400
+# The picture redrawn sharp for the pane first: shot while it was still the
+# early decode, its edges came out a pixel different now and then.
+idle
 wait 400
 shot rest
 move 640 692

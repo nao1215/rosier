@@ -66,8 +66,8 @@ More from the same machine:
 | ![Big Buck Bunny playing; the control bar appears, the pointer moves along the seek bar showing the frame at each point, and a click jumps there](docs/images/video.webp) | ![Moving the pointer along the seek bar shows the frame and time at each point](docs/images/seek-preview.webp) |
 | Video tiles play under the pointer | Comics scrolled vertically |
 | ![Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way](docs/images/library-video.webp) | ![A Pepper&Carrot episode read as one long column of pages, scrolled with the wheel](docs/images/comics-vertical.webp) |
-| Motion photos play their few seconds |  |
-| ![A motion photo opens: its few seconds of motion play once over the still, then it rests on the still](docs/images/motion-photo.webp) |  |
+| Motion photos play their few seconds | A filmstrip under the pointer |
+| ![A motion photo opens: its few seconds of motion play once over the still, then it rests on the still](docs/images/motion-photo.webp) | ![Over a photo, the thumbnails around it grow under the pointer; resting on the right end slides them on into the next folders, and a click shows that photo](docs/images/filmstrip.webp) |
 
 | | |
 |:--|:--|

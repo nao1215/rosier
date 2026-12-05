@@ -5,6 +5,9 @@ Usage: inputs.py [--count N]
     photo-12mp.jpg   4000 x 3000, like a phone photo
     photo-50mp.jpg   8688 x 5792, like a 50 MP camera
     photo-12mp.heic  the 12 MP picture as HEIC (needs ImageMagick with libheif)
+    photo-12mp.png, .tiff, .webp, .avif
+                     the 12 MP picture in other formats (ImageMagick)
+    anim-100.gif     100 frames of 800 x 600 cut from it, 40 ms each
     folder20k/       N phone photos (default 20,000, about 70 GB)
   Files that already exist are kept, so a second run only fills in what is
   missing.
@@ -81,9 +84,22 @@ def main():
     os.makedirs(f"{B}/folder20k", exist_ok=True)
     jpeg(f"{B}/photo-12mp.jpg", 1, 4000, 3000)
     jpeg(f"{B}/photo-50mp.jpg", 2, 8688, 5792)
-    heic = f"{B}/photo-12mp.heic"
-    if not os.path.exists(heic):
-        subprocess.run(["magick", f"{B}/photo-12mp.jpg", "-quality", "80", heic], check=True)
+    src = f"{B}/photo-12mp.jpg"
+    for name, args in [
+        ("photo-12mp.heic", ["-quality", "80"]),
+        ("photo-12mp.png", ["-define", "png:exclude-chunks=date,time"]),
+        ("photo-12mp.tiff", []),
+        ("photo-12mp.webp", ["-quality", "90"]),
+        ("photo-12mp.avif", ["-quality", "80"]),
+    ]:
+        if not os.path.exists(f"{B}/{name}"):
+            subprocess.run(["magick", src, *args, f"{B}/{name}"], check=True)
+    anim = f"{B}/anim-100.gif"
+    if not os.path.exists(anim):
+        # A camera pan over the picture, every frame with its own palette.
+        p = Image.open(src).resize((2000, 1500))
+        fr = [p.crop((i * 12, i * 9, i * 12 + 800, i * 9 + 600)).convert("P", palette=Image.ADAPTIVE) for i in range(100)]
+        fr[0].save(anim, save_all=True, append_images=fr[1:], duration=40, loop=0)
     with ProcessPoolExecutor() as pool:
         for n, _ in enumerate(pool.map(folder_one, range(count), chunksize=64), 1):
             if n % 2000 == 0:
