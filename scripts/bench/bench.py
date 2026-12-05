@@ -9,6 +9,8 @@ Example: bench.py open.json 10 "rosier|rosier {}|photo-12mp.jpg|open" "qimgv|qim
 
 The screen is captured with grim every frame; a run ends when nothing has
 changed for 2 s, and its time is the first capture equal to the final one.
+The memory of a run is the most its processes (the viewer and anything it
+starts) held at once, in MB of resident memory, read from /proc every frame.
 A run still changing (or still empty) after 30 s (a picture) or 180 s (a
 folder) is recorded as null; after two in a row that viewer's remaining runs
 are skipped.
@@ -54,6 +56,23 @@ def shot(wenv):
     a = np.frombuffer(parts[3], np.uint8).reshape(h, w, 3)
     return a[::4, ::4].astype(np.int16)
 
+def group_rss_mb(pgid):
+    """Resident memory of every process in process group `pgid`, in MB."""
+    total = 0
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                fields = f.read().rsplit(")", 1)[1].split()
+            # After the command: state, ppid, pgrp, ...; rss is field 24.
+            if int(fields[2]) != pgid:
+                continue
+            total += int(fields[21]) * os.sysconf("SC_PAGE_SIZE")
+        except (OSError, IndexError, ValueError):
+            continue
+    return total / (1 << 20)
+
 def same(a, b):
     d = np.abs(a - b).max(axis=2)
     return (d > 24).mean() < 0.003
@@ -71,9 +90,11 @@ def run_once(cmd, path, xd, wenv, settle=2.0, limit=120.0, home=None):
     t0 = time.monotonic()
     p = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     last_change = None
+    peak = 0.0
     while True:
         t = time.monotonic() - t0
         a = shot(wenv)
+        peak = max(peak, group_rss_mb(p.pid))
         if frames and not same(a, frames[-1][1]):
             last_change = time.monotonic()
         frames.append((t, a))
@@ -95,7 +116,7 @@ def run_once(cmd, path, xd, wenv, settle=2.0, limit=120.0, home=None):
     time.sleep(0.5)
     if not keep:
         shutil.rmtree(home, ignore_errors=True)
-    return done, final
+    return done, final, round(peak, 1)
 
 def main():
     out, runs = sys.argv[1], int(sys.argv[2])
@@ -107,13 +128,14 @@ def main():
     results = json.load(open(out)) if os.path.exists(out) else {}
     times = [[] for _ in cases]
     loads = [[] for _ in cases]
+    mems = [[] for _ in cases]
     # "-warm": one untimed run fills the caches, then every run reuses them.
     homes = [tempfile.mkdtemp(prefix="vb-warm-") if kind.endswith("-warm") else None for _, _, _, kind in cases]
     try:
         # The driver's shader cache, filled once per viewer (see above).
         for cmd in dict.fromkeys(cmd for _, cmd, _, _ in cases):
             path = next(p for _, c, p, _ in cases if c == cmd)
-            run_once(cmd, path, xd, wenv, limit=30.0)
+            run_once(cmd, path, xd, wenv, limit=30.0)[0]
         for (name, cmd, path, kind), home in zip(cases, homes):
             if home:
                 run_once(cmd, path, xd, wenv, limit=180.0, home=home)
@@ -124,14 +146,16 @@ def main():
                 if times[i][-2:] == [None, None]:
                     continue  # timed out twice in a row; the rest would as well
                 loads[i].append(round(os.getloadavg()[0], 2))
-                t, final = run_once(cmd, path, xd, wenv, limit=180.0 if kind.startswith("folder") else 30.0, home=home)
+                t, final, mem = run_once(cmd, path, xd, wenv, limit=180.0 if kind.startswith("folder") else 30.0, home=home)
+                mems[i].append(mem)
                 times[i].append(None if t is None else round(t, 3))
                 if k == 0:
                     from PIL import Image
                     Image.fromarray(final.astype(np.uint8)).save(f"{B}/final-{name}-{kind}-{os.path.basename(path)}.png")
-                print(name, kind, os.path.basename(path), k, "timeout" if t is None else f"{t:.3f}", f"load {loads[i][-1]}", flush=True)
+                print(name, kind, os.path.basename(path), k, "timeout" if t is None else f"{t:.3f}", f"{mem} MB", f"load {loads[i][-1]}", flush=True)
                 results.setdefault(kind, {}).setdefault(os.path.basename(path), {})[name] = times[i]
                 results.setdefault("load", {}).setdefault(kind, {}).setdefault(os.path.basename(path), {})[name] = loads[i]
+                results.setdefault("mem", {}).setdefault(kind, {}).setdefault(os.path.basename(path), {})[name] = mems[i]
                 json.dump(results, open(out, "w"), indent=1)
     finally:
         comp.kill()

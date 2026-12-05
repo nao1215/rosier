@@ -42,3 +42,6 @@ cut library-video-hover 0 end
 
 anim motion-photo.webp width 800
 cut motion-photo-open 0 8.5
+
+anim filmstrip.webp width 960
+cut filmstrip-strip 0.3 end

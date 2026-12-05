@@ -1,0 +1,41 @@
+# filmstrip.webp: the filmstrip over a photo opened from the All view. The
+# pointer magnifies the thumbnails under it, resting on the right end
+# slides the strip on into the next folders, and a click shows that photo.
+idle
+# The photos once unrecorded, so their thumbnails are made.
+key Right Right Right Right Right Right Right Right Right Return
+idle
+move 640 400
+wait 400
+move 1074 692
+wait 4000
+move 640 400
+wait 300
+key Escape
+idle
+key Return
+idle
+move 900 12
+wait 3000
+record strip
+move 640 400
+wait 600
+move 480 692
+wait 300
+move 540 692
+wait 300
+move 600 692
+wait 300
+move 660 692
+wait 300
+move 720 692
+wait 300
+move 780 692
+wait 600
+move 1074 692
+wait 3000
+move 950 692
+wait 600
+click 950 692
+wait 1500
+stop
