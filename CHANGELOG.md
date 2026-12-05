@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The player bar is shorter: fit, view lock and book view moved to the top bar, whose layouts are now one button that opens a menu of the four. Browse sits apart at the top left, and the file details button at the top right; the details panel shows the folder and the position too, in place of the label over the picture, and has a close button.
 - One star shows on the bar at rest (with the rating beside it); under the pointer the bar grows to hold all five, lit up to the one a click would give.
 - With several panes there is one bar, in the chosen pane, and none when that pane is empty.
+- rosier holds much less memory: one 12 MP photo opened peaks at about 610 to 670 MB instead of about 1,050 MB. The C libraries' allocator keeps two arenas instead of one per thread, and rosier's own allocator hands freed memory back at once.
 - A narrow window or pane leaves out the controls that do not fit (first the slideshow's, then favourite and stars) instead of letting them overlap.
 - AVIF, HEIC and JPEG XL pictures, and the thumbnails of videos and these formats, no longer wait up to 0.2 s for mpv to close after the picture is ready. A 12 MP AVIF opens in 0.30 s instead of 0.30 to 0.52 s (most often 0.5 s), and its thumbnail takes 0.34 s instead of up to 0.54 s.
 
