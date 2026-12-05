@@ -799,21 +799,10 @@ impl Rosier {
         // Sizes and gaps follow the distance from the pointer continuously
         // (in pictures, at rest), so a picture sliding past the pointer
         // grows and shrinks smoothly instead of jumping a step.
-        // The middle of the magnification: the pointer, kept far enough
-        // from the glass's ends that the biggest thumbnail fits inside.
-        // Moving smoothly with the pointer (a nudge that depended on which
-        // thumbnail was under it jumped as they slid past).
-        let margin = STRIP_STEPS[0] / 2.0 + 10.0;
-        let px_in = self
-            .strip_x
-            .map(|x| (x - glass_left).clamp(margin.min(glass_w / 2.0), (glass_w - margin).max(glass_w / 2.0)));
-        let dist = |k: usize| px_in.map_or(f32::MAX, |x| (rest(k) - x).abs() / pitch);
-        let size = |k: usize| if px_in.is_some() { step_at(&STRIP_STEPS, dist(k)) } else { STRIP_SIDE };
-        // Spread out from the middle of the magnification. Where the list
-        // goes on past the glass, the outer ones slide out of it; where it
-        // ends (the first or last picture is in the strip), that side is
-        // drawn in so the end stays inside, more so over the last picture of
-        // the way there, so it all moves smoothly.
+        // The middle of the magnification: the pointer, everywhere alike.
+        // Only where the list ends (its first or last picture is in the
+        // strip) is it kept off that end, so the biggest thumbnail stays
+        // inside; more so over the last picture of the way there.
         let (a, b) = (10.0, glass_w - 10.0);
         let half = (slots / 2) as f32;
         let (lo_end, hi_end) = if n <= slots {
@@ -821,6 +810,18 @@ impl Rosier {
         } else {
             ((1.0 - (centre - half)).clamp(0.0, 1.0), (1.0 - (n as f32 - 1.0 - half - centre)).clamp(0.0, 1.0))
         };
+        let margin = STRIP_STEPS[0] / 2.0;
+        let px_in = self.strip_x.map(|x| {
+            let x = x - glass_left;
+            x + lo_end * (a + margin - x).max(0.0) - hi_end * (x - (b - margin)).max(0.0)
+        });
+        let dist = |k: usize| px_in.map_or(f32::MAX, |x| (rest(k) - x).abs() / pitch);
+        let size = |k: usize| if px_in.is_some() { step_at(&STRIP_STEPS, dist(k)) } else { STRIP_SIDE };
+        // Spread out from the middle of the magnification. Where the list
+        // goes on past the glass, the outer ones slide out of it; where it
+        // ends (the first or last picture is in the strip), that side is
+        // drawn in so the end stays inside, more so over the last picture of
+        // the way there, so it all moves smoothly.
         let centre_x = |k: usize| -> f32 {
             match px_in {
                 Some(f) => {
