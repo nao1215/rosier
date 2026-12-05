@@ -240,8 +240,8 @@ pub struct Layout {
     /// Read right to left, as Japanese manga: in a spread the later page is
     /// on the left.
     pub rtl: bool,
-    /// The pages one under another, scrolled (see strip.rs); `spread`
-    /// does not apply then.
+    /// The pages one under another, scrolled (see strip.rs); with `spread`
+    /// the rows hold two pages side by side, the cover alone.
     pub vertical: bool,
 }
 
@@ -278,6 +278,22 @@ impl Layout {
     /// Two pages side by side.
     fn two(self) -> bool {
         self.spread && !self.vertical
+    }
+
+    /// The first page of each row of a vertical column of `n` pages: every
+    /// page, or with `spread` the cover alone and then two at a time.
+    pub fn rows(self, n: usize) -> Vec<usize> {
+        if self.spread { (0..n).filter(|&p| p == 0 || p % 2 == 1).collect() } else { (0..n).collect() }
+    }
+
+    /// The pages of the column's row starting at `start`, left to right on
+    /// screen (the later page on the left when right to left).
+    pub fn row_pages(self, start: usize, n: usize) -> Vec<usize> {
+        if self.spread && start > 0 && start + 1 < n {
+            if self.rtl { vec![start + 1, start] } else { vec![start, start + 1] }
+        } else {
+            vec![start]
+        }
     }
 
     /// Where the view `delta` views away from the one starting at `start`
@@ -335,6 +351,21 @@ pub fn join_pages(mut pages: Vec<crate::turbo::Bgra>, rtl: bool) -> crate::turbo
 pub(crate) mod tests {
     use super::*;
     use std::io::Write;
+
+    /// A vertical column in a spread: the cover alone, then two pages a
+    /// row, the later one on the left when reading right to left.
+    #[test]
+    fn a_column_of_spreads_has_the_cover_alone_then_pairs() {
+        let rtl = Layout { spread: true, rtl: true, vertical: true };
+        assert_eq!(rtl.rows(6), vec![0, 1, 3, 5]);
+        assert_eq!(rtl.row_pages(0, 6), vec![0]);
+        assert_eq!(rtl.row_pages(1, 6), vec![2, 1]);
+        assert_eq!(Layout { rtl: false, ..rtl }.row_pages(1, 6), vec![1, 2]);
+        assert_eq!(rtl.row_pages(5, 6), vec![5], "a last odd page alone");
+        let one = Layout { spread: false, ..rtl };
+        assert_eq!(one.rows(4), vec![0, 1, 2, 3]);
+        assert_eq!(one.row_pages(2, 4), vec![2]);
+    }
 
     /// A ZIP holding `files` (name, bytes), stored without compression.
     pub fn zip_of(path: &Path, files: &[(&str, &[u8])]) {

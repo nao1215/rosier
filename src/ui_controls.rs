@@ -779,6 +779,10 @@ impl Rosier {
         let cur = pane.pos;
         let visible = self.bar_visible(ix);
         let blur = pane.glass.clone();
+        // The strip is what shows thumbnails now: only its own are kept from
+        // eviction and asked for (the grid starts its frames the same way).
+        // Without it, every thumbnail slid past stayed "on screen" for good.
+        self.thumbs.begin_frame();
         for &(_, i) in &shown {
             self.thumbs.saw(i);
         }
@@ -795,35 +799,41 @@ impl Rosier {
         // Sizes and gaps follow the distance from the pointer continuously
         // (in pictures, at rest), so a picture sliding past the pointer
         // grows and shrinks smoothly instead of jumping a step.
-        let px_in = self.strip_x.map(|x| x - glass_left);
+        // The middle of the magnification: the pointer, kept far enough
+        // from the glass's ends that the biggest thumbnail fits inside.
+        // Moving smoothly with the pointer (a nudge that depended on which
+        // thumbnail was under it jumped as they slid past).
+        let margin = STRIP_STEPS[0] / 2.0 + 10.0;
+        let px_in = self
+            .strip_x
+            .map(|x| (x - glass_left).clamp(margin.min(glass_w / 2.0), (glass_w - margin).max(glass_w / 2.0)));
         let dist = |k: usize| px_in.map_or(f32::MAX, |x| (rest(k) - x).abs() / pitch);
         let size = |k: usize| if px_in.is_some() { step_at(&STRIP_STEPS, dist(k)) } else { STRIP_SIDE };
+        // Spread out from the middle of the magnification. Where the list
+        // goes on past the glass, the outer ones slide out of it; where it
+        // ends (the first or last picture is in the strip), that side is
+        // drawn in so the end stays inside, more so over the last picture of
+        // the way there, so it all moves smoothly.
+        let (a, b) = (10.0, glass_w - 10.0);
+        let half = (slots / 2) as f32;
+        let (lo_end, hi_end) = if n <= slots {
+            (1.0, 1.0)
+        } else {
+            ((1.0 - (centre - half)).clamp(0.0, 1.0), (1.0 - (n as f32 - 1.0 - half - centre)).clamp(0.0, 1.0))
+        };
         let centre_x = |k: usize| -> f32 {
             match px_in {
-                Some(x) => {
-                    let dx = rest(k) - x;
-                    x + dx.signum() * strip_reach(dx.abs() / pitch)
+                Some(f) => {
+                    let spread = |x: f32| (x - f).signum() * strip_reach((x - f).abs() / pitch);
+                    let x = rest(k);
+                    let (side, edge, end) =
+                        if x >= f { (spread(b), b - f, hi_end) } else { (-spread(a), f - a, lo_end) };
+                    let fit = (edge / side.max(1.0)).min(1.0);
+                    f + spread(x) * (1.0 - end * (1.0 - fit))
                 }
                 None => rest(k),
             }
         };
-        let under = px_in.and(shown.iter().map(|&(k, _)| k).min_by(|&a, &b| dist(a).total_cmp(&dist(b))));
-        // Near an end, the magnified ones move inward instead of being cut
-        // off by the glass's edge.
-        let nudge = under.map_or(0.0, |u| {
-            let span = |k: usize| (centre_x(k) - size(k) / 2.0, centre_x(k) + size(k) / 2.0);
-            let near = [u.saturating_sub(1), u, (u + 1).min(n - 1)];
-            let lo = near.iter().map(|&k| span(k).0).fold(f32::MAX, f32::min);
-            let hi = near.iter().map(|&k| span(k).1).fold(f32::MIN, f32::max);
-            let (min, max) = (10.0, glass_w - 10.0);
-            if hi > max {
-                max - hi
-            } else if lo < min {
-                min - lo
-            } else {
-                0.0
-            }
-        });
         // Farthest first, so the ones nearer the pointer overlap them.
         let mut order: Vec<(usize, usize)> = shown.clone();
         order.sort_by(|a, b| dist(b.0).total_cmp(&dist(a.0)));
@@ -831,7 +841,7 @@ impl Rosier {
             .iter()
             .map(|&(k, i)| {
                 let side = size(k);
-                let x = centre_x(k) - side / 2.0 + nudge;
+                let x = centre_x(k) - side / 2.0;
                 let thumb = self.thumbs.get(i).map(|image| {
                     let sz = image.size(0);
                     let (iw, ih) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);

@@ -745,7 +745,9 @@ impl Rosier {
         } else {
             p.book = None;
             p.page = 0;
-            p.layout = entry.path.parent().and_then(|d| self.layouts.get(d)).copied();
+            // The pane's own book view, kept across folders; else the one
+            // remembered for this folder.
+            p.layout = p.folder_layout.or_else(|| entry.path.parent().and_then(|d| self.layouts.get(d)).copied());
             if let Some(l) = p.layout {
                 p.pos = l.view_start(p.pos);
             }
@@ -834,6 +836,10 @@ impl Rosier {
             Some(l) => self.layouts.insert(key.clone(), l),
             None => self.layouts.remove(&key),
         };
+        // The pane goes on reading folders this way, across folders too.
+        if !in_book {
+            self.panes[ix].folder_layout = layout;
+        }
         let bits = layout.map(crate::book::Layout::to_bits);
         let db_path = self.db_path.clone();
         cx.background_executor()
@@ -858,11 +864,12 @@ impl Rosier {
     }
 }
 
-/// A page of a column on screen: its top, its height, and its picture once
-/// decoded.
-pub(crate) type StripShown = (f32, f32, Option<Arc<RenderImage>>);
+/// A page of a column on screen: its left, top, width and height, and its
+/// picture once decoded.
+pub(crate) type StripShown = (f32, f32, f32, f32, Option<Arc<RenderImage>>);
 
-/// Vertical scroll: the pages of a book one under another (strip.rs).
+/// Vertical scroll: the pages of a book one under another (strip.rs), or
+/// in a spread two side by side in each row, the cover alone.
 impl Rosier {
     /// The top page of pane `ix`'s column and how many pages it has, when
     /// the pane scrolls its book vertically.
@@ -889,51 +896,81 @@ impl Rosier {
         }
     }
 
-    /// The height of page `k` in a column `cw` wide: as decoded, or a
-    /// common page's until it is.
-    fn strip_height(&self, ix: usize, k: usize, cw: f32) -> f32 {
+    /// The rows of pane `ix`'s column (their first pages), the row the top
+    /// page is in, the column's width and a page's width in it.
+    fn strip_rows(&self, ix: usize) -> Option<(Vec<usize>, usize, f32, f32)> {
+        let (top, n) = self.strip_at(ix)?;
+        let p = &self.panes[ix];
+        let layout = p.layout?;
+        let (_, _, w, h) = p.rect;
+        let rows = layout.rows(n);
+        let row = rows.partition_point(|&r| r <= top).saturating_sub(1);
+        // Two pages side by side: a wider column, each page half of it.
+        let (cw, pw) = if layout.spread {
+            let cw = w.min(h * 1.5).max(1.0);
+            (cw, cw / 2.0)
+        } else {
+            let cw = crate::strip::column(w, h);
+            (cw, cw)
+        };
+        Some((rows, row, cw, pw))
+    }
+
+    /// The height of page `k` `pw` wide: as decoded, or a common page's
+    /// until it is.
+    fn strip_height(&self, ix: usize, k: usize, pw: f32) -> f32 {
         let aspect = self
             .strip_entry(ix, k)
             .and_then(|e| self.panes[ix].aspects.get(&e.path).copied())
             .unwrap_or(crate::strip::GUESS);
-        cw * aspect
+        pw * aspect
     }
 
-    /// The pages pane `ix` shows in its column: page, top, height, and the
-    /// picture once decoded. The column is `cw` wide.
+    /// The height of the row starting at page `start`: its tallest page.
+    fn row_height(&self, ix: usize, start: usize, pw: f32) -> f32 {
+        let (layout, n) = (self.panes[ix].layout.unwrap_or_default(), self.strip_at(ix).map_or(0, |s| s.1));
+        layout.row_pages(start, n).into_iter().map(|k| self.strip_height(ix, k, pw)).fold(0.0, f32::max)
+    }
+
+    /// The pages pane `ix` shows in its column: where each sits, how big,
+    /// and the picture once decoded; and the column's width.
     pub(crate) fn strip_visible(&self, ix: usize) -> Option<(f32, Vec<StripShown>)> {
-        let (top, n) = self.strip_at(ix)?;
+        let (rows, row, cw, pw) = self.strip_rows(ix)?;
+        let (_, n) = self.strip_at(ix)?;
         let p = &self.panes[ix];
+        let layout = p.layout?;
         let (_, _, w, h) = p.rect;
-        let cw = crate::strip::column(w, h);
-        let pos = crate::strip::Pos { top, offset: p.scroll };
-        let shown = crate::strip::visible(pos, n, h, |k| self.strip_height(ix, k, cw));
-        let pages = shown
-            .into_iter()
-            .map(|(k, y, ph)| {
+        let pos = crate::strip::Pos { top: row, offset: p.scroll };
+        let shown = crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows[r], pw));
+        let mut pages = Vec::new();
+        for (r, y, _) in shown {
+            let in_row = layout.row_pages(rows[r], n);
+            // A row of one (the cover, a last odd page) sits in the middle.
+            let x0 = (w - pw * in_row.len() as f32) / 2.0;
+            for (slot, k) in in_row.into_iter().enumerate() {
                 let image = self
                     .strip_entry(ix, k)
                     .and_then(|e| p.strip.iter().find(|s| s.path == e.path))
                     .map(|s| s.image.clone());
-                (y, ph, image)
-            })
-            .collect();
+                pages.push((x0 + slot as f32 * pw, y, pw, self.strip_height(ix, k, pw), image));
+            }
+        }
         Some((cw, pages))
     }
 
     /// Scrolls pane `ix`'s column by `dy` pixels (down when positive).
     /// Returns whether it stopped at the top or the end.
     pub(crate) fn scroll_strip(&mut self, ix: usize, dy: f32, cx: &mut Context<Self>) -> bool {
-        let Some((top, n)) = self.strip_at(ix) else { return true };
-        let (_, _, w, h) = self.panes[ix].rect;
-        let cw = crate::strip::column(w, h);
-        let pos = crate::strip::Pos { top, offset: self.panes[ix].scroll };
-        let (pos, stopped) = crate::strip::scroll(pos, dy, n, h, |k| self.strip_height(ix, k, cw));
+        let Some((rows, row, _, pw)) = self.strip_rows(ix) else { return true };
+        let h = self.panes[ix].rect.3;
+        let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
+        let (pos, stopped) = crate::strip::scroll(pos, dy, rows.len(), h, |r| self.row_height(ix, rows[r], pw));
+        let top = rows.get(pos.top).copied().unwrap_or(0);
         let p = &mut self.panes[ix];
         if p.book.is_some() {
-            p.page = pos.top;
+            p.page = top;
         } else {
-            p.pos = pos.top;
+            p.pos = top;
         }
         p.scroll = pos.offset;
         self.fill_strip(ix, cx);
@@ -945,15 +982,24 @@ impl Rosier {
     /// column, lets go of the others, and puts the top page under the glass
     /// controls.
     pub(crate) fn fill_strip(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some((top, n)) = self.strip_at(ix) else { return };
+        let Some((rows, row, _, pw)) = self.strip_rows(ix) else { return };
+        let Some((_, n)) = self.strip_at(ix) else { return };
+        let layout = self.panes[ix].layout.unwrap_or_default();
         let (_, _, w, h) = self.panes[ix].rect;
-        let cw = crate::strip::column(w, h);
-        let pos = crate::strip::Pos { top, offset: self.panes[ix].scroll };
-        let last = crate::strip::visible(pos, n, h, |k| self.strip_height(ix, k, cw)).last().map_or(top, |v| v.0);
-        let lo = top.saturating_sub(crate::strip::BEHIND);
-        let hi = (last + crate::strip::AHEAD).min(n.saturating_sub(1));
-        // Nearest first: the top page, the rest on screen, then ahead.
-        let want: Vec<Entry> = (top..=hi).chain(lo..top).filter_map(|k| self.strip_entry(ix, k)).collect();
+        let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
+        let last =
+            crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows[r], pw)).last().map_or(row, |v| v.0);
+        let lo = row.saturating_sub(crate::strip::BEHIND);
+        let hi = (last + crate::strip::AHEAD).min(rows.len().saturating_sub(1));
+        // Nearest first: the top row, the rest on screen, then ahead; the
+        // top row's first page in reading order first of all.
+        let mut top_pages = layout.row_pages(rows[row], n);
+        top_pages.sort_unstable();
+        let want: Vec<Entry> = top_pages
+            .into_iter()
+            .chain((row + 1..=hi).chain(lo..row).flat_map(|r| layout.row_pages(rows[r], n)))
+            .filter_map(|k| self.strip_entry(ix, k))
+            .collect();
         let px_scale = self.panes[ix].px_size.0 as f32 / w.max(1.0);
         let p = &mut self.panes[ix];
         let mut gone = Vec::new();
@@ -988,7 +1034,7 @@ impl Rosier {
             p.strip_loading.push(e.path.clone());
             // Wide enough for the column; a tall page needs a longer side.
             let aspect = p.aspects.get(&e.path).copied().unwrap_or(crate::strip::GUESS).max(1.0);
-            let long = (cw * px_scale * aspect).clamp(256.0, 16384.0) as u32;
+            let long = (pw * px_scale * aspect).clamp(256.0, 16384.0) as u32;
             cx.spawn(async move |this, cx| {
                 let path = e.path.clone();
                 let res = cx

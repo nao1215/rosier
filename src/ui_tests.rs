@@ -541,7 +541,7 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     let (cw, shown) = h.read(|r| r.strip_visible(0)).unwrap();
     assert!(cw > 0.0);
     assert!(shown.len() >= 2, "{} pages on screen", shown.len());
-    assert!(shown[0].2.is_some(), "the top page is drawn");
+    assert!(shown[0].4.is_some(), "the top page is drawn");
     assert!(h.read(|r| r.panes[0].aspects.values().all(|a| (*a - 0.5).abs() < 0.01)));
     // Scrolling moves the top page down the book; above the first page it
     // stops.
@@ -569,6 +569,21 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
         h.read(|r| r.layouts.get(&path).copied()),
         Some(crate::book::Layout { spread: true, rtl: true, vertical: false })
     );
+    // Two pages side by side in the column too: the cover alone in the
+    // middle, then pairs, the later page on the left (right to left).
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let spreads = crate::book::Layout { spread: true, rtl: true, vertical: true };
+    h.update(|r, cx| r.set_layout(0, Some(spreads), cx));
+    assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 3).then_some(())).is_some());
+    let (_, shown) = h.read(|r| r.strip_visible(0)).unwrap();
+    let w = h.read(|r| r.panes[0].rect.2);
+    let (cover_x, _, cover_w, _, _) = shown[0];
+    assert!((cover_x + cover_w / 2.0 - w / 2.0).abs() < 1.0, "the cover alone, in the middle");
+    assert!(shown.len() >= 3);
+    let (lx, ly, lw, _, _) = shown[1];
+    let (rx, ry, _, _, _) = shown[2];
+    assert!((ly - ry).abs() < 0.01 && (rx - (lx + lw)).abs() < 0.01, "two pages side by side");
 }
 
 fn frame_changed(r: &Rosier, before: Option<(i32, i32)>) -> bool {
@@ -663,6 +678,36 @@ fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].current()), h.read(|r| Some(r.panes[0].items[k])));
     // A click is not a step of the slideshow: no fade.
     assert!(h.read(|r| r.panes[0].fade_from.is_none()));
+}
+
+/// Sliding the filmstrip far keeps only the strip's own thumbnails marked
+/// as on screen: the ones slid past may be let go again.
+#[gpui::test]
+fn the_filmstrip_keeps_only_its_own_thumbnails_on_screen(cx: &mut TestAppContext) {
+    // A folder far longer than the strip.
+    let dir = TempDir::new("app");
+    let src = dir.0.join("Pictures");
+    for i in 0..60u8 {
+        picture(&src.join(format!("long/p_{i:02}.jpg")), 32, 24, i.wrapping_mul(4));
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.wait_for(|r| (r.lib.entries.len() >= 60).then_some(()));
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let n = h.read(|r| r.panes[0].items.len());
+    // Every position in turn, as sliding the strip would show them.
+    for pos in 0..n {
+        h.update(|r, cx| {
+            let p = r.panes[0].pos;
+            r.strip_shift = (0, p, pos as f32 - p as f32);
+            cx.notify();
+        });
+        h.settle();
+    }
+    let (visible, wanted) = h.read(|r| (r.thumbs.visible.len(), r.thumbs.wanted.len()));
+    assert!(n >= 60);
+    assert!(visible <= 17, "{visible} thumbnails held as on screen");
+    assert!(wanted <= 17, "{wanted} thumbnails asked for");
 }
 
 #[gpui::test]
@@ -779,6 +824,32 @@ fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
     // Left goes back to the kept picture just as fast.
     h.cx.simulate_keystrokes("left");
     assert_eq!(h.read(|r| r.panes[0].shown), Some(first));
+}
+
+/// A folder read as a book (two pages side by side) goes on that way into
+/// the next folder: the pane keeps its book view as it steps across.
+#[gpui::test]
+fn book_view_carries_on_into_the_next_folder(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let first_png = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("pngs/shot_0.png")).unwrap());
+    h.update(|r, _| r.select(first_png));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false };
+    h.update(|r, cx| r.set_layout(0, Some(spread), cx));
+    // On past the folder's three pictures, into trip/.
+    for _ in 0..4 {
+        h.keys("right");
+        assert!(h.wait_frame(0));
+    }
+    let folder =
+        h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).and_then(|p| p.parent()).map(Path::to_path_buf));
+    assert_ne!(
+        folder,
+        h.read(|r| r.lib.path(first_png).and_then(|p| p.parent()).map(Path::to_path_buf)),
+        "now in another folder"
+    );
+    assert_eq!(h.read(|r| r.panes[0].layout), Some(spread), "still two pages side by side");
 }
 
 /// From the library's All view, the next picture after a folder's last is

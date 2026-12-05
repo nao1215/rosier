@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The filmstrip no longer keeps every thumbnail it slid past: they stayed marked as on screen, so the thumbnail cache never let them go and memory grew the longer the strip moved (a slideshow with the strip, too).
+- Near the ends of the filmstrip the thumbnails no longer jump as they slide past the pointer; the first or last picture stays inside the strip.
+- A pane reading folders as a book (two pages side by side) keeps doing so when it steps on into the next folder. A folder's remembered book view still applies when it is opened from the library.
+- Vertical scroll and two pages side by side go together: the column shows two pages a row, the cover alone. Vertical scroll is now on or off apart from one page or two in the book menu.
+- The first screen (picking folders) has the window's own dark ground; on Windows the desktop showed through it.
 - A picture no longer shows a one-pixel line of another picture's colour along its edges (the GPU blended in its neighbour in the texture atlas, which the filmstrip's thumbnails made likely).
 - Clicking a button on the player bar twice quickly (the slideshow interval, next) no longer counts as a double click on the pane under it, which went full screen.
 

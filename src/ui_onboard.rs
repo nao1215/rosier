@@ -10,13 +10,20 @@ use crate::ui::{button, icon, primary_button};
 
 impl Rosier {
     pub(crate) fn render_onboarding(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        // The window's own ground first, as the library has: the glass alone
+        // is see-through, and on Windows the desktop showed through it.
         div()
             .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(theme::glass_fill())
-            .child(div().w(px(560.0)).child(self.onboard_folders(cx)))
+            .bg(theme::stage())
+            .child(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(theme::glass_fill())
+                    .child(div().w(px(560.0)).child(self.onboard_folders(cx))),
+            )
             .into_any_element()
     }
 
