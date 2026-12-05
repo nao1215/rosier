@@ -16,7 +16,7 @@ wait 600
 shot controls
 # R shuffles the folder; the speaker mutes this pane. Both buttons light.
 key r
-click 824 759
+click 780 759
 move 640 400
 wait 600
 shot shuffled-muted
