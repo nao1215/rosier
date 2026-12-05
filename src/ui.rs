@@ -16,17 +16,22 @@ pub fn icon(i: Icon, size: f32, color: impl Into<gpui::Hsla>) -> Svg {
 /// A floating glass panel: translucent fill, a bright rim, a sheen that
 /// fades down from the top edge, and a soft shadow underneath. Children go
 /// after `glass_sheen`, which the caller adds first so it sits behind them.
-/// A picture or video frame, absolutely placed by the caller. An animation
+/// A picture or video frame `w`x`h`, absolutely placed by the caller. An animation
 /// gets an element id named after the image, which is what makes gpui play
 /// its frames; a new image starts again from its first frame.
-pub fn media(frame: &std::sync::Arc<gpui::RenderImage>) -> Div {
-    let image = gpui::img(frame.clone()).size_full();
+pub fn media(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32) -> Div {
+    // A pixel over every side, cut off by the box: the GPU samples a scaled
+    // sprite's outermost texels together with its neighbour in the texture
+    // atlas, which drew a line of another picture's colour along the edge
+    // (which neighbour depended on what loaded first, the filmstrip's
+    // thumbnails included).
+    let image = gpui::img(frame.clone()).absolute().left(px(-1.0)).top(px(-1.0)).w(px(w + 2.0)).h(px(h + 2.0));
     let image = if frame.frame_count() > 1 {
         image.id(("anim", frame.id.0)).into_any_element()
     } else {
         image.into_any_element()
     };
-    div().absolute().child(image)
+    div().absolute().w(px(w)).h(px(h)).overflow_hidden().child(image)
 }
 
 pub fn glass(radius: f32) -> Div {

@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A picture no longer shows a one-pixel line of another picture's colour along its edges (the GPU blended in its neighbour in the texture atlas, which the filmstrip's thumbnails made likely).
 - Clicking a button on the player bar twice quickly (the slideshow interval, next) no longer counts as a double click on the pane under it, which went full screen.
 
 ## [0.5.2] - 2026-12-05
