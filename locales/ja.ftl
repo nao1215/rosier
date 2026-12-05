@@ -129,3 +129,6 @@ book-spread = 見開き
 book-vertical = 縦スクロール
 book-rtl = 右開き
 book-ltr = 左開き
+about-license = MIT ライセンスで公開しています。
+about-third-party = 使用しているライブラリのライセンス
+about-source = ソースコード

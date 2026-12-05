@@ -1,0 +1,38 @@
+# The filmstrip over a picture: the pictures around it, the one under the
+# pointer the biggest; a click shows that picture at once; resting on an
+# end slides the strip as far as the list goes; off it, it centres again.
+idle
+key Right Right Right Return
+idle
+move 640 400
+wait 400
+shot rest
+move 640 692
+wait 400
+shot magnified
+# Onto the thumbnail two before the centre first: it grows under the
+# pointer, and the click goes to it.
+move 516 692
+wait 400
+click 516 692
+idle
+shot clicked
+move 1074 692
+wait 2500
+shot slid
+move 640 400
+wait 400
+shot recentred
+# Opened from the library's All view, the next picture after the last one
+# of a folder is the first of the next folder, as the tiles go: shapes.svg
+# is the last tile of library/, then comes the book in volumes/.
+key Escape
+idle
+key End Left Return
+idle
+key i
+wait 400
+shot last-of-folder
+key Right
+idle
+shot next-folder

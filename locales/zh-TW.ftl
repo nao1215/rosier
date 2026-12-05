@@ -129,3 +129,6 @@ book-spread = 雙頁
 book-vertical = 直向捲動
 book-rtl = 由右至左
 book-ltr = 由左至右
+about-license = 以 MIT 授權條款發布。
+about-third-party = 第三方授權
+about-source = 原始碼

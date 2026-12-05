@@ -314,14 +314,17 @@ fn favorites_toggle_from_the_grid_and_the_player(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn opening_a_file_plays_its_folder(cx: &mut TestAppContext) {
+fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let first = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_2.jpg")).unwrap());
     h.update(|r, _| r.select(first));
     h.keys("enter");
     assert_eq!(h.read(|r| r.screen), Screen::Split);
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| (r.panes[0].pos, r.panes[0].items.len())), (2, 6), "only trip/, not trip/day2/");
+    // What the library lists, in its order: every folder, not just trip/.
+    let (items, shown, pos) = h.read(|r| (r.panes[0].items.clone(), r.shown.clone(), r.panes[0].pos));
+    assert_eq!(items, shown);
+    assert_eq!(items[pos], first);
     h.keys("right");
     assert!(h.wait_frame(0));
     let cur = h.read(|r| r.panes[0].current());
@@ -634,6 +637,34 @@ fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.focused), 0);
 }
 
+/// The filmstrip over a picture: clicking a thumbnail shows that picture,
+/// and the strip follows it.
+#[gpui::test]
+fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let ((x0, y0, w, ph), pos, n) = h.read(|r| (r.panes[0].rect, r.panes[0].pos, r.panes[0].items.len()));
+    // Controls up, then onto the thumbnail two after the current one.
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
+    h.settle();
+    let slots = crate::ui_controls::strip_slots(w, n);
+    let (centre, _, _) = crate::ui_controls::strip_window(pos, n, slots, 0.0);
+    let k = pos + 2;
+    // A thumbnail at rest: centred on its slot, its middle 108 px above the
+    // pane's bottom (bar 16 + 48 + 10, strip padding 6, half of 56).
+    let at = point(px(x0 + w / 2.0 + (k as f32 - centre) * 62.0), px(y0 + ph - 108.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.strip_x.is_some()), "the pointer is over the strip");
+    h.cx.simulate_click(at, Modifiers::none());
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].pos), k);
+    assert_eq!(h.read(|r| r.panes[0].current()), h.read(|r| Some(r.panes[0].items[k])));
+    // A click is not a step of the slideshow: no fade.
+    assert!(h.read(|r| r.panes[0].fade_from.is_none()));
+}
+
 #[gpui::test]
 fn picture_in_picture_opens_and_closes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -733,7 +764,7 @@ fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
     h.update(|r, _| r.select(first));
     h.keys("enter");
     assert!(h.wait_frame(0));
-    let next = h.read(|r| r.panes[0].items[1]);
+    let next = h.read(|r| r.panes[0].items[r.panes[0].pos + 1]);
     for _ in 0..100 {
         h.settle();
         if h.read(|r| r.panes[0].is_ready(next)) {
@@ -748,6 +779,27 @@ fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
     // Left goes back to the kept picture just as fast.
     h.cx.simulate_keystrokes("left");
     assert_eq!(h.read(|r| r.panes[0].shown), Some(first));
+}
+
+/// From the library's All view, the next picture after a folder's last is
+/// the first of the next folder, as the tiles go.
+#[gpui::test]
+fn the_next_picture_can_be_in_the_next_folder(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let last_png = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("pngs/shot_2.png")).unwrap());
+    let after = h.read(|r| r.shown[r.shown.iter().position(|&i| i == last_png).unwrap() + 1]);
+    assert_ne!(
+        h.read(|r| r.lib.path(after).and_then(|p| p.parent()).map(Path::to_path_buf)),
+        h.read(|r| r.lib.path(last_png).and_then(|p| p.parent()).map(Path::to_path_buf)),
+        "the tile after is in another folder"
+    );
+    h.update(|r, _| r.select(last_png));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    h.keys("right");
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(after));
+    h.keys("left");
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(last_png));
 }
 
 #[gpui::test]

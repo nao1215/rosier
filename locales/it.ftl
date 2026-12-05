@@ -132,3 +132,6 @@ book-spread = Due pagine
 book-vertical = Scorrimento verticale
 book-rtl = Da destra a sinistra
 book-ltr = Da sinistra a destra
+about-license = Pubblicato con licenza MIT.
+about-third-party = Licenze di terze parti
+about-source = Codice sorgente

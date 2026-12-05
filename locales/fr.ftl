@@ -132,3 +132,6 @@ book-spread = Double page
 book-vertical = Défilement vertical
 book-rtl = De droite à gauche
 book-ltr = De gauche à droite
+about-license = Publié sous licence MIT.
+about-third-party = Licences tierces
+about-source = Code source
