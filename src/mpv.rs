@@ -516,7 +516,12 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) ->
     let (w, h) = crate::pixels::fit_size(vw, vh, max_long);
     while Instant::now() < deadline {
         if p.frame_ready() {
-            return Ok((p.render(w, h)?, (vw, vh)));
+            let frame = p.render(w, h)?;
+            // mpv often draws the paused frame once more and waits for it to
+            // be rendered; closing the player then waits out that wait, 0.2 s
+            // that the picture would otherwise take to show.
+            std::thread::spawn(move || drop(p));
+            return Ok((frame, (vw, vh)));
         }
         p.wait_event(Duration::from_millis(5));
     }
