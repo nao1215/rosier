@@ -817,8 +817,7 @@ impl Rosier {
         }
         let todo: Vec<Entry> =
             self.lib.without_duration().into_iter().filter(|e| !self.probe_failed.contains(&e.id)).collect();
-        // libmpv is loaded only once there are videos to measure.
-        if todo.is_empty() || !crate::mpv::can_load() {
+        if todo.is_empty() {
             return;
         }
         self.probing = true;
@@ -826,6 +825,11 @@ impl Rosier {
         let (tx, rx) = async_channel::unbounded::<(i64, Option<f64>)>();
         cx.background_executor()
             .spawn(async move {
+                // libmpv is loaded only once there are videos to measure,
+                // and here: loading it takes the main thread tens of ms.
+                if !crate::mpv::can_load() {
+                    return;
+                }
                 let conn = db::open(&path).ok();
                 for e in todo {
                     let d = crate::mpv::probe_duration(&e.path).ok();
@@ -855,8 +859,11 @@ impl Rosier {
             }
             let _ = this.update(cx, |this, cx| {
                 this.probing = false;
-                // Files that arrived while reading get their turn.
-                this.probe_durations(cx);
+                // Files that arrived while reading get their turn (libmpv
+                // is loaded by now, or known to be missing).
+                if crate::mpv::can_load() {
+                    this.probe_durations(cx);
+                }
             });
         })
         .detach();
@@ -965,30 +972,40 @@ impl Rosier {
         // waiting for the scan of its folder.
         let file = self.open_when_found.as_ref().map(|(f, _)| f.clone());
         self.indexing = true;
+        // A picture waiting to open shows before the rest of the library is
+        // read: in a library of a few hundred thousand files that read takes
+        // longer than the picture's decode and the window together.
+        let (first_tx, first_rx) = async_channel::bounded(1);
         cx.spawn(async move |this, cx| {
-            let read = cx
-                .background_executor()
-                .spawn(async move {
-                    let conn = db::open(&db_path)?;
-                    for p in &add {
-                        db::add_source(&conn, p)?;
+            let read = cx.background_executor().spawn(async move {
+                let conn = db::open(&db_path)?;
+                for p in &add {
+                    db::add_source(&conn, p)?;
+                }
+                if let Some(f) = &file {
+                    db::add_file(&conn, f)?;
+                    if let Some(e) = db::visible_item(&conn, f)?.filter(|e| e.kind == Kind::Image) {
+                        let sources = db::sources(&conn)?;
+                        let index = Index::build(&sources, vec![e]);
+                        let _ = first_tx.send((sources, index, db::favorites(&conn)?, db::excluded(&conn)?)).await;
                     }
-                    if let Some(f) = &file {
-                        db::add_file(&conn, f)?;
+                }
+                drop(first_tx);
+                let sources = db::sources(&conn)?;
+                let index = Index::build(&sources, db::visible_items(&conn)?);
+                let watch = (db::watch(&conn)?, db::heat(&conn)?, db::ratings(&conn)?, db::taken(&conn)?);
+                let layouts = db::layouts(&conn)?;
+                Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?, (watch, layouts)))
+            });
+            // Closed without a message when there is no such picture.
+            if let Ok((sources, index, favs, excluded)) = first_rx.recv().await {
+                let _ = this.update(cx, |this, cx| {
+                    if this.open_when_found.is_some() {
+                        this.replace_library(|lib| lib.replace(sources, index, favs, excluded), cx);
                     }
-                    let sources = db::sources(&conn)?;
-                    let index = Index::build(&sources, db::visible_items(&conn)?);
-                    let watch = (db::watch(&conn)?, db::heat(&conn)?, db::ratings(&conn)?, db::taken(&conn)?);
-                    let layouts = db::layouts(&conn)?;
-                    Ok::<_, anyhow::Error>((
-                        sources,
-                        index,
-                        db::favorites(&conn)?,
-                        db::excluded(&conn)?,
-                        (watch, layouts),
-                    ))
-                })
-                .await;
+                });
+            }
+            let read = read.await;
             let _ = this.update(cx, |this, cx| {
                 let first = !std::mem::replace(&mut this.loaded, true);
                 this.indexing = false;
@@ -1045,7 +1062,13 @@ impl Rosier {
         }
         self.indexing = true;
         let (db_path, sources, stale) = (self.db_path.clone(), self.lib.sources.clone(), self.index_stale);
+        let watch_ready = self.watch.as_ref().map(watch::Watch::ready);
         cx.spawn(async move |this, cx| {
+            // A change made while the folders were still being registered
+            // would be missed if the scan had already passed it.
+            if let Some(ready) = watch_ready {
+                let _ = ready.recv().await;
+            }
             let synced = cx
                 .background_executor()
                 .spawn(async move {
@@ -1153,9 +1176,13 @@ impl Rosier {
             let moved = self.refresh_pane_items(ix, current, kept);
             let p = &mut self.panes[ix];
             p.shown = if on_screen { p.current() } else { None };
-            // The file shown went: show what took its place.
+            // The file shown went: show what took its place. Otherwise the
+            // pictures decoded ahead were dropped with the old list; the
+            // next one is decoded again.
             if moved && on_screen {
                 self.load_current(ix, cx);
+            } else if on_screen {
+                self.prefetch(ix, cx);
             }
         }
         self.recompute_shown();
@@ -1164,7 +1191,7 @@ impl Rosier {
         self.count_pages(cx);
         if let Some((i, ix)) = found {
             self.open_when_found = None;
-            self.play_in_pane(ix.min(self.panes.len() - 1), i, cx);
+            self.play_file(ix.min(self.panes.len() - 1), i, cx);
         }
         cx.notify();
     }
@@ -1194,7 +1221,7 @@ impl Rosier {
         if let Some(f) = file {
             let ix = pane.unwrap_or(self.focused);
             match self.lib.find(f) {
-                Some(i) => self.play_in_pane(ix, i, cx),
+                Some(i) => self.play_file(ix, i, cx),
                 None => {
                     if let Some(dir) = f.parent().filter(|d| !covered(d)) {
                         add.push(dir.to_path_buf());
@@ -1552,7 +1579,19 @@ impl Rosier {
     /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the
     /// favorites, when picked from there) queued around it.
     pub(crate) fn play_in_pane(&mut self, ix: usize, i: usize, cx: &mut Context<Self>) {
-        let source = if self.scope == Scope::Favorites && self.lib.is_favorite(i) {
+        self.play(ix, i, false, cx);
+    }
+
+    /// Plays entry `i`, a file given from outside (the command line, or
+    /// dropped on the window), in pane `ix` with the rest of its folder:
+    /// what the library happens to list has nothing to do with it, and
+    /// right after start the library lists the file alone.
+    fn play_file(&mut self, ix: usize, i: usize, cx: &mut Context<Self>) {
+        self.play(ix, i, true, cx);
+    }
+
+    fn play(&mut self, ix: usize, i: usize, from_outside: bool, cx: &mut Context<Self>) {
+        let source = if !from_outside && self.scope == Scope::Favorites && self.lib.is_favorite(i) {
             PaneSource::Favorites
         } else {
             match self.lib.path(i).and_then(|p| p.parent()) {
@@ -1563,8 +1602,10 @@ impl Rosier {
         // Opened from the library: the pane goes through what the library
         // lists, in its order (across folders when it shows several), so the
         // next picture is the next tile. Otherwise the picture's folder.
-        let from_grid =
-            self.screen == Screen::Browse && !matches!(source, PaneSource::Favorites) && self.shown.contains(&i);
+        let from_grid = !from_outside
+            && self.screen == Screen::Browse
+            && !matches!(source, PaneSource::Favorites)
+            && self.shown.contains(&i);
         let items = if from_grid { self.shown.clone() } else { self.lib.items_for(&source) };
         let pos = items.iter().position(|&k| k == i).unwrap_or(0);
         // The folder's remembered book view, if it has one; else the pane

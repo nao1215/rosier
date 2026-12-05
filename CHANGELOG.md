@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A slideshow in vertical scroll moves the pages down steadily, a pane's height per interval, instead of jumping most of a screen each beat. At the end of a book it waits one interval, then goes on to the next item.
 - The wheel scrolls a column of pages a third as far: about 120 pixels a notch, where it was about 360.
 - Corners and spacing follow a few fixed sizes: buttons, check boxes and badges lost odd radii, the sidebar's rows line up with its headings, and the file details panel lines up with the button that opens it.
+- A picture opened from a file manager or the command line shows sooner in a large library. With 270,000 files indexed it reached its pane about 330 ms after start, and now about 50 ms: the picture shows before the rest of the library is read, the folders are registered for watching on their own thread, and libmpv loads off the main thread. The library itself is read about 15 ms sooner, its paths sorted on every core.
 
 ### Fixed
 
@@ -32,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A book open in vertical scroll while files before it come or go keeps reading the same book, where it could read pages of another file or crash.
 - With shuffle on, the next step picked before the list changed is picked again, where it could point past the end and stop the slideshow, or repeat the picture just jumped to from the filmstrip.
 - A filmstrip that goes away under the pointer (a video shown, the pane made smaller) lets go of it: the controls hide again and the strip no longer slides on by itself.
+- A photo opened from a file manager (or the command line, or dropped on the window) goes on through its folder with the arrow keys. When its folder was new to the library, the viewer held that photo alone and the arrows did nothing, even after the folder was read.
+- When the library changes while a picture is shown (a rescan finds new files), the next picture is decoded ahead again, where stepping to it waited for its decode.
 - Holding the slideshow interval's - or + no longer adds one more step when let go, and pressing it again quickly no longer steps twice as fast.
 
 ## [0.6.0] - 2026-12-05
