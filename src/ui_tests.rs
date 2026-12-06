@@ -2425,11 +2425,15 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     let before = h.wait_for(|r| r.ambient.as_ref().map(|a| a.id)).expect("selection backdrop");
     let selected = h.read(|r| r.selected);
     h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
+    // The backdrop covers the library under the title bar (drawn by rosier
+    // on some platforms), at the 2x test scale.
+    let titlebar = h.read(|r| r.titlebar_h);
+    let want = crate::glass::target_size((901.0 * 2.0, (701.0 - titlebar) * 2.0), (4096, 4096));
     assert!(
         h.wait_for(|r| {
             let image = r.ambient.as_ref()?;
-            (image.id != before && i32::from(image.size(0).width) == 1803 && i32::from(image.size(0).height) == 1403)
-                .then_some(())
+            let size = image.size(0);
+            (image.id != before && (i32::from(size.width) as u32, i32::from(size.height) as u32) == want).then_some(())
         })
         .is_some(),
         "the library's backdrop must be expanded again after resizing"
