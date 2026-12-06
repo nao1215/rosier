@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
+use gpui::{Entity, ListOffset, Modifiers, TestAppContext, VisualTestContext, point, px};
 
 use crate::app::{Rosier, Screen};
 use crate::library::{KindFilter, Scope, SortBy};
@@ -438,6 +438,85 @@ fn a_session_whose_file_moved_opens_the_library(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, Vec::new());
     assert!(h.wait_for(|r| (!r.indexing && r.restore.is_none()).then_some(())).is_some());
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
+}
+
+/// 40 folders of 8 pictures: a grid and a sidebar both longer than the
+/// window.
+fn long_library(root: &Path) -> PathBuf {
+    let lib = root.join("Long");
+    for f in 0..40 {
+        for k in 0..8 {
+            picture(&lib.join(format!("f{f:02}/p{k}.png")), 16, 16, (f * 8 + k) as u8);
+        }
+    }
+    lib
+}
+
+/// A rescan finishing while the grid is scrolled down (Page Down through
+/// a folder still being read) leaves the view where it was; it used to
+/// jump back to the top.
+#[gpui::test]
+fn a_rescan_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
+    let dir = TempDir::new("rescan-scroll");
+    let lib = long_library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![lib.clone()]);
+    h.update(|r, _| r.list.scroll_to(ListOffset { item_ix: 12, offset_in_item: px(30.0) }));
+    h.settle();
+    let before = h.read(|r| r.scroll_top());
+    assert!(before > 0.0);
+    picture(&lib.join("f39/p9.png"), 16, 16, 1);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&lib.join("f39/p9.png"))).is_some());
+    h.settle();
+    assert_eq!(h.read(|r| r.scroll_top()), before);
+}
+
+/// End shows the last row even right after the grid was rebuilt, when the
+/// list has drawn only the rows near the top.
+#[gpui::test]
+fn end_reaches_the_last_row_after_a_rebuild(cx: &mut TestAppContext) {
+    let dir = TempDir::new("end-after-rebuild");
+    let lib = long_library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![lib]);
+    h.update(|r, _| r.rows_dirty = true);
+    h.settle();
+    h.keys("end");
+    h.settle();
+    let (top, row, rows, row_h, view) = h.read(|r| {
+        let row = r.rows.row_of(r.selected.unwrap()).unwrap();
+        (r.scroll_top(), row, r.rows.rows.len(), r.cell_w, f32::from(r.list.viewport_bounds().size.height))
+    });
+    assert_eq!(row, rows - 1);
+    assert!(rows as f32 * row_h > view * 3.0, "a grid several screens long");
+    assert!(top + view >= (row + 1) as f32 * row_h - 1.0, "the last row is on screen: top {top}, view {view}");
+}
+
+/// The sidebar keeps its scroll position across a visit to the viewer.
+#[gpui::test]
+fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
+    let dir = TempDir::new("sidebar-scroll");
+    let lib = long_library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![lib]);
+    // Wheel down over the folder list.
+    let at = point(px(80.0), px(300.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    for _ in 0..5 {
+        h.cx.simulate_event(gpui::ScrollWheelEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Lines(point(0.0, -3.0)),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+        });
+    }
+    h.settle();
+    let before = h.read(|r| r.sidebar_scroll.offset().y);
+    assert!(before < px(0.0));
+    h.keys("enter");
+    h.settle();
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    h.update(|r, cx| r.go_browse(None, cx));
+    h.settle();
+    assert_eq!(h.read(|r| r.sidebar_scroll.offset().y), before);
 }
 
 #[gpui::test]
