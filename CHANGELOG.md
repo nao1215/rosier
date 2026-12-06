@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Starting rosier again after the picture it last showed was moved or deleted (often one opened from a file manager) opens the library, where the viewer stayed on "Loading" for good. The same happens when every file the viewer shows goes while it is open and its folder has nothing left to show.
 - Videos stored sideways with a rotation tag, as phones store videos shot upright, no longer close rosier when they play, and their thumbnails show instead of failing. libmpv's software renderer failed an assertion when it turned a frame a quarter itself; rosier now renders the stored frame and turns it.
 - SVGs without text no longer wait for every system font to load before they show; the fonts load on the first SVG that draws text. Loading them took about 11 s on a Windows CI runner.
 - Broken HEIC, AVIF, JPEG XL and video files no longer leave pictures and thumbnails loading forever or a decoder busy on a CPU core.
