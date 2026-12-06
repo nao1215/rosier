@@ -75,6 +75,22 @@ impl Drop for Handle {
 }
 
 impl Handle {
+    /// Creates a decoder and reads its header; pixel decoding reuses it.
+    fn with_header(data: &[u8]) -> Result<(Self, c_int, c_int)> {
+        let h = Self(unsafe { tjInitDecompress() });
+        if h.0.is_null() {
+            bail!("tjInitDecompress failed");
+        }
+        let (mut w, mut ht, mut ss, mut cs) = (0, 0, 0, 0);
+        let rc = unsafe {
+            tjDecompressHeader3(h.0, data.as_ptr(), data.len() as c_ulong, &mut w, &mut ht, &mut ss, &mut cs)
+        };
+        if rc != 0 {
+            bail!("jpeg header: {}", h.error());
+        }
+        Ok((h, w, ht))
+    }
+
     fn error(&self) -> String {
         unsafe { CStr::from_ptr(tjGetErrorStr2(self.0)) }.to_string_lossy().into_owned()
     }
@@ -84,16 +100,7 @@ pub use crate::pixels::Bgra;
 
 /// Returns the JPEG's full-size dimensions without decoding pixels.
 pub fn dimensions(data: &[u8]) -> Result<(u32, u32)> {
-    let h = Handle(unsafe { tjInitDecompress() });
-    if h.0.is_null() {
-        bail!("tjInitDecompress failed");
-    }
-    let (mut w, mut ht, mut ss, mut cs) = (0, 0, 0, 0);
-    let rc =
-        unsafe { tjDecompressHeader3(h.0, data.as_ptr(), data.len() as c_ulong, &mut w, &mut ht, &mut ss, &mut cs) };
-    if rc != 0 {
-        bail!("jpeg header: {}", h.error());
-    }
+    let (_, w, ht) = Handle::with_header(data)?;
     Ok((w as u32, ht as u32))
 }
 
@@ -101,16 +108,7 @@ pub fn dimensions(data: &[u8]) -> Result<(u32, u32)> {
 /// is still at least `min_long_side`, so the caller only does a small final
 /// resize. Pass `u32::MAX` to decode at full size.
 pub fn decode_scaled(data: &[u8], min_long_side: u32) -> Result<Bgra> {
-    let h = Handle(unsafe { tjInitDecompress() });
-    if h.0.is_null() {
-        bail!("tjInitDecompress failed");
-    }
-    let (mut w, mut ht, mut ss, mut cs) = (0, 0, 0, 0);
-    let rc =
-        unsafe { tjDecompressHeader3(h.0, data.as_ptr(), data.len() as c_ulong, &mut w, &mut ht, &mut ss, &mut cs) };
-    if rc != 0 {
-        bail!("jpeg header: {}", h.error());
-    }
+    let (h, w, ht) = Handle::with_header(data)?;
     let long = w.max(ht) as u32;
     // libjpeg-turbo supports n/8 for n in 1..=8 when shrinking.
     let num = (1..=8).find(|n| (long * n).div_ceil(8) >= min_long_side).unwrap_or(8) as c_int;

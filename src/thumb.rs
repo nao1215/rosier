@@ -116,13 +116,6 @@ fn decode_generic(data: &[u8]) -> Result<Bgra> {
     Ok(crate::icc::correct(data, Bgra::from_rgba(width, height, img.into_raw())))
 }
 
-/// Decodes a JPEG at reduced size, turned upright. `min_long` is the
-/// smallest long side wanted (see `turbo::decode_scaled`).
-fn decode_jpeg(data: &[u8], min_long: u32) -> Result<Bgra> {
-    let b = crate::icc::correct(data, turbo::decode_scaled(data, min_long)?);
-    Ok(orient::apply(b, orient::jpeg_orientation(data)))
-}
-
 /// A picture decoded for the viewer, and its full upright size.
 pub struct Decoded {
     /// The picture, or the first frame of an animation.
@@ -181,7 +174,12 @@ pub fn decode_first(e: &Entry, max_long: u32) -> Result<Decoded> {
 }
 
 fn decode_with(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
-    let mut d = decode_image_raw(e, max_long, all_frames)?;
+    if e.decoded_by_mpv() {
+        let _slot = HEAVY.enter();
+        let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
+        return Ok(Decoded::still(image, full));
+    }
+    let mut d = decode_still(e, DecodeFor::Viewer { max_long, all_frames })?;
     if d.frames.is_empty() && !d.more && may_be_transparent(e) {
         checker_under(&mut d.image);
     }
@@ -196,45 +194,70 @@ fn may_be_transparent(e: &Entry) -> bool {
     !(e.decoded_by_mpv() || crate::media::JPEG.contains(&ext.as_str()) || crate::formats::RAW.contains(&ext.as_str()))
 }
 
-fn decode_image_raw(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
-    if e.decoded_by_mpv() {
-        let _slot = HEAVY.enter();
-        let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
-        return Ok(Decoded::still(image, full));
-    }
+/// JPEG crops need enough pixels on the short side; only the viewer fits
+/// the final picture and tries animation decoding before the generic path.
+enum DecodeFor {
+    Viewer { max_long: u32, all_frames: bool },
+    Square(u32),
+}
+
+fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
     let data = crate::book::read(&e.path)?;
     if data.is_empty() {
         bail!("empty file");
     }
+    let still = |b, full| {
+        let b = match purpose {
+            DecodeFor::Viewer { max_long, .. } => fit(b, max_long)?,
+            DecodeFor::Square(_) => b,
+        };
+        Ok(Decoded::still(b, full))
+    };
     if data.starts_with(&[0xFF, 0xD8])
         && let Ok((w, h)) = turbo::dimensions(&data)
-        && let Ok(b) = decode_jpeg(&data, max_long)
     {
-        // Orientations 5 to 8 turn the picture a quarter.
-        let full = if orient::jpeg_orientation(&data) >= 5 { (h, w) } else { (w, h) };
-        return Ok(Decoded::still(fit(b, max_long)?, full));
+        let min_long = match purpose {
+            DecodeFor::Viewer { max_long, .. } => max_long,
+            DecodeFor::Square(side) => {
+                let (long, short) = (w.max(h).max(1), w.min(h).max(1));
+                (side as u64 * long as u64).div_ceil(short as u64) as u32
+            }
+        };
+        if let Ok(b) = turbo::decode_scaled(&data, min_long) {
+            let b = crate::icc::correct(&data, b);
+            let orientation = orient::jpeg_orientation(&data);
+            // Orientations 5 to 8 turn the picture a quarter.
+            let full = if orientation >= 5 { (h, w) } else { (w, h) };
+            return still(orient::apply(b, orientation), full);
+        }
     }
-    if let Some(b) = decode_other(e, &data, max_long) {
+    let min_long = match purpose {
+        DecodeFor::Viewer { max_long, .. } => max_long,
+        DecodeFor::Square(side) => side * 2,
+    };
+    if let Some(b) = decode_other(e, &data, min_long) {
         let (b, full) = b?;
-        return Ok(Decoded::still(fit(b, max_long)?, full));
+        return still(b, full);
     }
     if crate::formats::is_webp(&data)
-        && let Some(r) = crate::formats::decode_webp(&data, max_long)
+        && let Some(r) = crate::formats::decode_webp(&data, min_long)
     {
         let (b, full) = r?;
         let (b, full) = orient::webp_upright(&data, crate::icc::correct(&data, b), full);
-        return Ok(Decoded::still(fit(b, max_long)?, full));
+        return still(b, full);
     }
     let _slot = HEAVY.enter();
-    if !all_frames && let Ok(Some((image, full))) = crate::anim::first(&data, max_long) {
-        return Ok(Decoded { image, full, frames: Vec::new(), more: true });
-    }
-    if let Ok(Some(a)) = crate::anim::decode(&data, max_long) {
-        return Ok(Decoded { image: a.frames[0].0.clone(), full: a.full, frames: a.frames, more: false });
+    if let DecodeFor::Viewer { max_long, all_frames } = purpose {
+        if !all_frames && let Ok(Some((image, full))) = crate::anim::first(&data, max_long) {
+            return Ok(Decoded { image, full, frames: Vec::new(), more: true });
+        }
+        if let Ok(Some(a)) = crate::anim::decode(&data, max_long) {
+            return Ok(Decoded { image: a.frames[0].0.clone(), full: a.full, frames: a.frames, more: false });
+        }
     }
     let b = decode_generic(&data)?;
     let full = (b.width, b.height);
-    Ok(Decoded::still(fit(b, max_long)?, full))
+    still(b, full)
 }
 
 /// Cuts the part `n` ([x0, y0, x1, y1] as fractions) out of `b` and scales
@@ -274,29 +297,7 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     if e.decoded_by_mpv() {
         return crate::mpv::grab_frame(&e.path, "0", side * 2);
     }
-    let data = crate::book::read(&e.path)?;
-    if data.is_empty() {
-        bail!("empty file");
-    }
-    if data.starts_with(&[0xFF, 0xD8])
-        && let Ok((w, h)) = turbo::dimensions(&data)
-    {
-        let (long, short) = (w.max(h).max(1), w.min(h).max(1));
-        let min_long = (side as u64 * long as u64).div_ceil(short as u64) as u32;
-        if let Ok(b) = decode_jpeg(&data, min_long) {
-            return Ok(b);
-        }
-    }
-    if let Some(b) = decode_other(e, &data, side * 2) {
-        return b.map(|(b, _)| b);
-    }
-    if crate::formats::is_webp(&data)
-        && let Some(r) = crate::formats::decode_webp(&data, side * 2)
-    {
-        return r.map(|(b, full)| orient::webp_upright(&data, crate::icc::correct(&data, b), full).0);
-    }
-    let _slot = HEAVY.enter();
-    decode_generic(&data)
+    decode_still(e, DecodeFor::Square(side)).map(|d| d.image)
 }
 
 /// SVG, camera raw and Photoshop files, by extension (None for others).
@@ -457,6 +458,61 @@ mod tests {
 mod orientation_tests {
     use super::*;
     use crate::library::tests::entry;
+
+    #[test]
+    fn characterization_viewer_and_square_keep_distinct_decode_sizes() {
+        let dir = std::env::temp_dir().join(format!("rosier-decode-sizes-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for (w, h) in [(80, 40), (40, 80)] {
+            for ext in ["jpg", "png"] {
+                let path = dir.join(format!("{w}x{h}.{ext}"));
+                image::RgbImage::new(w, h).save(&path).unwrap();
+                let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+                let d = decode_image(&e, 17).unwrap();
+                assert_eq!(d.full, (w, h));
+                assert_eq!((d.image.width, d.image.height), if w > h { (17, 9) } else { (9, 17) });
+                assert!(d.frames.is_empty() && !d.more);
+                let b = decode_for_square(&e, 17).unwrap();
+                let expected = if ext == "png" {
+                    (w, h)
+                } else if w > h {
+                    (40, 20)
+                } else {
+                    (20, 40)
+                };
+                assert_eq!((b.width, b.height), expected, "{ext}: {w}x{h}");
+                let small = decode_image(&e, 100).unwrap();
+                assert_eq!((small.image.width, small.image.height), (w, h));
+                let square = generate(&e, 17).unwrap();
+                assert_eq!((square.width, square.height), (17, 17));
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn characterization_malformed_jpeg_falls_back_to_generic() {
+        let dir = std::env::temp_dir().join(format!("rosier-jpeg-fallback-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("broken.jpg");
+        let mut data = crate::formats::tests::jpeg(80, 40);
+        // Stray bytes after the first segment: TurboJPEG's header
+        // warning rejects the fast path, but the generic decoder can read it.
+        let next = 4 + u16::from_be_bytes([data[4], data[5]]) as usize;
+        data.splice(next..next, [0x12, 0x34]);
+        assert!(turbo::dimensions(&data).is_err());
+        let expected = decode_generic(&data).unwrap();
+        fs::write(&path, &data).unwrap();
+        let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+        let b = decode_for_square(&e, 17).unwrap();
+        assert_eq!((b.width, b.height), (80, 40));
+        assert_eq!(b.pixels, expected.pixels);
+        let d = decode_image(&e, 17).unwrap();
+        assert_eq!(d.full, (80, 40));
+        assert_eq!((d.image.width, d.image.height), (17, 9));
+        assert_eq!(d.image.pixels, fit(expected, 17).unwrap().pixels);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn regression_still_webp_is_upright_in_viewer_and_thumbnail() {
