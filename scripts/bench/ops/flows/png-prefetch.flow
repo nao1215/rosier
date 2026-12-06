@@ -1,0 +1,11 @@
+library @LIB@/png
+launch @LIB@/png/000.png
+startup startup.png.cold
+op png.prefetch.first-next key Right
+repeat 2
+  wait 1000
+  op png.prefetch.next key Right
+end
+repeat 2
+  op png.prefetch.previous key Left
+end

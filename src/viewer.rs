@@ -65,7 +65,16 @@ pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyh
     let strip = glass::strip(&d.image);
     let (full, partial) = (d.full, d.more);
     let image = render_decoded(d).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
-    Ok(Ready { entry: i, long, image, strip, full, partial })
+    Ok(Ready {
+        entry: i,
+        long,
+        image,
+        strip,
+        full,
+        partial,
+        #[cfg(feature = "devtools")]
+        complete: true,
+    })
 }
 
 /// Decodes the pages of a book view and puts them side by side.
@@ -75,6 +84,8 @@ pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32) 
     // read leaves the other shown; only when none can is it an error.
     let (each, failed): (Vec<_>, Vec<_>) =
         pages.par_iter().map(|e| thumb::decode_image(e, long)).collect::<Vec<_>>().into_iter().partition(Result::is_ok);
+    #[cfg(feature = "devtools")]
+    let complete = failed.is_empty();
     if each.is_empty()
         && let Some(Err(e)) = failed.into_iter().next()
     {
@@ -100,7 +111,16 @@ pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32) 
     let image = crate::book::join_pages(decoded, rtl);
     let strip = glass::strip(&image);
     let image = to_render_image(image).ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
-    Ok(Ready { entry: usize::MAX, long, image, strip, full, partial: false })
+    Ok(Ready {
+        entry: usize::MAX,
+        long,
+        image,
+        strip,
+        full,
+        partial: false,
+        #[cfg(feature = "devtools")]
+        complete,
+    })
 }
 
 /// What a decoded book view shows: its pages, direction and size.
@@ -141,7 +161,7 @@ impl Rosier {
                                     return false;
                                 };
                                 match msg {
-                                    crate::video::Msg::Frame(b, _) => {
+                                    crate::video::Msg::Frame { image: b, .. } => {
                                         if let Some(image) = to_render_image(b) {
                                             swap_image(&mut p.motion_frame, image, cx);
                                         }
@@ -180,6 +200,8 @@ impl Rosier {
             && !pane.is_ready(entry)
         {
             let r = Ready {
+                #[cfg(feature = "devtools")]
+                complete: true,
                 entry,
                 long: pane.decoded_long,
                 image: image.clone(),
@@ -215,6 +237,8 @@ impl Rosier {
         pane.scroll = 0.0;
         pane.invalidate();
         pane.preview_busy = false;
+        #[cfg(feature = "devtools")]
+        crate::optrace::reset(pane);
         pane.shown_at = Instant::now();
         let generation = pane.generation;
         let Some(entry_ix) = pane.current() else { return };
@@ -389,6 +413,8 @@ impl Rosier {
 
     /// Puts a decoded picture on screen in pane `ix`.
     pub(crate) fn show_ready(&mut self, ix: usize, r: Ready, cx: &mut Context<Self>) {
+        #[cfg(feature = "devtools")]
+        crate::optrace::decoded(self, ix, &r);
         let pane = &mut self.panes[ix];
         pane.shown = Some(r.entry);
         pane.decoded_long = r.long;
@@ -492,6 +518,10 @@ impl Rosier {
     /// Decodes the picture pane `ix` shows next, so stepping forward (by
     /// key, button or slideshow) shows it at once.
     pub(crate) fn prefetch(&mut self, ix: usize, cx: &mut Context<Self>) {
+        #[cfg(feature = "devtools")]
+        if crate::optrace::no_prefetch() {
+            return;
+        }
         let pane = &mut self.panes[ix];
         let Some(next) = pane.peek_next(&mut self.rng).and_then(|p| pane.items.get(p).copied()) else { return };
         let long = view_long(pane);
@@ -678,6 +708,8 @@ impl Rosier {
     /// Decodes pane `ix`'s picture again with a long side of `need`, after
     /// zooming in past what was decoded.
     pub(crate) fn sharpen(&mut self, ix: usize, need: u32, cx: &mut Context<Self>) {
+        #[cfg(feature = "devtools")]
+        crate::optrace::sharpen_started(&mut self.panes[ix]);
         let p = &self.panes[ix];
         let Some(i) = p.current() else { return };
         let generation = p.generation;
@@ -697,6 +729,8 @@ impl Rosier {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let Some(pane) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
+                #[cfg(feature = "devtools")]
+                crate::optrace::sharpen_finished(pane, need, res.is_ok());
                 if let Ok(image) = res {
                     swap_image(&mut pane.frame, image, cx);
                     pane.partial = false;
@@ -875,6 +909,10 @@ impl Rosier {
     /// Decodes the next view of pane `ix`'s book ahead, so turning the page
     /// shows it at once.
     pub(crate) fn prefetch_spread(&mut self, ix: usize, cx: &mut Context<Self>) {
+        #[cfg(feature = "devtools")]
+        if crate::optrace::no_prefetch() {
+            return;
+        }
         let p = &self.panes[ix];
         let Some(layout) = p.layout else { return };
         let (start, n) = match &p.book {

@@ -21,6 +21,8 @@ mod media;
 mod meta;
 mod motion;
 mod mpv;
+#[cfg(feature = "devtools")]
+mod optrace;
 mod orient;
 mod pane;
 mod pip;
@@ -112,6 +114,8 @@ fn trim_memory() {
 }
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(feature = "devtools")]
+    optrace::init()?;
     trim_memory();
     env_logger::init();
     let initial = match parse_args(std::env::args().skip(1).collect()) {
@@ -166,6 +170,8 @@ fn main() -> anyhow::Result<()> {
                 window.focus(&view.read(cx).focus);
                 #[cfg(feature = "devtools")]
                 app::report_busy(&view, cx);
+                #[cfg(feature = "devtools")]
+                optrace::attach(cx);
                 view
             },
         )

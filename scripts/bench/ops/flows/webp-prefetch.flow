@@ -1,0 +1,11 @@
+library @LIB@/webp
+launch @LIB@/webp/000.webp
+startup startup.webp.cold
+op webp.prefetch.first-next key Right
+repeat 2
+  wait 1000
+  op webp.prefetch.next key Right
+end
+repeat 2
+  op webp.prefetch.previous key Left
+end

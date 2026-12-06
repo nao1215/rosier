@@ -1802,6 +1802,8 @@ fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
         strip: b,
         full: (8, 8),
         partial: false,
+        #[cfg(feature = "devtools")]
+        complete: true,
     }
 }
 

@@ -20,6 +20,8 @@ const READY_MAX: usize = 3;
 
 /// A decoded picture that can be shown at once.
 pub struct Ready {
+    #[cfg(feature = "devtools")]
+    pub complete: bool,
     /// Entry index.
     pub entry: usize,
     /// Long side it was decoded at.
@@ -42,6 +44,8 @@ pub enum PaneSource {
 }
 
 pub struct Pane {
+    #[cfg(feature = "devtools")]
+    pub trace: crate::optrace::PaneTrace,
     pub source: Option<PaneSource>,
     /// Entry indices to play, in order.
     pub items: Vec<usize>,
@@ -219,6 +223,8 @@ impl Pane {
 
     pub fn empty() -> Self {
         Pane {
+            #[cfg(feature = "devtools")]
+            trace: crate::optrace::PaneTrace::default(),
             source: None,
             listed: false,
             items: Vec::new(),

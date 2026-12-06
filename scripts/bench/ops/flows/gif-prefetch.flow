@@ -1,0 +1,11 @@
+library @LIB@/gif
+launch @LIB@/gif/000.gif
+startup startup.gif.cold
+op gif.prefetch.first-next key Right
+repeat 2
+  wait 1000
+  op gif.prefetch.next key Right
+end
+repeat 2
+  op gif.prefetch.previous key Left
+end

@@ -1,0 +1,11 @@
+library @LIB@/svg
+launch @LIB@/svg/000.svg
+prefetch off
+op svg.no-prefetch.first-next key Right
+repeat 2
+  wait 1000
+  op svg.no-prefetch.next key Right
+end
+repeat 2
+  op svg.no-prefetch.previous key Left
+end
