@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Vertical scroll stops decoding an animated page again once its requested size has been tried, where the animation memory limit could keep it smaller and trigger the same decode endlessly.
+- Zoomed pictures in a recreated split pane ignore late full-resolution decodes and detail cut-outs from the pane that closed, where matching entry indices could let old pixels into the new pane.
+- Switching to vertical scroll keeps the previous picture ready for reuse, where its GPU image was released even though it remained in the ready cache.
+- Refreshing the library during a fade keeps the fading picture uploaded, where clearing the ready caches could release an image still used by the fade.
+- Vertical scroll in a recreated split pane ignores late pages from the pane that closed, where a request for the same path could replace the new pane's page and clear its pending decode.
 - Pictures let go of during a key press or mouse event leave the window's GPU memory: the full-detail cut-out once zoom returns to fit, a picture that finished fading, the frame of a video tile preview when the pointer leaves it, a seek preview when the next video starts, a vertical-scroll page that arrives after the view moved on, and a replaced seek preview. They were released while the window was being updated, which removed them only from other windows, so each stayed until the viewer quit.
 - In vertical scroll, a page taller than most (such as a long strip or a narrow page) is decoded again once its shape is known, where it stayed at the size guessed for an ordinary page and showed slightly soft: a 600 × 900 page was drawn 860 pixels tall from an 813-pixel decode.
 - Files in a folder that cannot be read (no permission, an I/O error) are no longer marked missing on a rescan, which hid them and dropped them from the library; they stay as they were, and the rest of the folder is still indexed. A file deleted while the folder is read is simply gone. A source folder that is not there at all (a disk taken out) still hides its items until it is back.
