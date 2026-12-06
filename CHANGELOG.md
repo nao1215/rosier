@@ -24,6 +24,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - An MPEG-TS video with a single keyframe plays from the start, where it showed nothing.
+- Reducing the split closes menus belonging to panes that went away, where an open fit or book menu could crash the viewer.
+- A book still opening when files before it disappear keeps opening the same book, where the changed list could make it crash.
+- Video tile previews stop when the library changes, where a delayed preview could play the wrong tile or crash after a file disappeared.
+- Deleting the shown photo loads the replacement photo's own pixels, where the old photo could be cached under the replacement's name.
+- Adding a parent of a source folder combines their files and keeps favorites, stars and playback history, where every later scan of the parent could fail.
+- Removing the playing video or book from the library or favorites opens the next item (paused while the library is on screen), where selection moved on while the old video or pages stayed.
+- A picture decoded ahead while the library changes follows its file, where the next picture could show a deleted file's pixels.
+- Recreating a split pane ignores work left over from the pane that closed, where a late image could replace the new pane's picture.
+- Graphics memory no longer grows while browsing. Pictures let go of during a key press or a click (stepping through pictures, turning book pages, closing split panes) were never freed from the main window.
+- A seek preview that cannot read its video waits for the pointer to move to another time, where it kept trying in the background.
+- Closing picture in picture while the library is open pauses the videos, where they kept playing out of sight.
+- Still WebP pictures with an EXIF rotation show upright in the viewer and thumbnails, where they lay sideways with their width and height reversed.
+- Zooming a camera RAW preview uses its original upright dimensions, where a reduced decode made actual size too small.
 - The keyboard shortcuts no longer scroll when they fit the window, and the wheel over them or over the sponsor dialog no longer scrolls the library underneath.
 
 - Two pages side by side in a folder pair only pictures: a video or a book among them stands alone, where turning the pages skipped it, and opening it showed the picture before it instead. The same in vertical scroll, where a video's row now plays it.

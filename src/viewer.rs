@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use gpui::{Context, RenderImage};
 
-use crate::app::{FADE, Rosier, drop_images, render_decoded, swap_image, to_render_image};
+use crate::app::{FADE, Rosier, Screen, drop_images, render_decoded, swap_image, to_render_image};
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, Ready};
 use crate::video::Video;
@@ -213,7 +213,8 @@ impl Rosier {
         }
         pane.drag = None;
         pane.scroll = 0.0;
-        pane.generation += 1;
+        pane.invalidate();
+        pane.preview_busy = false;
         pane.shown_at = Instant::now();
         let generation = pane.generation;
         let Some(entry_ix) = pane.current() else { return };
@@ -223,10 +224,20 @@ impl Rosier {
         }
         if !self.open_book(ix, entry_ix) {
             let path = entry.path.clone();
+            #[cfg(test)]
+            let gate = self.test_gates.get("book").cloned();
             cx.spawn(async move |this, cx| {
-                let res = cx.background_executor().spawn(async move { crate::book::pages(&path) }).await;
+                let work_path = path.clone();
+                let res = cx.background_executor().spawn(async move { crate::book::pages(&work_path) }).await;
+                #[cfg(test)]
+                if let Some(gate) = gate {
+                    let _ = gate.recv().await;
+                }
                 let _ = this.update(cx, |this, cx| {
                     let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
+                    let Some(entry_ix) = p.current().filter(|&i| this.lib.path(i) == Some(path.as_path())) else {
+                        return;
+                    };
                     match res {
                         Ok(pages) => {
                             p.book = Some((entry_ix, Arc::new(pages)));
@@ -246,6 +257,10 @@ impl Rosier {
         if self.show_book(ix, generation, cx) {
             return;
         }
+        // A pane behind the library (its file went in a rescan) gets its
+        // next video paused, as going to the library paused the one before;
+        // going back to the player resumes it.
+        let hidden = self.screen != Screen::Split && self.pip.is_none();
         let pane = &mut self.panes[ix];
         match entry.kind {
             Kind::Book => pane.error = Some(i18n::t("pane.error").into()),
@@ -256,6 +271,7 @@ impl Rosier {
                     self.show_ready(ix, r, cx);
                     self.prefetch(ix, cx);
                 } else {
+                    let path = entry.path.clone();
                     cx.spawn(async move |this, cx| {
                         let res = match early {
                             Some(e) => {
@@ -271,11 +287,13 @@ impl Rosier {
                             }
                         };
                         let _ = this.update(cx, |this, cx| {
-                            if this.panes.get(ix).is_none_or(|p| p.generation != generation) {
+                            let Some(p) = this.panes.get(ix).filter(|p| p.generation == generation) else { return };
+                            let Some(entry) = p.current().filter(|&i| this.lib.path(i) == Some(path.as_path())) else {
                                 return;
-                            }
+                            };
                             match res {
-                                Ok(r) => {
+                                Ok(mut r) => {
+                                    r.entry = entry;
                                     // The early picture can be smaller than a
                                     // large screen needs: shown now, sharpened.
                                     let short = r.long < long;
@@ -300,7 +318,7 @@ impl Rosier {
                 match Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start) {
                     Ok((video, rx)) => {
                         video.set_target(pane.px_size.0, pane.px_size.1);
-                        video.set_paused(pane.paused);
+                        video.set_paused(pane.paused || hidden);
                         pane.video = Some(video);
                         pane.tracks.clear();
                         pane.chapters.clear();
@@ -382,14 +400,22 @@ impl Rosier {
         // The picture before fades out over the new one; one that was
         // still fading is let go.
         // Only a slideshow fades; a picture the user steps to shows at once.
-        let fading_out = old.filter(|_| self.fade && pane.zoom <= 1.0 && pane.auto_step).map(|o| (o, Instant::now()));
         let mut gone: Vec<Arc<RenderImage>> = Vec::new();
-        if let Some((o, _)) = std::mem::replace(&mut pane.fade_from, fading_out) {
+        let fading_out = if self.fade && pane.zoom <= 1.0 && pane.auto_step {
+            old.map(|o| (o, Instant::now()))
+        } else {
+            gone.extend(old);
+            None
+        };
+        if let Some((o, _)) = std::mem::replace(&mut pane.fade_from, fading_out)
+            && !gone.iter().any(|i| Arc::ptr_eq(i, &o))
+        {
             gone.push(o);
         }
         let ready = &pane.ready;
         gone.retain(|o| {
             !ready.iter().any(|k| Arc::ptr_eq(&k.image, o))
+                && !pane.book_ready.iter().any(|(_, k)| Arc::ptr_eq(&k.image, o))
                 && !pane.fade_from.as_ref().is_some_and(|(f, _)| Arc::ptr_eq(f, o))
                 && !pane.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, o))
         });
@@ -473,13 +499,29 @@ impl Rosier {
         if Some(next) == pane.current() || pane.is_ready(next) || entry.kind != Kind::Image {
             return;
         }
+        let generation = pane.generation;
+        let current = pane.current().and_then(|i| self.lib.path(i)).map(std::path::Path::to_path_buf);
         let entry = entry.clone();
+        let path = entry.path.clone();
+        #[cfg(test)]
+        let gate = self.test_gates.remove("prefetch");
         cx.spawn(async move |this, cx| {
             let res = cx.background_executor().spawn(async move { decode_ready(&entry, next, long) }).await;
+            #[cfg(test)]
+            if let Some(gate) = gate {
+                let _ = gate.recv().await;
+            }
             let _ = this.update(cx, |this, cx| {
-                if let (Ok(r), Some(pane)) = (res, this.panes.get_mut(ix))
-                    && pane.items.contains(&next)
+                #[cfg(test)]
                 {
+                    this.test_prefetch_completed += 1;
+                }
+                if let (Ok(mut r), Some(pane)) = (res, this.panes.get_mut(ix))
+                    && pane.generation == generation
+                    && pane.current().and_then(|i| this.lib.path(i)) == current.as_deref()
+                    && let Some(next) = pane.items.iter().copied().find(|&i| this.lib.path(i) == Some(path.as_path()))
+                {
+                    r.entry = next;
                     let evicted = pane.keep(r);
                     drop_images(evicted, cx);
                 }

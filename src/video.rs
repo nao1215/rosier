@@ -92,6 +92,11 @@ impl Video {
         let _ = self.player.set("mute", if muted { "yes" } else { "no" });
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_paused(&self) -> bool {
+        self.player.get_flag("pause") == Some(true)
+    }
+
     pub fn set_paused(&self, paused: bool) {
         let _ = self.player.set("pause", if paused { "yes" } else { "no" });
     }

@@ -116,10 +116,21 @@ fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static DROPPED_IMAGES: std::cell::RefCell<Vec<gpui::ImageId>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 pub(crate) fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
-    for image in images {
-        cx.drop_image(image, None);
-    }
+    // During an event the active window is outside App's window map.
+    // Wait until it is back so its atlas is freed along with the others.
+    cx.defer(move |cx| {
+        for image in images {
+            #[cfg(test)]
+            DROPPED_IMAGES.with_borrow_mut(|v| v.push(image.id));
+            cx.drop_image(image, None);
+        }
+    });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -136,6 +147,12 @@ pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
 }
 
 pub struct Rosier {
+    #[cfg(test)]
+    pub(crate) test_prefetch_completed: usize,
+    #[cfg(test)]
+    pub(crate) test_seek_requests: usize,
+    #[cfg(test)]
+    pub(crate) test_gates: HashMap<&'static str, async_channel::Receiver<()>>,
     pub(crate) db_path: PathBuf,
     pub(crate) lib: Library,
     /// True once the index has been read the first time.
@@ -321,6 +338,12 @@ impl Rosier {
         })
         .detach();
         let mut this = Self {
+            #[cfg(test)]
+            test_prefetch_completed: 0,
+            #[cfg(test)]
+            test_seek_requests: 0,
+            #[cfg(test)]
+            test_gates: HashMap::new(),
             db_path,
             lib: Library::default(),
             loaded: false,
@@ -652,17 +675,26 @@ impl Rosier {
         p.preview_busy = true;
         let path = self.lib.entries[i].path.clone();
         let generation = p.generation;
+        #[cfg(test)]
+        let gate = {
+            self.test_seek_requests += 1;
+            self.test_gates.get("seek").cloned()
+        };
         cx.spawn(async move |this, cx| {
             let grabbed = cx
                 .background_executor()
                 .spawn(async move { crate::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) })
                 .await;
+            #[cfg(test)]
+            if let Some(gate) = gate {
+                let _ = gate.recv().await;
+            }
             let _ = this.update(cx, |this, cx| {
                 let Some(p) = this.panes.get_mut(ix) else { return };
-                p.preview_busy = false;
                 if p.generation != generation {
                     return;
                 }
+                p.preview_busy = false;
                 if let Some(image) = grabbed.ok().and_then(to_render_image)
                     && let Some((_, old)) = p.preview.replace((key, image))
                 {
@@ -670,7 +702,9 @@ impl Rosier {
                 }
                 // The pointer moved on while this one was grabbed.
                 let now = p.seek_hover;
-                this.hover_seek(ix, now, cx);
+                if now.is_some_and(|f| crate::pane::preview_second(f, p.time.1) as u32 != key) {
+                    this.hover_seek(ix, now, cx);
+                }
             });
         })
         .detach();
@@ -690,10 +724,14 @@ impl Rosier {
         self.tile_hovered = i;
         let Some(i) = i else { return };
         let seq = self.tile_hover_seq;
+        let path = self.lib.entries[i].path.clone();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(TILE_PLAY_DELAY).await;
             let _ = this.update(cx, |this, cx| {
-                if this.tile_hover_seq == seq && this.screen == Screen::Browse {
+                if this.tile_hover_seq == seq
+                    && this.screen == Screen::Browse
+                    && this.lib.path(i) == Some(path.as_path())
+                {
                     this.start_tile_play(i, side_px, cx);
                 }
             });
@@ -1146,7 +1184,8 @@ impl Rosier {
 
     /// Applies `update` to the library. The selection and the panes keep
     /// pointing at the same files.
-    fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
+    pub(crate) fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
+        self.hover_tile(None, 0, cx);
         let old_current: Vec<Option<PathBuf>> = self.panes.iter().map(|p| self.current_path(p)).collect();
         let old_items: Vec<Option<Vec<PathBuf>>> = self
             .panes
@@ -1171,17 +1210,18 @@ impl Rosier {
         self.selected = old_selected.and_then(|p| self.lib.find(&p));
         let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
         for (ix, (current, kept)) in old_current.into_iter().zip(old_items).enumerate() {
-            let on_screen = self.panes[ix].shown.is_some();
+            let shown = self.panes[ix].shown.and_then(|i| old.get(i)).map(|e| e.path.clone());
             drop_images(self.panes[ix].clear_ready(), cx);
             let moved = self.refresh_pane_items(ix, current, kept);
             let p = &mut self.panes[ix];
-            p.shown = if on_screen { p.current() } else { None };
+            p.shown = shown.and_then(|path| self.lib.find(&path));
             // The file shown went: show what took its place. Otherwise the
             // pictures decoded ahead were dropped with the old list; the
             // next one is decoded again.
-            if moved && on_screen {
+            if moved {
+                p.shown = None;
                 self.load_current(ix, cx);
-            } else if on_screen {
+            } else if p.shown.is_some() {
                 self.prefetch(ix, cx);
             }
         }
@@ -1412,7 +1452,8 @@ impl Rosier {
         for ix in 0..self.panes.len() {
             if self.panes[ix].source == Some(PaneSource::Favorites) {
                 let cur = self.current_path(&self.panes[ix]);
-                if self.refresh_pane_items(ix, cur, None) && self.panes[ix].shown.is_some() {
+                if self.refresh_pane_items(ix, cur, None) {
+                    self.panes[ix].shown = None;
                     self.load_current(ix, cx);
                 }
             }
@@ -1733,10 +1774,27 @@ impl Rosier {
 
     pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
         self.split = n;
+        for slot in [
+            &mut self.fit_menu,
+            &mut self.book_menu,
+            &mut self.speed_menu,
+            &mut self.track_menu,
+            &mut self.stars_open,
+            &mut self.picking_for,
+            &mut self.hover_pane,
+        ] {
+            if slot.is_some_and(|ix| ix >= n) {
+                *slot = None;
+            }
+        }
+        if self.interval_held.is_some_and(|(ix, _, _)| ix >= n) {
+            self.interval_held = None;
+        }
+        if self.open_when_found.as_ref().is_some_and(|(_, ix)| *ix >= n) {
+            self.open_when_found = None;
+        }
         for mut p in self.panes.drain(n.min(self.panes.len())..) {
-            let mut images = p.clear_ready();
-            images.extend([p.frame, p.glass].into_iter().flatten());
-            drop_images(images, cx);
+            drop_images(p.take_images(), cx);
         }
         while self.panes.len() < n {
             self.panes.push(Pane::empty());
@@ -1769,7 +1827,7 @@ impl Rosier {
         cx.notify();
     }
 
-    fn pause_videos(&self) {
+    pub(crate) fn pause_videos(&self) {
         // Picture in picture keeps everything playing.
         if self.pip.is_some() {
             return;

@@ -15,7 +15,8 @@ use crate::ui_controls::PILL_H;
 impl Rosier {
     /// The fit menu: how the picture fills the pane, one choice a line.
     pub(crate) fn fit_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let current = self.panes[ix].fit;
+        let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
+        let current = pane.fit;
         self.menu_panel("fit-menu", ix, 220.0, true, cx, |this| this.fit_menu = None)
             .children(pane::Fit::ALL.into_iter().map(|f| {
                 let label = t(match f {
@@ -64,7 +65,7 @@ impl Rosier {
     /// which way the pages read.
     pub(crate) fn book_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         use crate::book::Layout;
-        let pane = &self.panes[ix];
+        let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
         let cur = pane.layout;
         let base = cur.unwrap_or_default();
         let mut rows: Vec<(&str, bool, Option<Layout>)> = Vec::new();
@@ -104,7 +105,8 @@ impl Rosier {
 
     /// The speeds a video plays at, above the controls.
     pub(crate) fn speed_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let current = self.panes[ix].speed;
+        let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
+        let current = pane.speed;
         self.menu_panel("speed-menu", ix, 120.0, false, cx, |this| this.speed_menu = None)
             .children(pane::SPEEDS.into_iter().enumerate().map(|(k, s)| {
                 menu_row(format!("speed-{ix}-{k}").into(), format!("{s}×"), s == current).on_click(cx.listener(
@@ -120,7 +122,8 @@ impl Rosier {
 
     /// The audio and subtitle list, above the controls.
     pub(crate) fn track_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let tracks = &self.panes[ix].tracks;
+        let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
+        let tracks = &pane.tracks;
         let row = menu_row;
         let heading =
             |k: &'static str| div().px_2().pt_1().pb_0p5().text_xs().text_color(theme::text_faint()).child(t(k));

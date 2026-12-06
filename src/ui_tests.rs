@@ -1745,3 +1745,382 @@ fn a_speed_chosen_from_the_menu_plays_the_videos_after_it(cx: &mut TestAppContex
     h.update(|r, _| r.panes[0].step_speed(0));
     assert_eq!(h.read(|r| r.panes[0].speed), 1.0);
 }
+
+#[gpui::test]
+fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    h.update(|r, cx| {
+        r.set_split(4, cx);
+        r.fit_menu = Some(3);
+        r.book_menu = Some(3);
+        r.speed_menu = Some(3);
+        r.track_menu = Some(3);
+        r.stars_open = Some(3);
+        r.picking_for = Some(3);
+        r.hover_pane = Some(3);
+        r.set_split(1, cx);
+        assert!(
+            [r.fit_menu, r.book_menu, r.speed_menu, r.track_menu, r.stars_open, r.picking_for, r.hover_pane]
+                .iter()
+                .all(Option::is_none)
+        );
+    });
+}
+
+#[gpui::test]
+fn regression_recreated_pane_rejects_old_generation(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.load_current(1, cx);
+        let old = r.panes[1].generation;
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+        r.load_current(1, cx);
+        assert_ne!(old, r.panes[1].generation);
+        assert!(!r.on_video(1, old, crate::video::Msg::Failed, cx));
+        assert!(r.panes[1].error.is_none());
+    });
+}
+
+fn remove_from_library(r: &mut Rosier, path: &Path, cx: &mut gpui::Context<Rosier>) {
+    r.replace_library(
+        |lib| {
+            let items = lib.entries.iter().filter(|e| e.path != path).cloned().collect();
+            lib.set_index(crate::library::Index::build(&lib.sources, items));
+        },
+        cx,
+    );
+}
+
+fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
+    let b = crate::turbo::Bgra { width: 8, height: 8, pixels: [value, value, value, 255].repeat(64) };
+    crate::pane::Ready {
+        entry,
+        long: 1280,
+        image: crate::app::to_render_image(b.clone()).unwrap(),
+        strip: b,
+        full: (8, 8),
+        partial: false,
+    }
+}
+
+#[gpui::test]
+fn regression_deleted_photo_does_not_relabel_old_pixels(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        let i = r.lib.entries.iter().position(|e| e.path.ends_with("img_1.jpg")).unwrap();
+        r.play_in_pane(0, i, cx);
+    });
+    assert!(h.wait_frame(0));
+    let (removed, old) = h.read(|r| {
+        (r.lib.path(r.panes[0].current().unwrap()).unwrap().to_path_buf(), r.panes[0].frame.clone().unwrap())
+    });
+    h.update(|r, cx| {
+        r.panes[0].clear_ready();
+        r.panes[0].decoded_long = u32::MAX;
+        remove_from_library(r, &removed, cx);
+    });
+    assert!(
+        h.wait_for(|r| {
+            let p = &r.panes[0];
+            (p.shown == p.current() && p.frame.is_some()).then_some(())
+        })
+        .is_some()
+    );
+    assert!(
+        h.read(|r| r.panes[0].frame.as_ref().unwrap().as_bytes(0) != old.as_bytes(0)),
+        "replacement must have its own pixels"
+    );
+}
+
+#[gpui::test]
+fn regression_pending_book_follows_its_path(cx: &mut TestAppContext) {
+    let dir = TempDir::new("pending-book");
+    let src = dir.0.join("books");
+    std::fs::create_dir_all(&src).unwrap();
+    picture(&src.join("a.png"), 8, 8, 1);
+    let page = std::fs::read(src.join("a.png")).unwrap();
+    crate::book::tests::zip_of(&src.join("z.cbz"), &[("1.png", &page)]);
+    // The library keeps canonical paths (/private/var on macOS, \\?\ on Windows).
+    let src = src.canonicalize().unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    let (tx, rx) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.test_gates.insert("book", rx);
+        let i = r.lib.find(&src.join("z.cbz")).unwrap();
+        r.play_in_pane(0, i, cx);
+    });
+    h.update(|r, cx| remove_from_library(r, &src.join("a.png"), cx));
+    tx.close();
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().map(|b| b.0)).is_some());
+    assert_eq!(h.read(|r| r.panes[0].book.as_ref().unwrap().0), 0);
+    assert!(h.wait_frame(0));
+}
+
+#[gpui::test]
+fn regression_late_prefetch_cannot_fill_another_files_slot(cx: &mut TestAppContext) {
+    let dir = TempDir::new("prefetch");
+    let src = dir.0.join("pictures");
+    for (n, v) in [("a.png", 0), ("b.png", 80), ("c.png", 160)] {
+        picture(&src.join(n), 8, 8, v);
+    }
+    let src = src.canonicalize().unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    let (tx, rx) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.test_gates.insert("prefetch", rx);
+        r.play_in_pane(0, 0, cx);
+    });
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| remove_from_library(r, &src.join("b.png"), cx));
+    assert!(h.wait_for(|r| r.panes[0].is_ready(1).then_some(())).is_some());
+    let completed = h.read(|r| r.test_prefetch_completed);
+    tx.close();
+    assert!(h.wait_for(|r| (r.test_prefetch_completed > completed).then_some(())).is_some());
+    h.keys("right");
+    let expected = crate::thumb::decode_image(
+        &crate::library::tests::entry(3, src.join("c.png").to_str().unwrap(), crate::media::Kind::Image, 1, 1),
+        1280,
+    )
+    .unwrap()
+    .image;
+    assert!(h.wait_for(|r| (r.panes[0].shown == Some(1)).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.panes[0].frame.as_ref().unwrap().as_bytes(0).unwrap().to_vec()), expected.pixels);
+}
+
+#[gpui::test]
+fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    h.update(|r, cx| {
+        r.screen = Screen::Browse;
+        r.lib.set_index(crate::library::Index::build(
+            &[],
+            vec![crate::library::tests::entry(1, "/missing.webm", crate::media::Kind::Video, 1, 1)],
+        ));
+        r.hover_tile(Some(0), 96, cx);
+        remove_from_library(r, Path::new("/missing.webm"), cx);
+        assert!(r.tile_hovered.is_none());
+    });
+    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    h.settle();
+    assert!(h.read(|r| r.tile_play.is_none()));
+}
+
+#[gpui::test]
+fn regression_removed_book_reloads_without_a_shown_photo(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    for favorites in [false, true] {
+        h.update(|r, cx| {
+            let items: Vec<_> = r
+                .lib
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.path.parent().is_some_and(|p| p.ends_with("trip")))
+                .map(|(i, _)| i)
+                .collect();
+            let i = items[0];
+            if favorites {
+                for &i in &items {
+                    if !r.lib.is_favorite(i) {
+                        r.lib.toggle_favorite(i);
+                    }
+                }
+                r.scope = Scope::Favorites;
+            }
+            r.play_in_pane(0, i, cx);
+            r.set_layout(0, Some(crate::book::Layout::default()), cx);
+        });
+        assert!(h.wait_frame(0));
+        let old = h.read(|r| r.panes[0].generation);
+        h.update(|r, cx| {
+            assert!(r.panes[0].shown.is_none());
+            let i = r.panes[0].current().unwrap();
+            if favorites {
+                r.toggle_favorite(i, cx);
+            } else {
+                let path = r.lib.path(i).unwrap().to_path_buf();
+                remove_from_library(r, &path, cx);
+            }
+            assert_ne!(r.panes[0].generation, old, "a displaced book must reload");
+            assert!(!r.on_video(0, old, crate::video::Msg::Ended, cx));
+        });
+    }
+}
+
+#[gpui::test]
+fn regression_manual_pages_evict_only_unowned_frames(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    let id = h.update(|r, cx| {
+        let old = ready_color(0, 10);
+        let id = old.image.id;
+        r.show_ready(0, old, cx);
+        r.panes[0].shown = None;
+        crate::app::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        r.show_ready(0, ready_color(0, 20), cx);
+        id
+    });
+    assert!(crate::app::DROPPED_IMAGES.with_borrow(|v| v.contains(&id)));
+    let id = h.update(|r, cx| {
+        let cached = ready_color(0, 30);
+        let id = cached.image.id;
+        r.panes[0].frame = Some(cached.image.clone());
+        r.panes[0].book_ready.push(((vec![], false, 1280), cached));
+        crate::app::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        r.show_ready(0, ready_color(0, 40), cx);
+        id
+    });
+    assert!(!crate::app::DROPPED_IMAGES.with_borrow(|v| v.contains(&id)));
+}
+
+#[gpui::test]
+fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    let images = h.update(|r, cx| {
+        r.set_split(2, cx);
+        let images: Vec<_> = (0..9).map(|i| ready_color(0, i).image).collect();
+        let p = &mut r.panes[1];
+        p.frame = Some(images[0].clone());
+        p.glass = Some(images[1].clone());
+        p.fade_from = Some((images[2].clone(), Instant::now()));
+        p.detail = Some((images[3].clone(), [0.0; 4]));
+        p.preview = Some((0, images[4].clone()));
+        p.motion_frame = Some(images[5].clone());
+        p.strip.push(crate::pane::StripPage {
+            path: PathBuf::new(),
+            image: images[6].clone(),
+            glass: ready_color(0, 0).strip,
+            full: (8, 8),
+        });
+        p.ready.push(crate::pane::Ready { image: images[7].clone(), ..ready_color(0, 0) });
+        p.book_ready
+            .push(((vec![], false, 1280), crate::pane::Ready { image: images[8].clone(), ..ready_color(0, 0) }));
+        p.ready.push(crate::pane::Ready { image: images[0].clone(), ..ready_color(1, 0) });
+        crate::app::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        r.set_split(1, cx);
+        images
+    });
+    crate::app::DROPPED_IMAGES.with_borrow(|v| {
+        for image in images {
+            assert_eq!(v.iter().filter(|&&id| id == image.id).count(), 1);
+        }
+    });
+}
+
+#[gpui::test]
+fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    let (tx, rx) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.test_gates.insert("seek", rx);
+        r.lib.set_index(crate::library::Index::build(
+            &[],
+            vec![crate::library::tests::entry(1, "/missing.webm", crate::media::Kind::Video, 1, 1)],
+        ));
+        r.panes[0].items = vec![0];
+        r.panes[0].time = (0.0, 60.0);
+        r.hover_seek(0, Some(0.5), cx);
+    });
+    tx.try_send(()).unwrap();
+    assert!(h.wait_for(|r| (!r.panes[0].preview_busy || r.test_seek_requests > 1).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.test_seek_requests), 1);
+    h.update(|r, cx| r.hover_seek(0, Some(0.6), cx));
+    assert_eq!(h.read(|r| r.test_seek_requests), 2);
+}
+
+#[gpui::test]
+fn regression_closing_pip_in_library_pauses_video(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let dir = TempDir::new("pip-video");
+    let src = dir.0.join("clips");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), src.join("a.webm")).unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.update(|r, cx| r.play_in_pane(0, 0, cx));
+    assert!(h.wait_frame(0));
+    h.keys("p");
+    h.update(|r, cx| r.show_library_for_pip(cx));
+    let pip = h.read(|r| r.pip.unwrap());
+    h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.remove_window()).unwrap());
+    h.settle();
+    assert!(h.read(|r| r.pip.is_none()));
+    assert!(h.read(|r| r.panes[0].video.as_ref().unwrap().is_paused()));
+}
+
+#[gpui::test]
+fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    for favorites in [false, true] {
+        let dir = TempDir::new("removed-video");
+        let src = dir.0.join("clips");
+        std::fs::create_dir_all(&src).unwrap();
+        for name in ["a.webm", "b.webm"] {
+            std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), src.join(name))
+                .unwrap();
+        }
+        let src = src.canonicalize().unwrap();
+        let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+        h.update(|r, cx| {
+            if favorites {
+                r.lib.toggle_favorite(0);
+                r.lib.toggle_favorite(1);
+                r.scope = Scope::Favorites;
+            }
+            r.play_in_pane(0, 0, cx);
+        });
+        assert!(h.wait_frame(0));
+        h.update(|r, cx| {
+            let old = r.panes[0].generation;
+            assert!(r.panes[0].shown.is_none());
+            if favorites {
+                r.toggle_favorite(0, cx);
+            } else {
+                remove_from_library(r, &src.join("a.webm"), cx);
+            }
+            let b = r.lib.find(&src.join("b.webm")).unwrap();
+            assert_eq!(r.panes[0].current(), Some(b));
+            assert_ne!(r.panes[0].generation, old);
+            assert!(r.panes[0].video.is_some());
+            let position = r.lib.resume_at(b);
+            let b_time = r.panes[0].time;
+            assert!(!r.on_video(0, old, crate::video::Msg::Ended, cx));
+            assert_eq!(r.lib.resume_at(b), position);
+            assert_eq!(r.panes[0].time, b_time);
+            assert_eq!(r.panes[0].current(), Some(b));
+        });
+    }
+}
+
+/// A video whose file goes while the library is on screen is followed by
+/// the next one paused: it does not start playing behind the library.
+#[gpui::test]
+fn a_video_replaced_behind_the_library_stays_paused(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let dir = TempDir::new("hidden-video");
+    let src = dir.0.join("clips");
+    std::fs::create_dir_all(&src).unwrap();
+    for name in ["a.webm", "b.webm"] {
+        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), src.join(name)).unwrap();
+    }
+    let src = src.canonicalize().unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    h.update(|r, cx| r.play_in_pane(0, 0, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.go_browse(None, cx);
+        remove_from_library(r, &src.join("a.webm"), cx);
+        assert!(r.panes[0].video.as_ref().is_some_and(crate::video::Video::is_paused), "paused behind the library");
+        r.go_split(cx);
+        assert!(r.panes[0].video.as_ref().is_some_and(|v| !v.is_paused()), "plays once back in the player");
+    });
+}
