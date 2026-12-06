@@ -32,6 +32,7 @@ impl Rosier {
             (4096, 4096),
         );
         cx.defer_in(window, move |this, _, cx| {
+            this.want_rows_ahead();
             this.flush_wanted();
             this.update_ambient(ambient_size, cx);
         });
@@ -804,8 +805,33 @@ impl Rosier {
         )
     }
 
+    /// Queues thumbnails for the rows past the screen: two screens below,
+    /// one above, nearest first. The list draws its overdraw rows only on
+    /// its first frame after a rebuild, so they cannot be relied on to ask
+    /// for them; without this, every Page Down started on empty tiles.
+    pub(crate) fn want_rows_ahead(&mut self) {
+        let h = self.cell_w.max(1.0);
+        let n = self.rows.rows.len();
+        if n == 0 {
+            return;
+        }
+        let top = self.scroll_top();
+        let page = self.page_rows();
+        let first = ((top / h).floor() as usize).min(n - 1);
+        let last = (((top + self.grid_h) / h).ceil() as usize).min(n);
+        let below = last..(last + 2 * page).min(n);
+        let above = first.saturating_sub(page)..first;
+        for row in below.chain(above.rev()) {
+            for k in 0..self.rows.rows[row].len() {
+                let i = self.rows.rows[row][k];
+                self.thumbs.want_ahead(i);
+            }
+        }
+    }
+
     /// Draws grid row `ix` and queues thumbnails for its tiles. The list
-    /// calls this for rows on screen and in the overdraw band.
+    /// calls this for rows on screen and, on its first frame, in the
+    /// overdraw band.
     fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(items) = self.rows.rows.get(ix).cloned() else { return div().into_any_element() };
         for &i in &items {

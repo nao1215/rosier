@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Thumbnails for the rows just past the screen are made ahead again, so Page Down and scrolling land on filled tiles instead of empty ones (most visible with thousands of videos). Rows past the screen were meant to be requested as part of the list's overdraw, but the list draws those rows only on its first frame after a rebuild.
 - A rescan finishing while the library grid is scrolled down (for example while paging through a folder that is still being read) leaves the grid where it was; it used to jump back to the top. End now reaches the last row right after such a rescan, where it stopped about a page down, and Page Down and the arrow keys bring the selected tile fully into view. After sorting, the grid scrolls to the selected tile.
 - The sidebar keeps its scroll position after the viewer; it used to start again at the top.
 - Starting rosier again after the picture it last showed was moved or deleted (often one opened from a file manager) opens the library, where the viewer stayed on "Loading" for good. The same happens when every file the viewer shows goes while it is open and its folder has nothing left to show.

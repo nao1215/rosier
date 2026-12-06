@@ -69,6 +69,14 @@ impl<T> ThumbCache<T> {
         }
     }
 
+    /// Asks for tile `i` after the ones on screen, without keeping it from
+    /// eviction: the rows just past the screen, made ahead.
+    pub fn want_ahead(&mut self, i: usize) {
+        if self.needs(i) && !self.visible.contains(&i) && !self.wanted.contains(&i) {
+            self.wanted.push_back(i);
+        }
+    }
+
     /// Starts a frame: the rows drawn next fill `visible` and `wanted` again.
     pub fn begin_frame(&mut self) {
         self.visible.clear();
