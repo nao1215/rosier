@@ -2033,6 +2033,7 @@ fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
         p.motion_frame = Some(images[5].clone());
         p.strip.push(crate::pane::StripPage {
             path: PathBuf::new(),
+            long: 8,
             image: images[6].clone(),
             glass: ready_color(0, 0).strip,
             full: (8, 8),
@@ -2190,5 +2191,192 @@ fn regression_detail_and_faded_pictures_are_released_after_the_event(cx: &mut Te
     crate::render_images::DROPPED_IMAGES.with_borrow(|v| {
         assert!(v.contains(&detail), "the cut-out goes once the view is fitted");
         assert!(v.contains(&faded), "the faded picture goes once its fade ends");
+    });
+}
+
+fn prepare_detail(p: &mut crate::pane::Pane, entry: usize) {
+    p.shown = Some(entry);
+    p.frame = Some(ready_color(entry, 10).image);
+    p.full = (64, 64);
+    p.rect = (0.0, 0.0, 64.0, 64.0);
+    p.px_size = (64, 64);
+    p.zoom = 2.0;
+    assert!(p.wants_detail());
+}
+
+#[gpui::test]
+fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (tx, rx) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.screen = Screen::Browse;
+        r.test_gates.insert("detail", rx);
+        let p = &mut r.panes[1];
+        prepare_detail(p, 0);
+        p.full_res =
+            Some((0, std::sync::Arc::new(crate::turbo::Bgra { width: 64, height: 64, pixels: vec![20; 64 * 64 * 4] })));
+        r.update_detail(1, cx);
+        assert!(r.panes[1].detail_busy);
+        let generation = r.panes[1].generation;
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+        r.screen = Screen::Browse;
+        assert_ne!(r.panes[1].generation, generation);
+        prepare_detail(&mut r.panes[1], 0);
+        r.panes[1].detail_busy = true;
+    });
+    crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+    tx.close();
+    assert!(h.wait_for(|r| r.test_decode_completed.get("detail").copied()).is_some());
+    assert!(h.read(|r| r.panes[1].detail.is_none()), "old crop must not enter the new pane");
+    assert!(h.read(|r| r.panes[1].detail_busy), "old completion must not clear the new request");
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert_eq!(v.len(), 1));
+}
+
+#[gpui::test]
+fn regression_recreated_pane_rejects_old_full_resolution(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (tx, rx) = async_channel::unbounded();
+    let entry = h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.screen = Screen::Browse;
+        r.test_gates.insert("full_res", rx);
+        let entry = r.lib.entries.iter().position(|e| e.path.ends_with("img_1.jpg")).unwrap();
+        prepare_detail(&mut r.panes[1], entry);
+        r.update_detail(1, cx);
+        assert_eq!(r.panes[1].full_res_loading, Some(entry));
+        let generation = r.panes[1].generation;
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+        r.screen = Screen::Browse;
+        assert_ne!(r.panes[1].generation, generation);
+        prepare_detail(&mut r.panes[1], entry);
+        r.panes[1].full_res_loading = Some(entry);
+        entry
+    });
+    tx.close();
+    assert!(h.wait_for(|r| r.test_decode_completed.get("full_res").copied()).is_some());
+    assert!(h.read(|r| r.panes[1].full_res.is_none()), "old pixels must not enter the new pane");
+    assert_eq!(h.read(|r| r.panes[1].full_res_loading), Some(entry));
+}
+
+fn prepare_strip(p: &mut crate::pane::Pane, entry: usize) {
+    p.items = vec![entry];
+    p.layout = Some(crate::book::Layout { spread: false, vertical: true, ..Default::default() });
+    p.rect = (0.0, 0.0, 600.0, 900.0);
+    p.px_size = (600, 900);
+}
+
+#[gpui::test]
+fn regression_recreated_pane_rejects_old_strip_page(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (tx, rx) = async_channel::unbounded();
+    let (new_tx, new_rx) = async_channel::unbounded();
+    let path = h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.screen = Screen::Browse;
+        r.test_gates.insert("strip", rx);
+        let entry = r.lib.entries.iter().position(|e| e.path.ends_with("img_1.jpg")).unwrap();
+        let path = r.lib.entries[entry].path.clone();
+        prepare_strip(&mut r.panes[1], entry);
+        r.fill_strip(1, cx);
+        let generation = r.panes[1].generation;
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+        r.screen = Screen::Browse;
+        assert_ne!(r.panes[1].generation, generation);
+        prepare_strip(&mut r.panes[1], entry);
+        r.test_gates.insert("strip", new_rx);
+        // The new pane has its own request for exactly the same path.
+        r.fill_strip(1, cx);
+        path
+    });
+    crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+    tx.try_send(()).unwrap();
+    assert!(h.wait_for(|r| (r.test_decode_completed.get("strip") == Some(&1)).then_some(())).is_some());
+    assert!(h.read(|r| r.panes[1].strip.is_empty()), "old page must not enter the new pane");
+    assert!(h.read(|r| r.panes[1].aspects.is_empty()));
+    assert_eq!(h.read(|r| r.panes[1].strip_loading.clone()), vec![path]);
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert_eq!(v.len(), 1));
+    new_tx.close();
+    assert!(h.wait_for(|r| (!r.panes[1].strip.is_empty()).then_some(())).is_some());
+    assert!(h.read(|r| r.panes[1].strip_loading.is_empty()));
+}
+
+#[gpui::test]
+fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppContext) {
+    let dir = TempDir::new("strip-budget");
+    let src = dir.0.join("pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("tall.gif"), crate::anim::tests::gif(60, 600, 1800, 10)).unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let (tx, rx) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.screen = Screen::Browse;
+        r.test_gates.insert("strip", rx);
+        prepare_strip(&mut r.panes[0], 0);
+        r.fill_strip(0, cx);
+    });
+    tx.try_send(()).unwrap();
+    assert!(h.wait_for(|r| (r.test_decode_completed.get("strip") == Some(&1)).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.test_strip_requests), 2, "one redecode after learning the aspect ratio");
+    tx.try_send(()).unwrap();
+    assert!(h.wait_for(|r| (r.test_decode_completed.get("strip") == Some(&2)).then_some(())).is_some());
+    assert_eq!(h.read(|r| i32::from(r.panes[0].strip[0].image.size(0).height)), 900);
+    assert_eq!(h.read(|r| r.test_strip_requests), 2, "the memory cap must not cause another request");
+    h.update(|r, cx| {
+        r.fill_strip(0, cx);
+        r.panes[0].px_size = (500, 750);
+        r.fill_strip(0, cx);
+        assert!(r.panes[0].strip_loading.is_empty());
+        assert_eq!(r.test_strip_requests, 2, "same or smaller requests are already satisfied");
+        r.panes[0].px_size = (800, 1200);
+        r.fill_strip(0, cx);
+        assert_eq!(r.test_strip_requests, 3, "a larger request still decodes again");
+    });
+}
+
+#[gpui::test]
+fn regression_vertical_scroll_keeps_ready_image_uploaded(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let id = h.update(|r, cx| {
+        r.screen = Screen::Browse;
+        let entry = r.lib.entries.iter().position(|e| e.path.ends_with("img_1.jpg")).unwrap();
+        let old = ready_color(entry, 10);
+        let id = old.image.id;
+        let p = &mut r.panes[0];
+        p.frame = Some(old.image.clone());
+        p.ready.push(old);
+        prepare_strip(p, entry);
+        crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        r.fill_strip(0, cx);
+        id
+    });
+    assert!(h.wait_for(|r| (!r.panes[0].strip.is_empty()).then_some(())).is_some());
+    assert!(h.read(|r| r.panes[0].ready.iter().any(|v| v.image.id == id)));
+    assert_ne!(h.read(|r| r.panes[0].frame.as_ref().unwrap().id), id);
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert!(!v.contains(&id), "ready image is still owned"));
+}
+
+#[gpui::test]
+fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    let (fading, unused) = h.update(|r, cx| {
+        let fading = ready_color(0, 10);
+        let unused = ready_color(1, 20);
+        let ids = (fading.image.id, unused.image.id);
+        let p = &mut r.panes[0];
+        p.fade_from = Some((fading.image.clone(), Instant::now()));
+        p.ready.push(fading);
+        p.book_ready.push(((vec![], false, 1280), unused));
+        crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        crate::render_images::drop_images(p.clear_ready(), cx);
+        ids
+    });
+    assert!(h.read(|r| r.panes[0].ready.is_empty() && r.panes[0].book_ready.is_empty()));
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| {
+        assert!(!v.contains(&fading), "fading image is still owned");
+        assert!(v.contains(&unused), "unowned cache images are released");
     });
 }

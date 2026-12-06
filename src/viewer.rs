@@ -330,13 +330,7 @@ impl Rosier {
         {
             gone.push(o);
         }
-        let ready = &pane.ready;
-        gone.retain(|o| {
-            !ready.iter().any(|k| Arc::ptr_eq(&k.image, o))
-                && !pane.book_ready.iter().any(|(_, k)| Arc::ptr_eq(&k.image, o))
-                && !pane.fade_from.as_ref().is_some_and(|(f, _)| Arc::ptr_eq(f, o))
-                && !pane.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, o))
-        });
+        gone.retain(|o| !pane.retains_image(o));
         drop_images(gone, cx);
         self.refresh_glass(ix, cx);
         // A locked, zoomed-in view: decode the new picture as sharp as the
@@ -397,8 +391,7 @@ impl Rosier {
         for p in &mut self.panes {
             if p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() >= FADE)
                 && let Some((o, _)) = p.fade_from.take()
-                && !p.ready.iter().any(|k| Arc::ptr_eq(&k.image, &o))
-                && !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &o))
+                && !p.retains_image(&o)
             {
                 drop_images(vec![o], cx);
             }
@@ -517,6 +510,7 @@ impl Rosier {
             return;
         }
         let Some(entry) = pane.shown else { return };
+        let generation = pane.generation;
         let full = match &pane.full_res {
             Some((e, b)) if *e == entry => b.clone(),
             _ => {
@@ -524,13 +518,23 @@ impl Rosier {
                     pane.full_res_loading = Some(entry);
                     let e = self.lib.entries[entry].clone();
                     let long = crate::pane::full_res_long(pane.full);
+                    #[cfg(test)]
+                    let gate = self.test_gates.remove("full_res");
                     cx.spawn(async move |this, cx| {
                         let res = cx
                             .background_executor()
                             .spawn(async move { thumb::decode_image(&e, long).map(|d| d.image) })
                             .await;
+                        #[cfg(test)]
+                        if let Some(gate) = gate {
+                            let _ = gate.recv().await;
+                        }
                         let _ = this.update(cx, |this, cx| {
-                            let Some(p) = this.panes.get_mut(ix) else { return };
+                            #[cfg(test)]
+                            {
+                                *this.test_decode_completed.entry("full_res").or_default() += 1;
+                            }
+                            let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
                             if p.full_res_loading == Some(entry) {
                                 p.full_res_loading = None;
                                 if let Ok(b) = res
@@ -559,15 +563,30 @@ impl Rosier {
         };
         pane.detail_busy = true;
         pane.detail_again = false;
+        #[cfg(test)]
+        let gate = self.test_gates.remove("detail");
         cx.spawn(async move |this, cx| {
             let res = cx.background_executor().spawn(async move { thumb::cut(&full, n, size, nearest) }).await;
+            #[cfg(test)]
+            if let Some(gate) = gate {
+                let _ = gate.recv().await;
+            }
             let _ = this.update(cx, |this, cx| {
-                let Some(p) = this.panes.get_mut(ix) else { return };
+                #[cfg(test)]
+                {
+                    *this.test_decode_completed.entry("detail").or_default() += 1;
+                }
+                let image = res.ok().and_then(to_render_image);
+                let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else {
+                    clear_image(image, cx);
+                    return;
+                };
                 p.detail_busy = false;
                 if p.shown != Some(entry) {
+                    clear_image(image, cx);
                     return;
                 }
-                if let Some(image) = res.ok().and_then(to_render_image) {
+                if let Some(image) = image {
                     let old = p.detail.replace((image, n));
                     clear_image(old.map(|v| v.0), cx);
                 }
@@ -1084,9 +1103,7 @@ impl Rosier {
             }
         }
         let p = &self.panes[ix];
-        gone.retain(|g| {
-            !p.strip.iter().any(|s| Arc::ptr_eq(&s.image, g)) && !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, g))
-        });
+        gone.retain(|g| !p.retains_image(g));
         drop_images(gone, cx);
         self.refresh_glass(ix, cx);
         for e in want {
@@ -1096,15 +1113,24 @@ impl Rosier {
             let long = strip_long(pw * px_scale, aspect);
             // A page decoded before its shape was known (at the guessed
             // aspect) is decoded again once it turns out taller.
-            // Two pixels short is rounding in the decoder, not a guess: no endless redecoding.
-            let sharp = |s: &crate::pane::StripPage| image_long(&s.image) + 2 >= long.min(s.full.0.max(s.full.1));
+            // A memory-limited decode may stay smaller than requested;
+            // retry only for a larger request. Allow decoder rounding too.
+            let sharp = |s: &crate::pane::StripPage| {
+                s.long >= long || image_long(&s.image) + 2 >= long.min(s.full.0.max(s.full.1))
+            };
             if e.kind != Kind::Image
                 || p.strip.iter().any(|s| s.path == e.path && sharp(s))
                 || p.strip_loading.contains(&e.path)
             {
                 continue;
             }
+            let generation = p.generation;
             p.strip_loading.push(e.path.clone());
+            #[cfg(test)]
+            let gate = {
+                self.test_strip_requests += 1;
+                self.test_gates.get("strip").cloned()
+            };
             cx.spawn(async move |this, cx| {
                 let path = e.path.clone();
                 let res = cx
@@ -1114,11 +1140,24 @@ impl Rosier {
                         let glass = glass::strip(&d.image);
                         let full = d.full;
                         let image = to_render_image(d.image).ok_or_else(|| anyhow::anyhow!("cannot draw the page"))?;
-                        anyhow::Ok(crate::pane::StripPage { path: e.path, image, glass, full })
+                        anyhow::Ok(crate::pane::StripPage { path: e.path, long, image, glass, full })
                     })
                     .await;
+                #[cfg(test)]
+                if let Some(gate) = gate {
+                    let _ = gate.recv().await;
+                }
                 let _ = this.update(cx, |this, cx| {
-                    let Some(p) = this.panes.get_mut(ix) else { return };
+                    #[cfg(test)]
+                    {
+                        *this.test_decode_completed.entry("strip").or_default() += 1;
+                    }
+                    let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else {
+                        if let Ok(page) = res {
+                            drop_images(vec![page.image], cx);
+                        }
+                        return;
+                    };
                     p.strip_loading.retain(|q| *q != path);
                     let Ok(page) = res else { return };
                     p.aspects.insert(path, page.full.1 as f32 / page.full.0.max(1) as f32);
@@ -1131,7 +1170,7 @@ impl Rosier {
                         // A sharper decode of a page already shown.
                         Some(s) => {
                             let old = std::mem::replace(s, page).image;
-                            if !this.panes[ix].frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &old)) {
+                            if !this.panes[ix].retains_image(&old) {
                                 drop_images(vec![old], cx);
                             }
                         }
@@ -1148,9 +1187,8 @@ impl Rosier {
     /// Lets go of the pages decoded for vertical scroll.
     pub(crate) fn clear_strip(&mut self, ix: usize, cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
-        let frame = p.frame.clone();
         let gone: Vec<_> =
-            p.strip.drain(..).map(|s| s.image).filter(|i| !frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, i))).collect();
+            std::mem::take(&mut p.strip).into_iter().map(|s| s.image).filter(|i| !p.retains_image(i)).collect();
         drop_images(gone, cx);
     }
 }

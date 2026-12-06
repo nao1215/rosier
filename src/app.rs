@@ -106,6 +106,10 @@ pub struct Rosier {
     #[cfg(test)]
     pub(crate) test_prefetch_completed: usize,
     #[cfg(test)]
+    pub(crate) test_decode_completed: HashMap<&'static str, usize>,
+    #[cfg(test)]
+    pub(crate) test_strip_requests: usize,
+    #[cfg(test)]
     pub(crate) test_seek_requests: usize,
     #[cfg(test)]
     pub(crate) test_gates: HashMap<&'static str, async_channel::Receiver<()>>,
@@ -290,6 +294,10 @@ impl Rosier {
         let mut this = Self {
             #[cfg(test)]
             test_prefetch_completed: 0,
+            #[cfg(test)]
+            test_decode_completed: HashMap::new(),
+            #[cfg(test)]
+            test_strip_requests: 0,
             #[cfg(test)]
             test_seek_requests: 0,
             #[cfg(test)]

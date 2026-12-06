@@ -194,6 +194,8 @@ pub struct Pane {
 /// A page decoded for vertical scroll.
 pub struct StripPage {
     pub path: PathBuf,
+    /// Requested long side; memory limits may make the decoded image smaller.
+    pub long: u32,
     pub image: Arc<RenderImage>,
     /// Its blurred strip for the glass controls.
     pub glass: crate::turbo::Bgra,
@@ -360,6 +362,8 @@ impl Pane {
         // The full-size picture and its cut-outs belong to the one leaving.
         self.full_res = None;
         self.full_res_loading = None;
+        self.detail_busy = false;
+        self.detail_again = false;
         gone.extend(self.detail.take().map(|v| v.0));
         self.video = None;
         self.motion = None;
@@ -374,6 +378,7 @@ impl Pane {
         }
         self.drag = None;
         self.scroll = 0.0;
+        self.strip_loading.clear();
         self.invalidate();
         self.preview_busy = false;
         #[cfg(feature = "devtools")]
@@ -467,7 +472,7 @@ impl Pane {
         while self.book_ready.len() > 2 {
             out.push(self.book_ready.remove(0).1.image);
         }
-        out.retain(|i| !self.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, i)));
+        out.retain(|i| !self.retains_image(i));
         out
     }
 
@@ -487,20 +492,38 @@ impl Pane {
             out.push(self.ready.remove(0).image);
         }
         // The picture on screen stays with the renderer.
-        out.retain(|i| !self.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, i)));
+        out.retain(|i| !self.retains_image(i));
         out
     }
 
     /// Lets go of every ready picture (the file list changed).
     pub fn clear_ready(&mut self) -> Vec<Arc<RenderImage>> {
-        let frame = self.frame.clone();
-        let ahead: Vec<Ready> = self.book_ready.drain(..).map(|(_, r)| r).collect();
-        self.ready
-            .drain(..)
-            .chain(ahead)
+        let ready = std::mem::take(&mut self.ready);
+        let ahead = std::mem::take(&mut self.book_ready);
+        ready
+            .into_iter()
+            .chain(ahead.into_iter().map(|(_, r)| r))
             .map(|r| r.image)
-            .filter(|i| !frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, i)))
+            .filter(|i| !self.retains_image(i))
             .collect()
+    }
+
+    /// Whether an image is still displayed or cached by this pane.
+    pub fn retains_image(&self, image: &Arc<RenderImage>) -> bool {
+        [
+            self.frame.as_ref(),
+            self.fade_from.as_ref().map(|v| &v.0),
+            self.glass.as_ref(),
+            self.motion_frame.as_ref(),
+            self.detail.as_ref().map(|v| &v.0),
+            self.preview.as_ref().map(|v| &v.1),
+        ]
+        .into_iter()
+        .flatten()
+        .chain(self.ready.iter().map(|r| &r.image))
+        .chain(self.book_ready.iter().map(|(_, r)| &r.image))
+        .chain(self.strip.iter().map(|s| &s.image))
+        .any(|retained| Arc::ptr_eq(retained, image))
     }
 
     /// "0": back to fit, or from fit to actual size (one picture pixel per
@@ -911,6 +934,17 @@ mod tests {
     }
 
     #[test]
+    fn regression_new_generation_clears_pending_decodes() {
+        let mut p = Pane::empty();
+        p.detail_busy = true;
+        p.detail_again = true;
+        p.strip_loading.push(PathBuf::from("page.png"));
+        p.begin_item(false);
+        assert!(!p.detail_busy && !p.detail_again, "the new item can request its own crop");
+        assert!(p.strip_loading.is_empty(), "old page requests cannot block the new generation");
+    }
+
+    #[test]
     fn beginning_an_item_preserves_only_locked_still_views() {
         for (locked, video_next, expected_view) in [
             (false, false, (1.0, (0.0, 0.0))),
@@ -972,7 +1006,8 @@ mod tests {
             // Preview and chapters are cleared only after a video starts successfully.
             assert!(Arc::ptr_eq(&p.preview.as_ref().unwrap().1, &preview));
             assert_eq!(p.chapters, vec![2.0]);
-            assert!(p.paused && p.detail_busy && p.detail_again);
+            assert!(p.paused);
+            assert!(!p.detail_busy && !p.detail_again);
             // Beginning a load is not a queue jump (nor a library remap).
             assert_eq!((p.pos, p.page, p.upcoming), (1, 7, Some(2)));
             assert!(p.auto_step && p.auto_step_next && p.glide_stopped);
