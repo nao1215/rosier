@@ -1335,8 +1335,13 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
 #[gpui::test]
 fn new_files_appear_without_a_restart(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let kept = h.read(|r| (0..11).filter(|&i| r.thumbs.get(i).is_some()).count());
-    assert_eq!(kept, 10);
+    // settle gives up after about a second; under coverage on CI the ten
+    // thumbnails can take longer than that.
+    let kept = h.wait_for(|r| {
+        let n = (0..11).filter(|&i| r.thumbs.get(i).is_some()).count();
+        (n == 10).then_some(n)
+    });
+    assert_eq!(kept, Some(10));
     picture(&h._dir.0.join("Pictures/trip/img_9.jpg"), 50, 50, 3);
     let seen = h.wait_for(|r| (r.lib.entries.len() == 12).then_some(()));
     assert!(seen.is_some(), "the new picture was not picked up");
