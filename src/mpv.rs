@@ -14,6 +14,8 @@ use anyhow::{Result, bail};
 
 use crate::turbo::Bgra;
 
+pub(crate) mod helper;
+
 #[repr(C)]
 struct MpvHandle {
     _p: [u8; 0],
@@ -493,7 +495,7 @@ pub fn grab_frame(path: &std::path::Path, start: &str, max_long: u32) -> Result<
 /// upright by its rotation tag). For the viewer (`viewer`), the decoder
 /// uses every core; thumbnails, made many at a time, use one each.
 pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
-    crate::decoder::guard(path, || grab_inner(path, start, max_long, viewer))
+    helper::grab(path, start, max_long, viewer)
 }
 
 fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
@@ -572,7 +574,7 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
 
 /// The length of the video at `path` in seconds, read without decoding.
 pub fn probe_duration(path: &std::path::Path) -> Result<f64> {
-    crate::decoder::guard(path, || probe_duration_inner(path))
+    helper::probe_duration(path)
 }
 
 fn probe_duration_inner(path: &std::path::Path) -> Result<f64> {

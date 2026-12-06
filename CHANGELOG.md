@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Broken HEIC, AVIF, JPEG XL and video files no longer leave pictures and thumbnails loading forever or a decoder busy on a CPU core.
 - Glass controls, filmstrips, the library backdrop and small pictures shown enlarged no longer pick up a thin line of another picture's color along their edges.
 - A picture that makes its decoder panic is shown as unreadable, where the decode worker stopped and the picture and its thumbnail stayed loading. Tiled TIFFs with separate color planes, on which the TIFF decoder asserts, are the known case.
 - Tiled HEIC and AVIF pictures, including iPhone photos, show the full image instead of an embedded thumbnail.

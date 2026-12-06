@@ -14,7 +14,7 @@ thread_local! {
 
 /// Distinguishes a caught unwind from an ordinary decoder error.
 #[derive(Debug)]
-pub struct DecoderPanic(String);
+pub struct DecoderPanic(pub(crate) String);
 
 impl std::fmt::Display for DecoderPanic {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

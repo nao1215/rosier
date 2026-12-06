@@ -88,6 +88,12 @@ impl Handle {
         if rc != 0 {
             bail!("jpeg header: {}", h.error());
         }
+        // Some libjpeg-turbo versions return success with zero dimensions
+        // after warning about a truncated header. Such an image has no
+        // pixels; accepting it makes the thumbnail crop underflow.
+        if w <= 0 || ht <= 0 {
+            bail!("jpeg header: invalid dimensions {w}x{ht}");
+        }
         Ok((h, w, ht))
     }
 
@@ -202,5 +208,14 @@ mod tests {
         assert!(dimensions(b"not a jpeg").is_err());
         assert!(decode_scaled(b"not a jpeg", 10).is_err());
         assert!(encode(&Bgra { width: 4, height: 4, pixels: vec![0; 8] }, 80).is_err());
+    }
+
+    #[test]
+    fn truncated_headers_cannot_decode_to_an_empty_image() {
+        let jpeg = encode(&Bgra { width: 4, height: 4, pixels: vec![255; 64] }, 85).unwrap();
+        for end in [8, 16, 33, 64] {
+            assert!(dimensions(&jpeg[..end]).is_err(), "header cut at {end}");
+            assert!(decode_scaled(&jpeg[..end], 64).is_err(), "decode cut at {end}");
+        }
     }
 }
