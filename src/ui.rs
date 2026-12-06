@@ -25,7 +25,17 @@ pub fn media(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32) -> Div {
     // atlas, which drew a line of another picture's colour along the edge
     // (which neighbour depended on what loaded first, the filmstrip's
     // thumbnails included).
-    let image = gpui::img(frame.clone()).absolute().left(px(-1.0)).top(px(-1.0)).w(px(w + 2.0)).h(px(h + 2.0));
+    //
+    // Magnified, the blend reaches half a texel in, so the overscan grows
+    // with the scale: drawn `w + 2p` wide over `n` texels, half a texel is
+    // `(w + 2p) / 2n`, which `p = w / 2(n - 1)` covers.
+    let size = frame.size(0);
+    let pad = |shown: f32, texels: i32| {
+        let n = texels.max(2) as f32;
+        (shown / (2.0 * (n - 1.0))).ceil().max(1.0)
+    };
+    let (pw, ph) = (pad(w, i32::from(size.width)), pad(h, i32::from(size.height)));
+    let image = gpui::img(frame.clone()).absolute().left(px(-pw)).top(px(-ph)).w(px(w + 2.0 * pw)).h(px(h + 2.0 * ph));
     let image = if frame.frame_count() > 1 {
         image.id(("anim", frame.id.0)).into_any_element()
     } else {
