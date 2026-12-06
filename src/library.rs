@@ -123,13 +123,6 @@ impl Index {
         if let Some((dir, files)) = run {
             dirs.entry(dir.to_path_buf()).or_default().extend(files);
         }
-        // Rare: a folder whose files are not contiguous (names that differ
-        // only in case sort together) gets its runs merged in order.
-        for files in dirs.values_mut() {
-            if !files.is_sorted() {
-                files.sort_unstable();
-            }
-        }
         let (source_counts, side_folders) = sidebar(sources, &dirs, &items);
         Index { entries: Arc::new(items), id_index, dirs, source_counts, side_folders }
     }
@@ -191,6 +184,12 @@ pub struct Library {
     /// Seconds watched in each of `HEAT_BINS` stretches of a video, by item
     /// id: parts watched again stand out.
     pub heat: HashMap<i64, Vec<f32>>,
+    /// Book view per folder or book, as the user left it (a folder with no
+    /// entry is shown one item at a time; a book with none, as a spread
+    /// read right to left).
+    pub layouts: HashMap<PathBuf, crate::book::Layout>,
+    /// Pages of each book, once counted (for the tiles).
+    pub book_pages: HashMap<PathBuf, usize>,
     /// Files per source, and the folders right under each, for the sidebar.
     pub source_counts: Vec<Counts>,
     pub side_folders: Vec<Vec<SideFolder>>,

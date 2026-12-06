@@ -197,7 +197,7 @@ pub fn sources(conn: &Connection) -> Result<Vec<Source>> {
 /// Adds `path` as a source, unless a source already holds it (then its
 /// files are already in the library).
 pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let path = crate::media::canonical_or_original(path);
     let tx = conn.unchecked_transaction()?;
     let existing = sources(&tx)?;
     if existing.iter().any(|s| path.starts_with(&s.path)) {

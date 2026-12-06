@@ -45,7 +45,7 @@ impl Early {
     /// whole either way), and a larger screen sharpens it after it shows.
     pub(crate) fn start(args: &[PathBuf]) -> Option<Self> {
         let path = args.iter().find(|p| p.is_file())?;
-        let path = path.canonicalize().unwrap_or_else(|_| path.clone());
+        let path = crate::media::canonical_or_original(path);
         let entry = crate::media::entry(path.clone(), || std::fs::metadata(&path).ok())?;
         if entry.kind != Kind::Image {
             return None;
@@ -859,7 +859,7 @@ impl Rosier {
                 p.layout = None;
                 return false;
             }
-            let layout = self.layouts.get(&entry.path).copied().unwrap_or_default();
+            let layout = self.lib.layouts.get(&entry.path).copied().unwrap_or_default();
             p.layout = Some(layout);
             let n = p.book.as_ref().map_or(0, |(_, v)| v.len());
             p.page = layout.view_start(p.page.min(n.saturating_sub(1)));
@@ -868,7 +868,7 @@ impl Rosier {
             p.page = 0;
             // The pane's own book view, kept across folders; else the one
             // remembered for this folder.
-            p.layout = p.folder_layout.or_else(|| entry.path.parent().and_then(|d| self.layouts.get(d)).copied());
+            p.layout = p.folder_layout.or_else(|| entry.path.parent().and_then(|d| self.lib.layouts.get(d)).copied());
             if let Some(l) = p.layout {
                 let pos = p.pos;
                 let start = l.view_start_in(pos, &self.alone(ix));
@@ -958,8 +958,8 @@ impl Rosier {
             layout
         };
         match layout {
-            Some(l) => self.layouts.insert(key.clone(), l),
-            None => self.layouts.remove(&key),
+            Some(l) => self.lib.layouts.insert(key.clone(), l),
+            None => self.lib.layouts.remove(&key),
         };
         // The pane goes on reading folders this way, across folders too.
         if !in_book {
