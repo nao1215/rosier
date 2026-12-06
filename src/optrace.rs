@@ -358,8 +358,11 @@ mod tests {
     #[test]
     fn old_picture_and_requested_sharpen_are_not_ready() {
         let mut p = Pane::empty();
-        p.frame =
-            crate::app::to_render_image(crate::turbo::Bgra { width: 800, height: 600, pixels: vec![0; 800 * 600 * 4] });
+        p.frame = crate::render_images::to_render_image(crate::turbo::Bgra {
+            width: 800,
+            height: 600,
+            pixels: vec![0; 800 * 600 * 4],
+        });
         p.full = (4000, 3000);
         p.rect = (0.0, 0.0, 800.0, 600.0);
         p.px_size = (800, 600);
@@ -394,7 +397,7 @@ mod tests {
     #[test]
     fn a_spread_must_match_every_page_and_direction() {
         let mut p = Pane::empty();
-        p.frame = crate::app::to_render_image(crate::turbo::Bgra { width: 2, height: 1, pixels: vec![0; 8] });
+        p.frame = crate::render_images::to_render_image(crate::turbo::Bgra { width: 2, height: 1, pixels: vec![0; 8] });
         let key = (vec!["one.jpg".into(), "two.jpg".into()], true, 800);
         p.trace.book = Some(key.clone());
         p.trace.long = 800;

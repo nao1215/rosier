@@ -9,7 +9,31 @@ use gpui::RenderImage;
 
 use crate::video::Video;
 
-pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(5);
+/// Persistent pane settings, shared by fresh panes and session defaults.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PanePreferences {
+    pub shuffle: bool,
+    pub lock_view: bool,
+    pub fit: Fit,
+    pub muted: bool,
+    pub interval: Duration,
+    pub volume: f64,
+    pub speed: f64,
+}
+
+impl Default for PanePreferences {
+    fn default() -> Self {
+        Self {
+            shuffle: false,
+            lock_view: false,
+            fit: Fit::Contain,
+            muted: false,
+            interval: Duration::from_secs(5),
+            volume: 80.0,
+            speed: 1.0,
+        }
+    }
+}
 
 /// Video speeds the speed keys step through.
 pub const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
@@ -222,6 +246,7 @@ impl Pane {
     }
 
     pub fn empty() -> Self {
+        let preferences = PanePreferences::default();
         Pane {
             #[cfg(feature = "devtools")]
             trace: crate::optrace::PaneTrace::default(),
@@ -230,19 +255,19 @@ impl Pane {
             items: Vec::new(),
             pos: 0,
             slideshow: false,
-            shuffle: false,
-            lock_view: false,
-            fit: Fit::Contain,
-            muted: false,
-            interval: DEFAULT_INTERVAL,
+            shuffle: preferences.shuffle,
+            lock_view: preferences.lock_view,
+            fit: preferences.fit,
+            muted: preferences.muted,
+            interval: preferences.interval,
             paused: false,
             frame: None,
             glass: None,
             glass_src: None,
             video: None,
             time: (0.0, 0.0),
-            volume: 80.0,
-            speed: 1.0,
+            volume: preferences.volume,
+            speed: preferences.speed,
             generation: next_generation(),
             shown_at: Instant::now(),
             error: None,
@@ -286,6 +311,75 @@ impl Pane {
             glided_at: None,
             glide_stopped: false,
         }
+    }
+
+    pub fn preferences(&self) -> PanePreferences {
+        PanePreferences {
+            shuffle: self.shuffle,
+            lock_view: self.lock_view,
+            fit: self.fit,
+            muted: self.muted,
+            interval: self.interval,
+            volume: self.volume,
+            speed: self.speed,
+        }
+    }
+
+    /// Restores settings before playback starts; pause is session policy.
+    pub fn restore_preferences(&mut self, preferences: PanePreferences) {
+        self.shuffle = preferences.shuffle;
+        self.lock_view = preferences.lock_view;
+        self.fit = preferences.fit;
+        self.muted = preferences.muted;
+        self.interval = preferences.interval;
+        self.volume = preferences.volume;
+        self.speed = preferences.speed;
+    }
+
+    /// Begins loading the selected item without changing the queue or book page.
+    /// Returns uploaded images that the caller must release.
+    pub fn begin_item(&mut self, video_next: bool) -> Vec<Arc<RenderImage>> {
+        let mut gone = Vec::new();
+        // Keep the picture leaving the screen, for stepping back to it.
+        if let (Some(entry), Some(image), Some(strip)) = (self.shown.take(), &self.frame, &self.glass_src)
+            && !self.is_ready(entry)
+        {
+            let r = Ready {
+                #[cfg(feature = "devtools")]
+                complete: true,
+                entry,
+                long: self.decoded_long,
+                image: image.clone(),
+                strip: strip.clone(),
+                full: self.full,
+                partial: self.partial,
+            };
+            let evicted = self.keep(r);
+            gone.extend(evicted);
+        }
+        // The full-size picture and its cut-outs belong to the one leaving.
+        self.full_res = None;
+        self.full_res_loading = None;
+        gone.extend(self.detail.take().map(|v| v.0));
+        self.video = None;
+        self.motion = None;
+        self.has_motion = false;
+        gone.extend(self.motion_frame.take());
+        self.error = None;
+        self.time = (0.0, 0.0);
+        // A locked view keeps zoom and pan for the next picture; videos
+        // always start fitted.
+        if !self.lock_view || video_next {
+            self.reset_view();
+        }
+        self.drag = None;
+        self.scroll = 0.0;
+        self.invalidate();
+        self.preview_busy = false;
+        #[cfg(feature = "devtools")]
+        crate::optrace::reset(self);
+        self.shown_at = Instant::now();
+        gone
     }
 
     pub fn current(&self) -> Option<usize> {
@@ -471,6 +565,31 @@ impl Pane {
             && self.shown_at.elapsed() >= self.interval
     }
 
+    pub fn seek_by(&mut self, secs: f64) {
+        let (pos, dur) = self.time;
+        if let Some(v) = &self.video {
+            v.seek(secs);
+            self.time.0 = (pos + secs).clamp(0.0, dur.max(0.0));
+        }
+    }
+
+    pub fn seek(&mut self, f: f64) {
+        let dur = self.time.1;
+        if let Some(v) = &self.video
+            && dur > 0.0
+        {
+            v.seek_to(f * dur);
+            self.time.0 = f * dur;
+        }
+    }
+
+    pub fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+        if let Some(v) = &self.video {
+            v.set_muted(self.muted);
+        }
+    }
+
     pub fn set_volume(&mut self, vol: f64) {
         self.volume = vol.clamp(0.0, 100.0);
         if let Some(v) = &self.video {
@@ -514,6 +633,15 @@ impl Pane {
         self.pan = (0.0, 0.0);
     }
 
+    /// Records a sharper whole-image decode only when it is over 25% larger.
+    pub fn request_sharper(&mut self, need: u32) -> bool {
+        if need > self.decoded_long + self.decoded_long / 4 {
+            self.decoded_long = need;
+            return true;
+        }
+        false
+    }
+
     /// Zooms by `factor` around `at` (relative to the pane's center), keeping
     /// that point of the image under the pointer. Returns the long side to
     /// decode the image at when the zoom outgrew the current decode.
@@ -539,8 +667,7 @@ impl Pane {
             self.px_size.0.max(self.px_size.1) as f32
         };
         let need = (base_px * new).min(WHOLE_MAX as f32) as u32;
-        if self.video.is_none() && need > self.decoded_long + self.decoded_long / 4 {
-            self.decoded_long = need;
+        if self.video.is_none() && self.request_sharper(need) {
             return Some(need);
         }
         None
@@ -668,9 +795,7 @@ impl Pane {
         let sz = frame.size(0);
         let have = i32::from(sz.width).max(i32::from(sz.height)).max(1) as f32;
         let full = self.full.0.max(self.full.1) as f32;
-        let (_, _, w, _) = self.rect;
-        let fit = self.base(self.full.0 as f32, self.full.1 as f32);
-        let shown = fit.2.max(fit.3) * self.zoom * (self.px_size.0 as f32 / w);
+        let shown = self.drawn_long_px();
         (full > have * 1.05 && shown > have * 1.05) || self.enlarged()
     }
 
@@ -684,10 +809,14 @@ impl Pane {
         {
             return false;
         }
+        let shown = self.drawn_long_px();
+        shown / self.full.0.max(self.full.1) as f32 >= NEAREST_FROM
+    }
+
+    fn drawn_long_px(&self) -> f32 {
         let (_, _, w, _) = self.rect;
         let fit = self.base(self.full.0 as f32, self.full.1 as f32);
-        let shown = fit.2.max(fit.3) * self.zoom * (self.px_size.0 as f32 / w);
-        shown / self.full.0.max(self.full.1) as f32 >= NEAREST_FROM
+        fit.2.max(fit.3) * self.zoom * (self.px_size.0 as f32 / w)
     }
 
     /// Where the picture sits in the pane now (x, y, width, height).
@@ -766,6 +895,159 @@ pub fn clock(secs: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ready(entry: usize) -> Ready {
+        let strip = crate::turbo::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
+        Ready {
+            entry,
+            long: 1,
+            image: crate::render_images::to_render_image(strip.clone()).unwrap(),
+            strip,
+            full: (1, 1),
+            partial: false,
+            #[cfg(feature = "devtools")]
+            complete: true,
+        }
+    }
+
+    #[test]
+    fn beginning_an_item_preserves_only_locked_still_views() {
+        for (locked, video_next, expected_view) in [
+            (false, false, (1.0, (0.0, 0.0))),
+            (false, true, (1.0, (0.0, 0.0))),
+            (true, false, (3.0, (20.0, -10.0))),
+            (true, true, (1.0, (0.0, 0.0))),
+        ] {
+            let mut p = pane(3);
+            p.lock_view = locked;
+            p.zoom = 3.0;
+            p.pan = (20.0, -10.0);
+            p.drag = Some((1.0, 2.0));
+            p.scroll = 40.0;
+            p.error = Some("old error".into());
+            p.time = (12.0, 20.0);
+            p.has_motion = true;
+            p.preview_busy = true;
+            p.paused = true;
+            p.pos = 1;
+            p.page = 7;
+            p.upcoming = Some(2);
+            p.auto_step = true;
+            p.auto_step_next = true;
+            p.glide_stopped = true;
+            p.chapters = vec![2.0];
+            p.detail_busy = true;
+            p.detail_again = true;
+            let frame = ready(0);
+            p.shown = Some(0);
+            p.frame = Some(frame.image.clone());
+            p.glass_src = Some(frame.strip);
+            p.decoded_long = 1;
+            p.full = (1, 1);
+            p.full_res = Some((0, Arc::new(ready(0).strip)));
+            p.full_res_loading = Some(0);
+            let detail = ready(0).image;
+            let motion = ready(0).image;
+            let preview = ready(0).image;
+            p.detail = Some((detail.clone(), [0.0; 4]));
+            p.motion_frame = Some(motion.clone());
+            p.preview = Some((4, preview.clone()));
+            let generation = p.generation;
+            let before = Instant::now();
+            let gone = p.begin_item(video_next);
+            assert_eq!((p.zoom, p.pan), expected_view, "locked={locked}, video={video_next}");
+            assert_ne!(p.generation, generation);
+            assert_ne!(p.generation, Pane::empty().generation, "generations are process-wide");
+            assert!(p.shown_at >= before);
+            assert!(p.drag.is_none() && p.error.is_none() && p.shown.is_none());
+            assert_eq!((p.scroll, p.time), (0.0, (0.0, 0.0)));
+            assert!(!p.has_motion && !p.preview_busy);
+            assert!(p.full_res.is_none() && p.full_res_loading.is_none());
+            assert!(p.detail.is_none() && p.motion_frame.is_none());
+            assert_eq!(gone.len(), 2);
+            assert!(Arc::ptr_eq(&gone[0], &detail));
+            assert!(Arc::ptr_eq(&gone[1], &motion));
+            assert!(Arc::ptr_eq(p.frame.as_ref().unwrap(), &frame.image));
+            assert!(Arc::ptr_eq(&p.ready[0].image, &frame.image));
+            // Preview and chapters are cleared only after a video starts successfully.
+            assert!(Arc::ptr_eq(&p.preview.as_ref().unwrap().1, &preview));
+            assert_eq!(p.chapters, vec![2.0]);
+            assert!(p.paused && p.detail_busy && p.detail_again);
+            // Beginning a load is not a queue jump (nor a library remap).
+            assert_eq!((p.pos, p.page, p.upcoming), (1, 7, Some(2)));
+            assert!(p.auto_step && p.auto_step_next && p.glide_stopped);
+            p.jump(2);
+            assert_eq!((p.pos, p.page, p.upcoming), (2, 0, None));
+            assert!(!p.auto_step && !p.auto_step_next && !p.glide_stopped);
+        }
+    }
+
+    #[test]
+    fn sharpening_requires_more_than_twenty_five_percent() {
+        for have in [0, 1, 3, 4, 100, 103, 8192] {
+            let mut p = pane(1);
+            p.decoded_long = have;
+            let threshold = have + have / 4;
+            assert!(!p.request_sharper(threshold));
+            assert_eq!(p.decoded_long, have);
+            assert!(p.request_sharper(threshold + 1));
+            assert_eq!(p.decoded_long, threshold + 1);
+            assert!(!p.request_sharper(have));
+        }
+    }
+
+    #[test]
+    fn cache_eviction_releases_other_images_but_never_the_displayed_arc() {
+        for books in [false, true] {
+            for replace in [false, true] {
+                let mut p = pane(1);
+                let shown = ready(0);
+                let frame = shown.image.clone();
+                let other = ready(1);
+                let other_image = other.image.clone();
+                p.frame = Some(frame.clone());
+                let mut keep = |r: Ready| {
+                    if books {
+                        p.keep_book_ready((vec![PathBuf::from(r.entry.to_string())], false, 1), r)
+                    } else {
+                        p.keep(r)
+                    }
+                };
+                assert!(keep(shown).is_empty());
+                assert!(keep(other).is_empty());
+                let mut gone = Vec::new();
+                if replace {
+                    gone.extend(keep(ready(0)));
+                    gone.extend(keep(ready(1)));
+                } else {
+                    for entry in 2..6 {
+                        gone.extend(keep(ready(entry)));
+                    }
+                }
+                assert!(!gone.iter().any(|i| Arc::ptr_eq(i, &frame)));
+                assert!(gone.iter().any(|i| Arc::ptr_eq(i, &other_image)));
+                assert!(Arc::ptr_eq(p.frame.as_ref().unwrap(), &frame));
+            }
+        }
+    }
+
+    #[test]
+    fn clearing_both_caches_keeps_the_displayed_arc() {
+        let mut p = pane(1);
+        let shown = ready(0);
+        let frame = shown.image.clone();
+        p.frame = Some(frame.clone());
+        p.keep(shown);
+        p.keep_book_ready((vec![], false, 1), Ready { image: frame.clone(), ..ready(0) });
+        let other = ready(1);
+        let other_image = other.image.clone();
+        p.keep(other);
+        let gone = p.clear_ready();
+        assert_eq!(gone.len(), 1);
+        assert!(Arc::ptr_eq(&gone[0], &other_image));
+        assert!(Arc::ptr_eq(p.frame.as_ref().unwrap(), &frame));
+        assert!(p.ready.is_empty() && p.book_ready.is_empty());
+    }
 
     #[test]
     fn the_seek_bar_maps_the_pointer_to_a_fraction() {

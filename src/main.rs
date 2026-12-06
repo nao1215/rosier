@@ -28,6 +28,7 @@ mod orient;
 mod pane;
 mod pip;
 mod pixels;
+mod render_images;
 mod session;
 mod strip;
 mod theme;

@@ -1840,7 +1840,7 @@ fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
     crate::pane::Ready {
         entry,
         long: 1280,
-        image: crate::app::to_render_image(b.clone()).unwrap(),
+        image: crate::render_images::to_render_image(b.clone()).unwrap(),
         strip: b,
         full: (8, 8),
         partial: false,
@@ -2001,21 +2001,21 @@ fn regression_manual_pages_evict_only_unowned_frames(cx: &mut TestAppContext) {
         let id = old.image.id;
         r.show_ready(0, old, cx);
         r.panes[0].shown = None;
-        crate::app::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.show_ready(0, ready_color(0, 20), cx);
         id
     });
-    assert!(crate::app::DROPPED_IMAGES.with_borrow(|v| v.contains(&id)));
+    assert!(crate::render_images::DROPPED_IMAGES.with_borrow(|v| v.contains(&id)));
     let id = h.update(|r, cx| {
         let cached = ready_color(0, 30);
         let id = cached.image.id;
         r.panes[0].frame = Some(cached.image.clone());
         r.panes[0].book_ready.push(((vec![], false, 1280), cached));
-        crate::app::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.show_ready(0, ready_color(0, 40), cx);
         id
     });
-    assert!(!crate::app::DROPPED_IMAGES.with_borrow(|v| v.contains(&id)));
+    assert!(!crate::render_images::DROPPED_IMAGES.with_borrow(|v| v.contains(&id)));
 }
 
 #[gpui::test]
@@ -2041,11 +2041,11 @@ fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
         p.book_ready
             .push(((vec![], false, 1280), crate::pane::Ready { image: images[8].clone(), ..ready_color(0, 0) }));
         p.ready.push(crate::pane::Ready { image: images[0].clone(), ..ready_color(1, 0) });
-        crate::app::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.set_split(1, cx);
         images
     });
-    crate::app::DROPPED_IMAGES.with_borrow(|v| {
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| {
         for image in images {
             assert_eq!(v.iter().filter(|&&id| id == image.id).count(), 1);
         }

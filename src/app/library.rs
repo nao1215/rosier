@@ -5,9 +5,10 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use super::{Rosier, Screen, drop_images};
+use super::{Rosier, Screen};
 use crate::library::{Index, Library};
 use crate::media::Kind;
+use crate::render_images::drop_images;
 use crate::{db, i18n, watch};
 
 /// A complete database read, built off the UI thread. The early image
