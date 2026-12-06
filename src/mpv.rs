@@ -499,7 +499,13 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) ->
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"));
-    let p = Player::new(&[
+    let is_heif = heif || path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("avif"));
+    let plan = if is_heif {
+        crate::heif::read(path).and_then(|h| h.plan(viewer, max_long)).unwrap_or_default()
+    } else {
+        crate::heif::Plan::default()
+    };
+    let mut opts = vec![
         ("pause", "yes"),
         ("audio", "no"),
         ("hwdec", if heif { HWDEC_COPY } else { "no" }),
@@ -513,7 +519,25 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) ->
         // 0.37 s, on one thread 0.14 s (same scaler, same picture).
         ("zimg-threads", "1"),
         ("start", start),
-    ])?;
+    ];
+    // Even unsupported/malformed HEIF must not reach mpv's automatic rotate
+    // path: its stale crop rectangle can abort inside the software renderer.
+    if is_heif {
+        opts.push(("video-rotate", "no"));
+    }
+    if !plan.graph.is_empty() {
+        opts.push(("lavfi-complex", &plan.graph));
+        // One decoder per tile: auto threads on each would oversubscribe CPUs.
+        opts.push(("vd-lavc-threads", "1"));
+    }
+    if !plan.vf.is_empty() {
+        opts.push(("vf", &plan.vf));
+    }
+    let vid = plan.vid.map(|v| v.to_string());
+    if let Some(vid) = &vid {
+        opts.push(("vid", vid));
+    }
+    let p = Player::new(&opts)?;
     p.command(&["loadfile", &path.to_string_lossy()])?;
     let deadline = Instant::now() + Duration::from_secs(15);
     // Wait until the paused player has sought to `start`: a frame ready
@@ -659,6 +683,105 @@ mod tests {
         drop(video);
         let (white, row) = fewest;
         assert!(white * 100 < row.len() * 35, "{white} of {} white: {row:?}", row.len());
+    }
+
+    fn heif_fixture(name: &str) -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/heif").join(name)
+    }
+
+    fn assert_pixels_close(actual: &Bgra, expected: &Bgra) {
+        assert_eq!((actual.width, actual.height), (expected.width, expected.height));
+        let worst = actual.pixels.iter().zip(&expected.pixels).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(worst <= 2, "pixel difference {worst}");
+    }
+
+    #[test]
+    fn heif_rotation_mirror_and_clean_aperture_pixels() {
+        if !can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let original = std::fs::read(heif_fixture("clop_irot_imor.avif")).unwrap();
+        let rot = original.windows(4).position(|w| w == b"irot").unwrap();
+        let mir = original.windows(4).position(|w| w == b"imor").unwrap();
+        let path = std::env::temp_dir().join(format!("rosier-heif-transform-{}.avif", std::process::id()));
+        let mut data = original.clone();
+        data[rot + 4] = 0;
+        std::fs::write(&path, &data).unwrap();
+        let (base, full) = grab(&path, "0", 1920, true).unwrap();
+        assert_eq!(full, (12, 34));
+        // All twelve rotation/reflection combinations, with a real AV1 payload.
+        for angle in 0..4 {
+            for axis in [None, Some(0), Some(1)] {
+                data[rot + 4] = angle;
+                data[mir..mir + 4].copy_from_slice(if axis.is_some() { b"imir" } else { b"imor" });
+                data[mir + 4] = axis.unwrap_or(0);
+                std::fs::write(&path, &data).unwrap();
+                let copy = Bgra { width: base.width, height: base.height, pixels: base.pixels.clone() };
+                let mut expected = crate::orient::apply(copy, [1, 8, 3, 6][angle as usize]);
+                if let Some(axis) = axis {
+                    expected = crate::orient::apply(expected, if axis == 0 { 4 } else { 2 });
+                }
+                for viewer in [true, false] {
+                    let (image, full) = grab(&path, "0", 1920, viewer).unwrap();
+                    assert_eq!(full, (expected.width, expected.height));
+                    assert_pixels_close(&image, &expected);
+                }
+            }
+        }
+        std::fs::remove_file(&path).unwrap();
+        let mut pixels = Vec::new();
+        for y in 6..16usize {
+            pixels.extend_from_slice(&base.pixels[(y * 12 + 4) * 4..(y * 12 + 12) * 4]);
+        }
+        let cropped = Bgra { width: 8, height: 10, pixels };
+        let expected = crate::orient::apply(crate::orient::apply(cropped, 8), 2);
+        let (image, full) = grab(&heif_fixture("clap_irot_imir_non_essential.avif"), "0", 1920, true).unwrap();
+        assert_eq!(full, (10, 8));
+        assert_pixels_close(&image, &expected);
+        let (_, full) = grab(&heif_fixture("abc_color_irot_alpha_irot.avif"), "0", 1920, true).unwrap();
+        assert_eq!(full, (256, 512));
+    }
+
+    #[test]
+    fn heif_grid_uses_dimg_order_and_splits_repeated_cells() {
+        if !can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let path = heif_fixture("sofa_grid1x5_420.avif");
+        let (base, full) = grab(&path, "0", 1920, true).unwrap();
+        assert_eq!(full, (1024, 770));
+        let original = std::fs::read(path).unwrap();
+        let dimg = original.windows(4).position(|w| w == b"dimg").unwrap();
+        let path = std::env::temp_dir().join(format!("rosier-heif-grid-{}.avif", std::process::id()));
+        for order in [[4usize, 3, 2, 1, 0], [0, 1, 2, 3, 3]] {
+            let mut data = original.clone();
+            let mut pixels = Vec::new();
+            let strip = 1024 * 154 * 4;
+            for (cell, &source) in order.iter().enumerate() {
+                data[dimg + 8 + cell * 2..dimg + 10 + cell * 2].copy_from_slice(&((source + 2) as u16).to_be_bytes());
+                pixels.extend_from_slice(&base.pixels[source * strip..(source + 1) * strip]);
+            }
+            std::fs::write(&path, &data).unwrap();
+            let (image, full) = grab(&path, "0", 1920, true).unwrap();
+            assert_eq!(full, (1024, 770));
+            // YUV420 chroma interpolation changes the two rows at each new
+            // seam. Compare every interior pixel against its original strip.
+            let interior = |pixels: &[u8]| -> Vec<u8> {
+                (0..770usize)
+                    .filter(|y| (2..152).contains(&(y % 154)))
+                    .flat_map(|y| pixels[y * 4096..(y + 1) * 4096].iter().copied())
+                    .collect()
+            };
+            assert_pixels_close(
+                &Bgra { width: 1024, height: 750, pixels: interior(&image.pixels) },
+                &Bgra { width: 1024, height: 750, pixels: interior(&pixels) },
+            );
+        }
+        std::fs::remove_file(path).unwrap();
+        let (_, full) = grab(&heif_fixture("color_grid_alpha_grid_tile_shared_in_dimg.avif"), "0", 1920, true).unwrap();
+        assert_eq!(full, (80, 80));
     }
 
     #[test]

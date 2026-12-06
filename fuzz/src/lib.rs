@@ -17,3 +17,6 @@ pub mod formats;
 
 #[path = "../../src/icc.rs"]
 pub mod icc;
+
+#[path = "../../src/heif.rs"]
+pub mod heif;
