@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
 ### Added
 
 - Pictures and videos can be hidden one at a time: the eye on a tile (shown on hover) hides the file from the library, leaving it on disk. The tile stays, dimmed, until you move to another list, so it does not disappear under the pointer. "Hidden files" in the sidebar lists them, and the eye there shows a file again. A hidden file still opens from a file manager.
@@ -254,7 +256,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/nao1215/rosier/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/nao1215/rosier/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/nao1215/rosier/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/nao1215/rosier/compare/v0.5.0...v0.5.1
