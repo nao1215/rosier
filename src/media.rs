@@ -76,23 +76,77 @@ pub fn entry(path: PathBuf, metadata: impl FnOnce() -> Option<std::fs::Metadata>
     Some(Entry { id: 0, path, kind, size: md.len(), mtime })
 }
 
-/// Walks `root` in parallel and returns every image and video, sorted by path.
-pub fn scan(root: &Path) -> Vec<Entry> {
+/// What a walk of a folder found.
+#[derive(Debug, Default)]
+pub struct Scan {
+    /// Every image and video, sorted by path.
+    pub entries: Vec<Entry>,
+    /// Folders and files that could not be read (no permission, an I/O
+    /// error). What is under them was not seen, which is not the same as
+    /// gone: the index leaves those items as they were.
+    pub unreadable: Vec<PathBuf>,
+}
+
+impl Scan {
+    /// Whether `path` lies under something this walk could not read.
+    pub fn unseen(&self, path: &Path) -> bool {
+        self.unreadable.iter().any(|u| path.starts_with(u))
+    }
+}
+
+/// Walks `root` in parallel. A folder that is not there (a disk taken
+/// out) gives nothing, so its items go missing until it is back.
+pub fn scan(root: &Path) -> Scan {
+    scan_with_metadata(root, &|p| std::fs::metadata(p))
+}
+
+fn scan_with_metadata(
+    root: &Path,
+    metadata: &(impl Fn(&PathBuf) -> std::io::Result<std::fs::Metadata> + Sync),
+) -> Scan {
     use rayon::prelude::*;
+    let mut files = Vec::new();
+    let mut unreadable = Vec::new();
+    if !root.is_dir() {
+        return Scan::default();
+    }
+    for entry in jwalk::WalkDir::new(root).skip_hidden(true) {
+        let e = match entry {
+            Ok(e) => e,
+            Err(err) => {
+                unreadable.push(err.path().map_or_else(|| root.to_path_buf(), Path::to_path_buf));
+                continue;
+            }
+        };
+        // jwalk attaches a failed read_dir to the folder's own entry.
+        if e.read_children.as_ref().is_some_and(|c| c.error().is_some()) {
+            unreadable.push(e.path());
+        }
+        if e.file_type().is_file() && kind_of(Path::new(&e.file_name)).is_some() {
+            files.push(e.path());
+        }
+    }
     // jwalk reads folders in parallel but hands back one folder's files on
     // one thread, so a folder of 20,000 photos made 20,000 metadata reads in
     // a row (most of a first scan). They run on every core instead.
-    let files: Vec<PathBuf> = jwalk::WalkDir::new(root)
-        .skip_hidden(true)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file() && kind_of(Path::new(&e.file_name)).is_some())
-        .map(|e| e.path())
+    let read: Vec<Result<Entry, PathBuf>> = files
+        .into_par_iter()
+        .filter_map(|p| match metadata(&p) {
+            Ok(md) => entry(p, || Some(md)).map(Ok),
+            // Deleted since the folder was listed: gone, not unreadable.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => Some(Err(p)),
+        })
         .collect();
-    let mut v: Vec<Entry> =
-        files.into_par_iter().filter_map(|p| entry(p.clone(), || std::fs::metadata(&p).ok())).collect();
-    v.par_sort_by(|a, b| natural_cmp(&a.path, &b.path));
-    v
+    let mut entries = Vec::with_capacity(read.len());
+    for r in read {
+        match r {
+            Ok(e) => entries.push(e),
+            Err(p) => unreadable.push(p),
+        }
+    }
+    entries.par_sort_by(|a, b| natural_cmp(&a.path, &b.path));
+    Scan { entries, unreadable }
 }
 
 /// Compares paths the way people count: "clip_2" before "clip_10".
@@ -136,6 +190,26 @@ mod tests {
     use super::natural_cmp;
     use std::cmp::Ordering::*;
     use std::path::Path;
+
+    #[test]
+    fn unreadable_files_are_reported_and_deleted_ones_dropped() {
+        let root = std::env::temp_dir().join(format!("rosier-metadata-error-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        for n in ["a.jpg", "b.jpg", "c.jpg"] {
+            std::fs::write(root.join(n), b"x").unwrap();
+        }
+        let scan = super::scan_with_metadata(&root, &|p| match p.file_name().unwrap().to_str().unwrap() {
+            "a.jpg" => Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied")),
+            "b.jpg" => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "deleted")),
+            _ => std::fs::metadata(p),
+        });
+        let names: Vec<_> = scan.entries.iter().map(|e| e.path.file_name().unwrap().to_owned()).collect();
+        assert_eq!(names, ["c.jpg"]);
+        assert_eq!(scan.unreadable, [root.join("a.jpg")]);
+        assert!(scan.unseen(&root.join("a.jpg")) && !scan.unseen(&root.join("b.jpg")));
+        assert!(super::scan(&root.join("not-there")).entries.is_empty(), "a missing folder lists nothing");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn numbers_compare_by_value() {

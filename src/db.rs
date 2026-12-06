@@ -93,6 +93,68 @@ pub fn open(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
+/// Inspection must not create a database or migrate its schema.
+pub fn open_read_only(path: &Path) -> Result<Connection> {
+    Ok(Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?)
+}
+
+pub struct SourceCounts {
+    pub source: Source,
+    pub present: i64,
+    pub missing: i64,
+}
+
+pub fn source_counts(conn: &Connection) -> Result<Vec<SourceCounts>> {
+    let mut st = conn.prepare(
+        "SELECT s.id, s.path, COUNT(CASE WHEN i.missing = 0 THEN 1 END),
+         COUNT(CASE WHEN i.missing != 0 THEN 1 END)
+         FROM source s LEFT JOIN item i ON i.source_id = s.id GROUP BY s.id ORDER BY s.id",
+    )?;
+    Ok(st
+        .query_map([], |r| {
+            Ok(SourceCounts {
+                source: Source { id: r.get(0)?, path: blob_path(r.get(1)?) },
+                present: r.get(2)?,
+                missing: r.get(3)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?)
+}
+
+/// Counts rows, including missing items. A rating counts once, not per star.
+pub fn counts(conn: &Connection) -> Result<Vec<(&'static str, i64)>> {
+    let queries = [
+        ("sources", "SELECT COUNT(*) FROM source"),
+        ("items", "SELECT COUNT(*) FROM item"),
+        ("present", "SELECT COUNT(*) FROM item WHERE missing = 0"),
+        ("missing", "SELECT COUNT(*) FROM item WHERE missing != 0"),
+        ("images", "SELECT COUNT(*) FROM item WHERE kind = 0"),
+        ("videos", "SELECT COUNT(*) FROM item WHERE kind = 1"),
+        ("books", "SELECT COUNT(*) FROM item WHERE kind = 2"),
+        (
+            "favorites",
+            "SELECT COUNT(*) FROM playlist_item pi JOIN playlist p ON p.id = pi.playlist_id WHERE p.name = 'favorites'",
+        ),
+        ("ratings", "SELECT COUNT(*) FROM rating"),
+        ("excluded", "SELECT COUNT(*) FROM excluded"),
+    ];
+    queries.into_iter().map(|(name, sql)| Ok((name, conn.query_row(sql, [], |r| r.get(0))?))).collect()
+}
+
+pub fn removal_counts(conn: &Connection, source: i64) -> Result<Vec<(&'static str, i64)>> {
+    let queries = [
+        ("items", "SELECT COUNT(*) FROM item WHERE source_id = ?1"),
+        ("ratings", "SELECT COUNT(*) FROM rating JOIN item ON item.id = rating.item_id WHERE source_id = ?1"),
+        (
+            "favorites",
+            "SELECT COUNT(*) FROM playlist_item pi JOIN playlist p ON p.id = pi.playlist_id JOIN item ON item.id = pi.item_id WHERE source_id = ?1 AND p.name = 'favorites'",
+        ),
+        ("watch_records", "SELECT COUNT(*) FROM watch JOIN item ON item.id = watch.item_id WHERE source_id = ?1"),
+        ("heat_records", "SELECT COUNT(*) FROM heat JOIN item ON item.id = heat.item_id WHERE source_id = ?1"),
+    ];
+    queries.into_iter().map(|(name, sql)| Ok((name, conn.query_row(sql, [source], |r| r.get(0))?))).collect()
+}
+
 fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
@@ -200,11 +262,15 @@ pub struct SyncStats {
     pub added: usize,
     pub changed: usize,
     pub missing: usize,
+    /// Folders and files that could not be read; their items were left as
+    /// they were.
+    pub unreadable: usize,
 }
 
 impl SyncStats {
     pub fn is_empty(&self) -> bool {
-        *self == SyncStats::default()
+        // Unreadable paths alone change nothing in the index.
+        self.added == 0 && self.changed == 0 && self.missing == 0
     }
 }
 
@@ -232,7 +298,8 @@ pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
 
 /// Rescans one source and reconciles the index with what is on disk.
 pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
-    let scanned = media::scan(&src.path);
+    let scan = media::scan(&src.path);
+    let scanned = &scan.entries;
     let mut known: HashMap<Vec<u8>, (i64, u64, u64, bool)> = HashMap::new();
     {
         let mut st = conn.prepare("SELECT id, path, size, mtime, missing FROM item WHERE source_id = ?1")?;
@@ -253,7 +320,7 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
         let mut insert = tx
             .prepare("INSERT INTO item (source_id, path, kind, size, mtime, missing) VALUES (?1, ?2, ?3, ?4, ?5, 0)")?;
         let mut update = tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, missing = 0 WHERE id = ?1")?;
-        for e in &scanned {
+        for e in scanned {
             let kind = kind_code(e.kind);
             match known.remove(path_blob(&e.path)) {
                 None => {
@@ -270,14 +337,16 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
         }
         // Whatever is left in `known` was not found on disk this time.
         let mut gone = tx.prepare("UPDATE item SET missing = 1 WHERE id = ?1")?;
-        for (_, (id, _, _, missing)) in known {
-            if !missing {
+        for (path, (id, _, _, missing)) in known {
+            // Not read this time (no permission, an I/O error) is not gone.
+            if !missing && !scan.unseen(&blob_path(path)) {
                 gone.execute([id])?;
                 stats.missing += 1;
             }
         }
     }
     tx.commit()?;
+    stats.unreadable = scan.unreadable.len();
     Ok(stats)
 }
 
@@ -508,6 +577,55 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_folder_keeps_its_items_and_a_removed_disk_hides_them() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(folder.join("sub")).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        std::fs::write(folder.join("sub/inner.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_rating(&c, id, 5).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let sub = folder.join("sub");
+            std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o000)).unwrap();
+            // Root reads every folder; the check only means something without it.
+            if std::fs::read_dir(&sub).is_err() {
+                let s = sync_source(&mut c, &src).unwrap();
+                assert_eq!((s.missing, s.unreadable), (0, 1));
+                assert_eq!(present_items(&c).unwrap().len(), 2, "inner.jpg was not seen, not deleted");
+            }
+            std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // A disk taken out: its items go missing, keeping their ratings.
+        std::fs::rename(&folder, d.0.join("offline")).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().missing, 2);
+        assert!(present_items(&c).unwrap().is_empty());
+        std::fs::rename(d.0.join("offline"), &folder).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().changed, 2);
+        assert_eq!(ratings(&c).unwrap()[&id], 5);
+    }
+
+    #[test]
+    fn read_only_inspection_never_initializes_schema_or_favorites() {
+        let (d, c) = tmpdb();
+        let ro = open_read_only(&d.0.join("t.db")).unwrap();
+        assert!(source_counts(&ro).unwrap().is_empty());
+        assert!(counts(&ro).unwrap().iter().all(|(_, n)| *n == 0));
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM playlist", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        assert!(ro.execute("INSERT INTO source (path, added) VALUES (x'61', 0)", []).is_err());
+        let empty = d.0.join("empty.db");
+        Connection::open(&empty).unwrap();
+        let ro = open_read_only(&empty).unwrap();
+        assert!(counts(&ro).is_err());
+        assert_eq!(ro.query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
+
+    #[test]
     fn sync_tracks_added_changed_and_missing_files() {
         let (d, mut c) = tmpdb();
         let media = d.0.join("media");
@@ -516,7 +634,7 @@ mod tests {
         std::fs::write(media.join("b.mp4"), b"y").unwrap();
         add_source(&c, &media).unwrap();
         let src = sources(&c).unwrap().remove(0);
-        assert_eq!(sync_source(&mut c, &src).unwrap(), SyncStats { added: 2, changed: 0, missing: 0 });
+        assert_eq!(sync_source(&mut c, &src).unwrap(), SyncStats { added: 2, ..SyncStats::default() });
         assert!(sync_source(&mut c, &src).unwrap().is_empty());
         std::fs::remove_file(media.join("a.jpg")).unwrap();
         assert_eq!(sync_source(&mut c, &src).unwrap().missing, 1);
@@ -544,7 +662,7 @@ mod tests {
         let items = present_items(&c).unwrap();
         assert_eq!(items.iter().map(|e| e.path.clone()).collect::<Vec<_>>(), vec![media.join("a.jpg")]);
         let src = sources(&c).unwrap().remove(0);
-        assert_eq!(sync_source(&mut c, &src).unwrap(), SyncStats { added: 1, changed: 0, missing: 0 });
+        assert_eq!(sync_source(&mut c, &src).unwrap(), SyncStats { added: 1, ..SyncStats::default() });
         assert_eq!(present_items(&c).unwrap().len(), 2);
     }
 

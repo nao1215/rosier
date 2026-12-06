@@ -197,6 +197,55 @@ gh attestation verify <archive> --repo nao1215/rosier
 
 </details>
 
+## Commands
+
+`rosier ~/Pictures` opens the viewer with that folder in the library; `rosier` alone opens the library as you left it. The commands below work on the library without opening a window.
+
+| Command | What it does |
+|:--|:--|
+| `rosier add PATH...` | adds folders to the library, without scanning them |
+| `rosier remove [--dry-run] PATH...` | takes folders out of the library; files stay, their stars, favorites and history go |
+| `rosier list [--json]` | the folders in the library, with how many files are there and missing |
+| `rosier scan [--json] [PATH...]` | updates the index of every folder, or of the ones given |
+| `rosier info [--json]` | version, OS, where the database and caches are, what the library holds, whether libmpv loads |
+| `rosier install-desktop` | adds rosier to the app menu (Linux) or Start menu (Windows) |
+
+```sh
+rosier add ~/Pictures
+```
+
+```sh
+rosier scan
+```
+
+```text
+PATH                ADDED  CHANGED  MISSING  UNREADABLE  ERROR
+/home/you/Pictures  1250   0        0        0           -
+```
+
+Files in folders that cannot be read are counted as UNREADABLE and keep their state; dates taken and video lengths are read when the viewer opens.
+
+```sh
+rosier info
+```
+
+```text
+FIELD            VALUE
+version          0.6.0
+os               linux
+architecture     x86_64
+database         /home/you/.local/share/rosier/rosier.db
+cache            /home/you/.cache/rosier
+database_status  created
+sources          1
+present          1250
+missing          0
+libmpv_loadable  true
+gui_running      false
+```
+
+The output above is shortened: `info` also prints the session and language files and counts by kind, favorites, stars and the cache. Paste all of it into a bug report. `add`, `remove` and `scan` need rosier closed and stop with exit code 4 while it runs; `list` and `info` work any time and never create a database. A folder named like a command opens as `./add`. `ROSIER_DB` points rosier at another database. Exit codes: 0 done, 1 failed, 2 wrong arguments, 3 not in the library, 4 rosier is running or the database is busy.
+
 ## Keys
 
 Press `?` in rosier for the full list.
