@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::library::{KindFilter, Scope, SortBy};
-use crate::pane::PaneSource;
+use crate::pane::{PanePreferences, PaneSource};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
@@ -34,13 +34,7 @@ pub struct PaneState {
     pub source: PaneSource,
     /// The file on screen.
     pub file: Option<PathBuf>,
-    pub shuffle: bool,
-    pub lock_view: bool,
-    pub fit: crate::pane::Fit,
-    pub muted: bool,
-    pub interval: Duration,
-    pub volume: f64,
-    pub speed: f64,
+    pub preferences: PanePreferences,
 }
 
 /// Where the session is kept: beside the library database.
@@ -106,19 +100,19 @@ impl Session {
             if let Some(f) = p.file.as_deref().and_then(line_path) {
                 put("file", f);
             }
-            put("shuffle", if p.shuffle { "1" } else { "0" });
-            if p.muted {
+            put("shuffle", if p.preferences.shuffle { "1" } else { "0" });
+            if p.preferences.muted {
                 put("muted", "1");
             }
-            if p.fit != crate::pane::Fit::Contain {
-                put("fit", p.fit.key());
+            if p.preferences.fit != crate::pane::Fit::Contain {
+                put("fit", p.preferences.fit.key());
             }
-            if p.lock_view {
+            if p.preferences.lock_view {
                 put("lock-view", "1");
             }
-            put("interval", &p.interval.as_secs().to_string());
-            put("volume", &format!("{:.0}", p.volume));
-            put("speed", &p.speed.to_string());
+            put("interval", &p.preferences.interval.as_secs().to_string());
+            put("volume", &format!("{:.0}", p.preferences.volume));
+            put("speed", &p.preferences.speed.to_string());
         }
         out
     }
@@ -161,43 +155,43 @@ impl Session {
                 }
                 ("muted", v) => {
                     if let Some(p) = pane {
-                        p.muted = v == "1";
+                        p.preferences.muted = v == "1";
                     }
                 }
                 ("fit", v) => {
                     if let (Some(p), Some(f)) = (pane, crate::pane::Fit::from_key(v)) {
-                        p.fit = f;
+                        p.preferences.fit = f;
                     }
                 }
                 ("lock-view", v) => {
                     if let Some(p) = pane {
-                        p.lock_view = v == "1";
+                        p.preferences.lock_view = v == "1";
                     }
                 }
                 ("shuffle", v) => {
                     if let Some(p) = pane {
-                        p.shuffle = v == "1";
+                        p.preferences.shuffle = v == "1";
                     }
                 }
                 ("interval", v) => {
                     if let Some(p) = pane
                         && let Ok(secs) = v.parse::<u64>()
                     {
-                        p.interval = Duration::from_secs(secs.clamp(1, 60));
+                        p.preferences.interval = Duration::from_secs(secs.clamp(1, 60));
                     }
                 }
                 ("volume", v) => {
                     if let Some(p) = pane
                         && let Ok(vol) = v.parse::<f64>()
                     {
-                        p.volume = vol.clamp(0.0, 100.0);
+                        p.preferences.volume = vol.clamp(0.0, 100.0);
                     }
                 }
                 ("speed", v) => {
                     if let Some(p) = pane
                         && let Ok(speed) = v.parse::<f64>()
                     {
-                        p.speed = speed.clamp(0.25, 4.0);
+                        p.preferences.speed = speed.clamp(0.25, 4.0);
                     }
                 }
                 _ => {}
@@ -215,17 +209,7 @@ impl Session {
 
 impl PaneState {
     pub fn new(source: PaneSource) -> Self {
-        PaneState {
-            source,
-            file: None,
-            shuffle: false,
-            lock_view: false,
-            fit: crate::pane::Fit::Contain,
-            muted: false,
-            interval: crate::pane::DEFAULT_INTERVAL,
-            volume: 80.0,
-            speed: 1.0,
-        }
+        PaneState { source, file: None, preferences: PanePreferences::default() }
     }
 }
 
@@ -251,6 +235,36 @@ mod tests {
     }
 
     #[test]
+    fn fresh_panes_and_sessions_share_defaults() {
+        let mut pane = crate::pane::Pane::empty();
+        let state = PaneState::new(PaneSource::Favorites);
+        assert_eq!(pane.preferences(), state.preferences);
+        let parsed = Session::parse("pane favorites\n", base());
+        assert_eq!(parsed.panes[0].as_ref().unwrap().preferences, pane.preferences());
+        let preferences = PanePreferences {
+            shuffle: true,
+            lock_view: true,
+            fit: crate::pane::Fit::Actual,
+            muted: true,
+            interval: Duration::from_secs(13),
+            volume: 23.0,
+            speed: 1.75,
+        };
+        for paused in [false, true] {
+            pane.paused = paused;
+            pane.restore_preferences(preferences);
+            assert_eq!(pane.preferences(), preferences);
+            assert_eq!(pane.paused, paused, "restoration decides pause separately");
+        }
+    }
+
+    #[test]
+    fn pane_preferences_keep_the_session_text_format() {
+        let s = Session { panes: vec![Some(PaneState::new(PaneSource::Favorites))], ..base() };
+        assert!(s.to_text().ends_with("pane favorites\nshuffle 0\ninterval 5\nvolume 80\nspeed 1\n"));
+    }
+
+    #[test]
     fn round_trips_through_text() {
         let s = Session {
             scope: Scope::Folder("/pics/trip 2026".into()),
@@ -268,13 +282,15 @@ mod tests {
                 Some(PaneState {
                     source: PaneSource::Folder("/pics/trip 2026".into()),
                     file: Some("/pics/trip 2026/a b.jpg".into()),
-                    shuffle: true,
-                    lock_view: true,
-                    fit: crate::pane::Fit::Cover,
-                    muted: true,
-                    interval: Duration::from_secs(9),
-                    volume: 35.0,
-                    speed: 1.5,
+                    preferences: PanePreferences {
+                        shuffle: true,
+                        lock_view: true,
+                        fit: crate::pane::Fit::Cover,
+                        muted: true,
+                        interval: Duration::from_secs(9),
+                        volume: 35.0,
+                        speed: 1.5,
+                    },
                 }),
                 Some(PaneState { file: Some("/pics/x.mp4".into()), ..PaneState::new(PaneSource::Favorites) }),
             ],
@@ -313,7 +329,10 @@ mod tests {
         assert_eq!(s.focused, 0, "within the panes");
         assert_eq!(s.panes.len(), 1);
         let p = s.panes[0].as_ref().unwrap();
-        assert_eq!((p.file.as_ref(), p.volume, p.speed, p.interval.as_secs()), (None, 100.0, 4.0, 1));
+        assert_eq!(
+            (p.file.as_ref(), p.preferences.volume, p.preferences.speed, p.preferences.interval.as_secs()),
+            (None, 100.0, 4.0, 1)
+        );
     }
 
     #[test]

@@ -598,23 +598,11 @@ impl Rosier {
 
     /// Seeks video pane `ix` by `secs` (negative goes back).
     pub(crate) fn seek_pane_by(&mut self, ix: usize, secs: f64) {
-        let p = &mut self.panes[ix];
-        let (pos, dur) = p.time;
-        if let Some(v) = &p.video {
-            v.seek(secs);
-            p.time.0 = (pos + secs).clamp(0.0, dur.max(0.0));
-        }
+        self.panes[ix].seek_by(secs);
     }
 
     pub(crate) fn seek_pane(&mut self, ix: usize, f: f64) {
-        let p = &mut self.panes[ix];
-        let dur = p.time.1;
-        if let Some(v) = &p.video
-            && dur > 0.0
-        {
-            v.seek_to(f * dur);
-            p.time.0 = f * dur;
-        }
+        self.panes[ix].seek(f);
     }
 }
 

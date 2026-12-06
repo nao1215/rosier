@@ -3,15 +3,20 @@
 //! full-size cut-outs zooming in needs. Methods of `Rosier` that drive one
 //! pane's picture live here; the library, sessions and input stay in app.rs.
 
+mod decode;
+
+use decode::{decode_pages, decode_ready};
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{Context, RenderImage};
 
-use crate::app::{FADE, Rosier, Screen, drop_images, render_decoded, swap_image, to_render_image};
+use crate::app::{FADE, Rosier, Screen};
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, Ready};
+use crate::render_images::{clear_image, drop_images, render_decoded, swap_image, to_render_image};
 use crate::video::Video;
 use crate::{db, glass, i18n, thumb};
 
@@ -55,72 +60,6 @@ impl Early {
         std::thread::spawn(move || tx.send_blocking(decode_ready(&entry, 0, long)));
         Some(Self { path, rx })
     }
-}
-
-/// Decodes entry `i` for the viewer, with its glass strip.
-/// An animation comes as its first frame (`partial`); `show_ready` decodes
-/// the rest.
-pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<Ready> {
-    let d = thumb::decode_first(e, long)?;
-    let strip = glass::strip(&d.image);
-    let (full, partial) = (d.full, d.more);
-    let image = render_decoded(d).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
-    Ok(Ready {
-        entry: i,
-        long,
-        image,
-        strip,
-        full,
-        partial,
-        #[cfg(feature = "devtools")]
-        complete: true,
-    })
-}
-
-/// Decodes the pages of a book view and puts them side by side.
-pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32) -> anyhow::Result<Ready> {
-    use rayon::prelude::*;
-    // The pages of a spread decode side by side. A page that cannot be
-    // read leaves the other shown; only when none can is it an error.
-    let (each, failed): (Vec<_>, Vec<_>) =
-        pages.par_iter().map(|e| thumb::decode_image(e, long)).collect::<Vec<_>>().into_iter().partition(Result::is_ok);
-    #[cfg(feature = "devtools")]
-    let complete = failed.is_empty();
-    if each.is_empty()
-        && let Some(Err(e)) = failed.into_iter().next()
-    {
-        return Err(e);
-    }
-    let each: Vec<thumb::Decoded> = each.into_iter().flatten().collect();
-    let mut decoded = Vec::with_capacity(each.len());
-    let mut full = (0u32, 0u32);
-    for d in each {
-        // The spread's full size: pages at the tallest page's height.
-        let (w, h) = d.full;
-        let tall = full.1.max(h);
-        full = (
-            (u64::from(full.0) * u64::from(tall) / u64::from(full.1.max(1))) as u32
-                + (u64::from(w) * u64::from(tall) / u64::from(h.max(1))) as u32,
-            tall,
-        );
-        decoded.push(d.image);
-    }
-    if decoded.is_empty() {
-        anyhow::bail!("no pages");
-    }
-    let image = crate::book::join_pages(decoded, rtl);
-    let strip = glass::strip(&image);
-    let image = to_render_image(image).ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
-    Ok(Ready {
-        entry: usize::MAX,
-        long,
-        image,
-        strip,
-        full,
-        partial: false,
-        #[cfg(feature = "devtools")]
-        complete,
-    })
 }
 
 /// What a decoded book view shows: its pages, direction and size.
@@ -171,9 +110,7 @@ impl Rosier {
                                     // Played once: back to the still.
                                     _ => {
                                         p.motion = None;
-                                        if let Some(old) = p.motion_frame.take() {
-                                            cx.drop_image(old, None);
-                                        }
+                                        clear_image(p.motion_frame.take(), cx);
                                         cx.notify();
                                         false
                                     }
@@ -193,53 +130,10 @@ impl Rosier {
 
     /// Shows `panes[ix].items[pos]`: decodes an image, or starts a video.
     pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let muted = self.panes[ix].muted;
         let pane = &mut self.panes[ix];
-        // Keep the picture leaving the screen, for stepping back to it.
-        if let (Some(entry), Some(image), Some(strip)) = (pane.shown.take(), &pane.frame, &pane.glass_src)
-            && !pane.is_ready(entry)
-        {
-            let r = Ready {
-                #[cfg(feature = "devtools")]
-                complete: true,
-                entry,
-                long: pane.decoded_long,
-                image: image.clone(),
-                strip: strip.clone(),
-                full: pane.full,
-                partial: pane.partial,
-            };
-            let evicted = pane.keep(r);
-            drop_images(evicted, cx);
-        }
-        let pane = &mut self.panes[ix];
-        // The full-size picture and its cut-outs belong to the one leaving.
-        pane.full_res = None;
-        pane.full_res_loading = None;
-        if let Some((old, _)) = pane.detail.take() {
-            cx.drop_image(old, None);
-        }
-        pane.video = None;
-        pane.motion = None;
-        pane.has_motion = false;
-        if let Some(old) = pane.motion_frame.take() {
-            cx.drop_image(old, None);
-        }
-        pane.error = None;
-        pane.time = (0.0, 0.0);
-        // A locked view keeps zoom and pan for the next picture; videos
-        // always start fitted.
+        let muted = pane.muted;
         let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
-        if !pane.lock_view || video_next {
-            pane.reset_view();
-        }
-        pane.drag = None;
-        pane.scroll = 0.0;
-        pane.invalidate();
-        pane.preview_busy = false;
-        #[cfg(feature = "devtools")]
-        crate::optrace::reset(pane);
-        pane.shown_at = Instant::now();
+        drop_images(pane.begin_item(video_next), cx);
         let generation = pane.generation;
         let Some(entry_ix) = pane.current() else { return };
         let entry = self.lib.entries[entry_ix].clone();
@@ -346,9 +240,7 @@ impl Rosier {
                         pane.video = Some(video);
                         pane.tracks.clear();
                         pane.chapters.clear();
-                        if let Some((_, old)) = pane.preview.take() {
-                            cx.drop_image(old, None);
-                        }
+                        clear_image(pane.preview.take().map(|v| v.1), cx);
                         pane.time = (0.0, 0.0);
                         cx.spawn(async move |this, cx| {
                             while let Ok(msg) = rx.recv().await {
@@ -453,8 +345,7 @@ impl Rosier {
         let mut sharpening = false;
         if pane.zoom > 1.0 {
             let need = ((view_long(pane) as f32) * pane.zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
-            if need > pane.decoded_long + pane.decoded_long / 4 {
-                self.panes[ix].decoded_long = need;
+            if self.panes[ix].request_sharper(need) {
                 self.sharpen(ix, need, cx);
                 sharpening = true;
             }
@@ -484,8 +375,7 @@ impl Rosier {
         if p.video.is_none() && p.full.0 > 0 && p.rect.2 > 0.0 {
             let base = p.base(p.full.0 as f32, p.full.1 as f32);
             let need = (base.2.max(base.3) * p.px_size.0 as f32 / p.rect.2).min(crate::pane::WHOLE_MAX as f32) as u32;
-            if need > p.decoded_long + p.decoded_long / 4 {
-                self.panes[ix].decoded_long = need;
+            if self.panes[ix].request_sharper(need) {
                 self.sharpen(ix, need, cx);
             }
         }
@@ -608,8 +498,7 @@ impl Rosier {
             p.zoom = zoom;
             p.pan = pan;
             let need = ((view_long(p) as f32) * zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
-            if zoom > 1.0 && need > p.decoded_long + p.decoded_long / 4 {
-                p.decoded_long = need;
+            if zoom > 1.0 && p.request_sharper(need) {
                 self.sharpen(j, need, cx);
             }
             self.update_detail(j, cx);
@@ -624,9 +513,7 @@ impl Rosier {
     pub(crate) fn update_detail(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get_mut(ix) else { return };
         if !pane.wants_detail() {
-            if let Some((old, _)) = pane.detail.take() {
-                cx.drop_image(old, None);
-            }
+            clear_image(pane.detail.take().map(|v| v.0), cx);
             return;
         }
         let Some(entry) = pane.shown else { return };
@@ -682,9 +569,7 @@ impl Rosier {
                 }
                 if let Some(image) = res.ok().and_then(to_render_image) {
                     let old = p.detail.replace((image, n));
-                    if let Some((old, _)) = old {
-                        cx.drop_image(old, None);
-                    }
+                    clear_image(old.map(|v| v.0), cx);
                 }
                 if p.detail_again {
                     this.update_detail(ix, cx);

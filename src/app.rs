@@ -17,9 +17,9 @@ mod library;
 use crate::library::{KindFilter, Library, Scope, SortBy};
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneSource, Rng};
+use crate::render_images::{clear_image, drop_images, swap_image, to_render_image};
 use crate::session::{PaneState, Session};
 use crate::thumbcache::ThumbCache;
-use crate::turbo::Bgra;
 use crate::video::{Msg, Video};
 use crate::{db, desktop, glass, grid, i18n, pip, session, theme, thumb, thumbpool, ui, watch};
 
@@ -41,35 +41,6 @@ pub const FADE: Duration = Duration::from_millis(350);
 
 /// Player controls fade out after this long without pointer movement.
 pub const CONTROLS_IDLE: Duration = Duration::from_millis(2500);
-
-pub(crate) fn to_render_image(b: Bgra) -> Option<Arc<RenderImage>> {
-    let buf = image::RgbaImage::from_raw(b.width, b.height, b.pixels)?;
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
-}
-
-/// A decoded picture for the renderer: one frame, or every frame of an
-/// animation with its delay (gpui plays those by itself).
-pub(crate) fn render_decoded(d: thumb::Decoded) -> Option<Arc<RenderImage>> {
-    if d.frames.is_empty() {
-        return to_render_image(d.image);
-    }
-    let frames = d
-        .frames
-        .into_iter()
-        .map(|(b, delay)| {
-            let buf = image::RgbaImage::from_raw(b.width, b.height, b.pixels)?;
-            Some(image::Frame::from_parts(buf, 0, 0, image::Delay::from_saturating_duration(delay)))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(Arc::new(RenderImage::new(frames)))
-}
-
-/// Puts `new` in `slot` and hands the image it replaces back to the renderer.
-pub(crate) fn swap_image(slot: &mut Option<Arc<RenderImage>>, new: Arc<RenderImage>, cx: &mut gpui::App) {
-    if let Some(old) = slot.replace(new) {
-        cx.drop_image(old, None);
-    }
-}
 
 /// For the screenshot tests (scripts/screens): keeps ROSIER_BUSY_FILE
 /// saying "busy" or "idle", so a step can wait until rosier has settled.
@@ -116,23 +87,6 @@ fn no_backdrop() -> bool {
 
 fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
-}
-
-#[cfg(test)]
-thread_local! {
-    pub(crate) static DROPPED_IMAGES: std::cell::RefCell<Vec<gpui::ImageId>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-pub(crate) fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
-    // During an event the active window is outside App's window map.
-    // Wait until it is back so its atlas is freed along with the others.
-    cx.defer(move |cx| {
-        for image in images {
-            #[cfg(test)]
-            DROPPED_IMAGES.with_borrow_mut(|v| v.push(image.id));
-            cx.drop_image(image, None);
-        }
-    });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -451,17 +405,7 @@ impl Rosier {
             .panes
             .iter()
             .map(|p| {
-                Some(PaneState {
-                    source: p.source.clone()?,
-                    file: self.current_path(p),
-                    shuffle: p.shuffle,
-                    lock_view: p.lock_view,
-                    fit: p.fit,
-                    muted: p.muted,
-                    interval: p.interval,
-                    volume: p.volume,
-                    speed: p.speed,
-                })
+                Some(PaneState { source: p.source.clone()?, file: self.current_path(p), preferences: p.preferences() })
             })
             .collect();
         Session {
@@ -532,13 +476,7 @@ impl Rosier {
             pane.pos = state.file.and_then(|f| items.iter().position(|&k| entries[k].path == f)).unwrap_or(0);
             pane.items = items;
             pane.source = Some(state.source);
-            pane.shuffle = state.shuffle;
-            pane.lock_view = state.lock_view;
-            pane.fit = state.fit;
-            pane.muted = state.muted;
-            pane.interval = state.interval;
-            pane.volume = state.volume;
-            pane.speed = state.speed;
+            pane.restore_preferences(state.preferences);
             // What was playing comes back paused: a video starting by itself
             // on launch is a surprise.
             pane.paused = true;
@@ -1283,9 +1221,7 @@ impl Rosier {
                     // selection's.
                     None => {
                         this.ambient_missing = true;
-                        if let Some(old) = this.ambient.take() {
-                            cx.drop_image(old, None);
-                        }
+                        clear_image(this.ambient.take(), cx);
                     }
                 }
                 cx.notify();
@@ -1602,10 +1538,7 @@ impl Rosier {
     /// The speaker button or M: mutes pane `ix`, or lets it be heard again.
     pub(crate) fn toggle_mute(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        p.muted = !p.muted;
-        if let Some(v) = &p.video {
-            v.set_muted(p.muted);
-        }
+        p.toggle_mute();
         cx.notify();
     }
 
