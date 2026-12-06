@@ -1,0 +1,467 @@
+//! Reusable, killable libmpv workers. The window's playback Player never uses
+//! this pool. A helper owns its libmpv and a pipe thread; no pool lock is held
+//! while spawning, doing I/O, decoding, or killing/reaping a child.
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Condvar, Mutex, mpsc};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+
+use crate::turbo::Bgra;
+
+#[path = "protocol.rs"]
+mod protocol;
+use protocol::{Reply, Request};
+
+pub(crate) const ARG: &str = "--internal-mpv-helper";
+// Four HEAVY thumbnail slots plus four foreground slots (split panes,
+// duration probes and hover previews). Bursts beyond this wait for a slot;
+// idle helpers cost no CPU and are created only when actually needed.
+const HELPERS: usize = 8;
+static POOL: Pool = Pool::new(HELPERS);
+
+#[cfg(test)]
+thread_local! {
+    /// A shorter deadline for the calling thread only: the corrupt-file test
+    /// tries three paths per file within its 10 s limit, while other tests
+    /// on a loaded CI runner keep the real deadlines.
+    pub(crate) static TEST_DEADLINE: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+fn deadline(probe: bool) -> Duration {
+    #[cfg(test)]
+    if let Some(short) = TEST_DEADLINE.get() {
+        return short;
+    }
+    Duration::from_secs(if probe { 10 } else { 15 })
+}
+
+pub(super) fn grab(path: &Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
+    let request = Request::Grab { path: path.into(), start: start.into(), max_long, viewer };
+    match POOL.call(request, deadline(false))? {
+        Some(reply) => match reply.result()? {
+            Reply::Image(image, full) => Ok((image, full)),
+            _ => bail!("invalid decoder image reply"),
+        },
+        None => crate::decoder::guard(path, || super::grab_inner(path, start, max_long, viewer)),
+    }
+}
+
+pub(super) fn probe_duration(path: &Path) -> Result<f64> {
+    match POOL.call(Request::Probe(path.into()), deadline(true))? {
+        Some(reply) => match reply.result()? {
+            Reply::Duration(seconds) => Ok(seconds),
+            _ => bail!("invalid decoder duration reply"),
+        },
+        None => crate::decoder::guard(path, || super::probe_duration_inner(path)),
+    }
+}
+
+fn exit(code: i32) -> ! {
+    // SAFETY: this is only called inside a helper. Do not run C atexit
+    // handlers or flush process-wide streams: a stuck native thread could
+    // hold locks they need. The OS closes the pipes and frees the process.
+    unsafe { libc::_exit(code) }
+}
+
+/// Called before logger, optrace, CLI parsing or GUI startup. A separate
+/// reader watches EOF even while a decoder is stuck in native code: closing
+/// the app's pipes terminates the entire helper, including native threads.
+pub(crate) fn run() -> Result<()> {
+    crate::trim_memory();
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::Builder::new().name("mpv-stdin".into()).spawn(move || {
+        let mut input = std::io::stdin().lock();
+        loop {
+            match protocol::read_request(&mut input) {
+                Ok(Some(request)) => {
+                    if tx.send(request).is_err() {
+                        return;
+                    }
+                }
+                Ok(None) => exit(0),
+                Err(_) => exit(1),
+            }
+        }
+    })?;
+    let mut output = std::io::stdout().lock();
+    for request in rx {
+        let result = match request {
+            Request::Grab { path, start, max_long, viewer } => crate::decoder::guard(&path, || {
+                super::grab_inner(&path, &start, max_long, viewer).map(|(image, full)| Reply::Image(image, full))
+            }),
+            Request::Probe(path) => {
+                crate::decoder::guard(&path, || super::probe_duration_inner(&path).map(Reply::Duration))
+            }
+            Request::Sleep(ms) => {
+                std::thread::sleep(Duration::from_millis(u64::from(ms.min(5_000))));
+                Ok(Reply::Duration(0.0))
+            }
+            Request::Exit => exit(1),
+        };
+        protocol::write_reply(&mut output, &result.unwrap_or_else(Reply::error))?;
+    }
+    Ok(())
+}
+
+fn executable() -> Result<PathBuf> {
+    let exe = std::env::current_exe().context("locating the decoder executable")?;
+    #[cfg(test)]
+    {
+        // Cargo normally puts test binaries in <profile>/deps; newer Cargo
+        // also uses <profile>/build/rosier/<hash>/out. Both share the normal
+        // application executable in <profile>.
+        let profile = exe
+            .ancestors()
+            .find(|dir| matches!(dir.file_name().and_then(|s| s.to_str()), Some("deps" | "build")))
+            .and_then(Path::parent)
+            .context("locating the Cargo profile directory")?;
+        let exe = profile.join(format!("rosier{}", std::env::consts::EXE_SUFFIX));
+        anyhow::ensure!(
+            exe.is_file(),
+            "decoder helper executable is missing: {}; run cargo test (including tests/cli.rs) or cargo build first",
+            exe.display()
+        );
+        Ok(exe)
+    }
+    #[cfg(not(test))]
+    Ok(exe)
+}
+
+struct Job {
+    request: Request,
+    reply: mpsc::SyncSender<Result<Reply>>,
+}
+
+struct Helper {
+    child: Child,
+    jobs: Option<mpsc::SyncSender<Job>>,
+    io: Option<JoinHandle<()>>,
+}
+
+impl Helper {
+    fn spawn(exe: &Path) -> Result<Self> {
+        let mut command = Command::new(exe);
+        command.arg(ARG).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let child = command.spawn()?;
+        let mut helper = Self { child, jobs: None, io: None };
+        let mut input = helper.child.stdin.take().context("decoder stdin missing")?;
+        let mut output = helper.child.stdout.take().context("decoder stdout missing")?;
+        let (tx, rx) = mpsc::sync_channel::<Job>(1);
+        helper.io = Some(std::thread::Builder::new().name("mpv-pipe".into()).spawn(move || {
+            for job in rx {
+                let result =
+                    protocol::write_request(&mut input, &job.request).and_then(|()| protocol::read_reply(&mut output));
+                let failed = result.is_err();
+                let _ = job.reply.send(result);
+                if failed {
+                    break;
+                }
+            }
+        })?);
+        helper.jobs = Some(tx);
+        Ok(helper)
+    }
+
+    fn call(&self, request: Request, timeout: Duration) -> Result<Reply> {
+        let (tx, rx) = mpsc::sync_channel(1);
+        self.jobs
+            .as_ref()
+            .context("the decoder exited")?
+            .send(Job { request, reply: tx })
+            .map_err(|_| anyhow::anyhow!("the decoder exited"))?;
+        // Both pipe writes and reads run on the persistent I/O thread, so
+        // even a child that stops reading or sends a partial reply is bounded.
+        match rx.recv_timeout(timeout) {
+            Ok(result) => result.context("the decoder exited or sent an invalid reply"),
+            Err(mpsc::RecvTimeoutError::Timeout) => bail!("the decoder stopped responding"),
+            Err(mpsc::RecvTimeoutError::Disconnected) => bail!("the decoder exited"),
+        }
+    }
+}
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        // Killing closes the child's pipe ends and releases the I/O thread.
+        // Always wait too: a timed-out helper must not leave a zombie or a
+        // decoder holding a core after its pool slot becomes available.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.jobs.take();
+        if let Some(io) = self.io.take() {
+            let _ = io.join();
+        }
+    }
+}
+
+struct State {
+    count: usize,
+    idle: Vec<Helper>,
+}
+
+struct Pool {
+    state: Mutex<State>,
+    available: Condvar,
+    limit: usize,
+}
+
+impl Pool {
+    const fn new(limit: usize) -> Self {
+        Self { state: Mutex::new(State { count: 0, idle: Vec::new() }), available: Condvar::new(), limit }
+    }
+
+    fn acquire(&self) -> Lease<'_> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(helper) = state.idle.pop() {
+                return Lease { pool: self, helper: Some(helper) };
+            }
+            if state.count < self.limit {
+                state.count += 1;
+                return Lease { pool: self, helper: None };
+            }
+            state = self.available.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// None means spawning failed: only then may the caller use the original
+    /// in-process path. Decode failures and timeouts must never fall back.
+    fn call(&self, request: Request, timeout: Duration) -> Result<Option<Reply>> {
+        self.call_with_executable(request, timeout, executable)
+    }
+
+    fn call_with_executable(
+        &self,
+        request: Request,
+        timeout: Duration,
+        executable: impl FnOnce() -> Result<PathBuf>,
+    ) -> Result<Option<Reply>> {
+        let mut lease = self.acquire();
+        if lease.helper.is_none() {
+            let exe = executable()?;
+            match Helper::spawn(&exe) {
+                Ok(helper) => lease.helper = Some(helper),
+                Err(error) => {
+                    log::warn!("could not start decoder helper, using in-process decoder: {error}");
+                    return Ok(None);
+                }
+            }
+        }
+        let result = lease.helper.as_ref().unwrap().call(request, timeout);
+        if result.is_err() {
+            // Reap outside the pool lock, then let Lease release the slot.
+            drop(lease.helper.take());
+        }
+        result.map(Some)
+    }
+}
+
+struct Lease<'a> {
+    pool: &'a Pool,
+    helper: Option<Helper>,
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        let mut state = self.pool.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(helper) = self.helper.take() {
+            state.idle.push(helper);
+        } else {
+            state.count -= 1;
+        }
+        self.pool.available.notify_one();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    fn ping(pool: &Pool) -> u32 {
+        assert!(matches!(pool.call(Request::Sleep(0), Duration::from_secs(5)).unwrap(), Some(Reply::Duration(0.0))));
+        pool.state.lock().unwrap().idle[0].child.id()
+    }
+
+    #[test]
+    fn stalled_and_exited_helpers_are_reaped_and_replaced() {
+        let pool = Pool::new(1);
+        let mut previous = ping(&pool);
+        assert_eq!(ping(&pool), previous, "successful requests reuse the process");
+        for (request, message) in [(Request::Sleep(5_000), "stopped responding"), (Request::Exit, "exited")] {
+            let start = Instant::now();
+            let error = pool.call(request, Duration::from_millis(100)).err().expect("failed request");
+            assert!(error.to_string().contains(message), "{error:#}");
+            assert!(start.elapsed() < Duration::from_secs(3), "kill/reap must also finish");
+            assert_eq!(pool.state.lock().unwrap().count, 0);
+            #[cfg(unix)]
+            {
+                // SAFETY: signal 0 only checks whether the PID still exists.
+                assert_eq!(unsafe { libc::kill(previous as i32, 0) }, -1, "child must have been reaped");
+                assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+            }
+            let next = ping(&pool);
+            assert_ne!(next, previous);
+            previous = next;
+        }
+    }
+
+    #[test]
+    fn pool_bounds_concurrency_and_returns_waiting_slots() {
+        let pool = Pool::new(2);
+        std::thread::scope(|scope| {
+            let mut calls = Vec::new();
+            for _ in 0..6 {
+                let pool = &pool;
+                calls.push(scope.spawn(move || {
+                    assert!(matches!(
+                        pool.call(Request::Sleep(30), Duration::from_secs(5)).unwrap(),
+                        Some(Reply::Duration(0.0))
+                    ));
+                }));
+            }
+            for call in calls {
+                call.join().unwrap();
+            }
+        });
+        let state = pool.state.lock().unwrap();
+        assert_eq!(state.count, 2);
+        assert_eq!(state.idle.len(), 2);
+    }
+
+    #[test]
+    fn spawn_failure_allows_fallback_and_releases_the_reservation() {
+        let pool = Pool::new(1);
+        let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-helper/rosier");
+        let reply = pool.call_with_executable(Request::Sleep(0), Duration::from_secs(5), || Ok(missing)).unwrap();
+        assert!(reply.is_none(), "only spawn failure requests in-process fallback");
+        assert_eq!(pool.state.lock().unwrap().count, 0);
+        ping(&pool);
+    }
+
+    #[test]
+    fn eof_stops_a_helper_even_during_a_request() {
+        let mut command = Command::new(executable().unwrap());
+        command.arg(ARG).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let child = command.spawn().unwrap();
+        // Helper's Drop also cleans up if an assertion fails.
+        let mut helper = Helper { child, jobs: None, io: None };
+        let mut input = helper.child.stdin.take().unwrap();
+        let mut output = helper.child.stdout.take().unwrap();
+        protocol::write_request(&mut input, &Request::Sleep(0)).unwrap();
+        assert!(matches!(protocol::read_reply(&mut output).unwrap(), Reply::Duration(0.0)));
+        protocol::write_request(&mut input, &Request::Sleep(5_000)).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        drop(input);
+        let start = Instant::now();
+        loop {
+            if let Some(status) = helper.child.try_wait().unwrap() {
+                assert!(status.success());
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(2), "EOF must interrupt the sleeping request");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn helpers_match_in_process_decodes_and_reuse_after_decode_errors() {
+        if !super::super::can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let pool = Pool::new(1);
+        let pid = ping(&pool);
+        let reply = pool.call(Request::Probe("/no/such/video.webm".into()), Duration::from_secs(5)).unwrap().unwrap();
+        assert!(reply.result().is_err());
+        assert_eq!(ping(&pool), pid, "an ordinary decoder error leaves a usable helper");
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for (name, start) in [
+            ("still.avif", "0"),
+            ("still.heic", "0"),
+            ("still.jxl", "0"),
+            ("clip.webm", "10%"),
+            ("heif/color_grid_alpha_grid_tile_shared_in_dimg.avif", "0"),
+        ] {
+            for viewer in [false, true] {
+                let path = fixtures.join(name);
+                let (expected, full) = super::super::grab_inner(&path, start, 128, viewer).unwrap();
+                let request = Request::Grab { path, start: start.into(), max_long: 128, viewer };
+                let reply = pool.call(request, Duration::from_secs(15)).unwrap().unwrap().result().ok().unwrap();
+                let Reply::Image(actual, actual_full) = reply else { panic!("image reply") };
+                assert_eq!(actual_full, full, "{name}, viewer={viewer}");
+                assert_eq!((actual.width, actual.height), (expected.width, expected.height));
+                assert_eq!(actual.pixels, expected.pixels, "{name}, viewer={viewer}");
+            }
+        }
+        assert_eq!(ping(&pool), pid);
+    }
+
+    #[test]
+    #[ignore = "manual latency comparison, prints warmed in-process and helper timings"]
+    fn compare_warm_decode_latency() {
+        // Run with MALLOC_ARENA_MAX=2 MIMALLOC_PURGE_DELAY=0: the test
+        // harness skips main's trim_memory(), unlike the app and helper.
+        if !super::super::can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let pool = Pool::new(1);
+        let fixtures = std::env::var_os("ROSIER_MPV_BENCH_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"));
+        let stem = std::env::var("ROSIER_MPV_BENCH_STEM").unwrap_or_else(|_| "still".into());
+        for extension in ["heic", "avif", "jxl"] {
+            let path = fixtures.join(format!("{stem}.{extension}"));
+            if !path.exists() {
+                continue;
+            }
+            for (max_long, viewer) in [(640, false), (1920, true)] {
+                let decode = |helper| {
+                    let start = Instant::now();
+                    if helper {
+                        let request = Request::Grab { path: path.clone(), start: "0".into(), max_long, viewer };
+                        let reply = pool.call(request, Duration::from_secs(15)).unwrap().unwrap();
+                        assert!(reply.result().is_ok());
+                    } else {
+                        super::super::grab_inner(&path, "0", max_long, viewer).unwrap();
+                    }
+                    start.elapsed().as_secs_f64() * 1000.0
+                };
+                let cold = decode(true);
+                decode(false);
+                let (mut local, mut remote) = (Vec::new(), Vec::new());
+                for i in 0..40 {
+                    // Alternate ordering to avoid favoring the second decode.
+                    if i % 2 == 0 {
+                        local.push(decode(false));
+                        remote.push(decode(true));
+                    } else {
+                        remote.push(decode(true));
+                        local.push(decode(false));
+                    }
+                }
+                local.sort_by(f64::total_cmp);
+                remote.sort_by(f64::total_cmp);
+                eprintln!(
+                    "{extension} {max_long}px viewer={viewer}: first helper {cold:.2} ms; warm median local {:.2} / helper {:.2} ms; p95 local {:.2} / helper {:.2} ms",
+                    local[20], remote[20], local[38], remote[38]
+                );
+            }
+        }
+    }
+}

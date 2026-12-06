@@ -7,6 +7,8 @@ mod assets;
 mod bench;
 mod book;
 mod cli;
+#[cfg(test)]
+mod corrupt_tests;
 mod db;
 mod decoder;
 mod desktop;
@@ -141,8 +143,15 @@ fn trim_memory() {
 }
 
 fn main() -> std::process::ExitCode {
-    env_logger::init();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.len() == 1 && args[0] == mpv::helper::ARG {
+        return if mpv::helper::run().is_ok() {
+            std::process::ExitCode::SUCCESS
+        } else {
+            std::process::ExitCode::FAILURE
+        };
+    }
+    env_logger::init();
     // Argument errors in JSON mode still produce one JSON value.
     let json = matches!(args.first().and_then(|s| s.to_str()), Some("list" | "scan" | "info"))
         && args.iter().skip(1).take_while(|s| *s != "--").any(|s| s == "--json");

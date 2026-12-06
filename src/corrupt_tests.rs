@@ -1,0 +1,217 @@
+//! Broken pictures, made from good ones by fixed rules: cut short, bytes
+//! flipped, sizes overwritten, garbage appended. Every decode path the
+//! viewer and the thumbnails use must give a picture or an error for each,
+//! in bounded time, without a panic. A crash in a C decoder (libjpeg-turbo,
+//! libwebp, libmpv) takes the whole test binary down, which fails CI too.
+//!
+//! The rules come from a one-off run over public decoder test suites
+//! (PngSuite, Pillow, image-rs, libavif, libheif, libjpeg-turbo, libwebp,
+//! libtiff): truncated and bit-flipped files were most of what they hold.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use rayon::prelude::*;
+
+use crate::library::tests::entry;
+use crate::media::Kind;
+use crate::thumb;
+use crate::turbo::Bgra;
+
+/// Slower than this for one broken file means a decoder loops or reads a
+/// made-up size; a good file of the same kind decodes in milliseconds.
+const LIMIT: Duration = Duration::from_secs(10);
+
+/// A picture with edges and gradients, so every encoder writes real data.
+fn picture(w: u32, h: u32) -> image::RgbaImage {
+    image::RgbaImage::from_fn(w, h, |x, y| {
+        let edge = if (x / 8 + y / 8) % 2 == 0 { 40 } else { 0 };
+        image::Rgba([(x * 255 / w) as u8, (y * 255 / h) as u8, 120 + edge, 200 + (x % 56) as u8])
+    })
+}
+
+fn encoded(format: image::ImageFormat) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    let img = image::DynamicImage::ImageRgba8(picture(67, 45));
+    let img = match format {
+        // These formats have no alpha in the encoder image uses.
+        image::ImageFormat::Bmp | image::ImageFormat::Jpeg => image::DynamicImage::ImageRgb8(img.into_rgb8()),
+        _ => img,
+    };
+    img.write_to(&mut out, format).unwrap();
+    out.into_inner()
+}
+
+/// An animated GIF of three frames.
+fn animated_gif() -> Vec<u8> {
+    use image::codecs::gif::{GifEncoder, Repeat};
+    let mut out = Vec::new();
+    {
+        let mut enc = GifEncoder::new(&mut out);
+        enc.set_repeat(Repeat::Infinite).unwrap();
+        for k in 0..3 {
+            let mut img = picture(40, 30);
+            img.put_pixel(k * 5, k * 3, image::Rgba([255, 0, 0, 255]));
+            enc.encode_frame(image::Frame::new(img)).unwrap();
+        }
+    }
+    out
+}
+
+/// The good pictures, by file name: generated ones and the fixtures.
+fn seeds() -> Vec<(String, Vec<u8>)> {
+    let jpeg = {
+        let img = picture(67, 45);
+        crate::turbo::encode(&Bgra::from_rgba(67, 45, img.into_raw()), 85).unwrap()
+    };
+    let mut seeds = vec![
+        ("png.png".to_string(), encoded(image::ImageFormat::Png)),
+        ("gif.gif".to_string(), animated_gif()),
+        ("webp.webp".to_string(), encoded(image::ImageFormat::WebP)),
+        ("bmp.bmp".to_string(), encoded(image::ImageFormat::Bmp)),
+        ("tiff.tif".to_string(), encoded(image::ImageFormat::Tiff)),
+        ("jpeg.jpg".to_string(), jpeg),
+    ];
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let mut names = vec!["still.png", "still.psd", "still.svg"];
+    if crate::mpv::can_load() {
+        names.extend(["still.avif", "still.heic", "still.jxl", "heif/color_grid_alpha_grid_tile_shared_in_dimg.avif"]);
+    } else {
+        eprintln!("libmpv not found: AVIF, HEIC and JPEG XL skipped");
+    }
+    for name in names {
+        seeds.push((name.replace('/', "-"), std::fs::read(fixtures.join(name)).unwrap()));
+    }
+    seeds
+}
+
+/// A small fixed pseudo-random sequence, so every run breaks the same bytes.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 >> 33
+    }
+}
+
+/// The broken variants of `data`, each with a short name for the report.
+/// libmpv decodes are slower, so they get fewer flipped variants.
+fn variants(data: &[u8], flips: u64) -> Vec<(String, Vec<u8>)> {
+    let n = data.len();
+    let mut out = Vec::new();
+    // Cut short anywhere, including inside the header.
+    for cut in [0, 1, 8, 16, 33, 64] {
+        if cut < n {
+            out.push((format!("cut{cut}"), data[..cut].to_vec()));
+        }
+    }
+    for k in 1..8 {
+        out.push((format!("cut{k}of8"), data[..n * k / 8].to_vec()));
+    }
+    out.push(("cut-last".into(), data[..n - 1].to_vec()));
+    // A few bytes changed, more often in the header where sizes and
+    // offsets are read.
+    let mut rng = Lcg(n as u64);
+    for v in 0..flips {
+        let mut d = data.to_vec();
+        for _ in 0..1 + v % 6 {
+            let reach = if rng.next().is_multiple_of(2) { n.min(96) } else { n };
+            let at = rng.next() as usize % reach;
+            d[at] ^= 1 << (rng.next() % 8);
+        }
+        out.push((format!("flip{v}"), d));
+    }
+    // Header words overwritten with the largest and smallest values: where
+    // the width, height, chunk lengths or offsets usually sit.
+    for (start, fill) in [(4, 0xFF), (12, 0xFF), (16, 0xFF), (16, 0x00), (20, 0x7F)] {
+        if start + 8 <= n {
+            let mut d = data.to_vec();
+            d[start..start + 8].fill(fill);
+            out.push((format!("fill{start}-{fill:02x}"), d));
+        }
+    }
+    // A run zeroed in the middle, the second half repeated, garbage after
+    // the end.
+    let mut zeroed = data.to_vec();
+    zeroed[n / 3..(n / 3 + 64).min(n)].fill(0);
+    out.push(("zeroed".into(), zeroed));
+    let mut doubled = data.to_vec();
+    doubled.extend_from_slice(&data[n / 2..]);
+    out.push(("doubled".into(), doubled));
+    let mut tail = data.to_vec();
+    tail.extend((0..256).map(|i| (i * 37) as u8));
+    out.push(("tail".into(), tail));
+    out
+}
+
+/// Runs every decode path on `path` and returns what went wrong, if anything.
+fn check(id: i64, path: &Path) -> Option<String> {
+    let e = entry(id, path.to_str().unwrap(), Kind::Image, std::fs::metadata(path).map_or(0, |m| m.len()), 1);
+    let panicked = |r: &anyhow::Error| r.downcast_ref::<crate::decoder::DecoderPanic>().map(ToString::to_string);
+    // A helper that stops responding is killed after a second, not 15 s.
+    crate::mpv::helper::TEST_DEADLINE.set(Some(Duration::from_secs(1)));
+    let started = Instant::now();
+    let mut problems = Vec::new();
+    if let Err(err) = thumb::decode_first(&e, 256)
+        && let Some(p) = panicked(&err)
+    {
+        problems.push(format!("viewer first frame: {p}"));
+    }
+    if let Err(err) = thumb::decode_image(&e, 256)
+        && let Some(p) = panicked(&err)
+    {
+        problems.push(format!("viewer: {p}"));
+    }
+    if let Err(err) = thumb::make(&e, 64)
+        && let Some(p) = panicked(&err)
+    {
+        problems.push(format!("thumbnail: {p}"));
+    }
+    let took = started.elapsed();
+    if took > LIMIT {
+        problems.push(format!("took {took:?}"));
+    }
+    (!problems.is_empty()).then(|| problems.join("; "))
+}
+
+#[test]
+fn broken_pictures_are_refused_without_a_panic_or_a_hang() {
+    let dir: PathBuf = thumb::cache_root().join("corrupt");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut files = Vec::new();
+    for (name, data) in seeds() {
+        let mpv = ["avif", "heic", "jxl"].iter().any(|e| name.ends_with(e));
+        let (stem, ext) = name.rsplit_once('.').unwrap();
+        for (variant, bytes) in variants(&data, if mpv { 8 } else { 24 }) {
+            let path = dir.join(format!("{stem}-{variant}.{ext}"));
+            std::fs::write(&path, &bytes).unwrap();
+            files.push(path);
+        }
+    }
+    // Hung decoders deliberately occupy these workers until the helper
+    // deadline. Keep them off Rayon's global pool: concurrent library/UI
+    // tests use jwalk, which reports a busy global pool as a scan error.
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    let failures: Vec<String> = pool.install(|| {
+        files
+            .par_iter()
+            .enumerate()
+            .filter_map(|(i, path)| check(i as i64 + 1, path).map(|p| format!("{}: {p}", path.display())))
+            .collect()
+    });
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(failures.is_empty(), "{} of {} broken files:\n{}", failures.len(), files.len(), failures.join("\n"));
+}
+
+#[test]
+fn the_rules_keep_every_variant_distinct_and_deterministic() {
+    let data: Vec<u8> = (0..200u32).map(|i| (i * 7) as u8).collect();
+    let a = variants(&data, 24);
+    assert_eq!(a, variants(&data, 24), "the same bytes break the same way every run");
+    let mut names: Vec<_> = a.iter().map(|(n, _)| n.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), a.len(), "names are unique, so no file overwrites another");
+    assert!(a.iter().all(|(_, d)| d != &data), "every variant differs from the good file");
+}
