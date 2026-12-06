@@ -2168,3 +2168,27 @@ fn a_video_replaced_behind_the_library_stays_paused(cx: &mut TestAppContext) {
         assert!(r.panes[0].video.as_ref().is_some_and(|v| !v.is_paused()), "plays once back in the player");
     });
 }
+
+/// gpui takes the active window out of `App` while it handles an event, so
+/// an image released on the spot stays in that window's atlas. Every release
+/// waits for the event to end instead.
+#[gpui::test]
+fn regression_detail_and_faded_pictures_are_released_after_the_event(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    let (detail, faded) = h.update(|r, cx| {
+        let detail = ready_color(0, 10).image;
+        let faded = ready_color(0, 20).image;
+        let p = &mut r.panes[0];
+        p.detail = Some((detail.clone(), [0.0; 4]));
+        p.fade_from = Some((faded.clone(), std::time::Instant::now() - crate::app::FADE * 2));
+        crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        // Fitted: the cut-out is no longer wanted.
+        r.update_detail(0, cx);
+        r.end_fades(cx);
+        (detail.id, faded.id)
+    });
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| {
+        assert!(v.contains(&detail), "the cut-out goes once the view is fitted");
+        assert!(v.contains(&faded), "the faded picture goes once its fade ends");
+    });
+}

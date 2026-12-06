@@ -630,7 +630,7 @@ impl Rosier {
                 if let Some(image) = grabbed.ok().and_then(to_render_image)
                     && let Some((_, old)) = p.preview.replace((key, image))
                 {
-                    cx.drop_image(old, None);
+                    drop_images(vec![old], cx);
                 }
                 // The pointer moved on while this one was grabbed.
                 let now = p.seek_hover;
@@ -649,7 +649,7 @@ impl Rosier {
         if let Some(old) = self.tile_play.take()
             && let Some(f) = old.frame
         {
-            cx.drop_image(f, None);
+            drop_images(vec![f], cx);
             cx.notify();
         }
         let i = i.filter(|&i| self.lib.entries.get(i).is_some_and(|e| e.kind == Kind::Video));
