@@ -245,7 +245,13 @@ pub struct Rosier {
     ambient_missing: bool,
 
     /// The last session, waiting for the library to put the panes back.
+    /// Tests: rescans wait, to see what happens before the library notices.
+    #[cfg(test)]
+    pub(crate) hold_rescans: bool,
     pub(crate) restore: Option<Session>,
+    /// The last session's files are all gone (checked in the background at
+    /// start, as stat can block on a drive that is unplugged or asleep).
+    session_files_gone: bool,
     /// A dropped file outside the library: opened once its folder is read.
     open_when_found: Option<(PathBuf, usize)>,
     /// The command line's picture, decoding since startup (see `Early`).
@@ -377,7 +383,10 @@ impl Rosier {
             ambient_size: (1, 1),
             ambient_loading: false,
             ambient_missing: false,
+            #[cfg(test)]
+            hold_rescans: false,
             restore: None,
+            session_files_gone: false,
             open_when_found: None,
             early,
             saved_session: String::new(),
@@ -397,6 +406,9 @@ impl Rosier {
         if let Some(s) = Session::load(&session::file(&this.db_path), this.session()) {
             this.saved_session = s.to_text();
             this.apply_view(&s);
+            if s.in_player {
+                this.check_session_files(&s, cx);
+            }
             this.restore = Some(s);
         }
         // A file on the command line (a double-click) opens in the viewer
@@ -486,7 +498,7 @@ impl Rosier {
         // moved or deleted meanwhile (often a picture opened from a file
         // manager) opens the library instead. The index can still list it
         // until the rescan, which left the viewer on "Loading" for good.
-        let still_there = s.panes.iter().flatten().any(|p| p.file.as_ref().is_some_and(|f| f.exists()));
+        let still_there = !self.session_files_gone;
         for (ix, state) in s.panes.into_iter().enumerate() {
             let (Some(state), Some(pane)) = (state, self.panes.get_mut(ix)) else { continue };
             let items = self.lib.items_for(&state.source);
@@ -507,6 +519,31 @@ impl Rosier {
             self.load_waiting_panes(cx);
         }
         self.set_focus(self.focused);
+    }
+
+    /// Checks, off the main thread, whether any file the last session showed
+    /// is still there. None is: the viewer is not restored, or if it already
+    /// was (the library read first), the library opens. Started before the
+    /// library is read, so the answer usually comes first.
+    fn check_session_files(&mut self, s: &Session, cx: &mut Context<Self>) {
+        let files: Vec<PathBuf> = s.panes.iter().flatten().filter_map(|p| p.file.clone()).collect();
+        let check = files.clone();
+        cx.spawn(async move |this, cx| {
+            let gone = cx.background_executor().spawn(async move { !check.iter().any(|f| f.exists()) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if !gone {
+                    return;
+                }
+                this.session_files_gone = true;
+                // Only while the viewer still shows what was restored: not
+                // once the user has opened something else.
+                let restored = this.panes.iter().all(|p| this.current_path(p).is_none_or(|f| files.contains(&f)));
+                if this.restore.is_none() && this.screen == Screen::Split && restored {
+                    this.go_browse(None, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// Loads what panes restored from the last session show, the first time
@@ -1553,7 +1590,12 @@ impl Rosier {
                 false
             }
             Msg::Failed => {
-                pane.error = Some(i18n::t("pane.error").into());
+                if let Some(path) = pane.current().and_then(|i| self.lib.path(i)).map(PathBuf::from)
+                    && self.load_failed(ix, &path, cx)
+                {
+                    return false;
+                }
+                self.panes[ix].error = Some(i18n::t("pane.error").into());
                 cx.notify();
                 false
             }

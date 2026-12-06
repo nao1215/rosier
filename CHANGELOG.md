@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The viewer gives up on a file that was moved or deleted since the last scan as soon as it fails to open: the next file shows at once, and when the whole folder is gone and no pane has anything left, the library opens. Before, it showed "Can't play this file" or waited for the next rescan. At start, whether the last session's files are still there is checked off the main thread, so an unplugged or sleeping drive cannot hold up the window.
 - Thumbnails for the rows just past the screen are made ahead again, so Page Down and scrolling land on filled tiles instead of empty ones (most visible with thousands of videos). Rows past the screen were meant to be requested as part of the list's overdraw, but the list draws those rows only on its first frame after a rebuild.
 - A rescan finishing while the library grid is scrolled down (for example while paging through a folder that is still being read) leaves the grid where it was; it used to jump back to the top. End now reaches the last row right after such a rescan, where it stopped about a page down, and Page Down and the arrow keys bring the selected tile fully into view. After sorting, the grid scrolls to the selected tile.
 - The sidebar keeps its scroll position after the viewer; it used to start again at the top.

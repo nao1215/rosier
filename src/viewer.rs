@@ -7,7 +7,7 @@ mod decode;
 
 use decode::{decode_pages, decode_ready};
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -221,7 +221,11 @@ impl Rosier {
                                         this.sharpen(ix, long, cx);
                                     }
                                 }
-                                Err(_) => this.panes[ix].error = Some(i18n::t("pane.error").into()),
+                                Err(_) => {
+                                    if this.load_failed(ix, &path, cx) {
+                                        return;
+                                    }
+                                }
                             }
                             this.prefetch(ix, cx);
                             cx.notify();
@@ -253,11 +257,50 @@ impl Rosier {
                         })
                         .detach();
                     }
-                    Err(_) => pane.error = Some(i18n::t("pane.error").into()),
+                    Err(_) => {
+                        let path = entry.path.clone();
+                        if self.load_failed(ix, &path, cx) {
+                            return;
+                        }
+                    }
                 }
             }
         }
         cx.notify();
+    }
+
+    /// Pane `ix` could not show `path`. Gone from disk (moved or deleted
+    /// since the last scan): it leaves the pane's list, with the rest of its
+    /// folder if that went too, and the next file shows at once instead of
+    /// after a rescan; with nothing left in any pane the library opens. Still
+    /// there: the pane says it cannot show it. Returns whether the pane moved
+    /// on (or the library opened).
+    pub(crate) fn load_failed(&mut self, ix: usize, path: &Path, cx: &mut Context<Self>) -> bool {
+        if path.exists() {
+            self.panes[ix].error = Some(i18n::t("pane.error").into());
+            return false;
+        }
+        let folder_gone = path.parent().is_some_and(|d| !d.exists());
+        let lib = &self.lib;
+        let pane = &mut self.panes[ix];
+        let keep = |k: usize| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
+        let before = pane.pos;
+        let kept_before = pane.items[..before.min(pane.items.len())].iter().filter(|&&k| keep(k)).count();
+        pane.items.retain(|&k| keep(k));
+        // The library catches up in the background.
+        self.rescan(cx);
+        if self.panes[ix].items.is_empty() {
+            self.panes[ix].error = Some(i18n::t("pane.error").into());
+            if self.panes.iter().all(|p| p.items.is_empty()) {
+                self.go_browse(None, cx);
+            }
+            return true;
+        }
+        let pane = &mut self.panes[ix];
+        pane.jump(kept_before.min(pane.items.len() - 1));
+        pane.shown = None;
+        self.load_current(ix, cx);
+        true
     }
 
     /// Shows pane `ix`'s book view, if it is in one: from the views decoded
