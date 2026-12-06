@@ -80,10 +80,10 @@ pub fn decode_webp(data: &[u8], min_long: u32) -> Option<Result<(Bgra, (u32, u32
         let (fw, fh) = (cfg.input.width.max(1) as u32, cfg.input.height.max(1) as u32);
         let long = fw.max(fh);
         if min_long < long {
-            let s = min_long as f64 / long as f64;
+            let (width, height) = crate::pixels::fit_size(fw, fh, min_long);
             cfg.options.use_scaling = 1;
-            cfg.options.scaled_width = ((fw as f64 * s).round() as i32).max(1);
-            cfg.options.scaled_height = ((fh as f64 * s).round() as i32).max(1);
+            cfg.options.scaled_width = width as i32;
+            cfg.options.scaled_height = height as i32;
         }
         cfg.options.use_threads = 1;
         cfg.output.colorspace = w::WEBP_CSP_MODE::MODE_BGRA;
@@ -399,6 +399,20 @@ pub(crate) mod tests {
         let (small, full) = decode_webp(&still, 20).unwrap().unwrap();
         assert_eq!((small.width, small.height, full), (20, 10, (80, 40)));
         assert!(decode_webp(b"RIFF\0\0\0\0WEBPjunk", 100).unwrap().is_err());
+    }
+
+    #[test]
+    fn characterization_webp_rounds_fractional_sizes_and_keeps_one_pixel() {
+        for (w, h, expected) in [(83, 37, (19, 8)), (37, 83, (8, 19)), (83, 1, (19, 1))] {
+            let mut data = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(w, h).write_to(&mut data, image::ImageFormat::WebP).unwrap();
+            for (target, size) in [(0, (1, 1)), (1, (1, 1)), (19, expected), (83, (w, h)), (100, (w, h))] {
+                let (b, full) = decode_webp(data.get_ref(), target).unwrap().unwrap();
+                assert_eq!(full, (w, h));
+                assert_eq!((b.width, b.height), size, "{w}x{h}, target {target}");
+                assert_eq!(b.pixels.len(), (size.0 * size.1 * 4) as usize);
+            }
+        }
     }
 
     #[test]

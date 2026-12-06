@@ -13,17 +13,21 @@ use exif::{In, Reader, Tag, Value};
 /// only orders pictures). None when it has no such date.
 pub fn taken(path: &Path) -> Option<i64> {
     let exif = read(path)?;
-    [Tag::DateTimeOriginal, Tag::DateTimeDigitized, Tag::DateTime]
-        .into_iter()
-        .find_map(|tag| match &exif.get_field(tag, In::PRIMARY)?.value {
+    capture_datetime(&exif).filter(|d| d.year >= 1900 && d.month >= 1 && d.day >= 1).map(|d| {
+        let days = days_from_civil(i64::from(d.year), i64::from(d.month), i64::from(d.day));
+        days * 86_400 + i64::from(d.hour) * 3600 + i64::from(d.minute) * 60 + i64::from(d.second)
+    })
+}
+
+/// First parseable capture date, in camera-tag priority order. Validation
+/// for sorting belongs to `taken`; the info panel displays it as recorded.
+fn capture_datetime(exif: &exif::Exif) -> Option<exif::DateTime> {
+    [Tag::DateTimeOriginal, Tag::DateTimeDigitized, Tag::DateTime].into_iter().find_map(|tag| {
+        match &exif.get_field(tag, In::PRIMARY)?.value {
             Value::Ascii(v) => v.first().and_then(|s| exif::DateTime::from_ascii(s).ok()),
             _ => None,
-        })
-        .filter(|d| d.year >= 1900 && d.month >= 1 && d.day >= 1)
-        .map(|d| {
-            let days = days_from_civil(i64::from(d.year), i64::from(d.month), i64::from(d.day));
-            days * 86_400 + i64::from(d.hour) * 3600 + i64::from(d.minute) * 60 + i64::from(d.second)
-        })
+        }
+    })
 }
 
 /// The Exif of the picture at `path`. A JPEG is read only up to its image
@@ -111,18 +115,12 @@ pub fn info(path: &Path) -> Info {
     let camera = camera_name(text(Tag::Make), text(Tag::Model));
     let iso = exif.get_field(Tag::PhotographicSensitivity, In::PRIMARY).and_then(|f| f.value.get_uint(0));
     let exposure = exposure_line(rational(Tag::FNumber), rational(Tag::ExposureTime), iso, rational(Tag::FocalLength));
-    let taken = [Tag::DateTimeOriginal, Tag::DateTimeDigitized, Tag::DateTime].into_iter().find_map(|tag| match &exif
-        .get_field(tag, In::PRIMARY)?
-        .value
-    {
-        Value::Ascii(v) => v.first().and_then(|s| exif::DateTime::from_ascii(s).ok()),
-        _ => None,
-    });
     Info {
         camera,
         lens: text(Tag::LensModel),
         exposure,
-        taken: taken.map(|d| format!("{:04}-{:02}-{:02} {:02}:{:02}", d.year, d.month, d.day, d.hour, d.minute)),
+        taken: capture_datetime(&exif)
+            .map(|d| format!("{:04}-{:02}-{:02} {:02}:{:02}", d.year, d.month, d.day, d.hour, d.minute)),
     }
 }
 
@@ -266,6 +264,59 @@ pub(crate) mod tests {
         out.extend_from_slice(&app1);
         out.extend_from_slice(&img[2..]);
         out
+    }
+
+    #[test]
+    fn characterization_date_tag_fallback_and_validation() {
+        let dir = std::env::temp_dir().join(format!("rosier-date-fallback-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("dates.tiff");
+        let original = "2016:02:03 10:33:36";
+        let digitized = "2017:04:05 11:22:33";
+        let modified = "2018:06:07 12:34:56";
+        // Selection stops at the first parseable tag. taken's validation
+        // does not try a lower-priority tag; info still displays that date.
+        for (dates, expected) in [
+            ([Some(original), Some(digitized), Some(modified)], Some(original)),
+            ([None, Some(digitized), Some(modified)], Some(digitized)),
+            ([Some("bad date"), Some(digitized), Some(modified)], Some(digitized)),
+            ([Some("bad date"), Some("bad date"), Some(modified)], Some(modified)),
+            ([None, None, Some(modified)], Some(modified)),
+            ([Some("bad date"), None, None], None),
+            ([None, None, None], None),
+            ([Some("1899:02:03 10:33:36"), Some(digitized), Some(modified)], Some("1899:02:03 10:33:36")),
+            ([Some("2016:00:03 10:33:36"), Some(digitized), Some(modified)], Some("2016:00:03 10:33:36")),
+            ([Some("2016:02:00 10:33:36"), Some(digitized), Some(modified)], Some("2016:02:00 10:33:36")),
+        ] {
+            let mut blobs = Vec::new();
+            let mut ifd0 = vec![(0x8769, 4, 1, u32::MAX - 100)];
+            let mut sub = Vec::new();
+            for (tag, date) in [0x9003, 0x9004, 0x0132].into_iter().zip(dates) {
+                if let Some(date) = date {
+                    let mut bytes = date.as_bytes().to_vec();
+                    bytes.push(0);
+                    let field = (tag, 2, bytes.len() as u32, u32::MAX - blobs.len() as u32);
+                    if tag == 0x0132 {
+                        ifd0.push(field);
+                    } else {
+                        sub.push(field);
+                    }
+                    blobs.push(bytes);
+                }
+            }
+            let data = crate::formats::tests::tiff(&ifd0, &[sub], &blobs);
+            std::fs::write(&path, data).unwrap();
+            let display = expected.map(|s| format!("{} {}", s[..10].replace(':', "-"), &s[11..16]));
+            assert_eq!(info(&path).taken, display, "{dates:?}");
+            let seconds = match expected {
+                Some(s) if s == original => Some(1_454_495_616),
+                Some(s) if s == digitized => Some(1_491_391_353),
+                Some(s) if s == modified => Some(1_528_374_896),
+                _ => None,
+            };
+            assert_eq!(taken(&path), seconds, "{dates:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
