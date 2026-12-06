@@ -35,6 +35,11 @@ pub(crate) struct TilePlay {
 
 /// How long a note such as "3 new" stays in the status bar.
 const NOTE_SHOWN: Duration = Duration::from_secs(6);
+/// Videos whose length is read at once (each in a helper process).
+const PROBE_WORKERS: usize = 3;
+/// How long lengths that arrive are gathered before one save and redraw.
+#[cfg(not(test))]
+const PROBE_BATCH: Duration = Duration::from_millis(200);
 
 /// How long a picture takes to fade into the next.
 pub const FADE: Duration = Duration::from_millis(350);
@@ -277,7 +282,7 @@ pub struct Rosier {
     /// The pane whose fit menu is open.
     pub(crate) fit_menu: Option<usize>,
     /// Whether video lengths are being read in the background.
-    probing: bool,
+    pub(crate) probing: bool,
     /// Videos whose length could not be read, not tried again this run.
     probe_failed: HashSet<i64>,
 
@@ -850,33 +855,72 @@ impl Rosier {
         }
         self.probing = true;
         let path = self.db_path.clone();
-        let (tx, rx) = async_channel::unbounded::<(i64, Option<f64>)>();
+        let queue = Arc::new(std::sync::Mutex::new(todo.into_iter().collect::<std::collections::VecDeque<_>>()));
+        let (one_tx, one_rx) = async_channel::unbounded::<(i64, Option<f64>)>();
+        // A few at a time: each waits mostly on its helper process. Fewer
+        // than the thumbnail workers, which the screen waits for.
+        for _ in 0..PROBE_WORKERS {
+            let queue = queue.clone();
+            let one_tx = one_tx.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    // libmpv is loaded only once there are videos to measure,
+                    // and here: loading it takes the main thread tens of ms.
+                    if !crate::mpv::can_load() {
+                        return;
+                    }
+                    loop {
+                        let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+                        let Some(e) = next else { return };
+                        let d = crate::mpv::probe_duration(&e.path).ok();
+                        if one_tx.send((e.id, d)).await.is_err() {
+                            return;
+                        }
+                    }
+                })
+                .detach();
+        }
+        drop(one_tx);
+        // Saved and shown in batches: one transaction and one redraw for
+        // what arrived in the last moment, not one per video.
+        let (tx, rx) = async_channel::unbounded::<Vec<(i64, Option<f64>)>>();
+        #[cfg(not(test))]
+        let timer = cx.background_executor().clone();
         cx.background_executor()
             .spawn(async move {
-                // libmpv is loaded only once there are videos to measure,
-                // and here: loading it takes the main thread tens of ms.
-                if !crate::mpv::can_load() {
-                    return;
-                }
                 let conn = db::open(&path).ok();
-                for e in todo {
-                    let d = crate::mpv::probe_duration(&e.path).ok();
-                    if let (Some(c), Some(d)) = (&conn, d) {
-                        let _ = db::set_duration(c, e.id, d);
+                while let Ok(first) = one_rx.recv().await {
+                    // Tests run on a clock that only moves when told to.
+                    #[cfg(not(test))]
+                    timer.timer(PROBE_BATCH).await;
+                    let mut batch = vec![first];
+                    while let Ok(more) = one_rx.try_recv() {
+                        batch.push(more);
                     }
-                    if tx.send((e.id, d)).await.is_err() {
+                    if let Some(c) = &conn {
+                        let _ = c.execute_batch("BEGIN");
+                        for &(id, d) in &batch {
+                            if let Some(d) = d {
+                                let _ = db::set_duration(c, id, d);
+                            }
+                        }
+                        let _ = c.execute_batch("COMMIT");
+                    }
+                    if tx.send(batch).await.is_err() {
                         return;
                     }
                 }
             })
             .detach();
         cx.spawn(async move |this, cx| {
-            while let Ok((id, d)) = rx.recv().await {
+            while let Ok(batch) = rx.recv().await {
                 let alive = this
                     .update(cx, |this, cx| {
-                        match d {
-                            Some(d) => this.lib.set_duration(id, d),
-                            None => _ = this.probe_failed.insert(id),
+                        for (id, d) in batch {
+                            match d {
+                                Some(d) => this.lib.set_duration(id, d),
+                                None => _ = this.probe_failed.insert(id),
+                            }
                         }
                         cx.notify();
                     })

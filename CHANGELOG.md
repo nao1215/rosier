@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Video lengths for the tiles are read three at a time and saved in batches, about 5.6 times faster: with an empty database, the 9,510 videos of a real library took 62 s instead of 347 s. The library also redraws once per batch instead of once per video.
 - `add`, `remove`, `list`, `scan`, `info` and `install-desktop` are command names: a folder with the same name must be opened as `./add`, for example. Unknown options and unknown bare names that are not existing paths now return exit code 2.
 - `add`, `remove` and `scan` stop with exit code 4 while rosier runs on the same database, and rosier started during one of them waits for it to finish: the viewer does not reread a database changed under it.
 - A slideshow in vertical scroll moves the pages down steadily, a pane's height per interval, instead of jumping most of a screen each beat. At the end of a book it waits one interval, then goes on to the next item.

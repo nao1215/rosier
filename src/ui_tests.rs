@@ -1703,6 +1703,31 @@ fn the_sponsor_dialog_explains_then_opens_github_sponsors(cx: &mut TestAppContex
     assert!(h.read(|r| !r.show_sponsor));
 }
 
+/// The lengths of many videos are read several at a time, saved in
+/// batches, and still known after a restart without reading them again.
+#[gpui::test]
+fn video_lengths_are_read_together_and_kept(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let films = h._dir.0.join("Pictures/films");
+    std::fs::create_dir_all(&films).unwrap();
+    let films = films.canonicalize().unwrap();
+    let movies: Vec<PathBuf> = (0..7).map(|k| films.join(format!("clip_{k}.mkv"))).collect();
+    for m in &movies {
+        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv"), m).unwrap();
+    }
+    h.update(|r, cx| r.rescan(cx));
+    let all = |r: &Rosier| movies.iter().all(|m| r.lib.find(m).is_some_and(|i| r.lib.duration(i).is_some()));
+    assert!(h.wait_for(|r| all(r).then_some(())).is_some(), "every length is read");
+    assert!(h.wait_for(|r| (!r.probing).then_some(())).is_some());
+    let mut h = h.restart(cx);
+    assert!(h.read(|r| r.lib.without_duration().is_empty()), "kept in the database");
+    assert!(h.read(all));
+}
+
 #[gpui::test]
 fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {
