@@ -117,6 +117,9 @@ impl Rosier {
             let resized = (p.rect.2, p.rect.3, p.px_size) != (rect.2, rect.3, phys);
             p.rect = rect;
             p.px_size = phys;
+            if resized {
+                cx.defer_in(window, move |this, _, cx| this.refresh_glass(ix, cx));
+            }
             if resized && p.wants_detail() {
                 cx.defer_in(window, move |this, _, cx| this.update_detail(ix, cx));
             }

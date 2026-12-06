@@ -2380,3 +2380,66 @@ fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
         assert!(v.contains(&unused), "unowned cache images are released");
     });
 }
+
+#[gpui::test]
+fn glass_backdrop_tracks_resize_without_another_frame(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let before = h.read(|r| r.panes[0].glass.as_ref().unwrap().id);
+    h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
+    assert!(
+        h.wait_for(|r| {
+            let p = &r.panes[0];
+            let image = p.glass.as_ref()?;
+            (image.id != before && i32::from(image.size(0).width) == 1803 && i32::from(image.size(0).height) == 137)
+                .then_some(())
+        })
+        .is_some(),
+        "the 2x test display needs a new backdrop even for a still frame"
+    );
+    let stable = h.read(|r| r.panes[0].glass.as_ref().unwrap().id);
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].glass.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
+}
+
+#[gpui::test]
+fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // The 2x harness makes 512px tiles, while ambient uses the 320px
+    // disk cache. Seed that cache explicitly for this selection.
+    let (i, entry) = h.read(|r| {
+        r.lib
+            .entries
+            .iter()
+            .enumerate()
+            .find(|(_, e)| e.path.extension().is_some_and(|e| e == "png"))
+            .map(|(i, e)| (i, e.clone()))
+            .unwrap()
+    });
+    crate::thumb::make(&entry, crate::thumb::SQUARE_PX).unwrap();
+    h.update(|r, cx| {
+        r.selected = Some(i);
+        cx.notify();
+    });
+    let before = h.wait_for(|r| r.ambient.as_ref().map(|a| a.id)).expect("selection backdrop");
+    let selected = h.read(|r| r.selected);
+    h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
+    // The backdrop covers the library under the title bar (drawn by rosier
+    // on some platforms), at the 2x test scale.
+    let titlebar = h.read(|r| r.titlebar_h);
+    let want = crate::glass::target_size((901.0 * 2.0, (701.0 - titlebar) * 2.0), (4096, 4096));
+    assert!(
+        h.wait_for(|r| {
+            let image = r.ambient.as_ref()?;
+            let size = image.size(0);
+            (image.id != before && (i32::from(size.width) as u32, i32::from(size.height) as u32) == want).then_some(())
+        })
+        .is_some(),
+        "the library's backdrop must be expanded again after resizing"
+    );
+    assert_eq!(h.read(|r| r.selected), selected);
+    let stable = h.read(|r| r.ambient.as_ref().unwrap().id);
+    h.settle();
+    assert_eq!(h.read(|r| r.ambient.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
+}

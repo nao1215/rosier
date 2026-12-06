@@ -645,15 +645,18 @@ impl Rosier {
         .detach();
     }
 
-    /// Re-cuts the glass background for pane `ix` from its latest blurred
-    /// strip.
+    /// Expands the latest blurred strip to device resolution before upload.
     pub(crate) fn refresh_glass(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get_mut(ix) else { return };
         let Some(src) = &pane.glass_src else { return };
         // The whole bottom strip, stretched under the whole bar: stable while
         // zooming or panning, and frosted edge to edge.
-        if let Some(image) = to_render_image(glass::backdrop(src)) {
+        let scale = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
+        let height = crate::ui_controls::PILL_H.max(crate::ui_filmstrip::STRIP_GLASS_H);
+        let size = glass::target_size((pane.px_size.0 as f32, height * scale), (4096, 256));
+        if let Some(image) = to_render_image(glass::backdrop(src, size)) {
             swap_image(&mut pane.glass, image, cx);
+            cx.notify();
         }
     }
 
@@ -1092,11 +1095,14 @@ impl Rosier {
             }
             keep
         });
-        // The top page under the glass controls.
+        // The top page under the glass controls. Scrolling within that page
+        // reuses the uploaded backdrop; only a different frame needs expansion.
+        let mut glass_changed = false;
         if let Some(s) = want.first().and_then(|e| p.strip.iter().find(|s| s.path == e.path))
             && !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &s.image))
         {
             p.glass_src = Some(s.glass.clone());
+            glass_changed = true;
             p.full = s.full;
             if let Some(old) = p.frame.replace(s.image.clone()) {
                 gone.push(old);
@@ -1105,7 +1111,9 @@ impl Rosier {
         let p = &self.panes[ix];
         gone.retain(|g| !p.retains_image(g));
         drop_images(gone, cx);
-        self.refresh_glass(ix, cx);
+        if glass_changed {
+            self.refresh_glass(ix, cx);
+        }
         for e in want {
             let p = &mut self.panes[ix];
             // Wide enough for the column; a tall page needs a longer side.

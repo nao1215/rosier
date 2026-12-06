@@ -25,9 +25,15 @@ impl Rosier {
         self.ensure_rows();
         // Rows are laid out after this returns; send their wanted thumbnails
         // to the workers once the frame is done.
-        cx.defer_in(window, |this, _, cx| {
+        let scale = window.scale_factor();
+        let ambient_size = crate::glass::target_size(
+            // The library sits under the title bar; the backdrop covers only it.
+            (f32::from(vp.width) * scale, (f32::from(vp.height) - self.titlebar_h).max(1.0) * scale),
+            (4096, 4096),
+        );
+        cx.defer_in(window, move |this, _, cx| {
             this.flush_wanted();
-            this.update_ambient(cx);
+            this.update_ambient(ambient_size, cx);
         });
 
         // Rows drawn this frame say which tiles are on screen.

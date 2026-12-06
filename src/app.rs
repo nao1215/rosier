@@ -70,11 +70,9 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
     .detach();
 }
 
-/// Screenshot tests leave the backdrop out (ROSIER_NO_BACKDROP, devtools
-/// builds): it is a small picture stretched over the window, and gpui
-/// samples its edges together with whatever sits next to it in the texture
-/// atlas, which depends on the order thumbnails arrived in, so it differs
-/// slightly from run to run.
+/// Keep screenshot fixtures on their approved, plain library background.
+/// Historically the tiny ambient sprite bled neighbouring atlas tiles;
+/// devtools can still omit it with ROSIER_NO_BACKDROP.
 fn no_backdrop() -> bool {
     #[cfg(feature = "devtools")]
     {
@@ -234,6 +232,7 @@ pub struct Rosier {
     /// Blurred image of the selection, behind the glass panels.
     pub(crate) ambient: Option<Arc<RenderImage>>,
     ambient_for: Option<usize>,
+    ambient_size: (u32, u32),
     /// The backdrop for `ambient_for` is being made.
     ambient_loading: bool,
     /// `ambient_for`'s thumbnail was not cached yet: try again when it is.
@@ -367,6 +366,7 @@ impl Rosier {
             rng: Rng::seeded(),
             ambient: None,
             ambient_for: None,
+            ambient_size: (1, 1),
             ambient_loading: false,
             ambient_missing: false,
             restore: None,
@@ -1199,7 +1199,11 @@ impl Rosier {
     }
 
     /// Refreshes the ambient backdrop when the selection moves.
-    pub(crate) fn update_ambient(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn update_ambient(&mut self, size: (u32, u32), cx: &mut Context<Self>) {
+        if self.ambient_size != size {
+            self.ambient_size = size;
+            self.ambient_for = None;
+        }
         let Some(i) = self.selected else { return };
         if self.ambient_for == Some(i) || self.ambient_loading || no_backdrop() {
             return;
@@ -1211,12 +1215,12 @@ impl Rosier {
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
-                .spawn(async move { thumb::cached(&entry, thumb::SQUARE_PX).map(|b| glass::ambient(&b)) })
+                .spawn(async move { thumb::cached(&entry, thumb::SQUARE_PX).map(|b| glass::ambient(&b, size)) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.ambient_loading = false;
                 // The selection moved on meanwhile: make the one for it.
-                if this.selected != Some(i) {
+                if this.selected != Some(i) || this.ambient_size != size {
                     this.ambient_for = None;
                     cx.notify();
                     return;

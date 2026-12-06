@@ -11,6 +11,7 @@ use crate::ui_controls::PILL_H;
 /// Side of a filmstrip thumbnail at rest, the gap between two, and the two
 /// steps up for the one under the pointer and its neighbours.
 const STRIP_SIDE: f32 = 56.0;
+pub(crate) const STRIP_GLASS_H: f32 = STRIP_SIDE + 12.0;
 const STRIP_GAP: f32 = 6.0;
 /// Sizes by distance from the pointer: the one under it, its neighbours,
 /// and so on, the last the size at rest.
@@ -287,7 +288,7 @@ impl Rosier {
                         .left_0()
                         .bottom_0()
                         .w_full()
-                        .h(px(STRIP_SIDE + 12.0)),
+                        .h(px(STRIP_GLASS_H)),
                 )
                 // The pictures, cut off at the glass's ends as they slide.
                 .child(
