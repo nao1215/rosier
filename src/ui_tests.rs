@@ -409,6 +409,52 @@ fn the_library_shows_when_every_file_the_viewer_showed_is_gone(cx: &mut TestAppC
     assert!(h.wait_for(|r| (r.screen == Screen::Browse).then_some(())).is_some(), "back in the library");
 }
 
+/// A file deleted since the last scan is skipped at once when the viewer
+/// reaches it, without waiting for a rescan to notice.
+#[gpui::test]
+fn the_viewer_skips_a_file_deleted_since_the_scan(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let gone = h.read(|r| r.lib.find(&root.join("trip/img_4.jpg")).unwrap());
+    let next = h.read(|r| r.lib.find(&root.join("trip/img_5.jpg")).unwrap());
+    h.update(|r, cx| r.set_scope(Scope::Folder(root.join("trip")), cx));
+    // Deleted and opened at once: the library still lists it, and no
+    // rescan comes to tell.
+    h.update(|r, cx| {
+        r.hold_rescans = true;
+        std::fs::remove_file(root.join("trip/img_4.jpg")).unwrap();
+        r.play_in_pane(0, gone, cx);
+    });
+    let ok = h
+        .wait_for(|r| {
+            (r.panes[0].shown.and_then(|i| r.lib.path(i).map(PathBuf::from)) == Some(root.join("trip/img_5.jpg")))
+                .then_some(())
+        })
+        .is_some();
+    let st = h.read(|r| (r.panes[0].pos, r.panes[0].items.len(), r.panes[0].error.clone()));
+    assert!(ok, "the next one shows: {st:?} next={next}");
+    assert!(h.read(|r| r.panes[0].error.is_none()));
+}
+
+/// The whole folder the viewer goes through is gone: the library opens.
+#[gpui::test]
+fn the_library_opens_when_the_viewers_folder_is_gone(cx: &mut TestAppContext) {
+    let dir = TempDir::new("folder-gone");
+    let outside = dir.0.join("Downloads/set");
+    std::fs::create_dir_all(&outside).unwrap();
+    for k in 0..10u8 {
+        picture(&outside.join(format!("p{k}.png")), 16, 16, k);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![outside.join("p0.png")]);
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    h.update(|r, _| r.hold_rescans = true);
+    std::fs::remove_dir_all(&outside).unwrap();
+    // Far enough that nothing was decoded ahead.
+    h.update(|r, cx| r.advance(0, 7, cx));
+    assert!(h.wait_for(|r| (r.screen == Screen::Browse).then_some(())).is_some(), "back in the library");
+}
+
 /// The last session showed a file that has moved since: rosier opens on
 /// the library, not on a viewer that can never load it.
 #[gpui::test]

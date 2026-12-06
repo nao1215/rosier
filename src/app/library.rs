@@ -134,6 +134,10 @@ impl Rosier {
     /// Rescans every source in the background and refreshes the library if
     /// anything changed on disk. A request while a scan runs queues one more.
     pub(crate) fn rescan(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if self.hold_rescans {
+            return;
+        }
         if self.indexing {
             self.rescan_again = true;
             return;
