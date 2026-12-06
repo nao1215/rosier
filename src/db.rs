@@ -450,6 +450,8 @@ mod tests {
         let parent = d.0.join("pictures");
         let child = parent.join("trip");
         std::fs::create_dir_all(&child).unwrap();
+        // Sources are stored canonical (/private/var on macOS, \\?\ on Windows).
+        let (parent, child) = (parent.canonicalize().unwrap(), child.canonicalize().unwrap());
         std::fs::write(child.join("a.jpg"), b"a").unwrap();
         add_source(&c, &child).unwrap();
         let src = sources(&c).unwrap().remove(0);

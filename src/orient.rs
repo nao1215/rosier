@@ -4,6 +4,23 @@
 
 use crate::turbo::Bgra;
 
+/// The EXIF orientation (1 to 8) of a WebP (its EXIF chunk), or 1.
+pub fn webp_orientation(data: &[u8]) -> u8 {
+    exif::Reader::new()
+        .read_from_container(&mut std::io::Cursor::new(data))
+        .ok()
+        .and_then(|e| e.get_field(exif::Tag::Orientation, exif::In::PRIMARY).and_then(|f| f.value.get_uint(0)))
+        .filter(|o| (1..=8).contains(o))
+        .map_or(1, |o| o as u8)
+}
+
+/// Turns a decoded still WebP upright by its EXIF orientation, and its
+/// full size with it (orientations 5 to 8 turn it a quarter).
+pub fn webp_upright(data: &[u8], b: Bgra, full: (u32, u32)) -> (Bgra, (u32, u32)) {
+    let o = webp_orientation(data);
+    (apply(b, o), if o >= 5 { (full.1, full.0) } else { full })
+}
+
 /// The EXIF orientation (1 to 8) of a JPEG, or 1 when it has none.
 pub fn jpeg_orientation(data: &[u8]) -> u8 {
     exif_in_jpeg(data).and_then(tiff_orientation).filter(|o| (1..=8).contains(o)).unwrap_or(1)

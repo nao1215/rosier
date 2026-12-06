@@ -1842,6 +1842,8 @@ fn regression_pending_book_follows_its_path(cx: &mut TestAppContext) {
     picture(&src.join("a.png"), 8, 8, 1);
     let page = std::fs::read(src.join("a.png")).unwrap();
     crate::book::tests::zip_of(&src.join("z.cbz"), &[("1.png", &page)]);
+    // The library keeps canonical paths (/private/var on macOS, \\?\ on Windows).
+    let src = src.canonicalize().unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
@@ -1863,6 +1865,7 @@ fn regression_late_prefetch_cannot_fill_another_files_slot(cx: &mut TestAppConte
     for (n, v) in [("a.png", 0), ("b.png", 80), ("c.png", 160)] {
         picture(&src.join(n), 8, 8, v);
     }
+    let src = src.canonicalize().unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
@@ -2062,6 +2065,7 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
             std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), src.join(name))
                 .unwrap();
         }
+        let src = src.canonicalize().unwrap();
         let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
         h.update(|r, cx| {
             if favorites {
@@ -2108,6 +2112,7 @@ fn a_video_replaced_behind_the_library_stays_paused(cx: &mut TestAppContext) {
     for name in ["a.webm", "b.webm"] {
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), src.join(name)).unwrap();
     }
+    let src = src.canonicalize().unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
     h.update(|r, cx| r.play_in_pane(0, 0, cx));
     assert!(h.wait_frame(0));

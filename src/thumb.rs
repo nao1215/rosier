@@ -222,7 +222,7 @@ fn decode_image_raw(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decode
         && let Some(r) = crate::formats::decode_webp(&data, max_long)
     {
         let (b, full) = r?;
-        let b = crate::icc::correct(&data, b);
+        let (b, full) = orient::webp_upright(&data, crate::icc::correct(&data, b), full);
         return Ok(Decoded::still(fit(b, max_long)?, full));
     }
     let _slot = HEAVY.enter();
@@ -293,7 +293,7 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     if crate::formats::is_webp(&data)
         && let Some(r) = crate::formats::decode_webp(&data, side * 2)
     {
-        return r.map(|(b, _)| crate::icc::correct(&data, b));
+        return r.map(|(b, full)| orient::webp_upright(&data, crate::icc::correct(&data, b), full).0);
     }
     let _slot = HEAVY.enter();
     decode_generic(&data)
