@@ -837,7 +837,7 @@ impl Rosier {
             Kind::Book => Some(tile_badge(
                 Icon::Book,
                 12.0,
-                self.book_pages.get(&entry.path).filter(|&&n| n > 0).map(|&n| crate::i18n::thousands(n)),
+                self.lib.book_pages.get(&entry.path).filter(|&&n| n > 0).map(|&n| crate::i18n::thousands(n)),
             )),
             Kind::Image => None,
         };

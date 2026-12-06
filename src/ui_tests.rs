@@ -572,9 +572,9 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
     assert_eq!(h.read(|r| r.panes[0].layout.map(|l| l.spread)), Some(false));
     h.keys("right");
     assert_eq!(h.read(|r| r.panes[0].page), 2);
-    assert_eq!(h.read(|r| r.layouts.get(&path).map(|l| l.spread)), Some(false));
+    assert_eq!(h.read(|r| r.lib.layouts.get(&path).map(|l| l.spread)), Some(false));
     // The tile knows how many pages the book has.
-    assert_eq!(h.wait_for(|r| r.book_pages.get(&path).copied()), Some(5));
+    assert_eq!(h.wait_for(|r| r.lib.book_pages.get(&path).copied()), Some(5));
 }
 
 /// A page that cannot be read leaves the other page of its spread shown.
@@ -766,7 +766,7 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| (r.strip_at(0), r.panes[0].strip.len())), (None, 0));
     assert_eq!(
-        h.read(|r| r.layouts.get(&path).copied()),
+        h.read(|r| r.lib.layouts.get(&path).copied()),
         Some(crate::book::Layout { spread: true, rtl: true, vertical: false, cover: true })
     );
     // Two pages side by side in the column too: the cover alone in the

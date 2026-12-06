@@ -3,6 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+/// Resolves a path's identity when it exists, retaining the original on error.
+pub fn canonical_or_original(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Image,
@@ -190,6 +195,30 @@ mod tests {
     use super::natural_cmp;
     use std::cmp::Ordering::*;
     use std::path::Path;
+
+    #[test]
+    fn missing_path_keeps_its_original_spelling() {
+        let path = std::env::temp_dir()
+            .join(format!("rosier-missing-path-{}", std::process::id()))
+            .join("missing/../photo.jpg");
+        assert!(!path.exists());
+        assert_eq!(super::canonical_or_original(&path), path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn existing_symlink_resolves_to_its_target() {
+        struct RemoveFile(std::path::PathBuf);
+        impl Drop for RemoveFile {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let link = RemoveFile(std::env::temp_dir().join(format!("rosier-path-symlink-{}", std::process::id())));
+        let target = std::env::current_exe().unwrap();
+        std::os::unix::fs::symlink(&target, &link.0).unwrap();
+        assert_eq!(super::canonical_or_original(&link.0), target.canonicalize().unwrap());
+    }
 
     #[test]
     fn unreadable_files_are_reported_and_deleted_ones_dropped() {

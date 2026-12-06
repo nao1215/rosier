@@ -12,7 +12,9 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::library::{Index, KindFilter, Library, Scope, SortBy};
+mod library;
+
+use crate::library::{KindFilter, Library, Scope, SortBy};
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneSource, Rng};
 use crate::session::{PaneState, Session};
@@ -207,12 +209,6 @@ pub struct Rosier {
     pub(crate) fade: bool,
     /// The info panel (I) is open in every pane showing a picture.
     pub(crate) show_info: bool,
-    /// Book view per folder or book, as the user left it (a folder with no
-    /// entry is shown one item at a time; a book with none, as a spread
-    /// read right to left).
-    pub(crate) layouts: HashMap<PathBuf, crate::book::Layout>,
-    /// Pages of each book, once counted (for the tiles).
-    pub(crate) book_pages: HashMap<PathBuf, usize>,
     counting_pages: bool,
     /// Pane whose book menu is open.
     pub(crate) book_menu: Option<usize>,
@@ -376,8 +372,6 @@ impl Rosier {
             sidebar_visible: true,
             fade: true,
             show_info: false,
-            layouts: HashMap::new(),
-            book_pages: HashMap::new(),
             counting_pages: false,
             book_menu: None,
             sync_view: false,
@@ -440,7 +434,7 @@ impl Rosier {
         let file = initial
             .iter()
             .find(|p| p.is_file() && crate::media::kind_of(p).is_some())
-            .map(|f| f.canonicalize().unwrap_or_else(|_| f.clone()));
+            .map(|f| crate::media::canonical_or_original(f));
         let mut folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
         if let Some(f) = file {
             folders.extend(f.parent().map(PathBuf::from));
@@ -970,7 +964,7 @@ impl Rosier {
             .lib
             .entries
             .iter()
-            .filter(|e| e.kind == Kind::Book && !self.book_pages.contains_key(&e.path))
+            .filter(|e| e.kind == Kind::Book && !self.lib.book_pages.contains_key(&e.path))
             .map(|e| e.path.clone())
             .collect();
         if todo.is_empty() {
@@ -990,7 +984,7 @@ impl Rosier {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.book_pages.extend(counted);
+                this.lib.book_pages.extend(counted);
                 this.counting_pages = false;
                 // Books that arrived while counting get their turn.
                 this.count_pages(cx);
@@ -1001,80 +995,6 @@ impl Rosier {
     }
 
     // ---- Library -------------------------------------------------------
-
-    /// Registers `add` as sources, shows the indexed files right away, then
-    /// rescans every source in the background.
-    fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let db_path = self.db_path.clone();
-        // The file waiting to open goes in first, so it shows without
-        // waiting for the scan of its folder.
-        let file = self.open_when_found.as_ref().map(|(f, _)| f.clone());
-        self.indexing = true;
-        // A picture waiting to open shows before the rest of the library is
-        // read: in a library of a few hundred thousand files that read takes
-        // longer than the picture's decode and the window together.
-        let (first_tx, first_rx) = async_channel::bounded(1);
-        cx.spawn(async move |this, cx| {
-            let read = cx.background_executor().spawn(async move {
-                let conn = db::open(&db_path)?;
-                for p in &add {
-                    db::add_source(&conn, p)?;
-                }
-                if let Some(f) = &file {
-                    db::add_file(&conn, f)?;
-                    if let Some(e) = db::visible_item(&conn, f)?.filter(|e| e.kind == Kind::Image) {
-                        let sources = db::sources(&conn)?;
-                        let index = Index::build(&sources, vec![e]);
-                        let _ = first_tx.send((sources, index, db::favorites(&conn)?, db::excluded(&conn)?)).await;
-                    }
-                }
-                drop(first_tx);
-                let sources = db::sources(&conn)?;
-                let index = Index::build(&sources, db::visible_items(&conn)?);
-                let watch = (db::watch(&conn)?, db::heat(&conn)?, db::ratings(&conn)?, db::taken(&conn)?);
-                let layouts = db::layouts(&conn)?;
-                Ok::<_, anyhow::Error>((sources, index, db::favorites(&conn)?, db::excluded(&conn)?, (watch, layouts)))
-            });
-            // Closed without a message when there is no such picture.
-            if let Ok((sources, index, favs, excluded)) = first_rx.recv().await {
-                let _ = this.update(cx, |this, cx| {
-                    if this.open_when_found.is_some() {
-                        this.replace_library(|lib| lib.replace(sources, index, favs, excluded), cx);
-                    }
-                });
-            }
-            let read = read.await;
-            let _ = this.update(cx, |this, cx| {
-                let first = !std::mem::replace(&mut this.loaded, true);
-                this.indexing = false;
-                match read {
-                    Ok((sources, index, favs, excluded, (watch, layouts))) => {
-                        this.layouts =
-                            layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
-                        if first && sources.is_empty() {
-                            this.screen = Screen::Onboarding;
-                            this.restore = None;
-                        }
-                        this.replace_library(
-                            |lib| {
-                                lib.replace(sources, index, favs, excluded);
-                                (lib.watch, lib.heat, lib.ratings, lib.taken) = watch;
-                            },
-                            cx,
-                        );
-                        this.restore_panes(cx);
-                        this.watch_sources(cx);
-                        this.rescan(cx);
-                    }
-                    Err(e) => {
-                        this.sync_note = Some(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
-                        cx.notify();
-                    }
-                }
-            });
-        })
-        .detach();
-    }
 
     /// Shows `note` in the status bar for a few seconds.
     fn flash_note(&mut self, note: String, cx: &mut Context<Self>) {
@@ -1091,151 +1011,6 @@ impl Rosier {
         .detach();
     }
 
-    /// Rescans every source in the background and refreshes the library if
-    /// anything changed on disk. A request while a scan runs queues one more.
-    pub(crate) fn rescan(&mut self, cx: &mut Context<Self>) {
-        if self.indexing {
-            self.rescan_again = true;
-            return;
-        }
-        self.indexing = true;
-        let (db_path, sources, stale) = (self.db_path.clone(), self.lib.sources.clone(), self.index_stale);
-        let watch_ready = self.watch.as_ref().map(watch::Watch::ready);
-        cx.spawn(async move |this, cx| {
-            // A change made while the folders were still being registered
-            // would be missed if the scan had already passed it.
-            if let Some(ready) = watch_ready {
-                let _ = ready.recv().await;
-            }
-            let synced = cx
-                .background_executor()
-                .spawn(async move {
-                    let mut conn = db::open(&db_path)?;
-                    let mut total = db::SyncStats::default();
-                    for src in &sources {
-                        let s = db::sync_source(&mut conn, src)?;
-                        total.added += s.added;
-                        total.changed += s.changed;
-                        total.missing += s.missing;
-                    }
-                    let index = if total.is_empty() && !stale {
-                        None
-                    } else {
-                        Some(Index::build(&sources, db::visible_items(&conn)?))
-                    };
-                    Ok::<_, anyhow::Error>((total, index))
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.indexing = false;
-                match synced {
-                    Ok((total, index)) => {
-                        if total.added + total.missing > 0 {
-                            let note = i18n::tf(
-                                "status.rescan",
-                                &[("added", total.added.to_string()), ("gone", total.missing.to_string())],
-                            );
-                            this.flash_note(note, cx);
-                        }
-                        // The sources may have changed while this ran; the
-                        // queued rescan then reads them again.
-                        if let Some(index) = index {
-                            if this.rescan_again {
-                                this.index_stale = true;
-                            } else {
-                                this.index_stale = false;
-                                this.replace_library(|lib| lib.set_index(index), cx);
-                            }
-                        }
-                    }
-                    Err(e) => this.sync_note = Some(i18n::tf("status.rescan_error", &[("error", format!("{e:#}"))])),
-                }
-                if std::mem::take(&mut this.rescan_again) {
-                    this.rescan(cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Watches the source folders, rescanning when files appear, change or
-    /// go away (pictures from an image generator show up as they are saved).
-    fn watch_sources(&mut self, cx: &mut Context<Self>) {
-        let dirs: Vec<PathBuf> = self.lib.sources.iter().map(|s| s.path.clone()).collect();
-        if self.watch.as_ref().is_some_and(|w| w.dirs() == dirs.as_slice()) {
-            return;
-        }
-        self.watch = None;
-        if dirs.is_empty() {
-            return;
-        }
-        let (watch, changed) = watch::Watch::start(dirs);
-        self.watch = Some(watch);
-        cx.spawn(async move |this, cx| {
-            while changed.recv().await.is_ok() {
-                if this.update(cx, |this, cx| this.rescan(cx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
-    /// Applies `update` to the library. The selection and the panes keep
-    /// pointing at the same files.
-    pub(crate) fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
-        self.hover_tile(None, 0, cx);
-        let old_current: Vec<Option<PathBuf>> = self.panes.iter().map(|p| self.current_path(p)).collect();
-        let old_items: Vec<Option<Vec<PathBuf>>> = self
-            .panes
-            .iter()
-            .map(|p| p.listed.then(|| p.items.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect()))
-            .collect();
-        let old_selected = self.selected.and_then(|i| self.lib.path(i)).map(PathBuf::from);
-        let old = self.lib.entries.clone();
-        update(&mut self.lib);
-        // Thumbnails follow their files to their new places; a file that
-        // changed on disk gets a new one.
-        let lib = &self.lib;
-        drop_images(
-            self.thumbs.remap(|i| {
-                let e = &old[i];
-                let k = lib.find(&e.path)?;
-                let n = &lib.entries[k];
-                (n.size == e.size && n.mtime == e.mtime).then_some(k)
-            }),
-            cx,
-        );
-        self.selected = old_selected.and_then(|p| self.lib.find(&p));
-        let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
-        for (ix, (current, kept)) in old_current.into_iter().zip(old_items).enumerate() {
-            let shown = self.panes[ix].shown.and_then(|i| old.get(i)).map(|e| e.path.clone());
-            drop_images(self.panes[ix].clear_ready(), cx);
-            let moved = self.refresh_pane_items(ix, current, kept);
-            let p = &mut self.panes[ix];
-            p.shown = shown.and_then(|path| self.lib.find(&path));
-            // The file shown went: show what took its place. Otherwise the
-            // pictures decoded ahead were dropped with the old list; the
-            // next one is decoded again.
-            if moved {
-                p.shown = None;
-                self.load_current(ix, cx);
-            } else if p.shown.is_some() {
-                self.prefetch(ix, cx);
-            }
-        }
-        self.recompute_shown();
-        self.probe_durations(cx);
-        self.read_taken(cx);
-        self.count_pages(cx);
-        if let Some((i, ix)) = found {
-            self.open_when_found = None;
-            self.play_file(ix.min(self.panes.len() - 1), i, cx);
-        }
-        cx.notify();
-    }
-
     /// Files or folders dropped on the window, or on pane `pane`. A folder
     /// is shown in the library (added first if it is new); a picture or
     /// video plays, in `pane` or the focused one, its folder added first
@@ -1247,7 +1022,7 @@ impl Rosier {
         let paths: Vec<PathBuf> = if self.screen == Screen::Onboarding {
             paths.to_vec()
         } else {
-            paths.iter().map(|p| p.canonicalize().unwrap_or_else(|_| p.clone())).collect()
+            paths.iter().map(|p| crate::media::canonical_or_original(p)).collect()
         };
         let dirs: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
         let file = paths.iter().find(|p| p.is_file() && crate::media::kind_of(p).is_some());
@@ -1651,7 +1426,7 @@ impl Rosier {
         let pos = items.iter().position(|&k| k == i).unwrap_or(0);
         // The folder's remembered book view, if it has one; else the pane
         // keeps the one it reads in.
-        let remembered = self.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.layouts.get(d)).copied();
+        let remembered = self.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.lib.layouts.get(d)).copied();
         let pane = &mut self.panes[ix];
         if remembered.is_some() {
             pane.folder_layout = remembered;
