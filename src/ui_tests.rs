@@ -391,6 +391,55 @@ fn a_pane_opened_from_the_library_keeps_its_list_when_files_change(cx: &mut Test
     assert!(h.wait_for(|r| (r.panes[0].shown == cur).then_some(())).is_some(), "and shows");
 }
 
+/// A picture opened from a file manager adds its folder; when that folder
+/// empties while it shows, the library comes back instead of a pane left
+/// on "Loading" with nothing to load.
+#[gpui::test]
+fn the_library_shows_when_every_file_the_viewer_showed_is_gone(cx: &mut TestAppContext) {
+    let dir = TempDir::new("viewer-file-gone");
+    let outside = dir.0.join("Downloads");
+    std::fs::create_dir_all(&outside).unwrap();
+    let pic = outside.join("only.png");
+    picture(&pic, 32, 32, 1);
+    let mut h = Harness::open_in(cx, dir, vec![pic.clone()]);
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    std::fs::remove_file(&pic).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.screen == Screen::Browse).then_some(())).is_some(), "back in the library");
+}
+
+/// The last session showed a file that has moved since: rosier opens on
+/// the library, not on a viewer that can never load it.
+#[gpui::test]
+fn a_session_whose_file_moved_opens_the_library(cx: &mut TestAppContext) {
+    let dir = TempDir::new("session-file-moved");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    picture(&src.join("a.png"), 32, 32, 1);
+    let gone = src.join("moved.png");
+    picture(&gone, 32, 32, 2);
+    // The last run indexed both and showed moved.png, which has moved since.
+    let db_path = dir.0.join("data/rosier.db");
+    std::fs::create_dir_all(dir.0.join("data")).unwrap();
+    {
+        let mut conn = crate::db::open(&db_path).unwrap();
+        crate::db::add_source(&conn, &src).unwrap();
+        for s in crate::db::sources(&conn).unwrap() {
+            crate::db::sync_source(&mut conn, &s).unwrap();
+        }
+    }
+    std::fs::rename(&gone, dir.0.join("moved-away.png")).unwrap();
+    std::fs::write(
+        crate::session::file(&db_path),
+        format!("player 1\npane-folder {}\nfile {}\n", src.display(), gone.display()),
+    )
+    .unwrap();
+    let mut h = Harness::open_in(cx, dir, Vec::new());
+    assert!(h.wait_for(|r| (!r.indexing && r.restore.is_none()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+}
+
 #[gpui::test]
 fn favorites_toggle_from_the_grid_and_the_player(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

@@ -239,7 +239,7 @@ pub struct Rosier {
     ambient_missing: bool,
 
     /// The last session, waiting for the library to put the panes back.
-    restore: Option<Session>,
+    pub(crate) restore: Option<Session>,
     /// A dropped file outside the library: opened once its folder is read.
     open_when_found: Option<(PathBuf, usize)>,
     /// The command line's picture, decoding since startup (see `Early`).
@@ -474,6 +474,11 @@ impl Rosier {
             self.scope = Scope::All;
             self.recompute_shown();
         }
+        // Back in the viewer only if a file it showed is still there: one
+        // moved or deleted meanwhile (often a picture opened from a file
+        // manager) opens the library instead. The index can still list it
+        // until the rescan, which left the viewer on "Loading" for good.
+        let still_there = s.panes.iter().flatten().any(|p| p.file.as_ref().is_some_and(|f| f.exists()));
         for (ix, state) in s.panes.into_iter().enumerate() {
             let (Some(state), Some(pane)) = (state, self.panes.get_mut(ix)) else { continue };
             let items = self.lib.items_for(&state.source);
@@ -489,7 +494,7 @@ impl Rosier {
             // on launch is a surprise.
             pane.paused = true;
         }
-        if s.in_player && self.panes.iter().any(|p| p.source.is_some()) {
+        if s.in_player && still_there && self.panes.iter().any(|p| p.source.is_some()) {
             self.screen = Screen::Split;
             self.load_waiting_panes(cx);
         }

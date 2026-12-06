@@ -244,6 +244,7 @@ impl Rosier {
         );
         self.selected = old_selected.and_then(|p| self.lib.find(&p));
         let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
+        let showed_something = old_current.iter().any(Option::is_some);
         for (ix, (current, kept)) in old_current.into_iter().zip(old_items).enumerate() {
             let shown = self.panes[ix].shown.and_then(|i| old.get(i)).map(|e| e.path.clone());
             drop_images(self.panes[ix].clear_ready(), cx);
@@ -261,6 +262,15 @@ impl Rosier {
             }
         }
         self.recompute_shown();
+        // Every file the viewer showed went and nothing took its place (its
+        // folder is empty now): the library, not a pane loading forever.
+        if self.screen == Screen::Split
+            && showed_something
+            && found.is_none()
+            && self.panes.iter().all(|p| p.current().is_none())
+        {
+            self.go_browse(None, cx);
+        }
         self.probe_durations(cx);
         self.read_taken(cx);
         self.count_pages(cx);
