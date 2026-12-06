@@ -748,7 +748,7 @@ impl Rosier {
         let Some(src) = &pane.glass_src else { return };
         // The whole bottom strip, stretched under the whole bar: stable while
         // zooming or panning, and frosted edge to edge.
-        if let Some(image) = to_render_image(glass::crop(src, [0.0, 0.0, 1.0, 1.0])) {
+        if let Some(image) = to_render_image(glass::backdrop(src)) {
             swap_image(&mut pane.glass, image, cx);
         }
     }

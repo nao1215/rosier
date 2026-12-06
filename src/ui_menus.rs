@@ -42,23 +42,14 @@ impl Rosier {
         cx: &mut Context<Self>,
         close: fn(&mut Self),
     ) -> gpui::Stateful<gpui::Div> {
-        let d = div().id((id, ix)).occlude().absolute();
+        let d = crate::ui::menu_surface().id((id, ix)).occlude().absolute();
         // Opened from the top bar: hangs below it; from the player bar: above.
         let d = if below_top_bar { d.top(px(52.0)).right(px(0.0)) } else { d.right(px(48.0)).bottom(px(PILL_H + 8.0)) };
-        d.w(px(w))
-            .p_1()
-            .flex()
-            .flex_col()
-            .rounded(px(theme::R_MENU))
-            .bg(gpui::rgba(0x1c1c21f2))
-            .border_1()
-            .border_color(theme::glass_edge())
-            .shadow_lg()
-            .on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
-                this.menu_closed_by(ev);
-                close(this);
-                cx.notify();
-            }))
+        d.w(px(w)).p_1().flex().flex_col().on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
+            this.menu_closed_by(ev);
+            close(this);
+            cx.notify();
+        }))
     }
 
     /// The book menu: book view off (folders only), one page or two, and

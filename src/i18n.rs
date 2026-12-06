@@ -215,10 +215,15 @@ fn args_of<'a>(args: &'a [(&'a str, String)]) -> FluentArgs<'a> {
     fa
 }
 
+/// Shared lookup and missing-key fallback for already constructed arguments.
+fn format_args(key: &'static str, args: &FluentArgs<'_>) -> String {
+    format(current(), key, Some(args)).map_or_else(|| key.to_string(), Cow::into_owned)
+}
+
 /// Looks up `key` and fills its `{ $name }` placeholders.
 pub fn tf(key: &'static str, args: &[(&str, String)]) -> String {
     let fa = args_of(args);
-    format(current(), key, Some(&fa)).map_or_else(|| key.to_string(), Cow::into_owned)
+    format_args(key, &fa)
 }
 
 /// Like `tf` for a message about `count` things: the catalog picks the
@@ -226,7 +231,7 @@ pub fn tf(key: &'static str, args: &[(&str, String)]) -> String {
 pub fn tn(key: &'static str, count: usize, args: &[(&str, String)]) -> String {
     let mut fa = args_of(args);
     fa.set("count", FluentValue::from(count));
-    format(current(), key, Some(&fa)).map_or_else(|| key.to_string(), Cow::into_owned)
+    format_args(key, &fa)
 }
 
 #[cfg(test)]

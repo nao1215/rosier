@@ -863,8 +863,8 @@ fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
     // Controls up, then onto the thumbnail two after the current one.
     h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
     h.settle();
-    let slots = crate::ui_controls::strip_slots(w, n);
-    let (centre, _, _) = crate::ui_controls::strip_window(pos, n, slots, 0.0);
+    let slots = crate::ui_filmstrip::strip_slots(w, n);
+    let (centre, _, _) = crate::ui_filmstrip::strip_window(pos, n, slots, 0.0);
     let k = pos + 2;
     // A thumbnail at rest: centred on its slot, its middle 108 px above the
     // pane's bottom (bar 16 + 48 + 10, strip padding 6, half of 56).
@@ -892,7 +892,7 @@ fn the_filmstrip_lets_go_of_the_pointer_when_it_goes(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
     h.settle();
     // On the strip's very right end.
-    let slots = h.read(|r| crate::ui_controls::strip_slots(w, r.panes[0].items.len()));
+    let slots = h.read(|r| crate::ui_filmstrip::strip_slots(w, r.panes[0].items.len()));
     let glass_w = slots as f32 * 62.0 - 6.0 + 20.0;
     let at = point(px(x0 + (w + glass_w) / 2.0 - 10.0), px(y0 + ph - 108.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());

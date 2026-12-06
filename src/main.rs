@@ -38,6 +38,7 @@ mod turbo;
 mod ui;
 mod ui_browse;
 mod ui_controls;
+mod ui_filmstrip;
 mod ui_help;
 mod ui_menus;
 mod ui_onboard;
