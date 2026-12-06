@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The wheel scrolls a column of pages a third as far: about 120 pixels a notch, where it was about 360.
 - Corners and spacing follow a few fixed sizes: buttons, check boxes and badges lost odd radii, the sidebar's rows line up with its headings, and the file details panel lines up with the button that opens it.
 - A picture opened from a file manager or the command line shows sooner in a large library. With 270,000 files indexed it reached its pane about 330 ms after start, and now about 50 ms: the picture shows before the rest of the library is read, the folders are registered for watching on their own thread, and libmpv loads off the main thread. The library itself is read about 15 ms sooner, its paths sorted on every core.
+- Adding a folder of JPEGs without Exif (screenshots, edited or downloaded pictures) no longer reads every file to its end to look for a date taken. The Exif reader went on through the whole compressed image when no Exif came first; rosier now stops at the image data. A library of 20,000 such 4 MB pictures was busy with "dates taken" for 22 s and is now ready in under a second.
 
 ### Fixed
 
