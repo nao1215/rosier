@@ -147,6 +147,12 @@ pub struct Rosier {
     /// Tile resize keeps this entry under the pointer: (entry, where in the
     /// tile the pointer was as a fraction of its height, pointer y in the list).
     resize_anchor: Option<(usize, f32, f32)>,
+    /// Where the grid was scrolled, in pixels, for a rebuild that has no
+    /// tile to keep in place (the one at the top went).
+    scroll_keep: Option<f32>,
+    /// The sidebar's scroll position, kept while the viewer is open (the
+    /// sidebar is not drawn there and would start again at the top).
+    pub(crate) sidebar_scroll: gpui::ScrollHandle,
     /// Dragging the grid's scrollbar: where on the thumb it was grabbed.
     pub(crate) scroll_drag: Option<f32>,
     pub(crate) cols: usize,
@@ -324,6 +330,8 @@ impl Rosier {
             list: ListState::new(0, ListAlignment::Top, px(1600.0)),
             selected: None,
             resize_anchor: None,
+            scroll_keep: None,
+            sidebar_scroll: gpui::ScrollHandle::new(),
             scroll_drag: None,
             cols: 1,
             cell_w: theme::TILE_DEFAULT,
@@ -1039,12 +1047,19 @@ impl Rosier {
             Some(i) if self.rows.contains(i) => self.reveal(i),
             _ => self.selected = self.rows.order.first().copied(),
         }
+        let h = self.cell_w.max(1.0);
+        let keep = self.scroll_keep.take();
         if let Some((entry, frac, py)) = self.resize_anchor.take()
             && let Some(row) = self.rows.row_of(entry)
         {
-            let h = self.cell_w.max(1.0);
             let (item_ix, offset) = grid::row_offset(row as f32 * h + frac * h - py, h);
             self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
+        } else if let Some(top) = keep {
+            let (item_ix, offset) = grid::row_offset(top, h);
+            self.list.scroll_to(ListOffset {
+                item_ix: item_ix.min(self.rows.rows.len().saturating_sub(1)),
+                offset_in_item: px(offset),
+            });
         }
     }
 
@@ -1056,7 +1071,7 @@ impl Rosier {
 
     /// The entry at (x, y) in the grid list's coordinates, with where in its
     /// tile the point falls (fraction of the row height) and y itself.
-    fn anchor_at(&self, x: f32, y: f32) -> Option<(usize, f32, f32)> {
+    pub(crate) fn anchor_at(&self, x: f32, y: f32) -> Option<(usize, f32, f32)> {
         let (entry, frac) = self.rows.hit(self.scroll_top(), x, y, self.cell_w.max(1.0))?;
         Some((entry, frac, y))
     }
@@ -1274,14 +1289,26 @@ impl Rosier {
         self.reveal(i);
     }
 
+    /// Scrolls the grid just enough to show tile `i`. Worked out from the
+    /// row height, which every row shares: the list's own
+    /// `scroll_to_reveal_item` counts only rows it has drawn since the last
+    /// rebuild, so End stopped a page or so down instead of at the end.
     fn reveal(&mut self, i: usize) {
-        if let Some(row) = self.rows.row_of(i) {
-            if row < self.list.logical_scroll_top().item_ix {
-                self.list.scroll_to(ListOffset { item_ix: row, offset_in_item: px(0.0) });
-            } else {
-                self.list.scroll_to_reveal_item(row);
-            }
-        }
+        let Some(row) = self.rows.row_of(i) else { return };
+        let h = self.cell_w.max(1.0);
+        let top = self.scroll_top();
+        let view = f32::from(self.list.viewport_bounds().size.height);
+        let view = if view > 0.0 { view } else { self.grid_h };
+        let (row_top, row_bottom) = (row as f32 * h, (row + 1) as f32 * h);
+        let goal = if row_top < top {
+            row_top
+        } else if row_bottom > top + view {
+            row_bottom - view
+        } else {
+            return;
+        };
+        let (item_ix, offset) = grid::row_offset(goal, h);
+        self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
     }
 
     pub(crate) fn step_selection(&mut self, delta: isize) {

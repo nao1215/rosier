@@ -228,8 +228,19 @@ impl Rosier {
             .map(|p| p.listed.then(|| p.items.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect()))
             .collect();
         let old_selected = self.selected.and_then(|i| self.lib.path(i)).map(PathBuf::from);
+        // The tile at the top of the grid, so a rescan landing mid-scroll
+        // (Page Down through a folder still being read) leaves the view
+        // where it was instead of back at the top.
+        let old_top = self.anchor_at(1.0, 0.0).and_then(|(i, frac, _)| Some((self.lib.path(i)?.to_path_buf(), frac)));
+        let old_scroll = self.scroll_top();
         let old = self.lib.entries.clone();
         update(&mut self.lib);
+        if self.resize_anchor.is_none() {
+            match old_top.and_then(|(p, frac)| Some((self.lib.find(&p)?, frac))) {
+                Some((i, frac)) => self.resize_anchor = Some((i, frac, 0.0)),
+                None => self.scroll_keep = Some(old_scroll),
+            }
+        }
         // Thumbnails follow their files to their new places; a file that
         // changed on disk gets a new one.
         let lib = &self.lib;

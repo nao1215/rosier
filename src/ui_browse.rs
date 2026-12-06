@@ -467,7 +467,15 @@ impl Rosier {
             .flex_col()
             .child(glass_sheen(theme::R_PANEL))
             .child(div().h(px(4.0)).flex_none())
-            .child(div().id("sidebar-scroll").flex_grow().overflow_y_scroll().pb_2().children(rows))
+            .child(
+                div()
+                    .id("sidebar-scroll")
+                    .flex_grow()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.sidebar_scroll)
+                    .pb_2()
+                    .children(rows),
+            )
             .child(
                 div()
                     .p_2()

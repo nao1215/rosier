@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A rescan finishing while the library grid is scrolled down (for example while paging through a folder that is still being read) leaves the grid where it was; it used to jump back to the top. End now reaches the last row right after such a rescan, where it stopped about a page down, and Page Down and the arrow keys bring the selected tile fully into view. After sorting, the grid scrolls to the selected tile.
+- The sidebar keeps its scroll position after the viewer; it used to start again at the top.
 - Starting rosier again after the picture it last showed was moved or deleted (often one opened from a file manager) opens the library, where the viewer stayed on "Loading" for good. The same happens when every file the viewer shows goes while it is open and its folder has nothing left to show.
 - Videos stored sideways with a rotation tag, as phones store videos shot upright, no longer close rosier when they play, and their thumbnails show instead of failing. libmpv's software renderer failed an assertion when it turned a frame a quarter itself; rosier now renders the stored frame and turns it.
 - SVGs without text no longer wait for every system font to load before they show; the fonts load on the first SVG that draws text. Loading them took about 11 s on a Windows CI runner.
