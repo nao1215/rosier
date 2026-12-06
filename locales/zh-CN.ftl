@@ -19,6 +19,7 @@ side-rated = 3 星及以上
 side-continue = 继续观看
 side-sources = 文件夹
 side-hidden = 隐藏的文件夹
+side-hidden-files = 隐藏的文件
 side-show = 重新显示
 side-add = 添加文件夹…
 

@@ -349,6 +349,23 @@ impl Rosier {
                 .into_any_element(),
             );
         }
+        // Shown once a file is hidden.
+        let hidden_count = self.lib.count_kind(&self.lib.hidden_entries(), self.kind);
+        if hidden_count > 0 || self.scope == Scope::Hidden {
+            rows.push(
+                item(
+                    "side-hidden-files".into(),
+                    Icon::EyeOff,
+                    t("side.hidden_files").into(),
+                    hidden_count,
+                    self.scope == Scope::Hidden,
+                    0.0,
+                    None,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Hidden, cx)))
+                .into_any_element(),
+            );
+        }
         rows.push(section(t("side.sources")).into_any_element());
         for (si, src) in self.lib.sources.iter().enumerate() {
             let path = src.path.clone();
@@ -579,6 +596,7 @@ impl Rosier {
             Scope::Favorites => vec![t("side.favorites").into()],
             Scope::Rated => vec![t("side.rated").into()],
             Scope::Continue => vec![t("side.continue").into()],
+            Scope::Hidden => vec![t("side.hidden_files").into()],
             Scope::Folder(p) => grid::folder_title(p, &self.lib.sources).split(" / ").map(String::from).collect(),
         };
         let last = crumbs.len().saturating_sub(1);
@@ -888,6 +906,29 @@ impl Rosier {
                 cx.stop_propagation();
                 this.toggle_favorite(i, cx);
             }));
+        // Eye, left of the heart: on hover, or always (crossed out) on a
+        // hidden file; click hides the file from the library or shows it
+        // again. The tile stays until the grid changes list.
+        let is_hidden = self.lib.is_hidden(i);
+        let hide = div()
+            .id(("tile-hide", i))
+            .absolute()
+            .top_2()
+            .right(px(36.0))
+            .p_1()
+            .rounded_full()
+            .bg(theme::scrim_light())
+            .cursor_pointer()
+            .hover(|s| s.bg(theme::scrim()))
+            .when(!is_hidden, |d| d.opacity(0.0).group_hover("tile", |s| s.opacity(1.0)))
+            .child(icon(if is_hidden { Icon::EyeOff } else { Icon::Eye }, 14.0, gpui::rgba(0xffffffe0)))
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_hidden(i, cx);
+            }));
+        // A hidden file shows dimmed while it is still in the grid.
+        let veil = is_hidden.then(|| div().absolute().top_0().left_0().size_full().bg(gpui::rgba(0x000000a0)));
         // Stars, bottom right, for rated files.
         let stars = self.lib.rating(i);
         let rating = (stars > 0).then(|| {
@@ -921,9 +962,11 @@ impl Rosier {
             .bg(theme::raised())
             .cursor_pointer()
             .child(thumb)
+            .children(veil)
             .children(badge)
             .children(progress)
             .children(rating)
+            .child(hide)
             .child(fav)
             .child(info)
             .children(selected.then(|| {

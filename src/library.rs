@@ -22,6 +22,8 @@ pub enum Scope {
     Rated,
     /// Videos stopped part way, the most recent first.
     Continue,
+    /// Files hidden one by one from the rest of the library.
+    Hidden,
     /// A source or a folder inside one (includes subfolders).
     Folder(PathBuf),
 }
@@ -76,6 +78,15 @@ impl Counts {
         match kind {
             Kind::Image => self.photos += 1,
             Kind::Video => self.videos += 1,
+            Kind::Book => {}
+        }
+    }
+
+    fn remove(&mut self, kind: Kind) {
+        self.all = self.all.saturating_sub(1);
+        match kind {
+            Kind::Image => self.photos = self.photos.saturating_sub(1),
+            Kind::Video => self.videos = self.videos.saturating_sub(1),
             Kind::Book => {}
         }
     }
@@ -175,6 +186,13 @@ pub struct Library {
     favorite_set: HashSet<i64>,
     /// Folders hidden from the library (and their subfolders).
     pub excluded: Vec<PathBuf>,
+    /// Files hidden one by one, by item id. They stay in `entries` (the
+    /// hidden list shows them) but no other list does.
+    pub hidden: HashSet<i64>,
+    /// Files hidden or shown again since the grid last changed list: they
+    /// stay where they are until then, so a tile does not vanish under the
+    /// pointer.
+    pub lingering: HashSet<i64>,
     /// Stars (1 to 5) of rated files, by item id.
     pub ratings: HashMap<i64, u8>,
     /// When pictures were taken (0: no date in the file), by item id.
@@ -214,6 +232,69 @@ impl Library {
         self.source_counts = source_counts;
         self.side_folders = side_folders;
         self.favorite_set = self.favorites.iter().copied().collect();
+        // The sidebar counts leave hidden files out.
+        let hidden: Vec<usize> = self.hidden.iter().filter_map(|id| self.id_index.get(id).copied()).collect();
+        for i in hidden {
+            self.count(i, false);
+        }
+    }
+
+    /// Adds entry `i` to the sidebar counts, or takes it off.
+    fn count(&mut self, i: usize, add: bool) {
+        let e = &self.entries[i];
+        let Some((si, rel)) =
+            self.sources.iter().enumerate().find_map(|(si, s)| Some((si, e.path.strip_prefix(&s.path).ok()?)))
+        else {
+            return;
+        };
+        let kind = e.kind;
+        // A folder right under the source, unless the file is at its top.
+        let folder =
+            rel.parent().and_then(|p| p.components().next()).map(|c| c.as_os_str().to_string_lossy().into_owned());
+        let mut counts: Vec<&mut Counts> = Vec::new();
+        if let Some(c) = self.source_counts.get_mut(si) {
+            counts.push(c);
+        }
+        if let Some(name) = folder
+            && let Some(f) = self.side_folders.get_mut(si).and_then(|v| v.iter_mut().find(|f| f.name == name))
+        {
+            counts.push(&mut f.count);
+        }
+        for c in counts {
+            if add { c.add(kind) } else { c.remove(kind) }
+        }
+    }
+
+    pub fn is_hidden(&self, i: usize) -> bool {
+        self.entries.get(i).is_some_and(|e| self.hidden.contains(&e.id))
+    }
+
+    /// Whether entry `i` belongs in the lists other than the hidden one:
+    /// not hidden, or hidden only since the grid last changed list.
+    fn listed(&self, i: usize) -> bool {
+        let id = self.entries[i].id;
+        !self.hidden.contains(&id) || self.lingering.contains(&id)
+    }
+
+    /// Hides entry `i` from the library, or shows it again. It stays where
+    /// it is (see `lingering`). Returns its item id and whether it is hidden
+    /// now, for the caller to save.
+    pub fn toggle_hidden(&mut self, i: usize) -> Option<(i64, bool)> {
+        let id = self.entries.get(i)?.id;
+        let on = self.hidden.insert(id);
+        if !on {
+            self.hidden.remove(&id);
+        }
+        self.lingering.insert(id);
+        self.count(i, !on);
+        Some((id, on))
+    }
+
+    /// Hidden files in the library now, in path order.
+    pub fn hidden_entries(&self) -> Vec<usize> {
+        let mut v: Vec<usize> = self.hidden.iter().filter_map(|id| self.id_index.get(id).copied()).collect();
+        v.sort_unstable();
+        v
     }
 
     /// Index of the entry at `path`, if it is in the library.
@@ -255,7 +336,7 @@ impl Library {
 
     /// Favorites that are in the library now, in the order they were added.
     pub fn favorite_entries(&self) -> Vec<usize> {
-        self.favorites.iter().filter_map(|id| self.id_index.get(id).copied()).collect()
+        self.favorites.iter().filter_map(|id| self.id_index.get(id).copied()).filter(|&i| self.listed(i)).collect()
     }
 
     /// Entry `i`'s stars, 0 when it has none.
@@ -283,6 +364,7 @@ impl Library {
             .iter()
             .filter(|&(_, &s)| s >= RATED_MIN)
             .filter_map(|(id, _)| self.id_index.get(id).copied())
+            .filter(|&i| self.listed(i))
             .collect();
         v.sort_unstable();
         v
@@ -394,6 +476,7 @@ impl Library {
             .iter()
             .filter(|(_, w)| w.position > 0.0)
             .filter_map(|(id, w)| Some((w.at, *self.id_index.get(id)?)))
+            .filter(|&(_, i)| self.listed(i))
             .collect();
         v.sort_unstable_by(|a, b| b.cmp(a));
         v.into_iter().map(|(_, i)| i).collect()
@@ -403,7 +486,7 @@ impl Library {
     pub fn shown(&self, scope: &Scope, kind: KindFilter, sort: SortBy) -> Vec<usize> {
         let e = &self.entries;
         let mut shown: Vec<usize> = match scope {
-            Scope::All => (0..e.len()).collect(),
+            Scope::All => (0..e.len()).filter(|&i| self.listed(i)).collect(),
             Scope::Favorites => self.favorite_entries(),
             Scope::Rated => self.rated_entries(),
             Scope::Continue => self.continue_entries(),
@@ -412,7 +495,16 @@ impl Library {
                 .iter()
                 .filter(|(d, _)| d.starts_with(p))
                 .flat_map(|(_, files)| files.iter().copied())
+                .filter(|&i| self.listed(i))
                 .collect(),
+            // Shown again from here: it stays in the list until it changes.
+            Scope::Hidden => {
+                let mut v: Vec<usize> =
+                    self.hidden.iter().chain(&self.lingering).filter_map(|id| self.id_index.get(id).copied()).collect();
+                v.sort_unstable();
+                v.dedup();
+                v
+            }
         };
         shown.retain(|&i| match kind {
             KindFilter::All => true,
@@ -440,7 +532,9 @@ impl Library {
     pub fn items_for(&self, source: &PaneSource) -> Vec<usize> {
         match source {
             PaneSource::Favorites => self.favorite_entries(),
-            PaneSource::Folder(dir) => self.dirs.get(dir).cloned().unwrap_or_default(),
+            PaneSource::Folder(dir) => {
+                self.dirs.get(dir).map(|v| v.iter().copied().filter(|&i| self.listed(i)).collect()).unwrap_or_default()
+            }
         }
     }
 }

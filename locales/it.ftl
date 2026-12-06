@@ -19,6 +19,7 @@ side-rated = 3 stelle o più
 side-continue = Continua a guardare
 side-sources = Cartelle
 side-hidden = Cartelle nascoste
+side-hidden-files = File nascosti
 side-show = Mostra di nuovo
 side-add = Aggiungi cartella…
 

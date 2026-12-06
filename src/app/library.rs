@@ -18,6 +18,7 @@ struct LibrarySnapshot {
     index: Index,
     favorites: Vec<i64>,
     excluded: Vec<PathBuf>,
+    hidden: std::collections::HashSet<i64>,
     watch: HashMap<i64, db::Watch>,
     heat: HashMap<i64, Vec<f32>>,
     ratings: HashMap<i64, u8>,
@@ -65,6 +66,7 @@ impl Rosier {
                     index,
                     favorites: db::favorites(&conn)?,
                     excluded: db::excluded(&conn)?,
+                    hidden: db::hidden_items(&conn)?,
                     watch,
                     heat,
                     ratings,
@@ -90,6 +92,7 @@ impl Rosier {
                         index,
                         favorites,
                         excluded,
+                        hidden,
                         watch,
                         heat,
                         ratings,
@@ -104,6 +107,8 @@ impl Rosier {
                         }
                         this.replace_library(
                             |lib| {
+                                // Before the index: it leaves them out of the counts.
+                                lib.hidden = hidden;
                                 lib.replace(sources, index, favorites, excluded);
                                 lib.watch = watch;
                                 lib.heat = heat;

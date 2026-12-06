@@ -2,7 +2,7 @@
 //! playlists that group those files. Media files themselves are never
 //! written; everything lives in one SQLite file under the user's data dir.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -35,6 +35,10 @@ CREATE INDEX IF NOT EXISTS item_source ON item(source_id);
 -- Folders inside a source that the user chose to hide (files untouched).
 CREATE TABLE IF NOT EXISTS excluded (
     path BLOB PRIMARY KEY
+);
+-- Files the user hid from the library one by one (files untouched).
+CREATE TABLE IF NOT EXISTS hidden_item (
+    item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE
 );
 -- What rosier knows about each video: its length (read once in the
 -- background, for the tiles) and where the user stopped watching it.
@@ -486,6 +490,22 @@ pub fn excluded(conn: &Connection) -> Result<Vec<PathBuf>> {
     let mut st = conn.prepare("SELECT path FROM excluded ORDER BY path")?;
     let rows = st.query_map([], |r| Ok(blob_path(r.get(0)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Item ids of the files hidden one by one.
+pub fn hidden_items(conn: &Connection) -> Result<HashSet<i64>> {
+    let mut st = conn.prepare("SELECT item_id FROM hidden_item")?;
+    let rows = st.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn set_hidden_item(conn: &Connection, item_id: i64, hidden: bool) -> Result<()> {
+    if hidden {
+        conn.execute("INSERT OR IGNORE INTO hidden_item (item_id) VALUES (?1)", [item_id])?;
+    } else {
+        conn.execute("DELETE FROM hidden_item WHERE item_id = ?1", [item_id])?;
+    }
+    Ok(())
 }
 
 pub fn set_excluded(conn: &Connection, path: &Path, hidden: bool) -> Result<()> {

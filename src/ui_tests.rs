@@ -521,6 +521,71 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.sidebar_scroll.offset().y), before);
 }
 
+/// A file hidden from the grid stays (dimmed) until the grid changes list,
+/// then shows only in the hidden list, also after a restart; shown again
+/// from there, it comes back to the library.
+#[gpui::test]
+fn files_hide_one_by_one_and_come_back_from_the_hidden_list(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let pic = root.join("trip/img_2.jpg");
+    let i = h.read(|r| r.lib.find(&pic).unwrap());
+    let all = h.read(|r| r.shown.len());
+    let counts = |r: &Rosier| {
+        (r.lib.source_counts[0].all, r.lib.side_folders[0].iter().find(|f| f.name == "trip").unwrap().count.all)
+    };
+    let before = h.read(counts);
+    h.update(|r, cx| r.toggle_hidden(i, cx));
+    h.settle();
+    assert!(h.read(|r| r.lib.is_hidden(i)));
+    assert_eq!(h.read(|r| r.shown.len()), all, "still in the grid until it changes list");
+    assert_eq!(h.read(counts), (before.0 - 1, before.1 - 1), "the sidebar counts leave it out at once");
+    // Another list, and back: gone from the library and from its folder.
+    h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+    h.update(|r, cx| r.set_scope(Scope::All, cx));
+    assert_eq!(h.read(|r| r.shown.len()), all - 1);
+    assert!(!h.read(|r| r.shown.contains(&i)));
+    h.update(|r, cx| r.set_scope(Scope::Folder(root.join("trip")), cx));
+    assert!(!h.read(|r| r.shown.contains(&i)));
+    // The viewer going through the folder skips it.
+    let next = h.read(|r| r.lib.find(&root.join("trip/img_1.jpg")).unwrap());
+    h.update(|r, cx| r.play_in_pane(0, next, cx));
+    assert!(!h.read(|r| r.panes[0].items.contains(&i)));
+    h.update(|r, cx| r.go_browse(None, cx));
+
+    let mut h = h.restart(cx);
+    let i = h.read(|r| r.lib.find(&pic).unwrap());
+    assert!(h.read(|r| r.lib.is_hidden(i)), "kept across a restart");
+    assert_eq!(h.read(counts), (before.0 - 1, before.1 - 1));
+    h.update(|r, cx| r.set_scope(Scope::Hidden, cx));
+    assert_eq!(h.read(|r| r.shown.clone()), vec![i]);
+    // Shown again: it stays in the hidden list until that changes.
+    h.update(|r, cx| r.toggle_hidden(i, cx));
+    h.update(|r, _| r.recompute_shown());
+    assert_eq!(h.read(|r| r.shown.clone()), vec![i]);
+    assert!(!h.read(|r| r.lib.is_hidden(i)));
+    h.update(|r, cx| r.set_scope(Scope::All, cx));
+    assert!(h.read(|r| r.shown.contains(&i)));
+    assert_eq!(h.read(counts), before);
+}
+
+/// A hidden file opened from outside (a file manager) still opens, with
+/// the rest of its folder.
+#[gpui::test]
+fn a_hidden_file_opened_from_outside_shows(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let pic = root.join("trip/img_2.jpg");
+    let i = h.read(|r| r.lib.find(&pic).unwrap());
+    h.update(|r, cx| r.toggle_hidden(i, cx));
+    // Gone from the lists once the grid has changed list.
+    h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&pic), None, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(i));
+    assert!(h.read(|r| r.panes[0].items.len()) > 1, "with its folder");
+}
+
 #[gpui::test]
 fn favorites_toggle_from_the_grid_and_the_player(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

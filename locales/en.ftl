@@ -19,6 +19,7 @@ side-rated = 3 stars and up
 side-continue = Continue watching
 side-sources = Folders
 side-hidden = Hidden folders
+side-hidden-files = Hidden files
 side-show = Show again
 side-add = Add folder…
 

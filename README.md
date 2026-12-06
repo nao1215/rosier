@@ -76,7 +76,7 @@ More from the same machine:
 | Books | Comic archives (ZIP, CBZ) and picture EPUBs: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too |
 | Video | MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
 | Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
-| Library | Sort by name, date taken, date modified or size; favorites, stars (1 to 5), hidden folders, new files appear while it runs, drag and drop |
+| Library | Sort by name, date taken, date modified or size; favorites, stars (1 to 5), hidden folders and files, new files appear while it runs, drag and drop |
 | Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
 
 ## Install

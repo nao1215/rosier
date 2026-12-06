@@ -1027,6 +1027,8 @@ impl Rosier {
     pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         if self.scope != scope {
             self.scope = scope;
+            // Files hidden or shown again on the last list leave it now.
+            self.lib.lingering.clear();
             self.recompute_shown();
             self.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
             self.selected = None;
@@ -1204,6 +1206,21 @@ impl Rosier {
             .spawn(async move {
                 if let Ok(conn) = db::open(&path) {
                     let _ = db::set_favorite(&conn, id, on);
+                }
+            })
+            .detach();
+        cx.notify();
+    }
+
+    /// Hides tile `i` from the library, or shows it again. The tile stays
+    /// where it is until the grid changes list.
+    pub(crate) fn toggle_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some((id, on)) = self.lib.toggle_hidden(i) else { return };
+        let path = self.db_path.clone();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = db::open(&path) {
+                    let _ = db::set_hidden_item(&conn, id, on);
                 }
             })
             .detach();
@@ -1402,7 +1419,16 @@ impl Rosier {
             && self.screen == Screen::Browse
             && !matches!(source, PaneSource::Favorites)
             && self.shown.contains(&i);
-        let items = if from_grid { self.shown.clone() } else { self.lib.items_for(&source) };
+        let mut items = if from_grid { self.shown.clone() } else { self.lib.items_for(&source) };
+        // A hidden file opened from outside: its folder's list leaves it
+        // out, but it is the one asked for (folder lists are in path order,
+        // as entry indices are).
+        if !from_grid
+            && let Err(at) = items.binary_search(&i)
+            && matches!(source, PaneSource::Folder(_))
+        {
+            items.insert(at, i);
+        }
         let pos = items.iter().position(|&k| k == i).unwrap_or(0);
         // The folder's remembered book view, if it has one; else the pane
         // keeps the one it reads in.
