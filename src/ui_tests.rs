@@ -663,6 +663,48 @@ fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_tall_page_in_vertical_scroll_is_decoded_again_at_its_real_shape(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    // Five times as tall as wide: far past the guessed shape (1.42).
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(600, 3000, image::Rgb([90, 90, 90]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Jpeg)
+        .unwrap();
+    let path = dir.join("tall.cbz");
+    crate::book::tests::zip_of(&path, &[("1.jpg", &page)]);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    let need = |r: &Rosier| {
+        let (_, shown) = r.strip_visible(0)?;
+        let p = &r.panes[0];
+        let px = shown[0].2 * p.px_size.0 as f32 / p.rect.2.max(1.0);
+        Some(((px * 5.0).ceil() as u32).min(3000))
+    };
+    let long = |r: &Rosier| {
+        r.panes[0].strip.first().map(|s| {
+            let size = s.image.size(0);
+            i32::from(size.width).max(i32::from(size.height)) as u32
+        })
+    };
+    assert!(
+        h.wait_for(|r| (r.panes[0].aspects.contains_key(&path.join("1.jpg"))
+            && long(r).zip(need(r)).is_some_and(|(l, n)| l + 2 >= n))
+        .then_some(()))
+            .is_some(),
+        "decoded at {:?}, the column needs {:?}",
+        h.read(long),
+        h.read(need)
+    );
+}
+
+#[gpui::test]
 fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");

@@ -1206,13 +1206,20 @@ impl Rosier {
         self.refresh_glass(ix, cx);
         for e in want {
             let p = &mut self.panes[ix];
-            if e.kind != Kind::Image || p.strip.iter().any(|s| s.path == e.path) || p.strip_loading.contains(&e.path) {
+            // Wide enough for the column; a tall page needs a longer side.
+            let aspect = p.aspects.get(&e.path).copied().unwrap_or(crate::strip::GUESS).max(1.0);
+            let long = strip_long(pw * px_scale, aspect);
+            // A page decoded before its shape was known (at the guessed
+            // aspect) is decoded again once it turns out taller.
+            // Two pixels short is rounding in the decoder, not a guess: no endless redecoding.
+            let sharp = |s: &crate::pane::StripPage| image_long(&s.image) + 2 >= long.min(s.full.0.max(s.full.1));
+            if e.kind != Kind::Image
+                || p.strip.iter().any(|s| s.path == e.path && sharp(s))
+                || p.strip_loading.contains(&e.path)
+            {
                 continue;
             }
             p.strip_loading.push(e.path.clone());
-            // Wide enough for the column; a tall page needs a longer side.
-            let aspect = p.aspects.get(&e.path).copied().unwrap_or(crate::strip::GUESS).max(1.0);
-            let long = (pw * px_scale * aspect).clamp(256.0, 16384.0) as u32;
             cx.spawn(async move |this, cx| {
                 let path = e.path.clone();
                 let res = cx
@@ -1234,7 +1241,17 @@ impl Rosier {
                         cx.drop_image(page.image, None);
                         return;
                     }
-                    this.panes[ix].strip.push(page);
+                    let strip = &mut this.panes[ix].strip;
+                    match strip.iter_mut().find(|s| s.path == page.path) {
+                        // A sharper decode of a page already shown.
+                        Some(s) => {
+                            let old = std::mem::replace(s, page).image;
+                            if !this.panes[ix].frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &old)) {
+                                drop_images(vec![old], cx);
+                            }
+                        }
+                        None => strip.push(page),
+                    }
                     this.fill_strip(ix, cx);
                     cx.notify();
                 });
@@ -1251,4 +1268,15 @@ impl Rosier {
             p.strip.drain(..).map(|s| s.image).filter(|i| !frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, i))).collect();
         drop_images(gone, cx);
     }
+}
+
+/// The long side to decode a vertical-scroll page at: the column's width in
+/// pixels times the page's height-to-width ratio.
+fn strip_long(width_px: f32, aspect: f32) -> u32 {
+    (width_px * aspect).ceil().clamp(256.0, 16384.0) as u32
+}
+
+fn image_long(image: &RenderImage) -> u32 {
+    let size = image.size(0);
+    i32::from(size.width).max(i32::from(size.height)).max(0) as u32
 }

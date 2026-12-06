@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In vertical scroll, a page taller than most (such as a long strip or a narrow page) is decoded again once its shape is known, where it stayed at the size guessed for an ordinary page and showed slightly soft: a 600 × 900 page was drawn 860 pixels tall from an 813-pixel decode.
 - Files in a folder that cannot be read (no permission, an I/O error) are no longer marked missing on a rescan, which hid them and dropped them from the library; they stay as they were, and the rest of the folder is still indexed. A file deleted while the folder is read is simply gone. A source folder that is not there at all (a disk taken out) still hides its items until it is back.
 - An MPEG-TS video with a single keyframe plays from the start, where it showed nothing.
 - Reducing the split closes menus belonging to panes that went away, where an open fit or book menu could crash the viewer.
