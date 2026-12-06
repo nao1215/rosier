@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Pictures and videos can be hidden one at a time: the eye on a tile (shown on hover) hides the file from the library, leaving it on disk. The tile stays, dimmed, until you move to another list, so it does not disappear under the pointer. "Hidden files" in the sidebar lists them, and the eye there shows a file again. A hidden file still opens from a file manager.
 - `rosier add PATH...` registers existing folders without opening the viewer or scanning files; adding a parent keeps its child sources' records.
 - `rosier remove PATH...` unregisters folders and reports the stars, favorites and watch records removed with them. `--dry-run` shows the counts without removing anything; media files stay on disk.
 - `rosier list [--json]` lists registered folders with present and missing item counts, including while the viewer is open.

@@ -19,6 +19,7 @@ side-rated = 별 3개 이상
 side-continue = 이어 보기
 side-sources = 폴더
 side-hidden = 숨긴 폴더
+side-hidden-files = 숨긴 파일
 side-show = 다시 표시
 side-add = 폴더 추가…
 

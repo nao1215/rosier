@@ -19,6 +19,7 @@ side-rated = 3 Sterne und mehr
 side-continue = Weiterschauen
 side-sources = Ordner
 side-hidden = Ausgeblendete Ordner
+side-hidden-files = Ausgeblendete Dateien
 side-show = Wieder einblenden
 side-add = Ordner hinzufügen…
 

@@ -1,0 +1,18 @@
+# Hiding a file from the library: the eye on a tile, the tile dimmed until
+# the grid changes list, then the hidden list in the sidebar.
+idle
+move 640 150
+wait 300
+shot eye-on-hover
+click 715 72
+move 640 400
+wait 300
+shot dimmed
+# Favorites, then All media: the file has left the library.
+click 80 150
+click 80 116
+idle
+shot gone
+click 80 218
+idle
+shot hidden-list

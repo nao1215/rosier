@@ -19,6 +19,7 @@ side-rated = ★3 以上
 side-continue = 続きを見る
 side-sources = フォルダ
 side-hidden = 非表示のフォルダ
+side-hidden-files = 非表示のファイル
 side-show = 再表示
 side-add = フォルダを追加…
 

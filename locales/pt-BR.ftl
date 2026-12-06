@@ -19,6 +19,7 @@ side-rated = 3 estrelas ou mais
 side-continue = Continuar assistindo
 side-sources = Pastas
 side-hidden = Pastas ocultas
+side-hidden-files = Arquivos ocultos
 side-show = Mostrar novamente
 side-add = Adicionar pasta…
 

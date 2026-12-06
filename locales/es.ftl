@@ -19,6 +19,7 @@ side-rated = 3 estrellas o más
 side-continue = Seguir viendo
 side-sources = Carpetas
 side-hidden = Carpetas ocultas
+side-hidden-files = Archivos ocultos
 side-show = Mostrar de nuevo
 side-add = Añadir carpeta…
 

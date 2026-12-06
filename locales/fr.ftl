@@ -19,6 +19,7 @@ side-rated = 3 étoiles et plus
 side-continue = Reprendre
 side-sources = Dossiers
 side-hidden = Dossiers masqués
+side-hidden-files = Fichiers masqués
 side-show = Afficher à nouveau
 side-add = Ajouter un dossier…
 

@@ -62,6 +62,7 @@ impl Session {
             Scope::Favorites => put("scope", "favorites"),
             Scope::Rated => put("scope", "rated"),
             Scope::Continue => put("scope", "continue"),
+            Scope::Hidden => put("scope", "hidden"),
             Scope::Folder(p) => {
                 if let Some(p) = line_path(p) {
                     put("scope-folder", p);
@@ -129,6 +130,7 @@ impl Session {
                 ("scope", "favorites") => s.scope = Scope::Favorites,
                 ("scope", "rated") => s.scope = Scope::Rated,
                 ("scope", "continue") => s.scope = Scope::Continue,
+                ("scope", "hidden") => s.scope = Scope::Hidden,
                 ("scope-folder", p) => s.scope = Scope::Folder(PathBuf::from(p)),
                 ("kind", "all") => s.kind = KindFilter::All,
                 ("kind", "photos") => s.kind = KindFilter::Photos,
@@ -300,7 +302,7 @@ mod tests {
 
     #[test]
     fn every_scope_filter_and_sort_comes_back() {
-        for scope in [Scope::All, Scope::Favorites, Scope::Rated, Scope::Continue] {
+        for scope in [Scope::All, Scope::Favorites, Scope::Rated, Scope::Continue, Scope::Hidden] {
             for (kind, sort) in [
                 (KindFilter::All, SortBy::Name),
                 (KindFilter::Photos, SortBy::Taken),

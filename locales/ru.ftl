@@ -19,6 +19,7 @@ side-rated = 3 звезды и выше
 side-continue = Продолжить просмотр
 side-sources = Папки
 side-hidden = Скрытые папки
+side-hidden-files = Скрытые файлы
 side-show = Показать снова
 side-add = Добавить папку…
 
