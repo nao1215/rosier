@@ -2,8 +2,9 @@
 //!
 //! gpui cannot blur what is behind an element, so rosier makes the blur
 //! itself: the bottom part of each frame is shrunk and box-blurred into a
-//! tiny image, which the UI stretches back under the glass pill. Shrinking
-//! first makes the blur nearly free (a 1080p frame becomes ~240x30 pixels).
+//! tiny image. Blur at that size, then interpolate on the CPU to at least
+//! the displayed device size before uploading: magnifying a tiny sprite
+//! would sample neighbouring tiles in gpui's unpadded texture atlas.
 
 use crate::turbo::Bgra;
 
@@ -54,7 +55,7 @@ pub fn strip(frame: &Bgra) -> Bgra {
 
 /// Converts a whole blurred strip to the controls' backdrop, capped at
 /// 512x128 and sampled at pixel centres. The UI supplies the rounded shape.
-pub fn backdrop(src: &Bgra) -> Bgra {
+fn backdrop_source(src: &Bgra) -> Bgra {
     let (sw, sh) = (src.width.max(1) as f32, src.height.max(1) as f32);
     let ow = src.width.clamp(1, 512);
     let oh = src.height.clamp(1, 128);
@@ -72,17 +73,74 @@ pub fn backdrop(src: &Bgra) -> Bgra {
     Bgra { width: ow, height: oh, pixels: px }
 }
 
-/// A heavily blurred, tiny version of a whole image, stretched behind the
-/// app as an ambient backdrop so the glass panels pick up the mood of what
-/// is selected.
-pub fn ambient(b: &Bgra) -> Bgra {
+/// Bound allocation sizes, rounding up so a texel is no larger than a
+/// device pixel. One extra texel allows for fractional layout coordinates.
+/// Above the caps we bound memory rather than guarantee atlas isolation.
+pub fn target_size(device: (f32, f32), cap: (u32, u32)) -> (u32, u32) {
+    let axis = |n: f32, limit: u32| (n.ceil() as u32).saturating_add(1).clamp(1, limit);
+    (axis(device.0, cap.0), axis(device.1, cap.1))
+}
+
+/// Expand only at upload time; decoded/ready caches keep the tiny strip.
+pub fn backdrop(src: &Bgra, size: (u32, u32)) -> Bgra {
+    bilinear(&backdrop_source(src), size)
+}
+
+/// Match a linear GPU sampler: destination pixel centres map to source
+/// pixel centres, clamped at the edge instead of reading the next tile.
+fn bilinear(src: &Bgra, (w, h): (u32, u32)) -> Bgra {
+    assert!(w > 0 && h > 0 && src.width > 0 && src.height > 0);
+    if (w, h) == (src.width, src.height) {
+        return src.clone();
+    }
+    let axis = |out: u32, input: u32| -> Vec<(usize, usize, f32)> {
+        (0..out)
+            .map(|i| {
+                let p = ((i as f32 + 0.5) * input as f32 / out as f32 - 0.5).clamp(0.0, (input - 1) as f32);
+                let a = p as usize;
+                (a, (a + 1).min(input as usize - 1), p - a as f32)
+            })
+            .collect()
+    };
+    let xs = axis(w, src.width);
+    let ys = axis(h, src.height);
+    // Separate the two axes. A blurred source has few rows; interpolate
+    // each row horizontally just once, then blend contiguous rows (which
+    // also lets the compiler vectorize the much larger vertical pass).
+    // Keep floats until the final pass so there is only one rounding.
+    let stride = w as usize * 4;
+    let mut horizontal = vec![0.0f32; stride * src.height as usize];
+    for (output, input) in horizontal.chunks_exact_mut(stride).zip(src.pixels.chunks_exact(src.width as usize * 4)) {
+        let input = input.as_chunks::<4>().0;
+        for (pixel, &(xa, xb, fx)) in output.as_chunks_mut::<4>().0.iter_mut().zip(&xs) {
+            let a = input[xa];
+            let b = input[xb];
+            for c in 0..4 {
+                pixel[c] = a[c] as f32 + (b[c] as f32 - a[c] as f32) * fx;
+            }
+        }
+    }
+    let mut pixels = vec![0; stride * h as usize];
+    for (row, &(ya, yb, fy)) in pixels.chunks_exact_mut(stride).zip(&ys) {
+        let top = &horizontal[ya * stride..][..stride];
+        let bottom = &horizontal[yb * stride..][..stride];
+        for ((out, &a), &b) in row.iter_mut().zip(top).zip(bottom) {
+            *out = (a + (b - a) * fy + 0.5) as u8;
+        }
+    }
+    Bgra { width: w, height: h, pixels }
+}
+
+/// Blur a tiny version of the selection, then expand it on the background
+/// executor before uploading the library backdrop.
+pub fn ambient(b: &Bgra, size: (u32, u32)) -> Bgra {
     let small = crate::thumb::fit(b.clone(), 24).unwrap_or_else(|_| b.clone());
     let mut px = small.pixels;
     for _ in 0..3 {
         blur_axis(&mut px, small.width, small.height, true);
         blur_axis(&mut px, small.width, small.height, false);
     }
-    Bgra { width: small.width, height: small.height, pixels: px }
+    bilinear(&Bgra { width: small.width, height: small.height, pixels: px }, size)
 }
 
 fn blur_axis(px: &mut [u8], w: u32, h: u32, horizontal: bool) {
@@ -135,7 +193,7 @@ mod tests {
                     .flat_map(|y| (0..w).flat_map(move |x| [x as u8, y as u8, (x >> 8) as u8, (y >> 8) as u8]))
                     .collect();
                 let src = Bgra { width: w, height: h, pixels };
-                let out = backdrop(&src);
+                let out = backdrop_source(&src);
                 let (ow, oh) = (w.min(512), h.min(128));
                 assert_eq!((out.width, out.height), (ow, oh), "source {w}x{h}");
                 assert_eq!(out.pixels.len(), (ow * oh * 4) as usize);
@@ -151,6 +209,69 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn bilinear_maps_centres_and_clamps_edges_in_both_axes() {
+        // Independent channel ramps, including alpha. 2 -> 4 maps to
+        // source coordinates [-0.25, 0.25, 0.75, 1.25], then clamps.
+        let src = Bgra { width: 2, height: 2, pixels: vec![0, 0, 0, 0, 80, 0, 40, 80, 0, 80, 40, 80, 80, 80, 80, 160] };
+        let out = bilinear(&src, (4, 4));
+        let ramp = [0, 20, 60, 80];
+        for (y, &v) in ramp.iter().enumerate() {
+            for (x, &u) in ramp.iter().enumerate() {
+                let i = (y * 4 + x) * 4;
+                assert_eq!(&out.pixels[i..i + 4], &[u, v, (u + v) / 2, u + v]);
+            }
+        }
+        // Odd, non-integral scaling lands its middle pixel exactly at
+        // the source centre (an align-corners mapping would fail above).
+        let odd = bilinear(&src, (7, 3));
+        assert_eq!(&odd.pixels[40..44], &[40, 40, 40, 80]);
+    }
+
+    #[test]
+    fn bilinear_identity_and_single_pixel_axes() {
+        for (w, h) in [(1, 1), (1, 5), (7, 1), (7, 5)] {
+            let src = Bgra { width: w, height: h, pixels: (0..w * h * 4).map(|i| (i * 37) as u8).collect() };
+            assert_eq!(bilinear(&src, (w, h)).pixels, src.pixels);
+        }
+        let src = Bgra { width: 1, height: 1, pixels: vec![17, 38, 91, 123] };
+        assert_eq!(bilinear(&src, (11, 9)).pixels, src.pixels.repeat(99));
+        let src = Bgra { width: 1, height: 2, pixels: vec![0; 4].into_iter().chain([80; 4]).collect() };
+        assert_eq!(bilinear(&src, (3, 4)).pixels, [vec![0; 12], vec![20; 12], vec![60; 12], vec![80; 12]].concat());
+    }
+
+    #[test]
+    fn target_covers_device_pixels_and_bounds_allocations() {
+        let caps = (4096, 256);
+        assert_eq!(target_size((1280.0, 68.0), caps), (1281, 69));
+        assert_eq!(target_size((3840.0, 68.0 * 2.0), caps), (3841, 137));
+        assert_eq!(target_size((1000.25, 68.0 * 1.25), caps), (1002, 86));
+        assert_eq!(target_size((8192.0, 68.0 * 4.0), caps), caps);
+        assert_eq!(target_size((0.0, 0.0), caps), (1, 1));
+        assert_eq!(target_size((f32::INFINITY, f32::INFINITY), caps), caps);
+        assert_eq!(target_size((3840.0, 2160.0), (4096, 4096)), (3841, 2161));
+    }
+
+    /// Run with --release glass::tests::bench_backdrop -- --ignored --nocapture.
+    #[test]
+    #[ignore = "manual CPU interpolation benchmark"]
+    fn bench_backdrop() {
+        use std::{hint::black_box, time::Instant};
+        let src = Bgra { width: 480, height: 65, pixels: (0..480 * 65 * 4).map(|i| (i * 37) as u8).collect() };
+        for height in [69, 137, 256] {
+            let size = (3841, height);
+            for _ in 0..20 {
+                black_box(backdrop(black_box(&src), size));
+            }
+            let start = Instant::now();
+            for _ in 0..500 {
+                black_box(backdrop(black_box(&src), size));
+            }
+            let ms = start.elapsed().as_secs_f64() * 1000.0 / 500.0;
+            println!("480x65 -> {}x{}: {ms:.3} ms/frame; 60 fps: {:.2}% of one CPU core", size.0, size.1, ms * 6.0);
         }
     }
 
