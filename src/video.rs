@@ -63,6 +63,9 @@ impl Video {
             // The first frame comes as soon as it is decoded, not 200 ms
             // later (mpv waits that long for a display it does not have).
             ("video-latency-hacks", "yes"),
+            // A quarter-turned video aborted the app inside libmpv; frames
+            // are turned after rendering instead (see Player::rotation).
+            ("video-rotate", "no"),
         ];
         // Only a resume point is passed: with "start=0" mpv seeks before the
         // first frame, needlessly, and an MPEG-TS file with a single keyframe
@@ -301,12 +304,15 @@ fn run(
         #[cfg(feature = "devtools")]
         let ready = ready || redraw;
         if ready {
-            let Some((vw, vh)) = player.video_size() else { continue };
+            let Some(stored) = player.video_size() else { continue };
+            let rotation = player.rotation();
+            let (vw, vh) = crate::mpv::stored_shape(stored, rotation);
             let t = target.load(Relaxed);
             let (tw, th) = ((t >> 32) as u32, (t & 0xffff_ffff) as u32);
             let scale = (tw as f64 / vw as f64).min(th as f64 / vh as f64);
             let (w, h) = (((vw as f64 * scale).round() as u32).max(2), ((vh as f64 * scale).round() as u32).max(2));
-            match player.render(w, h) {
+            let (w, h) = crate::mpv::stored_shape((w, h), rotation);
+            match player.render(w, h).map(|frame| crate::mpv::upright(frame, rotation)) {
                 // force_send drops the oldest frame if the UI is behind.
                 Ok(frame) => {
                     let strip = (glass.load(Relaxed) || first).then(|| crate::glass::strip(&frame));
