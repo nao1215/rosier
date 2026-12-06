@@ -460,13 +460,15 @@ fn a_rescan_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
     let dir = TempDir::new("rescan-scroll");
     let lib = long_library(&dir.0);
     let mut h = Harness::open_in(cx, dir, vec![lib.clone()]);
+    // As the library keeps it (canonical: /private/var on macOS, \\?\ on Windows).
+    let root = h.read(|r| r.lib.sources[0].path.clone());
     h.update(|r, _| r.list.scroll_to(ListOffset { item_ix: 12, offset_in_item: px(30.0) }));
     h.settle();
     let before = h.read(|r| r.scroll_top());
     assert!(before > 0.0);
     picture(&lib.join("f39/p9.png"), 16, 16, 1);
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| r.lib.find(&lib.join("f39/p9.png"))).is_some());
+    assert!(h.wait_for(|r| r.lib.find(&root.join("f39/p9.png"))).is_some());
     h.settle();
     assert_eq!(h.read(|r| r.scroll_top()), before);
 }
