@@ -16,7 +16,7 @@ pub const RAW: [&str; 4] = ["cr2", "nef", "arw", "dng"];
 /// Draws an SVG so its longer side is `max_long` pixels (vector pictures
 /// are drawn at the size they are shown, never larger than 4096).
 pub fn decode_svg(data: &[u8], max_long: u32) -> Result<Bgra> {
-    let tree = usvg::Tree::from_data(data, &svg_options()).context("reading the SVG")?;
+    let tree = usvg::Tree::from_data(data, &svg_options(data)).context("reading the SVG")?;
     let size = tree.size();
     let (w, h) = (size.width(), size.height());
     if !(w > 0.0 && h > 0.0) {
@@ -40,8 +40,14 @@ pub fn decode_svg(data: &[u8], max_long: u32) -> Result<Bgra> {
     Ok(Bgra { width: pw, height: ph, pixels })
 }
 
-/// Options shared by every SVG: the system fonts for text, loaded once.
-fn svg_options() -> usvg::Options<'static> {
+/// Options for drawing `data`. Only text needs fonts, and loading every
+/// system font took about 11 s on a Windows CI runner (60 ms on Linux), so
+/// an SVG without text never waits for them. They load once, on the first
+/// SVG with text.
+fn svg_options(data: &[u8]) -> usvg::Options<'static> {
+    if !has_text(data) {
+        return usvg::Options::default();
+    }
     static FONTS: OnceLock<std::sync::Arc<usvg::fontdb::Database>> = OnceLock::new();
     let fonts = FONTS.get_or_init(|| {
         let mut db = usvg::fontdb::Database::new();
@@ -49,6 +55,21 @@ fn svg_options() -> usvg::Options<'static> {
         std::sync::Arc::new(db)
     });
     usvg::Options { fontdb: fonts.clone(), ..Default::default() }
+}
+
+/// Whether the SVG may draw text: a `text` element, with or without a
+/// namespace prefix. A gzipped SVG (SVGZ) cannot be searched and counts as
+/// text.
+fn has_text(data: &[u8]) -> bool {
+    if data.starts_with(&[0x1f, 0x8b]) {
+        return true;
+    }
+    data.windows(4).enumerate().any(|(i, w)| {
+        w == b"text" && i > 0 && matches!(data[i - 1], b'<' | b':') && {
+            let after = data.get(i + 4).copied();
+            after.is_none_or(|c| c.is_ascii_whitespace() || c == b'>' || c == b'/')
+        }
+    })
 }
 
 /// Whether `data` is a WebP file (RIFF....WEBP), whatever it is named.
@@ -287,6 +308,34 @@ fn is_plain_jpeg(j: &[u8]) -> bool {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn fonts_load_only_for_svgs_that_may_draw_text() {
+        for svg in [
+            &b"<svg><text x='1'>a</text></svg>"[..],
+            b"<svg><text>a</text></svg>",
+            b"<svg:svg><svg:text>a</svg:text></svg:svg>",
+            b"<svg><text\n x='1'>a</text></svg>",
+            b"<svg><text/></svg>",
+            &[0x1f, 0x8b, 8, 0],
+        ] {
+            assert!(has_text(svg), "{}", String::from_utf8_lossy(svg));
+        }
+        for svg in [
+            &b"<svg><rect width='4' height='4'/></svg>"[..],
+            b"<svg><path d='M0 0'/><!-- text --></svg>",
+            b"<svg><g class='text'/></svg>",
+            b"<svg><textArea/></svg>",
+            b"text",
+            b"",
+        ] {
+            assert!(!has_text(svg), "{}", String::from_utf8_lossy(svg));
+        }
+        let fixture =
+            std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/still.svg")).unwrap();
+        assert!(!has_text(&fixture), "the fixture draws shapes only");
+        assert!(svg_options(&fixture).fontdb.is_empty());
+    }
 
     /// A small baseline JPEG of `w`x`h`.
     pub fn jpeg(w: u32, h: u32) -> Vec<u8> {
