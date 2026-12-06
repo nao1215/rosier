@@ -14,6 +14,7 @@ mod exif;
 mod formats;
 mod glass;
 mod grid;
+mod heif;
 mod i18n;
 mod icc;
 mod keys;

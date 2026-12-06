@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Tiled HEIC and AVIF pictures, including iPhone photos, show the full image instead of an embedded thumbnail.
+- Rotated or mirrored HEIC and AVIF pictures no longer crash the viewer; their clean aperture, rotation and reflection are applied in the stored order.
 - A source folder whose own path or parent cannot be read counts as unreadable and keeps its indexed items, where a failed metadata check could mark every item missing.
 - JPEGs with stray bytes between segments still show their date taken, where the Exif reader stopped before reaching the next marker.
 - CLI lock errors caused by permissions or paths return exit code 1 with the original error, where they returned code 4 and asked to close rosier even when it was not running.

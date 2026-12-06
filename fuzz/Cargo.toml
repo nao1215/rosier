@@ -42,3 +42,10 @@ doc = false
 bench = false
 
 [workspace]
+
+[[bin]]
+name = "heif"
+path = "fuzz_targets/heif.rs"
+test = false
+doc = false
+bench = false
