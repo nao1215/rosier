@@ -493,6 +493,36 @@ fn end_reaches_the_last_row_after_a_rebuild(cx: &mut TestAppContext) {
     assert!(top + view >= (row + 1) as f32 * row_h - 1.0, "the last row is on screen: top {top}, view {view}");
 }
 
+/// The rows past the screen are asked for after the ones on it: two
+/// screens below, then one above, nearest first. The list draws those rows
+/// only on its first frame after a rebuild, so they are worked out from
+/// the row numbers; without it Page Down landed on empty tiles.
+#[gpui::test]
+fn the_rows_past_the_screen_are_asked_for_ahead(cx: &mut TestAppContext) {
+    let dir = TempDir::new("thumbs-ahead");
+    let lib = long_library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![lib]);
+    h.update(|r, _| r.list.scroll_to(ListOffset { item_ix: 10, offset_in_item: px(0.0) }));
+    h.settle();
+    let wanted = h.update(|r, _| {
+        // Nothing made yet, nothing drawn: only what lies ahead is asked for.
+        drop(r.thumbs.clear());
+        r.thumbs.begin_frame();
+        r.want_rows_ahead();
+        r.thumbs.wanted.iter().copied().collect::<Vec<_>>()
+    });
+    let (first, last, page) = h.read(|r| {
+        let h = r.cell_w;
+        ((r.scroll_top() / h).floor() as usize, ((r.scroll_top() + r.grid_h) / h).ceil() as usize, r.page_rows())
+    });
+    let rows: Vec<usize> = h.read(|r| wanted.iter().map(|&i| r.rows.row_of(i).unwrap()).collect());
+    let mut expect: Vec<usize> = (last..last + 2 * page).collect();
+    expect.extend((first - page..first).rev());
+    let mut seen = rows.clone();
+    seen.dedup();
+    assert_eq!(seen, expect, "below first, nearest first, then above");
+}
+
 /// The sidebar keeps its scroll position across a visit to the viewer.
 #[gpui::test]
 fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
