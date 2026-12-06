@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A source folder whose own path or parent cannot be read counts as unreadable and keeps its indexed items, where a failed metadata check could mark every item missing.
+- JPEGs with stray bytes between segments still show their date taken, where the Exif reader stopped before reaching the next marker.
+- CLI lock errors caused by permissions or paths return exit code 1 with the original error, where they returned code 4 and asked to close rosier even when it was not running.
 - Vertical scroll stops decoding an animated page again once its requested size has been tried, where the animation memory limit could keep it smaller and trigger the same decode endlessly.
 - Zoomed pictures in a recreated split pane ignore late full-resolution decodes and detail cut-outs from the pane that closed, where matching entry indices could let old pixels into the new pane.
 - Switching to vertical scroll keeps the previous picture ready for reuse, where its GPU image was released even though it remained in the ready cache.

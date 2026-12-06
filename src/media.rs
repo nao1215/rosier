@@ -112,8 +112,11 @@ fn scan_with_metadata(
     use rayon::prelude::*;
     let mut files = Vec::new();
     let mut unreadable = Vec::new();
-    if !root.is_dir() {
-        return Scan::default();
+    match root.metadata() {
+        Ok(md) if md.is_dir() => {}
+        Ok(_) => return Scan::default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Scan::default(),
+        Err(_) => return Scan { entries: Vec::new(), unreadable: vec![root.to_path_buf()] },
     }
     for entry in jwalk::WalkDir::new(root).skip_hidden(true) {
         let e = match entry {

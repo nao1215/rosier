@@ -67,6 +67,96 @@ impl Drop for Sandbox {
     }
 }
 
+#[cfg(unix)]
+struct RestorePermissions(PathBuf, std::fs::Permissions);
+#[cfg(unix)]
+impl RestorePermissions {
+    fn set(path: &Path, mode: u32) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let original = std::fs::metadata(path).unwrap().permissions();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        Self(path.to_path_buf(), original)
+    }
+}
+#[cfg(unix)]
+impl Drop for RestorePermissions {
+    fn drop(&mut self) {
+        std::fs::set_permissions(&self.0, self.1.clone()).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_source_or_parent_keeps_items_in_scan_json() {
+    // Root bypasses the permission checks this test exercises.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    for blocked in ["mount", "mount/photos"] {
+        let s = Sandbox::new();
+        let source = s.folder("mount/photos");
+        std::fs::write(source.join("a.jpg"), b"a").unwrap();
+        s.run(&["add".as_ref(), source.as_os_str()], 0);
+        s.run(&["scan".as_ref()], 0);
+        let _permissions = RestorePermissions::set(&s.root.join(blocked), 0);
+        let out = s.run(&["scan".as_ref(), "--json".as_ref()], 0);
+        let json = String::from_utf8(out.stdout).unwrap();
+        assert!(json.contains("\"added\":0,\"changed\":0,\"missing\":0,\"unreadable\":1"), "{blocked}: {json}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("could not read"));
+        assert_eq!(
+            s.conn().query_row("SELECT COUNT(*) FROM item WHERE missing=0", [], |r| r.get::<_, i64>(0)).unwrap(),
+            1
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_permission_errors_are_failures_not_contention() {
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    for blocked in ["data/library.db.lock", "data"] {
+        let s = Sandbox::new();
+        s.run(&["scan".as_ref()], 0);
+        let _permissions = RestorePermissions::set(&s.root.join(blocked), 0o400);
+        for command in ["scan", "info"] {
+            let out = s.run(&[command.as_ref()], 1);
+            let error = String::from_utf8_lossy(&out.stderr);
+            assert!(error.contains(&std::io::Error::from_raw_os_error(libc::EACCES).to_string()), "{error}");
+            assert!(!error.contains("close rosier"), "{error}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_directory_creation_errors_are_failures_not_contention() {
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let mut s = Sandbox::new();
+    let parent = s.folder("read-only");
+    s.db = parent.join("new/library.db");
+    let _permissions = RestorePermissions::set(&parent, 0o500);
+    let out = s.run(&["scan".as_ref(), "--json".as_ref()], 1);
+    let json = String::from_utf8_lossy(&out.stdout);
+    assert!(json.contains("\"code\":1"), "{json}");
+    assert!(json.contains(&std::io::Error::from_raw_os_error(libc::EACCES).to_string()), "{json}");
+    assert!(!json.contains("close rosier"), "{json}");
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_open_errors_are_failures_not_contention() {
+    let s = Sandbox::new();
+    s.folder("data/library.db.lock");
+    let out = s.run(&["scan".as_ref()], 1);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(error.contains(&std::io::Error::from_raw_os_error(libc::EISDIR).to_string()), "{error}");
+    assert!(!error.contains("close rosier"), "{error}");
+}
+
 #[test]
 fn absent_database_and_help_have_no_startup_side_effects() {
     let s = Sandbox::new();
@@ -196,6 +286,20 @@ fn offline_sources_are_preserved_and_can_be_removed() {
     assert_eq!(s.conn().query_row("SELECT COUNT(*) FROM item WHERE missing=0", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     assert_eq!(s.conn().query_row("SELECT COUNT(*) FROM item", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
     s.run(&["remove".as_ref(), a.as_os_str()], 0);
+}
+
+#[test]
+fn source_replaced_by_a_regular_file_still_marks_items_missing() {
+    let s = Sandbox::new();
+    let source = s.folder("photos");
+    std::fs::write(source.join("a.jpg"), b"a").unwrap();
+    s.run(&["add".as_ref(), source.as_os_str()], 0);
+    s.run(&["scan".as_ref()], 0);
+    std::fs::remove_dir_all(&source).unwrap();
+    std::fs::write(&source, b"not a directory").unwrap();
+    let json = s.text(&["scan".as_ref(), "--json".as_ref()], 0);
+    assert!(json.contains("\"missing\":1,\"unreadable\":0"), "{json}");
+    assert_eq!(s.conn().query_row("SELECT COUNT(*) FROM item WHERE missing=1", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
 }
 
 #[test]
