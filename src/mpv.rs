@@ -403,6 +403,16 @@ impl Player {
     }
 
     /// Displayed video size (after rotation and aspect correction).
+    /// How far, in clockwise degrees, the stored frame turns to stand
+    /// upright: 90 for a phone video shot upright. Players start with
+    /// `video-rotate=no`, because libmpv's software renderer fails an
+    /// assertion (mp_image_crop) and aborts the whole process when it turns
+    /// a frame a quarter itself; `upright` turns the rendered frame instead.
+    pub fn rotation(&self) -> u32 {
+        self.get_i64("video-dec-params/rotate").map_or(0, |r| r.rem_euclid(360) as u32)
+    }
+
+    /// The stored frame size, before `rotation`.
     pub fn video_size(&self) -> Option<(u32, u32)> {
         let w = self.get_i64("dwidth")?;
         let h = self.get_i64("dheight")?;
@@ -441,6 +451,26 @@ impl Drop for Player {
             (self.api.terminate_destroy)(self.h);
         }
     }
+}
+
+/// `frame`, rendered in its stored orientation, turned `rotation` degrees
+/// clockwise (see `Player::rotation`). Other angles are left as they are.
+pub fn upright(frame: Bgra, rotation: u32) -> Bgra {
+    crate::orient::apply(
+        frame,
+        match rotation {
+            90 => 6,
+            180 => 3,
+            270 => 8,
+            _ => 1,
+        },
+    )
+}
+
+/// The stored size of a frame that is `upright` after turning `rotation`
+/// degrees clockwise; the same function turns a stored size upright.
+pub fn stored_shape(upright: (u32, u32), rotation: u32) -> (u32, u32) {
+    if rotation == 90 || rotation == 270 { (upright.1, upright.0) } else { upright }
 }
 
 /// Sets the alpha byte of every BGRA pixel to 255, four bytes at a time so
@@ -526,11 +556,10 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         ("zimg-threads", "1"),
         ("start", start),
     ];
-    // Even unsupported/malformed HEIF must not reach mpv's automatic rotate
-    // path: its stale crop rectangle can abort inside the software renderer.
-    if is_heif {
-        opts.push(("video-rotate", "no"));
-    }
+    // mpv's own rotation aborts inside the software renderer (see
+    // `Player::rotation`). HEIF plans apply their transforms in `vf`; any
+    // other file is turned after rendering.
+    opts.push(("video-rotate", "no"));
     if !plan.graph.is_empty() {
         opts.push(("lavfi-complex", &plan.graph));
         // One decoder per tile: auto threads on each would oversubscribe CPUs.
@@ -557,10 +586,12 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         }
     }
     let (vw, vh) = p.video_size().ok_or_else(|| anyhow::anyhow!("no video track"))?;
-    let (w, h) = crate::pixels::fit_size(vw, vh, max_long);
+    let rotation = if is_heif { 0 } else { p.rotation() };
+    let (vw, vh) = stored_shape((vw, vh), rotation);
+    let (w, h) = stored_shape(crate::pixels::fit_size(vw, vh, max_long), rotation);
     while Instant::now() < deadline {
         if p.frame_ready() {
-            let frame = p.render(w, h)?;
+            let frame = upright(p.render(w, h)?, rotation);
             // mpv often draws the paused frame once more and waits for it to
             // be rendered; closing the player then waits out that wait, 0.2 s
             // that the picture would otherwise take to show.
@@ -693,6 +724,50 @@ mod tests {
         drop(video);
         let (white, row) = fewest;
         assert!(white * 100 < row.len() * 35, "{white} of {} white: {row:?}", row.len());
+    }
+
+    /// tests/fixtures/rotated.mp4 is a 64x36 blue frame with a red block in
+    /// its top-left corner, tagged to turn 90° clockwise, as a phone stores
+    /// a video shot upright: it shows 36x64 with the block top right.
+    fn assert_rotated_fixture(b: &Bgra) {
+        assert!(b.height > b.width, "upright, not stored: {}x{}", b.width, b.height);
+        let px = |x: u32, y: u32| {
+            let i = (y * b.width + x) as usize * 4;
+            (b.pixels[i + 2], b.pixels[i])
+        };
+        let red = |(r, bl): (u8, u8)| r > 150 && bl < 100;
+        let (w, h) = (b.width, b.height);
+        assert!(red(px(w - 2, 1)), "top right is red: {:?}", px(w - 2, 1));
+        for (x, y) in [(1, 1), (1, h - 2), (w - 2, h - 2)] {
+            assert!(!red(px(x, y)), "({x}, {y}) is blue: {:?}", px(x, y));
+        }
+    }
+
+    #[test]
+    fn quarter_turned_videos_play_and_grab_upright_without_aborting() {
+        if !can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rotated.mp4");
+        // Before, libmpv's own rotation aborted the process right here.
+        let (video, rx) = crate::video::Video::start(&clip, true, true, 0.0, 1.0, 0.0).unwrap();
+        video.set_target(400, 400);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let frame = loop {
+            assert!(Instant::now() < deadline, "no frame");
+            if let Ok(crate::video::Msg::Frame { image, .. }) = rx.recv_blocking() {
+                break image;
+            }
+        };
+        drop(video);
+        assert_eq!((frame.width, frame.height), (225, 400));
+        assert_rotated_fixture(&frame);
+        let (still, full) = grab(&clip, "0", 128, false).unwrap();
+        assert_eq!(full, (36, 64));
+        // Never enlarged past the stored size.
+        assert_eq!((still.width, still.height), (36, 64));
+        assert_rotated_fixture(&still);
     }
 
     fn heif_fixture(name: &str) -> std::path::PathBuf {
