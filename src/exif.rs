@@ -3,6 +3,7 @@
 //! Read with kamadak-exif, which finds the Exif block in JPEG, TIFF (and
 //! the TIFF-based RAW files), HEIF, PNG and WebP. Only the header is read.
 
+use std::io::{BufRead, BufReader, Read, Seek};
 use std::path::Path;
 
 use exif::{In, Reader, Tag, Value};
@@ -11,8 +12,7 @@ use exif::{In, Reader, Tag, Value};
 /// the camera's clock (time zones are not known for most photos, so this
 /// only orders pictures). None when it has no such date.
 pub fn taken(path: &Path) -> Option<i64> {
-    let file = std::fs::File::open(path).ok()?;
-    let exif = Reader::new().read_from_container(&mut std::io::BufReader::new(file)).ok()?;
+    let exif = read(path)?;
     [Tag::DateTimeOriginal, Tag::DateTimeDigitized, Tag::DateTime]
         .into_iter()
         .find_map(|tag| match &exif.get_field(tag, In::PRIMARY)?.value {
@@ -24,6 +24,53 @@ pub fn taken(path: &Path) -> Option<i64> {
             let days = days_from_civil(i64::from(d.year), i64::from(d.month), i64::from(d.day));
             days * 86_400 + i64::from(d.hour) * 3600 + i64::from(d.minute) * 60 + i64::from(d.second)
         })
+}
+
+/// The Exif of the picture at `path`. A JPEG is read only up to its image
+/// data: kamadak-exif goes on through the whole compressed image when no
+/// Exif segment comes first, about a millisecond for a 4 MB photo, which
+/// added up to 20 s of "dates taken" for 20,000 pictures without Exif.
+fn read(path: &Path) -> Option<exif::Exif> {
+    let mut r = BufReader::new(std::fs::File::open(path).ok()?);
+    if r.fill_buf().ok()?.starts_with(&[0xFF, 0xD8]) {
+        return Reader::new().read_raw(jpeg_exif(&mut r)?).ok();
+    }
+    r.rewind().ok()?;
+    Reader::new().read_from_container(&mut r).ok()
+}
+
+/// The Exif block (after "Exif\0\0") of the JPEG `r` is at the start of,
+/// read segment by segment; None once the image data or the end is reached.
+fn jpeg_exif(r: &mut impl Read) -> Option<Vec<u8>> {
+    let mut soi = [0; 2];
+    r.read_exact(&mut soi).ok()?;
+    loop {
+        let mut b = [0; 1];
+        r.read_exact(&mut b).ok()?;
+        if b[0] != 0xFF {
+            return None;
+        }
+        // Any number of 0xFF fill bytes may come before a marker.
+        let mut marker = 0xFF;
+        while marker == 0xFF {
+            r.read_exact(&mut b).ok()?;
+            marker = b[0];
+        }
+        match marker {
+            0xDA | 0xD9 => return None,
+            0x01 | 0xD0..=0xD7 => continue,
+            _ => {}
+        }
+        let mut len = [0; 2];
+        r.read_exact(&mut len).ok()?;
+        let len = usize::from(u16::from_be_bytes(len)).checked_sub(2)?;
+        let mut body = vec![0; len];
+        r.read_exact(&mut body).ok()?;
+        if marker == 0xE1 && body.starts_with(b"Exif\0\0") {
+            body.drain(..6);
+            return Some(body);
+        }
+    }
 }
 
 /// What the info panel shows about a photo, each line ready to print.
@@ -42,10 +89,7 @@ pub struct Info {
 /// Reads the panel's lines from the picture at `path`; empty when it has
 /// no Exif.
 pub fn info(path: &Path) -> Info {
-    let Some(exif) = std::fs::File::open(path)
-        .ok()
-        .and_then(|f| Reader::new().read_from_container(&mut std::io::BufReader::new(f)).ok())
-    else {
+    let Some(exif) = read(path) else {
         return Info::default();
     };
     let text = |tag| {
@@ -240,5 +284,31 @@ pub(crate) mod tests {
         assert_eq!((i.camera, i.exposure), (None, None), "only what the file has");
         assert_eq!(info(&without), Info::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_jpeg_exif_is_found_among_other_segments_and_never_past_the_image_data() {
+        let with = jpeg_taken_at("2016:02:03 10:33:36");
+        let exif = |data: &[u8]| jpeg_exif(&mut std::io::Cursor::new(data));
+        let block = exif(&with).expect("right after SOI");
+        assert!(block.starts_with(b"II*\0"));
+        // A large APP2 and fill bytes before the Exif segment.
+        let mut later = with[..2].to_vec();
+        later.extend_from_slice(&[0xFF, 0xE2, 0x40, 0x02]);
+        later.extend(std::iter::repeat_n(7, 0x4000));
+        later.extend_from_slice(&[0xFF, 0xFF]);
+        later.extend_from_slice(&with[2..]);
+        assert_eq!(exif(&later), Some(block.clone()));
+        // An Exif segment after the start of scan is not looked for.
+        let sos = with.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
+        let app1 = with.windows(2).position(|w| w == [0xFF, 0xE1]).unwrap();
+        let mut moved = with[..app1].to_vec();
+        moved.extend_from_slice(&with[sos..]);
+        moved.truncate(moved.len() - 2);
+        moved.extend_from_slice(&with[app1..sos]);
+        moved.extend_from_slice(&[0xFF, 0xD9]);
+        assert_eq!(exif(&moved), None);
+        assert_eq!(exif(&with[..app1 + 10]), None, "cut short");
+        assert_eq!(exif(&[0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x01]), None, "length below 2");
     }
 }
