@@ -509,7 +509,7 @@ impl Rosier {
             )
             .children(self.lang_menu.then(|| {
                 let cur = crate::i18n::current();
-                div()
+                crate::ui::menu_surface()
                     .id("lang-menu")
                     // Clicks on the list must not reach the folder rows below.
                     .occlude()
@@ -520,11 +520,6 @@ impl Rosier {
                     .p_1()
                     .flex()
                     .flex_col()
-                    .rounded(px(theme::R_MENU))
-                    .bg(gpui::rgba(0x1c1c21f2))
-                    .border_1()
-                    .border_color(theme::glass_edge())
-                    .shadow_lg()
                     .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
                         this.menu_closed_by(ev);
                         this.lang_menu = false;

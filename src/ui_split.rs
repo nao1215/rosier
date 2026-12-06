@@ -341,42 +341,32 @@ impl Rosier {
                 .top_full()
                 .left(px(-8.0))
                 .pt(px(12.0))
-                .child(
-                    div()
-                        .w(px(220.0))
-                        .p_1()
-                        .flex()
-                        .flex_col()
-                        .rounded(px(theme::R_MENU))
-                        .bg(gpui::rgba(0x1c1c21f2))
-                        .border_1()
-                        .border_color(theme::glass_edge())
-                        .shadow_lg()
-                        .children(layouts.into_iter().enumerate().map(|(k, (n, side, ic, tip))| {
-                            let active = self.split == n && (n != 2 || self.split_side == side);
-                            div()
-                                .id(("layout", k))
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .px_2()
-                                .h(px(theme::ROW_H))
-                                .rounded(px(theme::RADIUS))
-                                .cursor_pointer()
-                                .text_sm()
-                                .text_color(if active { theme::text() } else { theme::text_dim() })
-                                .when(active, |d| d.bg(gpui::rgba(0xffffff14)))
-                                .hover(|s| s.bg(gpui::rgba(0xffffff1f)))
-                                .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_dim() }))
-                                .child(t(tip))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.split_side = side;
-                                    this.layout_open = false;
-                                    this.set_split(n, cx);
-                                }))
-                        })),
-                )
+                .child(crate::ui::menu_surface().w(px(220.0)).p_1().flex().flex_col().children(
+                    layouts.into_iter().enumerate().map(|(k, (n, side, ic, tip))| {
+                        let active = self.split == n && (n != 2 || self.split_side == side);
+                        div()
+                            .id(("layout", k))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .px_2()
+                            .h(px(theme::ROW_H))
+                            .rounded(px(theme::RADIUS))
+                            .cursor_pointer()
+                            .text_sm()
+                            .text_color(if active { theme::text() } else { theme::text_dim() })
+                            .when(active, |d| d.bg(gpui::rgba(0xffffff14)))
+                            .hover(|s| s.bg(gpui::rgba(0xffffff1f)))
+                            .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_dim() }))
+                            .child(t(tip))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.split_side = side;
+                                this.layout_open = false;
+                                this.set_split(n, cx);
+                            }))
+                    }),
+                ))
         });
         div()
             .id("layout-wrap")

@@ -54,6 +54,54 @@ pub fn glass_sheen(radius: f32) -> Div {
     ))
 }
 
+/// Keep the player's full rounding distinct from the filmstrip's panel radius.
+#[derive(Clone, Copy)]
+pub enum GlassShape {
+    Pill,
+    Panel,
+}
+
+impl GlassShape {
+    fn round<T: Styled>(self, element: T) -> T {
+        match self {
+            Self::Pill => element.rounded_full(),
+            Self::Panel => element.rounded(px(theme::R_PANEL)),
+        }
+    }
+}
+
+/// Media-backed glass, in paint order: fallback, blurred strip, smoke tint,
+/// then the light rim. The caller adds its content after these layers.
+pub fn media_glass(blur: Option<std::sync::Arc<gpui::RenderImage>>, shape: GlassShape) -> Div {
+    shape
+        .round(div())
+        .bg(gpui::rgba(0x1c1c22c0))
+        .border_1()
+        .border_color(gpui::rgba(0xffffff3a))
+        .shadow(vec![gpui::BoxShadow {
+            color: gpui::rgba(0x00000066).into(),
+            offset: gpui::point(px(0.0), px(8.0)),
+            blur_radius: px(24.0),
+            spread_radius: px(0.0),
+        }])
+        // Fill the whole surface; contain would leave a band in the middle.
+        .children(blur.map(|g| {
+            shape.round(gpui::img(g).absolute().top_0().left_0().size_full()).object_fit(gpui::ObjectFit::Fill)
+        }))
+        // A little smoke keeps white text readable over bright video.
+        .child(shape.round(div().absolute().top_0().left_0().size_full()).bg(gpui::rgba(0x0c0c1038)))
+        .child(shape.round(div().absolute().top_0().left_0().size_full()).bg(linear_gradient(
+            180.0,
+            linear_color_stop(gpui::rgba(0xffffff2a), 0.0),
+            linear_color_stop(gpui::rgba(0xffffff00), 0.55),
+        )))
+}
+
+/// The menu face; callers supply layout, positioning and input handlers.
+pub fn menu_surface() -> Div {
+    div().rounded(px(theme::R_MENU)).bg(gpui::rgba(0x1c1c21f2)).border_1().border_color(theme::glass_edge()).shadow_lg()
+}
+
 /// The one filled button on a screen: off-white with dark text.
 pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     div()

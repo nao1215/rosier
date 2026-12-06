@@ -1894,52 +1894,6 @@ impl Rosier {
                     || self.panes.get(ix).is_some_and(|p| p.drag.is_some()))
     }
 
-    /// The filmstrip's scroll for pane `ix`, in pictures: kept while its
-    /// picture stays.
-    pub(crate) fn strip_shift(&self, ix: usize) -> f32 {
-        let (pane, pos, shift) = self.strip_shift;
-        if pane == ix && self.panes.get(ix).is_some_and(|p| p.pos == pos) { shift } else { 0.0 }
-    }
-
-    /// The pointer rests on an end of the filmstrip (`edge` -1 or 1), or on
-    /// neither (0).
-    pub(crate) fn rest_on_strip_edge(&mut self, edge: i8) {
-        if self.strip_edge.0 != edge {
-            let now = Instant::now();
-            self.strip_edge = (edge, now, now);
-        }
-    }
-
-    /// Moves pane `ix`'s filmstrip on while the pointer rests on one of its
-    /// ends: smoothly, a frame at a time, slow at first and faster the longer
-    /// it rests, up to the ends of the folder. True while it is moving.
-    pub(crate) fn tick_strip(&mut self, ix: usize) -> bool {
-        let (edge, since, last) = self.strip_edge;
-        let Some(p) = self.panes.get(ix) else { return false };
-        if edge == 0 || self.strip_x.is_none() {
-            return false;
-        }
-        let now = Instant::now();
-        let dt = now.duration_since(last).as_secs_f32().min(0.1);
-        let held = now.duration_since(since).as_secs_f32();
-        // Pictures a second: 2 at first, then faster and faster (the gain
-        // itself grows), at most 24.
-        let speed = (2.0 + 4.0 * held + 3.0 * held * held).min(24.0);
-        // Kept where the strip can show it, so going back moves at once.
-        let shift = self.strip_shift(ix) + edge as f32 * speed * dt;
-        let (centre, _, _) = crate::ui_controls::strip_window(p.pos, p.items.len(), self.strip_slots, shift);
-        self.strip_shift = (ix, p.pos, centre - p.pos as f32);
-        self.strip_edge.2 = now;
-        true
-    }
-
-    /// Forgets the pointer over the filmstrip, for when the strip is no
-    /// longer drawn: it stops sliding and the controls can hide.
-    pub(crate) fn let_go_of_strip(&mut self) {
-        self.strip_x = None;
-        self.strip_edge.0 = 0;
-    }
-
     /// The interval's - or + is held on pane `ix`: after a moment it keeps
     /// stepping until let go.
     pub(crate) fn hold_interval(&mut self, ix: usize, dir: i32, cx: &mut Context<Self>) {

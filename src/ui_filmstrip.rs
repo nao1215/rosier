@@ -1,0 +1,361 @@
+//! The filmstrip over a picture: geometry, rendering and pointer-driven scrolling.
+
+use std::time::Instant;
+
+use gpui::{AnyElement, Context, MouseMoveEvent, div, img, prelude::*, px};
+
+use crate::app::Rosier;
+use crate::theme;
+use crate::ui_controls::PILL_H;
+
+/// Side of a filmstrip thumbnail at rest, the gap between two, and the two
+/// steps up for the one under the pointer and its neighbours.
+const STRIP_SIDE: f32 = 56.0;
+const STRIP_GAP: f32 = 6.0;
+/// Sizes by distance from the pointer: the one under it, its neighbours,
+/// and so on, the last the size at rest.
+const STRIP_STEPS: [f32; 6] = [140.0, 118.0, 98.0, 80.0, 66.0, 56.0];
+/// Gaps by distance from the pointer: the pictures overlap next to it and
+/// draw apart farther away, the last the gap at rest.
+const STRIP_GAPS: [f32; 6] = [-24.0, -16.0, -8.0, -2.0, 3.0, 6.0];
+/// Pictures each side of the centre, at most (fewer in a narrow window).
+pub(crate) const STRIP_EACH_SIDE: usize = 7;
+/// How far in from either end of the strip resting the pointer slides it.
+const STRIP_EDGE: f32 = 24.0;
+/// The smallest pane that gets a filmstrip.
+const STRIP_MIN_W: f32 = 560.0;
+const STRIP_MIN_H: f32 = 360.0;
+
+/// Slots in a filmstrip `w` wide over `n` pictures: as many as fit, odd,
+/// at most 2 x STRIP_EACH_SIDE + 1.
+pub(crate) fn strip_slots(w: f32, n: usize) -> usize {
+    let fit = (((w - 80.0) / (STRIP_SIDE + STRIP_GAP)) as usize).max(3) | 1;
+    fit.min(2 * STRIP_EACH_SIDE + 1).min(n)
+}
+
+/// The filmstrip's centre (in pictures) and the first and last picture to
+/// draw (one more each side, for those sliding in), for picture `pos` of
+/// `n`, `slots` wide, slid `shift` pictures. The centre keeps off the ends,
+/// so every slot has a picture.
+pub(crate) fn strip_window(pos: usize, n: usize, slots: usize, shift: f32) -> (f32, usize, usize) {
+    let half = (slots / 2) as f32;
+    let centre =
+        if n <= slots { (n as f32 - 1.0) / 2.0 } else { (pos as f32 + shift).clamp(half, n as f32 - 1.0 - half) };
+    let first = ((centre - half).floor() as isize - 1).max(0) as usize;
+    let last = (((centre + half).ceil() as usize) + 1).min(n.saturating_sub(1));
+    (centre, first, last)
+}
+
+/// `table` read at distance `d` from the pointer (in pictures), between its
+/// steps in a straight line, its last value beyond them.
+pub(crate) fn step_at(table: &[f32; 6], d: f32) -> f32 {
+    let last = (table.len() - 1) as f32;
+    let d = d.clamp(0.0, last);
+    let i = d.floor() as usize;
+    let f = d - i as f32;
+    let next = table[(i + 1).min(table.len() - 1)];
+    table[i] + (next - table[i]) * f
+}
+
+/// How far from the pointer a thumbnail `d` pictures away at rest sits:
+/// each bit of the way is as wide as the size plus gap there.
+pub(crate) fn strip_reach(d: f32) -> f32 {
+    let density = |t: f32| step_at(&STRIP_STEPS, t) + step_at(&STRIP_GAPS, t);
+    let last = (STRIP_STEPS.len() - 1) as f32;
+    let whole = d.min(last);
+    let mut x = 0.0;
+    let mut t = 0.0;
+    while t < whole {
+        let dt = (whole - t).min(0.25);
+        x += (density(t) + density(t + dt)) / 2.0 * dt;
+        t += dt;
+    }
+    x + (d - whole).max(0.0) * (STRIP_SIDE + STRIP_GAP)
+}
+
+impl Rosier {
+    /// The filmstrip's scroll for pane `ix`, in pictures: kept while its
+    /// picture stays.
+    pub(crate) fn strip_shift(&self, ix: usize) -> f32 {
+        let (pane, pos, shift) = self.strip_shift;
+        if pane == ix && self.panes.get(ix).is_some_and(|p| p.pos == pos) { shift } else { 0.0 }
+    }
+
+    /// The pointer rests on an end of the filmstrip (`edge` -1 or 1), or on
+    /// neither (0).
+    pub(crate) fn rest_on_strip_edge(&mut self, edge: i8) {
+        if self.strip_edge.0 != edge {
+            let now = Instant::now();
+            self.strip_edge = (edge, now, now);
+        }
+    }
+
+    /// Moves pane `ix`'s filmstrip on while the pointer rests on one of its
+    /// ends: smoothly, a frame at a time, slow at first and faster the longer
+    /// it rests, up to the ends of the folder. True while it is moving.
+    pub(crate) fn tick_strip(&mut self, ix: usize) -> bool {
+        let (edge, since, last) = self.strip_edge;
+        let Some(p) = self.panes.get(ix) else { return false };
+        if edge == 0 || self.strip_x.is_none() {
+            return false;
+        }
+        let now = Instant::now();
+        let dt = now.duration_since(last).as_secs_f32().min(0.1);
+        let held = now.duration_since(since).as_secs_f32();
+        // Pictures a second: 2 at first, then faster and faster (the gain
+        // itself grows), at most 24.
+        let speed = (2.0 + 4.0 * held + 3.0 * held * held).min(24.0);
+        // Kept where the strip can show it, so going back moves at once.
+        let shift = self.strip_shift(ix) + edge as f32 * speed * dt;
+        let (centre, _, _) = strip_window(p.pos, p.items.len(), self.strip_slots, shift);
+        self.strip_shift = (ix, p.pos, centre - p.pos as f32);
+        self.strip_edge.2 = now;
+        true
+    }
+
+    /// Forgets the pointer over the filmstrip, for when the strip is no
+    /// longer drawn: it stops sliding and the controls can hide.
+    pub(crate) fn let_go_of_strip(&mut self) {
+        self.strip_x = None;
+        self.strip_edge.0 = 0;
+    }
+
+    /// The filmstrip of pane `ix` over its pictures, just above the player
+    /// bar in an area `w` wide starting at window x `origin_x`: the pictures around the current one, the one
+    /// under the pointer two steps bigger and its neighbours one. Resting on
+    /// either end slides it that way (see tick_strip).
+    pub(crate) fn filmstrip(&mut self, ix: usize, w: f32, origin_x: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let pane = self.panes.get(ix)?;
+        if pane.video.is_some() || pane.items.len() < 2 || pane.book.is_some() {
+            return None;
+        }
+        // Not in a small pane: it would cover most of the picture.
+        if pane.rect.2 < STRIP_MIN_W || pane.rect.3 < STRIP_MIN_H {
+            return None;
+        }
+        let pitch = STRIP_SIDE + STRIP_GAP;
+        let n = pane.items.len();
+        let slots = strip_slots(w, n);
+        let (centre, first, last) = strip_window(pane.pos, n, slots, self.strip_shift(ix));
+        self.strip_slots = slots;
+        let shown: Vec<(usize, usize)> = (first..=last).map(|k| (k, pane.items[k])).collect();
+        let cur = pane.pos;
+        let visible = self.bar_visible(ix);
+        let blur = pane.glass.clone();
+        // The strip is what shows thumbnails now: only its own are kept from
+        // eviction and asked for (the grid starts its frames the same way).
+        // Without it, every thumbnail slid past stayed "on screen" for good.
+        self.thumbs.begin_frame();
+        for &(_, i) in &shown {
+            self.thumbs.saw(i);
+        }
+        self.flush_wanted();
+
+        let glass_w = slots as f32 * pitch - STRIP_GAP + 20.0;
+        let glass_left = (w - glass_w) / 2.0;
+        let mid = w / 2.0;
+        let top_room = STRIP_STEPS[0] - STRIP_SIDE;
+        let height = STRIP_STEPS[0] + 12.0;
+        let bottom = 16.0 + PILL_H + 10.0;
+        // Where each shown picture would sit at rest, in the strip's own x.
+        let rest = |k: usize| mid - glass_left + (k as f32 - centre) * pitch;
+        // Sizes and gaps follow the distance from the pointer continuously
+        // (in pictures, at rest), so a picture sliding past the pointer
+        // grows and shrinks smoothly instead of jumping a step.
+        // The middle of the magnification: the pointer, everywhere alike.
+        // Only where the list ends (its first or last picture is in the
+        // strip) is it kept off that end, so the biggest thumbnail stays
+        // inside; more so over the last picture of the way there.
+        let (a, b) = (10.0, glass_w - 10.0);
+        let half = (slots / 2) as f32;
+        let (lo_end, hi_end) = if n <= slots {
+            (1.0, 1.0)
+        } else {
+            ((1.0 - (centre - half)).clamp(0.0, 1.0), (1.0 - (n as f32 - 1.0 - half - centre)).clamp(0.0, 1.0))
+        };
+        let margin = STRIP_STEPS[0] / 2.0;
+        let px_in = self.strip_x.map(|x| {
+            let x = x - glass_left;
+            x + lo_end * (a + margin - x).max(0.0) - hi_end * (x - (b - margin)).max(0.0)
+        });
+        let dist = |k: usize| px_in.map_or(f32::MAX, |x| (rest(k) - x).abs() / pitch);
+        let size = |k: usize| if px_in.is_some() { step_at(&STRIP_STEPS, dist(k)) } else { STRIP_SIDE };
+        // Spread out from the middle of the magnification. Where the list
+        // goes on past the glass, the outer ones slide out of it; where it
+        // ends (the first or last picture is in the strip), that side is
+        // drawn in so the end stays inside, more so over the last picture of
+        // the way there, so it all moves smoothly.
+        let centre_x = |k: usize| -> f32 {
+            match px_in {
+                Some(f) => {
+                    let spread = |x: f32| (x - f).signum() * strip_reach((x - f).abs() / pitch);
+                    let x = rest(k);
+                    let (side, edge, end) =
+                        if x >= f { (spread(b), b - f, hi_end) } else { (-spread(a), f - a, lo_end) };
+                    let fit = (edge / side.max(1.0)).min(1.0);
+                    f + spread(x) * (1.0 - end * (1.0 - fit))
+                }
+                None => rest(k),
+            }
+        };
+        // Farthest first, so the ones nearer the pointer overlap them.
+        let mut order: Vec<(usize, usize)> = shown.clone();
+        order.sort_by(|a, b| dist(b.0).total_cmp(&dist(a.0)));
+        let items: Vec<_> = order
+            .iter()
+            .map(|&(k, i)| {
+                let side = size(k);
+                let x = centre_x(k) - side / 2.0;
+                let thumb = self.thumbs.get(i).map(|image| {
+                    let sz = image.size(0);
+                    let (iw, ih) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
+                    let fill = side + 4.0;
+                    let scale = (fill / iw).max(fill / ih);
+                    img(image.clone()).w(px(iw * scale)).h(px(ih * scale)).flex_none()
+                });
+                div()
+                    .id(("strip", k))
+                    .absolute()
+                    .left(px(x))
+                    .bottom(px(6.0))
+                    .size(px(side))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .overflow_hidden()
+                    .rounded(px(theme::RADIUS))
+                    .bg(gpui::rgba(0xffffff18))
+                    .cursor_pointer()
+                    .when(k == cur, |d| d.border_2().border_color(theme::accent()))
+                    .when(k != cur, |d| d.opacity(0.85))
+                    .children(thumb)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.panes[ix].pos != k {
+                            // A jump by the user, like a key: shown at once, no fade.
+                            this.panes[ix].jump(k);
+                            this.load_current(ix, cx);
+                        }
+                    }))
+            })
+            .collect();
+        Some(
+            div()
+                .id(("filmstrip", ix))
+                .absolute()
+                .left(px(glass_left))
+                .bottom(px(bottom))
+                .w(px(glass_w))
+                .h(px(height))
+                .when(!visible, |d| d.opacity(0.0))
+                // Only while it shows: hidden, it must leave the pane under
+                // it alone. Its clicks are for the strip, not that pane (in a
+                // split view that pane would become the chosen one).
+                .when(visible, |d| {
+                    d.occlude()
+                        .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                            // In the area's own x (it starts at origin_x).
+                            let x = f32::from(ev.position.x) - origin_x;
+                            this.strip_x = Some(x);
+                            this.pointer_moved(Some(ix), cx);
+                            // At the very ends of the strip: slide that way.
+                            // Only the outer edge, so moving over the end
+                            // thumbnails to compare them does not slide.
+                            let edge = if x < glass_left + STRIP_EDGE {
+                                -1
+                            } else if x > glass_left + glass_w - STRIP_EDGE {
+                                1
+                            } else {
+                                0
+                            };
+                            this.rest_on_strip_edge(edge);
+                            cx.notify();
+                        }))
+                        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                            if !*hovered {
+                                this.strip_x = None;
+                                this.rest_on_strip_edge(0);
+                                // Left alone, the strip centres on the picture again.
+                                this.strip_shift = (0, 0, 0.0);
+                                cx.notify();
+                            }
+                        }))
+                })
+                // Glass at the resting height, made like the player bar's.
+                .child(
+                    crate::ui::media_glass(blur, crate::ui::GlassShape::Panel)
+                        .absolute()
+                        .left_0()
+                        .bottom_0()
+                        .w_full()
+                        .h(px(STRIP_SIDE + 12.0)),
+                )
+                // The pictures, cut off at the glass's ends as they slide.
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(4.0))
+                        .top(px(-top_room))
+                        .w(px(glass_w - 8.0))
+                        .h(px(height + top_room))
+                        .overflow_hidden()
+                        .child(div().relative().left(px(-4.0)).size_full().children(items)),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The strip shows as many as fit, odd, at most fifteen, never more
+    /// than there are pictures.
+    #[test]
+    fn the_strip_has_as_many_slots_as_fit() {
+        assert_eq!(strip_slots(1280.0, 100), 15);
+        assert_eq!(strip_slots(640.0, 100), 9);
+        assert_eq!(strip_slots(1280.0, 6), 6);
+        assert_eq!(strip_slots(100.0, 100), 3);
+        assert!((3..=15).all(|n| strip_slots(4000.0, 100) == 15 && strip_slots(n as f32 * 62.0 + 80.0, 100) % 2 == 1));
+    }
+
+    /// Centred on the current picture, but never past either end: every
+    /// slot has a picture, and sliding stops at the folder's ends.
+    #[test]
+    fn the_strip_window_keeps_every_slot_filled() {
+        assert_eq!(strip_window(20, 96, 15, 0.0), (20.0, 12, 28));
+        assert_eq!(strip_window(3, 96, 15, 0.0).0, 7.0);
+        assert_eq!(strip_window(95, 96, 15, 0.0).0, 88.0);
+        assert_eq!(strip_window(20, 96, 15, 100.0).0, 88.0, "slid as far as it goes");
+        assert_eq!(strip_window(20, 96, 15, -100.0).0, 7.0);
+        assert_eq!(strip_window(20, 96, 15, 2.5).0, 22.5, "between pictures while sliding");
+        // Fewer pictures than slots: all of them, centred.
+        assert_eq!(strip_window(1, 6, 6, 0.0), (2.5, 0, 5));
+        for pos in 0..96 {
+            let (centre, first, last) = strip_window(pos, 96, 15, 0.0);
+            assert!(centre - 7.0 >= first as f32 && centre + 7.0 <= last as f32, "pos {pos}");
+        }
+    }
+
+    /// Sizes step down smoothly with the distance from the pointer, and the
+    /// layout spreads out evenly: no jumps as a thumbnail slides past.
+    #[test]
+    fn the_strip_magnifies_smoothly() {
+        assert_eq!(step_at(&STRIP_STEPS, 0.0), STRIP_STEPS[0]);
+        assert_eq!(step_at(&STRIP_STEPS, 1.0), STRIP_STEPS[1]);
+        assert_eq!(step_at(&STRIP_STEPS, 0.5), (STRIP_STEPS[0] + STRIP_STEPS[1]) / 2.0);
+        assert_eq!(step_at(&STRIP_STEPS, 9.0), STRIP_SIDE, "far away: the size at rest");
+        let mut last = 0.0;
+        for i in 1..=400 {
+            let d = i as f32 * 0.02;
+            let (size, x) = (step_at(&STRIP_STEPS, d), strip_reach(d));
+            assert!(x > last, "farther out at {d}");
+            assert!((x - last) < 4.0, "no jump at {d}");
+            assert!(size <= step_at(&STRIP_STEPS, d - 0.02), "smaller farther away at {d}");
+            last = x;
+        }
+        // Beyond the steps, one slot per picture.
+        assert!((strip_reach(9.0) - strip_reach(8.0) - (STRIP_SIDE + STRIP_GAP)).abs() < 0.01);
+    }
+}

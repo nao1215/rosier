@@ -52,29 +52,18 @@ pub fn strip(frame: &Bgra) -> Bgra {
     Bgra { width: ow, height: oh, pixels: px }
 }
 
-/// Cuts the part of a blurred strip that sits under the controls.
-///
-/// `region` is [x0, y0, x1, y1]: x as fractions of the media width, y as
-/// fractions of the strip height. Above or below the strip repeats its edge
-/// rows; left or right of the media is black, like the letterbox there.
-/// The result is drawn at the controls' exact size with rounded corners, so
-/// nothing square peeks out from behind them.
-pub fn crop(src: &Bgra, region: [f32; 4]) -> Bgra {
+/// Converts a whole blurred strip to the controls' backdrop, capped at
+/// 512x128 and sampled at pixel centres. The UI supplies the rounded shape.
+pub fn backdrop(src: &Bgra) -> Bgra {
     let (sw, sh) = (src.width.max(1) as f32, src.height.max(1) as f32);
-    let [x0, y0, x1, y1] = region;
-    let ow = (((x1 - x0) * sw).ceil() as u32).clamp(1, 512);
-    let oh = (((y1 - y0) * sh).ceil() as u32).clamp(1, 128);
+    let ow = src.width.clamp(1, 512);
+    let oh = src.height.clamp(1, 128);
     let mut px = Vec::with_capacity((ow * oh * 4) as usize);
     for oy in 0..oh {
-        let fy = y0 + (y1 - y0) * (oy as f32 + 0.5) / oh as f32;
+        let fy = (oy as f32 + 0.5) / oh as f32;
         let sy = ((fy * sh) as i64).clamp(0, src.height as i64 - 1) as u32;
         for ox in 0..ow {
-            let fx = x0 + (x1 - x0) * (ox as f32 + 0.5) / ow as f32;
-            if !(0.0..1.0).contains(&fx) {
-                // Beside the media is the black letterbox.
-                px.extend_from_slice(&[0, 0, 0, 255]);
-                continue;
-            }
+            let fx = (ox as f32 + 0.5) / ow as f32;
             let sx = ((fx * sw) as i64).clamp(0, src.width as i64 - 1) as u32;
             let i = ((sy * src.width + sx) * 4) as usize;
             px.extend_from_slice(&src.pixels[i..i + 4]);
@@ -137,17 +126,32 @@ mod tests {
     }
 
     #[test]
-    fn crop_clamps_outside_the_strip() {
-        // 4x1 strip: black, black, white, white.
-        let src = Bgra { width: 4, height: 1, pixels: [[0u8; 4], [0; 4], [255; 4], [255; 4]].concat() };
-        let c = crop(&src, [-0.5, -1.0, 1.5, 2.0]);
-        assert!(c.width >= 4 && c.height >= 1);
-        let at = |x: usize| c.pixels[x * 4];
-        // Outside the media on both sides: black letterbox.
-        assert_eq!(at(0), 0);
-        assert_eq!(at(c.width as usize - 1), 0);
-        // Inside: the strip's own colors, white on the right half.
-        assert_eq!(at(c.width as usize * 5 / 8), 255);
+    fn full_strip_preserves_pixels_and_samples_centres_across_both_caps() {
+        for w in [1, 7, 511, 512, 513, 1025] {
+            for h in [1, 5, 127, 128, 129, 259] {
+                // Encode both coordinates, including their high bits, in all
+                // four channels so a wrong sample or changed alpha is visible.
+                let pixels = (0..h)
+                    .flat_map(|y| (0..w).flat_map(move |x| [x as u8, y as u8, (x >> 8) as u8, (y >> 8) as u8]))
+                    .collect();
+                let src = Bgra { width: w, height: h, pixels };
+                let out = backdrop(&src);
+                let (ow, oh) = (w.min(512), h.min(128));
+                assert_eq!((out.width, out.height), (ow, oh), "source {w}x{h}");
+                assert_eq!(out.pixels.len(), (ow * oh * 4) as usize);
+                for y in 0..oh {
+                    for x in 0..ow {
+                        // Independent integer oracle: the source pixel at the
+                        // centre of each output pixel, with no interpolation.
+                        let sx = ((2 * x + 1) * w) / (2 * ow);
+                        let sy = ((2 * y + 1) * h) / (2 * oh);
+                        let i = ((y * ow + x) * 4) as usize;
+                        let j = ((sy * w + sx) * 4) as usize;
+                        assert_eq!(&out.pixels[i..i + 4], &src.pixels[j..j + 4], "source {w}x{h}, pixel {x},{y}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
