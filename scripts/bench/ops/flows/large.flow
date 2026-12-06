@@ -1,0 +1,13 @@
+library @LARGE@
+startup startup.large-grid
+repeat 2
+  op large.scroll-wheel wheel 640 400 4
+  op large.page-down key Next
+  op large.page-up key Prior
+end
+op large.filter-photos click 188 70
+op large.filter-videos click 218 70
+op large.filter-all click 158 70
+op large.sort-size click 1076 772
+op large.sort-taken click 945 772
+op large.sort-name click 885 772

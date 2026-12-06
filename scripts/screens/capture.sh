@@ -44,27 +44,7 @@ work=$(mktemp -d)
 # whole process group, the caller included, and hide why it stopped.
 trap 'kill ${pid:+"$pid"} ${csd_pid:+"$csd_pid"} ${labwc_pid:+"$labwc_pid"} 2>/dev/null || true; rm -rf "$work"' EXIT
 
-export XDG_RUNTIME_DIR="$work/run"
-mkdir -p "$XDG_RUNTIME_DIR"
-chmod 700 "$XDG_RUNTIME_DIR"
-WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WAYLAND_DISPLAY= DISPLAY= \
-  labwc -d > "$work/labwc.log" 2>&1 &
-labwc_pid=$!
-display=''
-for _ in $(seq 1 100); do
-  display=$(grep -o 'xwayland is running on display :[0-9]*' "$work/labwc.log" | grep -o ':[0-9]*$' || true)
-  [ -n "$display" ] && break
-  sleep 0.2
-done
-[ -n "$display" ] || { cat "$work/labwc.log"; echo "XWayland did not start" >&2; exit 1; }
-WAYLAND_DISPLAY=wayland-0 wlr-randr --output HEADLESS-1 --custom-mode 1280x800
-# rosier draws its own title bar, as on a desktop with a compositor.
-DISPLAY="$display" python3 "$(dirname "$0")/x11-csd.py" > "$work/csd.log" 2>&1 &
-csd_pid=$!
-for _ in $(seq 1 50); do grep -q ready "$work/csd.log" && break; sleep 0.1; done
-grep -q ready "$work/csd.log" || { cat "$work/csd.log"; echo "x11-csd.py did not start" >&2; exit 1; }
-lvp=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)
-x() { DISPLAY="$display" xdotool "$@"; }
+source "$(dirname "$0")/headless.sh"
 
 # Records the screen until $rec/on is gone, each frame with the time it was
 # taken, so the animation plays back at the speed things happened.

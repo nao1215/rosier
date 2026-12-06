@@ -17,13 +17,20 @@ use crate::turbo::Bgra;
 pub enum Msg {
     /// A frame, and the blurred strip for the glass controls over it while
     /// they are shown.
-    Frame(Bgra, Option<Bgra>),
+    Frame {
+        image: Bgra,
+        strip: Option<Bgra>,
+        #[cfg(feature = "devtools")]
+        epoch: u64,
+    },
     Ended,
     Failed,
 }
 
 /// A running video. Dropping it stops playback and frees the player.
 pub struct Video {
+    #[cfg(feature = "devtools")]
+    pub trace: Arc<crate::optrace::VideoTrace>,
     player: Arc<Player>,
     stop: Arc<AtomicBool>,
     /// Target size packed as (w << 32 | h), in physical pixels.
@@ -69,13 +76,35 @@ impl Video {
         let target = Arc::new(AtomicU64::new((640u64 << 32) | 360));
         let glass = Arc::new(AtomicBool::new(true));
         let (tx, rx) = async_channel::bounded(2);
+        #[cfg(feature = "devtools")]
+        let trace = Arc::new(crate::optrace::VideoTrace::default());
         {
             let (player, stop, target, glass) = (player.clone(), stop.clone(), target.clone(), glass.clone());
-            std::thread::Builder::new()
-                .name("rosier-video".into())
-                .spawn(move || run(&player, &stop, &target, &glass, &tx))?;
+            #[cfg(feature = "devtools")]
+            let trace = trace.clone();
+            std::thread::Builder::new().name("rosier-video".into()).spawn(move || {
+                run(
+                    &player,
+                    &stop,
+                    &target,
+                    &glass,
+                    &tx,
+                    #[cfg(feature = "devtools")]
+                    &trace,
+                )
+            })?;
         }
-        Ok((Video { player, stop, target, glass }, rx))
+        Ok((
+            Video {
+                player,
+                stop,
+                target,
+                glass,
+                #[cfg(feature = "devtools")]
+                trace,
+            },
+            rx,
+        ))
     }
 
     /// Whether frames come with the blurred strip for the controls: only
@@ -117,6 +146,8 @@ impl Video {
     /// Jumps to the next chapter (`dir` 1) or back one (-1); mpv goes to the
     /// start of the current chapter first when it is a few seconds in.
     pub fn step_chapter(&self, dir: i32) {
+        #[cfg(feature = "devtools")]
+        self.trace.request();
         let _ = self.player.command(&["add", "chapter", &dir.to_string()]);
     }
 
@@ -167,11 +198,15 @@ impl Video {
     }
 
     pub fn seek_to(&self, secs: f64) {
+        #[cfg(feature = "devtools")]
+        self.trace.request();
         let _ = self.player.command(&["seek", &format!("{secs:.2}"), "absolute"]);
     }
 
     /// Seeks by `secs` relative to the current position.
     pub fn seek(&self, secs: f64) {
+        #[cfg(feature = "devtools")]
+        self.trace.request();
         let _ = self.player.command(&["seek", &format!("{secs}"), "relative"]);
     }
 }
@@ -227,15 +262,27 @@ impl Hdr {
     }
 }
 
-fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, glass: &AtomicBool, tx: &async_channel::Sender<Msg>) {
+fn run(
+    player: &Player,
+    stop: &AtomicBool,
+    target: &AtomicU64,
+    glass: &AtomicBool,
+    tx: &async_channel::Sender<Msg>,
+    #[cfg(feature = "devtools")] trace: &crate::optrace::VideoTrace,
+) {
     let mut hdr = Hdr::Unchecked;
     // The first frame always brings its strip: a video that starts paused
     // draws no other, and its controls would show without the glass.
     let mut first = true;
+    #[cfg(feature = "devtools")]
+    let mut epochs = crate::optrace::VideoEpochs::default();
     while !stop.load(Relaxed) {
         // With loop-file the file restarts without ending, so these only
         // come when playback really finished or failed.
-        match player.wait_event(Duration::from_millis(4)) {
+        let event = player.wait_event(Duration::from_millis(4));
+        #[cfg(feature = "devtools")]
+        let redraw = epochs.event(&event, trace);
+        match event {
             Event::Ended => {
                 let _ = tx.force_send(Msg::Ended);
                 return;
@@ -246,9 +293,14 @@ fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, glass: &AtomicBoo
             }
             Event::Shutdown => return,
             Event::Other | Event::Restarted => {}
+            #[cfg(feature = "devtools")]
+            Event::Seeking => {}
         }
         hdr = hdr.step(player, crate::mpv::HDR_TO_SDR);
-        if player.frame_ready() {
+        let ready = player.frame_ready();
+        #[cfg(feature = "devtools")]
+        let ready = ready || redraw;
+        if ready {
             let Some((vw, vh)) = player.video_size() else { continue };
             let t = target.load(Relaxed);
             let (tw, th) = ((t >> 32) as u32, (t & 0xffff_ffff) as u32);
@@ -259,7 +311,12 @@ fn run(player: &Player, stop: &AtomicBool, target: &AtomicU64, glass: &AtomicBoo
                 Ok(frame) => {
                     let strip = (glass.load(Relaxed) || first).then(|| crate::glass::strip(&frame));
                     first = false;
-                    _ = tx.force_send(Msg::Frame(frame, strip));
+                    _ = tx.force_send(Msg::Frame {
+                        image: frame,
+                        strip,
+                        #[cfg(feature = "devtools")]
+                        epoch: epochs.ready,
+                    });
                 }
                 Err(_) => {
                     let _ = tx.force_send(Msg::Failed);

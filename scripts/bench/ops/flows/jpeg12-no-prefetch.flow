@@ -1,0 +1,11 @@
+library @LIB@/jpeg12
+launch @LIB@/jpeg12/000.jpg
+prefetch off
+op jpeg12.no-prefetch.first-next key Right
+repeat 2
+  wait 1000
+  op jpeg12.no-prefetch.next key Right
+end
+repeat 2
+  op jpeg12.no-prefetch.previous key Left
+end

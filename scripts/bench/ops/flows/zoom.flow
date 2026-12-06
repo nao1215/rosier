@@ -1,0 +1,8 @@
+library @LIB@/jpeg24
+launch @LIB@/jpeg24/000.jpg
+repeat 2
+  op zoom.in ctrlwheel 640 400 -1
+  op zoom.out ctrlwheel 640 400 1
+  op actual-size.24mp key 0
+  op actual-size.fit key 0
+end

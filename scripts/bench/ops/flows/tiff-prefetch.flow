@@ -1,0 +1,11 @@
+library @LIB@/tiff
+launch @LIB@/tiff/000.tiff
+startup startup.tiff.cold
+op tiff.prefetch.first-next key Right
+repeat 2
+  wait 1000
+  op tiff.prefetch.next key Right
+end
+repeat 2
+  op tiff.prefetch.previous key Left
+end

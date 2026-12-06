@@ -1,0 +1,13 @@
+library @LIB@/misc
+launch @LIB@/misc/comic.cbz
+repeat 3
+  op book.spread-next key Right
+  op book.spread-previous key Left
+end
+move 640 400
+click 674 66
+op book.vertical-mode click 680 213
+repeat 3
+  op book.vertical-down wheel 640 400 3
+  op book.vertical-up wheel 640 400 -3
+end

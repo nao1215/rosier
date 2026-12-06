@@ -1,0 +1,11 @@
+library @LIB@/jpeg12
+startup startup.grid
+op grid.open key Return
+op shortcuts.open key question
+key Escape
+repeat 2
+  op split.1-to-2 key 2
+  op split.2-to-4 key 4
+  op split.4-to-2 key 2
+  op split.2-to-1 key 1
+end

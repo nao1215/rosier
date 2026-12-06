@@ -205,7 +205,7 @@ fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
     while t.elapsed().as_secs() < secs {
         for (i, (_, rx)) in handles.iter().enumerate() {
             while let Ok(m) = rx.try_recv() {
-                if let Msg::Frame(b, _) = m {
+                if let Msg::Frame { image: b, .. } = m {
                     first[i].get_or_insert(t.elapsed().as_secs_f64());
                     frames[i] += 1;
                     dims[i] = (b.width, b.height);

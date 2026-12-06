@@ -756,7 +756,7 @@ impl Rosier {
                         }
                         let Some(tp) = this.tile_play.as_mut() else { return false };
                         match msg {
-                            Msg::Frame(b, _) => {
+                            Msg::Frame { image: b, .. } => {
                                 if let Some(image) = to_render_image(b) {
                                     swap_image(&mut tp.frame, image, cx);
                                 }
@@ -777,7 +777,7 @@ impl Rosier {
 
     /// What the screenshot tests are waiting for, if anything.
     #[cfg(feature = "devtools")]
-    fn busy_reason(&self) -> Option<&'static str> {
+    pub(crate) fn busy_reason(&self) -> Option<&'static str> {
         let waiting_pane = self.panes.iter().any(|p| p.current().is_some() && p.frame.is_none() && p.error.is_none());
         // The selected tile is on show with its thumbnail, but not yet its
         // backdrop (a selection the filters hide gets none).
@@ -1742,9 +1742,16 @@ impl Rosier {
     pub(crate) fn on_video(&mut self, ix: usize, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
         let Some(pane) = self.panes.get_mut(ix).filter(|p| p.generation == generation) else { return false };
         match msg {
-            Msg::Frame(b, s) => {
+            Msg::Frame {
+                image: b,
+                strip: s,
+                #[cfg(feature = "devtools")]
+                epoch,
+            } => {
                 if let Some(image) = to_render_image(b) {
                     swap_image(&mut pane.frame, image, cx);
+                    #[cfg(feature = "devtools")]
+                    crate::optrace::video_received(pane, epoch);
                 }
                 if let Some(s) = s {
                     pane.glass_src = Some(s);
@@ -2043,6 +2050,8 @@ impl Rosier {
 
 impl Render for Rosier {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(feature = "devtools")]
+        crate::optrace::frame(window, cx);
         // rosier draws its own title bar (see ui::decorations).
         let csd = ui::own_titlebar(window);
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
@@ -2056,9 +2065,10 @@ impl Render for Rosier {
         };
         let help = self.show_help.then(|| self.render_help(cx));
         let sponsor = self.show_sponsor.then(|| self.render_sponsor(cx));
-        div()
-            .id("rosier")
-            .track_focus(&self.focus)
+        let root = div().id("rosier");
+        #[cfg(feature = "devtools")]
+        let root = root.child(crate::optrace::input_layer());
+        root.track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
             .relative()

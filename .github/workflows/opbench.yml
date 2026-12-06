@@ -1,0 +1,126 @@
+name: Operation latency
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number (head and base SHAs resolved from this PR)
+        required: true
+        type: string
+      rounds:
+        description: Measured rounds per flow (20 recommended)
+        required: true
+        default: '20'
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TURBOJPEG_SOURCE: vendor
+  TURBOJPEG_STATIC: '1'
+
+jobs:
+  opbench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Resolve PR revisions
+        id: revisions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          [[ "$PR" =~ ^[0-9]+$ ]] && [[ "$ROUNDS" =~ ^[0-9]+$ ]]
+          (( ROUNDS >= 1 && ROUNDS <= 100 ))
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq '"head=" + .head.sha, "base=" + .base.sha' >> "$GITHUB_OUTPUT"
+          git fetch origin "refs/pull/${PR}/head"
+
+      - name: Check out the measured head
+        env:
+          HEAD: ${{ steps.revisions.outputs.head }}
+          BASE: ${{ steps.revisions.outputs.base }}
+        run: |
+          git checkout --detach "$HEAD"
+          git worktree add --detach base-source "$BASE"
+          # Both revisions must contain instrumentation. Do not copy whole
+          # viewer files from the head into the base: that would benchmark
+          # the candidate implementation twice.
+          if [ ! -f base-source/src/optrace.rs ]; then
+            echo 'Base predates operation tracing. Establish the instrumented baseline first; this initial PR cannot compare against an uninstrumented base.' | tee bootstrap.txt
+            exit 1
+          fi
+
+      - name: Restore downloaded packages
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ~/.cache/rosier-apt
+          key: apt-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: apt-${{ runner.arch }}-
+
+      - name: Set up the build
+        id: setup
+        uses: ./.github/actions/setup-build
+
+      - name: Install the screen-test compositor and fonts
+        run: |
+          debs="${HOME}/.cache/rosier-apt"
+          mkdir -p "${debs}/partial"
+          sudo apt-get install -y --no-install-recommends \
+            -o Dir::Cache::Archives="${debs}" -o APT::Keep-Downloaded-Packages=true \
+            labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil python3-xlib fonts-noto-cjk
+          sudo rm -rf "${debs}/partial" "${debs}/lock"
+          sudo chown -R "$(id -u):$(id -g)" "${debs}"
+
+      - name: Save downloaded packages
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ~/.cache/rosier-apt
+          key: apt-${{ runner.arch }}-${{ github.run_id }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-test
+          save-if: false
+
+      - name: Build head and base with the same toolchain
+        run: |
+          mkdir -p binaries
+          cargo build --release --locked --features devtools,vendored-turbojpeg
+          cp target/release/rosier binaries/head
+          CARGO_TARGET_DIR="$PWD/target" cargo build --manifest-path base-source/Cargo.toml --release --locked --features devtools,vendored-turbojpeg
+          cp target/release/rosier binaries/base
+          python3 -m unittest discover -s scripts/bench/ops -v
+
+      - name: Run interleaved A/B flows
+        env:
+          ROUNDS: ${{ inputs.rounds }}
+        run: scripts/bench/ops/run.sh binaries/head opbench --base binaries/base --rounds "$ROUNDS"
+
+      - name: Write job summary
+        if: always()
+        run: |
+          for f in bootstrap.txt opbench/error.txt opbench/base.md opbench/new.md opbench/compare.md; do
+            if [ -f "$f" ]; then cat "$f" >> "$GITHUB_STEP_SUMMARY"; printf '\n' >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: operation-latency
+          path: |
+            opbench/*.json
+            opbench/*.md
+            opbench/error.txt
+            opbench/raw
+            bootstrap.txt
+          if-no-files-found: ignore

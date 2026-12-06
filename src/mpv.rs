@@ -65,6 +65,8 @@ struct MpvEventEndFile {
 /// What `Player::wait_event` saw.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
+    #[cfg(feature = "devtools")]
+    Seeking,
     /// A timeout, or an event rosier does not act on.
     Other,
     Shutdown,
@@ -382,6 +384,8 @@ impl Player {
             match (*ev).event_id {
                 EVENT_SHUTDOWN => Event::Shutdown,
                 EVENT_PLAYBACK_RESTART => Event::Restarted,
+                #[cfg(feature = "devtools")]
+                20 => Event::Seeking,
                 EVENT_END_FILE => {
                     let end = (*ev).data as *const MpvEventEndFile;
                     if !end.is_null() && (*end).reason == END_FILE_REASON_ERROR { Event::Failed } else { Event::Ended }
@@ -644,7 +648,7 @@ mod tests {
         let mut fewest = (usize::MAX, Vec::new());
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
-            if let Ok(crate::video::Msg::Frame(b, _)) = rx.recv_blocking() {
+            if let Ok(crate::video::Msg::Frame { image: b, .. }) = rx.recv_blocking() {
                 let row: Vec<u8> = (0..b.width).map(|x| b.pixels[(8 * b.width + x) as usize * 4 + 1]).collect();
                 let white = row.iter().filter(|&&v| v >= 250).count();
                 if white < fewest.0 {

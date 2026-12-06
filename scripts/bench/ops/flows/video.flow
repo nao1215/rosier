@@ -1,0 +1,11 @@
+library @LIB@/video
+session player 0
+session scope-folder @LIB@/video
+# tracks.mkv is the last file and lasts 30 seconds.
+key End
+op video.open key Return
+key space
+repeat 3
+  op video.seek-forward key bracketright
+  op video.seek-back key bracketleft
+end
