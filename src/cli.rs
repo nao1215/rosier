@@ -147,18 +147,15 @@ fn lock_path(db: &Path) -> Result<PathBuf> {
 
 /// Keep this file alive for the whole GUI session or CLI write. Never unlink it.
 pub fn database_lock(db: &Path, shared: bool) -> Result<File> {
-    let lock = || -> Result<File> {
-        let path = lock_path(db)?;
-        std::fs::create_dir_all(path.parent().context("lock has no parent")?)?;
-        let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
-        if shared {
-            file.try_lock_shared()?;
-        } else {
-            file.try_lock()?;
-        }
-        Ok(file)
-    };
-    lock().map_err(|e| failure(4, format!("close rosier before running this command: {e}")))
+    let path = lock_path(db)?;
+    std::fs::create_dir_all(path.parent().context("lock has no parent")?)?;
+    let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
+    let result = if shared { file.try_lock_shared() } else { file.try_lock() };
+    match result {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(failure(4, "close rosier before running this command: lock is held")),
+        Err(TryLockError::Error(e)) => Err(e.into()),
+    }
 }
 
 /// The viewer's share of the lock, held while it runs. It waits for a
@@ -192,16 +189,16 @@ fn gui_running(db: &Path) -> Result<bool> {
     let file = match OpenOptions::new().read(true).write(true).open(lock_path(db)?) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(failure(4, format!("reading DB lock: {e}"))),
+        Err(e) => return Err(anyhow::Error::from(e).context("reading DB lock")),
     };
     match file.try_lock() {
         Ok(()) => Ok(false),
         Err(TryLockError::WouldBlock) => match file.try_lock_shared() {
             Ok(()) => Ok(true), // Shared GUI owners; an exclusive CLI owner blocks both.
             Err(TryLockError::WouldBlock) => Ok(false),
-            Err(e) => Err(failure(4, e.to_string())),
+            Err(TryLockError::Error(e)) => Err(e.into()),
         },
-        Err(e) => Err(failure(4, e.to_string())),
+        Err(TryLockError::Error(e)) => Err(e.into()),
     }
 }
 

@@ -52,7 +52,8 @@ fn jpeg_exif(r: &mut impl Read) -> Option<Vec<u8>> {
         let mut b = [0; 1];
         r.read_exact(&mut b).ok()?;
         if b[0] != 0xFF {
-            return None;
+            // Match read_from_container's tolerance for stray bytes between markers.
+            continue;
         }
         // Any number of 0xFF fill bytes may come before a marker.
         let mut marker = 0xFF;
@@ -335,6 +336,46 @@ pub(crate) mod tests {
         assert_eq!((i.camera, i.exposure), (None, None), "only what the file has");
         assert_eq!(info(&without), Info::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_capture_date_after_stray_bytes_between_jpeg_segments() {
+        let mut jpeg = jpeg_taken_at("2016:02:03 10:33:36");
+        // A complete APP2 segment, then stray bytes before the dated APP1.
+        jpeg.splice(2..2, [0xFF, 0xE2, 0x00, 0x02, 0x12, 0x34]);
+        image::load_from_memory(&jpeg).expect("the JPEG still displays");
+        let old = Reader::new().read_from_container(&mut std::io::Cursor::new(&jpeg)).unwrap();
+        assert_eq!(capture_datetime(&old).unwrap().year, 2016);
+        let path = std::env::temp_dir().join(format!("rosier-exif-stray-{}.jpg", std::process::id()));
+        std::fs::write(&path, &jpeg).unwrap();
+        let date = taken(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(date, Some(1_454_495_616));
+    }
+
+    #[test]
+    fn stray_jpeg_bytes_are_skipped_without_reading_past_sos_eoi_or_eof() {
+        // Supply a long gap without allocating it, and reject large read requests.
+        struct SmallReads<R>(R);
+        impl<R: Read> Read for SmallReads<R> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                assert!(buf.len() <= 2, "marker search must use bounded reads");
+                self.0.read(buf)
+            }
+        }
+        for marker in [0xDA, 0xD9] {
+            let stream = std::io::Cursor::new([0xFF, 0xD8])
+                .chain(std::io::repeat(0x12).take(1024 * 1024))
+                .chain(std::io::Cursor::new([0xFF, marker, 0x42]));
+            let mut stream = SmallReads(stream);
+            assert!(jpeg_exif(&mut stream).is_none());
+            let mut next = [0];
+            stream.read_exact(&mut next).unwrap();
+            assert_eq!(next, [0x42], "stop immediately at SOS/EOI");
+        }
+        let mut eof = std::io::Cursor::new([0xFF, 0xD8, 0x12, 0x34]);
+        assert!(jpeg_exif(&mut eof).is_none());
+        assert_eq!(eof.position(), 4, "consume the gap up to EOF");
     }
 
     #[test]
