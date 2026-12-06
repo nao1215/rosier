@@ -21,10 +21,12 @@ fn sample(v: &[Entry], n: usize) -> Vec<Entry> {
 }
 
 fn generic(e: &Entry) -> Result<()> {
-    let img = image::open(&e.path)?.into_rgba8();
-    let (w, h) = img.dimensions();
-    thumb::fit(crate::turbo::Bgra { width: w, height: h, pixels: img.into_raw() }, THUMB_PX)?;
-    Ok(())
+    crate::decoder::guard(&e.path, || {
+        let img = image::open(&e.path)?.into_rgba8();
+        let (w, h) = img.dimensions();
+        thumb::fit(crate::turbo::Bgra { width: w, height: h, pixels: img.into_raw() }, THUMB_PX)?;
+        Ok(())
+    })
 }
 
 fn turbo_path(e: &Entry) -> Result<()> {
@@ -44,7 +46,7 @@ fn bench(root: &Path, n: usize) -> Result<()> {
             min_mp == 0.0
                 || std::fs::read(&e.path)
                     .ok()
-                    .and_then(|d| crate::turbo::dimensions(&d).ok())
+                    .and_then(|d| crate::decoder::guard(&e.path, || crate::turbo::dimensions(&d)).ok())
                     .is_some_and(|(w, h)| (w as f64 * h as f64) / 1e6 >= min_mp)
         })
         .collect();

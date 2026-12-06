@@ -31,6 +31,7 @@ gpui = "0.2.2"
 image = "0.25.10"
 jwalk = "0.9.0"
 libloading = "0.9.1"
+log = "0.4.35"
 mimalloc = "0.1.52"
 libmimalloc-sys = { version = "0.1.49", features = ["extended"] }
 rayon = "1.12.0"
