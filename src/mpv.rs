@@ -493,6 +493,10 @@ pub fn grab_frame(path: &std::path::Path, start: &str, max_long: u32) -> Result<
 /// upright by its rotation tag). For the viewer (`viewer`), the decoder
 /// uses every core; thumbnails, made many at a time, use one each.
 pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
+    crate::decoder::guard(path, || grab_inner(path, start, max_long, viewer))
+}
+
+fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
     // HEIC is HEVC, which GPUs decode several times faster than software
     // (4K: 0.13 s against 0.66 s). AV1 stills (AVIF) were slower on the GPU.
     let heif = path
@@ -568,6 +572,10 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) ->
 
 /// The length of the video at `path` in seconds, read without decoding.
 pub fn probe_duration(path: &std::path::Path) -> Result<f64> {
+    crate::decoder::guard(path, || probe_duration_inner(path))
+}
+
+fn probe_duration_inner(path: &std::path::Path) -> Result<f64> {
     let p =
         Player::new(&[("pause", "yes"), ("audio", "no"), ("sid", "no"), ("hwdec", "no"), ("vd-lavc-threads", "1")])?;
     p.command(&["loadfile", &path.to_string_lossy()])?;

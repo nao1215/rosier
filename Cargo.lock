@@ -4980,6 +4980,7 @@ dependencies = [
  "libloading 0.9.1",
  "libmimalloc-sys",
  "libwebp-sys",
+ "log",
  "mimalloc",
  "mio",
  "moxcms",

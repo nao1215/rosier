@@ -221,6 +221,13 @@ enum DecodeFor {
 
 fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
     let data = crate::book::read(&e.path)?;
+    // A decoder that panics (tiff 0.11.3 asserts on tiled TIFFs with
+    // separate color planes) leaves this one file unreadable, nothing more.
+    // mpv is no fallback there: FFmpeg decodes those files to black.
+    crate::decoder::guard(&e.path, || decode_still_data(e, purpose, &data))
+}
+
+fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decoded> {
     if data.is_empty() {
         bail!("empty file");
     }
@@ -232,7 +239,7 @@ fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
         Ok(Decoded::still(b, full))
     };
     if data.starts_with(&[0xFF, 0xD8])
-        && let Ok((w, h)) = turbo::dimensions(&data)
+        && let Ok((w, h)) = turbo::dimensions(data)
     {
         let min_long = match purpose {
             DecodeFor::Viewer { max_long, .. } => max_long,
@@ -241,9 +248,9 @@ fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
                 (side as u64 * long as u64).div_ceil(short as u64) as u32
             }
         };
-        if let Ok(b) = turbo::decode_scaled(&data, min_long) {
-            let b = crate::icc::correct(&data, b);
-            let orientation = orient::jpeg_orientation(&data);
+        if let Ok(b) = turbo::decode_scaled(data, min_long) {
+            let b = crate::icc::correct(data, b);
+            let orientation = orient::jpeg_orientation(data);
             // Orientations 5 to 8 turn the picture a quarter.
             let full = if orientation >= 5 { (h, w) } else { (w, h) };
             return still(orient::apply(b, orientation), full);
@@ -253,27 +260,27 @@ fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
         DecodeFor::Viewer { max_long, .. } => max_long,
         DecodeFor::Square(side) => side * 2,
     };
-    if let Some(b) = decode_other(e, &data, min_long) {
+    if let Some(b) = decode_other(e, data, min_long) {
         let (b, full) = b?;
         return still(b, full);
     }
-    if crate::formats::is_webp(&data)
-        && let Some(r) = crate::formats::decode_webp(&data, min_long)
+    if crate::formats::is_webp(data)
+        && let Some(r) = crate::formats::decode_webp(data, min_long)
     {
         let (b, full) = r?;
-        let (b, full) = orient::webp_upright(&data, crate::icc::correct(&data, b), full);
+        let (b, full) = orient::webp_upright(data, crate::icc::correct(data, b), full);
         return still(b, full);
     }
     let _slot = HEAVY.enter();
     if let DecodeFor::Viewer { max_long, all_frames } = purpose {
-        if !all_frames && let Ok(Some((image, full))) = crate::anim::first(&data, max_long) {
+        if !all_frames && let Ok(Some((image, full))) = crate::anim::first(data, max_long) {
             return Ok(Decoded { image, full, frames: Vec::new(), more: true });
         }
-        if let Ok(Some(a)) = crate::anim::decode(&data, max_long) {
+        if let Ok(Some(a)) = crate::anim::decode(data, max_long) {
             return Ok(Decoded { image: a.frames[0].0.clone(), full: a.full, frames: a.frames, more: false });
         }
     }
-    let b = decode_generic(&data)?;
+    let b = decode_generic(data)?;
     let full = (b.width, b.height);
     still(b, full)
 }
@@ -390,11 +397,15 @@ fn write_cache(path: &Path, jpeg: &[u8]) -> Result<()> {
 /// The cached thumbnail, if there is one. Cheap: one small JPEG decode.
 pub fn cached(e: &Entry, side: u32) -> Option<Bgra> {
     let data = fs::read(cache_path(e, side)).ok()?;
-    turbo::decode_scaled(&data, u32::MAX).ok()
+    crate::decoder::guard(&e.path, || turbo::decode_scaled(&data, u32::MAX)).ok()
 }
 
 /// Generates a thumbnail and stores it in the cache.
 pub fn make(e: &Entry, side: u32) -> Result<Bgra> {
+    crate::decoder::guard(&e.path, || make_inner(e, side))
+}
+
+fn make_inner(e: &Entry, side: u32) -> Result<Bgra> {
     let b = generate(e, side)?;
     let jpeg = turbo::encode(&b, 82)?;
     // A failed cache write only costs speed next time.
@@ -500,6 +511,34 @@ mod tests {
 mod orientation_tests {
     use super::*;
     use crate::library::tests::entry;
+
+    #[test]
+    fn tiled_planar_tiff_is_unreadable_instead_of_a_panic() {
+        let dir = cache_root().join("planar-tiff");
+        fs::create_dir_all(&dir).unwrap();
+        for bits in [8, 16] {
+            let data = crate::test_tiff::tiled_planar(bits);
+            let path = dir.join(format!("{bits}.tif"));
+            fs::write(&path, &data).unwrap();
+            // The generated fixture exercises the actual upstream assertion.
+            let error = crate::decoder::guard(&path, || decode_generic(&data)).err().unwrap();
+            assert!(error.is::<crate::decoder::DecoderPanic>(), "{error}");
+            let e = entry(1, path.to_str().unwrap(), Kind::Image, data.len() as u64, 1);
+            for decode in [decode_image, decode_first] {
+                let error = decode(&e, 9).err().expect("an unreadable file, not a crash");
+                assert!(error.is::<crate::decoder::DecoderPanic>(), "{error}");
+            }
+            assert!(make(&e, 9).is_err());
+            // A page inside a book is unreadable the same way, and the
+            // archive stays usable for its other pages.
+            let book = dir.join(format!("{bits}.cbz"));
+            crate::book::tests::zip_of(&book, &[("page.tif", &data), ("next.txt", b"still readable")]);
+            let page = entry(2, book.join("page.tif").to_str().unwrap(), Kind::Image, 0, 0);
+            assert!(decode_image(&page, 9).err().unwrap().is::<crate::decoder::DecoderPanic>());
+            assert_eq!(crate::book::read(&book.join("next.txt")).unwrap(), b"still readable");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn characterization_viewer_and_square_keep_distinct_decode_sizes() {

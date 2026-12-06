@@ -10,6 +10,33 @@ use crate::app::{Rosier, Screen};
 use crate::library::{KindFilter, Scope, SortBy};
 use crate::mpv::TrackKind;
 
+#[gpui::test]
+fn tiled_planar_tiff_opened_directly_finishes(cx: &mut TestAppContext) {
+    let dir = TempDir::new("planar-tiff-open");
+    let path = dir.0.join("image.tif");
+    std::fs::write(&path, crate::test_tiff::tiled_planar(8)).unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![path]);
+    assert!(h.wait_for(|r| (r.panes[0].frame.is_some() || r.panes[0].error.is_some()).then_some(())).is_some());
+}
+
+#[gpui::test]
+fn tiled_planar_tiff_finishes_and_other_images_still_open(cx: &mut TestAppContext) {
+    let dir = TempDir::new("planar-tiff");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("a.tif"), crate::test_tiff::tiled_planar(8)).unwrap();
+    picture(&src.join("b.png"), 32, 32, 1);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.thumbs.pending == 0).then_some(())).is_some());
+    assert!(h.read(|r| r.thumbs.get(0).is_some() || r.thumbs.failed(0)));
+    assert!(h.read(|r| r.thumbs.get(1).is_some()));
+    h.update(|r, cx| r.open(0, cx));
+    assert!(h.wait_for(|r| (r.panes[0].frame.is_some() || r.panes[0].error.is_some()).then_some(())).is_some());
+    h.update(|r, cx| r.open(1, cx));
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.panes[0].error.is_none()));
+}
+
 /// A temporary folder removed when dropped.
 struct TempDir(PathBuf);
 

@@ -42,7 +42,7 @@ fn open(path: &Path) -> Result<std::sync::Arc<std::sync::Mutex<Archive>>> {
     let md = std::fs::metadata(path).with_context(|| format!("open {}", path.display()))?;
     let key: Key = (path.to_path_buf(), md.len(), md.modified().ok());
     let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(k) = open.iter().position(|(k, _)| *k == key) {
+    if let Some(k) = open.iter().position(|(k, a)| *k == key && !a.is_poisoned()) {
         let hit = open.remove(k);
         let a = hit.1.clone();
         open.push(hit);
@@ -61,8 +61,12 @@ fn open(path: &Path) -> Result<std::sync::Arc<std::sync::Mutex<Archive>>> {
 /// The pages of the book at `path`, in reading order: an EPUB's spine, or
 /// the archive's pictures in natural name order.
 pub fn pages(path: &Path) -> Result<Vec<String>> {
+    crate::decoder::guard(path, || pages_inner(path))
+}
+
+fn pages_inner(path: &Path) -> Result<Vec<String>> {
     let z = open(path)?;
-    let mut z = z.lock().unwrap_or_else(|e| e.into_inner());
+    let mut z = z.lock().map_err(|_| anyhow::anyhow!("archive decoder previously failed"))?;
     let z = &mut *z;
     let names: Vec<String> = z.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
     if let Some(order) = epub_order(z, &names) {
@@ -115,8 +119,12 @@ pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
 
 /// The bytes of page `name` of the book at `path`.
 fn read_page(path: &Path, name: &str) -> Result<Vec<u8>> {
+    crate::decoder::guard(&path.join(name), || read_page_inner(path, name))
+}
+
+fn read_page_inner(path: &Path, name: &str) -> Result<Vec<u8>> {
     let z = open(path)?;
-    let mut z = z.lock().unwrap_or_else(|e| e.into_inner());
+    let mut z = z.lock().map_err(|_| anyhow::anyhow!("archive decoder previously failed"))?;
     let mut f = z.by_name(name)?;
     if f.size() > PAGE_MAX {
         bail!("page too large");
@@ -479,6 +487,23 @@ pub(crate) mod tests {
         ));
         std::fs::create_dir_all(&p).unwrap();
         Dir(p)
+    }
+
+    #[test]
+    fn a_poisoned_archive_is_reopened_before_the_next_read() {
+        let d = dir();
+        let path = d.path().join("poisoned.cbz");
+        zip_of(&path, &[("page.jpg", b"page")]);
+        let archive = open(&path).unwrap();
+        let result = crate::decoder::guard::<()>(&path, || {
+            let _decoder = archive.lock().unwrap();
+            panic!("archive decode failed");
+        });
+        assert!(result.is_err());
+        assert!(archive.is_poisoned());
+        assert_eq!(pages(&path).unwrap(), ["page.jpg"]);
+        assert_eq!(read_page(&path, "page.jpg").unwrap(), b"page");
+        assert!(!open(&path).unwrap().is_poisoned());
     }
 
     #[test]

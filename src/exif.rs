@@ -12,6 +12,10 @@ use exif::{In, Reader, Tag, Value};
 /// the camera's clock (time zones are not known for most photos, so this
 /// only orders pictures). None when it has no such date.
 pub fn taken(path: &Path) -> Option<i64> {
+    crate::decoder::guard(path, || Ok(taken_inner(path))).ok().flatten()
+}
+
+fn taken_inner(path: &Path) -> Option<i64> {
     let exif = read(path)?;
     capture_datetime(&exif).filter(|d| d.year >= 1900 && d.month >= 1 && d.day >= 1).map(|d| {
         let days = days_from_civil(i64::from(d.year), i64::from(d.month), i64::from(d.day));
@@ -94,6 +98,10 @@ pub struct Info {
 /// Reads the panel's lines from the picture at `path`; empty when it has
 /// no Exif.
 pub fn info(path: &Path) -> Info {
+    crate::decoder::guard(path, || Ok(info_inner(path))).unwrap_or_default()
+}
+
+fn info_inner(path: &Path) -> Info {
     let Some(exif) = read(path) else {
         return Info::default();
     };

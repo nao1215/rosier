@@ -8,6 +8,7 @@ mod bench;
 mod book;
 mod cli;
 mod db;
+mod decoder;
 mod desktop;
 mod dirs;
 mod exif;
@@ -32,6 +33,8 @@ mod pixels;
 mod render_images;
 mod session;
 mod strip;
+#[cfg(test)]
+mod test_tiff;
 mod theme;
 mod thumb;
 mod thumbcache;
@@ -138,6 +141,7 @@ fn trim_memory() {
 }
 
 fn main() -> std::process::ExitCode {
+    env_logger::init();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     // Argument errors in JSON mode still produce one JSON value.
     let json = matches!(args.first().and_then(|s| s.to_str()), Some("list" | "scan" | "info"))
@@ -168,7 +172,6 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
         Command::Bench(cmd, args) => {
             optrace::init()?;
             trim_memory();
-            env_logger::init();
             return bench::run_command(&cmd, args).map(|()| 0);
         }
         Command::Cli(command) => return Ok(cli::run(&command)),
@@ -179,7 +182,6 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     #[cfg(feature = "devtools")]
     optrace::init()?;
     trim_memory();
-    env_logger::init();
 
     // Before gpui starts: its window takes about as long as the decode.
     let mut early = viewer::Early::start(&initial);
