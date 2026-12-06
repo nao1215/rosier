@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `rosier add PATH...` registers existing folders without opening the viewer or scanning files; adding a parent keeps its child sources' records.
+- `rosier remove PATH...` unregisters folders and reports the stars, favorites and watch records removed with them. `--dry-run` shows the counts without removing anything; media files stay on disk.
+- `rosier list [--json]` lists registered folders with present and missing item counts, including while the viewer is open.
+- `rosier scan [PATH...] [--json]` updates all sources or the registered paths given, reporting added, changed and newly missing files for each source, and the folders or files it could not read.
+- `rosier info [--json]` reports the version, platform, storage paths, database counts, cache usage, libmpv availability and whether the viewer is using the database. It does not create a database.
 - A ? button in the title bar opens the keyboard shortcuts, which only the ? key opened before.
 - A video's player bar has a speed button (1×): a click opens the speeds from 0.25× to 4×. It lights up when the speed is not normal. In a narrow pane it is left out with the sound controls, and the speed shows as before when it is not normal.
 - The first screen shows rosier's icon, and the place to drop folders has a clear dashed edge and a folder in the middle.
@@ -16,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `add`, `remove`, `list`, `scan`, `info` and `install-desktop` are command names: a folder with the same name must be opened as `./add`, for example. Unknown options and unknown bare names that are not existing paths now return exit code 2.
+- `add`, `remove` and `scan` stop with exit code 4 while rosier runs on the same database, and rosier started during one of them waits for it to finish: the viewer does not reread a database changed under it.
 - A slideshow in vertical scroll moves the pages down steadily, a pane's height per interval, instead of jumping most of a screen each beat. At the end of a book it waits one interval, then goes on to the next item.
 - The wheel scrolls a column of pages a third as far: about 120 pixels a notch, where it was about 360.
 - Corners and spacing follow a few fixed sizes: buttons, check boxes and badges lost odd radii, the sidebar's rows line up with its headings, and the file details panel lines up with the button that opens it.
@@ -24,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Files in a folder that cannot be read (no permission, an I/O error) are no longer marked missing on a rescan, which hid them and dropped them from the library; they stay as they were, and the rest of the folder is still indexed. A file deleted while the folder is read is simply gone. A source folder that is not there at all (a disk taken out) still hides its items until it is back.
 - An MPEG-TS video with a single keyframe plays from the start, where it showed nothing.
 - Reducing the split closes menus belonging to panes that went away, where an open fit or book menu could crash the viewer.
 - A book still opening when files before it disappear keeps opening the same book, where the changed list could make it crash.

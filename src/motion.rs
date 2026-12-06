@@ -214,6 +214,7 @@ pub(crate) mod tests {
         // The library lists the Live Photo once, as its still.
         std::fs::write(dir.join("clip.mov"), &mp4).unwrap();
         let names: Vec<String> = crate::media::scan(&dir)
+            .entries
             .iter()
             .map(|e| e.path.file_name().unwrap().to_string_lossy().into_owned())
             .collect();

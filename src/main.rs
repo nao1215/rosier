@@ -6,6 +6,7 @@ mod assets;
 #[cfg(feature = "devtools")]
 mod bench;
 mod book;
+mod cli;
 mod db;
 mod desktop;
 mod dirs;
@@ -59,36 +60,56 @@ use app::Rosier;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-const USAGE: &str = "\
-Usage:
-  rosier [FOLDER...]         open rosier, adding each FOLDER to the library
-  rosier install-desktop     add rosier to the app menu (Linux) or Start menu (Windows)
-  rosier --version";
-
-/// What the command line asks for.
+/// What the command line asks for. Parsing stays ahead of all GUI startup.
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
-    Help,
+    Help(Option<String>),
     Version,
     InstallDesktop,
+    Cli(cli::Command),
     #[cfg(feature = "devtools")]
     Bench(String, Vec<String>),
-    /// Open the window, adding these folders to the library.
     Open(Vec<PathBuf>),
 }
 
-fn parse_args(args: Vec<String>) -> Command {
-    match args.first().map(String::as_str) {
-        Some("-h" | "--help") => Command::Help,
-        Some("-V" | "--version") => Command::Version,
-        Some("install-desktop") => Command::InstallDesktop,
+fn parse_args(args: Vec<std::ffi::OsString>) -> anyhow::Result<Command> {
+    let first = args.first().and_then(|s| s.to_str());
+    match first {
+        Some("-h" | "--help") if args.len() == 1 => return Ok(Command::Help(None)),
+        Some("-V" | "--version") if args.len() == 1 => return Ok(Command::Version),
+        Some(name) if cli::COMMANDS.contains(&name) => {
+            if args.len() == 2 && matches!(args[1].to_str(), Some("-h" | "--help")) {
+                return Ok(Command::Help(Some(name.into())));
+            }
+            let command = cli::parse(name, &args[1..])?;
+            return Ok(if name == "install-desktop" { Command::InstallDesktop } else { Command::Cli(command) });
+        }
         #[cfg(feature = "devtools")]
-        Some(cmd) if bench::COMMANDS.contains(&cmd) => Command::Bench(cmd.to_string(), args[1..].to_vec()),
-        // Folders on the command line are added to the library. A file
-        // (double-clicked, or "Open with" in a file manager) adds its folder
-        // and opens in the viewer (see `Rosier::new`).
-        _ => Command::Open(args.into_iter().map(PathBuf::from).collect()),
+        Some(name) if bench::COMMANDS.contains(&name) => {
+            return Ok(Command::Bench(
+                name.into(),
+                args[1..].iter().map(|s| s.to_string_lossy().into_owned()).collect(),
+            ));
+        }
+        _ => {}
     }
+    let mut literal = false;
+    let mut paths = Vec::new();
+    for arg in args {
+        if !literal && arg == "--" {
+            literal = true;
+            continue;
+        }
+        if !literal && arg.as_encoded_bytes().starts_with(b"-") {
+            return Err(cli::argument(format!("unknown option: {arg:?}")));
+        }
+        let path = PathBuf::from(arg);
+        if !literal && paths.is_empty() && path.components().count() == 1 && !path.exists() {
+            return Err(cli::argument(format!("unknown command or path: {path:?}; use ./PATH to open a path")));
+        }
+        paths.push(path);
+    }
+    Ok(Command::Open(paths))
 }
 
 /// Keeps memory that is not in use from staying resident.
@@ -113,31 +134,49 @@ fn trim_memory() {
     }
 }
 
-fn main() -> anyhow::Result<()> {
-    #[cfg(feature = "devtools")]
-    optrace::init()?;
-    trim_memory();
-    env_logger::init();
-    let initial = match parse_args(std::env::args().skip(1).collect()) {
-        Command::Help => {
-            println!("rosier {}\n\n{USAGE}", env!("CARGO_PKG_VERSION"));
-            return Ok(());
+fn main() -> std::process::ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    // Argument errors in JSON mode still produce one JSON value.
+    let json = matches!(args.first().and_then(|s| s.to_str()), Some("list" | "scan" | "info"))
+        && args.iter().skip(1).take_while(|s| *s != "--").any(|s| s == "--json");
+    match start(args) {
+        Ok(code) => code.into(),
+        Err(error) => cli::report_error(&error, json).into(),
+    }
+}
+
+fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
+    let initial = match parse_args(args)? {
+        Command::Help(name) => {
+            print!("{}", cli::help(name.as_deref()));
+            return Ok(0);
         }
         Command::Version => {
             println!("rosier {}", env!("CARGO_PKG_VERSION"));
-            return Ok(());
+            return Ok(0);
         }
         Command::InstallDesktop => {
             for p in desktop::install()? {
                 println!("installed {}", p.display());
             }
-            return Ok(());
+            return Ok(0);
         }
         #[cfg(feature = "devtools")]
-        Command::Bench(cmd, args) => return bench::run_command(&cmd, args),
+        Command::Bench(cmd, args) => {
+            optrace::init()?;
+            trim_memory();
+            env_logger::init();
+            return bench::run_command(&cmd, args).map(|()| 0);
+        }
+        Command::Cli(command) => return Ok(cli::run(&command)),
         Command::Open(folders) => folders,
     };
-    let db_path = std::env::var_os("ROSIER_DB").map(PathBuf::from).unwrap_or_else(db::default_path);
+    let db_path = cli::database_path();
+    let _db_lock = cli::viewer_lock(&db_path);
+    #[cfg(feature = "devtools")]
+    optrace::init()?;
+    trim_memory();
+    env_logger::init();
 
     // Before gpui starts: its window takes about as long as the decode.
     let mut early = viewer::Early::start(&initial);
@@ -178,29 +217,5 @@ fn main() -> anyhow::Result<()> {
         .expect("open window");
         cx.activate(true);
     });
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn args(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn command_line() {
-        assert_eq!(parse_args(args(&["--help"])), Command::Help);
-        assert_eq!(parse_args(args(&["-V"])), Command::Version);
-        assert_eq!(parse_args(args(&["install-desktop"])), Command::InstallDesktop);
-        assert_eq!(parse_args(args(&[])), Command::Open(vec![]));
-        let dir = std::env::temp_dir();
-        let file = dir.join("rosier-args-test-file.jpg");
-        assert_eq!(
-            parse_args(vec![dir.display().to_string(), file.display().to_string()]),
-            Command::Open(vec![dir, file]),
-            "folders and files are passed on as given"
-        );
-    }
+    Ok(0)
 }

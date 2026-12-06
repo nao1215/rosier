@@ -34,7 +34,7 @@ fn turbo_path(e: &Entry) -> Result<()> {
 
 fn bench(root: &Path, n: usize) -> Result<()> {
     let t = Instant::now();
-    let entries = media::scan(root);
+    let entries = media::scan(root).entries;
     let imgs: Vec<_> = entries.iter().filter(|e| e.kind == Kind::Image && e.is_jpeg()).cloned().collect();
     println!("scan: {} entries ({} jpeg) in {:.0} ms", entries.len(), imgs.len(), t.elapsed().as_secs_f64() * 1e3);
     let min_mp: f64 = std::env::var("ROSIER_MIN_MP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -80,7 +80,7 @@ fn bench(root: &Path, n: usize) -> Result<()> {
 fn warm(root: &Path) -> Result<()> {
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
     let t = Instant::now();
-    let entries = media::scan(root);
+    let entries = media::scan(root).entries;
     println!("scan: {} entries in {:.0} ms", entries.len(), t.elapsed().as_secs_f64() * 1e3);
     for kind in [Kind::Image, Kind::Video] {
         let list: Vec<_> = entries.iter().filter(|e| e.kind == kind).collect();
@@ -106,7 +106,7 @@ fn warm(root: &Path) -> Result<()> {
 
 /// `rosier failures <dir>`: group thumbnail errors by message.
 fn failures(root: &Path) -> Result<()> {
-    let entries = media::scan(root);
+    let entries = media::scan(root).entries;
     let errs: Vec<String> = entries
         .par_iter()
         .filter_map(|e| {
@@ -179,7 +179,7 @@ fn decode(long: u32, files: &[String]) -> Result<()> {
 /// rate and CPU use. No window is opened.
 fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
     use crate::video::{Msg, Video};
-    let mut vids: Vec<_> = media::scan(root).into_iter().filter(|e| e.kind == Kind::Video).collect();
+    let mut vids: Vec<_> = media::scan(root).entries.into_iter().filter(|e| e.kind == Kind::Video).collect();
     vids.sort_by_key(|e| std::cmp::Reverse(e.size));
     let picked: Vec<_> = vids.into_iter().take(panes).collect();
     let cpu = |who| {
@@ -278,6 +278,7 @@ fn index(root: &Path) -> Result<()> {
     use crate::db;
     use std::time::Instant;
     let db_path = std::env::var_os("ROSIER_DB").map(std::path::PathBuf::from).unwrap_or_else(db::default_path);
+    let _lock = crate::cli::database_lock(&db_path, false)?;
     let mut conn = db::open(&db_path)?;
     db::add_source(&conn, root)?;
     for src in db::sources(&conn)? {
