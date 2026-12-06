@@ -54,6 +54,6 @@ pub(crate) fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
 /// the call site so ownership stays explicit.
 pub(crate) fn clear_image(image: Option<Arc<RenderImage>>, cx: &mut gpui::App) {
     if let Some(image) = image {
-        cx.drop_image(image, None);
+        drop_images(vec![image], cx);
     }
 }

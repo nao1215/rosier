@@ -400,7 +400,7 @@ impl Rosier {
                 && !p.ready.iter().any(|k| Arc::ptr_eq(&k.image, &o))
                 && !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &o))
             {
-                cx.drop_image(o, None);
+                drop_images(vec![o], cx);
             }
         }
     }
@@ -1123,7 +1123,7 @@ impl Rosier {
                     let Ok(page) = res else { return };
                     p.aspects.insert(path, page.full.1 as f32 / page.full.0.max(1) as f32);
                     if this.strip_at(ix).is_none() {
-                        cx.drop_image(page.image, None);
+                        drop_images(vec![page.image], cx);
                         return;
                     }
                     let strip = &mut this.panes[ix].strip;
