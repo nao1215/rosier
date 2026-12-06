@@ -189,6 +189,10 @@ fn broken_pictures_are_refused_without_a_panic_or_a_hang() {
             files.push(path);
         }
     }
+    // The first SVG loads the system fonts once per process, which took
+    // about 11 s on the Windows runner: do it before anything is timed.
+    let svg = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/still.svg");
+    thumb::decode_image(&entry(0, svg.to_str().unwrap(), Kind::Image, 1, 1), 64).unwrap();
     // Hung decoders deliberately occupy these workers until the helper
     // deadline. Keep them off Rayon's global pool: concurrent library/UI
     // tests use jwalk, which reports a busy global pool as a scan error.
