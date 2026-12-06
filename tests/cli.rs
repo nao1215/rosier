@@ -269,11 +269,13 @@ fn paths_with_controls_and_non_utf8_round_trip_and_symlinks_share_locks() {
     let result = Command::new(env!("CARGO_BIN_EXE_rosier")).arg("scan").env("ROSIER_DB", &alias).output().unwrap();
     assert_eq!(result.status.code(), Some(4));
     drop(lock);
+    // Linux file systems take any bytes; APFS refuses names that are not UTF-8.
     let bytes = s.root.join(std::ffi::OsString::from_vec(b"nonutf8-\xff".to_vec()));
-    std::fs::create_dir(&bytes).unwrap();
-    s.run(&["add".as_ref(), bytes.as_os_str()], 0);
-    s.run(&["scan".as_ref(), bytes.as_os_str()], 0);
-    s.run(&["remove".as_ref(), bytes.as_os_str()], 0);
+    if std::fs::create_dir(&bytes).is_ok() {
+        s.run(&["add".as_ref(), bytes.as_os_str()], 0);
+        s.run(&["scan".as_ref(), bytes.as_os_str()], 0);
+        s.run(&["remove".as_ref(), bytes.as_os_str()], 0);
+    }
 }
 
 #[test]
