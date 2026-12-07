@@ -117,20 +117,28 @@ pub fn help(name: Option<&str>) -> String {
     detail.to_string()
 }
 
+/// The library database: ROSIER_DB, or rosier's data folder. On Windows,
+/// until the viewer has copied it there, the library earlier versions kept
+/// elsewhere (see `dirs::legacy_rosier_data`), so commands read it in place.
 pub fn database_path() -> PathBuf {
     std::env::var_os("ROSIER_DB").map(PathBuf::from).unwrap_or_else(|| {
-        let path = db::default_path();
-        // Earlier versions kept the library in the temporary folder on
-        // Windows (or under HOME when Git Bash set one): moved over once.
-        if let Some(dir) = path.parent() {
-            match crate::dirs::move_library(&crate::dirs::legacy_rosier_data(), dir) {
-                Ok(Some(from)) => eprintln!("rosier: moved the library from {} to {}", from.display(), dir.display()),
-                Ok(None) => {}
-                Err(e) => eprintln!("rosier: could not move the library to {}: {e}", dir.display()),
-            }
-        }
-        path
+        crate::dirs::library_in(&crate::dirs::legacy_rosier_data(), &crate::dirs::rosier_data()).join("rosier.db")
     })
+}
+
+/// For the viewer: brings a library earlier versions kept elsewhere on
+/// Windows into rosier's data folder first, once (see `dirs::copy_library`).
+/// When that fails it says why and the library is used where it is.
+pub fn viewer_database_path() -> PathBuf {
+    if std::env::var_os("ROSIER_DB").is_none() {
+        let dir = crate::dirs::rosier_data();
+        match crate::dirs::copy_library(&crate::dirs::legacy_rosier_data(), &dir) {
+            Ok(Some(from)) => eprintln!("rosier: copied the library from {} to {}", from.display(), dir.display()),
+            Ok(None) => {}
+            Err(e) => eprintln!("rosier: could not copy the library to {}: {e:#}", dir.display()),
+        }
+    }
+    database_path()
 }
 
 /// Resolve existing ancestors too, so relative names and symlinks share a lock.

@@ -84,10 +84,6 @@ CREATE TABLE IF NOT EXISTS playlist_item (
 );
 ";
 
-pub fn default_path() -> PathBuf {
-    crate::dirs::rosier_data().join("rosier.db")
-}
-
 pub fn open(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
@@ -530,7 +526,7 @@ mod tests {
 
     #[test]
     fn the_database_lives_in_a_rosier_folder() {
-        assert!(default_path().ends_with("rosier/rosier.db"), "{}", default_path().display());
+        assert!(crate::dirs::rosier_data().join("rosier.db").ends_with("rosier/rosier.db"));
     }
 
     #[test]

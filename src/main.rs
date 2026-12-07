@@ -187,7 +187,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
         Command::Cli(command) => return Ok(cli::run(&command)),
         Command::Open(folders) => folders,
     };
-    let db_path = cli::database_path();
+    let db_path = cli::viewer_database_path();
     let _db_lock = cli::viewer_lock(&db_path);
     #[cfg(feature = "devtools")]
     optrace::init()?;
