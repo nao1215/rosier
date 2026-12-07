@@ -46,6 +46,7 @@ pane-error = 无法播放此文件
 pane-secs = { $n } 秒
 
 status-thumbs = 正在生成缩略图（{ $n }）
+status-scanning = 正在检查文件夹…
 status-rescan = 已重新扫描：新增 { $added }，移除 { $gone }
 status-source-missing = 找不到“{ $name }”
 status-source-unreadable = “{ $name }”的部分内容无法读取（{ $n } 个）

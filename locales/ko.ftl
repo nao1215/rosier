@@ -46,6 +46,7 @@ pane-error = 이 파일을 재생할 수 없습니다
 pane-secs = { $n }초
 
 status-thumbs = 썸네일 만드는 중({ $n })
+status-scanning = 폴더 확인 중…
 status-rescan = 다시 스캔함: 새 항목 { $added }개, 사라진 항목 { $gone }개
 status-source-missing = “{ $name }”을(를) 찾을 수 없음
 status-source-unreadable = “{ $name }”의 일부를 읽을 수 없음({ $n }개)

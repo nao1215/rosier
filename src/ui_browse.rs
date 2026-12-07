@@ -624,7 +624,10 @@ impl Rosier {
             Scope::Folder(p) => grid::folder_title(p, &self.lib.sources).split(" / ").map(String::from).collect(),
         };
         let last = crumbs.len().saturating_sub(1);
-        let mut title = div().flex().flex_row().items_center().gap_1().min_w_0().flex_shrink().overflow_hidden();
+        // The list's name keeps its room (up to 40% of the bar); the words
+        // after it give way first.
+        let mut title =
+            div().flex().flex_row().items_center().gap_1().flex_none().max_w(gpui::relative(0.4)).overflow_hidden();
         for (k, c) in crumbs.into_iter().enumerate() {
             if k > 0 {
                 title = title.child(icon(Icon::Chevron, 12.0, theme::text_faint()));
@@ -637,18 +640,7 @@ impl Rosier {
                     .child(c),
             );
         }
-        let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
-        if self.thumbs.pending > 0 {
-            meta.push(tf("status.thumbs", &[("n", self.thumbs.pending.to_string())]));
-        }
-        if !self.loaded {
-            meta.push(t("grid.loading").into());
-        }
-        // What the last rescan found (files added or gone while running),
-        // or why reading the library failed.
-        if let Some(note) = &self.sync_note {
-            meta.push(note.clone());
-        }
+        let meta = self.status_meta();
         let toggle = button("sidebar-toggle")
             .tooltip(crate::ui::tip(t("help.sidebar")))
             .h(px(24.0))
@@ -709,7 +701,8 @@ impl Rosier {
             .text_color(theme::text_dim())
             .child(toggle)
             .child(title)
-            .child(div().flex_none().text_color(theme::text_faint()).child(meta.join(" · ")))
+            // A long file name gives way (cut with "…"), not the controls.
+            .child(div().flex_shrink().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow())
             .child(sort_ctl)
             .child(size_ctl)
@@ -862,6 +855,34 @@ impl Rosier {
         }
         let tiles: Vec<AnyElement> = items.iter().map(|&i| self.tile(i, cx)).collect();
         div().flex().flex_row().px(px(theme::GRID_PAD)).pb(px(theme::TILE_GAP)).children(tiles).into_any_element()
+    }
+
+    /// The status bar's words after the list's name: how many files, the
+    /// selected one, and what is still going on.
+    pub(crate) fn status_meta(&self) -> Vec<String> {
+        let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
+        // The selected file, so the keys need no pointer to say what is
+        // selected (the tile shows its name only on hover).
+        if let Some(e) = self.selected.filter(|i| self.shown.contains(i)).and_then(|i| self.lib.entries.get(i)) {
+            let name = e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            meta.push(format!("{name} ({})", human_size(e.size)));
+        }
+        // Folders being read: added ones show up as they are found.
+        if self.indexing && self.loaded {
+            meta.push(t("status.scanning").into());
+        }
+        if self.thumbs.pending > 0 {
+            meta.push(tf("status.thumbs", &[("n", self.thumbs.pending.to_string())]));
+        }
+        if !self.loaded {
+            meta.push(t("grid.loading").into());
+        }
+        // What the last rescan found (files added or gone while running),
+        // or why reading the library failed.
+        if let Some(note) = &self.sync_note {
+            meta.push(note.clone());
+        }
+        meta
     }
 
     /// One square tile: the thumbnail cropped to fill it, name and size on

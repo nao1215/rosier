@@ -49,6 +49,7 @@ pane-error = Impossible de lire ce fichier
 pane-secs = { $n } s
 
 status-thumbs = Création des miniatures ({ $n })
+status-scanning = Vérification des dossiers…
 status-rescan = Nouvelle analyse : { $added } nouveaux, { $gone } disparus
 status-source-missing = « { $name } » introuvable
 status-source-unreadable = Une partie de « { $name } » est illisible ({ $n })

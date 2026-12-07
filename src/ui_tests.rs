@@ -285,6 +285,18 @@ fn the_grid_moves_with_the_keyboard(cx: &mut TestAppContext) {
     );
     h.keys("pageup j k l h");
     assert_eq!(h.selected_name(), "broken.jpg");
+    // The status bar names the selected file, so the keys need no pointer.
+    h.keys("right");
+    assert!(
+        h.read(|r| r.status_meta().iter().any(|m| m.starts_with("shot_0.png ("))),
+        "{:?}",
+        h.read(|r| r.status_meta())
+    );
+    h.keys("left");
+    // While folders are read it says so.
+    h.update(|r, _| r.indexing = true);
+    assert!(h.read(|r| r.status_meta().iter().any(|m| m == "Checking folders…")));
+    h.update(|r, _| r.indexing = false);
     // Thumbnails were made for every readable tile on screen.
     let (made, failed) = h.read(|r| {
         let made = (0..11).filter(|&i| r.thumbs.get(i).is_some()).count();
