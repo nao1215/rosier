@@ -177,7 +177,9 @@ impl Rosier {
                 .w(px(rw))
                 .h(px(rh))
                 .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.pointer_moved(Some(tix), cx)))
-                .child(self.glass_controls(tix, rw, rh, cx))
+                // Faded out, the bar is not drawn at all: an invisible seek
+                // bar or button still took clicks and the wheel.
+                .children(self.bar_visible(tix).then(|| self.glass_controls(tix, rw, rh, cx)))
                 .children(strip_in_bar)
         });
         // A narrow window: the top bar keeps the layout and full screen, and
@@ -627,7 +629,7 @@ impl Rosier {
         if let Some(panel) = self.info_panel(ix, w, cx) {
             root = root.child(panel);
         }
-        if self.panes.len() == 1 {
+        if self.panes.len() == 1 && self.bar_visible(ix) {
             root = root.child(self.glass_controls(ix, w, h, cx));
         }
         root.children(focused.then(focus_ring)).into_any_element()

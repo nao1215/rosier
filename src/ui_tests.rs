@@ -1923,6 +1923,35 @@ fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[1].zoom), 1.0);
 }
 
+/// In a folder's vertical column, the info panel follows the picture at the
+/// top as it scrolls.
+#[gpui::test]
+fn the_info_panel_follows_a_scrolled_column(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/shots");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (k, day) in ["01", "02", "03"].iter().enumerate() {
+        let jpeg = crate::exif::tests::jpeg_taken_at(&format!("2016:02:{day} 10:33:36"));
+        std::fs::write(dir.join(format!("{k}.jpg")), jpeg).unwrap();
+    }
+    let first = dir.join("0.jpg").canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&first)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    assert!(h.read(|r| r.strip_at(0)).is_some());
+    h.update(|r, cx| r.toggle_info(cx));
+    assert!(h.wait_for(|r| r.panes[0].info.as_ref().filter(|(at, _)| *at == i).map(|_| ())).is_some());
+    // Down past the first picture: the next one's details.
+    let ph = h.read(|r| r.panes[0].rect.3);
+    h.update(|r, cx| r.scroll_strip(0, ph * 3.0, cx));
+    let top = h.read(|r| r.panes[0].current()).unwrap();
+    assert_ne!(top, i);
+    assert!(h.wait_for(|r| r.panes[0].info.as_ref().filter(|(at, _)| *at == top).map(|_| ())).is_some());
+}
+
 #[gpui::test]
 fn the_info_panel_reads_what_the_camera_recorded(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

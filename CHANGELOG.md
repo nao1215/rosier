@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The player bar, once faded out, no longer takes clicks and the wheel: a click on an invisible seek bar jumped in the video, and the wheel over it changed the time or the volume instead of the picture. In a folder's vertical column, the info panel follows the picture at the top as it scrolls; it kept showing nothing after the first.
 - Going from 2 or 4 panes back to one (1) keeps the pane you were looking at, with its picture, page, zoom and playing video; it kept the first pane and dropped the others. A picture still loading in the kept pane arrives there.
 - With zoom and pan in sync (Y), stepping one pane to its next picture keeps the view the panes share; the stepped pane went back to the fitted view while the other stayed zoomed in.
 - Stretch draws the picture over the whole pane; it used to keep the picture's shape inside the stretched box. A picture larger than the pane at Fill or actual size can be dragged to see the rest, as far as its edges; dragging needed a zoom in first. Over a picture, Up and Down no longer change the volume, which only a later video heard.
