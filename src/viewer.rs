@@ -1219,6 +1219,7 @@ impl Rosier {
         let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
         let (pos, stopped) = crate::strip::scroll(pos, dy, rows.len(), h, |r| self.row_height(ix, rows[r], pw));
         let top = rows.get(pos.top).copied().unwrap_or(0);
+        let before = self.panes[ix].current();
         let p = &mut self.panes[ix];
         if p.book.is_some() {
             p.page = top;
@@ -1230,6 +1231,11 @@ impl Rosier {
         if self.strip_at(ix).is_none() {
             self.load_current(ix, cx);
             return stopped;
+        }
+        // A folder's column moved on to another picture at the top: the info
+        // panel reads its camera details (a book's pages share the book's).
+        if self.show_info && self.panes[ix].current() != before {
+            self.read_info(ix, cx);
         }
         self.fill_strip(ix, cx);
         cx.notify();
