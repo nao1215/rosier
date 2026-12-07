@@ -412,6 +412,12 @@ impl Rosier {
         gone.retain(|o| !pane.retains_image(o));
         drop_images(gone, cx);
         self.refresh_glass(ix, cx);
+        // Zoom and pan in sync (Y): the new picture takes the view the other
+        // panes show, instead of the fitted view a step starts from.
+        if let Some(view) = self.synced_view(ix) {
+            let pane = &mut self.panes[ix];
+            (pane.zoom, pane.pan) = view;
+        }
         // A locked, zoomed-in view: decode the new picture as sharp as the
         // zoom needs, and cut its full-size part past 8K.
         let pane = &self.panes[ix];
@@ -556,6 +562,19 @@ impl Rosier {
 
     /// With the views in sync, gives every other pane showing a picture
     /// the zoom and pan of pane `ix`, decoding each as sharp as it needs.
+    /// The zoom and pan pane `ix` should take with the others when they are
+    /// in sync: those of another pane showing a picture.
+    fn synced_view(&self, ix: usize) -> Option<(f32, (f32, f32))> {
+        if !self.sync_view || self.split < 2 || self.panes.get(ix).is_some_and(|p| p.video.is_some()) {
+            return None;
+        }
+        (0..self.panes.len().min(self.split))
+            .filter(|&j| j != ix)
+            .map(|j| &self.panes[j])
+            .find(|p| p.video.is_none() && p.frame.is_some())
+            .map(|p| (p.zoom, p.pan))
+    }
+
     pub(crate) fn mirror_view(&mut self, ix: usize, cx: &mut Context<Self>) {
         if !self.sync_view || self.split < 2 {
             return;

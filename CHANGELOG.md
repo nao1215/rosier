@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With zoom and pan in sync (Y), stepping one pane to its next picture keeps the view the panes share; the stepped pane went back to the fitted view while the other stayed zoomed in.
 - Stretch draws the picture over the whole pane; it used to keep the picture's shape inside the stretched box. A picture larger than the pane at Fill or actual size can be dragged to see the rest, as far as its edges; dragging needed a zoom in first. Over a picture, Up and Down no longer change the volume, which only a later video heard.
 - In the favorites (or 3 stars and up), taking a file out with F or fewer stars selects the file that took its place, or the one before at the end of the list; the selection used to jump to the first file, so the next F removed a different one. The heart on a tile selects that tile, so Ctrl+1 to 5 pressed next go to it and not to the tile selected before. Ctrl+F (and Cmd+F) no longer toggles a favorite as F does.
 - Stars and favorites given in the viewer go to the picture on screen. Right after a step, while the next picture was still loading, the old one still showed but Ctrl+1 to 5, F and the bar's star and heart marked the new one, unseen; they now wait until it shows. A slideshow's time for a picture starts when the picture shows, so a slow one is no longer skipped before it appears.

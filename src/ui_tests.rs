@@ -1867,6 +1867,13 @@ fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
     h.update(|r, cx| r.zoom_pane(1, 1.5, (-50.0, 0.0), cx));
     assert_eq!(view(&mut h, 0), view(&mut h, 1));
     assert!(view(&mut h, 0).0 > 2.9);
+    // Stepping one pane on keeps the view: its next picture takes the other's.
+    let before = view(&mut h, 0);
+    h.keys("right");
+    let next = h.read(|r| r.panes[1].generation);
+    assert!(h.wait_for(|r| (r.panes[1].shown_gen == next).then_some(())).is_some());
+    assert_eq!(view(&mut h, 1), before, "the stepped pane");
+    assert_eq!(view(&mut h, 0), before, "the other pane");
     h.keys("0");
     assert_eq!(view(&mut h, 0), (1.0, (0.0, 0.0)), "0 fits both");
     assert_eq!(view(&mut h, 1), (1.0, (0.0, 0.0)));
