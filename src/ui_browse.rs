@@ -774,7 +774,11 @@ impl Rosier {
                                         return;
                                     }
                                     let y = f32::from(ev.position.y);
-                                    let on_thumb = thumb.contains(&ev.position);
+                                    // On the thumb by height across the whole 10 px strip,
+                                    // not only its 4 px drawn line: a press a little beside
+                                    // it grabs it rather than jumping the list.
+                                    let (top, bottom) = (thumb.origin.y, thumb.origin.y + thumb.size.height);
+                                    let on_thumb = ev.position.y >= top && ev.position.y < bottom;
                                     // Grabbing the thumb keeps the grab point; clicking
                                     // the track centres the thumb there.
                                     let grab = if on_thumb { y - f32::from(thumb.origin.y) } else { thumb_h / 2.0 };
