@@ -2,9 +2,16 @@
 idle
 key question
 shot help
-# The list fits the window: the wheel moves nothing.
+# The list is taller than the window: the wheel scrolls it, and so do the
+# keys, which leave the library behind it alone.
 wheel 640 400 3
 shot help-wheeled
+key Home
+wait 200
+shot help-home
+key Next
+wait 200
+shot help-paged
 key Escape
 # The ? in the title bar opens it too.
 click 1169 18

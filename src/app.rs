@@ -165,6 +165,8 @@ pub struct Rosier {
     pub(crate) grid_h: f32,
     /// Whether the shortcut sheet (?) is open.
     pub(crate) show_help: bool,
+    /// Where the shortcut sheet is scrolled to (the keys scroll it too).
+    pub(crate) help_scroll: gpui::ScrollHandle,
     /// Whether the sponsor dialog is open.
     pub(crate) show_sponsor: bool,
     /// The source folder the remove dialog asks about.
@@ -351,6 +353,7 @@ impl Rosier {
             grid_h: 600.0,
             show_help: false,
             show_sponsor: false,
+            help_scroll: gpui::ScrollHandle::new(),
             confirm_remove: None,
             sidebar_visible: true,
             fade: true,
@@ -1561,6 +1564,26 @@ impl Rosier {
     }
 
     /// A menu closed by a press outside it notes where the press went down.
+    /// Whether a menu is open: language, book layout, fit, speed or tracks.
+    pub(crate) fn menu_open(&self) -> bool {
+        self.lang_menu
+            || self.book_menu.is_some()
+            || self.fit_menu.is_some()
+            || self.speed_menu.is_some()
+            || self.track_menu.is_some()
+    }
+
+    /// Closes every open menu. Returns whether one was open.
+    pub(crate) fn close_menus(&mut self) -> bool {
+        let open = self.menu_open();
+        self.lang_menu = false;
+        self.book_menu = None;
+        self.fit_menu = None;
+        self.speed_menu = None;
+        self.track_menu = None;
+        open
+    }
+
     pub(crate) fn menu_closed_by(&mut self, ev: &gpui::MouseDownEvent) {
         self.menu_closed_at = Some(ev.position);
     }
@@ -1898,15 +1921,7 @@ impl Render for Rosier {
             .flex()
             .flex_col()
             .text_color(theme::text())
-            .children(csd.then(|| {
-                ui::titlebar(
-                    window,
-                    cx.listener(|this, _, _, cx| {
-                        this.show_help = !this.show_help;
-                        cx.notify();
-                    }),
-                )
-            }))
+            .children(csd.then(|| ui::titlebar(window, cx.listener(|this, _, _, cx| this.toggle_help(cx)))))
             // The overlays cover the body only: the title bar stays usable.
             .child(
                 div().relative().flex_grow().min_h_0().child(body).children(help).children(sponsor).children(confirm),

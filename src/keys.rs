@@ -22,7 +22,9 @@ impl Rosier {
             }
             return;
         }
-        if key == "f11" || (key == "escape" && window.is_fullscreen() && !self.show_help && !self.show_sponsor) {
+        if key == "f11"
+            || (key == "escape" && window.is_fullscreen() && !self.show_help && !self.show_sponsor && !self.menu_open())
+        {
             window.toggle_fullscreen();
             cx.notify();
             return;
@@ -33,7 +35,20 @@ impl Rosier {
             return;
         }
         if key == "?" || (key == "/" && mods.shift) || (self.show_help && key == "escape") {
-            self.show_help = !self.show_help;
+            self.toggle_help(cx);
+            return;
+        }
+        // The shortcut sheet and the sponsor dialog cover the screen: the
+        // keys stay with them instead of acting on what is behind. The
+        // sheet scrolls with the keys that page through a list.
+        if self.show_help || self.show_sponsor {
+            if self.show_help && self.scroll_help(key) {
+                cx.notify();
+            }
+            return;
+        }
+        // A menu open above the bar: Esc closes it, and only it.
+        if key == "escape" && self.close_menus() {
             cx.notify();
             return;
         }
