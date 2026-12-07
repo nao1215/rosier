@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Windows the library (stars, favorites, playback history, the session) lived in the temporary folder, which disk cleanup may empty: Windows sets neither HOME nor XDG_DATA_HOME, and rosier fell back to it. It now lives in `%LOCALAPPDATA%\rosier`, with the thumbnail cache in `%LOCALAPPDATA%\rosier\cache`. The first start moves an existing library there from the temporary folder, or from under HOME where Git Bash had set one; the old thumbnails are left to be made again. Linux and macOS are unchanged.
 - rosier no longer quits while paging fast through a big library (seen holding Page Down over 20,000 photos on a 2- or 4-core machine, about one run in two). gpui panicked in its texture atlas: a thumbnail scrolled off screen was released before the frame that had just made room for it was shown. Released pictures are now let go of after the next two frames.
 
 ## [0.7.0] - 2026-12-07

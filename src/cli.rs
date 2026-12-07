@@ -118,7 +118,19 @@ pub fn help(name: Option<&str>) -> String {
 }
 
 pub fn database_path() -> PathBuf {
-    std::env::var_os("ROSIER_DB").map(PathBuf::from).unwrap_or_else(db::default_path)
+    std::env::var_os("ROSIER_DB").map(PathBuf::from).unwrap_or_else(|| {
+        let path = db::default_path();
+        // Earlier versions kept the library in the temporary folder on
+        // Windows (or under HOME when Git Bash set one): moved over once.
+        if let Some(dir) = path.parent() {
+            match crate::dirs::move_library(&crate::dirs::legacy_rosier_data(), dir) {
+                Ok(Some(from)) => eprintln!("rosier: moved the library from {} to {}", from.display(), dir.display()),
+                Ok(None) => {}
+                Err(e) => eprintln!("rosier: could not move the library to {}: {e}", dir.display()),
+            }
+        }
+        path
+    })
 }
 
 /// Resolve existing ancestors too, so relative names and symlinks share a lock.

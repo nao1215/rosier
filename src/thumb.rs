@@ -22,10 +22,9 @@ pub const SQUARE_PX: u32 = 320;
 pub fn cache_root() -> PathBuf {
     // Tests must not fill the user's own cache.
     #[cfg(test)]
-    let base = test_cache_root();
+    return test_cache_root().join("rosier");
     #[cfg(not(test))]
-    let base = crate::dirs::cache_home().unwrap_or_else(std::env::temp_dir);
-    base.join("rosier")
+    crate::dirs::rosier_cache()
 }
 
 /// Shared by test threads and background decoders. Statics are not dropped

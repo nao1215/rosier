@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS playlist_item (
 ";
 
 pub fn default_path() -> PathBuf {
-    crate::dirs::data_home().unwrap_or_else(std::env::temp_dir).join("rosier").join("rosier.db")
+    crate::dirs::rosier_data().join("rosier.db")
 }
 
 pub fn open(path: &Path) -> Result<Connection> {
