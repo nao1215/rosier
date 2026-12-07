@@ -12,13 +12,15 @@ idle
 wait 1000
 move 640 400
 wait 400
-# A click on the seek bar jumps there; the heart, then three stars (the
-# star opens to five under the pointer, the third is the middle one).
+# A click on the seek bar jumps there; the heart, then three stars. The
+# star opens to five when the pointer is on it, growing to the left over
+# 150 ms in a video's bar: the click waits until it has settled, or it lands
+# on whichever star passed under the pointer.
 click 500 759
-click 860 759
-move 891 759
-wait 400
-click 844 759
+click 815 759
+move 847 759
+wait 600
+click 800 759
 # Dragging the volume knob halfway down.
 drag 1050 759 1015 759
 wait 400
