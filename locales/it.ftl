@@ -57,6 +57,7 @@ source-missing = Non trovata. L’unità è collegata?
 source-unreadable = Alcune cartelle o file non sono leggibili ({ $n }). Controlla i permessi.
 status-index-error = Impossibile leggere la libreria: { $error }
 status-rescan-error = Impossibile ripetere la scansione: { $error }
+status-save-error = Impossibile salvare: { $error }
 
 help-title = Scorciatoie da tastiera
 help-browse = Libreria

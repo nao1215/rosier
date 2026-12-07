@@ -109,6 +109,14 @@ pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
     db_path.with_file_name("lang")
 }
 
+/// A change to save: stars, a favorite, a file hidden or shown again.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Mark {
+    Rating(i64, u8),
+    Favorite(i64, bool),
+    Hidden(i64, bool),
+}
+
 pub struct Rosier {
     #[cfg(test)]
     pub(crate) test_prefetch_completed: usize,
@@ -121,6 +129,8 @@ pub struct Rosier {
     #[cfg(test)]
     pub(crate) test_gates: HashMap<&'static str, async_channel::Receiver<()>>,
     pub(crate) db_path: PathBuf,
+    /// Stars, favorites and hidden files to save, in the order given.
+    marks: async_channel::Sender<Mark>,
     pub(crate) lib: Library,
     /// True once the index has been read the first time.
     pub(crate) loaded: bool,
@@ -315,6 +325,7 @@ impl Rosier {
             }
         })
         .detach();
+        let marks = Self::start_marks(db_path.clone(), cx);
         let mut this = Self {
             #[cfg(test)]
             test_prefetch_completed: 0,
@@ -327,6 +338,7 @@ impl Rosier {
             #[cfg(test)]
             test_gates: HashMap::new(),
             db_path,
+            marks,
             lib: Library::default(),
             loaded: false,
             indexing: false,
@@ -1267,15 +1279,55 @@ impl Rosier {
         if self.scope == Scope::Rated {
             self.recompute_shown();
         }
-        let path = self.db_path.clone();
+        self.save(Mark::Rating(id, stars));
+        cx.notify();
+    }
+
+    /// Starts the one writer of stars, favorites and hidden files: it saves
+    /// them one after another in the order they were made, so a quick
+    /// change of mind ends with the last one saved, and a save that fails
+    /// says so in the status bar instead of going unnoticed.
+    fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<Mark> {
+        let (tx, rx) = async_channel::unbounded::<Mark>();
+        let (err_tx, err_rx) = async_channel::unbounded::<String>();
         cx.background_executor()
             .spawn(async move {
-                if let Ok(conn) = db::open(&path) {
-                    let _ = db::set_rating(&conn, id, stars);
+                let mut conn: Option<rusqlite::Connection> = None;
+                while let Ok(mark) = rx.recv().await {
+                    let saved = (|| -> anyhow::Result<()> {
+                        if conn.is_none() {
+                            conn = Some(db::open(&db_path)?);
+                        }
+                        let c = conn.as_ref().expect("opened above");
+                        match mark {
+                            Mark::Rating(id, stars) => db::set_rating(c, id, stars),
+                            Mark::Favorite(id, on) => db::set_favorite(c, id, on),
+                            Mark::Hidden(id, on) => db::set_hidden_item(c, id, on),
+                        }
+                    })();
+                    if let Err(e) = saved {
+                        // Opened again for the next one: the database may
+                        // have been busy, or moved.
+                        conn = None;
+                        let _ = err_tx.send(format!("{e:#}")).await;
+                    }
                 }
             })
             .detach();
-        cx.notify();
+        cx.spawn(async move |this, cx| {
+            while let Ok(error) = err_rx.recv().await {
+                let note = i18n::tf("status.save_error", &[("error", error)]);
+                if this.update(cx, |this, cx| this.flash_note(note, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        tx
+    }
+
+    pub(crate) fn save(&self, mark: Mark) {
+        let _ = self.marks.try_send(mark);
     }
 
     pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -1292,14 +1344,7 @@ impl Rosier {
                 }
             }
         }
-        let path = self.db_path.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = db::open(&path) {
-                    let _ = db::set_favorite(&conn, id, on);
-                }
-            })
-            .detach();
+        self.save(Mark::Favorite(id, on));
         cx.notify();
     }
 
@@ -1307,14 +1352,7 @@ impl Rosier {
     /// where it is until the grid changes list.
     pub(crate) fn toggle_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_hidden(i) else { return };
-        let path = self.db_path.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = db::open(&path) {
-                    let _ = db::set_hidden_item(&conn, id, on);
-                }
-            })
-            .detach();
+        self.save(Mark::Hidden(id, on));
         cx.notify();
     }
 

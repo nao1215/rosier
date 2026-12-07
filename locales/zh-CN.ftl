@@ -54,6 +54,7 @@ source-missing = 找不到。驱动器连接了吗？
 source-unreadable = 有些文件夹或文件无法读取（{ $n } 个）。请检查权限。
 status-index-error = 无法读取资料库：{ $error }
 status-rescan-error = 无法重新扫描：{ $error }
+status-save-error = 无法保存：{ $error }
 
 help-title = 键盘快捷键
 help-browse = 资料库

@@ -57,6 +57,7 @@ source-missing = Introuvable. Le disque est-il branché ?
 source-unreadable = Certains dossiers ou fichiers n’ont pas pu être lus ({ $n }). Vérifiez les autorisations.
 status-index-error = Impossible de lire la bibliothèque : { $error }
 status-rescan-error = Impossible de réanalyser : { $error }
+status-save-error = Enregistrement impossible : { $error }
 
 help-title = Raccourcis clavier
 help-browse = Bibliothèque

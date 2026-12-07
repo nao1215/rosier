@@ -884,6 +884,34 @@ fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
     assert!(h.read(row) > Some(1), "{:?}", h.read(row));
 }
 
+/// Stars, favorites and hidden files are saved in the order given: quick
+/// changes of mind end with the last one in the database.
+#[gpui::test]
+fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right");
+    let i = h.read(|r| r.selected.unwrap());
+    let id = h.read(|r| r.lib.entries[i].id);
+    for stars in [3, 5, 1, 4, 2, 5] {
+        h.update(|r, cx| r.set_rating(i, stars, cx));
+    }
+    for _ in 0..3 {
+        h.update(|r, cx| r.toggle_favorite(i, cx));
+    }
+    let db = h.read(|r| r.db_path.clone());
+    let saved = h.wait_for(|_| {
+        let conn = crate::db::open(&db).ok()?;
+        let stars = crate::db::ratings(&conn).ok()?.get(&id).copied();
+        let fav = crate::db::favorites(&conn).ok()?.contains(&id);
+        (stars == Some(5) && fav).then_some(())
+    });
+    assert!(saved.is_some(), "the last stars (5) and the favorite (toggled three times: on) are saved");
+    // A save that fails says so (no such file in the database).
+    h.update(|r, _| r.save(crate::app::Mark::Rating(-1, 3)));
+    let note = h.wait_for(|r| r.sync_note.clone().filter(|n| n.starts_with("Couldn't save")));
+    assert!(note.is_some());
+}
+
 #[gpui::test]
 fn ctrl_wheel_resizes_tiles_around_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

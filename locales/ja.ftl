@@ -54,6 +54,7 @@ source-missing = 見つかりません。ドライブはつながっています
 source-unreadable = 読めないフォルダやファイルがあります（{ $n } 件）。権限を確認してください。
 status-index-error = ライブラリを読めませんでした: { $error }
 status-rescan-error = 再走査できませんでした: { $error }
+status-save-error = 保存できませんでした: { $error }
 
 help-title = キーボードショートカット
 help-browse = ライブラリ

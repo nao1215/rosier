@@ -54,6 +54,7 @@ source-missing = 찾을 수 없습니다. 드라이브가 연결되어 있나요
 source-unreadable = 읽을 수 없는 폴더나 파일이 있습니다({ $n }개). 권한을 확인하세요.
 status-index-error = 보관함을 읽을 수 없습니다: { $error }
 status-rescan-error = 다시 검색할 수 없습니다: { $error }
+status-save-error = 저장하지 못했습니다: { $error }
 
 help-title = 키보드 단축키
 help-browse = 보관함

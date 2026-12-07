@@ -57,6 +57,7 @@ source-missing = Não encontrada. A unidade está conectada?
 source-unreadable = Algumas pastas ou arquivos não puderam ser lidos ({ $n }). Verifique as permissões.
 status-index-error = Não foi possível ler a biblioteca: { $error }
 status-rescan-error = Não foi possível verificar de novo: { $error }
+status-save-error = Não foi possível salvar: { $error }
 
 help-title = Atalhos de teclado
 help-browse = Biblioteca
