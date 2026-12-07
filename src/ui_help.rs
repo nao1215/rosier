@@ -84,9 +84,10 @@ type Row = (&'static [&'static str], &'static str);
 type Rows = Vec<Row>;
 
 /// The player's rows that only pictures and books use: a video takes these
-/// keys for chapters and volume, and has no first or last.
+/// keys for chapters and volume, has no first or last, and does not zoom.
 fn picture_only(row: &Row) -> bool {
-    matches!(row.1, "help.firstlast" | "help.scroll") || (row.1 == "help.prevnext" && row.0 == ["PgUp", "PgDn"])
+    matches!(row.1, "help.firstlast" | "help.scroll" | "help.zoom" | "help.zoomreset")
+        || (row.1 == "help.prevnext" && row.0 == ["PgUp", "PgDn"])
 }
 
 fn group(title: Option<&'static str>, rows: Rows) -> gpui::Div {

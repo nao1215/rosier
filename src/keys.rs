@@ -133,10 +133,14 @@ impl Rosier {
             // Vertical scroll: the arrows move the column a little.
             (Screen::Split, "up" | "down") if self.strip_at(f).is_some() => {
                 let step = self.panes[f].rect.3 * ARROW_SCROLL;
-                // Scrolled back from the end, a slideshow glides on (as with
-                // the wheel).
-                self.panes[f].glide_stopped = false;
+                let at = |p: &crate::pane::Pane| (p.page, p.pos, p.scroll);
+                let before = at(&self.panes[f]);
                 self.scroll_strip(f, if key == "down" { step } else { -step }, cx);
+                // Scrolled back from the end, a slideshow glides on (as with
+                // the wheel); still at the end, its wait goes on.
+                if at(&self.panes[f]) != before {
+                    self.panes[f].glide_stopped = false;
+                }
             }
             // Pictures and books: Page Up/Down step like Left/Right (a
             // screen in vertical scroll), Home/End go to the first or last.

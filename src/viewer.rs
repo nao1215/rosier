@@ -133,6 +133,15 @@ impl Rosier {
 
     /// Shows `panes[ix].items[pos]`: decodes an image, or starts a video.
     pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
+        // Moved on from where a step went round: that is no longer news.
+        if let Some(p) = self.panes.get_mut(ix) {
+            let current = p.current();
+            if let Some(note) = p.note.as_mut()
+                && note.2 != current
+            {
+                note.1 = None;
+            }
+        }
         let pane = &mut self.panes[ix];
         let muted = pane.muted;
         let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
@@ -716,7 +725,12 @@ impl Rosier {
         let p = &self.panes[ix];
         // Another item, or another page of a book.
         if by_hand && (p.pos != before || p.page != before_page) {
-            let round = !p.shuffle && ((delta > 0 && p.pos < before) || (delta < 0 && p.pos > before));
+            // Went round: to an earlier item going forward, or (a lone
+            // book) to an earlier page; and the other way back.
+            let (pos, page) = (p.pos, p.page);
+            let round = !p.shuffle
+                && ((delta > 0 && (pos < before || (pos == before && page < before_page)))
+                    || (delta < 0 && (pos > before || (pos == before && page > before_page))));
             let wrap = round.then_some(delta > 0);
             self.note_position(ix, wrap, cx);
         }

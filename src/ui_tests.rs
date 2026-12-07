@@ -1202,6 +1202,12 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
         r.load_current(0, cx);
     });
     assert!(!h.read(note).starts_with("Back"), "{}", h.read(note));
+    // ...and coming back to the first does not bring it back.
+    h.update(|r, cx| {
+        r.panes[0].jump(0);
+        r.load_current(0, cx);
+    });
+    assert!(!h.read(note).starts_with("Back"), "{}", h.read(note));
     // A slideshow's own steps say nothing.
     h.update(|r, cx| {
         r.panes[0].note = None;
@@ -1543,7 +1549,10 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
         let meanings: Vec<&str> = labels.iter().filter(|(k, _)| *k == keys).map(|(_, l)| *l).collect();
         assert_eq!(meanings.len(), 1, "{keys:?}: {meanings:?}");
     }
-    assert!(!labels.iter().any(|(_, l)| *l == "help.firstlast"));
+    let meaning = |keys: &[&str]| labels.iter().find(|(k, _)| k == keys).map(|(_, l)| *l);
+    assert_eq!(meaning(&["PgUp", "PgDn"]), Some("help.chapter"));
+    assert_eq!(meaning(&["↑", "↓"]), Some("help.volume"));
+    assert!(!labels.iter().any(|(_, l)| matches!(*l, "help.firstlast" | "help.zoom" | "help.zoomreset")));
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.tick(cx));
     assert!(h.read(|r| r.panes[0].time.1 > 0.0), "duration is read from mpv");

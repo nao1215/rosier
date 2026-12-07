@@ -1502,15 +1502,27 @@ impl Rosier {
         // ahead, off screen).
         let n = self.rows.rows.len();
         let row_h = self.cell_w.max(1.0);
-        if n == 0 || self.grid_h <= 0.0 {
+        // The list's own height (a banner above it takes some of the grid's).
+        let view_h = match f32::from(self.list.viewport_bounds().size.height) {
+            h if h > 0.0 => h,
+            _ => self.grid_h,
+        };
+        if n == 0 || view_h <= 0.0 {
             return false;
         }
         let top = self.scroll_top();
-        let first = ((top + row_h * 0.5) / row_h).floor() as usize;
-        let last = (((top + self.grid_h - row_h * 0.5) / row_h).floor() as usize).max(first);
-        if first >= n || self.selected.and_then(|i| self.rows.row_of(i)).is_some_and(|r| (first..=last).contains(&r)) {
+        // Rows on screen at all, and of those the first at least half shown
+        // (or the first, when none is).
+        let lo = ((top / row_h).floor() as usize).min(n - 1);
+        let hi = ((((top + view_h) / row_h).ceil() as usize).saturating_sub(1)).clamp(lo, n - 1);
+        if self.selected.and_then(|i| self.rows.row_of(i)).is_some_and(|r| (lo..=hi).contains(&r)) {
             return false;
         }
+        let shown = |r: usize| {
+            let (a, b) = (r as f32 * row_h, (r + 1) as f32 * row_h);
+            b.min(top + view_h) - a.max(top)
+        };
+        let first = (lo..=hi).find(|&r| shown(r) >= row_h * 0.5).unwrap_or(lo);
         let Some(&i) = self.rows.rows[first].first() else { return false };
         self.selected = Some(i);
         true
