@@ -1971,11 +1971,25 @@ fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&dir).unwrap();
     let shot = dir.join("shot.jpg");
     std::fs::write(&shot, crate::exif::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
+    // Another picture between the old date and the new one.
+    std::fs::write(dir.join("mid.jpg"), crate::exif::tests::jpeg_taken_at("2018:05:05 05:05:05")).unwrap();
     let path = shot.canonicalize().unwrap();
+    let mid = dir.join("mid.jpg").canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
-    let id = h.read(|r| r.lib.entries[i].id);
+    let m = h.wait_for(|r| r.lib.find(&mid)).unwrap();
+    let (id, mid_id) = h.read(|r| (r.lib.entries[i].id, r.lib.entries[m].id));
     let first = h.wait_for(|r| r.lib.taken.get(&id).copied()).unwrap();
+    assert!(h.wait_for(|r| r.lib.taken.get(&mid_id).copied()).is_some());
+    h.update(|r, _| {
+        r.sort = crate::library::SortBy::Taken;
+        r.recompute_shown();
+    });
+    let order = |r: &Rosier, a: &std::path::Path, b: &std::path::Path| {
+        let at = |p: &std::path::Path| r.shown.iter().position(|&k| r.lib.entries[k].path == p);
+        at(a) < at(b)
+    };
+    let before = h.read(|r| order(r, &path, &mid));
     // Another program sets another date (and the file's size changes).
     let mut edited = crate::exif::tests::jpeg_taken_at("2020:07:08 09:10:11");
     edited.extend_from_slice(&[0u8; 16]);
@@ -1983,6 +1997,8 @@ fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let second = h.wait_for(|r| r.lib.taken.get(&id).copied().filter(|&t| t != first)).unwrap();
     assert!(second > first, "{first} -> {second}");
+    // Sorted by date taken, the two pictures trade places.
+    assert!(h.wait_for(|r| (order(r, &path, &mid) != before).then_some(())).is_some());
 }
 
 #[gpui::test]

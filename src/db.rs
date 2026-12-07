@@ -445,6 +445,19 @@ pub fn set_taken(conn: &Connection, item_id: i64, at: i64) -> Result<()> {
     Ok(())
 }
 
+/// `set_taken` for a date read from the file at `size` and `mtime`: kept
+/// only while the item is still that file (a scan may have found it edited
+/// since, and forgotten the date). Returns whether it was kept.
+pub fn set_taken_if_unchanged(conn: &Connection, item_id: i64, at: i64, size: u64, mtime: u64) -> Result<bool> {
+    let n = conn.execute(
+        "INSERT INTO taken (item_id, at) SELECT ?1, ?2 WHERE EXISTS \
+         (SELECT 1 FROM item WHERE id = ?1 AND size = ?3 AND mtime = ?4) \
+         ON CONFLICT(item_id) DO UPDATE SET at = excluded.at",
+        params![item_id, at, size as i64, mtime as i64],
+    )?;
+    Ok(n > 0)
+}
+
 /// Length and stopping point of every video rosier has seen.
 pub fn watch(conn: &Connection) -> Result<HashMap<i64, Watch>> {
     let mut st = conn.prepare("SELECT item_id, duration, position, at FROM watch")?;
