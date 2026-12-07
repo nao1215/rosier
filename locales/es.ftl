@@ -49,6 +49,7 @@ pane-error = No se puede reproducir este archivo
 pane-secs = { $n } s
 
 status-thumbs = Creando miniaturas ({ $n })
+status-scanning = Revisando carpetas…
 status-rescan = Reescaneado: { $added } nuevos, { $gone } eliminados
 status-source-missing = No se encuentra «{ $name }»
 status-source-unreadable = Parte de «{ $name }» no se pudo leer ({ $n })

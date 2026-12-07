@@ -637,18 +637,7 @@ impl Rosier {
                     .child(c),
             );
         }
-        let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
-        if self.thumbs.pending > 0 {
-            meta.push(tf("status.thumbs", &[("n", self.thumbs.pending.to_string())]));
-        }
-        if !self.loaded {
-            meta.push(t("grid.loading").into());
-        }
-        // What the last rescan found (files added or gone while running),
-        // or why reading the library failed.
-        if let Some(note) = &self.sync_note {
-            meta.push(note.clone());
-        }
+        let meta = self.status_meta();
         let toggle = button("sidebar-toggle")
             .tooltip(crate::ui::tip(t("help.sidebar")))
             .h(px(24.0))
@@ -866,6 +855,34 @@ impl Rosier {
 
     /// One square tile: the thumbnail cropped to fill it, name and size on
     /// hover, a ring when selected, a heart when it is a favorite.
+    /// The status bar's words after the list's name: how many files, the
+    /// selected one, and what is still going on.
+    pub(crate) fn status_meta(&self) -> Vec<String> {
+        let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
+        // The selected file, so the keys need no pointer to say what is
+        // selected (the tile shows its name only on hover).
+        if let Some(e) = self.selected.filter(|i| self.shown.contains(i)).and_then(|i| self.lib.entries.get(i)) {
+            let name = e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            meta.push(format!("{name} ({})", human_size(e.size)));
+        }
+        // Folders being read: added ones show up as they are found.
+        if self.indexing && self.loaded {
+            meta.push(t("status.scanning").into());
+        }
+        if self.thumbs.pending > 0 {
+            meta.push(tf("status.thumbs", &[("n", self.thumbs.pending.to_string())]));
+        }
+        if !self.loaded {
+            meta.push(t("grid.loading").into());
+        }
+        // What the last rescan found (files added or gone while running),
+        // or why reading the library failed.
+        if let Some(note) = &self.sync_note {
+            meta.push(note.clone());
+        }
+        meta
+    }
+
     fn tile(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let entry = &self.lib.entries[i];
         let side = self.cell_w - theme::TILE_GAP;

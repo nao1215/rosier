@@ -50,6 +50,7 @@ pane-error = Не удаётся воспроизвести файл
 pane-secs = { $n } с
 
 status-thumbs = Создание миниатюр ({ $n })
+status-scanning = Проверка папок…
 status-rescan = Пересканировано: новых { $added }, пропало { $gone }
 status-source-missing = «{ $name }» не найдена
 status-source-unreadable = Часть «{ $name }» не прочитана ({ $n })

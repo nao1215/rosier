@@ -49,6 +49,7 @@ pane-error = Impossibile riprodurre questo file
 pane-secs = { $n } s
 
 status-thumbs = Creazione miniature ({ $n })
+status-scanning = Controllo delle cartelle…
 status-rescan = Nuova scansione: { $added } nuovi, { $gone } rimossi
 status-source-missing = «{ $name }» non trovata
 status-source-unreadable = Parte di «{ $name }» non leggibile ({ $n })

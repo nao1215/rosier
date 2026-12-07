@@ -49,6 +49,7 @@ pane-error = Can't play this file
 pane-secs = { $n }s
 
 status-thumbs = Making thumbnails ({ $n })
+status-scanning = Checking folders…
 status-rescan = Rescanned: { $added } new, { $gone } gone
 status-source-missing = “{ $name }” not found
 status-source-unreadable = Could not read part of “{ $name }” ({ $n })

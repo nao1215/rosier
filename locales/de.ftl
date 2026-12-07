@@ -49,6 +49,7 @@ pane-error = Datei kann nicht abgespielt werden
 pane-secs = { $n } s
 
 status-thumbs = Vorschaubilder werden erstellt ({ $n })
+status-scanning = Ordner werden geprüft…
 status-rescan = Neu eingelesen: { $added } neu, { $gone } entfernt
 status-source-missing = „{ $name }“ nicht gefunden
 status-source-unreadable = Teile von „{ $name }“ nicht lesbar ({ $n })

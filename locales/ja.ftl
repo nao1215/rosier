@@ -46,6 +46,7 @@ pane-error = このファイルは再生できません
 pane-secs = { $n }秒
 
 status-thumbs = サムネイルを作成中（{ $n }）
+status-scanning = フォルダを確認中…
 status-rescan = 再走査: 追加 { $added }、消失 { $gone }
 status-source-missing = 「{ $name }」が見つかりません
 status-source-unreadable = 「{ $name }」の一部を読めません（{ $n } 件）
