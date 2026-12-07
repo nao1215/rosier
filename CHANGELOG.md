@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The library's status bar names the selected file and its size, so moving with the keys shows what is selected without hovering the tile; and it says "Checking folders…" while folders are being read, so a folder just added does not look empty or failed while its files come in.
+- The library's status bar names the selected file and its size, so moving with the keys shows what is selected without hovering the tile; and it says "Checking folders…" while folders are being read, so a folder just added does not look empty or failed while its files come in. A long name is cut short rather than pushing the sort and tile-size controls off the bar.
 
 - Stepping through pictures by hand (keys, wheel, Home and End) shows for a moment where it landed, the counter and the file name, at the top of the pane. Going past the last picture says "Back to the first" (and before the first, "To the last"): the viewer goes round, which the library's grid does not, and it used to do so without a word. A slideshow's own steps show nothing.
 

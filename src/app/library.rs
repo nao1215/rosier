@@ -143,6 +143,8 @@ impl Rosier {
             return;
         }
         self.indexing = true;
+        // The status bar says folders are being checked (it may be a while).
+        cx.notify();
         let (db_path, sources, stale) = (self.db_path.clone(), self.lib.sources.clone(), self.index_stale);
         let watch_ready = self.watch.as_ref().map(watch::Watch::ready);
         cx.spawn(async move |this, cx| {

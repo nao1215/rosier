@@ -624,7 +624,10 @@ impl Rosier {
             Scope::Folder(p) => grid::folder_title(p, &self.lib.sources).split(" / ").map(String::from).collect(),
         };
         let last = crumbs.len().saturating_sub(1);
-        let mut title = div().flex().flex_row().items_center().gap_1().min_w_0().flex_shrink().overflow_hidden();
+        // The list's name keeps its room (up to 40% of the bar); the words
+        // after it give way first.
+        let mut title =
+            div().flex().flex_row().items_center().gap_1().flex_none().max_w(gpui::relative(0.4)).overflow_hidden();
         for (k, c) in crumbs.into_iter().enumerate() {
             if k > 0 {
                 title = title.child(icon(Icon::Chevron, 12.0, theme::text_faint()));
@@ -698,7 +701,8 @@ impl Rosier {
             .text_color(theme::text_dim())
             .child(toggle)
             .child(title)
-            .child(div().flex_none().text_color(theme::text_faint()).child(meta.join(" · ")))
+            // A long file name gives way (cut with "…"), not the controls.
+            .child(div().flex_shrink().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow())
             .child(sort_ctl)
             .child(size_ctl)
@@ -853,8 +857,6 @@ impl Rosier {
         div().flex().flex_row().px(px(theme::GRID_PAD)).pb(px(theme::TILE_GAP)).children(tiles).into_any_element()
     }
 
-    /// One square tile: the thumbnail cropped to fill it, name and size on
-    /// hover, a ring when selected, a heart when it is a favorite.
     /// The status bar's words after the list's name: how many files, the
     /// selected one, and what is still going on.
     pub(crate) fn status_meta(&self) -> Vec<String> {
@@ -883,6 +885,8 @@ impl Rosier {
         meta
     }
 
+    /// One square tile: the thumbnail cropped to fill it, name and size on
+    /// hover, a ring when selected, a heart when it is a favorite.
     fn tile(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let entry = &self.lib.entries[i];
         let side = self.cell_w - theme::TILE_GAP;
