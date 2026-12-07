@@ -717,6 +717,7 @@ impl Rosier {
                 let _ = gate.recv().await;
             }
             let _ = this.update(cx, |this, cx| {
+                let ix = this.pane_of(generation).unwrap_or(usize::MAX);
                 let Some(p) = this.panes.get_mut(ix) else { return };
                 if p.generation != generation {
                     return;
@@ -1315,6 +1316,11 @@ impl Rosier {
         self.strip_at(ix).is_some() || self.panes.get(ix).is_some_and(|p| p.on_screen())
     }
 
+    /// The pane loading or showing `generation`'s item, wherever it is now.
+    pub(crate) fn pane_of(&self, generation: u64) -> Option<usize> {
+        self.panes.iter().position(|p| p.generation == generation)
+    }
+
     /// The file stars and favorites given in pane `ix` go to: the one on
     /// screen, or none while the item stepped to has not shown yet (a key
     /// pressed then would mark a file not seen).
@@ -1794,6 +1800,8 @@ impl Rosier {
 
     /// A message from pane `ix`'s video. Returns whether to keep listening.
     pub(crate) fn on_video(&mut self, ix: usize, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
+        // The pane may have moved (1 pane kept from a split): found by generation.
+        let ix = self.pane_of(generation).unwrap_or(ix);
         let Some(pane) = self.panes.get_mut(ix).filter(|p| p.generation == generation) else { return false };
         match msg {
             Msg::Frame {
@@ -1844,6 +1852,23 @@ impl Rosier {
     }
 
     pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
+        // Back to one pane: the one being looked at stays (moved to the
+        // front), not the first. Its loads and its video follow it, found by
+        // generation; menus open on either pane close.
+        let f = self.focused;
+        if n == 1 && f > 0 && self.panes.get(f).is_some_and(|p| p.source.is_some()) {
+            self.panes.swap(0, f);
+            self.close_menus();
+            self.stars_open = None;
+            self.hover_pane = None;
+            self.interval_held = None;
+            self.open_when_found = match self.open_when_found.take() {
+                Some((what, ix)) if ix == f => Some((what, 0)),
+                Some((_, 0)) | None => None,
+                other => other,
+            };
+            self.set_focus(0);
+        }
         self.split = n;
         for slot in [
             &mut self.fit_menu,

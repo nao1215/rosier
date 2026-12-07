@@ -1006,6 +1006,46 @@ fn unmarking_in_a_filtered_list_keeps_the_place(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.shown.len(), r.selected)), (0, None));
 }
 
+/// From a split back to one pane, the pane being looked at stays, with its
+/// view, and a picture it was still loading arrives in it.
+#[gpui::test]
+fn one_pane_keeps_the_focused_one(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let (a, b) = h.read(|r| {
+        (r.lib.find(&src.join("trip/img_1.jpg")).unwrap(), r.lib.find(&src.join("pngs/shot_1.png")).unwrap())
+    });
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(0, a, cx);
+        r.play_in_pane(1, b, cx);
+    });
+    assert!(h.wait_frame(0) && h.wait_frame(1));
+    h.update(|r, cx| {
+        r.set_focus(1);
+        r.zoom_pane(1, 2.0, (10.0, 0.0), cx);
+    });
+    let view = h.read(|r| (r.panes[1].zoom, r.panes[1].pan));
+    h.keys("1");
+    assert_eq!(h.read(|r| (r.panes.len(), r.focused, r.panes[0].current())), (1, 0, Some(b)));
+    assert_eq!(h.read(|r| (r.panes[0].zoom, r.panes[0].pan)), view);
+    // Again, with the second pane still loading its next picture.
+    h.keys("2");
+    h.update(|r, cx| r.play_in_pane(1, a, cx));
+    assert!(h.wait_frame(1));
+    let generation = h.update(|r, cx| {
+        r.set_focus(1);
+        let far = r.panes[1].items.len() / 2 + 2;
+        r.panes[1].jump(far);
+        r.load_current(1, cx);
+        let g = r.panes[1].generation;
+        r.set_split(1, cx);
+        g
+    });
+    assert_eq!(h.read(|r| r.panes[0].generation), generation);
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some(), "the picture arrives in the pane kept");
+}
+
 #[gpui::test]
 fn ctrl_wheel_resizes_tiles_around_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

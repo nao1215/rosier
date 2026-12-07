@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Going from 2 or 4 panes back to one (1) keeps the pane you were looking at, with its picture, page, zoom and playing video; it kept the first pane and dropped the others. A picture still loading in the kept pane arrives there.
 - With zoom and pan in sync (Y), stepping one pane to its next picture keeps the view the panes share; the stepped pane went back to the fitted view while the other stayed zoomed in.
 - Stretch draws the picture over the whole pane; it used to keep the picture's shape inside the stretched box. A picture larger than the pane at Fill or actual size can be dragged to see the rest, as far as its edges; dragging needed a zoom in first. Over a picture, Up and Down no longer change the volume, which only a later video heard.
 - In the favorites (or 3 stars and up), taking a file out with F or fewer stars selects the file that took its place, or the one before at the end of the list; the selection used to jump to the first file, so the next F removed a different one. The heart on a tile selects that tile, so Ctrl+1 to 5 pressed next go to it and not to the tile selected before. Ctrl+F (and Cmd+F) no longer toggles a favorite as F does.
