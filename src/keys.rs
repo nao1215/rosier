@@ -81,8 +81,8 @@ impl Rosier {
             (Screen::Browse, "left" | "h") => self.step_selection(-1),
             (Screen::Browse, "down" | "j") => self.vertical_selection(1),
             (Screen::Browse, "up" | "k") => self.vertical_selection(-1),
-            (Screen::Browse, "pagedown") => self.vertical_selection(self.page_rows() as isize),
-            (Screen::Browse, "pageup") => self.vertical_selection(-(self.page_rows() as isize)),
+            (Screen::Browse, "pagedown") => self.page_selection(self.page_rows() as isize),
+            (Screen::Browse, "pageup") => self.page_selection(-(self.page_rows() as isize)),
             (Screen::Browse, "home") => self.select_end(false),
             (Screen::Browse, "end") => self.select_end(true),
             (Screen::Browse, "enter") => {

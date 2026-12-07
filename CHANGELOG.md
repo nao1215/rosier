@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- After scrolling the library with the wheel, the keys go on from what is in view: Page Up and Page Down page from the first tile on screen, and the first arrow press selects that tile. They used to jump back to the selection left wherever the grid had been, often far away.
+
 - In a split, the wheel over a pane makes it the focused one, as a click does. The wheel moved the pane under the pointer while the arrows kept moving the pane focused before, so turning the wheel on the right and then pressing Right moved the left pane.
 
 - A library folder that is not there (a drive taken out, a folder moved) or that has folders or files rosier cannot read now says so under its name in the sidebar, with what to check (the drive, the permissions), and a short note names it when it first happens. Before, its files just went missing, or the old list stayed, with nothing to say why. The mark goes away once a scan reads the folder in full again.
