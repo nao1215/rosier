@@ -49,6 +49,7 @@ pane-error = Não é possível abrir este arquivo
 pane-reason-missing = Ele não está mais lá: foi movido ou excluído.
 pane-reason-permission = Sem permissão para lê-lo.
 pane-reason-format = Não foi possível ler o conteúdo: está danificado ou em um formato que o rosier não lê.
+pane-reason-mpv = Os vídeos são reproduzidos pelo libmpv, que não foi encontrado neste sistema.
 pane-secs = { $n } s
 
 status-thumbs = Criando miniaturas ({ $n })

@@ -46,6 +46,7 @@ pane-error = 이 파일을 열 수 없습니다
 pane-reason-missing = 파일이 없습니다. 옮겨졌거나 삭제되었습니다.
 pane-reason-permission = 읽을 권한이 없습니다.
 pane-reason-format = 내용을 읽지 못했습니다. 손상되었거나 rosier가 읽지 못하는 형식입니다.
+pane-reason-mpv = 동영상은 libmpv로 재생하는데, 이 시스템에서 찾지 못했습니다.
 pane-secs = { $n }초
 
 status-thumbs = 썸네일 만드는 중({ $n })

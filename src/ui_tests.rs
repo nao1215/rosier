@@ -923,13 +923,16 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
+    // From a picture that shows to the broken one: the reason and its name.
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
     let broken = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("broken.jpg"))).unwrap();
     h.update(|r, cx| r.play_in_pane(0, broken, cx));
-    let error = h.wait_for(|r| r.panes[0].error.clone());
-    assert_eq!(error.as_deref(), Some(crate::i18n::t("pane.reason_format")));
+    let error = h.wait_for(|r| r.panes[0].error.clone()).unwrap();
+    assert_eq!((error.reason, error.name.as_deref()), ("pane.reason_format", Some("broken.jpg")));
     // Gone and unreadable files are told apart.
     let dir = h._dir.0.clone();
-    assert_eq!(crate::viewer::cannot_open(&dir.join("nothing.jpg")), crate::i18n::t("pane.reason_missing"));
+    assert_eq!(crate::viewer::cannot_open(&dir.join("nothing.jpg")).reason, "pane.reason_missing");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -938,7 +941,7 @@ fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
         // Root reads anything; the check only means something without it.
         if std::fs::File::open(&locked).is_err() {
-            assert_eq!(crate::viewer::cannot_open(&locked), crate::i18n::t("pane.reason_permission"));
+            assert_eq!(crate::viewer::cannot_open(&locked).reason, "pane.reason_permission");
         }
     }
 }

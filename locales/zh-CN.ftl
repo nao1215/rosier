@@ -46,6 +46,7 @@ pane-error = 无法打开此文件
 pane-reason-missing = 文件已不在原处：已被移动或删除。
 pane-reason-permission = 没有读取权限。
 pane-reason-format = 无法读取内容：文件已损坏，或是 rosier 不支持的格式。
+pane-reason-mpv = 视频由 libmpv 播放，但在此系统中找不到它。
 pane-secs = { $n } 秒
 
 status-thumbs = 正在生成缩略图（{ $n }）

@@ -1802,8 +1802,10 @@ impl Rosier {
                     return false;
                 }
                 let path = pane_path(&self.panes[ix], &self.lib);
-                self.panes[ix].error =
-                    Some(path.map_or_else(|| i18n::t("pane.reason_format").into(), |p| crate::viewer::cannot_open(&p)));
+                self.panes[ix].error = Some(path.map_or_else(
+                    || crate::pane::PaneError { reason: "pane.reason_format", name: None },
+                    |p| crate::viewer::cannot_open(&p),
+                ));
                 cx.notify();
                 false
             }

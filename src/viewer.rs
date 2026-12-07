@@ -15,21 +15,23 @@ use gpui::{Context, RenderImage};
 
 use crate::app::{FADE, Rosier, Screen};
 use crate::media::{Entry, Kind};
-use crate::pane::{Pane, Ready};
+use crate::pane::{Pane, PaneError, Ready};
 use crate::render_images::{clear_image, drop_images, render_decoded, swap_image, to_render_image};
 use crate::video::Video;
 use crate::{db, glass, i18n, thumb};
 
 /// Why `path` cannot be shown, as said under "Can't open this file": gone,
-/// not readable, or its contents not read (damaged, or a format rosier does
-/// not read).
-pub(crate) fn cannot_open(path: &Path) -> String {
-    let key = match std::fs::File::open(path) {
+/// not readable, a video with no libmpv to play it, or its contents not
+/// read (damaged, or a format rosier does not read).
+pub(crate) fn cannot_open(path: &Path) -> PaneError {
+    let video = crate::media::kind_of(path) == Some(Kind::Video);
+    let reason = match std::fs::File::open(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => "pane.reason_missing",
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => "pane.reason_permission",
+        _ if video && !crate::mpv::can_load() => "pane.reason_mpv",
         _ => "pane.reason_format",
     };
-    i18n::t(key).to_string()
+    PaneError { reason, name: path.file_name().map(|n| n.to_string_lossy().into_owned()) }
 }
 
 /// How long a step by hand shows where it landed.
@@ -300,7 +302,9 @@ impl Rosier {
     /// there: the pane says it cannot show it. Returns whether the pane moved
     /// on (or the library opened).
     pub(crate) fn load_failed(&mut self, ix: usize, path: &Path, cx: &mut Context<Self>) -> bool {
-        if path.exists() {
+        // Gone only when the system says so: a folder that cannot be
+        // searched any more keeps its files, said to be unreadable.
+        if !matches!(std::fs::metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
             self.panes[ix].error = Some(cannot_open(path));
             return false;
         }
@@ -359,7 +363,14 @@ impl Rosier {
                         this.show_ready(ix, r, cx);
                         this.panes[ix].shown = None;
                     }
-                    Err(_) => this.panes[ix].error = Some(i18n::t("pane.reason_format").into()),
+                    Err(_) => {
+                        let name = this.panes[ix]
+                            .current()
+                            .and_then(|i| this.lib.path(i))
+                            .and_then(|p| p.file_name())
+                            .map(|n| n.to_string_lossy().into_owned());
+                        this.panes[ix].error = Some(PaneError { reason: "pane.reason_format", name });
+                    }
                 }
                 this.prefetch_spread(ix, cx);
                 cx.notify();

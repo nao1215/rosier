@@ -541,8 +541,9 @@ impl Rosier {
                     None => div().absolute().left(px(x)).top(px(y)).w(px(pw)).h(px(ph)).bg(theme::stage()),
                 });
             }
-        } else if let Some(frame) = &pane.frame {
+        } else if let Some(frame) = pane.frame.as_ref().filter(|_| pane.error.is_none()) {
             // While a picture fades in, the one before stays under it.
+            // (The one before is not kept on screen when this one failed.)
             let fade = pane
                 .fade_from
                 .as_ref()
@@ -585,21 +586,18 @@ impl Rosier {
             }
         } else {
             // Can't open it: why, and which file (or, still loading, that).
-            let name = pane
-                .current()
-                .and_then(|i| self.lib.path(i))
-                .and_then(|p| p.file_name())
-                .map(|n| n.to_string_lossy().into_owned());
             let body = match &pane.error {
-                Some(reason) => div()
+                Some(error) => div()
                     .flex()
                     .flex_col()
                     .items_center()
                     .gap_1()
                     .max_w(px((w - 32.0).max(120.0)))
                     .child(div().text_color(theme::danger()).child(t("pane.error")))
-                    .child(div().text_sm().text_color(theme::text_dim()).child(reason.clone()))
-                    .children(name.map(|n| div().text_xs().text_color(theme::text_faint()).truncate().child(n))),
+                    .child(div().text_sm().text_color(theme::text_dim()).child(t(error.reason)))
+                    .children(
+                        error.name.clone().map(|n| div().text_xs().text_color(theme::text_faint()).truncate().child(n)),
+                    ),
                 None => div().text_color(theme::text_faint()).child(t("pane.loading")),
             };
             root = root.child(div().absolute().size_full().flex().items_center().justify_center().child(body));
