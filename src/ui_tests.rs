@@ -974,6 +974,37 @@ fn marks_and_slideshow_wait_for_the_picture_to_show(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.mark_target(0)), h.read(|r| r.panes[0].current()));
 }
 
+/// Taking a file out of the favorites (or stars below three) while that list
+/// shows selects the file that took its place, not the first; Ctrl+F is not F.
+#[gpui::test]
+fn unmarking_in_a_filtered_list_keeps_the_place(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let some: Vec<usize> = h.read(|r| {
+        r.shown.iter().copied().filter(|&i| !r.lib.entries[i].path.ends_with("broken.jpg")).take(5).collect()
+    });
+    for &i in &some {
+        h.update(|r, cx| r.toggle_favorite(i, cx));
+    }
+    h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+    assert_eq!(h.read(|r| r.shown.len()), 5);
+    // Ctrl+F does not touch the heart.
+    h.keys("home ctrl-f");
+    assert_eq!(h.read(|r| r.shown.len()), 5);
+    // The middle one goes: the one after it is selected.
+    h.keys("home right right");
+    let after = h.read(|r| r.shown[3]);
+    h.keys("f");
+    assert_eq!(h.read(|r| (r.shown.len(), r.selected)), (4, Some(after)));
+    // The last one goes: the one before it.
+    h.keys("end");
+    let before = h.read(|r| r.shown[2]);
+    h.keys("f");
+    assert_eq!(h.read(|r| (r.shown.len(), r.selected)), (3, Some(before)));
+    // Down to none: no selection.
+    h.keys("f f f");
+    assert_eq!(h.read(|r| (r.shown.len(), r.selected)), (0, None));
+}
+
 #[gpui::test]
 fn ctrl_wheel_resizes_tiles_around_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

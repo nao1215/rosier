@@ -1285,10 +1285,24 @@ impl Rosier {
     }
 
     /// Gives entry `i` 1 to 5 stars (0 takes them away) and saves it.
+    /// Rebuilds the list shown after a file left it by a change made to it
+    /// (stars taken below three, a favorite removed): the selection goes to
+    /// the file that took its place, or the one before at the end, instead
+    /// of back to the first.
+    fn recompute_keeping_place(&mut self) {
+        let at = self.selected.and_then(|i| self.shown.iter().position(|&k| k == i));
+        self.recompute_shown();
+        if let Some(k) = at
+            && self.selected.is_some_and(|i| !self.shown.contains(&i))
+        {
+            self.selected = self.shown.get(k.min(self.shown.len().saturating_sub(1))).copied();
+        }
+    }
+
     pub(crate) fn set_rating(&mut self, i: usize, stars: u8, cx: &mut Context<Self>) {
         let Some((id, stars)) = self.lib.set_rating(i, stars) else { return };
         if self.scope == Scope::Rated {
-            self.recompute_shown();
+            self.recompute_keeping_place();
         }
         self.save(Mark::Rating(id, stars));
         cx.notify();
@@ -1389,7 +1403,7 @@ impl Rosier {
     pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_favorite(i) else { return };
         if self.scope == Scope::Favorites {
-            self.recompute_shown();
+            self.recompute_keeping_place();
         }
         for ix in 0..self.panes.len() {
             if self.panes[ix].source == Some(PaneSource::Favorites) {
