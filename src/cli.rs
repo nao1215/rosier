@@ -128,14 +128,17 @@ pub fn database_path() -> PathBuf {
 
 /// For the viewer: copies a library earlier versions kept elsewhere on
 /// Windows into rosier's data folder first, once (see `dirs::copy_library`).
-/// It holds the new library's lock, so a second viewer started at the same
-/// time waits and then finds the copy, and the old one's, so no command
-/// writes to it meanwhile. While an older rosier still has the old library
+/// One viewer copies at a time (a second started at once waits, then finds
+/// the copy), holding the old library's lock so no command writes to it
+/// meanwhile. While an older rosier still has the old library
 /// open, or the copy fails, it is used where it is.
 pub fn viewer_database_path() -> PathBuf {
     if std::env::var_os("ROSIER_DB").is_none() {
         let (old, new) = (crate::dirs::legacy_rosier_data(), crate::dirs::rosier_data());
-        if crate::dirs::old_library(&old, &new).is_some()
+        // With nowhere lasting to put it (no LOCALAPPDATA nor HOME), an old
+        // library stays where it is rather than going to the temporary folder.
+        if !new.starts_with(std::env::temp_dir())
+            && crate::dirs::old_library(&old, &new).is_some()
             && let Err(e) = copy_old_library(&old, &new)
         {
             eprintln!("rosier: kept the library where it was: {e:#}");
@@ -146,13 +149,11 @@ pub fn viewer_database_path() -> PathBuf {
 
 fn copy_old_library(old: &[PathBuf], new: &Path) -> Result<()> {
     std::fs::create_dir_all(new)?;
-    let new_lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(lock_path(&new.join("rosier.db"))?)?;
-    new_lock.lock()?;
+    // A lock of its own: one viewer copies at a time, and one that waited
+    // does not then wait on the library the first one has opened.
+    let copying =
+        OpenOptions::new().read(true).write(true).create(true).truncate(false).open(new.join("copying.lock"))?;
+    copying.lock()?;
     // Another viewer may have copied it while this one waited.
     let Some(from) = crate::dirs::old_library(old, new) else { return Ok(()) };
     let _old_lock = database_lock(&from.join("rosier.db"), false)
@@ -596,8 +597,11 @@ mod tests {
         drop(viewer);
         copy_old_library(&olds, &new).unwrap();
         assert_eq!(crate::db::sources(&crate::db::open(&new.join("rosier.db")).unwrap()).unwrap().len(), 1);
-        // A second viewer finds the copy and copies nothing.
+        // A second viewer, started while the first has the copy open, finds
+        // it and copies nothing (and does not wait for the first to close).
+        let first = viewer_lock(&new.join("rosier.db")).unwrap();
         copy_old_library(&olds, &new).unwrap();
+        drop(first);
         std::fs::remove_dir_all(&root).unwrap();
     }
     use crate::{Command as MainCommand, parse_args};

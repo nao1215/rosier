@@ -27,7 +27,8 @@ pub fn rosier_cache() -> PathBuf {
     rosier_cache_in(&|k| std::env::var_os(k), cfg!(windows))
 }
 
-/// Where earlier versions kept the data folder on Windows, newest first:
+/// Where earlier versions kept the data folder on Windows, in the order an
+/// earlier version started the same way would have looked:
 /// under HOME when one was set (Git Bash and MSYS set it, and HOME is then
 /// the user's profile folder), else in the temporary folder. Nothing when
 /// XDG_DATA_HOME is set (it was honoured before too) or elsewhere than
@@ -109,18 +110,16 @@ const SIDE_FILES: [&str; 2] = ["session", "lang"];
 /// files are left as they were. The caller holds both libraries' locks.
 pub fn copy_library(from: &Path, new: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(new)?;
-    // Copies a stopped run left behind.
-    for e in std::fs::read_dir(new)?.flatten() {
-        if e.file_name().to_string_lossy().starts_with("rosier.db.moving") {
-            let _ = std::fs::remove_file(e.path());
-        }
-    }
+    // A copy a stopped run left behind.
+    let part = new.join("rosier.db.moving");
+    let _ = std::fs::remove_file(&part);
+    // With no database here yet, side files here come from an earlier try
+    // that stopped: the old folder's are newer.
     for f in SIDE_FILES {
-        if from.join(f).is_file() && !new.join(f).exists() {
+        if from.join(f).is_file() {
             std::fs::copy(from.join(f), new.join(f))?;
         }
     }
-    let part = new.join("rosier.db.moving");
     let copied = (|| -> anyhow::Result<()> {
         let src =
             rusqlite::Connection::open_with_flags(from.join("rosier.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -203,9 +202,12 @@ mod tests {
         let old_dirs = [missing, old.clone()];
         assert_eq!(library_in(&old_dirs, &new), old, "read where it is until copied");
         assert_eq!(old_library(&old_dirs, &new), Some(old.clone()));
-        // A stopped earlier copy is cleared away.
+        // A stopped earlier copy is cleared away, and its side files
+        // replaced by the old folder's; a file merely named alike stays.
         std::fs::create_dir_all(&new).unwrap();
         std::fs::write(new.join("rosier.db.moving"), "half").unwrap();
+        std::fs::write(new.join("lang"), "de").unwrap();
+        std::fs::write(new.join("rosier.db.moving-backup"), "mine").unwrap();
         copy_library(&old, &new).unwrap();
         drop(conn);
         {
@@ -216,6 +218,7 @@ mod tests {
         assert!(old.join("rosier.db").exists(), "the old library is left as it was");
         assert!(!new.join("thumbs").exists(), "the old cache is not copied");
         assert!(!new.join("rosier.db.moving").exists());
+        assert!(new.join("rosier.db.moving-backup").exists());
         // Once there, it is the library, and no old one is looked for.
         assert_eq!(old_library(&old_dirs, &new), None);
         assert_eq!(library_in(&old_dirs, &new), new);
