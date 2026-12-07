@@ -72,10 +72,10 @@ More from the same machine:
 | | |
 |:--|:--|
 | Panes | 1, 2 or 4, each with its own folder, slideshow, shuffle, sound and mute; fit, fill, stretch or actual size; zoom and pan in sync on request |
-| Pictures | JPEG (also .jfif, .jpe), PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant |
-| Books | Comic archives (ZIP, CBZ) and picture EPUBs: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too |
+| Pictures | JPEG (also .jfif, .jpe), PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant. AVIF, HEIC and JPEG XL are read through libmpv, as videos are |
+| Books | Comic archives (ZIP, CBZ) and picture EPUBs with JPEG, PNG, GIF, WebP, BMP or TIFF (.tif) pages: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too |
 | Video | MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
-| Picks up where you left off | Panes, library view, and each video's position (Continue watching) |
+| Picks up where you left off | Panes, library view, and where you stopped in each video (Continue watching; near the start or the end, it starts over) |
 | Library | Sort by name, date taken, date modified or size; favorites, stars (1 to 5), hidden folders and files, new files appear while it runs, drag and drop |
 | Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
 
@@ -85,13 +85,13 @@ Download the file for your system from [Releases](https://github.com/nao1215/ros
 
 ### Linux
 
-| Package | For | libmpv (video) |
+| Package | For | libmpv (video, AVIF, HEIC, JPEG XL) |
 |:--|:--|:--|
 | `.deb` | Debian, Ubuntu, Linux Mint | installed with it |
 | `.rpm` | Fedora, openSUSE | installed with it when your repositories have it |
 | `.apk` | Alpine Linux 3.24 and later | installed with it |
-| `.AppImage` | any distribution | included |
-| `.tar.gz` | any distribution | install it yourself (below) |
+| `.AppImage` | any distribution with glibc 2.35 or newer | included |
+| `.tar.gz` | any distribution with glibc 2.35 or newer | install it yourself (below) |
 
 Ubuntu and Debian, with the file you downloaded:
 
@@ -204,7 +204,7 @@ gh attestation verify <archive> --repo nao1215/rosier
 | Command | What it does |
 |:--|:--|
 | `rosier add PATH...` | adds folders to the library, without scanning them |
-| `rosier remove [--dry-run] PATH...` | takes folders out of the library; files stay, their stars, favorites and history go |
+| `rosier remove [--dry-run] PATH...` | takes folders out of the library; files stay, their stars, favorites, files hidden one by one and history go |
 | `rosier list [--json]` | the folders in the library, with how many files are there and missing |
 | `rosier scan [--json] [PATH...]` | updates the index of every folder, or of the ones given |
 | `rosier info [--json]` | version, OS, where the database and caches are, what the library holds, whether libmpv loads |
@@ -223,7 +223,7 @@ PATH                ADDED  CHANGED  MISSING  UNREADABLE  ERROR
 /home/you/Pictures  1250   0        0        0           -
 ```
 
-Files in folders that cannot be read are counted as UNREADABLE and keep their state; dates taken and video lengths are read when the viewer opens.
+UNREADABLE counts the folders and files that could not be read (a folder counts once, however many files it holds); their files keep their state; dates taken and video lengths are read when the viewer opens.
 
 ```sh
 rosier info
@@ -244,7 +244,7 @@ libmpv_loadable  true
 gui_running      false
 ```
 
-The output above is shortened: `info` also prints the session and language files and counts by kind, favorites, stars and the cache. Paste all of it into a bug report. `add`, `remove` and `scan` need rosier closed and stop with exit code 4 while it runs; `list` and `info` work any time and never create a database. A folder named like a command opens as `./add`. `ROSIER_DB` points rosier at another database. Exit codes: 0 done, 1 failed, 2 wrong arguments, 3 not in the library, 4 rosier is running or the database is busy.
+The output above is shortened: `info` also prints the session and language files and counts by kind, favorites, stars and the cache. Paste all of it into a bug report. `add`, `remove` and `scan` need rosier closed and stop with exit code 4 while it runs; `list` and `info` work any time and never create a database. A folder named like a command opens as `./add`. `ROSIER_DB` points rosier at another database. Exit codes: 0 done, 1 failed, 2 wrong arguments, 3 not in the library (a path that is not a registered folder, or `list` before any database exists), 4 rosier is running or the database is busy.
 
 ## Keys
 
