@@ -211,6 +211,49 @@ pub struct Library {
     /// Files per source, and the folders right under each, for the sidebar.
     pub source_counts: Vec<Counts>,
     pub side_folders: Vec<Vec<SideFolder>>,
+    /// Sources the last scan could not read in full, by source id.
+    pub source_issues: HashMap<i64, SourceIssue>,
+}
+
+/// Why a source's files may be out of date.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceIssue {
+    /// The folder is not there (a drive taken out, a folder moved): its
+    /// files are left out until it is back.
+    Missing,
+    /// This many folders or files in it could not be read (permissions, I/O
+    /// errors): what was listed before stays.
+    Unreadable(usize),
+}
+
+impl SourceIssue {
+    /// What a scan of `path` found wrong, from its stats.
+    pub fn of(path: &std::path::Path, unreadable: usize) -> Option<SourceIssue> {
+        match std::fs::metadata(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(SourceIssue::Missing),
+            Ok(md) if !md.is_dir() => Some(SourceIssue::Missing),
+            _ if unreadable > 0 => Some(SourceIssue::Unreadable(unreadable)),
+            _ => None,
+        }
+    }
+
+    /// The line under the folder in the sidebar.
+    pub fn text(self) -> String {
+        match self {
+            SourceIssue::Missing => crate::i18n::t("source.missing").to_string(),
+            SourceIssue::Unreadable(n) => crate::i18n::tf("source.unreadable", &[("n", n.to_string())]),
+        }
+    }
+
+    /// The note shown when it first happens, naming the folder.
+    pub fn note(self, name: String) -> String {
+        match self {
+            SourceIssue::Missing => crate::i18n::tf("status.source_missing", &[("name", name)]),
+            SourceIssue::Unreadable(n) => {
+                crate::i18n::tf("status.source_unreadable", &[("name", name), ("n", n.to_string())])
+            }
+        }
+    }
 }
 
 impl Library {
@@ -545,6 +588,19 @@ pub(crate) mod tests {
 
     pub fn entry(id: i64, path: &str, kind: Kind, size: u64, mtime: u64) -> Entry {
         Entry { id, path: PathBuf::from(path), kind, size, mtime }
+    }
+
+    #[test]
+    fn a_source_issue_comes_from_the_folder_and_the_scan() {
+        let dir = std::env::temp_dir().join(format!("rosier-issue-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(SourceIssue::of(&dir, 0), None);
+        assert_eq!(SourceIssue::of(&dir, 3), Some(SourceIssue::Unreadable(3)));
+        assert_eq!(SourceIssue::of(&dir.join("gone"), 0), Some(SourceIssue::Missing));
+        let file = dir.join("a.jpg");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(SourceIssue::of(&file, 0), Some(SourceIssue::Missing), "a file where the folder was");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn sample() -> Library {

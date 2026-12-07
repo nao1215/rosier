@@ -48,6 +48,10 @@ pane-secs = { $n } s
 
 status-thumbs = Creando miniaturas ({ $n })
 status-rescan = Reescaneado: { $added } nuevos, { $gone } eliminados
+status-source-missing = No se encuentra «{ $name }»
+status-source-unreadable = Parte de «{ $name }» no se pudo leer ({ $n })
+source-missing = No se encuentra. ¿Está conectada la unidad?
+source-unreadable = No se pudieron leer algunas carpetas o archivos ({ $n }). Revisa los permisos.
 status-index-error = No se pudo leer la biblioteca: { $error }
 status-rescan-error = No se pudo volver a escanear: { $error }
 

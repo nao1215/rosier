@@ -807,6 +807,26 @@ fn hiding_and_removing_folders(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.lib.entries.len(), r.screen)), (0, Screen::Browse));
 }
 
+/// A folder that goes away (a drive taken out) is marked in the sidebar and
+/// named in a note, and the mark goes when it is back.
+#[gpui::test]
+fn a_missing_folder_is_marked_until_it_is_back(cx: &mut TestAppContext) {
+    use crate::library::SourceIssue;
+    let mut h = Harness::open(cx, true);
+    let (id, src) = h.read(|r| (r.lib.sources[0].id, r.lib.sources[0].path.clone()));
+    let away = src.with_file_name("Pictures-away");
+    std::fs::rename(&src, &away).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let issue = h.wait_for(|r| r.lib.source_issues.get(&id).copied());
+    assert_eq!(issue, Some(SourceIssue::Missing));
+    let note = h.read(|r| r.sync_note.clone()).unwrap_or_default();
+    assert!(note.contains("Pictures"), "{note}");
+    std::fs::rename(&away, &src).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.source_issues.is_empty().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.lib.entries.len()), 11);
+}
+
 #[gpui::test]
 fn ctrl_wheel_resizes_tiles_around_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

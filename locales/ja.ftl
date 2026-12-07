@@ -45,6 +45,10 @@ pane-secs = { $n }秒
 
 status-thumbs = サムネイルを作成中（{ $n }）
 status-rescan = 再走査: 追加 { $added }、消失 { $gone }
+status-source-missing = 「{ $name }」が見つかりません
+status-source-unreadable = 「{ $name }」の一部を読めません（{ $n } 件）
+source-missing = 見つかりません。ドライブはつながっていますか？
+source-unreadable = 読めないフォルダやファイルがあります（{ $n } 件）。権限を確認してください。
 status-index-error = ライブラリを読めませんでした: { $error }
 status-rescan-error = 再走査できませんでした: { $error }
 

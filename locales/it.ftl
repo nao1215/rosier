@@ -48,6 +48,10 @@ pane-secs = { $n } s
 
 status-thumbs = Creazione miniature ({ $n })
 status-rescan = Nuova scansione: { $added } nuovi, { $gone } rimossi
+status-source-missing = «{ $name }» non trovata
+status-source-unreadable = Parte di «{ $name }» non leggibile ({ $n })
+source-missing = Non trovata. L’unità è collegata?
+source-unreadable = Alcune cartelle o file non sono leggibili ({ $n }). Controlla i permessi.
 status-index-error = Impossibile leggere la libreria: { $error }
 status-rescan-error = Impossibile ripetere la scansione: { $error }
 

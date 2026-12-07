@@ -48,6 +48,10 @@ pane-secs = { $n } s
 
 status-thumbs = Création des miniatures ({ $n })
 status-rescan = Nouvelle analyse : { $added } nouveaux, { $gone } disparus
+status-source-missing = « { $name } » introuvable
+status-source-unreadable = Une partie de « { $name } » est illisible ({ $n })
+source-missing = Introuvable. Le disque est-il branché ?
+source-unreadable = Certains dossiers ou fichiers n’ont pas pu être lus ({ $n }). Vérifiez les autorisations.
 status-index-error = Impossible de lire la bibliothèque : { $error }
 status-rescan-error = Impossible de réanalyser : { $error }
 

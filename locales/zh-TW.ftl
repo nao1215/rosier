@@ -45,6 +45,10 @@ pane-secs = { $n } 秒
 
 status-thumbs = 正在產生縮圖（{ $n }）
 status-rescan = 已重新掃描：新增 { $added }，移除 { $gone }
+status-source-missing = 找不到「{ $name }」
+status-source-unreadable = 「{ $name }」的部分內容無法讀取（{ $n } 個）
+source-missing = 找不到。磁碟機有連接嗎？
+source-unreadable = 有些資料夾或檔案無法讀取（{ $n } 個）。請檢查權限。
 status-index-error = 無法讀取圖庫：{ $error }
 status-rescan-error = 無法重新掃描：{ $error }
 

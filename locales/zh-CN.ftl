@@ -45,6 +45,10 @@ pane-secs = { $n } 秒
 
 status-thumbs = 正在生成缩略图（{ $n }）
 status-rescan = 已重新扫描：新增 { $added }，移除 { $gone }
+status-source-missing = 找不到“{ $name }”
+status-source-unreadable = “{ $name }”的部分内容无法读取（{ $n } 个）
+source-missing = 找不到。驱动器连接了吗？
+source-unreadable = 有些文件夹或文件无法读取（{ $n } 个）。请检查权限。
 status-index-error = 无法读取资料库：{ $error }
 status-rescan-error = 无法重新扫描：{ $error }
 

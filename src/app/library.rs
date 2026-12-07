@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use gpui::Context;
 
 use super::{Rosier, Screen};
-use crate::library::{Index, Library};
+use crate::library::{Index, Library, SourceIssue};
 use crate::media::Kind;
 use crate::render_images::drop_images;
 use crate::{db, i18n, watch};
@@ -156,25 +156,39 @@ impl Rosier {
                 .spawn(async move {
                     let mut conn = db::open(&db_path)?;
                     let mut total = db::SyncStats::default();
+                    let mut issues = HashMap::new();
                     for src in &sources {
                         let s = db::sync_source(&mut conn, src)?;
                         total.added += s.added;
                         total.changed += s.changed;
                         total.missing += s.missing;
+                        if let Some(issue) = SourceIssue::of(&src.path, s.unreadable) {
+                            issues.insert(src.id, issue);
+                        }
                     }
                     let index = if total.is_empty() && !stale {
                         None
                     } else {
                         Some(Index::build(&sources, db::visible_items(&conn)?))
                     };
-                    Ok::<_, anyhow::Error>((total, index))
+                    Ok::<_, anyhow::Error>((total, index, issues))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.indexing = false;
                 match synced {
-                    Ok((total, index)) => {
-                        if total.added + total.missing > 0 {
+                    Ok((total, index, issues)) => {
+                        // A folder that just went missing or unreadable says
+                        // so, in place of the count of files gone.
+                        let new_issue = this.lib.sources.iter().find_map(|s| {
+                            let issue = *issues.get(&s.id)?;
+                            (this.lib.source_issues.get(&s.id) != Some(&issue))
+                                .then(|| issue.note(crate::grid::source_name(s)))
+                        });
+                        this.lib.source_issues = issues;
+                        if let Some(note) = new_issue {
+                            this.flash_note(note, cx);
+                        } else if total.added + total.missing > 0 {
                             let note = i18n::tf(
                                 "status.rescan",
                                 &[("added", total.added.to_string()), ("gone", total.missing.to_string())],
