@@ -1415,9 +1415,24 @@ impl Rosier {
         self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
     }
 
+    /// When the selection is off screen (the grid was scrolled away from
+    /// it with the wheel), selects the first tile on screen instead and
+    /// returns true: the keys then go on from what is in view, not jump
+    /// back to where the selection was left.
+    fn select_in_view(&mut self) -> bool {
+        let visible = &self.thumbs.visible;
+        if visible.is_empty() || self.selected.is_some_and(|i| visible.contains(&i)) {
+            return false;
+        }
+        let first = visible.iter().filter_map(|&i| Some((self.rows.position(i)?, i))).min();
+        let Some((_, i)) = first else { return false };
+        self.selected = Some(i);
+        true
+    }
+
     pub(crate) fn step_selection(&mut self, delta: isize) {
         let n = self.rows.order.len();
-        if n == 0 {
+        if n == 0 || self.select_in_view() {
             return;
         }
         let pos = self.selected.and_then(|i| self.rows.position(i)).unwrap_or(0);
@@ -1425,7 +1440,23 @@ impl Rosier {
         self.select(self.rows.order[next]);
     }
 
+    /// Up and Down: a row. The first press brings an off-screen selection
+    /// into view instead.
     pub(crate) fn vertical_selection(&mut self, rows: isize) {
+        if self.select_in_view() {
+            return;
+        }
+        self.move_rows(rows);
+    }
+
+    /// Page Up and Down: a screen of rows, from the tiles in view when the
+    /// selection is off screen.
+    pub(crate) fn page_selection(&mut self, rows: isize) {
+        self.select_in_view();
+        self.move_rows(rows);
+    }
+
+    fn move_rows(&mut self, rows: isize) {
         let Some(cur) = self.selected.or_else(|| self.rows.order.first().copied()) else { return };
         let next = self.rows.vertical_clamped(cur, rows);
         self.select(next);

@@ -827,6 +827,51 @@ fn a_missing_folder_is_marked_until_it_is_back(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.lib.entries.len()), 11);
 }
 
+/// Scrolled away from the selection with the wheel, the keys go on from the
+/// tiles in view instead of jumping back to it.
+#[gpui::test]
+fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // Big tiles in a small window: a row or two at a time.
+    h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
+    h.update(|r, _| r.resize_tiles(10.0, 0.0, 0.0));
+    h.settle();
+    h.keys("home");
+    let first = h.read(|r| r.selected);
+    let at = point(px(600.0), px(300.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    for _ in 0..20 {
+        h.cx.simulate_event(gpui::ScrollWheelEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Lines(point(0.0, -3.0)),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+        });
+        h.settle();
+    }
+    let in_view = h.read(|r| r.thumbs.visible.clone());
+    assert!(!in_view.contains(&first.unwrap()), "scrolled away from the selection");
+    // An arrow first selects a tile in view.
+    h.keys("down");
+    let sel = h.read(|r| r.selected.unwrap());
+    assert!(in_view.contains(&sel), "{sel} not among {in_view:?}");
+    // Back to the top, then away again: Page Up goes on from the view, not
+    // from the last tile selected at the top.
+    h.keys("home");
+    for _ in 0..20 {
+        h.cx.simulate_event(gpui::ScrollWheelEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Lines(point(0.0, -3.0)),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+        });
+        h.settle();
+    }
+    h.keys("pagedown");
+    let row = |r: &Rosier| r.rows.row_of(r.selected.unwrap());
+    assert!(h.read(row) > Some(1), "{:?}", h.read(row));
+}
+
 #[gpui::test]
 fn ctrl_wheel_resizes_tiles_around_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
