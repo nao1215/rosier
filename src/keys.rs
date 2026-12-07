@@ -90,7 +90,7 @@ impl Rosier {
                     self.open(i, cx);
                 }
             }
-            (Screen::Browse, "f") => {
+            (Screen::Browse, "f") if !mods.modified() => {
                 if let Some(i) = self.selected {
                     self.toggle_favorite(i, cx);
                 }
@@ -125,7 +125,7 @@ impl Rosier {
             (Screen::Split, "z") => self.toggle_lock_view(f, cx),
             (Screen::Split, "b") if !mods.control => self.toggle_book(f, cx),
             (Screen::Split, "m") => self.toggle_mute(f, cx),
-            (Screen::Split, "f") => {
+            (Screen::Split, "f") if !mods.modified() => {
                 if let Some(i) = self.mark_target(f) {
                     self.toggle_favorite(i, cx);
                 }

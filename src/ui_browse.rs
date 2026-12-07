@@ -974,6 +974,9 @@ impl Rosier {
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
+                // The heart's tile becomes the selected one, so the keys
+                // pressed next (Ctrl+5) act on it too.
+                this.select(i);
                 this.toggle_favorite(i, cx);
             }));
         // Eye, left of the heart: on hover, or always (crossed out) on a
