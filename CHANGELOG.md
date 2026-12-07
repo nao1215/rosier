@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- rosier no longer quits while paging fast through a big library (seen holding Page Down over 20,000 photos on a 2- or 4-core machine, about one run in two). gpui panicked in its texture atlas: a thumbnail scrolled off screen was released before the frame that had just made room for it was shown. Released pictures are now let go of after the next two frames.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added

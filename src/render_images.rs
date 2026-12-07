@@ -1,5 +1,7 @@
 //! Conversion to renderer images and release of uploaded images.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::RenderImage;
@@ -39,15 +41,68 @@ thread_local! {
 }
 
 pub(crate) fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
-    // During an event the active window is outside App's window map.
-    // Wait until it is back so its atlas is freed along with the others.
-    cx.defer(move |cx| {
-        for image in images {
-            #[cfg(test)]
-            DROPPED_IMAGES.with_borrow_mut(|v| v.push(image.id));
-            cx.drop_image(image, None);
+    if images.is_empty() {
+        return;
+    }
+    #[cfg(test)]
+    DROPPED_IMAGES.with_borrow_mut(|v| v.extend(images.iter().map(|i| i.id)));
+    // gpui also draws without presenting (before dispatching a key, and
+    // while flushing effects), and an atlas texture such a draw creates is
+    // uploaded only by the next present. Freeing every image in it before
+    // then makes that present panic (blade_atlas.rs:229, "called
+    // `Option::unwrap()` on a `None` value"; paging fast through a big
+    // grid did it). So the images are let go only once a frame has been
+    // presented after they were released: at the start of the frame after
+    // next. No frame is forced for it (that changed when clicks landed);
+    // a timer lets go anyway if no frame comes (a hidden window draws
+    // nothing).
+    let pending = Rc::new(RefCell::new(Some(images)));
+    // During an event the active window is outside App's window map. Wait
+    // until it is back, so it can be updated and its atlas freed too.
+    cx.defer({
+        let pending = pending.clone();
+        move |cx| {
+            let Some(window) = main_window(cx) else { return release(&pending, None, cx) };
+            let later = pending.clone();
+            let scheduled = window.update(cx, |_, window, _| {
+                let pending = later;
+                window.on_next_frame(move |window, _| {
+                    window.on_next_frame(move |window, cx| release(&pending, Some(window), cx));
+                });
+            });
+            if scheduled.is_err() {
+                release(&pending, None, cx);
+            }
         }
     });
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(RELEASE_ANYWAY).await;
+        let _ = cx.update(|cx| release(&pending, None, cx));
+    })
+    .detach();
+}
+
+/// How long images wait for the frames above before they are let go anyway.
+const RELEASE_ANYWAY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The window that shows the library and panes (not the picture-in-picture
+/// one), or any window if it is gone.
+fn main_window(cx: &gpui::App) -> Option<gpui::AnyWindowHandle> {
+    let windows = cx.windows();
+    windows.iter().copied().find(|w| w.downcast::<crate::app::Rosier>().is_some()).or_else(|| windows.first().copied())
+}
+
+/// Frees the images in `pending` in every window, the first time it is called.
+fn release(
+    pending: &Rc<RefCell<Option<Vec<Arc<RenderImage>>>>>,
+    window: Option<&mut gpui::Window>,
+    cx: &mut gpui::App,
+) {
+    let Some(images) = pending.borrow_mut().take() else { return };
+    let mut window = window;
+    for image in images {
+        cx.drop_image(image, window.as_deref_mut());
+    }
 }
 
 /// Releases an image taken from a slot; tuple slots extract their image at
