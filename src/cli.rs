@@ -126,19 +126,40 @@ pub fn database_path() -> PathBuf {
     })
 }
 
-/// For the viewer: brings a library earlier versions kept elsewhere on
+/// For the viewer: copies a library earlier versions kept elsewhere on
 /// Windows into rosier's data folder first, once (see `dirs::copy_library`).
-/// When that fails it says why and the library is used where it is.
+/// It holds the new library's lock, so a second viewer started at the same
+/// time waits and then finds the copy, and the old one's, so no command
+/// writes to it meanwhile. While an older rosier still has the old library
+/// open, or the copy fails, it is used where it is.
 pub fn viewer_database_path() -> PathBuf {
     if std::env::var_os("ROSIER_DB").is_none() {
-        let dir = crate::dirs::rosier_data();
-        match crate::dirs::copy_library(&crate::dirs::legacy_rosier_data(), &dir) {
-            Ok(Some(from)) => eprintln!("rosier: copied the library from {} to {}", from.display(), dir.display()),
-            Ok(None) => {}
-            Err(e) => eprintln!("rosier: could not copy the library to {}: {e:#}", dir.display()),
+        let (old, new) = (crate::dirs::legacy_rosier_data(), crate::dirs::rosier_data());
+        if crate::dirs::old_library(&old, &new).is_some()
+            && let Err(e) = copy_old_library(&old, &new)
+        {
+            eprintln!("rosier: kept the library where it was: {e:#}");
         }
     }
     database_path()
+}
+
+fn copy_old_library(old: &[PathBuf], new: &Path) -> Result<()> {
+    std::fs::create_dir_all(new)?;
+    let new_lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path(&new.join("rosier.db"))?)?;
+    new_lock.lock()?;
+    // Another viewer may have copied it while this one waited.
+    let Some(from) = crate::dirs::old_library(old, new) else { return Ok(()) };
+    let _old_lock = database_lock(&from.join("rosier.db"), false)
+        .map_err(|_| anyhow::anyhow!("an older rosier has it open in {}", from.display()))?;
+    crate::dirs::copy_library(&from, new)?;
+    eprintln!("rosier: copied the library from {} to {}", from.display(), new.display());
+    Ok(())
 }
 
 /// Resolve existing ancestors too, so relative names and symlinks share a lock.
@@ -560,6 +581,25 @@ pub fn report_error(error: &anyhow::Error, json: bool) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_library_an_older_viewer_has_open_is_not_copied() {
+        let root = std::env::temp_dir().join(format!("rosier-copy-lock-{}", std::process::id()));
+        let (old, new) = (root.join("old"), root.join("new"));
+        std::fs::create_dir_all(&old).unwrap();
+        crate::db::add_source(&crate::db::open(&old.join("rosier.db")).unwrap(), &root.join("Pictures")).unwrap();
+        let olds = [old.clone()];
+        // An older rosier holds its share of the old library's lock.
+        let viewer = viewer_lock(&old.join("rosier.db")).unwrap();
+        assert!(copy_old_library(&olds, &new).is_err());
+        assert!(!new.join("rosier.db").exists(), "left where it is while in use");
+        drop(viewer);
+        copy_old_library(&olds, &new).unwrap();
+        assert_eq!(crate::db::sources(&crate::db::open(&new.join("rosier.db")).unwrap()).unwrap().len(), 1);
+        // A second viewer finds the copy and copies nothing.
+        copy_old_library(&olds, &new).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+    }
     use crate::{Command as MainCommand, parse_args};
 
     fn args(v: &[&str]) -> Vec<OsString> {

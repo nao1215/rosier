@@ -69,14 +69,18 @@ fn legacy_in(var: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     if set(var, "XDG_DATA_HOME").is_some() {
         return Vec::new();
     }
-    let mut out: Vec<PathBuf> = Vec::new();
-    for home in [set(var, "HOME"), set(var, "USERPROFILE")].into_iter().flatten() {
-        let dir = home.join(".local/share").join("rosier");
-        if !out.contains(&dir) {
-            out.push(dir);
-        }
-    }
+    // Where an earlier version started the same way would have put it
+    // first: under HOME when there is one, else the temporary folder. Then
+    // the profile folder, for a library made from Git Bash and now opened
+    // from the Start menu.
+    let under = |home: PathBuf| home.join(".local/share").join("rosier");
+    let mut out: Vec<PathBuf> = set(var, "HOME").map(under).into_iter().collect();
     out.push(std::env::temp_dir().join("rosier"));
+    if let Some(profile) = set(var, "USERPROFILE").map(under)
+        && !out.contains(&profile)
+    {
+        out.push(profile);
+    }
     out
 }
 
@@ -97,24 +101,26 @@ fn xdg(var: impl Fn(&str) -> Option<OsString>, key: &str, under_home: &str) -> O
 /// The small files kept beside the database: the session and the language.
 const SIDE_FILES: [&str; 2] = ["session", "lang"];
 
-/// Brings the library of the first `old` folder that has one into `new`,
-/// when `new` has none: the database through SQLite's `VACUUM INTO`, which
-/// writes one consistent copy (what is still in the write-ahead log
-/// included) even while an older rosier has it open, then the session and
-/// language files. The copy is made under another name and renamed into
-/// place last, so a stop half way leaves nothing that looks like a library.
-/// The old files are left as they were. Returns the folder copied from.
-pub fn copy_library(old: &[PathBuf], new: &Path) -> anyhow::Result<Option<PathBuf>> {
-    let db = new.join("rosier.db");
-    if db.exists() {
-        return Ok(None);
-    }
-    let Some(from) = old.iter().find(|d| d.join("rosier.db").is_file() && d.as_path() != new) else {
-        return Ok(None);
-    };
+/// Copies the library in `from` into `new`, which has none: first the
+/// session and language files, then the database through SQLite's
+/// `VACUUM INTO`, which writes one consistent copy (what is still in the
+/// write-ahead log included), under another name, renamed into place
+/// last: a stop half way leaves nothing that looks like a library. The old
+/// files are left as they were. The caller holds both libraries' locks.
+pub fn copy_library(from: &Path, new: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(new)?;
-    let part = new.join(format!("rosier.db.moving-{}", std::process::id()));
-    let _ = std::fs::remove_file(&part);
+    // Copies a stopped run left behind.
+    for e in std::fs::read_dir(new)?.flatten() {
+        if e.file_name().to_string_lossy().starts_with("rosier.db.moving") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    for f in SIDE_FILES {
+        if from.join(f).is_file() && !new.join(f).exists() {
+            std::fs::copy(from.join(f), new.join(f))?;
+        }
+    }
+    let part = new.join("rosier.db.moving");
     let copied = (|| -> anyhow::Result<()> {
         let src =
             rusqlite::Connection::open_with_flags(from.join("rosier.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -125,28 +131,22 @@ pub fn copy_library(old: &[PathBuf], new: &Path) -> anyhow::Result<Option<PathBu
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
-    // Another rosier started at the same time may have finished first:
-    // keep its library (it may already have been written to).
-    if db.exists() {
-        let _ = std::fs::remove_file(&part);
-        return Ok(None);
+    std::fs::rename(&part, new.join("rosier.db"))?;
+    Ok(())
+}
+
+/// The first of `old` that holds a library, if `new` has none yet.
+pub fn old_library(old: &[PathBuf], new: &Path) -> Option<PathBuf> {
+    if new.join("rosier.db").exists() {
+        return None;
     }
-    std::fs::rename(&part, &db)?;
-    for f in SIDE_FILES {
-        if from.join(f).is_file() && !new.join(f).exists() {
-            let _ = std::fs::copy(from.join(f), new.join(f));
-        }
-    }
-    Ok(Some(from.clone()))
+    old.iter().find(|d| d.join("rosier.db").is_file() && d.as_path() != new).cloned()
 }
 
 /// Where the library is: `new`, or while it has none, the old folder that
 /// still holds one (so a command run before the viewer reads it there).
 pub fn library_in(old: &[PathBuf], new: &Path) -> PathBuf {
-    if new.join("rosier.db").exists() {
-        return new.to_path_buf();
-    }
-    old.iter().find(|d| d.join("rosier.db").is_file()).cloned().unwrap_or_else(|| new.to_path_buf())
+    old_library(old, new).unwrap_or_else(|| new.to_path_buf())
 }
 
 #[cfg(test)]
@@ -200,24 +200,31 @@ mod tests {
         std::fs::write(old.join("session"), "s").unwrap();
         std::fs::write(old.join("lang"), "ja").unwrap();
         let missing = root.join("never");
-        assert_eq!(library_in(&[missing.clone(), old.clone()], &new), old, "read where it is until copied");
-        assert_eq!(copy_library(&[missing, old.clone()], &new).unwrap(), Some(old.clone()));
+        let old_dirs = [missing, old.clone()];
+        assert_eq!(library_in(&old_dirs, &new), old, "read where it is until copied");
+        assert_eq!(old_library(&old_dirs, &new), Some(old.clone()));
+        // A stopped earlier copy is cleared away.
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("rosier.db.moving"), "half").unwrap();
+        copy_library(&old, &new).unwrap();
         drop(conn);
-        let copied = crate::db::open(&new.join("rosier.db")).unwrap();
-        assert_eq!(crate::db::sources(&copied).unwrap().len(), 1);
+        {
+            let copied = crate::db::open(&new.join("rosier.db")).unwrap();
+            assert_eq!(crate::db::sources(&copied).unwrap().len(), 1);
+        }
         assert_eq!(std::fs::read_to_string(new.join("lang")).unwrap(), "ja");
         assert!(old.join("rosier.db").exists(), "the old library is left as it was");
         assert!(!new.join("thumbs").exists(), "the old cache is not copied");
-        assert!(std::fs::read_dir(&new).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains("moving")));
-        // Once there, nothing is copied again.
-        assert_eq!(copy_library(std::slice::from_ref(&old), &new).unwrap(), None);
-        assert_eq!(library_in(std::slice::from_ref(&old), &new), new);
+        assert!(!new.join("rosier.db.moving").exists());
+        // Once there, it is the library, and no old one is looked for.
+        assert_eq!(old_library(&old_dirs, &new), None);
+        assert_eq!(library_in(&old_dirs, &new), new);
         // A copy that fails leaves no library behind to be mistaken for one.
         let (bad, dest) = (root.join("bad"), root.join("dest"));
         std::fs::create_dir_all(&bad).unwrap();
         std::fs::write(bad.join("rosier.db"), "not a database").unwrap();
-        assert!(copy_library(std::slice::from_ref(&bad), &dest).is_err());
-        assert!(!dest.join("rosier.db").exists());
+        assert!(copy_library(&bad, &dest).is_err());
+        assert!(!dest.join("rosier.db").exists() && !dest.join("rosier.db.moving").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -227,9 +234,12 @@ mod tests {
         let found = legacy_in(&env(&bash));
         assert_eq!(found[0], PathBuf::from("C:/Users/u/.local/share/rosier"));
         assert_eq!(found.len(), 2, "the profile folder once, then the temporary folder");
-        // Started from the Start menu (no HOME) after Git Bash had used HOME.
+        // From the Start menu (no HOME): the temporary folder an earlier
+        // version used there first, then the profile folder Git Bash used.
         let start_menu = [("USERPROFILE", "C:/Users/u")];
-        assert_eq!(legacy_in(&env(&start_menu))[0], PathBuf::from("C:/Users/u/.local/share/rosier"));
+        let found = legacy_in(&env(&start_menu));
+        assert_eq!(found[0], std::env::temp_dir().join("rosier"));
+        assert_eq!(found[1], PathBuf::from("C:/Users/u/.local/share/rosier"));
         // XDG_DATA_HOME was honoured before too: nothing moved.
         assert!(legacy_in(&env(&[("XDG_DATA_HOME", "D:/x")])).is_empty());
         // The cache never is the data folder.
