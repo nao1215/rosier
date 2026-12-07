@@ -7,7 +7,7 @@ app-description = 大量の写真と動画をすばやく表示するビュー�
 onboard-folders-title = 写真や動画はどこにありますか？
 onboard-folders-body = サブフォルダも含まれます。あとから追加することもできます。
 onboard-folders-add = フォルダを追加…
-onboard-folders-none = ここにフォルダをドロップするか、下のボタンで追加してください
+onboard-folders-none = ここにフォルダをドロップするか、下のボタンで追加してください（写真や動画をドロップすると、そのフォルダが入ります）
 onboard-folders-remove = 外す
 onboard-folders-register = アプリの一覧に rosier を追加する
 onboard-folders-next = 開く
@@ -112,6 +112,7 @@ remove-body = フォルダとファイルはディスクに残ります。この
 remove-cancel = キャンセル
 remove-confirm = 外す
 tip-remove-folder = ライブラリから外す
+tip-hide-folder = このフォルダを非表示にする（「非表示のフォルダ」から戻せます）
 
 key-wheel = ホイール
 key-ctrl = Ctrl

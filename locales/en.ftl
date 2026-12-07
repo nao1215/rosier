@@ -7,7 +7,7 @@ app-description = Fast viewer for huge folders of pictures and videos. Watch up 
 onboard-folders-title = Where are your pictures and videos?
 onboard-folders-body = Subfolders are included. You can add more later.
 onboard-folders-add = Add folder…
-onboard-folders-none = Drop folders here, or add them below
+onboard-folders-none = Drop folders here (a picture or video brings its folder), or add them below
 onboard-folders-remove = Remove
 onboard-folders-register = Add rosier to the app menu
 onboard-folders-next = Open
@@ -115,6 +115,7 @@ remove-body = The folder and its files stay on disk. rosier forgets their stars,
 remove-cancel = Cancel
 remove-confirm = Remove
 tip-remove-folder = Remove from library
+tip-hide-folder = Hide this folder (Hidden folders shows it again)
 
 key-wheel = Wheel
 key-ctrl = Ctrl

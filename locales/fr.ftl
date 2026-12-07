@@ -7,7 +7,7 @@ app-description = Visionneuse rapide pour de très grands dossiers de photos et 
 onboard-folders-title = Où sont vos photos et vidéos ?
 onboard-folders-body = Les sous-dossiers sont inclus. Vous pourrez en ajouter plus tard.
 onboard-folders-add = Ajouter un dossier…
-onboard-folders-none = Déposez des dossiers ici, ou ajoutez-les ci-dessous
+onboard-folders-none = Déposez des dossiers ici (une image ou une vidéo apporte son dossier), ou ajoutez-les ci-dessous
 onboard-folders-remove = Retirer
 onboard-folders-register = Ajouter rosier au menu des applications
 onboard-folders-next = Ouvrir
@@ -115,6 +115,7 @@ remove-body = Le dossier et ses fichiers restent sur le disque. rosier oublie le
 remove-cancel = Annuler
 remove-confirm = Retirer
 tip-remove-folder = Retirer de la bibliothèque
+tip-hide-folder = Masquer ce dossier (Dossiers masqués l’affiche à nouveau)
 
 key-wheel = Molette
 key-ctrl = Ctrl

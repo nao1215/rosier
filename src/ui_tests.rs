@@ -256,8 +256,18 @@ fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src.clone(), h._dir.0.join("Other")]);
     h.update(|r, cx| r.dropped(std::slice::from_ref(&src), None, cx));
     assert_eq!(h.read(|r| r.pending_sources.len()), 2, "dropped again: listed once");
+    // Pictures from two more folders at once: both folders, each once.
+    let (third, fourth) = (h._dir.0.join("Third/a.png"), h._dir.0.join("Fourth/b.png"));
+    picture(&third, 16, 16, 3);
+    picture(&fourth, 16, 16, 4);
+    let more = [third.clone(), fourth.clone(), h._dir.0.join("Third/a.png")];
+    h.update(|r, cx| r.dropped(&more, None, cx));
+    assert_eq!(
+        h.read(|r| r.pending_sources.clone()),
+        vec![src.clone(), h._dir.0.join("Other"), h._dir.0.join("Third"), h._dir.0.join("Fourth")]
+    );
     h.update(|r, cx| r.finish_folder_step(cx));
-    assert_eq!(h.read(|r| r.lib.entries.len()), 12);
+    assert_eq!(h.read(|r| r.lib.entries.len()), 14);
 }
 
 #[gpui::test]
