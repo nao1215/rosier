@@ -431,8 +431,14 @@ impl Rosier {
                 }
             }))
             // Wheel goes to the previous or next item; Ctrl + wheel zooms a
-            // picture around the pointer. Drag pans while zoomed in.
+            // picture around the pointer. Drag pans while zoomed in. The
+            // pane under the wheel becomes the focused one, as with a click,
+            // so the keys pressed next act on the pane just moved.
             .on_scroll_wheel(cx.listener(move |this, ev: &gpui::ScrollWheelEvent, _, cx| {
+                if this.focused != ix {
+                    this.set_focus(ix);
+                    cx.notify();
+                }
                 if ev.modifiers.control || ev.modifiers.platform {
                     let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
                     if dy == 0.0 || this.panes[ix].video.is_some() {

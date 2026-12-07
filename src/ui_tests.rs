@@ -867,6 +867,36 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].current()), first);
 }
 
+/// In a split, the wheel over a pane makes it the focused one: the arrows
+/// pressed next move that pane, not the one focused before.
+#[gpui::test]
+fn the_wheel_focuses_the_pane_it_moves(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter 2");
+    assert!(h.wait_frame(0));
+    let second = h.read(|r| r.shown[2]);
+    h.update(|r, cx| r.play_in_pane(1, second, cx));
+    assert!(h.wait_frame(1));
+    h.update(|r, _| r.set_focus(0));
+    let (x, y, w, hgt) = h.read(|r| r.panes[1].rect);
+    let at = point(px(x + w / 2.0), px(y + hgt / 2.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    let before = h.read(|r| (r.panes[0].current(), r.panes[1].current()));
+    h.cx.simulate_event(gpui::ScrollWheelEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Lines(point(0.0, -1.0)),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+    });
+    h.settle();
+    assert_eq!(h.read(|r| r.focused), 1);
+    let wheeled = h.read(|r| (r.panes[0].current(), r.panes[1].current()));
+    assert_eq!(wheeled.0, before.0);
+    assert_ne!(wheeled.1, before.1);
+    h.keys("right");
+    assert_eq!(h.read(|r| r.panes[0].current()), before.0, "the arrow moves the wheeled pane");
+}
+
 #[gpui::test]
 fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
