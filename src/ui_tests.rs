@@ -233,9 +233,11 @@ fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     let src = library(&h._dir.0);
     h.update(|r, cx| r.folders_picked(vec![src.clone(), src.clone()], cx));
     assert_eq!(h.read(|r| r.pending_sources.len()), 1, "the same folder is listed once");
-    // Keys do nothing on the first screen.
+    // Keys do nothing on the first screen, and the shortcut sheet says so:
+    // only full screen.
     h.keys("right 2");
     assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
+    assert_eq!(h.read(|r| r.help_groups().iter().map(|(_, rows)| rows.len()).sum::<usize>()), 1);
     h.update(|r, cx| r.finish_folder_step(cx));
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
     assert_eq!(h.read(|r| r.lib.entries.len()), 11);
@@ -758,6 +760,9 @@ fn help_sidebar_and_language(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("?");
     assert!(h.read(|r| r.show_help));
+    // Only the library's keys over the library.
+    let titles = |r: &Rosier| r.help_groups().into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+    assert_eq!(h.read(titles), vec![Some("help.browse")]);
     // The sheet keeps the keys: nothing behind it moves or gets stars.
     let before = h.read(|r| (r.selected, r.screen, r.sidebar_visible));
     h.keys("pagedown end right down ctrl-3 ctrl-b enter");
@@ -1359,6 +1364,9 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.shown.iter().all(|&i| r.thumbs.get(i).is_some())));
     h.keys("enter");
     assert!(h.read(|r| r.panes[0].video.is_some()));
+    // The shortcut sheet adds a video's keys.
+    let titles = h.read(|r| r.help_groups().into_iter().map(|(t, _)| t).collect::<Vec<_>>());
+    assert_eq!(titles, vec![Some("help.player"), Some("help.video")]);
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.tick(cx));
     assert!(h.read(|r| r.panes[0].time.1 > 0.0), "duration is read from mpv");
@@ -1659,6 +1667,9 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     h.keys("right");
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.panes[0].fit), crate::pane::Fit::Actual);
+    // Over a picture, the player's keys and not a video's.
+    let titles = h.read(|r| r.help_groups().into_iter().map(|(t, _)| t).collect::<Vec<_>>());
+    assert_eq!(titles, vec![Some("help.player")]);
     // Esc with the menu open closes the menu and stays in the viewer.
     h.update(|r, _| r.fit_menu = Some(0));
     h.keys("escape");

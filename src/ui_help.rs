@@ -1,8 +1,9 @@
-//! The shortcut sheet (?): keycaps next to what they do, in two groups.
+//! The shortcut sheet (?): keycaps next to what they do, only the keys that
+//! work on the screen it opens over.
 
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
-use crate::app::Rosier;
+use crate::app::{Rosier, Screen};
 use crate::i18n::t;
 use crate::theme;
 use crate::ui::{glass, glass_sheen};
@@ -17,7 +18,12 @@ const BROWSE: &[(&[&str], &str)] = &[
     (&["Ctrl", "Wheel"], "help.tiles"),
     (&["Ctrl", "B"], "help.sidebar"),
     (&["1", "2", "4"], "help.split"),
+    (&["P"], "help.pip"),
+    (&["F11"], "help.full"),
 ];
+
+/// The first screen: only full screen works before a folder is added.
+const ONBOARDING: &[(&[&str], &str)] = &[(&["F11"], "help.full")];
 
 const PLAYER: &[(&[&str], &str)] = &[
     (&["Space"], "help.play"),
@@ -32,6 +38,7 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["B"], "help.book"),
     (&["I"], "help.info"),
     (&["−", "+"], "help.interval"),
+    (&["1", "2", "4"], "help.split"),
     (&["Tab"], "help.nextpane"),
     (&["Y"], "help.syncview"),
     (&["R"], "help.shuffle"),
@@ -73,13 +80,15 @@ fn keycap(k: &str) -> gpui::Div {
         .child(key_label(k))
 }
 
-fn group(title: &'static str, rows: &[(&[&str], &'static str)]) -> gpui::Div {
+type Rows = &'static [(&'static [&'static str], &'static str)];
+
+fn group(title: Option<&'static str>, rows: Rows) -> gpui::Div {
     div()
         .flex()
         .flex_col()
         .gap_2()
-        .w(px(340.0))
-        .child(div().pb_1().text_xs().text_color(theme::text_faint()).child(t(title)))
+        .w(px(356.0))
+        .children(title.map(|title| div().pb_1().text_xs().text_color(theme::text_faint()).child(t(title))))
         .children(rows.iter().map(|(keys, label)| {
             div()
                 .flex()
@@ -90,7 +99,7 @@ fn group(title: &'static str, rows: &[(&[&str], &'static str)]) -> gpui::Div {
                 // instead of running into the other column.
                 .min_h(px(28.0))
                 .child(
-                    div().w(px(112.0)).flex_none().flex().flex_row().gap_1().children(keys.iter().map(|k| keycap(k))),
+                    div().w(px(128.0)).flex_none().flex().flex_row().gap_1().children(keys.iter().map(|k| keycap(k))),
                 )
                 .child(div().flex_grow().min_w_0().text_sm().text_color(theme::text_dim()).child(t(label)))
         }))
@@ -100,6 +109,23 @@ fn group(title: &'static str, rows: &[(&[&str], &'static str)]) -> gpui::Div {
 const LINE: f32 = 36.0;
 
 impl Rosier {
+    /// The groups of keys that work on the current screen: the library's in
+    /// the library; in the viewer the player's, and a video's while the
+    /// focused pane plays one; full screen alone on the first screen.
+    pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
+        match self.screen {
+            Screen::Onboarding => vec![(None, ONBOARDING)],
+            Screen::Browse => vec![(Some("help.browse"), BROWSE)],
+            Screen::Split => {
+                let mut groups = vec![(Some("help.player"), PLAYER)];
+                if self.panes.get(self.focused).is_some_and(|p| p.video.is_some()) {
+                    groups.push((Some("help.video"), VIDEO));
+                }
+                groups
+            }
+        }
+    }
+
     /// Opens the shortcut sheet at its top, or closes it.
     pub(crate) fn toggle_help(&mut self, cx: &mut Context<Self>) {
         self.show_help = !self.show_help;
@@ -178,9 +204,7 @@ impl Rosier {
                                     .flex()
                                     .flex_row()
                                     .gap_8()
-                                    .child(group("help.browse", BROWSE))
-                                    .child(group("help.player", PLAYER))
-                                    .child(group("help.video", VIDEO)),
+                                    .children(self.help_groups().into_iter().map(|(title, rows)| group(title, rows))),
                             )
                             .child(div().text_xs().text_color(theme::text_faint()).child(t("help.close"))),
                     ),

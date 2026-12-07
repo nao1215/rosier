@@ -248,7 +248,7 @@ The output above is shortened: `info` also prints the session and language files
 
 ## Keys
 
-Press `?` in rosier for the full list.
+Press `?` in rosier for the keys that work on the screen you are on.
 
 | Key | Library | Viewer |
 |:--|:--|:--|
