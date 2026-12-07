@@ -95,6 +95,11 @@ sponsor-title = rosier 후원하기
 sponsor-body = rosier는 무료 오픈 소스입니다. 도움이 되셨다면 GitHub Sponsors에서 개발을 후원해 주시면 기쁘겠습니다.
 sponsor-open = GitHub Sponsors 열기
 sponsor-close = 닫기
+remove-title = “{ $name }”을(를) 보관함에서 제거할까요?
+remove-body = 폴더와 파일은 디스크에 그대로 남습니다. rosier는 이 폴더의 별점, 즐겨찾기, 재생 기록을 지우며, 폴더를 다시 추가해도 되돌아오지 않습니다.
+remove-cancel = 취소
+remove-confirm = 제거
+tip-remove-folder = 보관함에서 제거
 
 key-wheel = 휠
 key-ctrl = Ctrl

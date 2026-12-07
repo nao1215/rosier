@@ -393,9 +393,11 @@ impl Rosier {
                         .group_hover("side-src", |s| s.opacity(1.0))
                         .hover(|s| s.bg(theme::raised_hover()))
                         .child(icon(Icon::Close, 12.0, theme::text_dim()))
+                        .tooltip(crate::ui::tip(t("tip.remove-folder")))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.remove_source(id, cx);
+                            this.confirm_remove = Some(id);
+                            cx.notify();
                         })),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(path.clone()), cx)))

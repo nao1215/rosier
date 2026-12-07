@@ -167,6 +167,8 @@ pub struct Rosier {
     pub(crate) show_help: bool,
     /// Whether the sponsor dialog is open.
     pub(crate) show_sponsor: bool,
+    /// The source folder the remove dialog asks about.
+    pub(crate) confirm_remove: Option<i64>,
     /// Whether the library sidebar is shown (Ctrl+B).
     pub(crate) sidebar_visible: bool,
     /// Dates taken are being read in the background.
@@ -349,6 +351,7 @@ impl Rosier {
             grid_h: 600.0,
             show_help: false,
             show_sponsor: false,
+            confirm_remove: None,
             sidebar_visible: true,
             fade: true,
             show_info: false,
@@ -1883,6 +1886,7 @@ impl Render for Rosier {
         };
         let help = self.show_help.then(|| self.render_help(cx));
         let sponsor = self.show_sponsor.then(|| self.render_sponsor(cx));
+        let confirm = self.render_confirm_remove(cx);
         let root = div().id("rosier");
         #[cfg(feature = "devtools")]
         let root = root.child(crate::optrace::input_layer());
@@ -1904,7 +1908,9 @@ impl Render for Rosier {
                 )
             }))
             // The overlays cover the body only: the title bar stays usable.
-            .child(div().relative().flex_grow().min_h_0().child(body).children(help).children(sponsor))
+            .child(
+                div().relative().flex_grow().min_h_0().child(body).children(help).children(sponsor).children(confirm),
+            )
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
     }
 }

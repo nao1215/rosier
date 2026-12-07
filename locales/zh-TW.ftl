@@ -95,6 +95,11 @@ sponsor-title = 贊助 rosier
 sponsor-body = rosier 是免費的開放原始碼軟體。如果它對你有幫助，歡迎透過 GitHub Sponsors 支持它的開發。
 sponsor-open = 開啟 GitHub Sponsors
 sponsor-close = 關閉
+remove-title = 要從圖庫移除「{ $name }」嗎？
+remove-body = 資料夾及其檔案仍保留在磁碟上。rosier 會忘記它們的星級、收藏和播放記錄，重新加入該資料夾也無法恢復。
+remove-cancel = 取消
+remove-confirm = 移除
+tip-remove-folder = 從圖庫移除
 
 key-wheel = 滾輪
 key-ctrl = Ctrl
