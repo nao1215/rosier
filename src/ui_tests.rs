@@ -1194,6 +1194,20 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
     assert!(h.read(note).starts_with("Back to the first"), "{}", h.read(note));
     h.keys("left");
     assert!(h.read(note).starts_with("To the last"), "{}", h.read(note));
+    // Moved on another way meanwhile (the filmstrip): it did not go round.
+    h.keys("home right");
+    h.keys("end right");
+    h.update(|r, cx| {
+        r.panes[0].jump(2);
+        r.load_current(0, cx);
+    });
+    assert!(!h.read(note).starts_with("Back"), "{}", h.read(note));
+    // ...and coming back to the first does not bring it back.
+    h.update(|r, cx| {
+        r.panes[0].jump(0);
+        r.load_current(0, cx);
+    });
+    assert!(!h.read(note).starts_with("Back"), "{}", h.read(note));
     // A slideshow's own steps say nothing.
     h.update(|r, cx| {
         r.panes[0].note = None;
@@ -1527,6 +1541,18 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     // The shortcut sheet adds a video's keys.
     let titles = h.read(|r| r.help_groups().into_iter().map(|(t, _)| t).collect::<Vec<_>>());
     assert_eq!(titles, vec![Some("help.player"), Some("help.video")]);
+    // No key listed twice with two meanings (Page Up/Down are chapters,
+    // Up/Down the volume): the picture-only rows are left out.
+    let labels: Vec<(Vec<&str>, &str)> =
+        h.read(|r| r.help_groups().into_iter().flat_map(|(_, rows)| rows).map(|(k, l)| (k.to_vec(), l)).collect());
+    for keys in [vec!["PgUp", "PgDn"], vec!["↑", "↓"]] {
+        let meanings: Vec<&str> = labels.iter().filter(|(k, _)| *k == keys).map(|(_, l)| *l).collect();
+        assert_eq!(meanings.len(), 1, "{keys:?}: {meanings:?}");
+    }
+    let meaning = |keys: &[&str]| labels.iter().find(|(k, _)| k == keys).map(|(_, l)| *l);
+    assert_eq!(meaning(&["PgUp", "PgDn"]), Some("help.chapter"));
+    assert_eq!(meaning(&["↑", "↓"]), Some("help.volume"));
+    assert!(!labels.iter().any(|(_, l)| matches!(*l, "help.firstlast" | "help.zoom" | "help.zoomreset")));
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.tick(cx));
     assert!(h.read(|r| r.panes[0].time.1 > 0.0), "duration is read from mpv");
@@ -1834,6 +1860,10 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     h.update(|r, _| r.fit_menu = Some(0));
     h.keys("escape");
     assert_eq!(h.read(|r| (r.fit_menu, r.screen)), (None, Screen::Split));
+    // The layout menu too.
+    h.update(|r, _| r.layout_open = true);
+    h.keys("escape");
+    assert_eq!(h.read(|r| (r.layout_open, r.screen)), (false, Screen::Split));
 }
 
 #[gpui::test]

@@ -133,6 +133,15 @@ impl Rosier {
 
     /// Shows `panes[ix].items[pos]`: decodes an image, or starts a video.
     pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
+        // Moved on from where a step went round: that is no longer news.
+        if let Some(p) = self.panes.get_mut(ix) {
+            let current = p.current();
+            if let Some(note) = p.note.as_mut()
+                && note.2 != current
+            {
+                note.1 = None;
+            }
+        }
         let pane = &mut self.panes[ix];
         let muted = pane.muted;
         let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
@@ -711,11 +720,17 @@ impl Rosier {
     /// whether it went round from the last to the first (or back).
     pub(crate) fn advance(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
         let by_hand = !self.panes[ix].auto_step_next;
-        let before = self.panes[ix].pos;
+        let (before, before_page) = (self.panes[ix].pos, self.panes[ix].page);
         self.step_pane(ix, delta, cx);
         let p = &self.panes[ix];
-        if by_hand && p.pos != before {
-            let round = !p.shuffle && ((delta > 0 && p.pos < before) || (delta < 0 && p.pos > before));
+        // Another item, or another page of a book.
+        if by_hand && (p.pos != before || p.page != before_page) {
+            // Went round: to an earlier item going forward, or (a lone
+            // book) to an earlier page; and the other way back.
+            let (pos, page) = (p.pos, p.page);
+            let round = !p.shuffle
+                && ((delta > 0 && (pos < before || (pos == before && page < before_page)))
+                    || (delta < 0 && (pos > before || (pos == before && page > before_page))));
             let wrap = round.then_some(delta > 0);
             self.note_position(ix, wrap, cx);
         }
@@ -725,12 +740,13 @@ impl Rosier {
     /// `position_note`).
     pub(crate) fn note_position(&mut self, ix: usize, wrapped_to_first: Option<bool>, cx: &mut Context<Self>) {
         let at = Instant::now();
-        self.panes[ix].note = Some((at, wrapped_to_first));
+        let item = self.panes[ix].current();
+        self.panes[ix].note = Some((at, wrapped_to_first, item));
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(POSITION_NOTE).await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = this.panes.get_mut(ix)
-                    && p.note.is_some_and(|(shown, _)| shown == at)
+                    && p.note.is_some_and(|(shown, _, _)| shown == at)
                 {
                     p.note = None;
                     cx.notify();
@@ -746,8 +762,10 @@ impl Rosier {
     /// round.
     pub(crate) fn position_note(&self, ix: usize) -> Option<String> {
         let p = &self.panes[ix];
-        let (_, wrapped_to_first) = p.note?;
+        let (_, wrapped_to_first, landed) = p.note?;
         let i = p.current()?;
+        // Moved on since (the filmstrip, a slideshow): it did not go round.
+        let wrapped_to_first = wrapped_to_first.filter(|_| landed == Some(i));
         let mut parts: Vec<String> = Vec::new();
         if let Some(first) = wrapped_to_first {
             parts.push(i18n::t(if first { "pane.wrapped_first" } else { "pane.wrapped_last" }).to_string());
@@ -831,6 +849,7 @@ impl Rosier {
         p.glide_stopped = false;
         if self.strip_at(ix).is_some() {
             self.scroll_strip(ix, if end { f32::MAX } else { f32::MIN }, cx);
+            self.note_position(ix, None, cx);
             return;
         }
         let p = &self.panes[ix];

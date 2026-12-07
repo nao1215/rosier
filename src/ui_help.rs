@@ -80,7 +80,15 @@ fn keycap(k: &str) -> gpui::Div {
         .child(key_label(k))
 }
 
-type Rows = &'static [(&'static [&'static str], &'static str)];
+type Row = (&'static [&'static str], &'static str);
+type Rows = Vec<Row>;
+
+/// The player's rows that only pictures and books use: a video takes these
+/// keys for chapters and volume, has no first or last, and does not zoom.
+fn picture_only(row: &Row) -> bool {
+    matches!(row.1, "help.firstlast" | "help.scroll" | "help.zoom" | "help.zoomreset")
+        || (row.1 == "help.prevnext" && row.0 == ["PgUp", "PgDn"])
+}
 
 fn group(title: Option<&'static str>, rows: Rows) -> gpui::Div {
     div()
@@ -114,14 +122,15 @@ impl Rosier {
     /// focused pane plays one; full screen alone on the first screen.
     pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
         match self.screen {
-            Screen::Onboarding => vec![(None, ONBOARDING)],
-            Screen::Browse => vec![(Some("help.browse"), BROWSE)],
+            Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
+            Screen::Browse => vec![(Some("help.browse"), BROWSE.to_vec())],
             Screen::Split => {
-                let mut groups = vec![(Some("help.player"), PLAYER)];
                 if self.panes.get(self.focused).is_some_and(|p| p.video.is_some()) {
-                    groups.push((Some("help.video"), VIDEO));
+                    let player = PLAYER.iter().filter(|r| !picture_only(r)).copied().collect();
+                    vec![(Some("help.player"), player), (Some("help.video"), VIDEO.to_vec())]
+                } else {
+                    vec![(Some("help.player"), PLAYER.to_vec())]
                 }
-                groups
             }
         }
     }

@@ -110,7 +110,8 @@ pub struct Pane {
     /// moment: since when, and whether it went round to the first item
     /// (Some(true)) or the last (Some(false)). The text is made when drawn,
     /// so it names the file shown even if a folder was still loading.
-    pub note: Option<(Instant, Option<bool>)>,
+    /// The item the step landed on: going round is said only while it shows.
+    pub note: Option<(Instant, Option<bool>, Option<usize>)>,
     pub error: Option<String>,
     /// Size of the media area in physical pixels at the last layout.
     pub px_size: (u32, u32),
