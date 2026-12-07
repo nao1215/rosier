@@ -131,6 +131,8 @@ pub struct Rosier {
     pub(crate) db_path: PathBuf,
     /// Stars, favorites and hidden files to save, in the order given.
     marks: async_channel::Sender<Mark>,
+    /// The last save that failed, shown for a while over the viewer too.
+    pub(crate) save_error: Option<String>,
     pub(crate) lib: Library,
     /// True once the index has been read the first time.
     pub(crate) loaded: bool,
@@ -339,6 +341,7 @@ impl Rosier {
             test_gates: HashMap::new(),
             db_path,
             marks,
+            save_error: None,
             lib: Library::default(),
             loaded: false,
             indexing: false,
@@ -1061,6 +1064,7 @@ impl Rosier {
     /// Shows `note` in the status bar for a few seconds.
     fn flash_note(&mut self, note: String, cx: &mut Context<Self>) {
         self.sync_note = Some(note.clone());
+        cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(NOTE_SHOWN).await;
             let _ = this.update(cx, |this, cx| {
@@ -1290,8 +1294,10 @@ impl Rosier {
     fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<Mark> {
         let (tx, rx) = async_channel::unbounded::<Mark>();
         let (err_tx, err_rx) = async_channel::unbounded::<String>();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         cx.background_executor()
             .spawn(async move {
+                let _done = done_tx;
                 let mut conn: Option<rusqlite::Connection> = None;
                 while let Ok(mark) = rx.recv().await {
                     let saved = (|| -> anyhow::Result<()> {
@@ -1317,13 +1323,42 @@ impl Rosier {
         cx.spawn(async move |this, cx| {
             while let Ok(error) = err_rx.recv().await {
                 let note = i18n::tf("status.save_error", &[("error", error)]);
-                if this.update(cx, |this, cx| this.flash_note(note, cx)).is_err() {
+                if this.update(cx, |this, cx| this.save_failed(note, cx)).is_err() {
                     break;
                 }
             }
         })
         .detach();
+        // Quitting waits for what was given to be saved (a few seconds at
+        // most, for a database another program keeps busy).
+        let marks = tx.clone();
+        // (Not in tests: their background tasks only run between steps.)
+        #[cfg(not(test))]
+        cx.on_app_quit(move |_, _| {
+            marks.close();
+            let _ = done_rx.recv_timeout(std::time::Duration::from_secs(5));
+            async {}
+        })
+        .detach();
+        #[cfg(test)]
+        let _ = (marks, done_rx);
         tx
+    }
+
+    /// A save failed: said in the library's status bar and over the viewer.
+    fn save_failed(&mut self, note: String, cx: &mut Context<Self>) {
+        self.save_error = Some(note.clone());
+        self.flash_note(note.clone(), cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NOTE_SHOWN).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.save_error.as_ref() == Some(&note) {
+                    this.save_error = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn save(&self, mark: Mark) {
@@ -1983,6 +2018,22 @@ impl Render for Rosier {
         let help = self.show_help.then(|| self.render_help(cx));
         let sponsor = self.show_sponsor.then(|| self.render_sponsor(cx));
         let confirm = self.render_confirm_remove(cx);
+        // A save that failed, over the viewer (the library's status bar says
+        // it there).
+        let alert = self.save_error.clone().filter(|_| self.screen == Screen::Split).map(|note| {
+            div().absolute().left_0().bottom(px(96.0)).w_full().flex().justify_center().child(
+                div()
+                    .max_w(px(640.0))
+                    .px_3()
+                    .py_1()
+                    .rounded(px(theme::RADIUS))
+                    .bg(gpui::rgba(0x000000c8))
+                    .text_sm()
+                    .text_color(theme::danger())
+                    .truncate()
+                    .child(note),
+            )
+        });
         let root = div().id("rosier");
         #[cfg(feature = "devtools")]
         let root = root.child(crate::optrace::input_layer());
@@ -1997,7 +2048,15 @@ impl Render for Rosier {
             .children(csd.then(|| ui::titlebar(window, cx.listener(|this, _, _, cx| this.toggle_help(cx)))))
             // The overlays cover the body only: the title bar stays usable.
             .child(
-                div().relative().flex_grow().min_h_0().child(body).children(help).children(sponsor).children(confirm),
+                div()
+                    .relative()
+                    .flex_grow()
+                    .min_h_0()
+                    .child(body)
+                    .children(alert)
+                    .children(help)
+                    .children(sponsor)
+                    .children(confirm),
             )
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
     }

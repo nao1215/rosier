@@ -892,24 +892,31 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     h.keys("right");
     let i = h.read(|r| r.selected.unwrap());
     let id = h.read(|r| r.lib.entries[i].id);
-    for stars in [3, 5, 1, 4, 2, 5] {
-        h.update(|r, cx| r.set_rating(i, stars, cx));
-    }
-    for _ in 0..3 {
-        h.update(|r, cx| r.toggle_favorite(i, cx));
-    }
+    // All in one go, before anything runs in the background.
+    h.update(|r, cx| {
+        for stars in [3, 5, 1, 4, 2, 5] {
+            r.set_rating(i, stars, cx);
+        }
+        for _ in 0..3 {
+            r.toggle_favorite(i, cx);
+        }
+        for _ in 0..3 {
+            r.toggle_hidden(i, cx);
+        }
+    });
     let db = h.read(|r| r.db_path.clone());
     let saved = h.wait_for(|_| {
         let conn = crate::db::open(&db).ok()?;
         let stars = crate::db::ratings(&conn).ok()?.get(&id).copied();
         let fav = crate::db::favorites(&conn).ok()?.contains(&id);
-        (stars == Some(5) && fav).then_some(())
+        let hidden = crate::db::hidden_items(&conn).ok()?.contains(&id);
+        (stars == Some(5) && fav && hidden).then_some(())
     });
-    assert!(saved.is_some(), "the last stars (5) and the favorite (toggled three times: on) are saved");
-    // A save that fails says so (no such file in the database).
+    assert!(saved.is_some(), "the last stars (5), favorite and hidden (each toggled three times: on) are saved");
+    // A save that fails says so, in the library and over the viewer.
     h.update(|r, _| r.save(crate::app::Mark::Rating(-1, 3)));
-    let note = h.wait_for(|r| r.sync_note.clone().filter(|n| n.starts_with("Couldn't save")));
-    assert!(note.is_some());
+    assert!(h.wait_for(|r| r.save_error.clone()).is_some());
+    assert!(h.read(|r| r.sync_note.is_some()));
 }
 
 #[gpui::test]
