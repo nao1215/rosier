@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pressing the library's scroll bar a few pixels beside its thin thumb grabs the thumb, as pressing on it does; it counted as a click on the track and jumped the list.
 - On the first screen, dropping pictures or videos from several folders lists each of their folders; only the first file's folder was listed. The drop area says that a dropped file brings its folder. A subfolder's button in the sidebar is an eye with a tooltip, since it hides the folder; it was the same × as the source's, which removes a folder from the library after asking.
 - The player bar, once faded out, no longer takes clicks and the wheel: a click on an invisible seek bar jumped in the video, and the wheel over it changed the time or the volume instead of the picture. In a folder's vertical column, the info panel follows the picture at the top as it scrolls; it kept showing nothing after the first.
 - Going from 2 or 4 panes back to one (1) keeps the pane you were looking at, with its picture, page, zoom and playing video; it kept the first pane and dropped the others. A picture still loading in the kept pane arrives there.
