@@ -721,9 +721,10 @@ fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     assert!(h.read(|r| !r.panes[0].playing()));
     h.keys("s r");
     assert!(h.read(|r| !r.panes[0].slideshow && r.panes[0].shuffle));
-    // Volume keys move in steps of 5.
+    // Volume keys are a video's: over a picture they leave it alone (a
+    // video's steps of 5 are checked with the videos).
     h.keys("up up down");
-    assert_eq!(h.read(|r| r.panes[0].volume), 85.0);
+    assert_eq!(h.read(|r| r.panes[0].volume), 80.0);
     // A due slide moves on with the clock.
     h.update(|r, cx| {
         let p = &mut r.panes[0];
@@ -1942,6 +1943,10 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     // Over a picture, the player's keys and not a video's.
     let titles = h.read(|r| r.help_groups().into_iter().map(|(t, _)| t).collect::<Vec<_>>());
     assert_eq!(titles, vec![Some("help.player")]);
+    // Over a picture, Up and Down leave the volume (a video's) alone.
+    let volume = h.read(|r| r.panes[0].volume);
+    h.keys("down down up down");
+    assert_eq!(h.read(|r| r.panes[0].volume), volume);
     // Esc with the menu open closes the menu and stays in the viewer.
     h.update(|r, _| r.fit_menu = Some(0));
     h.keys("escape");
@@ -2119,6 +2124,10 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     assert!(h.read(|r| !r.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)));
     h.keys("c");
     assert!(h.read(|r| r.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)), "C turns them on");
+    // Up and Down move a video's volume in steps of 5.
+    let volume = h.read(|r| r.panes[0].volume);
+    h.keys("up up down");
+    assert_eq!(h.read(|r| r.panes[0].volume), (volume + 5.0).min(100.0));
 
     // Chapters: notches on the seek bar, and PgDn jumps to the next one.
     let chapters = h.read(|r| r.panes[0].chapters.clone());

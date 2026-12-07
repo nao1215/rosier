@@ -149,7 +149,8 @@ impl Rosier {
                 self.advance(f, if key == "pagedown" { 1 } else { -1 }, cx)
             }
             (Screen::Split, "home" | "end") if self.panes[f].video.is_none() => self.go_to_end(f, key == "end", cx),
-            (Screen::Split, "up" | "down") => {
+            // The volume is a video's: over a picture, Up and Down do nothing.
+            (Screen::Split, "up" | "down") if self.panes[f].video.is_some() => {
                 let p = &mut self.panes[f];
                 p.set_volume(p.volume + if key == "up" { 5.0 } else { -5.0 });
             }
