@@ -43,6 +43,8 @@ grid-pick-cancel = Abbrechen
 pane-empty-title = Bereich { $n } ist leer
 pane-empty-pick = Aus Mediathek wählen
 pane-loading = Wird geladen…
+pane-wrapped-first = Zurück zum ersten
+pane-wrapped-last = Zum letzten
 pane-error = Datei kann nicht abgespielt werden
 pane-secs = { $n } s
 

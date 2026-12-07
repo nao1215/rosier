@@ -40,6 +40,8 @@ grid-pick-cancel = 취소
 pane-empty-title = { $n }번 창이 비어 있습니다
 pane-empty-pick = 보관함에서 선택
 pane-loading = 불러오는 중…
+pane-wrapped-first = 처음으로 돌아왔습니다
+pane-wrapped-last = 마지막으로 이동했습니다
 pane-error = 이 파일을 재생할 수 없습니다
 pane-secs = { $n }초
 

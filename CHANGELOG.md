@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Stepping through pictures by hand (keys, wheel, Home and End) shows for a moment where it landed, the counter and the file name, at the top of the pane. Going past the last picture says "Back to the first" (and before the first, "To the last"): the viewer goes round, which the library's grid does not, and it used to do so without a word. A slideshow's own steps show nothing.
+
 - After scrolling the library with the wheel, the keys go on from what is in view: Page Up and Page Down page from the first tile on screen, and the first arrow press selects that tile. They used to jump back to the selection left wherever the grid had been, often far away.
 
 - In a split, the wheel over a pane makes it the focused one, as a click does. The wheel moved the pane under the pointer while the arrows kept moving the pane focused before, so turning the wheel on the right and then pressing Right moved the left pane.

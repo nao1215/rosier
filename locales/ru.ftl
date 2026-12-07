@@ -44,6 +44,8 @@ grid-pick-cancel = Отмена
 pane-empty-title = Панель { $n } пуста
 pane-empty-pick = Выбрать из библиотеки
 pane-loading = Загрузка…
+pane-wrapped-first = Снова к первому
+pane-wrapped-last = К последнему
 pane-error = Не удаётся воспроизвести файл
 pane-secs = { $n } с
 
