@@ -279,7 +279,7 @@ pub fn run_command(cmd: &str, args: Vec<String>) -> Result<()> {
 fn index(root: &Path) -> Result<()> {
     use crate::db;
     use std::time::Instant;
-    let db_path = std::env::var_os("ROSIER_DB").map(std::path::PathBuf::from).unwrap_or_else(db::default_path);
+    let db_path = crate::cli::database_path();
     let _lock = crate::cli::database_lock(&db_path, false)?;
     let mut conn = db::open(&db_path)?;
     db::add_source(&conn, root)?;

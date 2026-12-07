@@ -9,24 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The library's status bar names the selected file and its size, so moving with the keys shows what is selected without hovering the tile; and it says "Checking folders…" while folders are being read, so a folder just added does not look empty or failed while its files come in. A long name is cut short rather than pushing the sort and tile-size controls off the bar.
-
 - Stepping through pictures by hand (keys, wheel, Home and End) shows for a moment where it landed, the counter and the file name, at the top of the pane. Going past the last picture says "Back to the first" (and before the first, "To the last"): the viewer goes round, which the library's grid does not, and it used to do so without a word. A slideshow's own steps show nothing.
-
 - After scrolling the library with the wheel, the keys go on from what is in view: Page Up and Page Down page from the first tile on screen, and the first arrow press selects that tile. They used to jump back to the selection left wherever the grid had been, often far away.
-
 - In a split, the wheel over a pane makes it the focused one, as a click does. The wheel moved the pane under the pointer while the arrows kept moving the pane focused before, so turning the wheel on the right and then pressing Right moved the left pane.
-
 - A library folder that is not there (a drive taken out, a folder moved) or that has folders or files rosier cannot read now says so under its name in the sidebar, with what to check (the drive, the permissions), and a short note names it when it first happens. Before, its files just went missing, or the old list stayed, with nothing to say why. The mark goes away once a scan reads the folder in full again.
-
 - The shortcut sheet (?) lists only the keys that work where it opens: the library's over the library, the player's in the viewer with a video's added while the focused pane plays one, and full screen alone on the first screen. It showed all three groups everywhere, more than half of them keys that did nothing there. The four arrow keycaps no longer run into their label.
-
 - While the shortcut sheet or the sponsor dialog is open, keys no longer act on the screen behind it: Page Down used to move the library's selection and Ctrl+1 to 5 gave stars. The arrows, Page Up/Down, Space, Home and End scroll the sheet instead. With a menu open (language, book layout, fit, speed or tracks), Esc closes the menu instead of leaving the viewer or full screen. The keycaps for Home and End are printed as on the reader's keyboard (Pos1 and Ende in German, Début and Fin in French, Inicio and Fin in Spanish, Fine in Italian).
-
 - The × on a folder in the sidebar asks before taking the folder out of the library. It used to remove it at once, and with it the folder's stars, favorites and playback history, which adding the folder again does not bring back. The dialog says so and that the files stay on disk; Enter removes, Esc or Cancel keeps the folder. The × also has a tooltip now.
 - Page Up, Page Down, Home and End work in the viewer as in the library: for pictures and books they go to the previous or next picture or page (a screen in vertical scroll) and to the first or last. In vertical scroll, Up and Down scroll the column a little. They did nothing before, or changed the volume. A playing video keeps them for chapters and volume. The shortcut sheet and the README list them.
 
 ### Fixed
 
+- On Windows the library (stars, favorites, playback history, the session) lived in the temporary folder, which disk cleanup may empty: Windows sets neither HOME nor XDG_DATA_HOME, and rosier fell back to it. It now lives in `%LOCALAPPDATA%\rosier`, with the thumbnail cache in `%LOCALAPPDATA%\rosier\cache`. The first start of the viewer copies an existing library there from the temporary folder, or from `.local\share\rosier` under the user's folder where Git Bash had set HOME, and leaves the old files as they were; commands run before that read the old library in place. With XDG_DATA_HOME set, or with neither LOCALAPPDATA nor HOME, the library is not copied. Linux and macOS are unchanged.
 - rosier no longer quits while paging fast through a big library (seen holding Page Down over 20,000 photos on a 2- or 4-core machine, about one run in two). gpui panicked in its texture atlas: a thumbnail scrolled off screen was released before the frame that had just made room for it was shown. Released pictures are now let go of after the next two frames.
 
 ## [0.7.0] - 2026-12-07
