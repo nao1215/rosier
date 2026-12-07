@@ -919,6 +919,30 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.sync_note.is_some()));
 }
 
+/// A file the viewer cannot show says why: here its contents cannot be read.
+#[gpui::test]
+fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let broken = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("broken.jpg"))).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, broken, cx));
+    let error = h.wait_for(|r| r.panes[0].error.clone());
+    assert_eq!(error.as_deref(), Some(crate::i18n::t("pane.reason_format")));
+    // Gone and unreadable files are told apart.
+    let dir = h._dir.0.clone();
+    assert_eq!(crate::viewer::cannot_open(&dir.join("nothing.jpg")), crate::i18n::t("pane.reason_missing"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = dir.join("locked.jpg");
+        std::fs::write(&locked, b"x").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads anything; the check only means something without it.
+        if std::fs::File::open(&locked).is_err() {
+            assert_eq!(crate::viewer::cannot_open(&locked), crate::i18n::t("pane.reason_permission"));
+        }
+    }
+}
+
 #[gpui::test]
 fn ctrl_wheel_resizes_tiles_around_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

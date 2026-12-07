@@ -45,7 +45,10 @@ pane-empty-pick = Scegli dalla libreria
 pane-loading = Caricamento…
 pane-wrapped-first = Di nuovo al primo
 pane-wrapped-last = All’ultimo
-pane-error = Impossibile riprodurre questo file
+pane-error = Impossibile aprire questo file
+pane-reason-missing = Non c’è più: spostato o eliminato.
+pane-reason-permission = Nessun permesso di lettura.
+pane-reason-format = Il contenuto non è leggibile: danneggiato o in un formato che rosier non legge.
 pane-secs = { $n } s
 
 status-thumbs = Creazione miniature ({ $n })

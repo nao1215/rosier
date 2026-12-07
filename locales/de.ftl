@@ -45,7 +45,10 @@ pane-empty-pick = Aus Mediathek wählen
 pane-loading = Wird geladen…
 pane-wrapped-first = Zurück zum ersten
 pane-wrapped-last = Zum letzten
-pane-error = Datei kann nicht abgespielt werden
+pane-error = Diese Datei lässt sich nicht öffnen
+pane-reason-missing = Sie ist nicht mehr da: verschoben oder gelöscht.
+pane-reason-permission = Keine Berechtigung, sie zu lesen.
+pane-reason-format = Ihr Inhalt ließ sich nicht lesen: beschädigt oder ein Format, das rosier nicht liest.
 pane-secs = { $n } s
 
 status-thumbs = Vorschaubilder werden erstellt ({ $n })

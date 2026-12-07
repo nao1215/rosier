@@ -584,17 +584,25 @@ impl Rosier {
                 root = root.child(self.live_chip(ix, cx));
             }
         } else {
-            let msg = if pane.error.is_some() { t("pane.error") } else { t("pane.loading") };
-            root = root.child(
-                div()
-                    .absolute()
-                    .size_full()
+            // Can't open it: why, and which file (or, still loading, that).
+            let name = pane
+                .current()
+                .and_then(|i| self.lib.path(i))
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned());
+            let body = match &pane.error {
+                Some(reason) => div()
                     .flex()
+                    .flex_col()
                     .items_center()
-                    .justify_center()
-                    .text_color(if pane.error.is_some() { theme::danger() } else { theme::text_faint() })
-                    .child(msg),
-            );
+                    .gap_1()
+                    .max_w(px((w - 32.0).max(120.0)))
+                    .child(div().text_color(theme::danger()).child(t("pane.error")))
+                    .child(div().text_sm().text_color(theme::text_dim()).child(reason.clone()))
+                    .children(name.map(|n| div().text_xs().text_color(theme::text_faint()).truncate().child(n))),
+                None => div().text_color(theme::text_faint()).child(t("pane.loading")),
+            };
+            root = root.child(div().absolute().size_full().flex().items_center().justify_center().child(body));
         }
 
         // Where a step by hand landed, for a moment: below the top bar, so
