@@ -45,7 +45,11 @@ pane-empty-pick = Choose from library
 pane-loading = Loading…
 pane-wrapped-first = Back to the first
 pane-wrapped-last = To the last
-pane-error = Can't play this file
+pane-error = Can't open this file
+pane-reason-missing = It is no longer there: moved or deleted.
+pane-reason-permission = No permission to read it.
+pane-reason-format = Its contents could not be read: a damaged file, or a format rosier does not read.
+pane-reason-mpv = Videos are played by libmpv, which was not found on this system.
 pane-secs = { $n }s
 
 status-thumbs = Making thumbnails ({ $n })

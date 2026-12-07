@@ -45,7 +45,11 @@ pane-empty-pick = Elegir de la biblioteca
 pane-loading = Cargando…
 pane-wrapped-first = De vuelta al primero
 pane-wrapped-last = Al último
-pane-error = No se puede reproducir este archivo
+pane-error = No se puede abrir este archivo
+pane-reason-missing = Ya no está: se movió o se eliminó.
+pane-reason-permission = No hay permiso para leerlo.
+pane-reason-format = No se pudo leer su contenido: está dañado o en un formato que rosier no lee.
+pane-reason-mpv = Los vídeos se reproducen con libmpv, que no se encontró en este sistema.
 pane-secs = { $n } s
 
 status-thumbs = Creando miniaturas ({ $n })

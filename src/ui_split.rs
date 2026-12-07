@@ -541,8 +541,9 @@ impl Rosier {
                     None => div().absolute().left(px(x)).top(px(y)).w(px(pw)).h(px(ph)).bg(theme::stage()),
                 });
             }
-        } else if let Some(frame) = &pane.frame {
+        } else if let Some(frame) = pane.frame.as_ref().filter(|_| pane.error.is_none()) {
             // While a picture fades in, the one before stays under it.
+            // (The one before is not kept on screen when this one failed.)
             let fade = pane
                 .fade_from
                 .as_ref()
@@ -584,17 +585,22 @@ impl Rosier {
                 root = root.child(self.live_chip(ix, cx));
             }
         } else {
-            let msg = if pane.error.is_some() { t("pane.error") } else { t("pane.loading") };
-            root = root.child(
-                div()
-                    .absolute()
-                    .size_full()
+            // Can't open it: why, and which file (or, still loading, that).
+            let body = match &pane.error {
+                Some(error) => div()
                     .flex()
+                    .flex_col()
                     .items_center()
-                    .justify_center()
-                    .text_color(if pane.error.is_some() { theme::danger() } else { theme::text_faint() })
-                    .child(msg),
-            );
+                    .gap_1()
+                    .max_w(px((w - 32.0).max(120.0)))
+                    .child(div().text_color(theme::danger()).child(t("pane.error")))
+                    .child(div().text_sm().text_color(theme::text_dim()).child(t(error.reason)))
+                    .children(
+                        error.name.clone().map(|n| div().text_xs().text_color(theme::text_faint()).truncate().child(n)),
+                    ),
+                None => div().text_color(theme::text_faint()).child(t("pane.loading")),
+            };
+            root = root.child(div().absolute().size_full().flex().items_center().justify_center().child(body));
         }
 
         // Where a step by hand landed, for a moment: below the top bar, so

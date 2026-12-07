@@ -42,7 +42,11 @@ pane-empty-pick = ライブラリから選ぶ
 pane-loading = 読み込み中…
 pane-wrapped-first = 先頭に戻りました
 pane-wrapped-last = 最後に移りました
-pane-error = このファイルは再生できません
+pane-error = このファイルを開けません
+pane-reason-missing = ファイルが見つかりません。移動または削除されています。
+pane-reason-permission = 読み取る権限がありません。
+pane-reason-format = 中身を読めませんでした。ファイルが壊れているか、rosier が読めない形式です。
+pane-reason-mpv = 動画の再生に使う libmpv が、このシステムに見つかりません。
 pane-secs = { $n }秒
 
 status-thumbs = サムネイルを作成中（{ $n }）

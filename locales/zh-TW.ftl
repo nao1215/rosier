@@ -42,7 +42,11 @@ pane-empty-pick = 從圖庫中選擇
 pane-loading = 正在載入…
 pane-wrapped-first = 回到第一個
 pane-wrapped-last = 到最後一個
-pane-error = 無法播放此檔案
+pane-error = 無法開啟此檔案
+pane-reason-missing = 檔案已不在原處：已被移動或刪除。
+pane-reason-permission = 沒有讀取權限。
+pane-reason-format = 無法讀取內容：檔案已損壞，或是 rosier 不支援的格式。
+pane-reason-mpv = 影片由 libmpv 播放，但在此系統中找不到它。
 pane-secs = { $n } 秒
 
 status-thumbs = 正在產生縮圖（{ $n }）

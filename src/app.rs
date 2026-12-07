@@ -109,6 +109,11 @@ pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
     db_path.with_file_name("lang")
 }
 
+/// The file pane `p` shows.
+fn pane_path(p: &Pane, lib: &Library) -> Option<PathBuf> {
+    p.current().and_then(|i| lib.path(i)).map(PathBuf::from)
+}
+
 /// A change to save: stars, a favorite, a file hidden or shown again.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Mark {
@@ -1796,7 +1801,11 @@ impl Rosier {
                 {
                     return false;
                 }
-                self.panes[ix].error = Some(i18n::t("pane.error").into());
+                let path = pane_path(&self.panes[ix], &self.lib);
+                self.panes[ix].error = Some(path.map_or_else(
+                    || crate::pane::PaneError { reason: "pane.reason_format", name: None },
+                    |p| crate::viewer::cannot_open(&p),
+                ));
                 cx.notify();
                 false
             }

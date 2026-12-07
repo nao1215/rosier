@@ -9,6 +9,15 @@ use gpui::RenderImage;
 
 use crate::video::Video;
 
+/// Why a pane cannot show its file: the reason's message key (translated
+/// when drawn, so a change of language reaches it) and the file's name,
+/// kept for when the file has left the pane's list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaneError {
+    pub reason: &'static str,
+    pub name: Option<String>,
+}
+
 /// Persistent pane settings, shared by fresh panes and session defaults.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanePreferences {
@@ -112,7 +121,7 @@ pub struct Pane {
     /// so it names the file shown even if a folder was still loading.
     /// The item the step landed on: going round is said only while it shows.
     pub note: Option<(Instant, Option<bool>, Option<usize>)>,
-    pub error: Option<String>,
+    pub error: Option<PaneError>,
     /// Size of the media area in physical pixels at the last layout.
     pub px_size: (u32, u32),
     /// Zoom over the fitted size (1 = fit) and pan in logical pixels.
@@ -965,7 +974,7 @@ mod tests {
             p.pan = (20.0, -10.0);
             p.drag = Some((1.0, 2.0));
             p.scroll = 40.0;
-            p.error = Some("old error".into());
+            p.error = Some(PaneError { reason: "pane.reason_format", name: None });
             p.time = (12.0, 20.0);
             p.has_motion = true;
             p.preview_busy = true;

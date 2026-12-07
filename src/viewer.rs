@@ -15,10 +15,24 @@ use gpui::{Context, RenderImage};
 
 use crate::app::{FADE, Rosier, Screen};
 use crate::media::{Entry, Kind};
-use crate::pane::{Pane, Ready};
+use crate::pane::{Pane, PaneError, Ready};
 use crate::render_images::{clear_image, drop_images, render_decoded, swap_image, to_render_image};
 use crate::video::Video;
 use crate::{db, glass, i18n, thumb};
+
+/// Why `path` cannot be shown, as said under "Can't open this file": gone,
+/// not readable, a video with no libmpv to play it, or its contents not
+/// read (damaged, or a format rosier does not read).
+pub(crate) fn cannot_open(path: &Path) -> PaneError {
+    let video = crate::media::kind_of(path) == Some(Kind::Video);
+    let reason = match std::fs::File::open(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "pane.reason_missing",
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => "pane.reason_permission",
+        _ if video && !crate::mpv::can_load() => "pane.reason_mpv",
+        _ => "pane.reason_format",
+    };
+    PaneError { reason, name: path.file_name().map(|n| n.to_string_lossy().into_owned()) }
+}
 
 /// How long a step by hand shows where it landed.
 const POSITION_NOTE: std::time::Duration = std::time::Duration::from_millis(1500);
@@ -175,7 +189,7 @@ impl Rosier {
                             this.open_book(ix, entry_ix);
                             this.show_book(ix, generation, cx);
                         }
-                        Err(_) => p.error = Some(i18n::t("pane.error").into()),
+                        Err(_) => p.error = Some(cannot_open(&path)),
                     }
                     cx.notify();
                 });
@@ -193,7 +207,7 @@ impl Rosier {
         let hidden = self.screen != Screen::Split && self.pip.is_none();
         let pane = &mut self.panes[ix];
         match entry.kind {
-            Kind::Book => pane.error = Some(i18n::t("pane.error").into()),
+            Kind::Book => pane.error = Some(cannot_open(&entry.path)),
             Kind::Image => {
                 let long = view_long(pane);
                 let early = self.early.take().filter(|e| e.path == entry.path);
@@ -288,8 +302,10 @@ impl Rosier {
     /// there: the pane says it cannot show it. Returns whether the pane moved
     /// on (or the library opened).
     pub(crate) fn load_failed(&mut self, ix: usize, path: &Path, cx: &mut Context<Self>) -> bool {
-        if path.exists() {
-            self.panes[ix].error = Some(i18n::t("pane.error").into());
+        // Gone only when the system says so: a folder that cannot be
+        // searched any more keeps its files, said to be unreadable.
+        if !matches!(std::fs::metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+            self.panes[ix].error = Some(cannot_open(path));
             return false;
         }
         let folder_gone = path.parent().is_some_and(|d| !d.exists());
@@ -302,7 +318,7 @@ impl Rosier {
         // The library catches up in the background.
         self.rescan(cx);
         if self.panes[ix].items.is_empty() {
-            self.panes[ix].error = Some(i18n::t("pane.error").into());
+            self.panes[ix].error = Some(cannot_open(path));
             if self.panes.iter().all(|p| p.items.is_empty()) {
                 self.go_browse(None, cx);
             }
@@ -347,7 +363,14 @@ impl Rosier {
                         this.show_ready(ix, r, cx);
                         this.panes[ix].shown = None;
                     }
-                    Err(_) => this.panes[ix].error = Some(i18n::t("pane.error").into()),
+                    Err(_) => {
+                        let name = this.panes[ix]
+                            .current()
+                            .and_then(|i| this.lib.path(i))
+                            .and_then(|p| p.file_name())
+                            .map(|n| n.to_string_lossy().into_owned());
+                        this.panes[ix].error = Some(PaneError { reason: "pane.reason_format", name });
+                    }
                 }
                 this.prefetch_spread(ix, cx);
                 cx.notify();
