@@ -403,6 +403,27 @@ impl Rosier {
                 .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(path.clone()), cx)))
                 .into_any_element(),
             );
+            // Not there, or partly unreadable: said under the folder, where
+            // its count would otherwise just look wrong.
+            if let Some(issue) = self.lib.source_issues.get(&id) {
+                rows.push(
+                    div()
+                        .id(("side-issue", si))
+                        .flex()
+                        .flex_row()
+                        .items_start()
+                        .gap_1()
+                        .mx_2()
+                        .mb(px(4.0))
+                        .pl(px(8.0))
+                        .pr_2()
+                        .text_xs()
+                        .text_color(theme::danger())
+                        .child(div().flex_none().pt(px(1.0)).child(icon(Icon::Info, 12.0, theme::danger())))
+                        .child(div().flex_grow().min_w_0().child(issue.text()))
+                        .into_any_element(),
+                );
+            }
             for (fi, f) in self.lib.side_folders.get(si).map(|v| v.as_slice()).unwrap_or(&[]).iter().enumerate() {
                 let p = f.path.clone();
                 let active = self.scope == Scope::Folder(p.clone());

@@ -49,6 +49,10 @@ pane-secs = { $n } с
 
 status-thumbs = Создание миниатюр ({ $n })
 status-rescan = Пересканировано: новых { $added }, пропало { $gone }
+status-source-missing = «{ $name }» не найдена
+status-source-unreadable = Часть «{ $name }» не прочитана ({ $n })
+source-missing = Не найдена. Диск подключён?
+source-unreadable = Некоторые папки или файлы не удалось прочитать ({ $n }). Проверьте права доступа.
 status-index-error = Не удалось прочитать медиатеку: { $error }
 status-rescan-error = Не удалось пересканировать: { $error }
 

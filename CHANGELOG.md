@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A library folder that is not there (a drive taken out, a folder moved) or that has folders or files rosier cannot read now says so under its name in the sidebar, with what to check (the drive, the permissions), and a short note names it when it first happens. Before, its files just went missing, or the old list stayed, with nothing to say why. The mark goes away once a scan reads the folder in full again.
+
 - The shortcut sheet (?) lists only the keys that work where it opens: the library's over the library, the player's in the viewer with a video's added while the focused pane plays one, and full screen alone on the first screen. It showed all three groups everywhere, more than half of them keys that did nothing there. The four arrow keycaps no longer run into their label.
 
 - While the shortcut sheet or the sponsor dialog is open, keys no longer act on the screen behind it: Page Down used to move the library's selection and Ctrl+1 to 5 gave stars. The arrows, Page Up/Down, Space, Home and End scroll the sheet instead. With a menu open (language, book layout, fit, speed or tracks), Esc closes the menu instead of leaving the viewer or full screen. The keycaps for Home and End are printed as on the reader's keyboard (Pos1 and Ende in German, Début and Fin in French, Inicio and Fin in Spanish, Fine in Italian).

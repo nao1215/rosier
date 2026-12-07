@@ -48,6 +48,10 @@ pane-secs = { $n } s
 
 status-thumbs = Vorschaubilder werden erstellt ({ $n })
 status-rescan = Neu eingelesen: { $added } neu, { $gone } entfernt
+status-source-missing = „{ $name }“ nicht gefunden
+status-source-unreadable = Teile von „{ $name }“ nicht lesbar ({ $n })
+source-missing = Nicht gefunden. Ist das Laufwerk angeschlossen?
+source-unreadable = Einige Ordner oder Dateien konnten nicht gelesen werden ({ $n }). Prüfe die Berechtigungen.
 status-index-error = Mediathek konnte nicht gelesen werden: { $error }
 status-rescan-error = Erneutes Einlesen fehlgeschlagen: { $error }
 

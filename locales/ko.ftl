@@ -45,6 +45,10 @@ pane-secs = { $n }초
 
 status-thumbs = 썸네일 만드는 중({ $n })
 status-rescan = 다시 스캔함: 새 항목 { $added }개, 사라진 항목 { $gone }개
+status-source-missing = “{ $name }”을(를) 찾을 수 없음
+status-source-unreadable = “{ $name }”의 일부를 읽을 수 없음({ $n }개)
+source-missing = 찾을 수 없습니다. 드라이브가 연결되어 있나요?
+source-unreadable = 읽을 수 없는 폴더나 파일이 있습니다({ $n }개). 권한을 확인하세요.
 status-index-error = 보관함을 읽을 수 없습니다: { $error }
 status-rescan-error = 다시 검색할 수 없습니다: { $error }
 

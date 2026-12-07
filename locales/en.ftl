@@ -48,6 +48,10 @@ pane-secs = { $n }s
 
 status-thumbs = Making thumbnails ({ $n })
 status-rescan = Rescanned: { $added } new, { $gone } gone
+status-source-missing = “{ $name }” not found
+status-source-unreadable = Could not read part of “{ $name }” ({ $n })
+source-missing = Not found. Is the drive connected?
+source-unreadable = Some folders or files could not be read ({ $n }). Check the permissions.
 status-index-error = Couldn't read the library: { $error }
 status-rescan-error = Couldn't rescan: { $error }
 
