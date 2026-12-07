@@ -95,6 +95,11 @@ sponsor-title = rosier を支援する
 sponsor-body = rosier は無料のオープンソースです。役に立っていたら GitHub Sponsors で開発を支えてもらえるとうれしいです。
 sponsor-open = GitHub Sponsors を開く
 sponsor-close = 閉じる
+remove-title = 「{ $name }」をライブラリから外しますか？
+remove-body = フォルダとファイルはディスクに残ります。このフォルダの星・お気に入り・再生履歴は rosier から消え、フォルダを追加し直しても戻りません。
+remove-cancel = キャンセル
+remove-confirm = 外す
+tip-remove-folder = ライブラリから外す
 
 key-wheel = ホイール
 key-ctrl = Ctrl

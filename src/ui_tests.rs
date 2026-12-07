@@ -783,8 +783,18 @@ fn hiding_and_removing_folders(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_hidden(pngs, false, cx));
     assert_eq!(h.read(|r| r.lib.entries.len()), 11);
     let id = h.read(|r| r.lib.sources[0].id);
-    h.update(|r, cx| r.remove_source(id, cx));
-    assert_eq!(h.read(|r| (r.lib.entries.len(), r.lib.sources.len())), (0, 0));
+    // The folder's × asks first. Esc keeps the folder, and the keys pressed
+    // while the dialog is open do nothing behind it.
+    h.update(|r, _| r.confirm_remove = Some(id));
+    let selected = h.read(|r| r.selected);
+    h.keys("right end escape");
+    assert_eq!(h.read(|r| (r.confirm_remove, r.selected, r.lib.sources.len())), (None, selected, 1));
+    // Enter removes it.
+    h.update(|r, _| r.confirm_remove = Some(id));
+    h.keys("enter");
+    assert_eq!(h.read(|r| r.confirm_remove), None);
+    assert!(h.wait_for(|r| r.lib.sources.is_empty().then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.lib.entries.len(), r.screen)), (0, Screen::Browse));
 }
 
 #[gpui::test]

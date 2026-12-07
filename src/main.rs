@@ -49,6 +49,7 @@ mod ui_filmstrip;
 mod ui_help;
 mod ui_menus;
 mod ui_onboard;
+mod ui_remove;
 mod ui_split;
 mod ui_sponsor;
 #[cfg(test)]

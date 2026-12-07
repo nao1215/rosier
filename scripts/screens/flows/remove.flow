@@ -1,0 +1,12 @@
+# Taking a folder out of the library: the × on its sidebar row asks first,
+# saying the files stay and the stars and favorites go. Esc keeps it.
+idle
+move 120 265
+wait 300
+shot x-on-hover
+click 222 265
+wait 300
+shot dialog
+key Escape
+wait 300
+shot kept

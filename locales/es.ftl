@@ -98,6 +98,11 @@ sponsor-title = Patrocinar rosier
 sponsor-body = rosier es gratuito y de código abierto. Si te resulta útil, puedes apoyar su desarrollo en GitHub Sponsors.
 sponsor-open = Abrir GitHub Sponsors
 sponsor-close = Cerrar
+remove-title = ¿Quitar «{ $name }» de la biblioteca?
+remove-body = La carpeta y sus archivos se quedan en el disco. rosier olvida sus estrellas, favoritos e historial de reproducción, y volver a añadir la carpeta no los recupera.
+remove-cancel = Cancelar
+remove-confirm = Quitar
+tip-remove-folder = Quitar de la biblioteca
 
 key-wheel = Rueda
 key-ctrl = Ctrl

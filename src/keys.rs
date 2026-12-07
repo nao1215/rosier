@@ -12,6 +12,16 @@ impl Rosier {
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
         let mods = &ev.keystroke.modifiers;
+        // The remove dialog takes the keys while it is open: Enter removes,
+        // Esc keeps the folder, the rest do nothing behind it.
+        if self.confirm_remove.is_some() {
+            match key {
+                "enter" => self.confirm_remove_source(cx),
+                "escape" => self.cancel_remove_source(cx),
+                _ => {}
+            }
+            return;
+        }
         if key == "f11" || (key == "escape" && window.is_fullscreen() && !self.show_help && !self.show_sponsor) {
             window.toggle_fullscreen();
             cx.notify();
