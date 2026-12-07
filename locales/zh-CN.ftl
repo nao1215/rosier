@@ -33,7 +33,7 @@ grid-items = { $n } 项
 grid-empty = 没有符合条件的项目。
 grid-loading = 正在打开资料库…
 grid-unreadable = 无法读取
-grid-pick-banner = 点击文件即可在窗格 { $n } 中打开；前后切换按当前列表的顺序
+grid-pick-banner = 点按文件，即可在窗格 { $n } 中打开；前后切换按当前列表的顺序
 grid-pip-banner = 点按文件，在画中画窗格中播放
 grid-pick-cancel = 取消
 

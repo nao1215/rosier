@@ -36,7 +36,7 @@ grid-items = { $count ->
 grid-empty = Keine Treffer.
 grid-loading = Mediathek wird geöffnet…
 grid-unreadable = Nicht lesbar
-grid-pick-banner = Klicke auf eine Datei, um sie in Bereich { $n } zu öffnen; weiter geht es in der Reihenfolge dieser Liste
+grid-pick-banner = Datei anklicken, um sie in Bereich { $n } zu öffnen; weiter geht es in der Reihenfolge dieser Liste
 grid-pip-banner = Datei anklicken, um sie im Bild-im-Bild-Bereich abzuspielen
 grid-pick-cancel = Abbrechen
 

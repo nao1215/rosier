@@ -33,7 +33,7 @@ grid-items = { $n } 個項目
 grid-empty = 沒有符合條件的項目。
 grid-loading = 正在開啟圖庫…
 grid-unreadable = 無法讀取
-grid-pick-banner = 點擊檔案即可在窗格 { $n } 中開啟；前後切換依目前清單的順序
+grid-pick-banner = 按一下檔案，即可在窗格 { $n } 中開啟；前後切換依目前清單的順序
 grid-pip-banner = 按一下檔案，在子母畫面窗格中播放
 grid-pick-cancel = 取消
 
