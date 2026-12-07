@@ -5,6 +5,9 @@ use gpui::{Context, KeyDownEvent, Window};
 use crate::app::{Rosier, Screen};
 use crate::mpv::TrackKind;
 
+/// How far Up and Down move a vertical scroll: a part of the pane's height.
+const ARROW_SCROLL: f32 = 0.15;
+
 impl Rosier {
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
@@ -102,6 +105,18 @@ impl Rosier {
                     self.toggle_favorite(i, cx);
                 }
             }
+            // Vertical scroll: the arrows move the column a little.
+            (Screen::Split, "up" | "down") if self.strip_at(f).is_some() => {
+                let step = self.panes[f].rect.3 * ARROW_SCROLL;
+                self.scroll_strip(f, if key == "down" { step } else { -step }, cx);
+            }
+            // Pictures and books: Page Up/Down step like Left/Right (a
+            // screen in vertical scroll), Home/End go to the first or last.
+            // A playing video keeps them for chapters.
+            (Screen::Split, "pageup" | "pagedown") if self.panes[f].video.is_none() => {
+                self.advance(f, if key == "pagedown" { 1 } else { -1 }, cx)
+            }
+            (Screen::Split, "home" | "end") if self.panes[f].video.is_none() => self.go_to_end(f, key == "end", cx),
             (Screen::Split, "up" | "down") => {
                 let p = &mut self.panes[f];
                 p.set_volume(p.volume + if key == "up" { 5.0 } else { -5.0 });

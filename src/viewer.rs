@@ -768,6 +768,41 @@ impl Rosier {
         self.load_current(ix, cx);
     }
 
+    /// Home and End: the first or last item of pane `ix`'s folder, or the
+    /// first or last page of its book; in vertical scroll, the top or the
+    /// end of the column.
+    pub(crate) fn go_to_end(&mut self, ix: usize, end: bool, cx: &mut Context<Self>) {
+        let p = &mut self.panes[ix];
+        p.auto_step = std::mem::take(&mut p.auto_step_next);
+        p.glide_stopped = false;
+        if self.strip_at(ix).is_some() {
+            self.scroll_strip(ix, if end { f32::MAX } else { f32::MIN }, cx);
+            return;
+        }
+        let p = &self.panes[ix];
+        let n = match &p.book {
+            Some((_, pages)) => pages.len(),
+            None => p.items.len(),
+        };
+        if n == 0 {
+            return;
+        }
+        // Book view shows the last page with the one beside it.
+        let to = match (end, p.layout) {
+            (false, _) => 0,
+            (true, Some(layout)) => layout.view_start_in(n - 1, &self.alone(ix)),
+            (true, None) => n - 1,
+        };
+        let p = &mut self.panes[ix];
+        if p.book.is_some() {
+            p.page = to;
+        } else {
+            p.pos = to;
+            p.page = 0;
+        }
+        self.load_current(ix, cx);
+    }
+
     /// Which of pane `ix`'s pages stand alone in book view: in a folder,
     /// anything but a picture (a video plays, a book opens); none in a book.
     pub(crate) fn alone(&self, ix: usize) -> impl Fn(usize) -> bool + '_ {

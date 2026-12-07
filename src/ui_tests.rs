@@ -1002,6 +1002,27 @@ fn a_tall_page_in_vertical_scroll_is_decoded_again_at_its_real_shape(cx: &mut Te
     );
 }
 
+/// Page Up/Down, Home and End in the viewer step through the pictures as
+/// they do through the grid's tiles.
+#[gpui::test]
+fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let first = h.read(|r| r.shown[1]);
+    h.update(|r, cx| r.play_in_pane(0, first, cx));
+    assert!(h.wait_frame(0));
+    let (pos, n) = h.read(|r| (r.panes[0].pos, r.panes[0].items.len()));
+    assert!(n > 3, "{n} items");
+    h.keys("pagedown");
+    assert_eq!(h.read(|r| r.panes[0].pos), pos + 1);
+    h.keys("pageup");
+    assert_eq!(h.read(|r| r.panes[0].pos), pos);
+    h.keys("end");
+    assert_eq!(h.read(|r| r.panes[0].pos), n - 1);
+    h.keys("home");
+    assert_eq!(h.read(|r| r.panes[0].pos), 0);
+    assert_eq!(h.read(|r| r.screen), Screen::Split, "still in the viewer");
+}
+
 #[gpui::test]
 fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -1044,6 +1065,27 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.panes[0].strip.iter().any(|s| s.path.ends_with("03.png"))).then_some(())).is_some());
     // Pages far behind the top one are let go.
     assert!(!h.read(|r| r.panes[0].strip.iter().any(|s| s.path.ends_with("01.png"))));
+    // Down moves the column a little, End to its end and Home back to the
+    // top, all in the same book.
+    let at = |r: &Rosier| (r.panes[0].current(), r.panes[0].page, r.panes[0].scroll);
+    let before = h.read(at);
+    h.keys("down");
+    let after = h.read(at);
+    assert_eq!(after.0, Some(i));
+    assert!((after.1, after.2) > (before.1, before.2), "{before:?} -> {after:?}");
+    h.keys("up");
+    assert_eq!(h.read(at), before);
+    h.keys("end");
+    let end = h.read(at);
+    assert_eq!(end.0, Some(i));
+    assert!(end.1 >= 5, "{end:?}");
+    h.keys("home");
+    assert_eq!(h.read(at), (Some(i), 0, 0.0));
+    // Page Down is Right: a screen down.
+    h.keys("pagedown");
+    let paged = h.read(at);
+    h.keys("home right");
+    assert_eq!(h.read(at), paged);
     // At the end it stops; one more step goes to the next item.
     assert!(h.update(|r, cx| r.scroll_strip(0, 1.0e6, cx)));
     let last = h.read(|r| r.panes[0].page);
