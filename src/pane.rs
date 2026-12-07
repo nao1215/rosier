@@ -114,6 +114,9 @@ pub struct Pane {
     pub speed: f64,
     /// Bumped whenever the shown item changes, so late results are ignored.
     pub generation: u64,
+    /// The generation whose picture is on screen: until it equals
+    /// `generation`, the last item's picture still shows (see `on_screen`).
+    pub shown_gen: u64,
     pub shown_at: Instant,
     /// A step by hand shows where it landed ("12 / 40 · name") for a
     /// moment: since when, and whether it went round to the first item
@@ -287,6 +290,7 @@ impl Pane {
             speed: preferences.speed,
             generation: next_generation(),
             shown_at: Instant::now(),
+            shown_gen: 0,
             note: None,
             error: None,
             px_size: (1280, 720),
@@ -596,6 +600,14 @@ impl Pane {
     }
 
     /// Whether the slideshow should move on now.
+    /// Whether what is on screen is the current item: its picture arrived
+    /// (or it plays, or it said it cannot be shown). Until then the item
+    /// before still shows, and stars, favorites and a slideshow's next step
+    /// wait for it.
+    pub fn on_screen(&self) -> bool {
+        self.error.is_some() || (self.frame.is_some() && self.shown_gen == self.generation)
+    }
+
     pub fn slide_due(&self) -> bool {
         self.slideshow
             && !self.paused

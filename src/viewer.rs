@@ -392,6 +392,7 @@ impl Rosier {
         pane.partial = r.partial;
         pane.glass_src = Some(r.strip);
         pane.shown_at = Instant::now();
+        pane.shown_gen = pane.generation;
         let old = pane.frame.replace(r.image);
         // The picture before fades out over the new one; one that was
         // still fading is let go.

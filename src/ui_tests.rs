@@ -946,6 +946,34 @@ fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
     }
 }
 
+/// Stars and favorites given in the viewer go to the picture on screen: right
+/// after a step, while the next picture is still loading, they wait; and a
+/// slideshow's time for a picture starts when it shows.
+#[gpui::test]
+fn marks_and_slideshow_wait_for_the_picture_to_show(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let first = h.read(|r| r.shown[1]);
+    h.update(|r, cx| r.play_in_pane(0, first, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.mark_target(0)), h.read(|r| r.panes[0].current()));
+    // A jump far away, in one go: the picture before is still on screen.
+    let (target, pending) = h.update(|r, cx| {
+        let far = r.panes[0].items.len() / 2 + 2;
+        r.panes[0].jump(far);
+        r.load_current(0, cx);
+        r.panes[0].slideshow = true;
+        r.panes[0].shown_at = std::time::Instant::now() - std::time::Duration::from_secs(60);
+        let due = r.panes[0].slide_due() && r.mark_ready(0);
+        (r.mark_target(0), (r.panes[0].on_screen(), due))
+    });
+    assert!(!pending.0, "far from the first picture, the next one is not decoded ahead");
+    assert_eq!(target, None, "no file to mark while the next one loads");
+    assert!(!pending.1, "the slideshow waits for it");
+    // Once it shows, it is the target.
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.mark_target(0)), h.read(|r| r.panes[0].current()));
+}
+
 #[gpui::test]
 fn ctrl_wheel_resizes_tiles_around_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
