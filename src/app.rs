@@ -109,6 +109,14 @@ pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
     db_path.with_file_name("lang")
 }
 
+/// A change to save: stars, a favorite, a file hidden or shown again.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Mark {
+    Rating(i64, u8),
+    Favorite(i64, bool),
+    Hidden(i64, bool),
+}
+
 pub struct Rosier {
     #[cfg(test)]
     pub(crate) test_prefetch_completed: usize,
@@ -121,6 +129,10 @@ pub struct Rosier {
     #[cfg(test)]
     pub(crate) test_gates: HashMap<&'static str, async_channel::Receiver<()>>,
     pub(crate) db_path: PathBuf,
+    /// Stars, favorites and hidden files to save, in the order given.
+    marks: async_channel::Sender<Mark>,
+    /// The last save that failed, shown for a while over the viewer too.
+    pub(crate) save_error: Option<String>,
     pub(crate) lib: Library,
     /// True once the index has been read the first time.
     pub(crate) loaded: bool,
@@ -315,6 +327,7 @@ impl Rosier {
             }
         })
         .detach();
+        let marks = Self::start_marks(db_path.clone(), cx);
         let mut this = Self {
             #[cfg(test)]
             test_prefetch_completed: 0,
@@ -327,6 +340,8 @@ impl Rosier {
             #[cfg(test)]
             test_gates: HashMap::new(),
             db_path,
+            marks,
+            save_error: None,
             lib: Library::default(),
             loaded: false,
             indexing: false,
@@ -1049,6 +1064,7 @@ impl Rosier {
     /// Shows `note` in the status bar for a few seconds.
     fn flash_note(&mut self, note: String, cx: &mut Context<Self>) {
         self.sync_note = Some(note.clone());
+        cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(NOTE_SHOWN).await;
             let _ = this.update(cx, |this, cx| {
@@ -1267,15 +1283,86 @@ impl Rosier {
         if self.scope == Scope::Rated {
             self.recompute_shown();
         }
-        let path = self.db_path.clone();
+        self.save(Mark::Rating(id, stars));
+        cx.notify();
+    }
+
+    /// Starts the one writer of stars, favorites and hidden files: it saves
+    /// them one after another in the order they were made, so a quick
+    /// change of mind ends with the last one saved, and a save that fails
+    /// says so in the status bar instead of going unnoticed.
+    fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<Mark> {
+        let (tx, rx) = async_channel::unbounded::<Mark>();
+        let (err_tx, err_rx) = async_channel::unbounded::<String>();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         cx.background_executor()
             .spawn(async move {
-                if let Ok(conn) = db::open(&path) {
-                    let _ = db::set_rating(&conn, id, stars);
+                let _done = done_tx;
+                let mut conn: Option<rusqlite::Connection> = None;
+                while let Ok(mark) = rx.recv().await {
+                    let saved = (|| -> anyhow::Result<()> {
+                        if conn.is_none() {
+                            conn = Some(db::open(&db_path)?);
+                        }
+                        let c = conn.as_ref().expect("opened above");
+                        match mark {
+                            Mark::Rating(id, stars) => db::set_rating(c, id, stars),
+                            Mark::Favorite(id, on) => db::set_favorite(c, id, on),
+                            Mark::Hidden(id, on) => db::set_hidden_item(c, id, on),
+                        }
+                    })();
+                    if let Err(e) = saved {
+                        // Opened again for the next one: the database may
+                        // have been busy, or moved.
+                        conn = None;
+                        let _ = err_tx.send(format!("{e:#}")).await;
+                    }
                 }
             })
             .detach();
-        cx.notify();
+        cx.spawn(async move |this, cx| {
+            while let Ok(error) = err_rx.recv().await {
+                let note = i18n::tf("status.save_error", &[("error", error)]);
+                if this.update(cx, |this, cx| this.save_failed(note, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        // Quitting waits for what was given to be saved (a few seconds at
+        // most, for a database another program keeps busy).
+        let marks = tx.clone();
+        // (Not in tests: their background tasks only run between steps.)
+        #[cfg(not(test))]
+        cx.on_app_quit(move |_, _| {
+            marks.close();
+            let _ = done_rx.recv_timeout(std::time::Duration::from_secs(5));
+            async {}
+        })
+        .detach();
+        #[cfg(test)]
+        let _ = (marks, done_rx);
+        tx
+    }
+
+    /// A save failed: said in the library's status bar and over the viewer.
+    fn save_failed(&mut self, note: String, cx: &mut Context<Self>) {
+        self.save_error = Some(note.clone());
+        self.flash_note(note.clone(), cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NOTE_SHOWN).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.save_error.as_ref() == Some(&note) {
+                    this.save_error = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn save(&self, mark: Mark) {
+        let _ = self.marks.try_send(mark);
     }
 
     pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -1292,14 +1379,7 @@ impl Rosier {
                 }
             }
         }
-        let path = self.db_path.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = db::open(&path) {
-                    let _ = db::set_favorite(&conn, id, on);
-                }
-            })
-            .detach();
+        self.save(Mark::Favorite(id, on));
         cx.notify();
     }
 
@@ -1307,14 +1387,7 @@ impl Rosier {
     /// where it is until the grid changes list.
     pub(crate) fn toggle_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_hidden(i) else { return };
-        let path = self.db_path.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = db::open(&path) {
-                    let _ = db::set_hidden_item(&conn, id, on);
-                }
-            })
-            .detach();
+        self.save(Mark::Hidden(id, on));
         cx.notify();
     }
 
@@ -1945,6 +2018,22 @@ impl Render for Rosier {
         let help = self.show_help.then(|| self.render_help(cx));
         let sponsor = self.show_sponsor.then(|| self.render_sponsor(cx));
         let confirm = self.render_confirm_remove(cx);
+        // A save that failed, over the viewer (the library's status bar says
+        // it there).
+        let alert = self.save_error.clone().filter(|_| self.screen == Screen::Split).map(|note| {
+            div().absolute().left_0().bottom(px(96.0)).w_full().flex().justify_center().child(
+                div()
+                    .max_w(px(640.0))
+                    .px_3()
+                    .py_1()
+                    .rounded(px(theme::RADIUS))
+                    .bg(gpui::rgba(0x000000c8))
+                    .text_sm()
+                    .text_color(theme::danger())
+                    .truncate()
+                    .child(note),
+            )
+        });
         let root = div().id("rosier");
         #[cfg(feature = "devtools")]
         let root = root.child(crate::optrace::input_layer());
@@ -1959,7 +2048,15 @@ impl Render for Rosier {
             .children(csd.then(|| ui::titlebar(window, cx.listener(|this, _, _, cx| this.toggle_help(cx)))))
             // The overlays cover the body only: the title bar stays usable.
             .child(
-                div().relative().flex_grow().min_h_0().child(body).children(help).children(sponsor).children(confirm),
+                div()
+                    .relative()
+                    .flex_grow()
+                    .min_h_0()
+                    .child(body)
+                    .children(alert)
+                    .children(help)
+                    .children(sponsor)
+                    .children(confirm),
             )
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
     }

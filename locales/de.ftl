@@ -57,6 +57,7 @@ source-missing = Nicht gefunden. Ist das Laufwerk angeschlossen?
 source-unreadable = Einige Ordner oder Dateien konnten nicht gelesen werden ({ $n }). Prüfe die Berechtigungen.
 status-index-error = Mediathek konnte nicht gelesen werden: { $error }
 status-rescan-error = Erneutes Einlesen fehlgeschlagen: { $error }
+status-save-error = Speichern fehlgeschlagen: { $error }
 
 help-title = Tastenkürzel
 help-browse = Mediathek

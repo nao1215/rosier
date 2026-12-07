@@ -58,6 +58,7 @@ source-missing = Не найдена. Диск подключён?
 source-unreadable = Некоторые папки или файлы не удалось прочитать ({ $n }). Проверьте права доступа.
 status-index-error = Не удалось прочитать медиатеку: { $error }
 status-rescan-error = Не удалось пересканировать: { $error }
+status-save-error = Не удалось сохранить: { $error }
 
 help-title = Сочетания клавиш
 help-browse = Библиотека

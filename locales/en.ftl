@@ -57,6 +57,7 @@ source-missing = Not found. Is the drive connected?
 source-unreadable = Some folders or files could not be read ({ $n }). Check the permissions.
 status-index-error = Couldn't read the library: { $error }
 status-rescan-error = Couldn't rescan: { $error }
+status-save-error = Couldn't save: { $error }
 
 help-title = Keyboard shortcuts
 help-browse = Library
