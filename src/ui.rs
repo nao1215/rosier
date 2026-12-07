@@ -20,6 +20,12 @@ pub fn icon(i: Icon, size: f32, color: impl Into<gpui::Hsla>) -> Svg {
 /// gets an element id named after the image, which is what makes gpui play
 /// its frames; a new image starts again from its first frame.
 pub fn media(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32) -> Div {
+    media_fit(frame, w, h, false)
+}
+
+/// `media`, with `fill` drawing the picture over the whole box whatever its
+/// shape (the Stretch fit); otherwise it keeps its proportions in it.
+pub fn media_fit(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32, fill: bool) -> Div {
     // A pixel over every side, cut off by the box: the GPU samples a scaled
     // sprite's outermost texels together with its neighbour in the texture
     // atlas, which drew a line of another picture's colour along the edge
@@ -36,6 +42,7 @@ pub fn media(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32) -> Div {
     };
     let (pw, ph) = (pad(w, i32::from(size.width)), pad(h, i32::from(size.height)));
     let image = gpui::img(frame.clone()).absolute().left(px(-pw)).top(px(-ph)).w(px(w + 2.0 * pw)).h(px(h + 2.0 * ph));
+    let image = if fill { image.object_fit(gpui::ObjectFit::Fill) } else { image };
     let image = if frame.frame_count() > 1 {
         image.id(("anim", frame.id.0)).into_any_element()
     } else {

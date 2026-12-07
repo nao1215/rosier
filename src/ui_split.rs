@@ -393,6 +393,8 @@ impl Rosier {
 
     fn render_pane(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         let pane = &self.panes[ix];
+        // Stretch draws the picture over the whole rectangle, out of shape.
+        let stretch = pane.fit == crate::pane::Fit::Stretch;
         let group: SharedString = format!("pane-{ix}").into();
         let focused = ix == self.focused && self.panes.len() > 1;
 
@@ -410,7 +412,7 @@ impl Rosier {
             .h(px(h))
             .overflow_hidden()
             .bg(gpui::black())
-            .when(pane.zoom > 1.0, |d| d.cursor_grab())
+            .when(pane.can_pan(), |d| d.cursor_grab())
             // Idle over playing media: hide the pointer with the controls.
             .when(self.hover_pane == Some(ix) && !self.controls_visible(ix), |d| d.cursor(gpui::CursorStyle::None))
             .when(self.split > 1, |d| d.border_1().border_color(theme::stage()))
@@ -470,7 +472,7 @@ impl Rosier {
                 MouseButton::Left,
                 cx.listener(move |this, ev: &MouseDownEvent, _, _| {
                     let p = &mut this.panes[ix];
-                    if p.zoom > 1.0 {
+                    if p.can_pan() {
                         p.drag = Some((f32::from(ev.position.x), f32::from(ev.position.y)));
                     }
                 }),
@@ -490,6 +492,7 @@ impl Rosier {
                         let (x, y) = (f32::from(ev.position.x), f32::from(ev.position.y));
                         p.pan.0 += x - lx;
                         p.pan.1 += y - ly;
+                        p.keep_in_view();
                         p.drag = Some((x, y));
                         this.update_detail(ix, cx);
                         this.mirror_view(ix, cx);
@@ -552,13 +555,13 @@ impl Rosier {
             if let Some((old, _)) = fade {
                 let sz = old.size(0);
                 let (ox, oy, dw, dh) = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
-                root = root.child(crate::ui::media(old, dw, dh).left(px(ox)).top(px(oy)));
+                root = root.child(crate::ui::media_fit(old, dw, dh, stretch).left(px(ox)).top(px(oy)));
             }
             let sz = frame.size(0);
             let fit = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
             let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
             root = root.child(
-                crate::ui::media(frame, dw, dh)
+                crate::ui::media_fit(frame, dw, dh, stretch)
                     .left(px(ox))
                     .top(px(oy))
                     .when_some(fade, |d, (_, t)| d.opacity(t * t * (3.0 - 2.0 * t))),
@@ -579,7 +582,7 @@ impl Rosier {
             if let Some(m) = pane.motion_frame.as_ref().filter(|_| pane.zoom <= 1.0) {
                 let sz = m.size(0);
                 let (mx, my, mw, mh) = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
-                root = root.child(crate::ui::media(m, mw, mh).left(px(mx)).top(px(my)));
+                root = root.child(crate::ui::media_fit(m, mw, mh, stretch).left(px(mx)).top(px(my)));
             }
             if pane.has_motion {
                 root = root.child(self.live_chip(ix, cx));

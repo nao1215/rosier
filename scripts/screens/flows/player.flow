@@ -14,7 +14,15 @@ shot tooltip
 click 578 66
 wait 500
 shot fit-menu
+# Stretch draws the picture over the whole pane, out of shape; then back to
+# Fit for the shots after.
+click 650 181
+move 640 400
+wait 600
+shot stretched
 click 578 66
+wait 500
+click 633 117
 move 640 400
 # I opens the info panel (file, size and the camera's Exif, if any).
 key i

@@ -870,6 +870,31 @@ impl Pane {
         fit.2.max(fit.3) * self.zoom * (self.px_size.0 as f32 / w)
     }
 
+    /// How far the picture reaches past the pane on either side, across and
+    /// down (0 where it fits): actual size and Fill overflow at zoom 1.
+    pub fn overflow(&self) -> (f32, f32) {
+        let (_, _, w, h) = self.rect;
+        let (_, _, bw, bh) = self.base(self.full.0 as f32, self.full.1 as f32);
+        (((bw * self.zoom - w) / 2.0).max(0.0), ((bh * self.zoom - h) / 2.0).max(0.0))
+    }
+
+    /// Whether dragging moves the picture: zoomed in, or larger than the pane.
+    pub fn can_pan(&self) -> bool {
+        let (ox, oy) = self.overflow();
+        self.zoom > 1.0 || ox > 0.5 || oy > 0.5
+    }
+
+    /// At zoom 1, a picture larger than the pane (actual size, Fill) is
+    /// dragged only as far as its edges, along the sides where it overflows.
+    /// Zoomed in, the drag stays free as before.
+    pub fn keep_in_view(&mut self) {
+        if self.zoom > 1.0 {
+            return;
+        }
+        let (ox, oy) = self.overflow();
+        self.pan = (self.pan.0.clamp(-ox, ox), self.pan.1.clamp(-oy, oy));
+    }
+
     /// Where the picture sits in the pane now (x, y, width, height).
     pub fn placement(&self) -> (f32, f32, f32, f32) {
         let (_, _, w, h) = self.rect;
@@ -1328,6 +1353,30 @@ mod tests {
         p.full = (0, 0);
         p.toggle_actual_size();
         assert_eq!(p.zoom, 1.0);
+    }
+
+    #[test]
+    fn a_picture_larger_than_the_pane_pans_only_to_its_edges() {
+        let mut p = pane(1);
+        // A tall 1000x2000 picture in an 800x400 pane, 1x screen.
+        p.rect = (0.0, 0.0, 800.0, 400.0);
+        p.px_size = (800, 400);
+        p.full = (1000, 2000);
+        // Fit: whole picture, nothing to drag.
+        assert!(!p.can_pan());
+        // Fill: 800 wide, 1600 tall: 600 over the pane above and below.
+        p.fit = Fit::Cover;
+        assert_eq!(p.overflow(), (0.0, 600.0));
+        assert!(p.can_pan());
+        p.pan = (50.0, 5000.0);
+        p.keep_in_view();
+        assert_eq!(p.pan, (0.0, 600.0), "down to the edge, and not across");
+        // Actual size: 1000x2000, over on both sides.
+        p.fit = Fit::Actual;
+        assert_eq!(p.overflow(), (100.0, 800.0));
+        // Stretch fills the pane exactly.
+        p.fit = Fit::Stretch;
+        assert!(!p.can_pan());
     }
 
     #[test]
