@@ -164,6 +164,7 @@ impl Rosier {
                         total.added += s.added;
                         total.changed += s.changed;
                         total.missing += s.missing;
+                        total.changed_ids.extend(s.changed_ids);
                         if let Some(issue) = SourceIssue::of(&src.path, s.unreadable) {
                             issues.insert(src.id, issue);
                         }
@@ -180,6 +181,23 @@ impl Rosier {
                 this.indexing = false;
                 match synced {
                     Ok((total, index, issues)) => {
+                        // Edited files: their date taken is read again.
+                        for id in &total.changed_ids {
+                            this.lib.taken.remove(id);
+                        }
+                        // An open info panel shows an edited file's details
+                        // anew (they may have been what changed).
+                        let edited =
+                            |i: usize| this.lib.entries.get(i).is_some_and(|e| total.changed_ids.contains(&e.id));
+                        let stale: Vec<usize> = (0..this.panes.len())
+                            .filter(|&ix| this.panes[ix].info.as_ref().is_some_and(|(i, _)| edited(*i)))
+                            .collect();
+                        for ix in stale {
+                            this.panes[ix].info = None;
+                            if this.show_info {
+                                this.read_info(ix, cx);
+                            }
+                        }
                         // A folder that just went missing or unreadable says
                         // so, in place of the count of files gone.
                         let new_issue = this.lib.sources.iter().find_map(|s| {

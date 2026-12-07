@@ -993,12 +993,17 @@ impl Rosier {
                 let read = cx
                     .background_executor()
                     .spawn(async move {
-                        let dates: Vec<(i64, i64)> =
-                            batch.iter().map(|e| (e.id, crate::exif::taken(&e.path).unwrap_or(0))).collect();
+                        let dates: Vec<(Entry, i64)> = batch
+                            .into_iter()
+                            .map(|e| {
+                                let at = crate::exif::taken(&e.path).unwrap_or(0);
+                                (e, at)
+                            })
+                            .collect();
                         if let Ok(conn) = db::open(&path) {
                             let _ = conn.execute_batch("BEGIN");
-                            for &(id, at) in &dates {
-                                let _ = db::set_taken(&conn, id, at);
+                            for (e, at) in &dates {
+                                let _ = db::set_taken_if_unchanged(&conn, e.id, *at, e.size, e.mtime);
                             }
                             let _ = conn.execute_batch("COMMIT");
                         }
@@ -1007,7 +1012,18 @@ impl Rosier {
                     .await;
                 let alive = this
                     .update(cx, |this, cx| {
-                        this.lib.taken.extend(read);
+                        // Read from the file as it was: a scan that found it
+                        // edited since has the date read again.
+                        for (e, at) in read {
+                            if this
+                                .lib
+                                .find(&e.path)
+                                .and_then(|i| this.lib.entries.get(i))
+                                .is_some_and(|now| (now.size, now.mtime) == (e.size, e.mtime))
+                            {
+                                this.lib.taken.insert(e.id, at);
+                            }
+                        }
                         if this.sort == SortBy::Taken {
                             this.recompute_shown();
                         }
