@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Page Up, Page Down, Home and End work in the viewer as in the library: for pictures and books they go to the previous or next picture or page (a screen in vertical scroll) and to the first or last. In vertical scroll, Up and Down scroll the column a little. They did nothing before, or changed the volume. A playing video keeps them for chapters and volume. The shortcut sheet and the README list them.
+
 ### Fixed
 
 - rosier no longer quits while paging fast through a big library (seen holding Page Down over 20,000 photos on a 2- or 4-core machine, about one run in two). gpui panicked in its texture atlas: a thumbnail scrolled off screen was released before the frame that had just made room for it was shown. Released pictures are now let go of after the next two frames.

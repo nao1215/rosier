@@ -252,8 +252,10 @@ Press `?` in rosier for the full list.
 
 | Key | Library | Viewer |
 |:--|:--|:--|
-| Arrows | Move | Previous, next |
-| PgUp, PgDn | Page up, down | Previous, next chapter |
+| ←, → | Move | Previous, next |
+| ↑, ↓ | Move | Scroll in vertical scroll; volume for a video |
+| PgUp, PgDn | Page up, down | Previous, next (a screen in vertical scroll); chapters for a video |
+| Home, End | First, last | First, last (top, end in vertical scroll) |
 | Enter | Open | |
 | Space | | Play, pause, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the volume ±5 |

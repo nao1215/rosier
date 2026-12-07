@@ -10,6 +10,7 @@ use crate::ui::{glass, glass_sheen};
 const BROWSE: &[(&[&str], &str)] = &[
     (&["←", "↑", "↓", "→"], "help.move"),
     (&["PgUp", "PgDn"], "help.page"),
+    (&["Home", "End"], "help.firstlast"),
     (&["Enter"], "help.open"),
     (&["F"], "help.fav"),
     (&["Ctrl", "1–5"], "help.rate"),
@@ -21,6 +22,9 @@ const BROWSE: &[(&[&str], &str)] = &[
 const PLAYER: &[(&[&str], &str)] = &[
     (&["Space"], "help.play"),
     (&["←", "→"], "help.prevnext"),
+    (&["PgUp", "PgDn"], "help.prevnext"),
+    (&["Home", "End"], "help.firstlast"),
+    (&["↑", "↓"], "help.scroll"),
     (&["Wheel"], "help.prevnext"),
     (&["Ctrl", "Wheel"], "help.zoom"),
     (&["0"], "help.zoomreset"),
