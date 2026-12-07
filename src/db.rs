@@ -437,6 +437,7 @@ pub fn taken(conn: &Connection) -> Result<HashMap<i64, i64>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+#[cfg(test)]
 pub fn set_taken(conn: &Connection, item_id: i64, at: i64) -> Result<()> {
     conn.execute(
         "INSERT INTO taken (item_id, at) VALUES (?1, ?2) ON CONFLICT(item_id) DO UPDATE SET at = excluded.at",
