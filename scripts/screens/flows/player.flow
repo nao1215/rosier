@@ -91,5 +91,10 @@ click 813 759
 click 813 759
 click 849 759
 click 849 759
+# Over pictures the shortcut sheet lists the player's keys, not a video's.
+key question
+wait 300
+shot help
+key Escape
 key Escape
 idle
