@@ -667,7 +667,9 @@ impl Rosier {
         if self.ticks.is_multiple_of(25) {
             self.save_watch(cx);
         }
-        let due: Vec<usize> = (0..self.panes.len()).filter(|&i| self.panes[i].slide_due()).collect();
+        // A picture still loading is not skipped: its time starts when it shows.
+        let due: Vec<usize> =
+            (0..self.panes.len()).filter(|&i| self.panes[i].slide_due() && self.mark_ready(i)).collect();
         for i in due {
             self.panes[i].auto_step_next = true;
             self.advance(i, 1, cx);
@@ -1292,6 +1294,20 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Whether pane `ix` shows its current item, so stars and favorites given
+    /// there go to what is seen: a column in vertical scroll draws its pages
+    /// as they come; otherwise the item's own picture must have arrived.
+    pub(crate) fn mark_ready(&self, ix: usize) -> bool {
+        self.strip_at(ix).is_some() || self.panes.get(ix).is_some_and(|p| p.on_screen())
+    }
+
+    /// The file stars and favorites given in pane `ix` go to: the one on
+    /// screen, or none while the item stepped to has not shown yet (a key
+    /// pressed then would mark a file not seen).
+    pub(crate) fn mark_target(&self, ix: usize) -> Option<usize> {
+        self.mark_ready(ix).then(|| self.panes.get(ix)?.current()).flatten()
+    }
+
     /// Starts the one writer of stars, favorites and hidden files: it saves
     /// them one after another in the order they were made, so a quick
     /// change of mind ends with the last one saved, and a save that fails
@@ -1774,6 +1790,7 @@ impl Rosier {
             } => {
                 if let Some(image) = to_render_image(b) {
                     swap_image(&mut pane.frame, image, cx);
+                    pane.shown_gen = pane.generation;
                     #[cfg(feature = "devtools")]
                     crate::optrace::video_received(pane, epoch);
                 }

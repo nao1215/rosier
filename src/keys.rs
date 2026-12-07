@@ -59,7 +59,7 @@ impl Rosier {
             && self.screen != Screen::Onboarding
         {
             let target = match self.screen {
-                Screen::Split => self.panes[self.focused].current(),
+                Screen::Split => self.mark_target(self.focused),
                 _ => self.selected,
             };
             if let Some(i) = target {
@@ -126,7 +126,7 @@ impl Rosier {
             (Screen::Split, "b") if !mods.control => self.toggle_book(f, cx),
             (Screen::Split, "m") => self.toggle_mute(f, cx),
             (Screen::Split, "f") => {
-                if let Some(i) = self.panes[f].current() {
+                if let Some(i) = self.mark_target(f) {
                     self.toggle_favorite(i, cx);
                 }
             }

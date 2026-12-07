@@ -148,7 +148,7 @@ impl Rosier {
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(i) = this.panes[ix].current() {
+                    if let Some(i) = this.mark_target(ix) {
                         let now = this.lib.rating(i);
                         this.set_rating(i, if now == n { 0 } else { n }, cx);
                     }
@@ -311,7 +311,7 @@ impl Rosier {
         marks.push(
             toggle_btn(format!("fav-{ix}").into(), if fav { Icon::HeartFill } else { Icon::Heart }, fav, "help.fav")
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(i) = this.panes[ix].current() {
+                    if let Some(i) = this.mark_target(ix) {
                         this.toggle_favorite(i, cx);
                     }
                 }))
