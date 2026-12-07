@@ -7,7 +7,7 @@
 Build with devtools and install the same headless dependencies as the screenshot workflow:
 
 ```sh
-sudo apt-get install labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil python3-xlib fonts-noto-cjk
+sudo apt-get install libturbojpeg0-dev labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil python3-xlib fonts-noto-cjk
 cargo build --release --locked --features devtools
 scripts/bench/ops/run.sh target/release/rosier opbench-results
 ```

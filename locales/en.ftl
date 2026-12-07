@@ -36,7 +36,7 @@ grid-items = { $count ->
 grid-empty = Nothing here matches.
 grid-loading = Opening library…
 grid-unreadable = Can't read
-grid-pick-banner = Click a file to play its folder in pane { $n }
+grid-pick-banner = Click a file to open it in pane { $n }; it steps on through this list
 grid-pip-banner = Click a file to play it in the picture-in-picture pane
 grid-pick-cancel = Cancel
 
@@ -111,7 +111,7 @@ sponsor-body = rosier is free and open source. If you find it useful, you can su
 sponsor-open = Open GitHub Sponsors
 sponsor-close = Close
 remove-title = Remove “{ $name }” from the library?
-remove-body = The folder and its files stay on disk. rosier forgets their stars, favorites and playback history, and adding the folder again does not bring them back.
+remove-body = The folder and its files stay on disk. rosier forgets their stars, favorites, files hidden one by one and playback history, and adding the folder again does not bring them back.
 remove-cancel = Cancel
 remove-confirm = Remove
 tip-remove-folder = Remove from library

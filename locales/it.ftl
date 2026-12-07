@@ -36,7 +36,7 @@ grid-items = { $count ->
 grid-empty = Nessun risultato.
 grid-loading = Apertura della libreria…
 grid-unreadable = Impossibile leggere
-grid-pick-banner = Fai clic su un file per riprodurre la sua cartella nel riquadro { $n }
+grid-pick-banner = Fai clic su un file per aprirlo nel riquadro { $n }; si prosegue nell’ordine di questo elenco
 grid-pip-banner = Fai clic su un file per riprodurlo nel riquadro picture-in-picture
 grid-pick-cancel = Annulla
 
@@ -111,7 +111,7 @@ sponsor-body = rosier è gratuito e open source. Se ti è utile, puoi sostenerne
 sponsor-open = Apri GitHub Sponsors
 sponsor-close = Chiudi
 remove-title = Rimuovere «{ $name }» dalla libreria?
-remove-body = La cartella e i suoi file restano sul disco. rosier dimentica stelle, preferiti e cronologia di riproduzione, e aggiungere di nuovo la cartella non li ripristina.
+remove-body = La cartella e i suoi file restano sul disco. rosier dimentica stelle, preferiti, file nascosti uno per uno e cronologia di riproduzione, e aggiungere di nuovo la cartella non li ripristina.
 remove-cancel = Annulla
 remove-confirm = Rimuovi
 tip-remove-folder = Rimuovi dalla libreria

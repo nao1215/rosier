@@ -36,7 +36,7 @@ grid-items = { $count ->
 grid-empty = Keine Treffer.
 grid-loading = Mediathek wird geöffnet…
 grid-unreadable = Nicht lesbar
-grid-pick-banner = Datei anklicken, um ihren Ordner in Bereich { $n } abzuspielen
+grid-pick-banner = Klicke auf eine Datei, um sie in Bereich { $n } zu öffnen; weiter geht es in der Reihenfolge dieser Liste
 grid-pip-banner = Datei anklicken, um sie im Bild-im-Bild-Bereich abzuspielen
 grid-pick-cancel = Abbrechen
 
@@ -111,7 +111,7 @@ sponsor-body = rosier ist kostenlos und quelloffen. Wenn es dir nützt, kannst d
 sponsor-open = GitHub Sponsors öffnen
 sponsor-close = Schließen
 remove-title = „{ $name }“ aus der Mediathek entfernen?
-remove-body = Der Ordner und seine Dateien bleiben auf dem Datenträger. rosier vergisst ihre Sterne, Favoriten und den Wiedergabeverlauf; erneutes Hinzufügen des Ordners stellt sie nicht wieder her.
+remove-body = Der Ordner und seine Dateien bleiben auf dem Datenträger. rosier vergisst ihre Sterne, Favoriten, einzeln ausgeblendeten Dateien und den Wiedergabeverlauf; erneutes Hinzufügen des Ordners stellt sie nicht wieder her.
 remove-cancel = Abbrechen
 remove-confirm = Entfernen
 tip-remove-folder = Aus der Mediathek entfernen

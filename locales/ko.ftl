@@ -33,7 +33,7 @@ grid-items = 항목 { $n }개
 grid-empty = 일치하는 항목이 없습니다.
 grid-loading = 보관함을 여는 중…
 grid-unreadable = 읽을 수 없음
-grid-pick-banner = 파일을 클릭하면 해당 폴더를 { $n }번 창에서 재생합니다
+grid-pick-banner = 파일을 클릭하면 { $n }번 창에서 엽니다. 앞뒤 이동은 지금 보이는 목록 순서를 따릅니다
 grid-pip-banner = 파일을 클릭하면 PIP 창에서 재생합니다
 grid-pick-cancel = 취소
 
@@ -108,7 +108,7 @@ sponsor-body = rosier는 무료 오픈 소스입니다. 도움이 되셨다면 G
 sponsor-open = GitHub Sponsors 열기
 sponsor-close = 닫기
 remove-title = “{ $name }”을(를) 보관함에서 제거할까요?
-remove-body = 폴더와 파일은 디스크에 그대로 남습니다. rosier는 이 폴더의 별점, 즐겨찾기, 재생 기록을 지우며, 폴더를 다시 추가해도 되돌아오지 않습니다.
+remove-body = 폴더와 파일은 디스크에 그대로 남습니다. rosier는 이 폴더의 별점, 즐겨찾기, 하나씩 숨긴 파일, 재생 기록을 지우며, 폴더를 다시 추가해도 되돌아오지 않습니다.
 remove-cancel = 취소
 remove-confirm = 제거
 tip-remove-folder = 보관함에서 제거

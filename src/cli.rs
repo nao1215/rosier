@@ -93,7 +93,7 @@ pub fn help(name: Option<&str>) -> String {
             "Usage: rosier add PATH...\n\nAdds existing folders to the library without scanning them (run rosier scan,\nor open rosier). A folder already inside the library changes nothing; adding\na parent folder takes in the folders under it, keeping their stars and favorites.\n"
         }
         Some("remove") => {
-            "Usage: rosier remove [--dry-run] PATH...\n\nTakes folders out of the library, as added (also when the disk is not there).\nFiles are never touched, but the folder's stars, favorites and playback history\nare forgotten; --dry-run only shows how many.\n"
+            "Usage: rosier remove [--dry-run] PATH...\n\nTakes folders out of the library, as added (also when the disk is not there).\nFiles are never touched, but the folder's stars, favorites, files hidden one by\none and playback history are forgotten; --dry-run only shows how many.\n"
         }
         Some("scan") => {
             "Usage: rosier scan [--json] [PATH...]\n\nUpdates the index of every folder, or of the folders given as added: new,\nchanged and newly missing files. Files in folders that cannot be read keep their\nstate (UNREADABLE). Dates taken and video lengths are read by the viewer.\n"

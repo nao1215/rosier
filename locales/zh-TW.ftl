@@ -33,7 +33,7 @@ grid-items = { $n } 個項目
 grid-empty = 沒有符合條件的項目。
 grid-loading = 正在開啟圖庫…
 grid-unreadable = 無法讀取
-grid-pick-banner = 按一下檔案，在窗格 { $n } 中播放其所在資料夾
+grid-pick-banner = 點擊檔案即可在窗格 { $n } 中開啟；前後切換依目前清單的順序
 grid-pip-banner = 按一下檔案，在子母畫面窗格中播放
 grid-pick-cancel = 取消
 
@@ -108,7 +108,7 @@ sponsor-body = rosier 是免費的開放原始碼軟體。如果它對你有幫�
 sponsor-open = 開啟 GitHub Sponsors
 sponsor-close = 關閉
 remove-title = 要從圖庫移除「{ $name }」嗎？
-remove-body = 資料夾及其檔案仍保留在磁碟上。rosier 會忘記它們的星級、我的最愛和播放記錄，重新加入該資料夾也無法恢復。
+remove-body = 資料夾及其檔案仍保留在磁碟上。rosier 會忘記它們的星級、我的最愛、逐一隱藏的檔案和播放記錄，重新加入該資料夾也無法恢復。
 remove-cancel = 取消
 remove-confirm = 移除
 tip-remove-folder = 從圖庫移除
