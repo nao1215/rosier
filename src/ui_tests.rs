@@ -1962,6 +1962,29 @@ fn the_info_panel_follows_a_scrolled_column(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.panes[0].info.as_ref().filter(|(at, _)| *at == top).map(|_| ())).is_some());
 }
 
+/// A picture whose date taken is changed by another program is read again on
+/// the next scan, so sorting by date taken follows it.
+#[gpui::test]
+fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/camera");
+    std::fs::create_dir_all(&dir).unwrap();
+    let shot = dir.join("shot.jpg");
+    std::fs::write(&shot, crate::exif::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
+    let path = shot.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    let id = h.read(|r| r.lib.entries[i].id);
+    let first = h.wait_for(|r| r.lib.taken.get(&id).copied()).unwrap();
+    // Another program sets another date (and the file's size changes).
+    let mut edited = crate::exif::tests::jpeg_taken_at("2020:07:08 09:10:11");
+    edited.extend_from_slice(&[0u8; 16]);
+    std::fs::write(&shot, edited).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let second = h.wait_for(|r| r.lib.taken.get(&id).copied().filter(|&t| t != first)).unwrap();
+    assert!(second > first, "{first} -> {second}");
+}
+
 #[gpui::test]
 fn the_info_panel_reads_what_the_camera_recorded(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

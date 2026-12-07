@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A picture edited by another program (its date taken changed, say) has its date taken read again on the next scan, so sorting by date taken follows it; the old date stayed for good, and a picture first read without a date stayed without one.
 - Pressing the library's scroll bar a few pixels beside its thin thumb grabs the thumb, as pressing on it does; it counted as a click on the track and jumped the list.
 - On the first screen, dropping pictures or videos from several folders lists each of their folders; only the first file's folder was listed. The drop area says that a dropped file brings its folder. A subfolder's button in the sidebar is an eye with a tooltip, since it hides the folder; it was the same × as the source's, which removes a folder from the library after asking.
 - The player bar, once faded out, no longer takes clicks and the wheel: a click on an invisible seek bar jumped in the video, and the wheel over it changed the time or the volume instead of the picture. In a folder's vertical column, the info panel follows the picture at the top as it scrolls; it kept showing nothing after the first.

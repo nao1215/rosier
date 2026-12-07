@@ -257,8 +257,11 @@ pub fn visible_item(conn: &Connection, path: &Path) -> Result<Option<Entry>> {
 }
 
 /// What a source sync changed.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SyncStats {
+    /// Items whose file changed (size or time): their date taken is read
+    /// again, since the file may now say another.
+    pub changed_ids: Vec<i64>,
     pub added: usize,
     pub changed: usize,
     pub missing: usize,
@@ -320,6 +323,7 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
         let mut insert = tx
             .prepare("INSERT INTO item (source_id, path, kind, size, mtime, missing) VALUES (?1, ?2, ?3, ?4, ?5, 0)")?;
         let mut update = tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, missing = 0 WHERE id = ?1")?;
+        let mut forget_taken = tx.prepare("DELETE FROM taken WHERE item_id = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
             match known.remove(path_blob(&e.path)) {
@@ -331,6 +335,12 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
                     if size != e.size || mtime != e.mtime || missing {
                         update.execute(params![id, kind, e.size as i64, e.mtime as i64])?;
                         stats.changed += 1;
+                    }
+                    // Edited (not only back from a drive taken out): the date
+                    // taken it had may not be the file's any more.
+                    if size != e.size || mtime != e.mtime {
+                        forget_taken.execute([id])?;
+                        stats.changed_ids.push(id);
                     }
                 }
             }
@@ -624,6 +634,26 @@ mod tests {
         std::fs::rename(d.0.join("offline"), &folder).unwrap();
         assert_eq!(sync_source(&mut c, &src).unwrap().changed, 2);
         assert_eq!(ratings(&c).unwrap()[&id], 5);
+    }
+
+    #[test]
+    fn an_edited_file_forgets_its_date_taken() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_taken(&c, id, 1_000).unwrap();
+        // Unchanged: kept.
+        assert!(sync_source(&mut c, &src).unwrap().changed_ids.is_empty());
+        assert_eq!(taken(&c).unwrap().get(&id), Some(&1_000));
+        // Rewritten (another size): read again.
+        std::fs::write(folder.join("photo.jpg"), b"xy").unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![id]);
+        assert_eq!(taken(&c).unwrap().get(&id), None);
     }
 
     #[test]
