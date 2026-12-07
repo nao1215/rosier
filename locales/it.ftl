@@ -43,6 +43,8 @@ grid-pick-cancel = Annulla
 pane-empty-title = Il riquadro { $n } è vuoto
 pane-empty-pick = Scegli dalla libreria
 pane-loading = Caricamento…
+pane-wrapped-first = Di nuovo al primo
+pane-wrapped-last = All’ultimo
 pane-error = Impossibile riprodurre questo file
 pane-secs = { $n } s
 

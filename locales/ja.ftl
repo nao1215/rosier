@@ -40,6 +40,8 @@ grid-pick-cancel = やめる
 pane-empty-title = ペイン { $n } は空です
 pane-empty-pick = ライブラリから選ぶ
 pane-loading = 読み込み中…
+pane-wrapped-first = 先頭に戻りました
+pane-wrapped-last = 最後に移りました
 pane-error = このファイルは再生できません
 pane-secs = { $n }秒
 

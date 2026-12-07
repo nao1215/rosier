@@ -20,6 +20,9 @@ use crate::render_images::{clear_image, drop_images, render_decoded, swap_image,
 use crate::video::Video;
 use crate::{db, glass, i18n, thumb};
 
+/// How long a step by hand shows where it landed.
+const POSITION_NOTE: std::time::Duration = std::time::Duration::from_millis(1500);
+
 /// Long side to decode a picture at for pane `p`: its size in pixels.
 pub(crate) fn view_long(p: &Pane) -> u32 {
     p.px_size.0.max(p.px_size.1).max(256)
@@ -703,7 +706,58 @@ impl Rosier {
         }
     }
 
+    /// Steps pane `ix` `delta` items (pages, a screen in vertical scroll).
+    /// A step by hand that lands on another item says where it landed, and
+    /// whether it went round from the last to the first (or back).
     pub(crate) fn advance(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
+        let by_hand = !self.panes[ix].auto_step_next;
+        let before = self.panes[ix].pos;
+        self.step_pane(ix, delta, cx);
+        let p = &self.panes[ix];
+        if by_hand && p.pos != before {
+            let round = !p.shuffle && ((delta > 0 && p.pos < before) || (delta < 0 && p.pos > before));
+            let wrap = round.then_some(delta > 0);
+            self.note_position(ix, wrap, cx);
+        }
+    }
+
+    /// Shows over pane `ix` where it is now, for a moment (see
+    /// `position_note`).
+    pub(crate) fn note_position(&mut self, ix: usize, wrapped_to_first: Option<bool>, cx: &mut Context<Self>) {
+        let at = Instant::now();
+        self.panes[ix].note = Some((at, wrapped_to_first));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(POSITION_NOTE).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(p) = this.panes.get_mut(ix)
+                    && p.note.is_some_and(|(shown, _)| shown == at)
+                {
+                    p.note = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The note over pane `ix` while it shows: the counter and the file
+    /// name, after "Back to the first" (or "To the last") when the step went
+    /// round.
+    pub(crate) fn position_note(&self, ix: usize) -> Option<String> {
+        let p = &self.panes[ix];
+        let (_, wrapped_to_first) = p.note?;
+        let i = p.current()?;
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(first) = wrapped_to_first {
+            parts.push(i18n::t(if first { "pane.wrapped_first" } else { "pane.wrapped_last" }).to_string());
+        }
+        parts.push(self.counter(ix));
+        parts.extend(self.lib.path(i).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()));
+        Some(parts.join("  ·  "))
+    }
+
+    fn step_pane(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
         // Set by the slideshow just before; any other step is the user's.
         p.auto_step = std::mem::take(&mut p.auto_step_next);
@@ -801,6 +855,7 @@ impl Rosier {
             p.page = 0;
         }
         self.load_current(ix, cx);
+        self.note_position(ix, None, cx);
     }
 
     /// Which of pane `ix`'s pages stand alone in book view: in a folder,

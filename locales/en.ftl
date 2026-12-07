@@ -43,6 +43,8 @@ grid-pick-cancel = Cancel
 pane-empty-title = Pane { $n } is empty
 pane-empty-pick = Choose from library
 pane-loading = Loading…
+pane-wrapped-first = Back to the first
+pane-wrapped-last = To the last
 pane-error = Can't play this file
 pane-secs = { $n }s
 

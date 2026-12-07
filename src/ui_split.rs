@@ -597,6 +597,24 @@ impl Rosier {
             );
         }
 
+        // Where a step by hand landed, for a moment: below the top bar, so
+        // it shows whether or not the bars are out.
+        if let Some(note) = self.position_note(ix) {
+            root = root.child(
+                div().absolute().left_0().top(px(72.0)).w(px(w)).flex().justify_center().child(
+                    div()
+                        .max_w(px((w - 32.0).max(80.0)))
+                        .px_3()
+                        .py_1()
+                        .rounded(px(theme::RADIUS))
+                        .bg(gpui::rgba(0x000000b0))
+                        .text_sm()
+                        .text_color(gpui::white())
+                        .truncate()
+                        .child(note),
+                ),
+            );
+        }
         if let Some(panel) = self.info_panel(ix, w, cx) {
             root = root.child(panel);
         }

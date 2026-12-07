@@ -1136,6 +1136,24 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
     h.keys("home");
     assert_eq!(h.read(|r| r.panes[0].pos), 0);
     assert_eq!(h.read(|r| r.screen), Screen::Split, "still in the viewer");
+    // Each step by hand says where it landed; past the last, that it went
+    // round to the first.
+    let note = |r: &Rosier| r.position_note(0).unwrap_or_default();
+    h.keys("right");
+    let name = h.read(|r| r.lib.path(r.panes[0].current().unwrap()).unwrap().file_name().unwrap().to_owned());
+    assert!(h.read(note).contains(&format!("2 / {n}")), "{}", h.read(note));
+    assert!(h.read(note).contains(&*name.to_string_lossy()), "{}", h.read(note));
+    h.keys("end right");
+    assert!(h.read(note).starts_with("Back to the first"), "{}", h.read(note));
+    h.keys("left");
+    assert!(h.read(note).starts_with("To the last"), "{}", h.read(note));
+    // A slideshow's own steps say nothing.
+    h.update(|r, cx| {
+        r.panes[0].note = None;
+        r.panes[0].auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert_eq!(h.read(note), "");
 }
 
 #[gpui::test]

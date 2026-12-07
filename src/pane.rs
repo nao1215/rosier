@@ -106,6 +106,11 @@ pub struct Pane {
     /// Bumped whenever the shown item changes, so late results are ignored.
     pub generation: u64,
     pub shown_at: Instant,
+    /// A step by hand shows where it landed ("12 / 40 · name") for a
+    /// moment: since when, and whether it went round to the first item
+    /// (Some(true)) or the last (Some(false)). The text is made when drawn,
+    /// so it names the file shown even if a folder was still loading.
+    pub note: Option<(Instant, Option<bool>)>,
     pub error: Option<String>,
     /// Size of the media area in physical pixels at the last layout.
     pub px_size: (u32, u32),
@@ -272,6 +277,7 @@ impl Pane {
             speed: preferences.speed,
             generation: next_generation(),
             shown_at: Instant::now(),
+            note: None,
             error: None,
             px_size: (1280, 720),
             zoom: 1.0,

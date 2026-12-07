@@ -40,6 +40,8 @@ grid-pick-cancel = 取消
 pane-empty-title = 窗格 { $n } 为空
 pane-empty-pick = 从资料库中选择
 pane-loading = 正在载入…
+pane-wrapped-first = 回到第一个
+pane-wrapped-last = 到最后一个
 pane-error = 无法播放此文件
 pane-secs = { $n } 秒
 
