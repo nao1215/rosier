@@ -92,6 +92,9 @@ click 813 759
 click 849 759
 click 849 759
 # Over pictures the shortcut sheet lists the player's keys, not a video's.
+# The pointer leaves the bar first, so no tooltip shows behind the sheet.
+move 640 400
+wait 600
 key question
 wait 300
 shot help
