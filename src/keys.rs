@@ -133,6 +133,9 @@ impl Rosier {
             // Vertical scroll: the arrows move the column a little.
             (Screen::Split, "up" | "down") if self.strip_at(f).is_some() => {
                 let step = self.panes[f].rect.3 * ARROW_SCROLL;
+                // Scrolled back from the end, a slideshow glides on (as with
+                // the wheel).
+                self.panes[f].glide_stopped = false;
                 self.scroll_strip(f, if key == "down" { step } else { -step }, cx);
             }
             // Pictures and books: Page Up/Down step like Left/Right (a

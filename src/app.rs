@@ -1497,12 +1497,21 @@ impl Rosier {
     /// returns true: the keys then go on from what is in view, not jump
     /// back to where the selection was left.
     fn select_in_view(&mut self) -> bool {
-        let visible = &self.thumbs.visible;
-        if visible.is_empty() || self.selected.is_some_and(|i| visible.contains(&i)) {
+        // The rows at least half on screen, worked out from the scroll
+        // position (the tiles drawn last frame include rows the list draws
+        // ahead, off screen).
+        let n = self.rows.rows.len();
+        let row_h = self.cell_w.max(1.0);
+        if n == 0 || self.grid_h <= 0.0 {
             return false;
         }
-        let first = visible.iter().filter_map(|&i| Some((self.rows.position(i)?, i))).min();
-        let Some((_, i)) = first else { return false };
+        let top = self.scroll_top();
+        let first = ((top + row_h * 0.5) / row_h).floor() as usize;
+        let last = (((top + self.grid_h - row_h * 0.5) / row_h).floor() as usize).max(first);
+        if first >= n || self.selected.and_then(|i| self.rows.row_of(i)).is_some_and(|r| (first..=last).contains(&r)) {
+            return false;
+        }
+        let Some(&i) = self.rows.rows[first].first() else { return false };
         self.selected = Some(i);
         true
     }
@@ -1675,6 +1684,7 @@ impl Rosier {
     /// Whether a menu is open: language, book layout, fit, speed or tracks.
     pub(crate) fn menu_open(&self) -> bool {
         self.lang_menu
+            || self.layout_open
             || self.book_menu.is_some()
             || self.fit_menu.is_some()
             || self.speed_menu.is_some()
@@ -1685,6 +1695,7 @@ impl Rosier {
     pub(crate) fn close_menus(&mut self) -> bool {
         let open = self.menu_open();
         self.lang_menu = false;
+        self.layout_open = false;
         self.book_menu = None;
         self.fit_menu = None;
         self.speed_menu = None;
