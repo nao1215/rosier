@@ -7,7 +7,7 @@ app-description = Visor rápido para carpetas enormes de fotos y vídeos. Mira h
 onboard-folders-title = ¿Dónde están tus fotos y vídeos?
 onboard-folders-body = Se incluyen las subcarpetas. Puedes añadir más después.
 onboard-folders-add = Añadir carpeta…
-onboard-folders-none = Suelta carpetas aquí o añádelas abajo
+onboard-folders-none = Suelta carpetas aquí (una foto o un vídeo trae su carpeta) o añádelas abajo
 onboard-folders-remove = Quitar
 onboard-folders-register = Añadir rosier al menú de aplicaciones
 onboard-folders-next = Abrir
@@ -115,6 +115,7 @@ remove-body = La carpeta y sus archivos se quedan en el disco. rosier olvida sus
 remove-cancel = Cancelar
 remove-confirm = Quitar
 tip-remove-folder = Quitar de la biblioteca
+tip-hide-folder = Ocultar esta carpeta (Carpetas ocultas la vuelve a mostrar)
 
 key-wheel = Rueda
 key-ctrl = Ctrl

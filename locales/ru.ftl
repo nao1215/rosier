@@ -7,7 +7,7 @@ app-description = Быстрый просмотр огромных папок с
 onboard-folders-title = Где ваши фото и видео?
 onboard-folders-body = Вложенные папки тоже учитываются. Добавить ещё можно позже.
 onboard-folders-add = Добавить папку…
-onboard-folders-none = Перетащите папки сюда или добавьте их ниже
+onboard-folders-none = Перетащите папки сюда (изображение или видео добавит свою папку) или добавьте их ниже
 onboard-folders-remove = Убрать
 onboard-folders-register = Добавить rosier в меню приложений
 onboard-folders-next = Открыть
@@ -116,6 +116,7 @@ remove-body = Папка и её файлы остаются на диске. ro
 remove-cancel = Отмена
 remove-confirm = Убрать
 tip-remove-folder = Убрать из библиотеки
+tip-hide-folder = Скрыть эту папку (вернуть можно в «Скрытых папках»)
 
 key-wheel = Колесо
 key-ctrl = Ctrl

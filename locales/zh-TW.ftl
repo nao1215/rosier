@@ -7,7 +7,7 @@ app-description = 快速瀏覽大量圖片與影片的檢視器，最多可同�
 onboard-folders-title = 照片和影片在哪裡？
 onboard-folders-body = 包含子資料夾。之後也可以再新增。
 onboard-folders-add = 加入資料夾…
-onboard-folders-none = 將資料夾拖曳到這裡，或在下方新增
+onboard-folders-none = 將資料夾拖曳到這裡（拖入圖片或影片會加入其所在資料夾），或在下方新增
 onboard-folders-remove = 移除
 onboard-folders-register = 將 rosier 加入應用程式選單
 onboard-folders-next = 開啟
@@ -112,6 +112,7 @@ remove-body = 資料夾及其檔案仍保留在磁碟上。rosier 會忘記它�
 remove-cancel = 取消
 remove-confirm = 移除
 tip-remove-folder = 從圖庫移除
+tip-hide-folder = 隱藏此資料夾（可在「隱藏的資料夾」中恢復）
 
 key-wheel = 滾輪
 key-ctrl = Ctrl

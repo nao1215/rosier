@@ -1098,15 +1098,29 @@ impl Rosier {
         } else {
             paths.iter().map(|p| crate::media::canonical_or_original(p)).collect()
         };
+        // The first screen lists folders to add: every dropped folder, and
+        // the folder of every dropped picture or video, in the order dropped
+        // (the list leaves out repeats).
+        if self.screen == Screen::Onboarding {
+            let add = paths
+                .iter()
+                .filter_map(|p| {
+                    if p.is_dir() {
+                        Some(p.clone())
+                    } else if p.is_file() && crate::media::kind_of(p).is_some() {
+                        p.parent().map(PathBuf::from)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            self.folders_picked(add, cx);
+            return;
+        }
         let dirs: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
         let file = paths.iter().find(|p| p.is_file() && crate::media::kind_of(p).is_some());
         let covered = |p: &std::path::Path| self.lib.sources.iter().any(|s| p.starts_with(&s.path));
         let mut add: Vec<PathBuf> = dirs.iter().filter(|d| !covered(d)).cloned().collect();
-        if self.screen == Screen::Onboarding {
-            add.extend(file.and_then(|f| f.parent()).map(PathBuf::from));
-            self.folders_picked(add, cx);
-            return;
-        }
         if let Some(f) = file {
             let ix = pane.unwrap_or(self.focused);
             match self.lib.find(f) {

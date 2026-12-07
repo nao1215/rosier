@@ -7,7 +7,7 @@ app-description = 많은 사진과 동영상을 빠르게 보여 주는 뷰어. 
 onboard-folders-title = 사진과 동영상은 어디에 있나요?
 onboard-folders-body = 하위 폴더도 포함됩니다. 나중에 더 추가할 수도 있습니다.
 onboard-folders-add = 폴더 추가…
-onboard-folders-none = 여기에 폴더를 끌어다 놓거나 아래에서 추가하세요
+onboard-folders-none = 여기에 폴더를 끌어다 놓거나 아래에서 추가하세요 (사진이나 동영상을 놓으면 그 폴더가 추가됩니다)
 onboard-folders-remove = 제거
 onboard-folders-register = 앱 메뉴에 rosier 추가
 onboard-folders-next = 열기
@@ -112,6 +112,7 @@ remove-body = 폴더와 파일은 디스크에 그대로 남습니다. rosier는
 remove-cancel = 취소
 remove-confirm = 제거
 tip-remove-folder = 보관함에서 제거
+tip-hide-folder = 이 폴더 숨기기 (숨긴 폴더에서 다시 표시)
 
 key-wheel = 휠
 key-ctrl = Ctrl

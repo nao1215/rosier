@@ -7,7 +7,7 @@ app-description = Visualizador rápido para pastas enormes de fotos e vídeos. V
 onboard-folders-title = Onde estão suas fotos e vídeos?
 onboard-folders-body = As subpastas são incluídas. Você pode adicionar mais depois.
 onboard-folders-add = Adicionar pasta…
-onboard-folders-none = Solte pastas aqui ou adicione-as abaixo
+onboard-folders-none = Solte pastas aqui (uma foto ou um vídeo traz a pasta dele) ou adicione-as abaixo
 onboard-folders-remove = Remover
 onboard-folders-register = Adicionar o rosier ao menu de aplicativos
 onboard-folders-next = Abrir
@@ -115,6 +115,7 @@ remove-body = A pasta e seus arquivos continuam no disco. O rosier esquece as es
 remove-cancel = Cancelar
 remove-confirm = Remover
 tip-remove-folder = Remover da biblioteca
+tip-hide-folder = Ocultar esta pasta (Pastas ocultas a mostra de novo)
 
 key-wheel = Roda
 key-ctrl = Ctrl

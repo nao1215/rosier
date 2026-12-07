@@ -448,7 +448,11 @@ impl Rosier {
                             .opacity(0.0)
                             .group_hover("side-sub", |s| s.opacity(1.0))
                             .hover(|s| s.bg(theme::raised_hover()))
-                            .child(icon(Icon::Close, 12.0, theme::text_dim()))
+                            // An eye, as on a tile: it hides (the hidden list
+                            // shows it again), unlike the source's ×, which
+                            // takes the folder out of the library.
+                            .child(icon(Icon::EyeOff, 12.0, theme::text_dim()))
+                            .tooltip(crate::ui::tip(t("tip.hide-folder")))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.set_hidden(hide_path.clone(), true, cx);

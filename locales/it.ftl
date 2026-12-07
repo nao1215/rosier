@@ -7,7 +7,7 @@ app-description = Visualizzatore veloce per cartelle enormi di foto e video. Fin
 onboard-folders-title = Dove sono le tue foto e i tuoi video?
 onboard-folders-body = Le sottocartelle sono incluse. Puoi aggiungerne altre in seguito.
 onboard-folders-add = Aggiungi cartella…
-onboard-folders-none = Trascina qui le cartelle o aggiungile qui sotto
+onboard-folders-none = Trascina qui le cartelle (un’immagine o un video porta la sua cartella) o aggiungile qui sotto
 onboard-folders-remove = Rimuovi
 onboard-folders-register = Aggiungi rosier al menu delle applicazioni
 onboard-folders-next = Apri
@@ -115,6 +115,7 @@ remove-body = La cartella e i suoi file restano sul disco. rosier dimentica stel
 remove-cancel = Annulla
 remove-confirm = Rimuovi
 tip-remove-folder = Rimuovi dalla libreria
+tip-hide-folder = Nascondi questa cartella (Cartelle nascoste la mostra di nuovo)
 
 key-wheel = Rotella
 key-ctrl = Ctrl

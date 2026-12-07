@@ -7,7 +7,7 @@ app-description = Schneller Betrachter für riesige Ordner voller Fotos und Vide
 onboard-folders-title = Wo sind deine Fotos und Videos?
 onboard-folders-body = Unterordner sind enthalten. Weitere kannst du später hinzufügen.
 onboard-folders-add = Ordner hinzufügen…
-onboard-folders-none = Ordner hierher ziehen oder unten hinzufügen
+onboard-folders-none = Ordner hierher ziehen (ein Bild oder Video bringt seinen Ordner mit) oder unten hinzufügen
 onboard-folders-remove = Entfernen
 onboard-folders-register = rosier zum Anwendungsmenü hinzufügen
 onboard-folders-next = Öffnen
@@ -115,6 +115,7 @@ remove-body = Der Ordner und seine Dateien bleiben auf dem Datenträger. rosier 
 remove-cancel = Abbrechen
 remove-confirm = Entfernen
 tip-remove-folder = Aus der Mediathek entfernen
+tip-hide-folder = Diesen Ordner ausblenden (unter „Ausgeblendete Ordner“ wieder einblenden)
 
 key-wheel = Mausrad
 key-ctrl = Strg

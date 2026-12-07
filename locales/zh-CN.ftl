@@ -7,7 +7,7 @@ app-description = 快速浏览海量图片和视频的查看器，最多可同�
 onboard-folders-title = 照片和视频在哪里？
 onboard-folders-body = 包括子文件夹。之后也可以再添加。
 onboard-folders-add = 添加文件夹…
-onboard-folders-none = 将文件夹拖到这里，或在下方添加
+onboard-folders-none = 将文件夹拖到这里（拖入图片或视频会加入其所在文件夹），或在下方添加
 onboard-folders-remove = 移除
 onboard-folders-register = 将 rosier 添加到应用菜单
 onboard-folders-next = 打开
@@ -112,6 +112,7 @@ remove-body = 文件夹及其文件仍保留在磁盘上。rosier 会忘记它�
 remove-cancel = 取消
 remove-confirm = 移除
 tip-remove-folder = 从资料库移除
+tip-hide-folder = 隐藏此文件夹（可在“隐藏的文件夹”中恢复）
 
 key-wheel = 滚轮
 key-ctrl = Ctrl
