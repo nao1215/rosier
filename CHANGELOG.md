@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- While the shortcut sheet or the sponsor dialog is open, keys no longer act on the screen behind it: Page Down used to move the library's selection and Ctrl+1 to 5 gave stars. The arrows, Page Up/Down, Space, Home and End scroll the sheet instead. With a menu open (language, book layout, fit, speed or tracks), Esc closes the menu instead of leaving the viewer or full screen. The keycaps for Home and End are printed as on the reader's keyboard (Pos1 and Ende in German, Début and Fin in French, Inicio and Fin in Spanish, Fine in Italian).
+
 - The × on a folder in the sidebar asks before taking the folder out of the library. It used to remove it at once, and with it the folder's stars, favorites and playback history, which adding the folder again does not bring back. The dialog says so and that the files stay on disk; Enter removes, Esc or Cancel keeps the folder. The × also has a tooltip now.
 - Page Up, Page Down, Home and End work in the viewer as in the library: for pictures and books they go to the previous or next picture or page (a screen in vertical scroll) and to the first or last. In vertical scroll, Up and Down scroll the column a little. They did nothing before, or changed the volume. A playing video keeps them for chapters and volume. The shortcut sheet and the README list them.
 

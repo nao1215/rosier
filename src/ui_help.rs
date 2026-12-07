@@ -96,7 +96,39 @@ fn group(title: &'static str, rows: &[(&[&str], &'static str)]) -> gpui::Div {
         }))
 }
 
+/// How far Up and Down scroll the sheet.
+const LINE: f32 = 36.0;
+
 impl Rosier {
+    /// Opens the shortcut sheet at its top, or closes it.
+    pub(crate) fn toggle_help(&mut self, cx: &mut Context<Self>) {
+        self.show_help = !self.show_help;
+        if self.show_help {
+            self.help_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+        }
+        cx.notify();
+    }
+
+    /// Scrolls the shortcut sheet with the keys that page through a list.
+    /// Returns whether `key` is one of them.
+    pub(crate) fn scroll_help(&mut self, key: &str) -> bool {
+        let handle = &self.help_scroll;
+        let max = f32::from(handle.max_offset().height);
+        let page = (f32::from(handle.bounds().size.height) * 0.85).max(LINE);
+        let y = -f32::from(handle.offset().y);
+        let to = match key {
+            "down" | "j" => y + LINE,
+            "up" | "k" => y - LINE,
+            "pagedown" | "space" => y + page,
+            "pageup" => y - page,
+            "home" => 0.0,
+            "end" => max,
+            _ => return false,
+        };
+        handle.set_offset(gpui::point(px(0.0), px(-to.clamp(0.0, max))));
+        true
+    }
+
     pub(crate) fn render_help(&mut self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("help")
@@ -135,6 +167,7 @@ impl Rosier {
                             .id("help-sheet")
                             .min_h_0()
                             .overflow_y_scroll()
+                            .track_scroll(&self.help_scroll)
                             .p_6()
                             .flex()
                             .flex_col()
@@ -168,6 +201,8 @@ fn key_label(k: &str) -> String {
         "Esc" => t("key.esc"),
         "PgUp" => t("key.pgup"),
         "PgDn" => t("key.pgdn"),
+        "Home" => t("key.home"),
+        "End" => t("key.end"),
         other => other,
     }
     .to_string()
