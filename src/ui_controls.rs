@@ -450,6 +450,14 @@ impl Rosier {
             // Clicks on the bar stay on it: two quick clicks on a button were
             // a double click on the pane under it, which goes full screen.
             .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if *hovered {
+                    this.bar_hover = Some(ix);
+                } else if this.bar_hover == Some(ix) {
+                    this.bar_hover = None;
+                }
+                cx.notify();
+            }))
             .relative()
             .when(is_video, |d| d.w(px(pill_w)))
             .max_w(px(w - 16.0))

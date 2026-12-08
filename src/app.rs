@@ -239,12 +239,15 @@ pub struct Rosier {
     /// A press on the menu's own button closes it that way first; its
     /// click must not open it again.
     menu_closed_at: Option<gpui::Point<gpui::Pixels>>,
-    pointer_moved_at: Instant,
+    pub(crate) pointer_moved_at: Instant,
     /// Whether controls were drawn in the last frame (for the idle timer).
     pub(crate) controls_shown: bool,
     /// Where the pointer is over the filmstrip (window x), for its
     /// magnification; None when it is elsewhere.
     pub(crate) strip_x: Option<f32>,
+    /// The pane whose bottom bar the pointer rests on: the bar stays up
+    /// while it does, as the top bar and the filmstrip do.
+    pub(crate) bar_hover: Option<usize>,
     /// How far the filmstrip has been scrolled past the current picture
     /// (by resting on its ends), and for which position of which pane.
     pub(crate) strip_shift: (usize, usize, f32),
@@ -412,6 +415,7 @@ impl Rosier {
             pointer_moved_at: Instant::now(),
             controls_shown: false,
             strip_x: None,
+            bar_hover: None,
             strip_shift: (0, 0, 0.0),
             strip_edge: (0, Instant::now(), Instant::now()),
             strip_slots: 1,
@@ -1196,6 +1200,7 @@ impl Rosier {
                 self.leave_player();
             }
             self.screen = Screen::Browse;
+            self.bar_hover = None;
             self.picking_for = pane;
             self.set_scope(Scope::Folder(dir.clone()), cx);
         }
@@ -1320,6 +1325,7 @@ impl Rosier {
         }
         // Reading is quick; the library fills in as it goes.
         self.screen = Screen::Browse;
+        self.bar_hover = None;
         self.load_library(add, cx);
         cx.notify();
     }
@@ -1995,6 +2001,7 @@ impl Rosier {
             self.close_menus();
             self.stars_open = None;
             self.hover_pane = None;
+            self.bar_hover = None;
             self.interval_held = None;
             self.open_when_found = match self.open_when_found.take() {
                 Some((what, ix)) if ix == f => Some((what, 0)),
@@ -2135,6 +2142,8 @@ impl Rosier {
             || self.top_more
             // The pointer resting on the filmstrip (it may be scrolling it).
             || self.strip_x.is_some() && self.hover_pane == Some(ix)
+            // Or on the bar: a button's tooltip must not vanish with it.
+            || self.bar_hover == Some(ix) && self.hover_pane == Some(ix)
             || self.hover_pane == Some(ix)
                 && (self.pointer_moved_at.elapsed() < CONTROLS_IDLE
                     || self.panes.get(ix).is_some_and(|p| p.drag.is_some()))
@@ -2210,6 +2219,7 @@ impl Rosier {
     /// send a file to the focused PiP pane.
     pub(crate) fn show_library_for_pip(&mut self, cx: &mut Context<Self>) {
         self.screen = Screen::Browse;
+        self.bar_hover = None;
         self.picking_for = None;
         if let Some(main) = self.main_window {
             cx.defer(move |app| {
@@ -2250,6 +2260,7 @@ impl Rosier {
             self.leave_player();
         }
         self.screen = Screen::Browse;
+        self.bar_hover = None;
         cx.notify();
     }
 
