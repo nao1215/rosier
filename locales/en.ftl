@@ -77,6 +77,7 @@ help-sidebar = Show or hide sidebar
 help-split = 1, 2 or 4 panes
 help-play = Play, pause, start slideshow
 help-prevnext = Previous or next
+help-rtlturn = Next or previous (read right to left)
 help-firstlast = First or last
 help-scroll = Scroll (vertical scroll)
 help-zoom = Zoom

@@ -77,6 +77,7 @@ help-sidebar = Seitenleiste ein- oder ausblenden
 help-split = 1, 2 oder 4 Bereiche
 help-play = Wiedergabe, Pause, Diashow
 help-prevnext = Zurück oder weiter
+help-rtlturn = Weiter oder zurück (von rechts nach links)
 help-firstlast = Zum Anfang oder Ende
 help-scroll = Scrollen (Vertikal scrollen)
 help-zoom = Zoom

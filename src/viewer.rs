@@ -1004,6 +1004,25 @@ impl Rosier {
         true
     }
 
+    /// Whether pane `ix` reads right to left: a book view of pictures laid
+    /// out right to left, not scrolled vertically. Left then goes on to the
+    /// next page and right back, and the bar's buttons follow.
+    pub(crate) fn reads_rtl(&self, ix: usize) -> bool {
+        let Some(p) = self.panes.get(ix) else { return false };
+        p.layout.is_some_and(|l| l.rtl && !l.vertical)
+            && p.video.is_none()
+            && (p.book.is_some()
+                || p.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Image))
+    }
+
+    /// The step that Left (-1) or Right (1) takes in pane `ix`.
+    pub(crate) fn screen_step(&self, ix: usize, toward_right: bool) -> isize {
+        match (toward_right, self.reads_rtl(ix)) {
+            (true, false) | (false, true) => 1,
+            _ => -1,
+        }
+    }
+
     /// The pictures pane `ix` shows side by side in book view, and whether
     /// right to left; None outside book view (and for a video).
     pub(crate) fn book_view(&self, ix: usize) -> Option<(Vec<Entry>, bool)> {

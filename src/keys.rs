@@ -136,8 +136,9 @@ impl Rosier {
             (Screen::Split, "y") => self.toggle_sync_view(cx),
             (Screen::Split, "escape") => self.go_browse(None, cx),
             (Screen::Split, "tab") => self.set_focus((f + 1) % self.panes.len()),
-            (Screen::Split, "right" | "l") => self.advance(f, 1, cx),
-            (Screen::Split, "left" | "h") => self.advance(f, -1, cx),
+            // A book read right to left turns its pages the other way.
+            (Screen::Split, "right" | "l") => self.advance(f, self.screen_step(f, true), cx),
+            (Screen::Split, "left" | "h") => self.advance(f, self.screen_step(f, false), cx),
             // Images: Space starts the slideshow, then pauses/resumes it.
             // Video: play/pause.
             (Screen::Split, "space") => self.panes[f].play_pause(),

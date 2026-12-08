@@ -77,6 +77,7 @@ help-sidebar = Mostra o nascondi barra laterale
 help-split = 1, 2 o 4 riquadri
 help-play = Riproduci, pausa, avvia presentazione
 help-prevnext = Precedente o successivo
+help-rtlturn = Successivo o precedente (da destra a sinistra)
 help-firstlast = Primo o ultimo
 help-scroll = Scorri (scorrimento verticale)
 help-zoom = Zoom

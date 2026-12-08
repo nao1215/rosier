@@ -74,6 +74,7 @@ help-sidebar = 사이드바 보기 또는 숨기기
 help-split = 1, 2 또는 4개 창
 help-play = 재생, 일시 정지, 슬라이드쇼 시작
 help-prevnext = 이전 또는 다음
+help-rtlturn = 다음・이전 (오른쪽에서 왼쪽)
 help-firstlast = 처음 또는 마지막
 help-scroll = 스크롤 (세로 스크롤)
 help-zoom = 확대/축소

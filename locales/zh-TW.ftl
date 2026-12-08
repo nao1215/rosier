@@ -74,6 +74,7 @@ help-sidebar = 顯示或隱藏側邊欄
 help-split = 1、2 或 4 個窗格
 help-play = 播放、暫停、開始幻燈片秀
 help-prevnext = 上一個或下一個
+help-rtlturn = 下一頁・上一頁（由右至左）
 help-firstlast = 第一個或最後一個
 help-scroll = 捲動（直向捲動）
 help-zoom = 縮放

@@ -189,9 +189,12 @@ impl Rosier {
         // The bar's parts, in groups: what always stays, and what a pane too
         // narrow for all of it leaves out (first the slideshow's, then
         // favourite and stars).
+        // Read right to left, the left button goes on and the right one back.
+        let rtl = self.reads_rtl(ix);
+        let (left_tip, right_tip) = if rtl { ("tip.next", "tip.prev") } else { ("tip.prev", "tip.next") };
         let mut core: Vec<AnyElement> = vec![
-            round_btn(format!("prev-{ix}").into(), Icon::Prev, 16.0, "tip.prev")
-                .on_click(cx.listener(move |this, _, _, cx| this.advance(ix, -1, cx)))
+            round_btn(format!("prev-{ix}").into(), Icon::Prev, 16.0, left_tip)
+                .on_click(cx.listener(move |this, _, _, cx| this.advance(ix, this.screen_step(ix, false), cx)))
                 .into_any_element(),
             round_btn(format!("play-{ix}").into(), if playing { Icon::Pause } else { Icon::Play }, 18.0, "help.play")
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -199,8 +202,8 @@ impl Rosier {
                     cx.notify();
                 }))
                 .into_any_element(),
-            round_btn(format!("next-{ix}").into(), Icon::Next, 16.0, "tip.next")
-                .on_click(cx.listener(move |this, _, _, cx| this.advance(ix, 1, cx)))
+            round_btn(format!("next-{ix}").into(), Icon::Next, 16.0, right_tip)
+                .on_click(cx.listener(move |this, _, _, cx| this.advance(ix, this.screen_step(ix, true), cx)))
                 .into_any_element(),
         ];
         let mut slides: Vec<AnyElement> = Vec::new();

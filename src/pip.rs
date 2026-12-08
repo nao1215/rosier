@@ -165,12 +165,18 @@ impl Render for PipView {
             .px_2()
             .when(!show_bar, |d| d.opacity(0.0))
             .child(crate::ui::glass_sheen(20.0))
-            .child(round("pip-prev", Icon::Prev).on_click(act(|this, ix, cx| this.advance(ix, -1, cx))))
+            .child(
+                round("pip-prev", Icon::Prev)
+                    .on_click(act(|this, ix, cx| this.advance(ix, this.screen_step(ix, false), cx))),
+            )
             .child(
                 round("pip-play", if playing { Icon::Pause } else { Icon::Play })
                     .on_click(act(|this, ix, _| this.panes[ix].play_pause())),
             )
-            .child(round("pip-next", Icon::Next).on_click(act(|this, ix, cx| this.advance(ix, 1, cx))))
+            .child(
+                round("pip-next", Icon::Next)
+                    .on_click(act(|this, ix, cx| this.advance(ix, this.screen_step(ix, true), cx))),
+            )
             .children(pane_buttons.map(|b| {
                 div()
                     .flex()

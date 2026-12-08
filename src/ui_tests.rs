@@ -1206,20 +1206,26 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
         h.read(|r| r.panes[0].frame.as_ref().map(|f| (i32::from(f.size(0).width), i32::from(f.size(0).height))))
     };
     let cover = frame(&mut h);
-    h.keys("right");
+    // Read right to left (the default): Left turns to the next page.
+    h.keys("left");
     assert_eq!(h.wait_for(|r| (frame_changed(r, cover)).then_some(r.panes[0].page)), Some(1));
     assert_eq!(h.read(|r| r.panes[0].full), (120, 90), "pages 2 and 3 side by side");
     // The next spread (4-5) is decoded ahead and shows at once.
     assert!(h.wait_for(|r| (!r.panes[0].book_ready.is_empty()).then_some(())).is_some());
-    h.keys("right");
+    h.keys("left");
     assert_eq!(h.read(|r| (r.panes[0].page, r.panes[0].book_ready.is_empty())), (3, true));
     assert_eq!(h.read(|r| r.panes[0].full), (120, 90));
-    h.keys("left");
+    // Right goes back, and Page Down on whatever the direction.
+    h.keys("right");
+    assert_eq!(h.read(|r| r.panes[0].page), 1);
+    h.keys("pagedown");
+    assert_eq!(h.read(|r| r.panes[0].page), 3);
+    h.keys("right");
     // B: one page at a time, remembered for this book.
     h.keys("b");
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.panes[0].layout.map(|l| l.spread)), Some(false));
-    h.keys("right");
+    h.keys("left");
     assert_eq!(h.read(|r| r.panes[0].page), 2);
     assert_eq!(h.read(|r| r.lib.layouts.get(&path).map(|l| l.spread)), Some(false));
     // The tile knows how many pages the book has.
@@ -1244,7 +1250,7 @@ fn a_broken_page_leaves_the_other_page_of_its_spread(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, b, cx));
     assert!(h.wait_frame(0));
     // The cover alone, then pages 2-3: page 2 cannot be read.
-    h.keys("right");
+    h.keys("left");
     assert_eq!(h.wait_for(|r| (r.panes[0].page == 1 && r.panes[0].full == (60, 90)).then_some(())), Some(()));
     assert!(h.read(|r| r.panes[0].error.is_none()), "page 3 shows");
 }
@@ -1304,7 +1310,7 @@ fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
     let b = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
-    h.keys("right right");
+    h.keys("left left");
     assert_eq!(h.read(|r| r.panes[0].page), 3);
     h.update(|r, cx| r.play_in_pane(0, b, cx));
     assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(k, _)| *k == b).then_some(())).is_some());
@@ -1521,8 +1527,13 @@ fn book_view_shows_a_folder_two_pictures_at_a_time(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].layout), None, "folders start one item at a time");
     h.keys("b");
     assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.reads_rtl(0)), "laid out right to left");
+    let turn = h.read(|r| {
+        r.help_groups().into_iter().flat_map(|(_, rows)| rows).find(|(k, _)| *k == ["←", "→"]).map(|(_, l)| l)
+    });
+    assert_eq!(turn, Some("help.rtlturn"), "the shortcut sheet says so");
     let start = h.read(|r| r.panes[0].pos);
-    h.keys("right");
+    h.keys("left");
     let next = h.read(|r| r.panes[0].pos);
     assert!(next == start + 2 || start == 0 && next == 1, "{start} -> {next}");
     h.keys("b");

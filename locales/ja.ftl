@@ -74,6 +74,7 @@ help-sidebar = サイドバーの表示切り替え
 help-split = 1・2・4 分割
 help-play = 再生・一時停止・スライドショー開始
 help-prevnext = 前へ・次へ
+help-rtlturn = 次へ・前へ（右開き）
 help-firstlast = 最初・最後へ
 help-scroll = スクロール（縦スクロール）
 help-zoom = 拡大縮小
