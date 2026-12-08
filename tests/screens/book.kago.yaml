@@ -39,8 +39,13 @@ scenarios:
       - shot: tile
       - key: enter
       - shot: cover
-      - key: right
+      # Read right to left: Left turns to the next page.
+      - key: left
       - shot: spread
+      # Right goes back: the cover again; then on to the spread.
+      - key: right
+      - shot: back-to-cover
+      - key: left
       # The book menu on the top bar.
       - move: [640, 400]
       - wait: {delay: 400ms}

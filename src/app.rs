@@ -224,6 +224,8 @@ pub struct Rosier {
     pub(crate) titlebar_h: f32,
     /// The language list in the sidebar is open.
     pub(crate) lang_menu: bool,
+    /// The display language follows the system's (none was chosen).
+    pub(crate) lang_system: bool,
     /// The main window, so PiP can bring it forward.
     pub(crate) main_window: Option<gpui::AnyWindowHandle>,
     /// The picture-in-picture window, if one is open.
@@ -308,6 +310,10 @@ pub struct Rosier {
     pub(crate) track_menu: Option<usize>,
     /// The pane whose speed menu is open.
     pub(crate) speed_menu: Option<usize>,
+    /// The pane whose narrow player bar has its "…" menu open.
+    pub(crate) bar_more: Option<usize>,
+    /// The narrow top bar's "…" menu is open.
+    pub(crate) top_more: bool,
     /// The pane whose fit menu is open.
     pub(crate) fit_menu: Option<usize>,
     /// Whether video lengths are being read in the background.
@@ -337,6 +343,7 @@ impl Rosier {
         })
         .detach();
         let marks = Self::start_marks(db_path.clone(), cx);
+        let lang_system = !lang_file(&db_path).exists();
         let mut this = Self {
             #[cfg(test)]
             test_prefetch_completed: 0,
@@ -394,6 +401,7 @@ impl Rosier {
             thumbs: ThumbCache::new(),
             pool,
             lang_menu: false,
+            lang_system,
             titlebar_h: 0.0,
             register_app: true,
             main_window: None,
@@ -437,6 +445,8 @@ impl Rosier {
             tile_hover_seq: 0,
             track_menu: None,
             speed_menu: None,
+            bar_more: None,
+            top_more: false,
             fit_menu: None,
             probing: false,
             probe_failed: HashSet::new(),
@@ -1119,7 +1129,7 @@ impl Rosier {
     // ---- Library -------------------------------------------------------
 
     /// Shows `note` in the status bar for a few seconds.
-    fn flash_note(&mut self, note: String, cx: &mut Context<Self>) {
+    pub(crate) fn flash_note(&mut self, note: String, cx: &mut Context<Self>) {
         self.sync_note = Some(note.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -1686,10 +1696,27 @@ impl Rosier {
     }
 
     /// Page Up and Down: a screen of rows, from the tiles in view when the
-    /// selection is off screen.
+    /// selection is off screen. The view moves by as many rows as the
+    /// selection did, so the selection keeps its height on screen (as far
+    /// as the list's ends allow); the arrows still scroll only to reveal.
     pub(crate) fn page_selection(&mut self, rows: isize) {
         self.select_in_view();
-        self.move_rows(rows);
+        let Some(cur) = self.selected.or_else(|| self.rows.order.first().copied()) else { return };
+        let next = self.rows.vertical_clamped(cur, rows);
+        let (Some(from), Some(to)) = (self.rows.row_of(cur), self.rows.row_of(next)) else {
+            self.select(next);
+            return;
+        };
+        let h = self.cell_w.max(1.0);
+        let view = match f32::from(self.list.viewport_bounds().size.height) {
+            v if v > 0.0 => v,
+            _ => self.grid_h,
+        };
+        let max_top = (self.rows.rows.len() as f32 * h - view).max(0.0);
+        let top = (self.scroll_top() + (to as f32 - from as f32) * h).clamp(0.0, max_top);
+        let (item_ix, offset) = grid::row_offset(top, h);
+        self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
+        self.select(next);
     }
 
     fn move_rows(&mut self, rows: isize) {
@@ -1725,6 +1752,9 @@ impl Rosier {
         let found = current.as_ref().and_then(|p| items.iter().position(|&k| self.lib.entries[k].path == *p));
         let pane = &mut self.panes[ix];
         let pos = found.unwrap_or(pane.pos).min(items.len().saturating_sub(1));
+        if pane.items != items {
+            pane.forget_shuffle_history();
+        }
         pane.items = items;
         // An open book's entry moved with it, or went.
         if pane.book.is_some() {
@@ -1842,6 +1872,8 @@ impl Rosier {
             || self.fit_menu.is_some()
             || over_video(self.speed_menu)
             || over_video(self.track_menu)
+            || self.bar_more.is_some()
+            || self.top_more
     }
 
     /// Closes every open menu. Returns whether one was open.
@@ -1853,6 +1885,8 @@ impl Rosier {
         self.fit_menu = None;
         self.speed_menu = None;
         self.track_menu = None;
+        self.bar_more = None;
+        self.top_more = false;
         open
     }
 
@@ -1975,6 +2009,7 @@ impl Rosier {
             &mut self.book_menu,
             &mut self.speed_menu,
             &mut self.track_menu,
+            &mut self.bar_more,
             &mut self.stars_open,
             &mut self.picking_for,
             &mut self.hover_pane,
@@ -2018,6 +2053,30 @@ impl Rosier {
         let Some(p) = self.panes.get_mut(ix) else { return };
         p.toggle_mute();
         cx.notify();
+    }
+
+    /// C or A: the next subtitle (then none) or audio track of the video in
+    /// pane `ix`, said over the pane by name.
+    pub(crate) fn cycle_track(&mut self, ix: usize, kind: crate::mpv::TrackKind, cx: &mut Context<Self>) {
+        use crate::mpv::TrackKind;
+        let Some(p) = self.panes.get(ix) else { return };
+        let mut ids: Vec<Option<i64>> = p.tracks.iter().filter(|t| t.kind == kind).map(|t| Some(t.id)).collect();
+        if kind == TrackKind::Sub {
+            ids.push(None);
+        }
+        if ids.len() < 2 {
+            return;
+        }
+        let now = p.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
+        let at = ids.iter().position(|&id| id == now).unwrap_or(ids.len() - 1);
+        let next = ids[(at + 1) % ids.len()];
+        let name = match next.and_then(|id| p.tracks.iter().find(|t| t.kind == kind && t.id == id)) {
+            Some(tr) => crate::ui_menus::track_label(tr),
+            None => i18n::t("tracks.off").to_string(),
+        };
+        let what = i18n::t(if kind == TrackKind::Audio { "tracks.audio" } else { "tracks.subs" });
+        self.set_track(ix, kind, next, cx);
+        self.note_key(ix, format!("{what}: {name}"), cx);
     }
 
     pub(crate) fn pause_videos(&self) {
@@ -2072,7 +2131,8 @@ impl Rosier {
     /// moved recently, or the user is dragging.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
         // An open menu keeps its controls up.
-        [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu, self.stars_open].contains(&Some(ix))
+        [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu, self.stars_open, self.bar_more].contains(&Some(ix))
+            || self.top_more
             // The pointer resting on the filmstrip (it may be scrolling it).
             || self.strip_x.is_some() && self.hover_pane == Some(ix)
             || self.hover_pane == Some(ix)
@@ -2116,7 +2176,8 @@ impl Rosier {
     /// is one bar, for the chosen pane, up while any pane shows controls.
     pub(crate) fn bar_visible(&self, ix: usize) -> bool {
         if self.panes.len() > 1 {
-            self.controls_shown || [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu].contains(&Some(ix))
+            self.controls_shown
+                || [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu, self.bar_more].contains(&Some(ix))
         } else {
             self.controls_visible(ix)
         }
@@ -2167,6 +2228,17 @@ impl Rosier {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(path, i18n::LANGS[i18n::current()].0);
+        self.lang_system = false;
+        cx.notify();
+    }
+
+    /// "Follow the system": forgets the chosen language and uses the
+    /// system's, now and from then on.
+    pub(crate) fn follow_system_language(&mut self, cx: &mut Context<Self>) {
+        i18n::set(i18n::system_language());
+        self.lang_menu = false;
+        let _ = std::fs::remove_file(lang_file(&self.db_path));
+        self.lang_system = true;
         cx.notify();
     }
 

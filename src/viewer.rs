@@ -824,12 +824,25 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The note over pane `ix` while it shows: the counter and the file
-    /// name, after "Back to the first" (or "To the last") when the step went
-    /// round.
+    /// Shows over pane `ix`, where the position note goes and for as long,
+    /// what a key just did: "1.5×", "Volume 60", a subtitle's name.
+    pub(crate) fn note_key(&mut self, ix: usize, text: String, cx: &mut Context<Self>) {
+        self.note_position(ix, None, cx);
+        let p = &mut self.panes[ix];
+        p.key_note = p.note.map(|(at, _, _)| (at, text));
+    }
+
+    /// The note over pane `ix` while it shows: what a key just did, or the
+    /// counter and the file name, after "Back to the first" (or "To the
+    /// last") when the step went round.
     pub(crate) fn position_note(&self, ix: usize) -> Option<String> {
         let p = &self.panes[ix];
-        let (_, wrapped_to_first, landed) = p.note?;
+        let (at, wrapped_to_first, landed) = p.note?;
+        if let Some((key_at, text)) = &p.key_note
+            && *key_at == at
+        {
+            return Some(text.clone());
+        }
         let i = p.current()?;
         // Moved on since (the filmstrip, a slideshow): it did not go round.
         let wrapped_to_first = wrapped_to_first.filter(|_| landed == Some(i));
@@ -1004,6 +1017,25 @@ impl Rosier {
         true
     }
 
+    /// Whether pane `ix` reads right to left: a book view of pictures laid
+    /// out right to left, not scrolled vertically. Left then goes on to the
+    /// next page and right back, and the bar's buttons follow.
+    pub(crate) fn reads_rtl(&self, ix: usize) -> bool {
+        let Some(p) = self.panes.get(ix) else { return false };
+        p.layout.is_some_and(|l| l.rtl && !l.vertical)
+            && p.video.is_none()
+            && (p.book.is_some()
+                || p.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Image))
+    }
+
+    /// The step that Left (-1) or Right (1) takes in pane `ix`.
+    pub(crate) fn screen_step(&self, ix: usize, toward_right: bool) -> isize {
+        match (toward_right, self.reads_rtl(ix)) {
+            (true, false) | (false, true) => 1,
+            _ => -1,
+        }
+    }
+
     /// The pictures pane `ix` shows side by side in book view, and whether
     /// right to left; None outside book view (and for a video).
     pub(crate) fn book_view(&self, ix: usize) -> Option<(Vec<Entry>, bool)> {
@@ -1160,15 +1192,71 @@ impl Rosier {
         let (_, _, w, h) = p.rect;
         let rows = layout.rows_in(n, &self.alone(ix));
         let row = rows.partition_point(|&r| r <= top).saturating_sub(1);
+        let (cw, pw) = Self::strip_base(layout, w, h);
+        let s = self.strip_scale(ix).clamp(crate::strip::MIN_SCALE, Self::strip_max(w, cw));
+        Some((rows, row, cw * s, pw * s))
+    }
+
+    /// The column's usual width in a `w`x`h` pane, and a page's width in it.
+    fn strip_base(layout: crate::book::Layout, w: f32, h: f32) -> (f32, f32) {
         // Two pages side by side: a wider column, each page half of it.
-        let (cw, pw) = if layout.spread {
+        if layout.spread {
             let cw = w.min(h * 1.5).max(1.0);
             (cw, cw / 2.0)
         } else {
             let cw = crate::strip::column(w, h);
             (cw, cw)
-        };
-        Some((rows, row, cw, pw))
+        }
+    }
+
+    /// The most a column `cw` wide as usual can grow: to the pane's width.
+    fn strip_max(w: f32, cw: f32) -> f32 {
+        (w / cw).max(crate::strip::MIN_SCALE)
+    }
+
+    /// How much wider than usual pane `ix`'s column is (1: as usual).
+    fn strip_scale(&self, ix: usize) -> f32 {
+        let p = &self.panes[ix];
+        match p.strip_scale {
+            Some((key, s)) if key == p.book.as_ref().map(|b| b.0) => s,
+            _ => 1.0,
+        }
+    }
+
+    /// Ctrl + wheel or Ctrl + plus and minus in vertical scroll: the column
+    /// `factor` times as wide, up to the pane's width, for as long as this
+    /// book is open. The page in the middle of the pane stays there.
+    pub(crate) fn zoom_strip(&mut self, ix: usize, factor: f32, cx: &mut Context<Self>) {
+        let Some((rows, row, _, _)) = self.strip_rows(ix) else { return };
+        let Some(layout) = self.panes[ix].layout else { return };
+        let (_, _, w, h) = self.panes[ix].rect;
+        let (cw, pw) = Self::strip_base(layout, w, h);
+        let max = Self::strip_max(w, cw);
+        let now = self.strip_scale(ix).clamp(crate::strip::MIN_SCALE, max);
+        let to = (now * factor).clamp(crate::strip::MIN_SCALE, max);
+        let key = self.panes[ix].book.as_ref().map(|b| b.0);
+        self.panes[ix].strip_scale = Some((key, to));
+        if (to - now).abs() < 1e-4 {
+            return;
+        }
+        let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
+        let pos = crate::strip::rescale(
+            pos,
+            rows.len(),
+            h,
+            |r| self.row_height(ix, rows[r], pw * now),
+            |r| self.row_height(ix, rows[r], pw * to),
+        );
+        let top = rows.get(pos.top).copied().unwrap_or(0);
+        let p = &mut self.panes[ix];
+        if p.book.is_some() {
+            p.page = top;
+        } else {
+            p.pos = top;
+        }
+        p.scroll = pos.offset;
+        self.fill_strip(ix, cx);
+        cx.notify();
     }
 
     /// The height of page `k` `pw` wide: as decoded, or a common page's

@@ -237,12 +237,13 @@ fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     let src = library(&h._dir.0);
     h.update(|r, cx| r.folders_picked(vec![src.clone(), src.clone()], cx));
     assert_eq!(h.read(|r| r.pending_sources.len()), 1, "the same folder is listed once");
-    // Keys do nothing on the first screen, and the shortcut sheet says so:
-    // only full screen.
-    h.keys("right 2");
+    // The other keys do nothing on the first screen, and the shortcut sheet
+    // says so: Enter and full screen only.
+    h.keys("right 2 ctrl-enter");
     assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
-    assert_eq!(h.read(|r| r.help_groups().iter().map(|(_, rows)| rows.len()).sum::<usize>()), 1);
-    h.update(|r, cx| r.finish_folder_step(cx));
+    assert_eq!(h.read(|r| r.help_groups().iter().map(|(_, rows)| rows.len()).sum::<usize>()), 2);
+    // Enter presses "Open" once a folder is listed.
+    h.keys("enter");
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
     assert_eq!(h.read(|r| r.lib.entries.len()), 11);
 }
@@ -805,7 +806,12 @@ fn help_sidebar_and_language(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_language(ja, cx));
     let saved = h._dir.0.join("data/lang");
     assert_eq!(std::fs::read_to_string(saved).unwrap(), "ja");
-    assert!(h.read(|r| !r.lang_menu));
+    assert!(h.read(|r| !r.lang_menu && !r.lang_system));
+    // Following the system again forgets the choice.
+    h.update(|r, cx| r.follow_system_language(cx));
+    assert!(!h._dir.0.join("data/lang").exists());
+    assert!(h.read(|r| r.lang_system));
+    assert_eq!(crate::i18n::current(), crate::i18n::system_language());
     h.update(|r, cx| r.set_language(0, cx));
 }
 
@@ -900,6 +906,90 @@ fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
     h.keys("pagedown");
     let row = |r: &Rosier| r.rows.row_of(r.selected.unwrap());
     assert!(h.read(row) > Some(1), "{:?}", h.read(row));
+}
+
+/// Page Down and Up move the view with the selection: the selected tile
+/// stays at the same height on screen until an end of the list stops the
+/// view.
+#[gpui::test]
+fn paging_keeps_the_selection_where_it_is_on_screen(cx: &mut TestAppContext) {
+    let dir = TempDir::new("paging");
+    let src = dir.0.join("Pictures");
+    for i in 0..150u8 {
+        picture(&src.join(format!("p{i:03}.png")), 16, 16, i);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.settle();
+    let page = h.read(|r| r.page_rows());
+    let rows = h.read(|r| r.rows.rows.len());
+    assert!(rows > page * 3, "{rows} rows, {page} a page");
+    h.keys("home down");
+    h.settle();
+    let on_screen = |r: &Rosier| {
+        let row = r.rows.row_of(r.selected.unwrap()).unwrap();
+        row as f32 * r.cell_w.max(1.0) - r.scroll_top()
+    };
+    let y = h.read(on_screen);
+    h.keys("pagedown");
+    h.settle();
+    assert_eq!(h.read(|r| r.rows.row_of(r.selected.unwrap())), Some(1 + page));
+    assert_eq!(h.read(on_screen), y, "Page Down keeps the selection's height");
+    h.keys("pagedown pageup");
+    h.settle();
+    assert_eq!(h.read(on_screen), y, "and Page Up too");
+    // Back where it started; then at the top the view cannot move up, but
+    // the selection does.
+    h.keys("pageup");
+    h.settle();
+    assert_eq!(h.read(|r| (r.rows.row_of(r.selected.unwrap()), r.scroll_top())), (Some(1), 0.0));
+    h.keys("pageup");
+    h.settle();
+    assert_eq!(h.read(|r| r.rows.row_of(r.selected.unwrap())), Some(0));
+    assert_eq!(h.read(|r| r.scroll_top()), 0.0);
+    // The arrows still scroll only to reveal.
+    h.keys("down");
+    h.settle();
+    assert_eq!(h.read(|r| r.scroll_top()), 0.0);
+}
+
+/// Ctrl+0 takes the stars away and says so, by name: in the library's
+/// status bar, and over the pane in the viewer.
+#[gpui::test]
+fn ctrl_0_says_it_took_the_stars_off(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right");
+    let i = h.read(|r| r.selected.unwrap());
+    let name = h.read(|r| r.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned());
+    let said = crate::i18n::tf("note.unrated", &[("name", name)]);
+    h.update(|r, _| r.sync_note = None);
+    h.keys("ctrl-0");
+    assert_eq!(h.read(|r| r.sync_note.clone()), None, "no stars to take off: nothing said");
+    h.keys("ctrl-3 ctrl-0");
+    assert_eq!(h.read(|r| r.lib.rating(i)), 0);
+    assert_eq!(h.read(|r| r.sync_note.clone()), Some(said.clone()));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    h.keys("ctrl-2 ctrl-0");
+    assert_eq!(h.read(|r| r.lib.rating(i)), 0);
+    assert_eq!(h.read(|r| r.position_note(0)), Some(said));
+}
+
+/// The picture in picture window takes Space, Left and Right for the
+/// focused pane.
+#[gpui::test]
+fn picture_in_picture_takes_space_and_the_arrows(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let at = h.read(|r| r.panes[0].pos);
+    assert!(h.update(|r, cx| r.pip_key("right", cx)));
+    assert_eq!(h.read(|r| r.panes[0].pos), at + 1);
+    assert!(h.update(|r, cx| r.pip_key("left", cx)));
+    assert_eq!(h.read(|r| r.panes[0].pos), at);
+    let playing = h.read(|r| r.panes[0].playing());
+    assert!(h.update(|r, cx| r.pip_key("space", cx)));
+    assert_ne!(h.read(|r| r.panes[0].playing()), playing);
+    assert!(!h.update(|r, cx| r.pip_key("x", cx)));
 }
 
 /// Stars, favorites and hidden files are saved in the order given: quick
@@ -1161,20 +1251,26 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
         h.read(|r| r.panes[0].frame.as_ref().map(|f| (i32::from(f.size(0).width), i32::from(f.size(0).height))))
     };
     let cover = frame(&mut h);
-    h.keys("right");
+    // Read right to left (the default): Left turns to the next page.
+    h.keys("left");
     assert_eq!(h.wait_for(|r| (frame_changed(r, cover)).then_some(r.panes[0].page)), Some(1));
     assert_eq!(h.read(|r| r.panes[0].full), (120, 90), "pages 2 and 3 side by side");
     // The next spread (4-5) is decoded ahead and shows at once.
     assert!(h.wait_for(|r| (!r.panes[0].book_ready.is_empty()).then_some(())).is_some());
-    h.keys("right");
+    h.keys("left");
     assert_eq!(h.read(|r| (r.panes[0].page, r.panes[0].book_ready.is_empty())), (3, true));
     assert_eq!(h.read(|r| r.panes[0].full), (120, 90));
-    h.keys("left");
+    // Right goes back, and Page Down on whatever the direction.
+    h.keys("right");
+    assert_eq!(h.read(|r| r.panes[0].page), 1);
+    h.keys("pagedown");
+    assert_eq!(h.read(|r| r.panes[0].page), 3);
+    h.keys("right");
     // B: one page at a time, remembered for this book.
     h.keys("b");
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.panes[0].layout.map(|l| l.spread)), Some(false));
-    h.keys("right");
+    h.keys("left");
     assert_eq!(h.read(|r| r.panes[0].page), 2);
     assert_eq!(h.read(|r| r.lib.layouts.get(&path).map(|l| l.spread)), Some(false));
     // The tile knows how many pages the book has.
@@ -1199,7 +1295,7 @@ fn a_broken_page_leaves_the_other_page_of_its_spread(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, b, cx));
     assert!(h.wait_frame(0));
     // The cover alone, then pages 2-3: page 2 cannot be read.
-    h.keys("right");
+    h.keys("left");
     assert_eq!(h.wait_for(|r| (r.panes[0].page == 1 && r.panes[0].full == (60, 90)).then_some(())), Some(()));
     assert!(h.read(|r| r.panes[0].error.is_none()), "page 3 shows");
 }
@@ -1259,7 +1355,7 @@ fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
     let b = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
-    h.keys("right right");
+    h.keys("left left");
     assert_eq!(h.read(|r| r.panes[0].page), 3);
     h.update(|r, cx| r.play_in_pane(0, b, cx));
     assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(k, _)| *k == b).then_some(())).is_some());
@@ -1359,6 +1455,73 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
         r.advance(0, 1, cx);
     });
     assert_eq!(h.read(note), "");
+}
+
+/// Ctrl + plus and minus (and Ctrl + wheel) make a column of pages wider or
+/// narrower, no wider than the pane, for as long as the book is open; the
+/// page in the middle stays there.
+#[gpui::test]
+fn ctrl_plus_makes_a_column_of_pages_wider(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let pages: Vec<(String, Vec<u8>)> = (1..=12).map(|k| (format!("{k:02}.png"), page(k * 20))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    for name in ["a.cbz", "b.cbz"] {
+        crate::book::tests::zip_of(&dir.join(name), &files);
+    }
+    let path = dir.join("a.cbz").canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 2).then_some(())).is_some());
+    let width = |r: &Rosier| r.strip_visible(0).unwrap().0;
+    let usual = h.read(width);
+    let pane_w = h.read(|r| r.panes[0].rect.2);
+    assert!(usual < pane_w * 0.9, "room to grow: {usual} in {pane_w}");
+    // Down into the book, then wider: the page in the middle stays there.
+    h.update(|r, cx| r.scroll_strip(0, usual * 4.0, cx));
+    let middle = |r: &Rosier| {
+        let half = r.panes[0].rect.3 / 2.0;
+        let (_, pages) = r.strip_visible(0).unwrap();
+        let k = pages.iter().position(|p| p.1 <= half && p.1 + p.3 >= half).unwrap();
+        (r.panes[0].page + k, (half - pages[k].1) / pages[k].3)
+    };
+    let (mid, frac) = h.read(middle);
+    h.keys("ctrl-=");
+    let wider = h.read(width);
+    assert!((wider / usual - 1.15).abs() < 0.01, "{usual} -> {wider}");
+    let (mid2, frac2) = h.read(middle);
+    assert_eq!(mid2, mid);
+    assert!((frac2 - frac).abs() < 0.02, "{frac} -> {frac2}");
+    h.keys("ctrl-- ctrl--");
+    assert!(h.read(width) < usual);
+    // No wider than the pane.
+    for _ in 0..30 {
+        h.keys("ctrl-=");
+    }
+    assert!((h.read(width) - pane_w).abs() < 0.5, "{} in {pane_w}", h.read(width));
+    // Plain minus still changes the slideshow's interval, not the column.
+    let interval = h.read(|r| r.panes[0].interval);
+    h.keys("-");
+    assert!((h.read(width) - pane_w).abs() < 0.5);
+    assert_ne!(h.read(|r| r.panes[0].interval), interval);
+    // Another book starts at the usual width.
+    let j = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, j, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    assert!((h.read(width) - usual).abs() < 0.5);
 }
 
 #[gpui::test]
@@ -1476,8 +1639,13 @@ fn book_view_shows_a_folder_two_pictures_at_a_time(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].layout), None, "folders start one item at a time");
     h.keys("b");
     assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.reads_rtl(0)), "laid out right to left");
+    let turn = h.read(|r| {
+        r.help_groups().into_iter().flat_map(|(_, rows)| rows).find(|(k, _)| *k == ["←", "→"]).map(|(_, l)| l)
+    });
+    assert_eq!(turn, Some("help.rtlturn"), "the shortcut sheet says so");
     let start = h.read(|r| r.panes[0].pos);
-    h.keys("right");
+    h.keys("left");
     let next = h.read(|r| r.panes[0].pos);
     assert!(next == start + 2 || start == 0 && next == 1, "{start} -> {next}");
     h.keys("b");
@@ -1532,6 +1700,37 @@ fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
 
 /// The filmstrip over a picture: clicking a thumbnail shows that picture,
 /// and the strip follows it.
+/// A narrow window keeps every control: what the bars have no room for is
+/// in their "…" menus, which close with Esc and keep the keys meanwhile.
+#[gpui::test]
+fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.cx.simulate_resize(gpui::size(px(400.0), px(600.0)));
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let w = h.read(|r| r.panes[0].rect.2);
+    assert!(!crate::ui_controls::bar_fits(false, false, w).0, "{w} px: the slideshow's controls go");
+    for (open, name) in [(true, "bar"), (false, "top")] {
+        h.update(|r, cx| {
+            if open {
+                r.bar_more = Some(0);
+            } else {
+                r.top_more = true;
+            }
+            cx.notify();
+        });
+        h.settle();
+        assert!(h.read(|r| r.menu_open()), "{name}");
+        assert!(h.read(|r| r.controls_visible(0)), "{name}: the controls stay up");
+        let at = h.read(|r| r.panes[0].current());
+        h.keys("right");
+        assert_eq!(h.read(|r| r.panes[0].current()), at, "{name}: the keys stay with the menu");
+        h.keys("escape");
+        assert!(!h.read(|r| r.menu_open()), "{name}");
+        assert_eq!(h.read(|r| r.screen), Screen::Split, "{name}: Esc closed only the menu");
+    }
+}
+
 #[gpui::test]
 fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -2284,15 +2483,28 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     assert!(h.read(|r| !r.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)));
     h.keys("c");
     assert!(h.read(|r| r.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)), "C turns them on");
+    // What a key did shows where the position note goes.
+    let note = |r: &Rosier| r.position_note(0).unwrap_or_default();
+    let sub_name = h.read(|r| {
+        r.panes[0].tracks.iter().find(|t| t.kind == TrackKind::Sub && t.selected).map(crate::ui_menus::track_label)
+    });
+    assert_eq!(h.read(note), format!("{}: {}", crate::i18n::t("tracks.subs"), sub_name.unwrap()));
     // Up and Down move a video's volume in steps of 5.
     let volume = h.read(|r| r.panes[0].volume);
     h.keys("up up down");
     assert_eq!(h.read(|r| r.panes[0].volume), (volume + 5.0).min(100.0));
+    assert_eq!(h.read(note), crate::i18n::tf("note.volume", &[("n", format!("{:.0}", (volume + 5.0).min(100.0)))]));
+    h.keys(">");
+    assert_eq!(h.read(note), "1.25×");
+    h.keys("backspace m");
+    assert_eq!(h.read(note), crate::i18n::t("note.muted"));
+    h.keys("m");
 
     // Chapters: notches on the seek bar, and PgDn jumps to the next one.
     let chapters = h.read(|r| r.panes[0].chapters.clone());
     assert_eq!(chapters.iter().map(|t| t.round()).collect::<Vec<_>>(), vec![0.0, 10.0, 20.0]);
     h.keys("pagedown");
+    assert_eq!(h.read(note), crate::i18n::tf("note.chapter", &[("n", "2".into()), ("total", "3".into())]));
     let mut pos = 0.0;
     for _ in 0..100 {
         h.update(|r, cx| r.tick(cx));

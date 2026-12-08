@@ -538,13 +538,15 @@ impl Rosier {
                             .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
                     )
                     .child(
+                        // rosier's own icon: what opens is about rosier
+                        // (and how to support it).
                         button("side-sponsor")
-                            .tooltip(crate::ui::tip(t("sponsor.title")))
+                            .tooltip(crate::ui::tip(t("tip.about")))
                             .flex_none()
                             .w(px(theme::CONTROL_H))
                             .px_0()
                             .justify_center()
-                            .child(icon(Icon::Heart, 16.0, theme::text_dim()))
+                            .children(crate::ui::app_icon(36).map(|i| gpui::img(i).size(px(18.0)).flex_none()))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.show_sponsor = true;
                                 cx.notify();
@@ -584,7 +586,40 @@ impl Rosier {
                         this.lang_menu = false;
                         cx.notify();
                     }))
+                    .child({
+                        // First: follow the system.
+                        let on = self.lang_system;
+                        div()
+                            .id("lang-system")
+                            .h(px(theme::ROW_H))
+                            .px_2()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .rounded(px(theme::R_SMALL))
+                            .text_sm()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme::raised_hover()))
+                            .child(
+                                div()
+                                    .w(px(16.0))
+                                    .flex_none()
+                                    .when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
+                            )
+                            .child(
+                                div()
+                                    .flex_grow()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(if on { theme::text() } else { theme::text_dim() })
+                                    .child(t("lang.system")),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.follow_system_language(cx)))
+                    })
+                    .child(div().my_1().h(px(1.0)).bg(theme::line()))
                     .children(crate::i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
+                        let i_on = i == cur && !self.lang_system;
                         div()
                             .id(("lang", i))
                             .h(px(theme::ROW_H))
@@ -601,12 +636,12 @@ impl Rosier {
                                 div()
                                     .w(px(16.0))
                                     .flex_none()
-                                    .when(i == cur, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
+                                    .when(i_on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
                             )
                             .child(
                                 div()
                                     .flex_grow()
-                                    .text_color(if i == cur { theme::text() } else { theme::text_dim() })
+                                    .text_color(if i_on { theme::text() } else { theme::text_dim() })
                                     .child(*name),
                             )
                             .on_click(cx.listener(move |this, _, _, cx| this.set_language(i, cx)))
@@ -655,7 +690,7 @@ impl Rosier {
                 cx.notify();
             }));
         let sorts = [
-            (SortBy::Name, t("tool.sort.name")),
+            (SortBy::Name, t(own_order(&self.scope))),
             (SortBy::Taken, t("tool.sort.taken")),
             (SortBy::Date, t("tool.sort.date")),
             (SortBy::Size, t("tool.sort.size")),
@@ -1099,4 +1134,30 @@ fn tile_badge(ic: Icon, size: f32, label: Option<String>) -> gpui::Div {
         .children(
             label.map(|l| div().pr_0p5().text_size(px(11.0)).line_height(px(12.0)).text_color(gpui::white()).child(l)),
         )
+}
+
+/// The name of a list's own order, the first of the sort buttons: paths for
+/// folders, when added for favorites, stars for rated, most recent first
+/// for videos to continue.
+fn own_order(scope: &Scope) -> &'static str {
+    match scope {
+        Scope::Favorites => "tool.sort.added",
+        Scope::Rated => "tool.sort.stars",
+        Scope::Continue => "tool.sort.recent",
+        Scope::All | Scope::Folder(_) | Scope::Hidden => "tool.sort.path",
+    }
+}
+
+#[cfg(test)]
+mod own_order_tests {
+    use super::*;
+
+    #[test]
+    fn each_list_names_its_own_order() {
+        assert_eq!(own_order(&Scope::All), "tool.sort.path");
+        assert_eq!(own_order(&Scope::Hidden), "tool.sort.path");
+        assert_eq!(own_order(&Scope::Favorites), "tool.sort.added");
+        assert_eq!(own_order(&Scope::Rated), "tool.sort.stars");
+        assert_eq!(own_order(&Scope::Continue), "tool.sort.recent");
+    }
 }

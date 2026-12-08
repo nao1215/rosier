@@ -185,7 +185,62 @@ impl Rosier {
         // A narrow window: the top bar keeps the layout and full screen, and
         // Browse shows its icon only, so nothing piles up.
         let narrow = f32::from(vp.width) < NARROW_W;
-        let view_settings = if narrow { Vec::new() } else { self.view_settings(tix, cx) };
+        let sync_btn = |cx: &mut Context<Self>| {
+            button("split-sync")
+                .tooltip(crate::ui::tip(t("help.syncview")))
+                .child(icon(Icon::Link, 16.0, if self.sync_view { theme::accent() } else { theme::text_dim() }))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_view(cx)))
+                .into_any_element()
+        };
+        let pip_btn = |cx: &mut Context<Self>| {
+            button("split-pip")
+                .tooltip(crate::ui::tip(t("help.pip")))
+                .child(icon(Icon::Pip, 16.0, if self.pip.is_some() { theme::accent() } else { theme::text_dim() }))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_pip(cx)))
+                .into_any_element()
+        };
+        // Narrow, they go into a "…" menu instead of away.
+        let (view_settings, more) = if narrow {
+            let mut more = self.view_settings(tix, cx);
+            if self.split > 1 {
+                more.push(sync_btn(cx));
+            }
+            more.push(pip_btn(cx));
+            (Vec::new(), more)
+        } else {
+            (self.view_settings(tix, cx), Vec::new())
+        };
+        let more_btn = narrow.then(|| {
+            button("split-more")
+                .tooltip(crate::ui::tip(t("tip.more")))
+                .when(self.top_more, |d| d.bg(theme::raised_hover()))
+                .child(icon(Icon::More, 16.0, if self.top_more { theme::accent() } else { theme::text_dim() }))
+                .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
+                    let closed = this.click_closed_a_menu(ev);
+                    this.fit_menu = None;
+                    this.book_menu = None;
+                    this.top_more = !this.top_more && !closed;
+                    cx.notify();
+                }))
+        });
+        let more_menu = (narrow && self.top_more).then(|| {
+            crate::ui::menu_surface()
+                .id("top-more")
+                .occlude()
+                .absolute()
+                .top(px(52.0))
+                .right(px(0.0))
+                .p_1()
+                .flex()
+                .flex_row()
+                .gap_1()
+                .children(more)
+                .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
+                    this.menu_closed_by(ev);
+                    this.top_more = false;
+                    cx.notify();
+                }))
+        });
 
         // Floating glass toolbar, shown with the pane controls or while the
         // pointer is near the top.
@@ -200,27 +255,10 @@ impl Rosier {
             .child(self.layout_button(cx))
             .when(!narrow, |d| d.child(div().w(px(1.0)).h(px(20.0)).bg(theme::line())))
             .children(view_settings)
-            .when(self.split > 1 && !narrow, |d| {
-                d.child(
-                    button("split-sync")
-                        .tooltip(crate::ui::tip(t("help.syncview")))
-                        .child(icon(Icon::Link, 16.0, if self.sync_view { theme::accent() } else { theme::text_dim() }))
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_view(cx))),
-                )
-            })
+            .when(self.split > 1 && !narrow, |d| d.child(sync_btn(cx)))
             .child(div().w(px(1.0)).h(px(20.0)).bg(theme::line()))
-            .when(!narrow, |d| {
-                d.child(
-                    button("split-pip")
-                        .tooltip(crate::ui::tip(t("help.pip")))
-                        .child(icon(
-                            Icon::Pip,
-                            16.0,
-                            if self.pip.is_some() { theme::accent() } else { theme::text_dim() },
-                        ))
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_pip(cx))),
-                )
-            })
+            .when(!narrow, |d| d.child(pip_btn(cx)))
+            .children(more_btn)
             .child(
                 button("split-full")
                     .tooltip(crate::ui::tip(t("help.full")))
@@ -247,12 +285,14 @@ impl Rosier {
                         !self.controls_shown
                             && self.fit_menu.is_none()
                             && self.book_menu.is_none()
+                            && !self.top_more
                             && !self.layout_open,
                         |d| d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0)),
                     )
                     .child(toolbar)
                     .children(self.fit_menu.map(|ix| self.fit_menu_el(ix, cx)))
-                    .children(self.book_menu.map(|ix| self.book_menu_el(ix, cx))),
+                    .children(self.book_menu.map(|ix| self.book_menu_el(ix, cx)))
+                    .children(more_menu),
             )
             // File details: apart, at the right; the panel opens below it.
             .children((self.panes[tix].video.is_none() && self.panes[tix].current().is_some()).then(|| {
@@ -446,6 +486,11 @@ impl Rosier {
                 if ev.modifiers.control || ev.modifiers.platform {
                     let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
                     if dy == 0.0 || this.panes[ix].video.is_some() {
+                        return;
+                    }
+                    // A column of pages grows or shrinks instead.
+                    if this.strip_at(ix).is_some() {
+                        this.zoom_strip(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, cx);
                         return;
                     }
                     let (x, y, w, h) = this.panes[ix].rect;

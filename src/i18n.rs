@@ -94,6 +94,12 @@ pub fn init(saved: Option<&str>) {
     set(saved.and_then(from_code).or_else(system).unwrap_or(0));
 }
 
+/// The language the system asks for (English when it names none rosier
+/// has).
+pub fn system_language() -> usize {
+    system().unwrap_or(0)
+}
+
 fn system() -> Option<usize> {
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
     let found = from_env(var);

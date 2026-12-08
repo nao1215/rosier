@@ -169,10 +169,6 @@ impl Video {
     }
 
     /// The next audio track, or the next subtitles (then off again).
-    pub fn cycle_track(&self, kind: TrackKind) {
-        let _ = self.player.command(&["cycle", if kind == TrackKind::Audio { "audio" } else { "sub" }]);
-    }
-
     pub fn set_looping(&self, looping: bool) {
         let _ = self.player.set("loop-file", if looping { "inf" } else { "no" });
     }

@@ -1,0 +1,53 @@
+# A narrow window: what the bars have no room for goes into their "…"
+# menus instead of away.
+version: '1'
+suite:
+  name: narrow
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [480, 700]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: narrow
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [300, 12]
+      - move: [305, 14]
+      - move: [300, 12]
+      - key: right
+      - key: enter
+      - move: [240, 350]
+      - wait: {delay: 400ms}
+      - shot: bars
+      # The player bar's "…": the slideshow's controls.
+      - click: [352, 660]
+      - wait: {delay: 500ms}
+      - shot: bar-more
+      - key: esc
+      # The top bar's "…": the view settings and picture in picture.
+      - move: [240, 350]
+      - wait: {delay: 400ms}
+      - click: [255, 66]
+      - wait: {delay: 500ms}
+      - shot: top-more

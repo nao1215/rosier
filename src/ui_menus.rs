@@ -26,6 +26,8 @@ impl Rosier {
                     pane::Fit::Actual => "fit.actual",
                 });
                 menu_row(format!("fit-{ix}-{}", f.key()).into(), label.to_string(), f == current)
+                    // 0 goes to actual size and back.
+                    .when(f == pane::Fit::Actual, |d| d.child(crate::ui::keycap("0")))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
             }))
             .into_any_element()
@@ -33,7 +35,7 @@ impl Rosier {
 
     /// A menu by the bar it opens from: closes when a press lands outside it
     /// (`close` clears which menu is open).
-    fn menu_panel(
+    pub(crate) fn menu_panel(
         &self,
         id: &'static str,
         ix: usize,
@@ -50,6 +52,22 @@ impl Rosier {
             close(this);
             cx.notify();
         }))
+    }
+
+    /// The "…" menu of a narrow player bar: the controls the bar has no
+    /// room for, as they are in a wide bar, wrapped onto lines.
+    pub(crate) fn more_menu_el(&self, ix: usize, w: f32, parts: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+        self.menu_panel("more-menu", ix, w, false, cx, |this| this.bar_more = None)
+            .right(px(0.0))
+            .p_2()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .text_xs()
+            .text_color(gpui::white())
+            .children(parts)
+            .into_any_element()
     }
 
     /// The book menu: book view off (folders only), one page or two, and
@@ -178,7 +196,7 @@ fn menu_row(id: SharedString, label: String, on: bool) -> gpui::Stateful<gpui::D
 }
 
 /// A track's name as the file gives it: its title, its language, or both.
-fn track_label(tr: &Track) -> String {
+pub(crate) fn track_label(tr: &Track) -> String {
     let lang = tr.lang.as_deref().map(language_name);
     match (&tr.title, lang) {
         (Some(title), Some(lang)) => format!("{title} ({lang})"),

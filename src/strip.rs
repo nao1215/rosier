@@ -90,6 +90,28 @@ pub fn visible(pos: Pos, n: usize, view: f32, height: impl Fn(usize) -> f32) -> 
     out
 }
 
+/// The smallest a column can be made: this part of its usual width.
+pub const MIN_SCALE: f32 = 0.3;
+
+/// Where to scroll to after the pages changed size (the column was made
+/// wider or narrower) so that the point in the middle of the pane stays on
+/// the same place of the same page. `old` gives the heights before, `new`
+/// after.
+pub fn rescale(pos: Pos, n: usize, view: f32, old: impl Fn(usize) -> f32, new: impl Fn(usize) -> f32) -> Pos {
+    if n == 0 {
+        return Pos { top: 0, offset: 0.0 };
+    }
+    let mid = view / 2.0;
+    let mut k = pos.top.min(n - 1);
+    let mut y = -pos.offset;
+    while k + 1 < n && y + old(k) + GAP <= mid {
+        y += old(k) + GAP;
+        k += 1;
+    }
+    let frac = ((mid - y) / old(k).max(1.0)).clamp(0.0, 1.0);
+    scroll(Pos { top: k, offset: 0.0 }, frac * new(k) - mid, n, view, new).0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,5 +161,27 @@ mod tests {
     fn the_column_is_at_most_three_quarters_of_the_height() {
         assert_eq!(column(1920.0, 1000.0), 750.0);
         assert_eq!(column(400.0, 1000.0), 400.0);
+    }
+
+    #[test]
+    fn a_wider_column_keeps_the_middle_of_the_pane_on_the_same_page() {
+        let at = |top, offset| Pos { top, offset };
+        // The middle (y 40 of 80) is 30 px into page 1 (200 tall), 15% down.
+        let pos = at(1, -10.0);
+        let wide = |k| h(k) * 2.0;
+        let after = rescale(pos, 6, 80.0, h, wide);
+        let shown = visible(after, 6, 80.0, wide);
+        let (k, y, hh) = *shown.iter().find(|(_, y, hh)| *y <= 40.0 && y + hh >= 40.0).unwrap();
+        assert_eq!(k, 1);
+        assert!(((40.0 - y) / hh - 0.15).abs() < 0.01, "{shown:?}");
+        // Back to the old width: where it started.
+        let back = rescale(after, 6, 80.0, wide, h);
+        assert_eq!(back.top, 0);
+        assert!((back.offset - (100.0 + GAP - 10.0)).abs() < 0.01, "{back:?}");
+        // At the top and the end it stops there.
+        assert_eq!(rescale(at(0, 0.0), 6, 80.0, wide, h), at(0, 0.0));
+        let end = end(6, 80.0, h);
+        let shrunk = rescale(end, 6, 80.0, h, |k| h(k) / 4.0);
+        assert_eq!(shrunk, super::end(6, 80.0, |k| h(k) / 4.0));
     }
 }
