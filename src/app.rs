@@ -872,6 +872,26 @@ impl Rosier {
         }
     }
 
+    /// Leaving the player for the library (unless picture in picture plays
+    /// on): the videos pause, and where they are is saved, since the timer
+    /// saving it runs only while they show.
+    pub(crate) fn leave_player(&mut self) {
+        self.note_video_places();
+        self.save_watch();
+        self.pause_videos();
+    }
+
+    /// Quitting, or the window closing: saves where the videos are, if they
+    /// show (the player, or picture in picture). In the library they were
+    /// saved on the way out, and taking their place again would put back an
+    /// older one another rosier may have saved since.
+    pub(crate) fn save_video_places(&mut self) {
+        if self.screen == Screen::Split || self.pip.is_some() {
+            self.note_video_places();
+        }
+        self.save_watch();
+    }
+
     /// Takes note of where each video is now, as the next tick would: for
     /// leaving the player or quitting before that tick, or the save on the
     /// timer, comes.
@@ -1162,6 +1182,9 @@ impl Rosier {
                 }
             }
         } else if let Some(dir) = dirs.first() {
+            if self.screen == Screen::Split {
+                self.leave_player();
+            }
             self.screen = Screen::Browse;
             self.picking_for = pane;
             self.set_scope(Scope::Folder(dir.clone()), cx);
@@ -1398,6 +1421,9 @@ impl Rosier {
                         }
                     })();
                     if let Err(e) = saved {
+                        // Also on stderr: a save made while quitting has no
+                        // status bar left to show it.
+                        eprintln!("saving to the library failed: {e:#}");
                         // Opened again for the next one: the database may
                         // have been busy, or moved.
                         conn = None;
@@ -1415,20 +1441,30 @@ impl Rosier {
             }
         })
         .detach();
-        // Quitting waits for what was given to be saved (a few seconds at
-        // most, for a database another program keeps busy).
-        let marks = tx.clone();
-        // (Not in tests: their background tasks only run between steps.)
-        #[cfg(not(test))]
-        cx.on_app_quit(move |this, _| {
-            // Where the videos are now, given before the writer stops.
-            this.note_video_places();
-            this.save_watch();
-            marks.close();
-            let _ = done_rx.recv_timeout(std::time::Duration::from_secs(5));
+        // Where the videos are now, given before the writer stops: here
+        // while the view lives, or from `Drop` where the window went first
+        // (closed from the system, as on Windows).
+        cx.on_app_quit(|this, _| {
+            this.save_video_places();
             async {}
         })
         .detach();
+        // Quitting then waits for what was given to be saved (a few seconds
+        // at most, for a database another program keeps busy). Registered
+        // after the one above, so it runs after it; and on the app, not the
+        // view, so it runs even when the view is gone.
+        // (Not in tests: their background tasks only run between steps.)
+        let marks = tx.clone();
+        #[cfg(not(test))]
+        {
+            let app: &mut gpui::App = cx;
+            app.on_app_quit(move |_| {
+                marks.close();
+                let _ = done_rx.recv_timeout(std::time::Duration::from_secs(5));
+                async {}
+            })
+            .detach();
+        }
         #[cfg(test)]
         let _ = (marks, done_rx);
         tx
@@ -2138,12 +2174,10 @@ impl Rosier {
         // Leaving a split with empty panes: the next pick fills the first one.
         self.picking_for = picking_for
             .or_else(|| (self.split > 1).then(|| self.panes.iter().position(|p| p.source.is_none())).flatten());
+        if self.screen == Screen::Split {
+            self.leave_player();
+        }
         self.screen = Screen::Browse;
-        // Back in the library, the timer saving the places stops (unless
-        // picture in picture plays on): save them now.
-        self.note_video_places();
-        self.save_watch();
-        self.pause_videos();
         cx.notify();
     }
 
@@ -2153,6 +2187,15 @@ impl Rosier {
         self.load_waiting_panes(cx);
         self.resume_videos();
         cx.notify();
+    }
+}
+
+/// The window closed before the app quit (from the system, as on Windows):
+/// where the videos are is given to the writer here, which the quit then
+/// waits for.
+impl Drop for Rosier {
+    fn drop(&mut self) {
+        self.save_video_places();
     }
 }
 

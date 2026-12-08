@@ -102,8 +102,12 @@ impl Harness {
 
     /// Quits and starts rosier again on the same database.
     fn restart(self, cx: &mut TestAppContext) -> Self {
-        let Harness { cx: mut old, _dir: dir, .. } = self;
+        let Harness { cx: mut old, _dir: dir, view } = self;
+        drop(view);
         old.update(|window, _| window.remove_window());
+        // What the closing window gave to be saved is written first, as
+        // quitting waits for it.
+        old.run_until_parked();
         Self::open_in(cx, dir, Vec::new())
     }
 
@@ -2329,18 +2333,19 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     assert!(pos > 12.0, "seeked to {pos}");
     assert_eq!(h.read(|r| r.lib.continue_entries()), vec![i]);
     assert!(h.read(|r| r.lib.progress(i)).is_some_and(|f| f > 0.3 && f < 0.7));
-    // On to 0:18 and straight back to the library, before the next save
-    // on the timer (every 5 s): the place is saved on the way out.
+    // On to 0:18 and straight back to the library, before a tick notes it
+    // or the timer (every 5 s) saves it: the place is taken and saved on
+    // the way out.
+    let mpv_at = |h: &mut Harness| h.read(|r| r.panes[0].video.as_ref().map_or(0.0, |v| v.status().0));
     h.update(|r, _| r.seek_pane(0, 0.6));
-    h.update(|r, _| r.ticks = 1);
     for _ in 0..100 {
-        h.update(|r, cx| r.tick(cx));
-        if h.read(|r| r.panes[0].time.0) > 16.5 {
+        if mpv_at(&mut h) > 16.5 {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(h.read(|r| r.ticks) < 25, "no save on the timer");
+    assert!(mpv_at(&mut h) > 16.5);
+    assert!(h.read(|r| r.lib.resume_at(i)).is_some_and(|p| p < 16.5), "not noted yet");
     h.keys("escape");
     h.settle();
 
@@ -2353,6 +2358,19 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.tick(cx));
     assert!(h.read(|r| r.panes[0].time.0) > 16.5, "starts where it stopped");
+
+    // The window closing with the player open (from the system, before
+    // the app quits) saves the place too.
+    h.update(|r, _| r.seek_pane(0, 0.4));
+    for _ in 0..100 {
+        if mpv_at(&mut h) > 11.0 && mpv_at(&mut h) < 15.0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut h = h.restart(cx);
+    let i = h.read(|r| r.lib.find(&movie)).unwrap();
+    assert!(h.read(|r| r.lib.resume_at(i)).is_some_and(|p| p > 11.0 && p < 15.0), "saved as the window closed");
 }
 
 #[gpui::test]
