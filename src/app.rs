@@ -224,6 +224,8 @@ pub struct Rosier {
     pub(crate) titlebar_h: f32,
     /// The language list in the sidebar is open.
     pub(crate) lang_menu: bool,
+    /// The display language follows the system's (none was chosen).
+    pub(crate) lang_system: bool,
     /// The main window, so PiP can bring it forward.
     pub(crate) main_window: Option<gpui::AnyWindowHandle>,
     /// The picture-in-picture window, if one is open.
@@ -341,6 +343,7 @@ impl Rosier {
         })
         .detach();
         let marks = Self::start_marks(db_path.clone(), cx);
+        let lang_system = !lang_file(&db_path).exists();
         let mut this = Self {
             #[cfg(test)]
             test_prefetch_completed: 0,
@@ -398,6 +401,7 @@ impl Rosier {
             thumbs: ThumbCache::new(),
             pool,
             lang_menu: false,
+            lang_system,
             titlebar_h: 0.0,
             register_app: true,
             main_window: None,
@@ -2224,6 +2228,17 @@ impl Rosier {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(path, i18n::LANGS[i18n::current()].0);
+        self.lang_system = false;
+        cx.notify();
+    }
+
+    /// "Follow the system": forgets the chosen language and uses the
+    /// system's, now and from then on.
+    pub(crate) fn follow_system_language(&mut self, cx: &mut Context<Self>) {
+        i18n::set(i18n::system_language());
+        self.lang_menu = false;
+        let _ = std::fs::remove_file(lang_file(&self.db_path));
+        self.lang_system = true;
         cx.notify();
     }
 

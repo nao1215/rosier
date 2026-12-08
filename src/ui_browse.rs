@@ -584,7 +584,42 @@ impl Rosier {
                         this.lang_menu = false;
                         cx.notify();
                     }))
+                    .child({
+                        // First: follow the system, naming the language it
+                        // gives.
+                        let on = self.lang_system;
+                        let system = crate::i18n::LANGS[crate::i18n::system_language()].1;
+                        div()
+                            .id("lang-system")
+                            .h(px(theme::ROW_H))
+                            .px_2()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .rounded(px(theme::R_SMALL))
+                            .text_sm()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme::raised_hover()))
+                            .child(
+                                div()
+                                    .w(px(16.0))
+                                    .flex_none()
+                                    .when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
+                            )
+                            .child(
+                                div()
+                                    .flex_grow()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(if on { theme::text() } else { theme::text_dim() })
+                                    .child(format!("{} ({system})", t("lang.system"))),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.follow_system_language(cx)))
+                    })
+                    .child(div().my_1().h(px(1.0)).bg(theme::line()))
                     .children(crate::i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
+                        let i_on = i == cur && !self.lang_system;
                         div()
                             .id(("lang", i))
                             .h(px(theme::ROW_H))
@@ -601,12 +636,12 @@ impl Rosier {
                                 div()
                                     .w(px(16.0))
                                     .flex_none()
-                                    .when(i == cur, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
+                                    .when(i_on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
                             )
                             .child(
                                 div()
                                     .flex_grow()
-                                    .text_color(if i == cur { theme::text() } else { theme::text_dim() })
+                                    .text_color(if i_on { theme::text() } else { theme::text_dim() })
                                     .child(*name),
                             )
                             .on_click(cx.listener(move |this, _, _, cx| this.set_language(i, cx)))

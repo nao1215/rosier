@@ -154,6 +154,7 @@ tip-split4 = Quatro painéis
 tip-photos = Só fotos
 tip-videos = Só vídeos
 tip-language = Idioma
+lang-system = Seguir o sistema
 fit-contain = Ajustar
 fit-cover = Preencher
 fit-stretch = Esticar

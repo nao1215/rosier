@@ -151,6 +151,7 @@ tip-split4 = 四個窗格
 tip-photos = 僅相片
 tip-videos = 僅影片
 tip-language = 語言
+lang-system = 跟隨系統
 fit-contain = 符合
 fit-cover = 填滿
 fit-stretch = 延展

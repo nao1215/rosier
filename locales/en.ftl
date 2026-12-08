@@ -154,6 +154,7 @@ tip-split4 = Four panes
 tip-photos = Photos only
 tip-videos = Videos only
 tip-language = Language
+lang-system = Follow the system
 fit-contain = Fit
 fit-cover = Fill
 fit-stretch = Stretch

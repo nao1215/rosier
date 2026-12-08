@@ -154,6 +154,7 @@ tip-split4 = Vier Bereiche
 tip-photos = Nur Fotos
 tip-videos = Nur Videos
 tip-language = Sprache
+lang-system = Wie das System
 fit-contain = Einpassen
 fit-cover = Ausfüllen
 fit-stretch = Strecken
