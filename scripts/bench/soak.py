@@ -7,7 +7,7 @@ Usage: soak.py <rosier (devtools build)> <library dir> <scenario> <minutes> <out
             strip      one picture, the pointer resting on the filmstrip's
                        right end, then its left end, over and over
 Runs on the headless labwc of bench.py (BENCH_DIR holds its files).
-Prints the resident memory of the first and last five minutes and
+Prints the memory (PSS) of the first and last five minutes and
 whether rosier was still running at the end.
 """
 import json, os, signal, statistics, subprocess, sys, tempfile, time
@@ -75,7 +75,7 @@ def main():
     span = int(min(300, len(samples) / 3))
     first = statistics.median(s[1] for s in samples[:span]) if samples else 0
     last = statistics.median(s[1] for s in samples[-span:]) if samples else 0
-    print(f"{scenario}: {len(samples)} s, alive {alive}, RSS first {first:.0f} MB, last {last:.0f} MB, "
+    print(f"{scenario}: {len(samples)} s, alive {alive}, PSS first {first:.0f} MB, last {last:.0f} MB, "
           f"max {max(s[1] for s in samples):.0f} MB, threads {samples[-1][2] if samples else 0}")
 
 if __name__ == "__main__":

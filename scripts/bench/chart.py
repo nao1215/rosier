@@ -86,7 +86,7 @@ xmax = max(v for f, _ in cases for k, runs in m[f].items()
            if k in NAMES and not (f.endswith(".heic") and k in CANT_OPEN_HEIC) and (v := median(runs)) is not None) * 1.3
 for ax, (f, title) in zip(axs, cases):
     panel(ax, title, m[f], xmax, CANT_OPEN_HEIC if f.endswith(".heic") else {}, unit="MB", digits=0)
-fig.text(0.01, 0.01, "Memory (resident, MB) of the viewer and the processes it starts, at its peak while opening the photo; median of 10, smaller is better.", fontsize=8.5, color=INK)
+fig.text(0.01, 0.01, "Memory (PSS, MB) of the viewer and the processes it starts, at its peak while opening the photo; median of 10, smaller is better.", fontsize=8.5, color=INK)
 fig.tight_layout(rect=(0, 0.06, 1, 1))
 fig.savefig(f"{OUT}/bench-memory.png", transparent=True, dpi=180)
 
