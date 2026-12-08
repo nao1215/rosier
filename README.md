@@ -252,14 +252,14 @@ Press `?` in rosier for the keys that work on the screen you are on.
 
 | Key | Library | Viewer |
 |:--|:--|:--|
-| ←, → | Move | Previous, next |
+| ←, → | Move | Previous, next (the other way in a book read right to left; back through what was shown when shuffled) |
 | ↑, ↓ | Move | Scroll in vertical scroll; volume for a video |
-| PgUp, PgDn | Page up, down | Previous, next (a screen in vertical scroll); chapters for a video that has them |
+| PgUp, PgDn | Page up, down, the view with the selection | Previous, next (a screen in vertical scroll); chapters for a video that has them |
 | Home, End | First, last | First, last (top, end in vertical scroll) |
-| Enter | Open | |
+| Enter | Open (on the first screen: add a folder, then open) | |
 | Space | | Play, pause, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the volume ±5 |
-| Ctrl + wheel | Tile size | Zoom |
+| Ctrl + wheel, Ctrl + −, + | Tile size | Zoom; column width in vertical scroll |
 | Ctrl + 1 to 5, Ctrl + 0 | Stars, none | Stars, none |
 | 0 | | Chosen fit or actual size |
 | M | | Mute or unmute the pane |
@@ -272,7 +272,7 @@ Press `?` in rosier for the keys that work on the screen you are on.
 | `<` `>` | | Slower, faster (Backspace: normal) |
 | C, A | | Next subtitles, next audio track |
 | 1, 2, 4 | Panes | Panes |
-| P | Picture in picture | Picture in picture |
+| P | Picture in picture | Picture in picture (Space, ←, → work in its window) |
 | F11 | Full screen | Full screen |
 
 ## License
