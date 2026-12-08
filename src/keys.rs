@@ -176,9 +176,13 @@ impl Rosier {
             }
             (Screen::Split, "backspace") => self.panes[f].step_speed(0),
             (Screen::Split, "," | ".") => self.panes[f].frame_step(key == "."),
+            // A video's chapters; without chapters, the next or previous
+            // file, as over a picture.
             (Screen::Split, "pageup" | "pagedown") => {
-                if let Some(v) = &self.panes[f].video {
-                    v.step_chapter(if key == "pagedown" { 1 } else { -1 });
+                let delta = if key == "pagedown" { 1 } else { -1 };
+                match &self.panes[f].video {
+                    Some(v) if !self.panes[f].chapters.is_empty() => v.step_chapter(delta as i32),
+                    _ => self.advance(f, delta, cx),
                 }
             }
             (Screen::Split, "c" | "a") => {

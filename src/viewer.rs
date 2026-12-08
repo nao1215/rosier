@@ -428,6 +428,9 @@ impl Rosier {
             let pane = &mut self.panes[ix];
             (pane.zoom, pane.pan) = view;
         }
+        // A view kept from the picture before (Z, or sync) may be panned
+        // further than this one reaches past the pane: keep it in view.
+        self.panes[ix].keep_in_view();
         // A locked, zoomed-in view: decode the new picture as sharp as the
         // zoom needs, and cut its full-size part past 8K.
         let pane = &self.panes[ix];

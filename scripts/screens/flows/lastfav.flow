@@ -1,0 +1,16 @@
+# The only favorite open from Favorites: F takes it out while it shows. The
+# picture does not stay on screen as if still listed; with nothing left to
+# show, the library opens (here on the empty favorites).
+idle
+key Home Right f
+idle
+click 80 150
+idle
+key Return
+idle
+move 640 400
+wait 400
+key f
+wait 800
+idle
+shot after

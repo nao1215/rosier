@@ -1,0 +1,9 @@
+# A video without chapters: Page Down moves on to the next file, as over a
+# picture (with chapters it steps through them).
+idle
+key Home Return
+idle
+key Next
+wait 800
+idle
+shot next
