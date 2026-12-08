@@ -259,7 +259,7 @@ Press `?` in rosier for the keys that work on the screen you are on.
 | Enter | Open (on the first screen: add a folder, then open) | |
 | Space | | Play, pause, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the volume ±5 |
-| Ctrl + wheel, Ctrl + −, + | Tile size | Zoom; column width in vertical scroll |
+| Ctrl + wheel | Tile size | Zoom; column width in vertical scroll (also Ctrl + −, +) |
 | Ctrl + 1 to 5, Ctrl + 0 | Stars, none | Stars, none |
 | 0 | | Chosen fit or actual size |
 | M | | Mute or unmute the pane |
