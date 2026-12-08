@@ -78,6 +78,7 @@ help-rtlturn = 다음・이전 (오른쪽에서 왼쪽)
 help-firstlast = 처음 또는 마지막
 help-scroll = 스크롤 (세로 스크롤)
 help-zoom = 확대/축소
+help-colwidth = 열 너비 넓히기・좁히기 (Ctrl + − / + 도)
 help-book = 책 보기: 한 쪽 또는 두 쪽
 help-zoomreset = 창에 맞추기 / 실제 크기
 help-lockview = 다음 사진에도 확대 유지

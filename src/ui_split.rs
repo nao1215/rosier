@@ -448,6 +448,11 @@ impl Rosier {
                     if dy == 0.0 || this.panes[ix].video.is_some() {
                         return;
                     }
+                    // A column of pages grows or shrinks instead.
+                    if this.strip_at(ix).is_some() {
+                        this.zoom_strip(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, cx);
+                        return;
+                    }
                     let (x, y, w, h) = this.panes[ix].rect;
                     let at = (f32::from(ev.position.x) - (x + w / 2.0), f32::from(ev.position.y) - (y + h / 2.0));
                     this.zoom_pane(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, at, cx);

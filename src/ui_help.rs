@@ -107,18 +107,23 @@ impl Rosier {
         match self.screen {
             Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
             Screen::Browse => vec![(Some("help.browse"), BROWSE.to_vec())],
-            Screen::Split if self.reads_rtl(self.focused) => {
-                // Read right to left, Left is the next page.
-                let player =
-                    PLAYER.iter().map(|&(k, l)| if k == ["←", "→"] { (k, "help.rtlturn") } else { (k, l) }).collect();
-                vec![(Some("help.player"), player)]
-            }
             Screen::Split => {
                 if self.panes.get(self.focused).is_some_and(|p| p.video.is_some()) {
                     let player = PLAYER.iter().filter(|r| !picture_only(r)).copied().collect();
                     vec![(Some("help.player"), player), (Some("help.video"), VIDEO.to_vec())]
                 } else {
-                    vec![(Some("help.player"), PLAYER.to_vec())]
+                    // Read right to left, Left is the next page; in vertical
+                    // scroll, Ctrl + wheel makes the column wider.
+                    let (rtl, column) = (self.reads_rtl(self.focused), self.strip_at(self.focused).is_some());
+                    let player = PLAYER
+                        .iter()
+                        .map(|&(k, l)| match l {
+                            "help.prevnext" if rtl && k == ["←", "→"] => (k, "help.rtlturn"),
+                            "help.zoom" if column => (k, "help.colwidth"),
+                            _ => (k, l),
+                        })
+                        .collect();
+                    vec![(Some("help.player"), player)]
                 }
             }
         }

@@ -78,6 +78,7 @@ help-rtlturn = 下一頁・上一頁（由右至左）
 help-firstlast = 第一個或最後一個
 help-scroll = 捲動（直向捲動）
 help-zoom = 縮放
+help-colwidth = 加寬或縮窄欄（也可用 Ctrl + − / +）
 help-book = 書本檢視：單頁或雙頁
 help-zoomreset = 符合窗格大小 / 實際大小
 help-lockview = 切換圖片時保持縮放

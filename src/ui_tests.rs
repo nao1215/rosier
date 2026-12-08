@@ -1412,6 +1412,73 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
     assert_eq!(h.read(note), "");
 }
 
+/// Ctrl + plus and minus (and Ctrl + wheel) make a column of pages wider or
+/// narrower, no wider than the pane, for as long as the book is open; the
+/// page in the middle stays there.
+#[gpui::test]
+fn ctrl_plus_makes_a_column_of_pages_wider(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let pages: Vec<(String, Vec<u8>)> = (1..=12).map(|k| (format!("{k:02}.png"), page(k * 20))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    for name in ["a.cbz", "b.cbz"] {
+        crate::book::tests::zip_of(&dir.join(name), &files);
+    }
+    let path = dir.join("a.cbz").canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 2).then_some(())).is_some());
+    let width = |r: &Rosier| r.strip_visible(0).unwrap().0;
+    let usual = h.read(width);
+    let pane_w = h.read(|r| r.panes[0].rect.2);
+    assert!(usual < pane_w * 0.9, "room to grow: {usual} in {pane_w}");
+    // Down into the book, then wider: the page in the middle stays there.
+    h.update(|r, cx| r.scroll_strip(0, usual * 4.0, cx));
+    let middle = |r: &Rosier| {
+        let half = r.panes[0].rect.3 / 2.0;
+        let (_, pages) = r.strip_visible(0).unwrap();
+        let k = pages.iter().position(|p| p.1 <= half && p.1 + p.3 >= half).unwrap();
+        (r.panes[0].page + k, (half - pages[k].1) / pages[k].3)
+    };
+    let (mid, frac) = h.read(middle);
+    h.keys("ctrl-=");
+    let wider = h.read(width);
+    assert!((wider / usual - 1.15).abs() < 0.01, "{usual} -> {wider}");
+    let (mid2, frac2) = h.read(middle);
+    assert_eq!(mid2, mid);
+    assert!((frac2 - frac).abs() < 0.02, "{frac} -> {frac2}");
+    h.keys("ctrl-- ctrl--");
+    assert!(h.read(width) < usual);
+    // No wider than the pane.
+    for _ in 0..30 {
+        h.keys("ctrl-=");
+    }
+    assert!((h.read(width) - pane_w).abs() < 0.5, "{} in {pane_w}", h.read(width));
+    // Plain minus still changes the slideshow's interval, not the column.
+    let interval = h.read(|r| r.panes[0].interval);
+    h.keys("-");
+    assert!((h.read(width) - pane_w).abs() < 0.5);
+    assert_ne!(h.read(|r| r.panes[0].interval), interval);
+    // Another book starts at the usual width.
+    let j = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, j, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    assert!((h.read(width) - usual).abs() < 0.5);
+}
+
 #[gpui::test]
 fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

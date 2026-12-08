@@ -81,6 +81,7 @@ help-rtlturn = Weiter oder zurück (von rechts nach links)
 help-firstlast = Zum Anfang oder Ende
 help-scroll = Scrollen (Vertikal scrollen)
 help-zoom = Zoom
+help-colwidth = Spalte breiter oder schmaler (auch Strg + − und +)
 help-book = Buchansicht: eine oder zwei Seiten
 help-zoomreset = An Bereich anpassen oder Originalgröße
 help-lockview = Zoom für das nächste Bild behalten

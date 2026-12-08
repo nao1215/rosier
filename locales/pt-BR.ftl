@@ -81,6 +81,7 @@ help-rtlturn = Próximo ou anterior (da direita para a esquerda)
 help-firstlast = Primeiro ou último
 help-scroll = Rolar (rolagem vertical)
 help-zoom = Zoom
+help-colwidth = Coluna mais larga ou estreita (também Ctrl + − e +)
 help-book = Modo livro: uma ou duas páginas
 help-zoomreset = Ajustar ao painel ou tamanho real
 help-lockview = Manter o zoom na próxima imagem

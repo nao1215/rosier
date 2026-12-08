@@ -81,6 +81,7 @@ help-rtlturn = Next or previous (read right to left)
 help-firstlast = First or last
 help-scroll = Scroll (vertical scroll)
 help-zoom = Zoom
+help-colwidth = Column wider or narrower (also Ctrl + − and +)
 help-book = Book view: one page or two
 help-zoomreset = Fit to pane or actual size
 help-lockview = Keep zoom for the next picture

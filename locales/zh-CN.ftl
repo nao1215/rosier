@@ -78,6 +78,7 @@ help-rtlturn = 下一页・上一页（从右向左）
 help-firstlast = 第一个或最后一个
 help-scroll = 滚动（竖向滚动）
 help-zoom = 缩放
+help-colwidth = 加宽或收窄列（也可用 Ctrl + − / +）
 help-book = 书本视图：单页或双页
 help-zoomreset = 适合窗格 / 实际大小
 help-lockview = 切换图片时保持缩放

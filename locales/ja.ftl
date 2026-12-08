@@ -78,6 +78,7 @@ help-rtlturn = 次へ・前へ（右開き）
 help-firstlast = 最初・最後へ
 help-scroll = スクロール（縦スクロール）
 help-zoom = 拡大縮小
+help-colwidth = 列の幅を広げる・狭める（Ctrl + − / + でも）
 help-book = 本の表示（1 ページ・見開き）
 help-zoomreset = ペインに合わせる / 実寸
 help-lockview = 次の画像でも倍率と位置を保つ

@@ -177,6 +177,12 @@ impl Rosier {
                 let p = &mut self.panes[f];
                 p.set_volume(p.volume + if key == "up" { 5.0 } else { -5.0 });
             }
+            // Ctrl + plus and minus: a column of pages wider or narrower.
+            (Screen::Split, "=" | "+" | "-") if mods.control => {
+                if self.strip_at(f).is_some() {
+                    self.zoom_strip(f, if key == "-" { 1.0 / 1.15 } else { 1.15 }, cx);
+                }
+            }
             (Screen::Split, "=" | "+") => self.panes[f].step_interval(1),
             (Screen::Split, "-") => self.panes[f].step_interval(-1),
             // Shifted "," and "." ("<" and ">") change the speed; Backspace

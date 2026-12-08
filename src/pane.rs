@@ -208,6 +208,10 @@ pub struct Pane {
     pub strip: Vec<StripPage>,
     pub strip_loading: Vec<PathBuf>,
     pub aspects: std::collections::HashMap<PathBuf, f32>,
+    /// How much wider (or narrower) than usual the column is made, and for
+    /// which book (None: the folder's pictures). Another book starts at the
+    /// usual width.
+    pub strip_scale: Option<(Option<usize>, f32)>,
     /// A slideshow in vertical scroll glides down: when it last moved, and
     /// whether it has reached the end and waits for the next beat.
     pub glided_at: Option<Instant>,
@@ -337,6 +341,7 @@ impl Pane {
             strip: Vec::new(),
             strip_loading: Vec::new(),
             aspects: std::collections::HashMap::new(),
+            strip_scale: None,
             glided_at: None,
             glide_stopped: false,
         }

@@ -1179,15 +1179,71 @@ impl Rosier {
         let (_, _, w, h) = p.rect;
         let rows = layout.rows_in(n, &self.alone(ix));
         let row = rows.partition_point(|&r| r <= top).saturating_sub(1);
+        let (cw, pw) = Self::strip_base(layout, w, h);
+        let s = self.strip_scale(ix).clamp(crate::strip::MIN_SCALE, Self::strip_max(w, cw));
+        Some((rows, row, cw * s, pw * s))
+    }
+
+    /// The column's usual width in a `w`x`h` pane, and a page's width in it.
+    fn strip_base(layout: crate::book::Layout, w: f32, h: f32) -> (f32, f32) {
         // Two pages side by side: a wider column, each page half of it.
-        let (cw, pw) = if layout.spread {
+        if layout.spread {
             let cw = w.min(h * 1.5).max(1.0);
             (cw, cw / 2.0)
         } else {
             let cw = crate::strip::column(w, h);
             (cw, cw)
-        };
-        Some((rows, row, cw, pw))
+        }
+    }
+
+    /// The most a column `cw` wide as usual can grow: to the pane's width.
+    fn strip_max(w: f32, cw: f32) -> f32 {
+        (w / cw).max(crate::strip::MIN_SCALE)
+    }
+
+    /// How much wider than usual pane `ix`'s column is (1: as usual).
+    fn strip_scale(&self, ix: usize) -> f32 {
+        let p = &self.panes[ix];
+        match p.strip_scale {
+            Some((key, s)) if key == p.book.as_ref().map(|b| b.0) => s,
+            _ => 1.0,
+        }
+    }
+
+    /// Ctrl + wheel or Ctrl + plus and minus in vertical scroll: the column
+    /// `factor` times as wide, up to the pane's width, for as long as this
+    /// book is open. The page in the middle of the pane stays there.
+    pub(crate) fn zoom_strip(&mut self, ix: usize, factor: f32, cx: &mut Context<Self>) {
+        let Some((rows, row, _, _)) = self.strip_rows(ix) else { return };
+        let Some(layout) = self.panes[ix].layout else { return };
+        let (_, _, w, h) = self.panes[ix].rect;
+        let (cw, pw) = Self::strip_base(layout, w, h);
+        let max = Self::strip_max(w, cw);
+        let now = self.strip_scale(ix).clamp(crate::strip::MIN_SCALE, max);
+        let to = (now * factor).clamp(crate::strip::MIN_SCALE, max);
+        let key = self.panes[ix].book.as_ref().map(|b| b.0);
+        self.panes[ix].strip_scale = Some((key, to));
+        if (to - now).abs() < 1e-4 {
+            return;
+        }
+        let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
+        let pos = crate::strip::rescale(
+            pos,
+            rows.len(),
+            h,
+            |r| self.row_height(ix, rows[r], pw * now),
+            |r| self.row_height(ix, rows[r], pw * to),
+        );
+        let top = rows.get(pos.top).copied().unwrap_or(0);
+        let p = &mut self.panes[ix];
+        if p.book.is_some() {
+            p.page = top;
+        } else {
+            p.pos = top;
+        }
+        p.scroll = pos.offset;
+        self.fill_strip(ix, cx);
+        cx.notify();
     }
 
     /// The height of page `k` `pw` wide: as decoded, or a common page's
