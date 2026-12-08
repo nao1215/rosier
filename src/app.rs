@@ -115,11 +115,15 @@ fn pane_path(p: &Pane, lib: &Library) -> Option<PathBuf> {
 }
 
 /// A change to save: stars, a favorite, a file hidden or shown again.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Mark {
     Rating(i64, u8),
     Favorite(i64, bool),
     Hidden(i64, bool),
+    /// Where a video stopped, and how long it is.
+    Watch(i64, db::Watch),
+    /// Which parts of a video were watched, and for how long.
+    Heat(i64, Vec<f32>),
 }
 
 pub struct Rosier {
@@ -288,7 +292,7 @@ pub struct Rosier {
     pub(crate) early: Option<crate::viewer::Early>,
     /// The session as last written, so it is written only when it changes.
     saved_session: String,
-    ticks: u32,
+    pub(crate) ticks: u32,
     /// Video positions noted since the last save, by item id.
     watch_unsaved: HashMap<i64, db::Watch>,
     /// Videos whose watch profile changed since the last save.
@@ -665,7 +669,7 @@ impl Rosier {
             }
         }
         if self.ticks.is_multiple_of(25) {
-            self.save_watch(cx);
+            self.save_watch();
         }
         // A picture still loading is not skipped: its time starts when it shows.
         let due: Vec<usize> =
@@ -848,30 +852,39 @@ impl Rosier {
     }
 
     /// Writes the video positions noted since the last save.
-    pub(crate) fn save_watch(&mut self, cx: &mut Context<Self>) {
+    /// Gives the writer the places and watched parts not saved yet, after
+    /// the stars and favorites given before them; a save that fails says
+    /// so like theirs.
+    pub(crate) fn save_watch(&mut self) {
         if self.watch_unsaved.is_empty() && self.heat_unsaved.is_empty() {
             return;
         }
-        let batch = std::mem::take(&mut self.watch_unsaved);
-        let heat: Vec<(i64, Vec<f32>)> = std::mem::take(&mut self.heat_unsaved)
-            .into_iter()
-            .filter_map(|id| Some((id, self.lib.heat.get(&id)?.clone())))
-            .collect();
-        let path = self.db_path.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = db::open(&path) {
-                    for (id, w) in batch {
-                        let _ = db::set_position(&conn, id, &w);
-                    }
-                    for (id, bins) in heat {
-                        let _ = db::set_heat(&conn, id, &bins);
-                    }
-                }
-            })
-            .detach();
+        for (id, w) in std::mem::take(&mut self.watch_unsaved) {
+            self.save(Mark::Watch(id, w));
+        }
+        for id in std::mem::take(&mut self.heat_unsaved) {
+            if let Some(bins) = self.lib.heat.get(&id) {
+                self.save(Mark::Heat(id, bins.clone()));
+            }
+        }
         if self.scope == Scope::Continue {
             self.recompute_shown();
+        }
+    }
+
+    /// Takes note of where each video is now, as the next tick would: for
+    /// leaving the player or quitting before that tick, or the save on the
+    /// timer, comes.
+    pub(crate) fn note_video_places(&mut self) {
+        let now = now_secs();
+        for p in &self.panes {
+            let (Some(v), Some(i)) = (&p.video, p.current()) else { continue };
+            let (pos, dur, _) = v.status();
+            if pos > 0.5
+                && let Some((id, w)) = self.lib.record(i, pos, dur, now)
+            {
+                self.watch_unsaved.insert(id, w);
+            }
         }
     }
 
@@ -1380,6 +1393,8 @@ impl Rosier {
                             Mark::Rating(id, stars) => db::set_rating(c, id, stars),
                             Mark::Favorite(id, on) => db::set_favorite(c, id, on),
                             Mark::Hidden(id, on) => db::set_hidden_item(c, id, on),
+                            Mark::Watch(id, w) => db::set_position(c, id, &w),
+                            Mark::Heat(id, bins) => db::set_heat(c, id, &bins),
                         }
                     })();
                     if let Err(e) = saved {
@@ -1405,7 +1420,10 @@ impl Rosier {
         let marks = tx.clone();
         // (Not in tests: their background tasks only run between steps.)
         #[cfg(not(test))]
-        cx.on_app_quit(move |_, _| {
+        cx.on_app_quit(move |this, _| {
+            // Where the videos are now, given before the writer stops.
+            this.note_video_places();
+            this.save_watch();
             marks.close();
             let _ = done_rx.recv_timeout(std::time::Duration::from_secs(5));
             async {}
@@ -2121,6 +2139,10 @@ impl Rosier {
         self.picking_for = picking_for
             .or_else(|| (self.split > 1).then(|| self.panes.iter().position(|p| p.source.is_none())).flatten());
         self.screen = Screen::Browse;
+        // Back in the library, the timer saving the places stops (unless
+        // picture in picture plays on): save them now.
+        self.note_video_places();
+        self.save_watch();
         self.pause_videos();
         cx.notify();
     }

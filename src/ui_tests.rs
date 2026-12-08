@@ -2327,19 +2327,32 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(pos > 12.0, "seeked to {pos}");
-    h.update(|r, cx| r.save_watch(cx));
     assert_eq!(h.read(|r| r.lib.continue_entries()), vec![i]);
     assert!(h.read(|r| r.lib.progress(i)).is_some_and(|f| f > 0.3 && f < 0.7));
+    // On to 0:18 and straight back to the library, before the next save
+    // on the timer (every 5 s): the place is saved on the way out.
+    h.update(|r, _| r.seek_pane(0, 0.6));
+    h.update(|r, _| r.ticks = 1);
+    for _ in 0..100 {
+        h.update(|r, cx| r.tick(cx));
+        if h.read(|r| r.panes[0].time.0) > 16.5 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(h.read(|r| r.ticks) < 25, "no save on the timer");
+    h.keys("escape");
+    h.settle();
 
     let mut h = h.restart(cx);
     let i = h.read(|r| r.lib.find(&movie)).unwrap();
-    assert!(h.read(|r| r.lib.resume_at(i)).is_some_and(|p| p > 12.0), "kept across a restart");
+    assert!(h.read(|r| r.lib.resume_at(i)).is_some_and(|p| p > 16.5), "kept across a restart");
     h.update(|r, cx| r.set_scope(Scope::Continue, cx));
     assert_eq!(h.read(|r| r.shown.clone()), vec![i]);
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.tick(cx));
-    assert!(h.read(|r| r.panes[0].time.0) > 12.0, "starts where it stopped");
+    assert!(h.read(|r| r.panes[0].time.0) > 16.5, "starts where it stopped");
 }
 
 #[gpui::test]
