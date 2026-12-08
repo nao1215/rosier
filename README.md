@@ -19,9 +19,13 @@ Recorded on Linux, at the speed it happened.
 
 ## Faster than the viewers you know
 
-![Seconds from launching with a photo to the photo on screen, for a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 0.11, 0.13, 0.17; nsxiv 0.10, 0.28, 0.61; imv 0.12, 0.24, 0.64; pqiv 0.26, 0.58, 0.75; feh 0.13, 0.37, 0.64; qimgv 0.21, 0.34, cannot open HEIC; qView 0.26, 0.55, 0.75; geeqie 0.39, 0.51, 0.90; Gwenview 0.47, 0.62, 1.34; Loupe 0.50, 0.67, 1.00](docs/images/bench-open.png)
+![Seconds from launching with a photo to the photo on screen, for a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 0.10, 0.13, 0.20; nsxiv 0.10, 0.28, 0.62; imv 0.12, 0.28, 0.66; pqiv 0.25, 0.58, 0.75; feh 0.12, 0.40, 0.63; qimgv 0.22, 0.34, cannot open HEIC; qView 0.28, 0.57, 0.79; geeqie 0.42, 0.52, 0.94; Gwenview 0.49, 0.63, 1.36; Loupe 0.55, 0.71, 1.02](docs/images/bench-open.png)
 
-![Seconds from launching with a folder of 20,000 photos to its first screen of thumbnails, first time and again: rosier 0.18 and 0.09; nsxiv 0.18 and 0.16; pqiv 11.94 and 11.84; feh shows nothing within 180 s; qimgv 0.83 and 0.53; Gwenview 1.66 and 1.68; imv, qView, geeqie and Loupe have no thumbnail grid](docs/images/bench-folder.png)
+![Seconds from launching with a folder of 20,000 photos to its first screen of thumbnails, first time and again: rosier 0.21 and 0.10; nsxiv 0.17 and 0.16; pqiv 11.93 and 11.89; feh shows nothing within 180 s; qimgv 0.86 and 0.54; Gwenview 1.79 and 1.76; imv, qView, geeqie and Loupe have no thumbnail grid](docs/images/bench-folder.png)
+
+![Memory in MB at its peak while opening a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 736, 755, 790; nsxiv 50, 202, 119; imv 87, 245, 138; pqiv 124, 500, 144; feh 54, 201, 112; qimgv 120, 267, cannot open HEIC; qView 329, 505, 612; geeqie 263, 329, 273; Gwenview 199, 334, 253; Loupe 431, 470, 373](docs/images/bench-memory.png)
+
+rosier uses more memory than the others: it decodes the pictures beside the one shown ahead of time (here a 50 MP JPEG, a HEIC and an AVIF), so the next one appears at once.
 
 <details>
 <summary>How this was measured</summary>
@@ -31,6 +35,7 @@ Recorded on Linux, at the speed it happened.
 | Machine | Ubuntu 26.04, AMD Ryzen AI Max+ 395 |
 | Screen | Each viewer maximized on 1920 × 1080 |
 | Time | From launch until the screen stops changing, median of 10 runs |
+| Memory | The most the viewer and the processes it starts held at once (summed PSS), median of 10 runs; the test pictures share one folder |
 | Versions | nsxiv 33, imv 5.0.1, pqiv 2.13.3, feh 3.11.2, qimgv 1.0.2, qView 7.1, geeqie 2.6.1, Gwenview 25.12.3, Loupe 50.0 |
 | Folders | nsxiv with `-t -r`, pqiv with `--auto-montage-mode`, feh with `-t` (it reads every file before it shows any) |
 | Thumbnails on the first screen | rosier about 30, nsxiv 91, pqiv 91, qimgv 50, Gwenview 77 |
