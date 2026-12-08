@@ -974,6 +974,24 @@ fn ctrl_0_says_it_took_the_stars_off(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.position_note(0)), Some(said));
 }
 
+/// The picture in picture window takes Space, Left and Right for the
+/// focused pane.
+#[gpui::test]
+fn picture_in_picture_takes_space_and_the_arrows(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let at = h.read(|r| r.panes[0].pos);
+    assert!(h.update(|r, cx| r.pip_key("right", cx)));
+    assert_eq!(h.read(|r| r.panes[0].pos), at + 1);
+    assert!(h.update(|r, cx| r.pip_key("left", cx)));
+    assert_eq!(h.read(|r| r.panes[0].pos), at);
+    let playing = h.read(|r| r.panes[0].playing());
+    assert!(h.update(|r, cx| r.pip_key("space", cx)));
+    assert_ne!(h.read(|r| r.panes[0].playing()), playing);
+    assert!(!h.update(|r, cx| r.pip_key("x", cx)));
+}
+
 /// Stars, favorites and hidden files are saved in the order given: quick
 /// changes of mind end with the last one in the database.
 #[gpui::test]

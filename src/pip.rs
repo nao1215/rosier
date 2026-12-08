@@ -24,6 +24,8 @@ pub struct PipView {
     /// both hold and hides after CONTROLS_IDLE, like the main player.
     hovered: bool,
     moved_at: std::time::Instant,
+    /// Takes the keys while the window has the focus.
+    focus: gpui::FocusHandle,
 }
 
 impl PipView {
@@ -64,7 +66,7 @@ impl PipView {
             }
         })
         .detach();
-        PipView { rosier, hovered: false, moved_at: std::time::Instant::now() }
+        PipView { rosier, hovered: false, moved_at: std::time::Instant::now(), focus: cx.focus_handle() }
     }
 }
 
@@ -206,6 +208,16 @@ impl Render for PipView {
         div()
             .id("pip")
             .group("pip")
+            .track_focus(&self.focus)
+            // With the window focused: Space plays or pauses, Left and Right
+            // step, as in the main player.
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                if ev.keystroke.modifiers.modified() {
+                    return;
+                }
+                let key = ev.keystroke.key.clone();
+                this.rosier.update(cx, |r, cx| r.pip_key(&key, cx));
+            }))
             .cursor(if show_bar || !self.hovered { gpui::CursorStyle::Arrow } else { gpui::CursorStyle::None })
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.hovered = *hovered;
@@ -266,7 +278,11 @@ pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Option<WindowHandle<PipView
                 window_min_size: Some(size(px(192.0), px(108.0))),
                 ..Default::default()
             },
-            |_, cx| cx.new(|cx| PipView::new(rosier, cx)),
+            |window, cx| {
+                let view = cx.new(|cx| PipView::new(rosier, cx));
+                window.focus(&view.read(cx).focus);
+                view
+            },
         )
         .ok()?;
     pin_on_kde();
@@ -340,5 +356,25 @@ mod tests {
         assert_eq!(script_id("(3,)\n").as_deref(), Some("3"));
         assert_eq!(script_id("(42,)").as_deref(), Some("42"));
         assert_eq!(script_id("()"), None);
+    }
+}
+
+impl Rosier {
+    /// A key pressed in the picture in picture window: Space plays or
+    /// pauses the focused pane, Left and Right step it (the other way in a
+    /// book read right to left). Returns whether the key did something.
+    pub(crate) fn pip_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let ix = self.focused;
+        if ix >= self.panes.len() {
+            return false;
+        }
+        match key {
+            "space" => self.panes[ix].play_pause(),
+            "right" => self.advance(ix, self.screen_step(ix, true), cx),
+            "left" => self.advance(ix, self.screen_step(ix, false), cx),
+            _ => return false,
+        }
+        cx.notify();
+        true
     }
 }
