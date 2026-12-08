@@ -26,6 +26,8 @@ impl Rosier {
                     pane::Fit::Actual => "fit.actual",
                 });
                 menu_row(format!("fit-{ix}-{}", f.key()).into(), label.to_string(), f == current)
+                    // 0 goes to actual size and back.
+                    .when(f == pane::Fit::Actual, |d| d.child(crate::ui::keycap("0")))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
             }))
             .into_any_element()

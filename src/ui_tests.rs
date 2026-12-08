@@ -952,6 +952,28 @@ fn paging_keeps_the_selection_where_it_is_on_screen(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.scroll_top()), 0.0);
 }
 
+/// Ctrl+0 takes the stars away and says so, by name: in the library's
+/// status bar, and over the pane in the viewer.
+#[gpui::test]
+fn ctrl_0_says_it_took_the_stars_off(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right");
+    let i = h.read(|r| r.selected.unwrap());
+    let name = h.read(|r| r.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned());
+    let said = crate::i18n::tf("note.unrated", &[("name", name)]);
+    h.update(|r, _| r.sync_note = None);
+    h.keys("ctrl-0");
+    assert_eq!(h.read(|r| r.sync_note.clone()), None, "no stars to take off: nothing said");
+    h.keys("ctrl-3 ctrl-0");
+    assert_eq!(h.read(|r| r.lib.rating(i)), 0);
+    assert_eq!(h.read(|r| r.sync_note.clone()), Some(said.clone()));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    h.keys("ctrl-2 ctrl-0");
+    assert_eq!(h.read(|r| r.lib.rating(i)), 0);
+    assert_eq!(h.read(|r| r.position_note(0)), Some(said));
+}
+
 /// Stars, favorites and hidden files are saved in the order given: quick
 /// changes of mind end with the last one in the database.
 #[gpui::test]

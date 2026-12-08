@@ -48,6 +48,7 @@ pane-wrapped-last = 마지막으로 이동했습니다
 note-volume = 음량 { $n }
 note-muted = 음소거
 note-chapter = 챕터 { $n }/{ $total }
+note-unrated = { $name }의 별을 뺐습니다
 pane-error = 이 파일을 열 수 없습니다
 pane-reason-missing = 파일이 없습니다. 옮겨졌거나 삭제되었습니다.
 pane-reason-permission = 읽을 권한이 없습니다.

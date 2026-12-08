@@ -51,6 +51,7 @@ pane-wrapped-last = All’ultimo
 note-volume = Volume { $n }
 note-muted = Muto
 note-chapter = Capitolo { $n } di { $total }
+note-unrated = Stelle tolte da { $name }
 pane-error = Impossibile aprire questo file
 pane-reason-missing = Non c’è più: spostato o eliminato.
 pane-reason-permission = Nessun permesso di lettura.

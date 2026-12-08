@@ -48,6 +48,7 @@ pane-wrapped-last = 到最后一个
 note-volume = 音量 { $n }
 note-muted = 静音
 note-chapter = 第 { $n }/{ $total } 章
+note-unrated = 已取消 { $name } 的星级
 pane-error = 无法打开此文件
 pane-reason-missing = 文件已不在原处：已被移动或删除。
 pane-reason-permission = 没有读取权限。

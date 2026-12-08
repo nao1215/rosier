@@ -1129,7 +1129,7 @@ impl Rosier {
     // ---- Library -------------------------------------------------------
 
     /// Shows `note` in the status bar for a few seconds.
-    fn flash_note(&mut self, note: String, cx: &mut Context<Self>) {
+    pub(crate) fn flash_note(&mut self, note: String, cx: &mut Context<Self>) {
         self.sync_note = Some(note.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {

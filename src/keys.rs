@@ -77,7 +77,17 @@ impl Rosier {
                 _ => self.selected,
             };
             if let Some(i) = target {
+                let had = self.lib.rating(i);
                 self.set_rating(i, stars, cx);
+                // Ctrl+0 is also "actual size" elsewhere: say what it did.
+                if stars == 0 && had > 0 {
+                    let name = self.lib.path(i).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+                    let text = i18n::tf("note.unrated", &[("name", name.unwrap_or_default())]);
+                    match self.screen {
+                        Screen::Split => self.note_key(self.focused, text, cx),
+                        _ => self.flash_note(text, cx),
+                    }
+                }
             }
             return;
         }

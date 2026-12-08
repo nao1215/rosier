@@ -52,6 +52,7 @@ pane-wrapped-last = К последнему
 note-volume = Громкость { $n }
 note-muted = Без звука
 note-chapter = Глава { $n } из { $total }
+note-unrated = Звёзды сняты: { $name }
 pane-error = Не удаётся открыть этот файл
 pane-reason-missing = Его больше нет: перемещён или удалён.
 pane-reason-permission = Нет прав на чтение.

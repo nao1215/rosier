@@ -48,6 +48,7 @@ pane-wrapped-last = 最後に移りました
 note-volume = 音量 { $n }
 note-muted = 消音
 note-chapter = チャプター { $n }/{ $total }
+note-unrated = { $name } の星を外しました
 pane-error = このファイルを開けません
 pane-reason-missing = ファイルが見つかりません。移動または削除されています。
 pane-reason-permission = 読み取る権限がありません。
