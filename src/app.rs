@@ -1686,10 +1686,27 @@ impl Rosier {
     }
 
     /// Page Up and Down: a screen of rows, from the tiles in view when the
-    /// selection is off screen.
+    /// selection is off screen. The view moves by as many rows as the
+    /// selection did, so the selection keeps its height on screen (as far
+    /// as the list's ends allow); the arrows still scroll only to reveal.
     pub(crate) fn page_selection(&mut self, rows: isize) {
         self.select_in_view();
-        self.move_rows(rows);
+        let Some(cur) = self.selected.or_else(|| self.rows.order.first().copied()) else { return };
+        let next = self.rows.vertical_clamped(cur, rows);
+        let (Some(from), Some(to)) = (self.rows.row_of(cur), self.rows.row_of(next)) else {
+            self.select(next);
+            return;
+        };
+        let h = self.cell_w.max(1.0);
+        let view = match f32::from(self.list.viewport_bounds().size.height) {
+            v if v > 0.0 => v,
+            _ => self.grid_h,
+        };
+        let max_top = (self.rows.rows.len() as f32 * h - view).max(0.0);
+        let top = (self.scroll_top() + (to as f32 - from as f32) * h).clamp(0.0, max_top);
+        let (item_ix, offset) = grid::row_offset(top, h);
+        self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
+        self.select(next);
     }
 
     fn move_rows(&mut self, rows: isize) {

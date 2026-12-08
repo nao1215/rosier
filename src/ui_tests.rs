@@ -903,6 +903,50 @@ fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
     assert!(h.read(row) > Some(1), "{:?}", h.read(row));
 }
 
+/// Page Down and Up move the view with the selection: the selected tile
+/// stays at the same height on screen until an end of the list stops the
+/// view.
+#[gpui::test]
+fn paging_keeps_the_selection_where_it_is_on_screen(cx: &mut TestAppContext) {
+    let dir = TempDir::new("paging");
+    let src = dir.0.join("Pictures");
+    for i in 0..150u8 {
+        picture(&src.join(format!("p{i:03}.png")), 16, 16, i);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.settle();
+    let page = h.read(|r| r.page_rows());
+    let rows = h.read(|r| r.rows.rows.len());
+    assert!(rows > page * 3, "{rows} rows, {page} a page");
+    h.keys("home down");
+    h.settle();
+    let on_screen = |r: &Rosier| {
+        let row = r.rows.row_of(r.selected.unwrap()).unwrap();
+        row as f32 * r.cell_w.max(1.0) - r.scroll_top()
+    };
+    let y = h.read(on_screen);
+    h.keys("pagedown");
+    h.settle();
+    assert_eq!(h.read(|r| r.rows.row_of(r.selected.unwrap())), Some(1 + page));
+    assert_eq!(h.read(on_screen), y, "Page Down keeps the selection's height");
+    h.keys("pagedown pageup");
+    h.settle();
+    assert_eq!(h.read(on_screen), y, "and Page Up too");
+    // Back where it started; then at the top the view cannot move up, but
+    // the selection does.
+    h.keys("pageup");
+    h.settle();
+    assert_eq!(h.read(|r| (r.rows.row_of(r.selected.unwrap()), r.scroll_top())), (Some(1), 0.0));
+    h.keys("pageup");
+    h.settle();
+    assert_eq!(h.read(|r| r.rows.row_of(r.selected.unwrap())), Some(0));
+    assert_eq!(h.read(|r| r.scroll_top()), 0.0);
+    // The arrows still scroll only to reveal.
+    h.keys("down");
+    h.settle();
+    assert_eq!(h.read(|r| r.scroll_top()), 0.0);
+}
+
 /// Stars, favorites and hidden files are saved in the order given: quick
 /// changes of mind end with the last one in the database.
 #[gpui::test]
