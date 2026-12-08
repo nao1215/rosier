@@ -47,7 +47,7 @@ pub const FADE: Duration = Duration::from_millis(350);
 /// Player controls fade out after this long without pointer movement.
 pub const CONTROLS_IDLE: Duration = Duration::from_millis(2500);
 
-/// For the screenshot tests (scripts/screens): keeps ROSIER_BUSY_FILE
+/// For the screenshot tests (tests/screens): keeps ROSIER_BUSY_FILE
 /// saying "busy" or "idle", so a step can wait until rosier has settled.
 #[cfg(feature = "devtools")]
 pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
@@ -57,7 +57,7 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
         let mut last = None;
         // A file next to it ending in .quit asks rosier to close as if the
         // user had: a coverage build writes its counts only when the
-        // process exits normally, not when the screenshot script kills it.
+        // process exits normally, not when the test runner kills it.
         let quit = path.with_extension("quit");
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;

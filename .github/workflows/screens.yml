@@ -1,17 +1,23 @@
 name: Screenshots
 
-# End-to-end screenshot tests: scripts/screens/capture.sh plays the flows in
-# scripts/screens/flows (browsing, the player and split panes, overlays, the
+# End-to-end screenshot tests: kago (https://github.com/nao1215/kago) runs the
+# specs in tests/screens (browsing, the player and split panes, overlays, the
 # first screen) with real keyboard and mouse input on a headless compositor
-# with software rendering, and compare.py checks every screenshot against the
-# approved one in tests/screens/approved. A screen fails when more than 0.05%
-# of its pixels changed (two runs match exactly).
+# with software rendering, and compares every shot with the approved one in
+# tests/screens/__screens__. A shot fails when more than 0.05% of its pixels
+# moved by more than 40 in a channel.
 #
-# When a change is meant: the run's "screens" artifact holds the new
-# screenshots (and, for failing ones, a copy with the changed pixels in
-# magenta). Look at them, then copy the new ones into tests/screens/approved
-# in the same pull request. They are taken here, not locally, because fonts
-# and rendering differ between machines.
+# When a change is meant, approve the new images on this runner image, not
+# locally (fonts and rendering differ between machines):
+#   gh workflow run screens.yml --ref <branch> -f approve=true [-f spec=<name>]
+# The run uploads "screens-approved", whose content mirrors the repository
+# (tests/screens/__screens__/...), plus deleted-files.txt naming the images the
+# approval dropped. Look at the images, then copy them into the branch:
+#   gh run download <run id> -n screens-approved -D /tmp/approved
+#   cp -R /tmp/approved/tests .
+#   xargs -r git rm < /tmp/approved/deleted-files.txt   # when present
+# A failing run's "screens" artifact holds each failing shot's actual,
+# approved and diff images.
 
 on:
   # Every pull request, so "screens ok" (a required check) always reports.
@@ -20,12 +26,21 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      approve:
+        description: Approve new images with kago snapshot update and upload them instead of comparing.
+        type: boolean
+        default: false
+      spec:
+        description: Run only this spec (name without .kago.yaml); empty runs all.
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.approve && 'approve' || 'check' }}
   cancel-in-progress: true
 
 env:
@@ -58,7 +73,7 @@ jobs:
         run: |
           if [ "${EVENT}" != pull_request ]; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
-          elif git diff --name-only "${BASE}" "${HEAD}" | grep -qE '^(src/|assets/|locales/|Cargo\.(toml|lock)|scripts/screens/|tests/screens/|\.github/workflows/screens\.yml)'; then
+          elif git diff --name-only "${BASE}" "${HEAD}" | grep -qE '^(src/|assets/|locales/|Cargo\.(toml|lock)|tests/screens/|\.github/workflows/screens\.yml)'; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
           else
             echo "code=false" >> "${GITHUB_OUTPUT}"
@@ -93,11 +108,13 @@ jobs:
           path: ~/.cache/rosier-apt
           key: apt-${{ runner.arch }}-${{ github.run_id }}
 
-      # Noto CJK: the language menu and the Japanese screen need it.
-      - name: Install the compositor, software Vulkan and CJK fonts
-        run: |
-          sudo apt-get install -y --no-install-recommends \
-            labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil python3-xlib fonts-noto-cjk
+      # kago and its headless compositor (labwc, Xwayland, lavapipe). Noto CJK:
+      # the language menu and the Japanese screen need it.
+      - name: Install kago, the compositor and CJK fonts
+        uses: nao1215/setup-kago@7a190a6a6aeeec556cd9eadf58e92d2b16fc472f # v0.1.0
+        with:
+          version: v0.2.0
+          packages: fonts-noto-cjk
 
       # Reads the Linux test job's cache (same dependencies, same release
       # profile) and saves none of its own, to stay inside the 10 GB the
@@ -110,14 +127,62 @@ jobs:
       - name: Build
         run: cargo build --release --locked --features devtools,vendored-turbojpeg
 
-      - name: Take the screenshots
-        run: scripts/screens/capture.sh target/release/rosier screens/new
+      - name: Pick the specs
+        id: specs
+        env:
+          ONLY: ${{ inputs.spec }}
+        run: |
+          if [ -z "${ONLY}" ]; then
+            echo "paths=tests/screens" >> "${GITHUB_OUTPUT}"
+          elif [ -f "tests/screens/${ONLY}.kago.yaml" ]; then
+            echo "paths=tests/screens/${ONLY}.kago.yaml" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::error::no spec named ${ONLY}"
+            exit 1
+          fi
 
-      - name: Compare with the approved ones
-        run: python3 scripts/screens/compare.py tests/screens/approved screens/new --diff screens/diff
+      # One scenario at a time, as on a desktop: the timed steps (tooltips,
+      # the controls fading) do not share the CPU with another rosier.
+      - name: Compare with the approved images
+        if: ${{ !inputs.approve }}
+        env:
+          ROSIER_BIN: ${{ github.workspace }}/target/release/rosier
+          SPECS: ${{ steps.specs.outputs.paths }}
+        run: kago run --parallel 1 --artifacts-dir screens "${SPECS}"
+
+      - name: Approve new images
+        if: ${{ inputs.approve }}
+        env:
+          ROSIER_BIN: ${{ github.workspace }}/target/release/rosier
+          SPECS: ${{ steps.specs.outputs.paths }}
+        run: kago snapshot update --parallel 1 --artifacts-dir screens "${SPECS}"
+
+      # The images the approval added, changed or dropped, laid out as in the
+      # repository.
+      # Also after a failed scenario: the others' images are approved.
+      - name: Collect the approved images
+        if: ${{ inputs.approve && !cancelled() }}
+        run: |
+          out="${RUNNER_TEMP}/approved"
+          mkdir -p "${out}"
+          git ls-files -z --modified --others --exclude-standard -- tests/screens/__screens__ |
+            while IFS= read -r -d '' file; do
+              if [ -e "${file}" ]; then cp --parents -- "${file}" "${out}"; fi
+            done
+          git ls-files --deleted -- tests/screens/__screens__ > "${out}/deleted-files.txt"
+          [ -s "${out}/deleted-files.txt" ] || rm "${out}/deleted-files.txt"
+          find "${out}" -type f | sort
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: ${{ inputs.approve && !cancelled() }}
+        with:
+          name: screens-approved
+          path: ${{ runner.temp }}/approved
+          # Nothing to upload means the approval matched the committed images.
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
         with:
           name: screens
           path: screens

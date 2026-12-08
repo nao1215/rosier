@@ -1,4 +1,0 @@
-# The first screen, before any folder is added.
-onboarding
-wait 2000
-shot first-screen

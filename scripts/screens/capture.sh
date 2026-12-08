@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end screenshot tests: plays each flow in scripts/screens/flows with
-# real input (xdotool) against a release build of rosier (--features
-# devtools) and saves the screenshots the flow asks for.
+# Takes the README's pictures and recordings: plays each flow in
+# scripts/screens/readme with real input (xdotool) against a release build of
+# rosier (--features devtools) and saves the screenshots and recordings the
+# flow asks for. (The screenshot tests are kago specs in tests/screens.)
 #
 #   scripts/screens/capture.sh <rosier binary> <out dir> [flow name...]
 #
@@ -35,9 +36,10 @@ out=$(realpath -m "$2")
 shift 2
 root=$(cd "$(dirname "$0")/../.." && pwd)
 # ROSIER_SCREENS_LIB and ROSIER_SCREENS_FLOWS point at another library and
-# flows (the README pictures are taken this way, from real photos).
+# flows (scripts/screens/readme/README.md takes the README pictures from real
+# photos this way).
 lib="${ROSIER_SCREENS_LIB:-$root/tests/screens/library}"
-flowdir="${ROSIER_SCREENS_FLOWS:-$root/scripts/screens/flows}"
+flowdir="${ROSIER_SCREENS_FLOWS:-$root/scripts/screens/readme}"
 mkdir -p "$out"
 work=$(mktemp -d)
 # Only the processes started so far: "kill 0" would stop this script's

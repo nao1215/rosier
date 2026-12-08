@@ -1,0 +1,75 @@
+# The filmstrip over a picture: the pictures around it, the one under the
+# pointer the biggest; a click shows that picture at once; resting on an
+# end slides the strip as far as the list goes; off it, it centres again.
+version: '1'
+suite:
+  name: filmstrip
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: filmstrip
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: right
+      - key: right
+      - key: right
+      - key: enter
+      - move: [640, 400]
+      # The picture redrawn sharp for the pane first: shot while it was still the
+      # early decode, its edges came out a pixel different now and then.
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 400ms}
+      - shot: rest
+      - move: [640, 692]
+      - wait: {delay: 400ms}
+      - shot: magnified
+      # Onto the thumbnail two before the centre first: it grows under the
+      # pointer, and the click goes to it.
+      - move: [516, 692]
+      - wait: {delay: 400ms}
+      - click: [516, 692]
+      - shot: clicked
+      - move: [1100, 692]
+      - wait: {delay: 2500ms}
+      - shot: slid
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - shot: recentred
+      # Opened from the library's All view, the next picture after the last one
+      # of a folder is the first of the next folder, as the tiles go: shapes.svg
+      # is the last tile of library/, then comes the book in volumes/.
+      - key: esc
+      - key: end
+      - key: left
+      - key: enter
+      - key: i
+      - wait: {delay: 400ms}
+      - shot: last-of-folder
+      - key: right
+      - shot: next-folder

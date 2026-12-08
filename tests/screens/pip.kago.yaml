@@ -1,0 +1,73 @@
+# Picture in picture: the pane keeps playing in a small window while the
+# library is browsed, and a click sends another file to it.
+version: '1'
+suite:
+  name: pip
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: pip
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: right
+      - key: enter
+      - key: p
+      - wait: {delay: 1500ms}
+      - shot: open
+      # The small window is its own client, 512 x 288 at (384, 256): clicks on
+      # it go to the active window, in its own coordinates.
+      - click: [216, 44]
+        window: active
+      - wait: {delay: 1000ms}
+      - shot: sent
+      # The bar's buttons act on the pane in the small window.
+      # The small window's bar fades 2.5 s after the pointer last moved, and
+      # the next picture keeps rosier busy for about 1.5 s; with the idle and
+      # settling waits after the click and again before the shot, that passes
+      # 2.5 s. A small move after the picture has loaded starts the fade over,
+      # and the pointer ends on the button, as after the click.
+      - click: [270, 260]
+        window: active
+      - move: [272, 262]
+        window: active
+      - move: [270, 260]
+        window: active
+      - shot: next
+      - click: [238, 260]
+        window: active
+      - wait: {delay: 300ms}
+      - click: [238, 260]
+        window: active
+      - click: [206, 260]
+        window: active
+      - wait: {delay: 1000ms}
+      - click: [307, 260]
+        window: active
+      - wait: {delay: 1000ms}
+      - shot: library

@@ -1,0 +1,103 @@
+# The player bar of a video: seek, stars, favorite, volume and the keys.
+version: '1'
+suite:
+  name: controls
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: |
+        player 1
+        split 1
+        focused 0
+        pane-folder ${specdir}/library
+        file ${specdir}/library/clip.webm
+        shuffle 0
+        interval 5
+        volume 100
+        speed 1
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+  # Settling leaves the video out: it never holds still while it plays.
+  # Shots wait for rosier's idle file, which covers loading the video.
+  masks: [[0, 40, 1280, 680]]
+scenarios:
+  - name: controls
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      # A click on the seek bar jumps there; the heart, then three stars. The
+      # star opens to five when the pointer is on it, growing to the left over
+      # 150 ms in a video's bar: the click waits until it has settled, or it lands
+      # on whichever star passed under the pointer.
+      - click: [500, 759]
+      - click: [815, 759]
+      - move: [847, 759]
+      - wait: {delay: 600ms}
+      - click: [800, 759]
+      # Dragging the volume knob halfway down.
+      - move: [1050, 759]
+      - drag: [1050, 759, 1015, 759]
+      - wait: {delay: 400ms}
+      - shot: bar
+      # Play, then pause again; frame steps, speed, volume and mute by key.
+      # The seek bar moves while the video plays: no settling after these.
+      - click: [281, 759]
+        after_input: false
+      - wait: {delay: 600ms}
+      - click: [281, 759]
+        after_input: false
+      - key: period
+      - key: comma
+      - key: greater
+      - key: less
+      - key: backspace
+      - key: up
+      - key: down
+      - key: m
+      - key: m
+      - key: bracketright
+      - key: bracketleft
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: keys
+      # The wheel over the seek bar and the volume knob; chapters, the audio and
+      # subtitle keys, and F11 in and out of full screen. No shot: these run for
+      # coverage.
+      - wheel: [500, 759, 1]
+      - wheel: [500, 759, -1]
+      - wheel: [1015, 759, -1]
+      - wheel: [1015, 759, 1]
+      - key: pagedown
+      - key: pageup
+      - key: c
+      - key: a
+      - key: f11
+      - wait: {delay: 600ms}
+      - key: f11
+      - wait: {delay: 600ms}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

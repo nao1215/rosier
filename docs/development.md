@@ -1,10 +1,56 @@
-# Development benchmarks
+# Development
+
+## Screenshot tests
+
+The specs in `tests/screens` drive rosier with real keyboard and mouse input and compare each shot with the approved image in `tests/screens/__screens__`. They run with [kago](https://github.com/nao1215/kago) on a headless compositor with software rendering. The **Screenshots** workflow runs them on every pull request.
+
+To run them locally, install kago and its compositor:
+
+```sh
+go install github.com/nao1215/kago/cmd/kago@v0.2.0
+```
+
+```sh
+sudo apt-get install labwc xwayland wlr-randr mesa-vulkan-drivers fonts-noto-cjk
+```
+
+Build with devtools and point `ROSIER_BIN` at the binary. Run one spec, or the whole directory:
+
+```sh
+cargo build --release --locked --features devtools
+```
+
+```sh
+ROSIER_BIN=$PWD/target/release/rosier kago run tests/screens/player.kago.yaml
+```
+
+Each scenario indexes `tests/screens/library` into its own database and starts from an empty or a written session. A failing shot leaves its actual, approved and diff images under `.kago/`.
+
+Fonts and rendering differ between machines, so approve new images on the CI runner, not locally:
+
+```sh
+gh workflow run screens.yml --ref <branch> -f approve=true
+```
+
+Add `-f spec=<name>` to approve one spec. The run uploads the `screens-approved` artifact, laid out as in the repository. Look at the images, then copy them into the branch:
+
+```sh
+gh run download <run id> -n screens-approved -D /tmp/approved
+```
+
+```sh
+cp -R /tmp/approved/tests .
+```
+
+If the artifact holds `deleted-files.txt`, remove the images it names with `git rm`.
+
+## Benchmarks
 
 `scripts/bench/bench.py` compares opening files in different viewers using screenshots; `soak.py` exercises long sessions and samples memory. The **baseline bench** in `scripts/bench/ops/` measures rosier's GUI operations using timestamps inside the application. `rosier bench` remains the non-GUI scan/decode benchmark.
 
-## Operation latency locally
+### Operation latency locally
 
-Build with devtools and install the same headless dependencies as the screenshot workflow:
+Build with devtools and install the headless dependencies:
 
 ```sh
 sudo apt-get install libturbojpeg0-dev labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil python3-xlib fonts-noto-cjk
@@ -37,7 +83,7 @@ The runner alternates base/head order per flow and round. It prints and saves ta
 
 A `workflow_dispatch`-only workflow, **Operation latency**, accepts a PR number, resolves its head/base SHAs, builds both and runs the same A/B driver. Tables go to the summary and artifacts. The initial instrumentation PR needs to establish the baseline first: an uninstrumented base cannot supply GUI timestamps, and the workflow reports that explicitly.
 
-## Trace and flow contract
+### Trace and flow contract
 
 ```sh
 ROSIER_OPTRACE=/path/to/trace.jsonl target/release/rosier /path/to/photo.jpg
@@ -49,7 +95,7 @@ Readiness requires `busy_reason()` to be empty, the correct picture at sufficien
 
 The Linux runner supplies a monotonic epoch immediately before process creation, so startup includes launch and loader overhead. With `ROSIER_OPTRACE` alone, the portable fallback starts at the first statement of `main`; standalone tracing omits pre-main loader time.
 
-Flows accept the screenshot driver's `session`, `onboarding`, `key`, `click`, `move`, `drag`, `wheel`, `ctrlwheel`, `wait`, `idle`, `shot`, `record`, and `stop` steps. Additional directives:
+Flows accept `scripts/screens/capture.sh`'s `session`, `onboarding`, `key`, `click`, `move`, `drag`, `wheel`, `ctrlwheel`, `wait`, `idle`, `shot`, `record`, and `stop` steps. Additional directives:
 
 ```text
 library @LIB@/jpeg12

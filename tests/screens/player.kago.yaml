@@ -1,0 +1,141 @@
+# Opening a picture, the controls, zoom, and the split layouts.
+version: '1'
+suite:
+  name: player
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: player
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: right
+      - key: right
+      - key: right
+      - key: enter
+      - shot: single
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - shot: controls
+      # Resting on a button shows what it does.
+      - move: [777, 759]
+      - wait: {delay: 1500ms}
+      - shot: tooltip
+      # The fit button opens a menu of how the picture fills the pane.
+      - click: [578, 66]
+      - wait: {delay: 500ms}
+      - shot: fit-menu
+      # Stretch draws the picture over the whole pane, out of shape; then back to
+      # Fit for the shots after.
+      - click: [650, 181]
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: stretched
+      - click: [578, 66]
+      - wait: {delay: 500ms}
+      - click: [633, 117]
+      - move: [640, 400]
+      # I opens the info panel (file, size and the camera's Exif, if any).
+      - key: i
+      - wait: {delay: 400ms}
+      - shot: info
+      - key: i
+      # Off the pane, so the controls are hidden in every later shot.
+      - move: [900, 12]
+      - key: '0'
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The controls fade 2.5 s after the pointer last moved.
+      - wait: {delay: 3000ms}
+      - shot: actual-size
+      # Z keeps the actual-size view for the next picture.
+      - key: z
+      - key: right
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - shot: locked-next
+      - move: [900, 12]
+      - key: z
+      - key: '0'
+      - key: '2'
+      - shot: split-2-stacked
+      - key: '2'
+      - shot: split-2-side
+      # The empty pane picks its picture from the library.
+      - click: [960, 456]
+      - shot: picking-for-pane-2
+      - click: [888, 414]
+      - move: [900, 12]
+      # The controls fade 2.5 s after the pointer last moved.
+      - wait: {delay: 3000ms}
+      - shot: split-2-filled
+      # Y zooms and pans both panes together; the link in the toolbar lights up.
+      - key: y
+      - move: [640, 40]
+      - wait: {delay: 400ms}
+      - shot: synced
+      # Off the toolbar through the pane (leaving for the title bar alone does
+      # not tell rosier the pointer left the toolbar).
+      - move: [640, 400]
+      - move: [900, 12]
+      - key: y
+      # The controls fade 2.5 s after the pointer last moved.
+      - wait: {delay: 3500ms}
+      - key: '4'
+      - shot: split-4
+      - key: '1'
+      # The wheel goes to the next picture; Ctrl + wheel zooms around the pointer.
+      - wheel: [640, 400, 1]
+      - wheel: [640, 400, -3]
+        mods: [ctrl]
+      - shot: wheel-zoom
+      - key: esc
+      - shot: back-in-library
+      # The picture's bar: the slideshow interval, shuffle, the slideshow and the
+      # fade, each pressed twice so the setting ends as it began. No shot: these
+      # run for coverage.
+      - key: enter
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - click: [655, 759]
+      - click: [741, 759]
+      - click: [777, 759]
+      - click: [777, 759]
+      - click: [813, 759]
+      - click: [813, 759]
+      - click: [849, 759]
+      - click: [849, 759]
+      # Over pictures the shortcut sheet lists the player's keys, not a video's.
+      # The pointer leaves the bar first, so no tooltip shows behind the sheet.
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - key: question
+      - wait: {delay: 300ms}
+      - shot: help
+      - key: esc
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

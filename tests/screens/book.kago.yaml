@@ -1,0 +1,66 @@
+# A comic archive: one tile with a book mark and its page count, read as
+# a book (the cover alone, then two pages side by side, right to left).
+version: '1'
+suite:
+  name: book
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: book
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: end
+      - shot: tile
+      - key: enter
+      - shot: cover
+      - key: right
+      - shot: spread
+      # The book menu on the top bar.
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - click: [674, 66]
+      - wait: {delay: 500ms}
+      - shot: menu
+      - click: [674, 66]
+      - move: [900, 12]
+      # B: one page at a time.
+      - key: b
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 3000ms}
+      - shot: one-page
+      # Vertical scroll: the pages one under another, moved by the wheel.
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - click: [674, 66]
+      - wait: {delay: 500ms}
+      - click: [680, 213]
+      - wheel: [640, 400, 3]
+      - move: [900, 12]
+      - wait: {delay: 3000ms}
+      - shot: vertical

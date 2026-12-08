@@ -1,0 +1,53 @@
+# Taking a folder out of the library: the × on its sidebar row asks first,
+# saying the files stay and the stars and favorites go. Esc keeps it.
+version: '1'
+suite:
+  name: remove
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: remove
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - move: [120, 265]
+      - wait: {delay: 300ms}
+      - shot: x-on-hover
+      - click: [222, 265]
+      - wait: {delay: 300ms}
+      - shot: dialog
+      - key: esc
+      - wait: {delay: 300ms}
+      - shot: kept
+      # A subfolder's button is an eye: it hides the folder (Hidden folders shows
+      # it again), with nothing to confirm.
+      - move: [120, 299]
+      - wait: {delay: 300ms}
+      - move: [222, 299]
+      - wait: {delay: 1500ms}
+      - shot: sub-hide
