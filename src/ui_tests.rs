@@ -874,6 +874,9 @@ fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
     }
     let in_view = h.read(|r| r.thumbs.visible.clone());
     assert!(!in_view.contains(&first.unwrap()), "scrolled away from the selection");
+    // Ctrl+F is not F: it leaves the selection where it is.
+    h.keys("ctrl-f");
+    assert_eq!(h.read(|r| r.selected), first);
     // An arrow first selects a tile in view.
     h.keys("down");
     let sel = h.read(|r| r.selected.unwrap());
@@ -2080,6 +2083,12 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     h.update(|r, _| r.layout_open = true);
     h.keys("escape");
     assert_eq!(h.read(|r| (r.layout_open, r.screen)), (false, Screen::Split));
+    // A speed menu left set from a video that ended (a picture shows now) is
+    // not open: the keys still work.
+    h.update(|r, _| r.speed_menu = Some(0));
+    let before = h.read(|r| r.panes[0].current());
+    h.keys("right");
+    assert_ne!(h.read(|r| r.panes[0].current()), before);
 }
 
 #[gpui::test]

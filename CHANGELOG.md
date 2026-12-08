@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- With a menu open (language, fit, book, speed, tracks, panes), Down and Enter no longer act behind it: in the library they moved the selection and opened a picture. Scrolled away from the selection with the wheel, the first F, Enter or Ctrl+1 to 5 selects a tile in view, as the arrows do, instead of acting on the file off screen.
+- With a menu open (language, fit, book, speed, tracks, panes), Down and Enter no longer act behind it: in the library they moved the selection and opened a picture. Scrolled away from the selection with the wheel, the first F, Enter, Ctrl+1 to 5 or Ctrl+0 selects a tile in view, as the arrows do, instead of acting on the file off screen.
 - A picture edited by another program (its date taken changed, say) has its date taken read again on the next scan, so sorting by date taken follows it; the old date stayed for good, and a picture first read without a date stayed without one.
 - Pressing the library's scroll bar a few pixels beside its thin thumb grabs the thumb, as pressing on it does; it counted as a click on the track and jumped the list.
 - On the first screen, dropping pictures or videos from several folders lists each of their folders; only the first file's folder was listed. The drop area says that a dropped file brings its folder. A subfolder's button in the sidebar is an eye with a tooltip, since it hides the folder; it was the same × as the source's, which removes a folder from the library after asking.

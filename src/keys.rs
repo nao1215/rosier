@@ -59,8 +59,8 @@ impl Rosier {
         // The library scrolled away from the selection: the first F, Enter
         // or Ctrl+digit selects a tile in view (as the arrows do), so it
         // never acts on a file off screen.
-        let acts_on_selection =
-            key == "f" || key == "enter" || (mods.control && key.parse::<u8>().is_ok_and(|n| n <= 5));
+        let acts_on_selection = (!mods.modified() && (key == "f" || key == "enter"))
+            || (mods.control && key.parse::<u8>().is_ok_and(|n| n <= 5));
         if self.screen == Screen::Browse && acts_on_selection && self.select_in_view() {
             cx.notify();
             return;
