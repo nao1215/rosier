@@ -47,6 +47,25 @@ pub const FADE: Duration = Duration::from_millis(350);
 /// Player controls fade out after this long without pointer movement.
 pub const CONTROLS_IDLE: Duration = Duration::from_millis(2500);
 
+/// How long the controls stay after the pointer last moved: CONTROLS_IDLE,
+/// or in a devtools build ROSIER_CONTROLS_IDLE_MS. The screenshot tests set
+/// it long, so a shot of the controls taken on a slow runner still finds
+/// them up, and wait well past it for the shots without them.
+pub fn controls_idle() -> Duration {
+    #[cfg(feature = "devtools")]
+    {
+        static IDLE: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+        *IDLE.get_or_init(|| {
+            std::env::var("ROSIER_CONTROLS_IDLE_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .map_or(CONTROLS_IDLE, Duration::from_millis)
+        })
+    }
+    #[cfg(not(feature = "devtools"))]
+    CONTROLS_IDLE
+}
+
 /// For the screenshot tests (tests/screens): keeps ROSIER_BUSY_FILE
 /// saying "busy" or "idle", so a step can wait until rosier has settled.
 #[cfg(feature = "devtools")]
@@ -692,7 +711,7 @@ impl Rosier {
             self.panes[i].auto_step_next = true;
             self.advance(i, 1, cx);
         }
-        if self.controls_shown && self.pointer_moved_at.elapsed() >= CONTROLS_IDLE {
+        if self.controls_shown && self.pointer_moved_at.elapsed() >= controls_idle() {
             changed = true;
         }
         if changed {
@@ -2145,7 +2164,7 @@ impl Rosier {
             // Or on the bar: a button's tooltip must not vanish with it.
             || self.bar_hover == Some(ix) && self.hover_pane == Some(ix)
             || self.hover_pane == Some(ix)
-                && (self.pointer_moved_at.elapsed() < CONTROLS_IDLE
+                && (self.pointer_moved_at.elapsed() < controls_idle()
                     || self.panes.get(ix).is_some_and(|p| p.drag.is_some()))
     }
 
