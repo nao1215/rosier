@@ -47,10 +47,16 @@ scenarios:
       - wait: {delay: 1000ms}
       - shot: sent
       # The bar's buttons act on the pane in the small window.
-      # No extra pause before the shot: the small window's bar fades 2.5 s
-      # after the pointer last moved, and kago's settling and the idle file
-      # already wait for the next picture.
+      # The small window's bar fades 2.5 s after the pointer last moved, and
+      # the next picture keeps rosier busy for about 1.5 s; with the idle and
+      # settling waits after the click and again before the shot, that passes
+      # 2.5 s. A small move after the picture has loaded starts the fade over,
+      # and the pointer ends on the button, as after the click.
       - click: [270, 260]
+        window: active
+      - move: [272, 262]
+        window: active
+      - move: [270, 260]
         window: active
       - shot: next
       - click: [238, 260]
