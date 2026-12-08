@@ -37,8 +37,9 @@ impl PipView {
             app.defer(move |app| {
                 r.update(app, |this, cx| {
                     this.pip = None;
+                    // Back to a library alone: as if the player were left.
                     if this.screen != crate::app::Screen::Split {
-                        this.pause_videos();
+                        this.leave_player();
                     }
                     cx.notify();
                 });
