@@ -1664,7 +1664,7 @@ fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     let w = h.read(|r| r.panes[0].rect.2);
-    assert_eq!(crate::ui_controls::bar_fits(false, false, w).0, false, "{w} px: the slideshow's controls go");
+    assert!(!crate::ui_controls::bar_fits(false, false, w).0, "{w} px: the slideshow's controls go");
     for (open, name) in [(true, "bar"), (false, "top")] {
         h.update(|r, cx| {
             if open {
