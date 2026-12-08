@@ -159,8 +159,9 @@ jobs:
 
       # The images the approval added, changed or dropped, laid out as in the
       # repository.
+      # Also after a failed scenario: the others' images are approved.
       - name: Collect the approved images
-        if: ${{ inputs.approve }}
+        if: ${{ inputs.approve && !cancelled() }}
         run: |
           out="${RUNNER_TEMP}/approved"
           mkdir -p "${out}"
@@ -173,7 +174,7 @@ jobs:
           find "${out}" -type f | sort
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ inputs.approve }}
+        if: ${{ inputs.approve && !cancelled() }}
         with:
           name: screens-approved
           path: ${{ runner.temp }}/approved
@@ -181,7 +182,7 @@ jobs:
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ failure() && !inputs.approve }}
+        if: ${{ failure() }}
         with:
           name: screens
           path: screens

@@ -39,7 +39,11 @@ scenarios:
       - move: [905, 14]
       - move: [900, 12]
       - key: home
+      # The video plays on, its time in the bar too: rosier's idle file says
+      # when it has opened, not the pixels.
       - key: enter
+        after_input: false
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: pagedown
       - wait: {delay: 800ms}
       - shot: next
