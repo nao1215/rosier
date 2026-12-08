@@ -12,6 +12,11 @@ pub struct Assets;
 /// The app icon, drawn on the first screen and written for the desktop menu.
 pub const APP_ICON_PNG: &[u8] = include_bytes!("../assets/rosier-1024.png");
 
+/// The app icon already scaled for the sizes the window draws it at: the
+/// 1024 px master takes a frame's time to decode and shrink.
+pub const APP_ICON_SMALL: [(u32, &[u8]); 2] =
+    [(36, include_bytes!("../assets/rosier-36.png")), (128, include_bytes!("../assets/rosier-128.png"))];
+
 fn bytes(path: &str) -> Option<&'static [u8]> {
     Some(match path {
         "icons/book.svg" => include_bytes!("../assets/icons/book.svg"),

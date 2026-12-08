@@ -429,8 +429,16 @@ pub(crate) fn app_icon(size: u32) -> Option<std::sync::Arc<gpui::RenderImage>> {
     if let Some((_, i)) = icons.iter().find(|(s, _)| *s == size) {
         return i.clone();
     }
-    let made = image::load_from_memory(crate::assets::APP_ICON_PNG).ok().map(|master| {
-        let mut rgba = master.resize_exact(size, size, image::imageops::FilterType::Lanczos3).into_rgba8();
+    // The library's first screen draws it: a pre-scaled copy decodes in
+    // microseconds, where shrinking the master took longer than a frame.
+    let small = crate::assets::APP_ICON_SMALL.iter().find(|(s, _)| *s == size).map(|(_, b)| *b);
+    let made = image::load_from_memory(small.unwrap_or(crate::assets::APP_ICON_PNG)).ok().map(|master| {
+        let master = if master.width() == size {
+            master
+        } else {
+            master.resize_exact(size, size, image::imageops::FilterType::Lanczos3)
+        };
+        let mut rgba = master.into_rgba8();
         for p in rgba.pixels_mut() {
             p.0.swap(0, 2);
         }

@@ -598,6 +598,27 @@ fn the_rows_past_the_screen_are_asked_for_ahead(cx: &mut TestAppContext) {
     assert_eq!(seen, expect, "below first, nearest first, then above");
 }
 
+/// While a tile on screen still waits for its thumbnail, nothing past the
+/// screen is asked for: made alongside, the rows ahead slowed a folder's
+/// first screen.
+#[gpui::test]
+fn the_rows_ahead_wait_for_the_screen(cx: &mut TestAppContext) {
+    let dir = TempDir::new("thumbs-ahead-wait");
+    let lib = long_library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![lib]);
+    h.update(|r, _| r.list.scroll_to(ListOffset { item_ix: 10, offset_in_item: px(0.0) }));
+    h.settle();
+    let (on_screen, wanted) = h.update(|r, _| {
+        drop(r.thumbs.clear());
+        r.thumbs.begin_frame();
+        let first = r.rows.rows[(r.scroll_top() / r.cell_w.max(1.0)).floor() as usize][0];
+        r.thumbs.saw(first);
+        r.want_rows_ahead();
+        (first, r.thumbs.wanted.iter().copied().collect::<Vec<_>>())
+    });
+    assert_eq!(wanted, vec![on_screen], "only the tile on screen is asked for");
+}
+
 /// The sidebar keeps its scroll position across a visit to the viewer.
 #[gpui::test]
 fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {

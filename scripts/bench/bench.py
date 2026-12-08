@@ -10,7 +10,8 @@ Example: bench.py open.json 10 "rosier|rosier {}|photo-12mp.jpg|open" "qimgv|qim
 The screen is captured with grim every frame; a run ends when nothing has
 changed for 2 s, and its time is the first capture equal to the final one.
 The memory of a run is the most its processes (the viewer and anything it
-starts) held at once, in MB of resident memory, read from /proc every frame.
+starts) held at once, in MB of proportional set size (PSS: a page shared by
+several of them counts once in all), read from /proc every frame.
 A run still changing (or still empty) after 30 s (a picture) or 180 s (a
 folder) is recorded as null; after two in a row that viewer's remaining runs
 are skipped.
@@ -57,7 +58,10 @@ def shot(wenv):
     return a[::4, ::4].astype(np.int16)
 
 def group_rss_mb(pgid):
-    """Resident memory of every process in process group `pgid`, in MB."""
+    """Memory of every process in process group `pgid`, in MB: the sum of
+    their proportional set sizes (PSS). Summing resident sizes counted each
+    shared library and GPU mapping once per process, so a viewer that
+    decodes in helper processes looked several times its real size."""
     total = 0
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
@@ -65,10 +69,14 @@ def group_rss_mb(pgid):
         try:
             with open(f"/proc/{pid}/stat") as f:
                 fields = f.read().rsplit(")", 1)[1].split()
-            # After the command: state, ppid, pgrp, ...; rss is field 24.
+            # After the command: state, ppid, pgrp, ...
             if int(fields[2]) != pgid:
                 continue
-            total += int(fields[21]) * os.sysconf("SC_PAGE_SIZE")
+            with open(f"/proc/{pid}/smaps_rollup") as f:
+                for line in f:
+                    if line.startswith("Pss:"):
+                        total += int(line.split()[1]) << 10
+                        break
         except (OSError, IndexError, ValueError):
             continue
     return total / (1 << 20)

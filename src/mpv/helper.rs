@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Condvar, Mutex, mpsc};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
@@ -22,6 +22,23 @@ pub(crate) const ARG: &str = "--internal-mpv-helper";
 // idle helpers cost no CPU and are created only when actually needed.
 const HELPERS: usize = 8;
 static POOL: Pool = Pool::new(HELPERS);
+/// How long a spare helper may sit unused. Each holds 30-80 MB: a folder of
+/// HEIC thumbnails starts several, and they outlived the burst for good.
+const IDLE: Duration = Duration::from_secs(20);
+
+/// Lets spare helpers go once they have sat for `IDLE`, keeping the last
+/// one used so the next HEIC or AVIF opens without a start-up.
+fn start_reaper() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let _ = std::thread::Builder::new().name("mpv-reaper".into()).spawn(|| {
+            loop {
+                std::thread::sleep(IDLE / 4);
+                POOL.reap(Instant::now());
+            }
+        });
+    });
+}
 
 #[cfg(test)]
 thread_local! {
@@ -41,6 +58,7 @@ fn deadline(probe: bool) -> Duration {
 
 pub(super) fn grab(path: &Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
     let request = Request::Grab { path: path.into(), start: start.into(), max_long, viewer };
+    start_reaper();
     match POOL.call(request, deadline(false))? {
         Some(reply) => match reply.result()? {
             Reply::Image(image, full) => Ok((image, full)),
@@ -51,6 +69,7 @@ pub(super) fn grab(path: &Path, start: &str, max_long: u32, viewer: bool) -> Res
 }
 
 pub(super) fn probe_duration(path: &Path) -> Result<f64> {
+    start_reaper();
     match POOL.call(Request::Probe(path.into()), deadline(true))? {
         Some(reply) => match reply.result()? {
             Reply::Duration(seconds) => Ok(seconds),
@@ -204,7 +223,8 @@ impl Drop for Helper {
 
 struct State {
     count: usize,
-    idle: Vec<Helper>,
+    /// Spare helpers with when each was last used, oldest first.
+    idle: Vec<(Helper, Instant)>,
 }
 
 struct Pool {
@@ -221,7 +241,7 @@ impl Pool {
     fn acquire(&self) -> Lease<'_> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         loop {
-            if let Some(helper) = state.idle.pop() {
+            if let Some((helper, _)) = state.idle.pop() {
                 return Lease { pool: self, helper: Some(helper) };
             }
             if state.count < self.limit {
@@ -264,6 +284,24 @@ impl Pool {
     }
 }
 
+impl Pool {
+    /// Ends the spare helpers unused for `IDLE` at `now`, all but the newest.
+    fn reap(&self, now: Instant) {
+        let gone: Vec<Helper> = {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let spare = state.idle.len().saturating_sub(1);
+            let old = state.idle[..spare].iter().take_while(|(_, at)| now.duration_since(*at) >= IDLE).count();
+            state.count -= old;
+            state.idle.drain(..old).map(|(h, _)| h).collect()
+        };
+        if !gone.is_empty() {
+            self.available.notify_all();
+        }
+        // Killed and waited for outside the lock.
+        drop(gone);
+    }
+}
+
 struct Lease<'a> {
     pool: &'a Pool,
     helper: Option<Helper>,
@@ -273,7 +311,7 @@ impl Drop for Lease<'_> {
     fn drop(&mut self) {
         let mut state = self.pool.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(helper) = self.helper.take() {
-            state.idle.push(helper);
+            state.idle.push((helper, Instant::now()));
         } else {
             state.count -= 1;
         }
@@ -289,7 +327,7 @@ mod tests {
 
     fn ping(pool: &Pool) -> u32 {
         assert!(matches!(pool.call(Request::Sleep(0), Duration::from_secs(5)).unwrap(), Some(Reply::Duration(0.0))));
-        pool.state.lock().unwrap().idle[0].child.id()
+        pool.state.lock().unwrap().idle[0].0.child.id()
     }
 
     #[test]
@@ -312,6 +350,29 @@ mod tests {
             let next = ping(&pool);
             assert_ne!(next, previous);
             previous = next;
+        }
+    }
+
+    #[test]
+    fn spare_helpers_go_after_sitting_idle_but_the_last_one_stays() {
+        let pool = Pool::new(3);
+        std::thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| pool.call(Request::Sleep(200), Duration::from_secs(5)).unwrap());
+            }
+        });
+        let pids: Vec<u32> = pool.state.lock().unwrap().idle.iter().map(|(h, _)| h.child.id()).collect();
+        assert_eq!(pids.len(), 3);
+        pool.reap(Instant::now());
+        assert_eq!(pool.state.lock().unwrap().idle.len(), 3, "nothing has sat long enough yet");
+        pool.reap(Instant::now() + IDLE);
+        let state = pool.state.lock().unwrap();
+        assert_eq!((state.idle.len(), state.count), (1, 1));
+        assert_eq!(state.idle[0].0.child.id(), pids[2], "the last one used stays");
+        #[cfg(unix)]
+        for &pid in &pids[..2] {
+            // SAFETY: signal 0 only checks whether the PID still exists.
+            assert_eq!(unsafe { libc::kill(pid as i32, 0) }, -1, "the spare helper was reaped");
         }
     }
 

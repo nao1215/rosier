@@ -871,7 +871,9 @@ impl Rosier {
     pub(crate) fn want_rows_ahead(&mut self) {
         let h = self.cell_w.max(1.0);
         let n = self.rows.rows.len();
-        if n == 0 {
+        // Tiles on screen still waiting come first: made alongside them,
+        // the rows ahead slowed a folder's first screen by a tenth.
+        if n == 0 || !self.thumbs.wanted.is_empty() {
             return;
         }
         let top = self.scroll_top();
