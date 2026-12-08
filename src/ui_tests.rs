@@ -1719,6 +1719,39 @@ fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.focused), 0);
 }
 
+/// The bottom bar stays up while the pointer rests on it, as the top bar
+/// does: hiding it took a button's tooltip away while it was being read.
+/// Off the bar, it hides once the pointer has rested.
+#[gpui::test]
+fn the_bar_stays_up_under_the_pointer(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    let rest = |h: &mut Harness| {
+        h.update(|r, cx| {
+            r.pointer_moved_at = std::time::Instant::now() - crate::app::CONTROLS_IDLE;
+            cx.notify();
+        });
+        h.settle();
+        h.read(|r| r.controls_visible(0))
+    };
+    // Over the picture first: the bar comes up, then the pointer goes onto
+    // it (16 px off the bottom, 48 px tall), low enough to miss the star in
+    // its middle, which opens a row of its own.
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
+    h.settle();
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph - 21.0)), None, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.bar_hover), Some(0), "the pointer is on the bar");
+    assert!(rest(&mut h), "resting on the bar keeps it up");
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.bar_hover), None);
+    assert!(!rest(&mut h), "resting off the bar hides it");
+}
+
 /// The filmstrip over a picture: clicking a thumbnail shows that picture,
 /// and the strip follows it.
 /// A narrow window keeps every control: what the bars have no room for is

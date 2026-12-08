@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The bar at the bottom of the viewer stays up while the pointer rests on it, as the top bar does. It hid after 2.5 s even with the pointer on a button, taking the button's tooltip with it.
 - A folder's first screen of thumbnails is about a fifth faster again (0.25 s back to 0.20 s for 20,000 photos): the rows past the screen are made only once every tile on it has its thumbnail, instead of alongside them, and the app icon by the sponsor button comes pre-scaled instead of being shrunk from 1024 px on the first frame.
 - The helper processes that read HEIC, AVIF and JPEG XL files and video frames no longer stay for good after a burst: a spare one ends after 20 s unused, all but the last one used, each giving back 30 to 80 MB.
 - Taking the last favorite out while it shows from Favorites no longer leaves the picture on screen with a counter of "1 / 0": the pane empties, and with nothing left in any pane the library opens. Page Up and Page Down over a video without chapters go to the previous or next file, as over a picture, and the shortcut sheet says so; they did nothing. A view kept for the next picture (Z, or zoom and pan in sync) no longer leaves a smaller picture panned off the pane, zoomed in or not, and dragging a synced pane no longer pans the other one past its picture's edges.

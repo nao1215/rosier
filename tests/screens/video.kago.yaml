@@ -15,6 +15,9 @@ app:
     LANGUAGE: en
     ROSIER_DB: '${workdir}/data/rosier.db'
     ROSIER_BUSY_FILE: '${workdir}/busy'
+    # The controls stay 6 s after the pointer moves (2.5 s in use), so
+    # a shot of them is not lost to a slow runner; see controls_idle.
+    ROSIER_CONTROLS_IDLE_MS: '6000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
   fixtures:
@@ -65,8 +68,12 @@ scenarios:
       - wait: {delay: 300ms}
       - shot: speed-menu
       # Esc closes the menu only; then the sheet lists the video's keys too.
+      # The pointer leaves the bar (which stays up under it) and the pane,
+      # and the controls fade (6 s, ROSIER_CONTROLS_IDLE_MS) before the sheet.
       - key: esc
-      - wait: {delay: 300ms}
+      - move: [640, 400]
+      - move: [900, 12]
+      - wait: {delay: 6500ms}
       - key: question
       - wait: {delay: 300ms}
       - shot: help
