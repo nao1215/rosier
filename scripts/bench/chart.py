@@ -68,15 +68,17 @@ fig.text(0.01, 0.01, "Seconds from launching with the file to the picture on scr
 fig.tight_layout(rect=(0, 0.06, 1, 1))
 fig.savefig(f"{OUT}/bench-open.png", transparent=True, dpi=180)
 
-fig, axs = plt.subplots(1, 4, figsize=(13, 5.0), sharey=False)
-cases = [("photo-12mp.png", "PNG"), ("photo-12mp.tiff", "TIFF"), ("photo-12mp.webp", "WebP"), ("photo-12mp.avif", "AVIF")]
-xmax = max(m for f, _ in cases for k, v in o[f].items()
-           if k in NAMES and k not in CANT_OPEN.get(f, {}) and (m := median(v)) is not None) * 1.3
-for ax, (f, title) in zip(axs, cases):
-    panel(ax, f"12 MP {title}", o[f], xmax, CANT_OPEN.get(f, {}))
-fig.text(0.01, 0.01, "The same 12 MP photo in other formats: seconds from launching with the file to the picture on screen; median of 10.", fontsize=8.5, color=INK)
-fig.tight_layout(rect=(0, 0.06, 1, 1))
-fig.savefig(f"{OUT}/bench-formats.png", transparent=True, dpi=180)
+# The other formats are measured only when open.json has them (run-all).
+if all(f in o for f in CANT_OPEN):
+    fig, axs = plt.subplots(1, 4, figsize=(13, 5.0), sharey=False)
+    cases = [("photo-12mp.png", "PNG"), ("photo-12mp.tiff", "TIFF"), ("photo-12mp.webp", "WebP"), ("photo-12mp.avif", "AVIF")]
+    xmax = max(m for f, _ in cases for k, v in o[f].items()
+               if k in NAMES and k not in CANT_OPEN.get(f, {}) and (m := median(v)) is not None) * 1.3
+    for ax, (f, title) in zip(axs, cases):
+        panel(ax, f"12 MP {title}", o[f], xmax, CANT_OPEN.get(f, {}))
+    fig.text(0.01, 0.01, "The same 12 MP photo in other formats: seconds from launching with the file to the picture on screen; median of 10.", fontsize=8.5, color=INK)
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    fig.savefig(f"{OUT}/bench-formats.png", transparent=True, dpi=180)
 
 # Memory: the most the viewer's processes held at once while showing it.
 m = json.load(open(f"{B}/open.json"))["mem"]["open"]
