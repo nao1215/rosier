@@ -11,7 +11,7 @@ use gpui::{
     WindowHandle, WindowOptions, div, prelude::*, px, size,
 };
 
-use crate::app::{CONTROLS_IDLE, Rosier};
+use crate::app::{Rosier, controls_idle};
 use crate::assets::Icon;
 use crate::pane;
 use crate::ui::icon;
@@ -21,7 +21,7 @@ const TITLE: &str = "Rosier PiP";
 pub struct PipView {
     rosier: Entity<Rosier>,
     /// Pointer over the window, and when it last moved: the bar shows while
-    /// both hold and hides after CONTROLS_IDLE, like the main player.
+    /// both hold and hides after controls_idle(), like the main player.
     hovered: bool,
     moved_at: std::time::Instant,
     /// Takes the keys while the window has the focus.
@@ -55,7 +55,7 @@ impl PipView {
                 cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
                 let alive = this
                     .update(cx, |this, cx| {
-                        if this.hovered && this.moved_at.elapsed() >= CONTROLS_IDLE {
+                        if this.hovered && this.moved_at.elapsed() >= controls_idle() {
                             cx.notify();
                         }
                     })
@@ -108,7 +108,7 @@ impl Render for PipView {
             grid_rows.push(div().flex().flex_row().children(cells));
         }
 
-        let show_bar = self.hovered && self.moved_at.elapsed() < CONTROLS_IDLE;
+        let show_bar = self.hovered && self.moved_at.elapsed() < controls_idle();
         let rosier = self.rosier.clone();
         let act = move |f: fn(&mut Rosier, usize, &mut Context<Rosier>)| {
             let rosier = rosier.clone();
@@ -225,7 +225,7 @@ impl Render for PipView {
                 cx.notify();
             }))
             .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, cx| {
-                let was = this.hovered && this.moved_at.elapsed() < CONTROLS_IDLE;
+                let was = this.hovered && this.moved_at.elapsed() < controls_idle();
                 this.hovered = true;
                 this.moved_at = std::time::Instant::now();
                 if !was {

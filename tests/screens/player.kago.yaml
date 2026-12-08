@@ -15,6 +15,9 @@ app:
     LANGUAGE: en
     ROSIER_DB: '${workdir}/data/rosier.db'
     ROSIER_BUSY_FILE: '${workdir}/busy'
+    # The controls stay 6 s after the pointer moves (2.5 s in use), so
+    # a shot of them is not lost to a slow runner; see controls_idle.
+    ROSIER_CONTROLS_IDLE_MS: '6000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
   fixtures:
@@ -69,8 +72,8 @@ scenarios:
       - move: [900, 12]
       - key: '0'
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # The controls fade 2.5 s after the pointer last moved.
-      - wait: {delay: 3000ms}
+      # The controls fade 6 s after the pointer last moved (ROSIER_CONTROLS_IDLE_MS).
+      - wait: {delay: 6500ms}
       - shot: actual-size
       # Z keeps the actual-size view for the next picture.
       - key: z
@@ -90,8 +93,8 @@ scenarios:
       - shot: picking-for-pane-2
       - click: [888, 414]
       - move: [900, 12]
-      # The controls fade 2.5 s after the pointer last moved.
-      - wait: {delay: 3000ms}
+      # The controls fade 6 s after the pointer last moved (ROSIER_CONTROLS_IDLE_MS).
+      - wait: {delay: 6500ms}
       - shot: split-2-filled
       # Y zooms and pans both panes together; the link in the toolbar lights up.
       - key: y
@@ -103,8 +106,8 @@ scenarios:
       - move: [640, 400]
       - move: [900, 12]
       - key: y
-      # The controls fade 2.5 s after the pointer last moved.
-      - wait: {delay: 3500ms}
+      # The controls fade 6 s after the pointer last moved (ROSIER_CONTROLS_IDLE_MS).
+      - wait: {delay: 6500ms}
       - key: '4'
       - shot: split-4
       - key: '1'
