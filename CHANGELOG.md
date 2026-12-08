@@ -6,8 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- On the first screen, Enter presses the button that wears its keycap: "Add folder…" until a folder is listed, then "Open".
+- In vertical scroll, Ctrl + wheel and Ctrl + plus or minus make the column of pages wider or narrower, up to the pane's width. The width holds while the book stays open, and the page in the middle of the pane stays there.
+- A pane too narrow for its whole player bar keeps the rest in a "…" menu at the end of the bar, and a narrow window's top bar does the same with the view settings, sync and picture in picture. They used to be left out.
+- A video's keys say what they did, for a moment, where the position note shows: the speed ("1.5×"), the volume or that it is muted, the subtitle or audio track picked with C or A by name, and the chapter Page Up or Down goes to.
+- The language menu starts with "Follow the system", which forgets the language chosen before and goes back to the system's.
+- Ctrl+0 says whose stars it took off, in the status bar or over the pane. The fit menu shows the 0 key beside Actual size.
+- The picture in picture window takes Space (play or pause) and Left and Right (previous or next) for the focused pane.
+
 ### Changed
 
+- In a book read right to left, Left turns to the next page and Right back, and the bar's previous and next buttons follow; Page Down and Space stay next whatever the direction. The shortcut sheet says which way the arrows go.
+- With shuffle on, Left goes back through the pictures in the order they were shown, and Right then forward through them again. It used to step to the picture before in the list, which had not been shown. Past the first one shown, Left picks another at random.
+- In the library, Page Up and Page Down move the view by as many rows as the selection, so the selected tile keeps its height on screen.
+- The first sort button names each list's own order: Path, Added (favorites), Most stars (rated) or Recent (videos to continue). It said Name everywhere.
+- The button at the bottom of the sidebar shows rosier's icon instead of a heart, with the tooltip "About rosier · Support". The fade button's tooltip says it applies to every pane.
 - The banner shown while picking a file for a pane says what happens: the file opens in that pane and steps on through the list shown, which may span folders (it said it would play the file's folder). The remove dialog and `rosier remove --help` also name the files hidden one by one among what is forgotten. In Japanese, Space reads 一時停止 (pause) rather than 停止, and actual size is 実寸 everywhere.
 - A file the viewer cannot show says why under "Can't open this file" (it read "Can't play this file", also for pictures): it is no longer there, there is no permission to read it, a video with no libmpv on the system to play it, or its contents could not be read (a damaged file, or a format rosier does not read), with the file's name below; the picture before it no longer stays on screen. A file in a folder that can no longer be read stays in the list, said to be unreadable, instead of being taken for deleted.
 - The library's status bar names the selected file and its size, so moving with the keys shows what is selected without hovering the tile; and it says "Checking folders…" while folders are being read, so a folder just added does not look empty or failed while its files come in. A long name is cut short rather than pushing the sort and tile-size controls off the bar.
