@@ -67,12 +67,15 @@ scenarios:
       # Opened from the library's All view, the next picture after the last one
       # of a folder is the first of the next folder, as the tiles go: shapes.svg
       # is the last tile of library/, then comes the book in volumes/.
+      # Off the pane, and the controls fade (6 s, ROSIER_CONTROLS_IDLE_MS):
+      # the shot is of the details, not of how long the steps took.
       - key: esc
+      - move: [900, 12]
       - key: end
       - key: left
       - key: enter
       - key: i
-      - wait: {delay: 400ms}
+      - wait: {delay: 6500ms}
       - shot: last-of-folder
       - key: right
       - shot: next-folder
