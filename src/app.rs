@@ -1742,6 +1742,9 @@ impl Rosier {
         let found = current.as_ref().and_then(|p| items.iter().position(|&k| self.lib.entries[k].path == *p));
         let pane = &mut self.panes[ix];
         let pos = found.unwrap_or(pane.pos).min(items.len().saturating_sub(1));
+        if pane.items != items {
+            pane.forget_shuffle_history();
+        }
         pane.items = items;
         // An open book's entry moved with it, or went.
         if pane.book.is_some() {

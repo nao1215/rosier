@@ -149,6 +149,11 @@ pub struct Pane {
     /// With shuffle on, the position the next step forward goes to, picked
     /// early so that picture can be decoded ahead.
     upcoming: Option<usize>,
+    /// With shuffle on, the positions shown before, the latest last: Left
+    /// goes back through them. Kept in memory only.
+    shuffle_back: Vec<usize>,
+    /// Where Right goes again after going back with Left, the nearest last.
+    shuffle_ahead: Vec<usize>,
     /// Audio and subtitle tracks of the playing video.
     pub tracks: Vec<crate::mpv::Track>,
     /// Chapter start times of the playing video, in seconds.
@@ -304,6 +309,8 @@ impl Pane {
             full: (0, 0),
             ready: Vec::new(),
             upcoming: None,
+            shuffle_back: Vec::new(),
+            shuffle_ahead: Vec::new(),
             tracks: Vec::new(),
             chapters: Vec::new(),
             seek_hover: None,
@@ -417,18 +424,55 @@ impl Pane {
     }
 
     /// Moves `delta` items along, wrapping at either end. With shuffle on, a
-    /// step forward jumps to any other item.
+    /// step forward jumps to any other item, and a step back goes back
+    /// through what was shown, in the order it was shown; past the first of
+    /// those, to another item picked at random.
     pub fn step(&mut self, delta: isize, rng: &mut Rng) {
         let n = self.items.len();
         if n == 0 {
             return;
         }
-        self.pos = if self.shuffle && delta > 0 && n > 1 {
-            self.peek_next(rng).unwrap_or(0)
-        } else {
-            (self.pos as isize + delta).rem_euclid(n as isize) as usize
-        };
+        if !self.shuffle || n == 1 {
+            self.forget_shuffle_history();
+            self.pos = (self.pos as isize + delta).rem_euclid(n as isize) as usize;
+        } else if delta > 0 {
+            let to = self.peek_next(rng).unwrap_or(0);
+            if self.shuffle_ahead.last() == Some(&to) {
+                self.shuffle_ahead.pop();
+            } else {
+                self.shuffle_ahead.clear();
+            }
+            self.remember_shown();
+            self.pos = to;
+        } else if delta < 0 {
+            let pos = self.pos;
+            let back = loop {
+                match self.shuffle_back.pop() {
+                    Some(b) if b < n && b != pos => break b,
+                    Some(_) => {}
+                    None => break (pos + 1 + rng.below(n - 1)) % n,
+                }
+            };
+            self.shuffle_ahead.push(pos);
+            self.pos = back;
+        }
         self.upcoming = None;
+    }
+
+    /// Notes the item on screen in the shuffle's history, keeping the last
+    /// thousand.
+    fn remember_shown(&mut self) {
+        const KEEP: usize = 1000;
+        if self.shuffle_back.len() >= KEEP {
+            self.shuffle_back.drain(..self.shuffle_back.len() + 1 - KEEP);
+        }
+        self.shuffle_back.push(self.pos);
+    }
+
+    /// Forgets where shuffle went (the list it went through changed).
+    pub fn forget_shuffle_history(&mut self) {
+        self.shuffle_back.clear();
+        self.shuffle_ahead.clear();
     }
 
     /// Shows item `pos` (a book from its first page), as a jump by the
@@ -437,6 +481,7 @@ impl Pane {
         self.pos = pos;
         self.page = 0;
         self.upcoming = None;
+        self.forget_shuffle_history();
         self.auto_step = false;
         self.auto_step_next = false;
         self.glide_stopped = false;
@@ -456,9 +501,16 @@ impl Pane {
         if !self.shuffle || n == 1 {
             return Some((self.pos + 1) % n);
         }
+        // Back through the history, then forward again: where it was.
+        let pos = self.pos;
+        if let Some(&a) = self.shuffle_ahead.last()
+            && a < n
+            && a != pos
+        {
+            return Some(a);
+        }
         // Anything but the current item; picked anew when the list or the
         // position changed under the one picked before.
-        let pos = self.pos;
         if self.upcoming.is_some_and(|u| u >= n || u == pos) {
             self.upcoming = None;
         }
@@ -1217,13 +1269,50 @@ mod tests {
             assert_ne!(p.pos, before);
             assert!(p.pos < 3);
         }
-        // Back still goes back, and an empty pane stays put.
-        p.pos = 1;
-        p.step(-1, &mut rng);
-        assert_eq!(p.pos, 0);
+        // An empty pane stays put.
         let mut empty = pane(0);
         empty.step(1, &mut rng);
         assert_eq!(empty.pos, 0);
+    }
+
+    #[test]
+    fn shuffle_goes_back_through_what_was_shown() {
+        let mut rng = Rng(11);
+        let mut p = pane(20);
+        p.shuffle = true;
+        let mut seen = vec![p.pos];
+        for _ in 0..5 {
+            p.step(1, &mut rng);
+            seen.push(p.pos);
+        }
+        // Back: the same pictures, latest first.
+        for want in seen.iter().rev().skip(1) {
+            p.step(-1, &mut rng);
+            assert_eq!(p.pos, *want);
+        }
+        // Forward again: where it was, and the next step is decoded ahead.
+        assert_eq!(p.peek_next(&mut rng), Some(seen[1]));
+        for want in &seen[1..] {
+            p.step(1, &mut rng);
+            assert_eq!(p.pos, *want);
+        }
+        // Past the first shown: another picture at random, and forward from
+        // there comes back.
+        let mut q = pane(20);
+        q.shuffle = true;
+        q.step(-1, &mut rng);
+        assert_ne!(q.pos, 0);
+        q.step(1, &mut rng);
+        assert_eq!(q.pos, 0);
+        // Shuffle off, or a new list: the history is forgotten.
+        q.step(1, &mut rng);
+        q.jump(3);
+        q.step(-1, &mut rng);
+        assert_ne!(q.pos, 3);
+        q.shuffle = false;
+        q.step(-1, &mut rng);
+        q.shuffle = true;
+        assert!(q.shuffle_back.is_empty() && q.shuffle_ahead.is_empty());
     }
 
     #[test]
