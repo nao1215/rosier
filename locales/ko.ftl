@@ -151,6 +151,7 @@ tip-split4 = 창 4개
 tip-photos = 사진만
 tip-videos = 동영상만
 tip-language = 언어
+tip-about = rosier 정보・후원
 lang-system = 시스템 설정 따르기
 fit-contain = 맞춤
 fit-cover = 채우기

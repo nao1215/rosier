@@ -151,6 +151,7 @@ tip-split4 = 四个窗格
 tip-photos = 仅照片
 tip-videos = 仅视频
 tip-language = 语言
+tip-about = 关于 rosier・支持
 lang-system = 跟随系统
 fit-contain = 适应
 fit-cover = 填充

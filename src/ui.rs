@@ -419,3 +419,23 @@ fn key_label(k: &str) -> String {
     }
     .to_string()
 }
+
+/// The app icon decoded at `size` px square (twice the size it is drawn, for
+/// high-density screens), once per size. gpui takes BGRA.
+pub(crate) fn app_icon(size: u32) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    use std::sync::{Arc, Mutex};
+    static ICONS: Mutex<Vec<(u32, Option<Arc<gpui::RenderImage>>)>> = Mutex::new(Vec::new());
+    let mut icons = ICONS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, i)) = icons.iter().find(|(s, _)| *s == size) {
+        return i.clone();
+    }
+    let made = image::load_from_memory(crate::assets::APP_ICON_PNG).ok().map(|master| {
+        let mut rgba = master.resize_exact(size, size, image::imageops::FilterType::Lanczos3).into_rgba8();
+        for p in rgba.pixels_mut() {
+            p.0.swap(0, 2);
+        }
+        Arc::new(gpui::RenderImage::new(vec![image::Frame::new(rgba)]))
+    });
+    icons.push((size, made.clone()));
+    made
+}

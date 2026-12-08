@@ -154,6 +154,7 @@ tip-split4 = Quatre panneaux
 tip-photos = Photos seulement
 tip-videos = Vidéos seulement
 tip-language = Langue
+tip-about = À propos de rosier · Soutenir
 lang-system = Comme le système
 fit-contain = Ajuster
 fit-cover = Remplir

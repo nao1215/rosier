@@ -151,6 +151,7 @@ tip-split4 = 4 ペイン
 tip-photos = 画像だけ
 tip-videos = 動画だけ
 tip-language = 言語
+tip-about = rosier について・支援
 lang-system = システムに従う
 fit-contain = 全体を収める
 fit-cover = 枠を埋める

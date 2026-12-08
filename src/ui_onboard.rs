@@ -1,8 +1,6 @@
 //! First run: welcome, pick folders, watch the library being read.
 
-use std::sync::{Arc, OnceLock};
-
-use gpui::{AnyElement, Context, RenderImage, div, img, prelude::*, px};
+use gpui::{AnyElement, Context, div, img, prelude::*, px};
 
 use crate::app::Rosier;
 use crate::assets::Icon;
@@ -91,7 +89,7 @@ impl Rosier {
             .flex()
             .flex_col()
             .gap_4()
-            .children(app_icon().map(|i| img(i).size(px(64.0)).flex_none()))
+            .children(crate::ui::app_icon(128).map(|i| img(i).size(px(64.0)).flex_none()))
             .child(div().text_2xl().font_weight(gpui::FontWeight::SEMIBOLD).child(t("onboard.folders.title")))
             .child(div().text_color(theme::text_dim()).line_height(px(24.0)).child(t("onboard.folders.body")))
             .child(list)
@@ -160,19 +158,4 @@ impl Rosier {
             )
             .into_any_element()
     }
-}
-
-/// The app icon for the first screen, decoded once at the size it is drawn
-/// (64 px, twice that for high-density screens). gpui takes BGRA.
-fn app_icon() -> Option<Arc<RenderImage>> {
-    static ICON: OnceLock<Option<Arc<RenderImage>>> = OnceLock::new();
-    ICON.get_or_init(|| {
-        let master = image::load_from_memory(crate::assets::APP_ICON_PNG).ok()?;
-        let mut rgba = master.resize_exact(128, 128, image::imageops::FilterType::Lanczos3).into_rgba8();
-        for p in rgba.pixels_mut() {
-            p.0.swap(0, 2);
-        }
-        Some(Arc::new(RenderImage::new(vec![image::Frame::new(rgba)])))
-    })
-    .clone()
 }

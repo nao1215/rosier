@@ -155,6 +155,7 @@ tip-split4 = Четыре панели
 tip-photos = Только фото
 tip-videos = Только видео
 tip-language = Язык
+tip-about = О rosier · Поддержать
 lang-system = Как в системе
 fit-contain = Вписать
 fit-cover = Заполнить

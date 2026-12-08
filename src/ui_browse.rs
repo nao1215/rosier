@@ -538,13 +538,15 @@ impl Rosier {
                             .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
                     )
                     .child(
+                        // rosier's own icon: what opens is about rosier
+                        // (and how to support it).
                         button("side-sponsor")
-                            .tooltip(crate::ui::tip(t("sponsor.title")))
+                            .tooltip(crate::ui::tip(t("tip.about")))
                             .flex_none()
                             .w(px(theme::CONTROL_H))
                             .px_0()
                             .justify_center()
-                            .child(icon(Icon::Heart, 16.0, theme::text_dim()))
+                            .children(crate::ui::app_icon(36).map(|i| gpui::img(i).size(px(18.0)).flex_none()))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.show_sponsor = true;
                                 cx.notify();
