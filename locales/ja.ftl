@@ -23,7 +23,10 @@ side-hidden-files = 非表示のファイル
 side-show = 再表示
 side-add = フォルダを追加…
 
-tool-sort-name = 名前
+tool-sort-path = パス順
+tool-sort-added = 追加順
+tool-sort-stars = 星の多い順
+tool-sort-recent = 最近見た順
 tool-sort-taken = 撮影日
 tool-sort-date = 更新日
 tool-sort-size = サイズ

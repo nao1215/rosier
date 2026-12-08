@@ -23,7 +23,10 @@ side-hidden-files = 숨긴 파일
 side-show = 다시 표시
 side-add = 폴더 추가…
 
-tool-sort-name = 이름
+tool-sort-path = 경로순
+tool-sort-added = 추가순
+tool-sort-stars = 별 많은 순
+tool-sort-recent = 최근 본 순
 tool-sort-taken = 촬영일
 tool-sort-date = 수정일
 tool-sort-size = 크기

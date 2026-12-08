@@ -655,7 +655,7 @@ impl Rosier {
                 cx.notify();
             }));
         let sorts = [
-            (SortBy::Name, t("tool.sort.name")),
+            (SortBy::Name, t(own_order(&self.scope))),
             (SortBy::Taken, t("tool.sort.taken")),
             (SortBy::Date, t("tool.sort.date")),
             (SortBy::Size, t("tool.sort.size")),
@@ -1099,4 +1099,30 @@ fn tile_badge(ic: Icon, size: f32, label: Option<String>) -> gpui::Div {
         .children(
             label.map(|l| div().pr_0p5().text_size(px(11.0)).line_height(px(12.0)).text_color(gpui::white()).child(l)),
         )
+}
+
+/// The name of a list's own order, the first of the sort buttons: paths for
+/// folders, when added for favorites, stars for rated, most recent first
+/// for videos to continue.
+fn own_order(scope: &Scope) -> &'static str {
+    match scope {
+        Scope::Favorites => "tool.sort.added",
+        Scope::Rated => "tool.sort.stars",
+        Scope::Continue => "tool.sort.recent",
+        Scope::All | Scope::Folder(_) | Scope::Hidden => "tool.sort.path",
+    }
+}
+
+#[cfg(test)]
+mod own_order_tests {
+    use super::*;
+
+    #[test]
+    fn each_list_names_its_own_order() {
+        assert_eq!(own_order(&Scope::All), "tool.sort.path");
+        assert_eq!(own_order(&Scope::Hidden), "tool.sort.path");
+        assert_eq!(own_order(&Scope::Favorites), "tool.sort.added");
+        assert_eq!(own_order(&Scope::Rated), "tool.sort.stars");
+        assert_eq!(own_order(&Scope::Continue), "tool.sort.recent");
+    }
 }

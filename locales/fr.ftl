@@ -23,7 +23,10 @@ side-hidden-files = Fichiers masqués
 side-show = Afficher à nouveau
 side-add = Ajouter un dossier…
 
-tool-sort-name = Nom
+tool-sort-path = Chemin
+tool-sort-added = Ajout
+tool-sort-stars = Plus d’étoiles
+tool-sort-recent = Récents
 tool-sort-taken = Prise
 tool-sort-date = Modifié
 tool-sort-size = Taille

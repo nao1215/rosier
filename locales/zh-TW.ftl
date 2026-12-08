@@ -23,7 +23,10 @@ side-hidden-files = 隱藏的檔案
 side-show = 重新顯示
 side-add = 加入資料夾…
 
-tool-sort-name = 名稱
+tool-sort-path = 依路徑
+tool-sort-added = 依加入
+tool-sort-stars = 星級最多
+tool-sort-recent = 最近觀看
 tool-sort-taken = 拍攝
 tool-sort-date = 修改
 tool-sort-size = 大小

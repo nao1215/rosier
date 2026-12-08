@@ -23,7 +23,10 @@ side-hidden-files = 隐藏的文件
 side-show = 重新显示
 side-add = 添加文件夹…
 
-tool-sort-name = 名称
+tool-sort-path = 按路径
+tool-sort-added = 按添加
+tool-sort-stars = 星级最多
+tool-sort-recent = 最近观看
 tool-sort-taken = 拍摄
 tool-sort-date = 修改
 tool-sort-size = 大小
