@@ -47,9 +47,11 @@ scenarios:
       - wait: {delay: 1000ms}
       - shot: sent
       # The bar's buttons act on the pane in the small window.
+      # No extra pause before the shot: the small window's bar fades 2.5 s
+      # after the pointer last moved, and kago's settling and the idle file
+      # already wait for the next picture.
       - click: [270, 260]
         window: active
-      - wait: {delay: 1000ms}
       - shot: next
       - click: [238, 260]
         window: active

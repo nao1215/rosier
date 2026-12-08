@@ -90,6 +90,8 @@ scenarios:
       - shot: picking-for-pane-2
       - click: [888, 414]
       - move: [900, 12]
+      # The controls fade 2.5 s after the pointer last moved.
+      - wait: {delay: 3000ms}
       - shot: split-2-filled
       # Y zooms and pans both panes together; the link in the toolbar lights up.
       - key: y
