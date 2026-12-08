@@ -132,6 +132,7 @@ info-exposure = 曝光
 info-taken = 拍攝時間
 tip-prev = 上一個
 tip-next = 下一個
+tip-more = 更多
 tip-slideshow = 投影片
 tip-fade = 投影片播放時圖片淡入淡出
 tip-tracks = 字幕與音軌

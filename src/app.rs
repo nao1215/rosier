@@ -308,6 +308,10 @@ pub struct Rosier {
     pub(crate) track_menu: Option<usize>,
     /// The pane whose speed menu is open.
     pub(crate) speed_menu: Option<usize>,
+    /// The pane whose narrow player bar has its "…" menu open.
+    pub(crate) bar_more: Option<usize>,
+    /// The narrow top bar's "…" menu is open.
+    pub(crate) top_more: bool,
     /// The pane whose fit menu is open.
     pub(crate) fit_menu: Option<usize>,
     /// Whether video lengths are being read in the background.
@@ -437,6 +441,8 @@ impl Rosier {
             tile_hover_seq: 0,
             track_menu: None,
             speed_menu: None,
+            bar_more: None,
+            top_more: false,
             fit_menu: None,
             probing: false,
             probe_failed: HashSet::new(),
@@ -1862,6 +1868,8 @@ impl Rosier {
             || self.fit_menu.is_some()
             || over_video(self.speed_menu)
             || over_video(self.track_menu)
+            || self.bar_more.is_some()
+            || self.top_more
     }
 
     /// Closes every open menu. Returns whether one was open.
@@ -1873,6 +1881,8 @@ impl Rosier {
         self.fit_menu = None;
         self.speed_menu = None;
         self.track_menu = None;
+        self.bar_more = None;
+        self.top_more = false;
         open
     }
 
@@ -1995,6 +2005,7 @@ impl Rosier {
             &mut self.book_menu,
             &mut self.speed_menu,
             &mut self.track_menu,
+            &mut self.bar_more,
             &mut self.stars_open,
             &mut self.picking_for,
             &mut self.hover_pane,
@@ -2092,7 +2103,8 @@ impl Rosier {
     /// moved recently, or the user is dragging.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
         // An open menu keeps its controls up.
-        [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu, self.stars_open].contains(&Some(ix))
+        [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu, self.stars_open, self.bar_more].contains(&Some(ix))
+            || self.top_more
             // The pointer resting on the filmstrip (it may be scrolling it).
             || self.strip_x.is_some() && self.hover_pane == Some(ix)
             || self.hover_pane == Some(ix)
@@ -2136,7 +2148,8 @@ impl Rosier {
     /// is one bar, for the chosen pane, up while any pane shows controls.
     pub(crate) fn bar_visible(&self, ix: usize) -> bool {
         if self.panes.len() > 1 {
-            self.controls_shown || [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu].contains(&Some(ix))
+            self.controls_shown
+                || [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu, self.bar_more].contains(&Some(ix))
         } else {
             self.controls_visible(ix)
         }

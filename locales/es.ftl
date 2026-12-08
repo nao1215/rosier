@@ -135,6 +135,7 @@ info-exposure = Exposición
 info-taken = Tomada
 tip-prev = Anterior
 tip-next = Siguiente
+tip-more = Más
 tip-slideshow = Presentación
 tip-fade = Fundido entre imágenes en la presentación
 tip-tracks = Subtítulos y pistas de audio

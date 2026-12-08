@@ -132,6 +132,7 @@ info-exposure = 曝光
 info-taken = 拍摄时间
 tip-prev = 上一个
 tip-next = 下一个
+tip-more = 更多
 tip-slideshow = 幻灯片
 tip-fade = 幻灯片播放时图片淡入淡出
 tip-tracks = 字幕和音轨

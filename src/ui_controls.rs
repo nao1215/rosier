@@ -244,6 +244,7 @@ impl Rosier {
                     .text_color(if pane.speed != 1.0 { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
                     .child(format!("{}×", pane.speed))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                        this.bar_more = None;
                         this.toggle_menu(ev, ix, |r| &mut r.speed_menu, cx);
                     }))
                     .into_any_element(),
@@ -354,6 +355,7 @@ impl Rosier {
             sound.push(
                 toggle_btn(format!("tracks-{ix}").into(), Icon::Captions, open, "tip.tracks")
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                        this.bar_more = None;
                         this.toggle_menu(ev, ix, |r| &mut r.track_menu, cx);
                     }))
                     .into_any_element(),
@@ -398,15 +400,36 @@ impl Rosier {
             );
         }
 
+        // What a narrow bar has no room for goes into the "…" menu at its
+        // end, so every control can still be reached.
         let (keep_slides, keep_marks) = bar_fits(is_video, has_tracks, w);
         let mut row_items = core;
+        let mut more: Vec<AnyElement> = Vec::new();
         if keep_marks {
             row_items.extend(marks);
+        } else {
+            more.extend(marks);
         }
         if keep_slides {
             row_items.extend(slides);
             row_items.extend(sound);
+        } else {
+            more.extend(slides);
+            more.extend(sound);
         }
+        let more_open = self.bar_more == Some(ix) && !more.is_empty();
+        if !more.is_empty() {
+            row_items.push(
+                toggle_btn(format!("more-{ix}").into(), Icon::More, more_open, "tip.more")
+                    .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                        this.speed_menu = None;
+                        this.track_menu = None;
+                        this.toggle_menu(ev, ix, |r| &mut r.bar_more, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let more_menu = more_open.then(|| self.more_menu_el(ix, (w - 16.0).min(320.0), more, cx));
         let row = div()
             .relative()
             .h_full()
@@ -434,7 +457,8 @@ impl Rosier {
             .when(!self.bar_visible(ix), |d| d.opacity(0.0))
             .child(row)
             .children((self.track_menu == Some(ix) && is_video).then(|| self.track_menu_el(ix, cx)))
-            .children((self.speed_menu == Some(ix) && is_video).then(|| self.speed_menu_el(ix, cx)));
+            .children((self.speed_menu == Some(ix) && is_video).then(|| self.speed_menu_el(ix, cx)))
+            .children(more_menu);
         // Centred across the area: grows to both sides alike.
         div().absolute().left_0().top(px(pill_top)).w(px(w)).flex().justify_center().child(pill).into_any_element()
     }
@@ -620,8 +644,15 @@ pub(crate) fn bar_fits(is_video: bool, has_tracks: bool, w: f32) -> (bool, bool)
     let marks = 36.0 + 44.0;
     let slides = if is_video { 72.0 } else { 124.0 + 108.0 };
     let sound = if is_video { 76.0 + 44.0 + if has_tracks { 36.0 } else { 0.0 } } else { 0.0 };
-    (core + marks + slides + sound <= room, core + marks <= room)
+    if core + marks + slides + sound <= room {
+        return (true, true);
+    }
+    // Something goes into the "…" menu: its button takes room too.
+    (false, core + marks + MORE_W <= room)
 }
+
+/// The "…" button's width in the bar.
+const MORE_W: f32 = 36.0;
 
 impl Rosier {
     /// The view settings of pane `ix` for the top bar: how the picture fits,
@@ -654,6 +685,7 @@ impl Rosier {
             v.push(
                 tb("top-book".into(), Icon::Book, on, "tip.book")
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                        this.top_more = false;
                         this.toggle_menu(ev, ix, |r| &mut r.book_menu, cx);
                     }))
                     .into_any_element(),
@@ -678,5 +710,10 @@ mod tests {
         assert_eq!(bar_fits(true, true, 640.0), (false, true));
         assert_eq!(bar_fits(true, false, 900.0), (true, true));
         assert_eq!(bar_fits(true, false, 420.0), (false, false));
+        // The "…" button needs its room too: just wide enough for core and
+        // marks without it is not enough with it.
+        let core_and_marks = 16.0 + 108.0 + 60.0 + 36.0 + 44.0 + 24.0;
+        assert_eq!(bar_fits(false, false, core_and_marks), (false, false));
+        assert_eq!(bar_fits(false, false, core_and_marks + MORE_W), (false, true));
     }
 }

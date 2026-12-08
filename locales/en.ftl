@@ -135,6 +135,7 @@ info-exposure = Exposure
 info-taken = Taken
 tip-prev = Previous
 tip-next = Next
+tip-more = More
 tip-slideshow = Slideshow
 tip-fade = Cross-fade between pictures in a slideshow
 tip-tracks = Subtitles and audio tracks

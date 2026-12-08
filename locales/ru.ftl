@@ -136,6 +136,7 @@ info-exposure = Экспозиция
 info-taken = Снято
 tip-prev = Назад
 tip-next = Вперёд
+tip-more = Ещё
 tip-slideshow = Слайд-шоу
 tip-fade = Плавная смена снимков в слайд-шоу
 tip-tracks = Субтитры и звуковые дорожки

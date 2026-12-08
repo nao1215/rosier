@@ -1655,6 +1655,37 @@ fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
 
 /// The filmstrip over a picture: clicking a thumbnail shows that picture,
 /// and the strip follows it.
+/// A narrow window keeps every control: what the bars have no room for is
+/// in their "…" menus, which close with Esc and keep the keys meanwhile.
+#[gpui::test]
+fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.cx.simulate_resize(gpui::size(px(400.0), px(600.0)));
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let w = h.read(|r| r.panes[0].rect.2);
+    assert_eq!(crate::ui_controls::bar_fits(false, false, w).0, false, "{w} px: the slideshow's controls go");
+    for (open, name) in [(true, "bar"), (false, "top")] {
+        h.update(|r, cx| {
+            if open {
+                r.bar_more = Some(0);
+            } else {
+                r.top_more = true;
+            }
+            cx.notify();
+        });
+        h.settle();
+        assert!(h.read(|r| r.menu_open()), "{name}");
+        assert!(h.read(|r| r.controls_visible(0)), "{name}: the controls stay up");
+        let at = h.read(|r| r.panes[0].current());
+        h.keys("right");
+        assert_eq!(h.read(|r| r.panes[0].current()), at, "{name}: the keys stay with the menu");
+        h.keys("escape");
+        assert!(!h.read(|r| r.menu_open()), "{name}");
+        assert_eq!(h.read(|r| r.screen), Screen::Split, "{name}: Esc closed only the menu");
+    }
+}
+
 #[gpui::test]
 fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

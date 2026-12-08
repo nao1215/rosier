@@ -132,6 +132,7 @@ info-exposure = 노출
 info-taken = 촬영 일시
 tip-prev = 이전
 tip-next = 다음
+tip-more = 더 보기
 tip-slideshow = 슬라이드쇼
 tip-fade = 슬라이드 쇼에서 사진 사이를 부드럽게 전환
 tip-tracks = 자막과 오디오 트랙

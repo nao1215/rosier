@@ -135,6 +135,7 @@ info-exposure = Belichtung
 info-taken = Aufgenommen
 tip-prev = Zurück
 tip-next = Weiter
+tip-more = Mehr
 tip-slideshow = Diashow
 tip-fade = Bilder in der Diashow überblenden
 tip-tracks = Untertitel und Tonspuren

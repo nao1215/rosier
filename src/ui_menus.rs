@@ -33,7 +33,7 @@ impl Rosier {
 
     /// A menu by the bar it opens from: closes when a press lands outside it
     /// (`close` clears which menu is open).
-    fn menu_panel(
+    pub(crate) fn menu_panel(
         &self,
         id: &'static str,
         ix: usize,
@@ -50,6 +50,22 @@ impl Rosier {
             close(this);
             cx.notify();
         }))
+    }
+
+    /// The "…" menu of a narrow player bar: the controls the bar has no
+    /// room for, as they are in a wide bar, wrapped onto lines.
+    pub(crate) fn more_menu_el(&self, ix: usize, w: f32, parts: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+        self.menu_panel("more-menu", ix, w, false, cx, |this| this.bar_more = None)
+            .right(px(0.0))
+            .p_2()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .text_xs()
+            .text_color(gpui::white())
+            .children(parts)
+            .into_any_element()
     }
 
     /// The book menu: book view off (folders only), one page or two, and
