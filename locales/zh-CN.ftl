@@ -96,6 +96,7 @@ help-syncview = 所有窗格一起缩放和平移
 help-shuffle = 随机
 help-pip = 画中画
 help-full = 全屏
+help-onboard = 添加文件夹或打开
 help-back = 返回资料库
 help-close = 按 ? 或 Esc 关闭
 tracks-audio = 音频

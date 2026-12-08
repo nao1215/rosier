@@ -8,7 +8,7 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::t;
 use crate::theme;
-use crate::ui::{button, icon, primary_button};
+use crate::ui::{button, icon, keycap, primary_button};
 
 impl Rosier {
     pub(crate) fn render_onboarding(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -137,10 +137,19 @@ impl Rosier {
                         button("onboard-add")
                             .child(icon(Icon::Plus, 16.0, theme::text_dim()))
                             .child(t("onboard.folders.add"))
+                            .when(!can_continue, |b| b.child(keycap("Enter")))
                             .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
                     )
                     .child(
                         primary_button("onboard-continue", t("onboard.folders.next"))
+                            .when(can_continue, |b| {
+                                b.child(
+                                    keycap("Enter")
+                                        .bg(gpui::white().opacity(0.18))
+                                        .border_color(gpui::white().opacity(0.35))
+                                        .text_color(theme::on_primary()),
+                                )
+                            })
                             .when(!can_continue, |b| b.opacity(0.4).cursor_default())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if !this.pending_sources.is_empty() {

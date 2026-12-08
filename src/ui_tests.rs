@@ -237,12 +237,13 @@ fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     let src = library(&h._dir.0);
     h.update(|r, cx| r.folders_picked(vec![src.clone(), src.clone()], cx));
     assert_eq!(h.read(|r| r.pending_sources.len()), 1, "the same folder is listed once");
-    // Keys do nothing on the first screen, and the shortcut sheet says so:
-    // only full screen.
-    h.keys("right 2");
+    // The other keys do nothing on the first screen, and the shortcut sheet
+    // says so: Enter and full screen only.
+    h.keys("right 2 ctrl-enter");
     assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
-    assert_eq!(h.read(|r| r.help_groups().iter().map(|(_, rows)| rows.len()).sum::<usize>()), 1);
-    h.update(|r, cx| r.finish_folder_step(cx));
+    assert_eq!(h.read(|r| r.help_groups().iter().map(|(_, rows)| rows.len()).sum::<usize>()), 2);
+    // Enter presses "Open" once a folder is listed.
+    h.keys("enter");
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
     assert_eq!(h.read(|r| r.lib.entries.len()), 11);
 }

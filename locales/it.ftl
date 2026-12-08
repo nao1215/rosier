@@ -99,6 +99,7 @@ help-syncview = Zoom e spostamento uguali in tutti i riquadri
 help-shuffle = Casuale
 help-pip = Picture-in-picture
 help-full = Schermo intero
+help-onboard = Aggiungi una cartella o apri la libreria
 help-back = Torna alla libreria
 help-close = Premi ? o Esc per chiudere
 tracks-audio = Audio

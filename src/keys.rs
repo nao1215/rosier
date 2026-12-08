@@ -86,6 +86,15 @@ impl Rosier {
             return;
         }
         if self.screen == Screen::Onboarding {
+            // Enter presses the button that wears it: "Add folder…" until a
+            // folder is there, then "Open".
+            if key == "enter" && !mods.modified() {
+                if self.pending_sources.is_empty() {
+                    self.add_folders(cx);
+                } else {
+                    self.finish_folder_step(cx);
+                }
+            }
             return;
         }
         let f = self.focused;

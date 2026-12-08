@@ -96,6 +96,7 @@ help-syncview = 모든 창을 함께 확대·이동
 help-shuffle = 무작위
 help-pip = PIP 모드
 help-full = 전체 화면
+help-onboard = 폴더 추가 또는 열기
 help-back = 보관함으로 돌아가기
 help-close = ? 또는 Esc를 눌러 닫기
 tracks-audio = 오디오

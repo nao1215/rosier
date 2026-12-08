@@ -99,6 +99,7 @@ help-syncview = Alle Bereiche gemeinsam zoomen und verschieben
 help-shuffle = Zufällig
 help-pip = Bild im Bild
 help-full = Vollbild
+help-onboard = Ordner hinzufügen oder Bibliothek öffnen
 help-back = Zurück zur Mediathek
 help-close = Mit ? oder Esc schließen
 tracks-audio = Audio

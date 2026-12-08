@@ -99,6 +99,7 @@ help-syncview = Zoomer et déplacer tous les panneaux ensemble
 help-shuffle = Aléatoire
 help-pip = Image dans l'image
 help-full = Plein écran
+help-onboard = Ajouter un dossier ou ouvrir la bibliothèque
 help-back = Retour à la bibliothèque
 help-close = Appuyez sur ? ou Échap pour fermer
 tracks-audio = Audio

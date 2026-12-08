@@ -96,6 +96,7 @@ help-syncview = 全ペインのズームと位置を揃える
 help-shuffle = ランダム
 help-pip = ピクチャーインピクチャー
 help-full = 全画面
+help-onboard = フォルダを追加、または開く
 help-back = ライブラリへ戻る
 help-close = ? か Esc で閉じる
 tracks-audio = 音声

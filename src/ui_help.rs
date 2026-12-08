@@ -6,7 +6,7 @@ use gpui::{AnyElement, Context, div, prelude::*, px};
 use crate::app::{Rosier, Screen};
 use crate::i18n::t;
 use crate::theme;
-use crate::ui::{glass, glass_sheen};
+use crate::ui::{glass, glass_sheen, keycap};
 
 const BROWSE: &[(&[&str], &str)] = &[
     (&["←", "↑", "↓", "→"], "help.move"),
@@ -22,8 +22,9 @@ const BROWSE: &[(&[&str], &str)] = &[
     (&["F11"], "help.full"),
 ];
 
-/// The first screen: only full screen works before a folder is added.
-const ONBOARDING: &[(&[&str], &str)] = &[(&["F11"], "help.full")];
+/// The first screen: Enter adds a folder (or opens the library once one is
+/// added); full screen works too.
+const ONBOARDING: &[(&[&str], &str)] = &[(&["Enter"], "help.onboard"), (&["F11"], "help.full")];
 
 const PLAYER: &[(&[&str], &str)] = &[
     (&["Space"], "help.play"),
@@ -61,24 +62,6 @@ const VIDEO: &[(&[&str], &str)] = &[
     (&["Wheel"], "help.wheelbar"),
     (&["M"], "help.mute"),
 ];
-
-fn keycap(k: &str) -> gpui::Div {
-    div()
-        .flex_none()
-        .min_w(px(22.0))
-        .h(px(22.0))
-        .px_2()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(theme::R_SMALL))
-        .bg(theme::raised())
-        .border_1()
-        .border_color(theme::glass_edge())
-        .text_xs()
-        .text_color(theme::text())
-        .child(key_label(k))
-}
 
 type Row = (&'static [&'static str], &'static str);
 type Rows = Vec<Row>;
@@ -220,23 +203,4 @@ impl Rosier {
             )
             .into_any_element()
     }
-}
-
-/// Key names as printed on the reader's keyboard (Strg, Entrée, …), and
-/// "Wheel" in their language.
-fn key_label(k: &str) -> String {
-    use crate::i18n::t;
-    match k {
-        "Wheel" => t("key.wheel"),
-        "Ctrl" => t("key.ctrl"),
-        "Space" => t("key.space"),
-        "Enter" => t("key.enter"),
-        "Esc" => t("key.esc"),
-        "PgUp" => t("key.pgup"),
-        "PgDn" => t("key.pgdn"),
-        "Home" => t("key.home"),
-        "End" => t("key.end"),
-        other => other,
-    }
-    .to_string()
 }

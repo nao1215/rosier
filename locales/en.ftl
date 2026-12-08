@@ -99,6 +99,7 @@ help-syncview = Zoom and pan all panes together
 help-shuffle = Shuffle
 help-pip = Picture in picture
 help-full = Full screen
+help-onboard = Add a folder, or open the library
 help-back = Back to library
 help-close = Press ? or Esc to close
 tracks-audio = Audio
