@@ -2438,15 +2438,28 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     assert!(h.read(|r| !r.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)));
     h.keys("c");
     assert!(h.read(|r| r.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)), "C turns them on");
+    // What a key did shows where the position note goes.
+    let note = |r: &Rosier| r.position_note(0).unwrap_or_default();
+    let sub_name = h.read(|r| {
+        r.panes[0].tracks.iter().find(|t| t.kind == TrackKind::Sub && t.selected).map(crate::ui_menus::track_label)
+    });
+    assert_eq!(h.read(note), format!("{}: {}", crate::i18n::t("tracks.subs"), sub_name.unwrap()));
     // Up and Down move a video's volume in steps of 5.
     let volume = h.read(|r| r.panes[0].volume);
     h.keys("up up down");
     assert_eq!(h.read(|r| r.panes[0].volume), (volume + 5.0).min(100.0));
+    assert_eq!(h.read(note), crate::i18n::tf("note.volume", &[("n", format!("{:.0}", (volume + 5.0).min(100.0)))]));
+    h.keys(">");
+    assert_eq!(h.read(note), "1.25×");
+    h.keys("backspace m");
+    assert_eq!(h.read(note), crate::i18n::t("note.muted"));
+    h.keys("m");
 
     // Chapters: notches on the seek bar, and PgDn jumps to the next one.
     let chapters = h.read(|r| r.panes[0].chapters.clone());
     assert_eq!(chapters.iter().map(|t| t.round()).collect::<Vec<_>>(), vec![0.0, 10.0, 20.0]);
     h.keys("pagedown");
+    assert_eq!(h.read(note), crate::i18n::tf("note.chapter", &[("n", "2".into()), ("total", "3".into())]));
     let mut pos = 0.0;
     for _ in 0..100 {
         h.update(|r, cx| r.tick(cx));

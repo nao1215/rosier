@@ -2051,6 +2051,30 @@ impl Rosier {
         cx.notify();
     }
 
+    /// C or A: the next subtitle (then none) or audio track of the video in
+    /// pane `ix`, said over the pane by name.
+    pub(crate) fn cycle_track(&mut self, ix: usize, kind: crate::mpv::TrackKind, cx: &mut Context<Self>) {
+        use crate::mpv::TrackKind;
+        let Some(p) = self.panes.get(ix) else { return };
+        let mut ids: Vec<Option<i64>> = p.tracks.iter().filter(|t| t.kind == kind).map(|t| Some(t.id)).collect();
+        if kind == TrackKind::Sub {
+            ids.push(None);
+        }
+        if ids.len() < 2 {
+            return;
+        }
+        let now = p.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
+        let at = ids.iter().position(|&id| id == now).unwrap_or(ids.len() - 1);
+        let next = ids[(at + 1) % ids.len()];
+        let name = match next.and_then(|id| p.tracks.iter().find(|t| t.kind == kind && t.id == id)) {
+            Some(tr) => crate::ui_menus::track_label(tr),
+            None => i18n::t("tracks.off").to_string(),
+        };
+        let what = i18n::t(if kind == TrackKind::Audio { "tracks.audio" } else { "tracks.subs" });
+        self.set_track(ix, kind, next, cx);
+        self.note_key(ix, format!("{what}: {name}"), cx);
+    }
+
     pub(crate) fn pause_videos(&self) {
         // Picture in picture keeps everything playing.
         if self.pip.is_some() {

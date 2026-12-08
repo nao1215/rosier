@@ -3,6 +3,7 @@
 use gpui::{Context, KeyDownEvent, Window};
 
 use crate::app::{Rosier, Screen};
+use crate::i18n;
 use crate::mpv::TrackKind;
 
 /// How far Up and Down move a vertical scroll: a part of the pane's height.
@@ -147,7 +148,12 @@ impl Rosier {
             (Screen::Split, "r") => self.panes[f].shuffle ^= true,
             (Screen::Split, "z") => self.toggle_lock_view(f, cx),
             (Screen::Split, "b") if !mods.control => self.toggle_book(f, cx),
-            (Screen::Split, "m") => self.toggle_mute(f, cx),
+            (Screen::Split, "m") => {
+                self.toggle_mute(f, cx);
+                if self.panes[f].video.is_some() {
+                    self.note_volume(f, cx);
+                }
+            }
             (Screen::Split, "f") if !mods.modified() => {
                 if let Some(i) = self.mark_target(f) {
                     self.toggle_favorite(i, cx);
@@ -176,6 +182,7 @@ impl Rosier {
             (Screen::Split, "up" | "down") if self.panes[f].video.is_some() => {
                 let p = &mut self.panes[f];
                 p.set_volume(p.volume + if key == "up" { 5.0 } else { -5.0 });
+                self.note_volume(f, cx);
             }
             // Ctrl + plus and minus: a column of pages wider or narrower.
             (Screen::Split, "=" | "+" | "-") if mods.control => {
@@ -188,9 +195,13 @@ impl Rosier {
             // Shifted "," and "." ("<" and ">") change the speed; Backspace
             // goes back to normal. Unshifted, they step one frame.
             (Screen::Split, "<" | ">" | "," | ".") if mods.shift || key == "<" || key == ">" => {
-                self.panes[f].step_speed(if key == ">" || key == "." { 1 } else { -1 })
+                self.panes[f].step_speed(if key == ">" || key == "." { 1 } else { -1 });
+                self.note_speed(f, cx);
             }
-            (Screen::Split, "backspace") => self.panes[f].step_speed(0),
+            (Screen::Split, "backspace") => {
+                self.panes[f].step_speed(0);
+                self.note_speed(f, cx);
+            }
             (Screen::Split, "," | ".") => self.panes[f].frame_step(key == "."),
             // A video's chapters; without chapters, the next or previous
             // file, as over a picture. Until mpv has read the file (no
@@ -200,17 +211,26 @@ impl Rosier {
                 let delta = if key == "pagedown" { 1 } else { -1 };
                 let p = &self.panes[f];
                 match &p.video {
-                    Some(v) if !v.chapters().is_empty() => v.step_chapter(delta as i32),
+                    Some(v) if !v.chapters().is_empty() => {
+                        let chapters = v.chapters();
+                        v.step_chapter(delta as i32);
+                        // The chapter it goes to: from the one playing now.
+                        let now = chapters.partition_point(|&c| c <= p.time.0 + 0.5).max(1) - 1;
+                        let to = now as isize + delta;
+                        if (0..chapters.len() as isize).contains(&to) {
+                            let text = i18n::tf(
+                                "note.chapter",
+                                &[("n", (to + 1).to_string()), ("total", chapters.len().to_string())],
+                            );
+                            self.note_key(f, text, cx);
+                        }
+                    }
                     Some(_) if p.time.1 <= 0.0 || p.items.len() < 2 => {}
                     _ => self.advance(f, delta, cx),
                 }
             }
-            (Screen::Split, "c" | "a") => {
-                let p = &mut self.panes[f];
-                if let Some(v) = &p.video {
-                    v.cycle_track(if key == "a" { TrackKind::Audio } else { TrackKind::Sub });
-                    p.tracks = v.tracks();
-                }
+            (Screen::Split, "c" | "a") if self.panes[f].video.is_some() => {
+                self.cycle_track(f, if key == "a" { TrackKind::Audio } else { TrackKind::Sub }, cx)
             }
             (Screen::Split, "]" | "[") => {
                 if let Some(v) = &self.panes[f].video {
@@ -220,5 +240,26 @@ impl Rosier {
             _ => return,
         }
         cx.notify();
+    }
+}
+
+impl Rosier {
+    /// Says a video's speed over its pane: "1.5×".
+    fn note_speed(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if self.panes[ix].video.is_some() {
+            let text = format!("{}×", self.panes[ix].speed);
+            self.note_key(ix, text, cx);
+        }
+    }
+
+    /// Says a video's volume over its pane, or that it is muted.
+    fn note_volume(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let p = &self.panes[ix];
+        let text = if p.muted {
+            i18n::t("note.muted").to_string()
+        } else {
+            i18n::tf("note.volume", &[("n", format!("{:.0}", p.volume))])
+        };
+        self.note_key(ix, text, cx);
     }
 }

@@ -124,6 +124,9 @@ pub struct Pane {
     /// so it names the file shown even if a folder was still loading.
     /// The item the step landed on: going round is said only while it shows.
     pub note: Option<(Instant, Option<bool>, Option<usize>)>,
+    /// What a key just did (a video's speed, volume, track or chapter),
+    /// shown in the note's place while the note from the same moment is.
+    pub key_note: Option<(Instant, String)>,
     pub error: Option<PaneError>,
     /// Size of the media area in physical pixels at the last layout.
     pub px_size: (u32, u32),
@@ -301,6 +304,7 @@ impl Pane {
             shown_at: Instant::now(),
             shown_gen: 0,
             note: None,
+            key_note: None,
             error: None,
             px_size: (1280, 720),
             zoom: 1.0,

@@ -824,12 +824,25 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The note over pane `ix` while it shows: the counter and the file
-    /// name, after "Back to the first" (or "To the last") when the step went
-    /// round.
+    /// Shows over pane `ix`, where the position note goes and for as long,
+    /// what a key just did: "1.5×", "Volume 60", a subtitle's name.
+    pub(crate) fn note_key(&mut self, ix: usize, text: String, cx: &mut Context<Self>) {
+        self.note_position(ix, None, cx);
+        let p = &mut self.panes[ix];
+        p.key_note = p.note.map(|(at, _, _)| (at, text));
+    }
+
+    /// The note over pane `ix` while it shows: what a key just did, or the
+    /// counter and the file name, after "Back to the first" (or "To the
+    /// last") when the step went round.
     pub(crate) fn position_note(&self, ix: usize) -> Option<String> {
         let p = &self.panes[ix];
-        let (_, wrapped_to_first, landed) = p.note?;
+        let (at, wrapped_to_first, landed) = p.note?;
+        if let Some((key_at, text)) = &p.key_note
+            && *key_at == at
+        {
+            return Some(text.clone());
+        }
         let i = p.current()?;
         // Moved on since (the filmstrip, a slideshow): it did not go round.
         let wrapped_to_first = wrapped_to_first.filter(|_| landed == Some(i));

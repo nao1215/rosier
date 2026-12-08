@@ -109,7 +109,13 @@ impl Rosier {
             Screen::Browse => vec![(Some("help.browse"), BROWSE.to_vec())],
             Screen::Split => {
                 if self.panes.get(self.focused).is_some_and(|p| p.video.is_some()) {
-                    let player = PLAYER.iter().filter(|r| !picture_only(r)).copied().collect();
+                    // Left and Right go to the next file, not through the
+                    // video: [ and ] seek.
+                    let player = PLAYER
+                        .iter()
+                        .filter(|r| !picture_only(r))
+                        .map(|&(k, l)| if k == ["←", "→"] { (k, "help.prevnextfile") } else { (k, l) })
+                        .collect();
                     vec![(Some("help.player"), player), (Some("help.video"), VIDEO.to_vec())]
                 } else {
                     // Read right to left, Left is the next page; in vertical

@@ -194,7 +194,7 @@ fn menu_row(id: SharedString, label: String, on: bool) -> gpui::Stateful<gpui::D
 }
 
 /// A track's name as the file gives it: its title, its language, or both.
-fn track_label(tr: &Track) -> String {
+pub(crate) fn track_label(tr: &Track) -> String {
     let lang = tr.lang.as_deref().map(language_name);
     match (&tr.title, lang) {
         (Some(title), Some(lang)) => format!("{title} ({lang})"),
