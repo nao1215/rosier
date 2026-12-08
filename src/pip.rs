@@ -338,6 +338,26 @@ fn pin_on_kde() {
     });
 }
 
+impl Rosier {
+    /// A key pressed in the picture in picture window: Space plays or
+    /// pauses the focused pane, Left and Right step it (the other way in a
+    /// book read right to left). Returns whether the key did something.
+    pub(crate) fn pip_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let ix = self.focused;
+        if ix >= self.panes.len() {
+            return false;
+        }
+        match key {
+            "space" => self.panes[ix].play_pause(),
+            "right" => self.advance(ix, self.screen_step(ix, true), cx),
+            "left" => self.advance(ix, self.screen_step(ix, false), cx),
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,25 +376,5 @@ mod tests {
         assert_eq!(script_id("(3,)\n").as_deref(), Some("3"));
         assert_eq!(script_id("(42,)").as_deref(), Some("42"));
         assert_eq!(script_id("()"), None);
-    }
-}
-
-impl Rosier {
-    /// A key pressed in the picture in picture window: Space plays or
-    /// pauses the focused pane, Left and Right step it (the other way in a
-    /// book read right to left). Returns whether the key did something.
-    pub(crate) fn pip_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let ix = self.focused;
-        if ix >= self.panes.len() {
-            return false;
-        }
-        match key {
-            "space" => self.panes[ix].play_pause(),
-            "right" => self.advance(ix, self.screen_step(ix, true), cx),
-            "left" => self.advance(ix, self.screen_step(ix, false), cx),
-            _ => return false,
-        }
-        cx.notify();
-        true
     }
 }
