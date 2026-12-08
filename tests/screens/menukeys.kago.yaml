@@ -1,0 +1,50 @@
+# With a menu open (here the language menu over the library), the keys stay
+# with it: Down and Enter do not move the selection or open a picture
+# behind it, and Esc closes the menu only.
+version: '1'
+suite:
+  name: menukeys
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: menukeys
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - click: [223, 766]
+      # The pointer leaves the button (no tooltip in the shots); moving does not
+      # close the menu.
+      - move: [120, 330]
+      - wait: {delay: 400ms}
+      - key: down
+      - key: enter
+      - wait: {delay: 600ms}
+      - shot: down-enter
+      - key: esc
+      - wait: {delay: 400ms}
+      - shot: closed

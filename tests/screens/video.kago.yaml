@@ -1,0 +1,73 @@
+# The last session had a video on screen: it comes back paused.
+version: '1'
+suite:
+  name: video
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: |
+        player 1
+        split 1
+        focused 0
+        pane-folder ${specdir}/library
+        file ${specdir}/library/clip.webm
+        shuffle 0
+        interval 5
+        volume 100
+        speed 1
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+  # Settling leaves the video out: it never holds still while it plays.
+  # Shots wait for rosier's idle file, which covers loading the video.
+  masks: [[0, 40, 1280, 680]]
+scenarios:
+  - name: video
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 2000ms}
+      - shot: restored
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: controls
+      # R shuffles the folder; the speaker mutes this pane. Both buttons light.
+      - key: r
+      - click: [780, 759]
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: shuffled-muted
+      # The speed button opens the speeds.
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - click: [955, 760]
+      - wait: {delay: 300ms}
+      - shot: speed-menu
+      # Esc closes the menu only; then the sheet lists the video's keys too.
+      - key: esc
+      - wait: {delay: 300ms}
+      - key: question
+      - wait: {delay: 300ms}
+      - shot: help
+      - key: esc

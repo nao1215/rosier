@@ -1,0 +1,45 @@
+# A video without chapters: Page Down moves on to the next file, as over a
+# picture (with chapters it steps through them).
+version: '1'
+suite:
+  name: videopage
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+  # Settling leaves the video out: it never holds still while it plays.
+  # Shots wait for rosier's idle file, which covers loading the video.
+  masks: [[0, 40, 1280, 680]]
+scenarios:
+  - name: videopage
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: home
+      - key: enter
+      - key: pagedown
+      - wait: {delay: 800ms}
+      - shot: next

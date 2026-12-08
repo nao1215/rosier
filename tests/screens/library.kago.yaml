@@ -1,0 +1,82 @@
+# Browsing the library: the grid, moving the selection, tile sizes, the
+# sidebar, filters, sorting, favorites and hiding a folder from view.
+version: '1'
+suite:
+  name: library
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: library
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - shot: grid
+      - key: right
+      - key: right
+      - key: down
+      - shot: selection-moved
+      - wheel: [640, 400, -3]
+        mods: [ctrl]
+      - wait: {delay: 1500ms}
+      - shot: tiles-larger
+      - wheel: [640, 400, 6]
+        mods: [ctrl]
+      - wait: {delay: 1500ms}
+      - shot: tiles-smaller
+      - wheel: [640, 400, -3]
+        mods: [ctrl]
+      - key: ctrl-b
+      - shot: sidebar-hidden
+      - key: ctrl-b
+      # Photos only, then videos only (the filter in the sidebar header).
+      - click: [188, 70]
+      - shot: photos-only
+      - click: [218, 70]
+      - shot: videos-only
+      - click: [158, 70]
+      # Sort by size.
+      - click: [1076, 772]
+      - shot: sorted-by-size
+      # Sort by date taken (the Exif date, else the file time).
+      - click: [945, 772]
+      - shot: sorted-by-taken
+      - click: [885, 772]
+      # F on the selection makes it a favorite; the sidebar lists it.
+      - key: f
+      - click: [80, 140]
+      - shot: favorites
+      - click: [80, 105]
+      # Ctrl+4 and Ctrl+5 give stars; the sidebar lists 3 stars and up.
+      - key: ctrl-4
+      - key: right
+      - key: ctrl-5
+      - shot: stars
+      - click: [80, 175]
+      - shot: rated
+      - click: [80, 105]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

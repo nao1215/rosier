@@ -85,12 +85,13 @@ jobs:
           # minutes instead.
           save-if: false
 
-      # The screenshot flows run the instrumented rosier too, so what only a
+      # The screenshot specs run the instrumented rosier too, so what only a
       # real window reaches (start-up, the title bar, the player) is counted.
-      - name: Install the compositor, software Vulkan and CJK fonts
-        run: |
-          sudo apt-get install -y --no-install-recommends \
-            labwc xwayland grim wlr-randr xdotool mesa-vulkan-drivers python3-pil python3-xlib fonts-noto-cjk
+      - name: Install kago, the compositor and CJK fonts
+        uses: nao1215/setup-kago@7a190a6a6aeeec556cd9eadf58e92d2b16fc472f # v0.1.0
+        with:
+          version: v0.2.0
+          packages: fonts-noto-cjk
 
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
@@ -98,16 +99,18 @@ jobs:
           tool: cargo-llvm-cov@0.9.1
 
       # One release build with coverage counters serves the unit tests and
-      # the screenshot flows (a debug build is too slow for the flows); each
+      # the screenshot specs (a debug build is too slow for them); each
       # process writes its counts when it exits, and the report merges them.
+      # The specs run under kago snapshot update, which plays every step and
+      # compares nothing: screens.yml checks the images.
       - name: Measure unit test and screenshot coverage
         run: |
           source <(cargo llvm-cov show-env --export-prefix)
           cargo llvm-cov clean --workspace
           cargo test --release --locked --features vendored-turbojpeg
           cargo build --release --locked --features devtools,vendored-turbojpeg
-          bin="${CARGO_TARGET_DIR:-target}/release/rosier"
-          scripts/screens/capture.sh "${bin}" screens/new
+          ROSIER_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/rosier")" \
+            kago snapshot update --parallel 1 --artifacts-dir screens tests/screens
           # bench.rs is the devtools measuring command, not part of rosier.
           ignore='src/bench\.rs$'
           cargo llvm-cov report --release --ignore-filename-regex "${ignore}" --lcov --output-path lcov.info

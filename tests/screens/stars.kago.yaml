@@ -1,0 +1,56 @@
+# The stars on the picture's bar: one at rest; under the pointer the bar
+# grows to both sides to hold all five, lit up to the one under the pointer
+# (the middle one, where the single star was); a click gives that rating.
+version: '1'
+suite:
+  name: stars
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: stars
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: right
+      - key: right
+      - key: right
+      - key: enter
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - shot: rest
+      - move: [623, 759]
+      - wait: {delay: 400ms}
+      # A first move over the opened row lights the stars up to that one.
+      - move: [624, 759]
+      - wait: {delay: 400ms}
+      - shot: open
+      - click: [623, 759]
+      - wait: {delay: 300ms}
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: rated

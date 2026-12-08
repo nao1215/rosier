@@ -1,0 +1,54 @@
+# Fill, the view kept for the next picture (Z), dragged to the bottom edge:
+# the next picture, which fits the pane, shows in place, not moved off it.
+version: '1'
+suite:
+  name: fillpan
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: fillpan
+    steps:
+      # The window takes input once it has been clicked; the title bar is
+      # safe. A move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: right
+      - key: right
+      - key: enter
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - click: [578, 66]
+      - wait: {delay: 500ms}
+      - click: [634, 149]
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - key: z
+      - move: [640, 200]
+      - drag: [640, 200, 640, 700]
+      - wait: {delay: 400ms}
+      - key: right
+      - wait: {delay: 1500ms}
+      - shot: next

@@ -22,6 +22,7 @@ workflows:
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         - 'k1low/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278'
+        - 'nao1215/setup-kago@7a190a6a6aeeec556cd9eadf58e92d2b16fc472f'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
         - 'taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83'
     '.github/workflows/gitleaks.yml':
@@ -61,6 +62,7 @@ workflows:
         - 'actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
+        - 'nao1215/setup-kago@7a190a6a6aeeec556cd9eadf58e92d2b16fc472f'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/trivy.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -158,6 +160,11 @@ dependencies:
         uses:
             - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
             - 'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0'
+    'nao1215/setup-kago@7a190a6a6aeeec556cd9eadf58e92d2b16fc472f':
+        ref: 'v0.1.0'
+        commit: 'sha1-7a190a6a6aeeec556cd9eadf58e92d2b16fc472f'
+        owner_id: 22737008
+        repo_id: 1486992223
     'ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5':
         ref: 'v2.6.0'
         commit: 'sha1-23f22cd43608bae7a1f1fa2603d7314dee9538a5'
