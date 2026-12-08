@@ -587,10 +587,8 @@ impl Rosier {
                         cx.notify();
                     }))
                     .child({
-                        // First: follow the system, naming the language it
-                        // gives.
+                        // First: follow the system.
                         let on = self.lang_system;
-                        let system = crate::i18n::LANGS[crate::i18n::system_language()].1;
                         div()
                             .id("lang-system")
                             .h(px(theme::ROW_H))
@@ -615,7 +613,7 @@ impl Rosier {
                                     .min_w_0()
                                     .truncate()
                                     .text_color(if on { theme::text() } else { theme::text_dim() })
-                                    .child(format!("{} ({system})", t("lang.system"))),
+                                    .child(t("lang.system")),
                             )
                             .on_click(cx.listener(|this, _, _, cx| this.follow_system_language(cx)))
                     })
