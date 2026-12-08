@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Taking the last favorite out while it shows from Favorites no longer leaves the picture on screen with a counter of "1 / 0": the pane empties, and with nothing left in any pane the library opens. Page Up and Page Down over a video without chapters go to the previous or next file, as over a picture, and the shortcut sheet says so; they did nothing. A view kept for the next picture (Z, or zoom and pan in sync) no longer leaves a smaller picture panned off the pane, zoomed in or not, and dragging a synced pane no longer pans the other one past its picture's edges.
 - With a menu open (language, fit, book, speed, tracks, panes), Down and Enter no longer act behind it: in the library they moved the selection and opened a picture. Scrolled away from the selection with the wheel, the first F, Enter, Ctrl+1 to 5 or Ctrl+0 selects a tile in view, as the arrows do, instead of acting on the file off screen.
 - A picture edited by another program (its date taken changed, say) has its date taken read again on the next scan, so sorting by date taken follows it; the old date stayed for good, and a picture first read without a date stayed without one.
 - Pressing the library's scroll bar a few pixels beside its thin thumb grabs the thumb, as pressing on it does; it counted as a click on the track and jumped the list.

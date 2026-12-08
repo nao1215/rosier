@@ -1693,9 +1693,31 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     assert_eq!(meaning(&["PgUp", "PgDn"]), Some("help.chapter"));
     assert_eq!(meaning(&["↑", "↓"]), Some("help.volume"));
     assert!(!labels.iter().any(|(_, l)| matches!(*l, "help.firstlast" | "help.zoom" | "help.zoomreset")));
-    assert!(h.wait_frame(0));
-    h.update(|r, cx| r.tick(cx));
-    assert!(h.read(|r| r.panes[0].time.1 > 0.0), "duration is read from mpv");
+    // Before mpv has read the clip, whether it has chapters is not known:
+    // Page Down neither skips its chapters nor leaves it.
+    let clip_a = h.read(|r| r.panes[0].current());
+    h.keys("pagedown");
+    assert_eq!(h.read(|r| r.panes[0].current()), clip_a);
+    // The duration comes from mpv once it has read the clip, on a tick.
+    let read = |h: &mut Harness| {
+        assert!(h.wait_frame(0));
+        for _ in 0..200 {
+            h.update(|r, cx| r.tick(cx));
+            if h.read(|r| r.panes[0].time.1 > 0.0) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    };
+    assert!(read(&mut h), "duration is read from mpv");
+    // Read, and without chapters: the next and previous file.
+    h.keys("pagedown");
+    assert_ne!(h.read(|r| r.panes[0].current()), clip_a);
+    assert!(read(&mut h));
+    h.keys("pageup");
+    assert_eq!(h.read(|r| r.panes[0].current()), clip_a);
+    assert!(read(&mut h));
     h.cx.simulate_mouse_move(point(px(300.0), px(300.0)), None, Modifiers::none());
     h.keys("] [ space space up");
     h.update(|r, _| r.seek_pane(0, 0.5));

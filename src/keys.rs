@@ -176,9 +176,17 @@ impl Rosier {
             }
             (Screen::Split, "backspace") => self.panes[f].step_speed(0),
             (Screen::Split, "," | ".") => self.panes[f].frame_step(key == "."),
+            // A video's chapters; without chapters, the next or previous
+            // file, as over a picture. Until mpv has read the file (no
+            // duration yet), whether it has chapters is unknown: the key
+            // does nothing. A lone video has no other file to go to.
             (Screen::Split, "pageup" | "pagedown") => {
-                if let Some(v) = &self.panes[f].video {
-                    v.step_chapter(if key == "pagedown" { 1 } else { -1 });
+                let delta = if key == "pagedown" { 1 } else { -1 };
+                let p = &self.panes[f];
+                match &p.video {
+                    Some(v) if !v.chapters().is_empty() => v.step_chapter(delta as i32),
+                    Some(_) if p.time.1 <= 0.0 || p.items.len() < 2 => {}
+                    _ => self.advance(f, delta, cx),
                 }
             }
             (Screen::Split, "c" | "a") => {

@@ -1448,7 +1448,19 @@ impl Rosier {
                     self.panes[ix].shown = None;
                     self.load_current(ix, cx);
                 }
+                // The last favorite taken out: nothing is left to show, and
+                // its picture does not stay on as if still listed.
+                if self.panes[ix].items.is_empty() {
+                    let p = &mut self.panes[ix];
+                    let gone = p.take_images();
+                    p.video = None;
+                    p.source = None;
+                    drop_images(gone, cx);
+                }
             }
+        }
+        if self.screen == Screen::Split && self.panes.iter().all(|p| p.current().is_none()) {
+            self.go_browse(None, cx);
         }
         self.save(Mark::Favorite(id, on));
         cx.notify();
