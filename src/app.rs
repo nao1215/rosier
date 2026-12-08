@@ -1459,7 +1459,7 @@ impl Rosier {
                 }
             }
         }
-        if self.screen == Screen::Split && self.panes.iter().all(|p| p.source.is_none()) {
+        if self.screen == Screen::Split && self.panes.iter().all(|p| p.current().is_none()) {
             self.go_browse(None, cx);
         }
         self.save(Mark::Favorite(id, on));

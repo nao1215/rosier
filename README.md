@@ -254,7 +254,7 @@ Press `?` in rosier for the keys that work on the screen you are on.
 |:--|:--|:--|
 | ←, → | Move | Previous, next |
 | ↑, ↓ | Move | Scroll in vertical scroll; volume for a video |
-| PgUp, PgDn | Page up, down | Previous, next (a screen in vertical scroll); chapters for a video |
+| PgUp, PgDn | Page up, down | Previous, next (a screen in vertical scroll); chapters for a video that has them |
 | Home, End | First, last | First, last (top, end in vertical scroll) |
 | Enter | Open | |
 | Space | | Play, pause, start a slideshow |

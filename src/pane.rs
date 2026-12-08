@@ -891,7 +891,21 @@ impl Pane {
         if self.zoom > 1.0 {
             return;
         }
+        self.clamp_pan();
+    }
+
+    /// Pans no further than the picture reaches past the pane: for a view
+    /// carried over to another picture (Z, sync), which may be smaller and
+    /// would otherwise sit off screen. Zoomed in, where a drag is free, the
+    /// view is kept as long as the picture still covers the pane's middle.
+    pub fn clamp_pan(&mut self) {
         let (ox, oy) = self.overflow();
+        let (ox, oy) = if self.zoom > 1.0 {
+            let (_, _, bw, bh) = self.base(self.full.0 as f32, self.full.1 as f32);
+            (ox.max(bw * self.zoom / 2.0), oy.max(bh * self.zoom / 2.0))
+        } else {
+            (ox, oy)
+        };
         self.pan = (self.pan.0.clamp(-ox, ox), self.pan.1.clamp(-oy, oy));
     }
 
@@ -1377,6 +1391,36 @@ mod tests {
         // Stretch fills the pane exactly.
         p.fit = Fit::Stretch;
         assert!(!p.can_pan());
+    }
+
+    #[test]
+    fn a_carried_over_view_is_brought_back_over_a_smaller_picture() {
+        let mut p = pane(1);
+        p.rect = (0.0, 0.0, 800.0, 600.0);
+        p.px_size = (800, 600);
+        p.fit = Fit::Actual;
+        // Zoomed in 2x and dragged 600 px right on a large picture; the
+        // next, 100x100, is 200 px wide at 2x and would sit off screen.
+        p.zoom = 2.0;
+        p.pan = (600.0, 0.0);
+        p.full = (100, 100);
+        p.keep_in_view();
+        assert_eq!(p.pan, (600.0, 0.0), "a drag zoomed in stays free");
+        p.clamp_pan();
+        assert_eq!(p.pan, (100.0, 0.0), "the new picture comes back to the middle");
+        // A pan the new picture still covers stays as it was.
+        p.full = (1000, 400);
+        p.pan = (700.0, -300.0);
+        p.clamp_pan();
+        assert_eq!(p.pan, (700.0, -300.0));
+        p.pan = (5000.0, 0.0);
+        p.clamp_pan();
+        assert_eq!(p.pan, (1000.0, 0.0));
+        // At 1x, only as far as the edges.
+        p.zoom = 1.0;
+        p.pan = (5000.0, 5000.0);
+        p.clamp_pan();
+        assert_eq!(p.pan, (100.0, 0.0));
     }
 
     #[test]

@@ -429,8 +429,9 @@ impl Rosier {
             (pane.zoom, pane.pan) = view;
         }
         // A view kept from the picture before (Z, or sync) may be panned
-        // further than this one reaches past the pane: keep it in view.
-        self.panes[ix].keep_in_view();
+        // further than this one reaches past the pane, zoomed in or not:
+        // keep it in view.
+        self.panes[ix].clamp_pan();
         // A locked, zoomed-in view: decode the new picture as sharp as the
         // zoom needs, and cut its full-size part past 8K.
         let pane = &self.panes[ix];
@@ -603,6 +604,8 @@ impl Rosier {
             }
             p.zoom = zoom;
             p.pan = pan;
+            // The same pan, as far as this picture reaches.
+            p.keep_in_view();
             let need = ((view_long(p) as f32) * zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
             if zoom > 1.0 && p.request_sharper(need) {
                 self.sharpen(j, need, cx);
