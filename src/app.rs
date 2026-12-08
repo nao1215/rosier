@@ -1567,7 +1567,7 @@ impl Rosier {
     /// it with the wheel), selects the first tile on screen instead and
     /// returns true: the keys then go on from what is in view, not jump
     /// back to where the selection was left.
-    fn select_in_view(&mut self) -> bool {
+    pub(crate) fn select_in_view(&mut self) -> bool {
         // The rows at least half on screen, worked out from the scroll
         // position (the tiles drawn last frame include rows the list draws
         // ahead, off screen).
