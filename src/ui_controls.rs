@@ -327,8 +327,7 @@ impl Rosier {
         slides.push(
             toggle_btn(format!("shuffle-{ix}").into(), Icon::Shuffle, pane.shuffle, "help.shuffle")
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.panes[ix].shuffle ^= true;
-                    cx.notify();
+                    this.toggle_shuffle(ix, cx);
                 }))
                 .into_any_element(),
         );

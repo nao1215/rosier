@@ -74,3 +74,16 @@ scenarios:
       - move: [900, 12]
       - wait: {delay: 6500ms}
       - shot: vertical
+      # A slideshow glides down the column instead of jumping a screen at a
+      # time. Stopped and taken back to the top, the column shows as before.
+      # The glide keeps the window changing, so the key that starts it does
+      # not wait for the window to settle.
+      - key: s
+        after_input: false
+      - wait: {delay: 3s}
+      - key: s
+      - key: home
+      - move: [640, 400]
+      - move: [900, 12]
+      - wait: {delay: 6500ms}
+      - shot: vertical-after-glide

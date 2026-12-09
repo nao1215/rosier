@@ -85,13 +85,28 @@ impl Render for PipView {
             let mut cells: Vec<AnyElement> = Vec::new();
             for col in 0..cols {
                 let ix = row * cols + col;
-                let frame = r.panes.get(ix).and_then(|p| p.frame.clone());
-                let media = frame.map(|f| {
-                    let sz = f.size(0);
-                    let (x, y, dw, dh) =
-                        pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, pw, ph);
-                    crate::ui::media(&f, dw, dh).left(px(x)).top(px(y))
-                });
+                // The pane as the main window lays it out (a column of pages,
+                // the fit, the zoom), scaled down into this cell. A pane the
+                // main window has not laid out yet shows its picture fitted.
+                let media: Vec<AnyElement> = match r.panes.get(ix) {
+                    Some(p) if p.rect.2 > 1.0 && p.rect.3 > 1.0 => {
+                        let (rw, rh) = (p.rect.2, p.rect.3);
+                        let s = (pw / rw).min(ph / rh);
+                        let at = ((pw - rw * s) / 2.0, (ph - rh * s) / 2.0);
+                        r.pane_layers(ix, rw, rh).0.iter().map(|l| l.element(s, at)).collect()
+                    }
+                    Some(p) => p
+                        .frame
+                        .iter()
+                        .map(|f| {
+                            let sz = f.size(0);
+                            let (x, y, dw, dh) =
+                                pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, pw, ph);
+                            crate::ui::media(f, dw, dh).left(px(x)).top(px(y)).into_any_element()
+                        })
+                        .collect(),
+                    None => Vec::new(),
+                };
                 cells.push(
                     div()
                         .relative()
@@ -271,14 +286,25 @@ pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Option<WindowHandle<PipView
         .open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(gpui::TitlebarOptions { title: Some(TITLE.into()), ..Default::default() }),
-                // Client-side decorations that we never draw: no title bar.
+                // No title bar: on Linux client-side decorations that we never
+                // draw; on macOS and Windows, which ignore those, a transparent
+                // title bar (macOS keeps its traffic lights over the picture).
+                // The title stays: KWin finds the window by it (pin_on_kde).
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some(TITLE.into()),
+                    appears_transparent: true,
+                    ..Default::default()
+                }),
                 window_decorations: Some(WindowDecorations::Client),
                 app_id: Some("rosier".into()),
                 window_min_size: Some(size(px(192.0), px(108.0))),
                 ..Default::default()
             },
             |window, cx| {
+                // gpui's Wayland windows leave out the title given above, and
+                // KWin finds this window by it (pin_on_kde): without it, PiP
+                // was not kept above the main window on KDE.
+                window.set_window_title(TITLE);
                 let view = cx.new(|cx| PipView::new(rosier, cx));
                 window.focus(&view.read(cx).focus);
                 view

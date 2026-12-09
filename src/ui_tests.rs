@@ -1578,6 +1578,13 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     assert!(cw > 0.0);
     assert!(shown.len() >= 2, "{} pages on screen", shown.len());
     assert!(shown[0].4.is_some(), "the top page is drawn");
+    // What the pane draws, which picture in picture draws too, is the column.
+    let (layers, column) = h.read(|r| {
+        let (_, _, w, h) = r.panes[0].rect;
+        let (layers, column) = r.pane_layers(0, w, h);
+        (layers.len(), column)
+    });
+    assert!(column && layers == shown.len(), "{layers} layers for {} pages", shown.len());
     assert!(h.read(|r| r.panes[0].aspects.values().all(|a| (*a - 0.5).abs() < 0.01)));
     // Scrolling moves the top page down the book; above the first page it
     // stops.
@@ -3580,4 +3587,26 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     let stable = h.read(|r| r.ambient.as_ref().unwrap().id);
     h.settle();
     assert_eq!(h.read(|r| r.ambient.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
+}
+
+/// R in a folder shown as pages (vertical scroll here) shows the pictures
+/// one at a time at once, loaded for the pane, and R again the pages. It
+/// used to keep the column's picture on screen, stretched over the pane at
+/// the column's resolution, until the next step.
+#[gpui::test]
+fn shuffle_in_vertical_scroll_shows_one_picture_at_once(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let vertical = crate::book::Layout { spread: true, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    assert!(h.read(|r| r.strip_at(0)).is_some(), "a column of pages");
+    let before = h.read(|r| r.panes[0].generation);
+    h.keys("r");
+    assert!(h.read(|r| r.panes[0].shuffle));
+    assert!(h.read(|r| r.strip_at(0).is_none() && r.book_view(0).is_none()), "one picture at a time");
+    assert_ne!(h.read(|r| r.panes[0].generation), before, "loaded again");
+    assert!(h.wait_frame(0));
+    h.keys("r");
+    assert!(h.read(|r| r.strip_at(0)).is_some(), "the column again");
 }
