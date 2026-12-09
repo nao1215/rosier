@@ -1578,6 +1578,13 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     assert!(cw > 0.0);
     assert!(shown.len() >= 2, "{} pages on screen", shown.len());
     assert!(shown[0].4.is_some(), "the top page is drawn");
+    // What the pane draws, which picture in picture draws too, is the column.
+    let (layers, column) = h.read(|r| {
+        let (_, _, w, h) = r.panes[0].rect;
+        let (layers, column) = r.pane_layers(0, w, h);
+        (layers.len(), column)
+    });
+    assert!(column && layers == shown.len(), "{layers} layers for {} pages", shown.len());
     assert!(h.read(|r| r.panes[0].aspects.values().all(|a| (*a - 0.5).abs() < 0.01)));
     // Scrolling moves the top page down the book; above the first page it
     // stops.

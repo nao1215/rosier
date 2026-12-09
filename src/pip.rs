@@ -85,13 +85,28 @@ impl Render for PipView {
             let mut cells: Vec<AnyElement> = Vec::new();
             for col in 0..cols {
                 let ix = row * cols + col;
-                let frame = r.panes.get(ix).and_then(|p| p.frame.clone());
-                let media = frame.map(|f| {
-                    let sz = f.size(0);
-                    let (x, y, dw, dh) =
-                        pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, pw, ph);
-                    crate::ui::media(&f, dw, dh).left(px(x)).top(px(y))
-                });
+                // The pane as the main window lays it out (a column of pages,
+                // the fit, the zoom), scaled down into this cell. A pane the
+                // main window has not laid out yet shows its picture fitted.
+                let media: Vec<AnyElement> = match r.panes.get(ix) {
+                    Some(p) if p.rect.2 > 1.0 && p.rect.3 > 1.0 => {
+                        let (rw, rh) = (p.rect.2, p.rect.3);
+                        let s = (pw / rw).min(ph / rh);
+                        let at = ((pw - rw * s) / 2.0, (ph - rh * s) / 2.0);
+                        r.pane_layers(ix, rw, rh).0.iter().map(|l| l.element(s, at)).collect()
+                    }
+                    Some(p) => p
+                        .frame
+                        .iter()
+                        .map(|f| {
+                            let sz = f.size(0);
+                            let (x, y, dw, dh) =
+                                pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, pw, ph);
+                            crate::ui::media(f, dw, dh).left(px(x)).top(px(y)).into_any_element()
+                        })
+                        .collect(),
+                    None => Vec::new(),
+                };
                 cells.push(
                     div()
                         .relative()

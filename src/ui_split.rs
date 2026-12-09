@@ -435,8 +435,6 @@ impl Rosier {
 
     fn render_pane(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         let pane = &self.panes[ix];
-        // Stretch draws the picture over the whole rectangle, out of shape.
-        let stretch = pane.fit == crate::pane::Fit::Stretch;
         let group: SharedString = format!("pane-{ix}").into();
         let focused = ix == self.focused && self.panes.len() > 1;
 
@@ -583,55 +581,10 @@ impl Rosier {
         }
 
         // Media, fitted and centered; a column of pages for vertical scroll.
-        if let Some((_, pages)) = self.strip_visible(ix) {
-            for (x, y, pw, ph, image) in pages {
-                root = root.child(match image {
-                    Some(image) => crate::ui::media(&image, pw, ph).left(px(x)).top(px(y)),
-                    // Not decoded yet: its place, so the column does not jump.
-                    None => div().absolute().left(px(x)).top(px(y)).w(px(pw)).h(px(ph)).bg(theme::stage()),
-                });
-            }
-        } else if let Some(frame) = pane.frame.as_ref().filter(|_| pane.error.is_none()) {
-            // While a picture fades in, the one before stays under it.
-            // (The one before is not kept on screen when this one failed.)
-            let fade = pane
-                .fade_from
-                .as_ref()
-                .map(|(old, at)| (old, at.elapsed().as_secs_f32() / crate::app::FADE.as_secs_f32()))
-                .filter(|(_, t)| *t < 1.0);
-            if let Some((old, _)) = fade {
-                let sz = old.size(0);
-                let (ox, oy, dw, dh) = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
-                root = root.child(crate::ui::media_fit(old, dw, dh, stretch).left(px(ox)).top(px(oy)));
-            }
-            let sz = frame.size(0);
-            let fit = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
-            let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
-            root = root.child(
-                crate::ui::media_fit(frame, dw, dh, stretch)
-                    .left(px(ox))
-                    .top(px(oy))
-                    .when_some(fade, |d, (_, t)| d.opacity(t * t * (3.0 - 2.0 * t))),
-            );
-            // Zoomed past the whole view's resolution: the visible part at
-            // full detail on top, placed where it sits in the picture now.
-            if let Some((detail, n)) = pane.detail.as_ref().filter(|_| pane.wants_detail()) {
-                root = root.child(
-                    img(detail.clone())
-                        .absolute()
-                        .left(px(ox + n[0] * dw))
-                        .top(px(oy + n[1] * dh))
-                        .w(px((n[2] - n[0]) * dw))
-                        .h(px((n[3] - n[1]) * dh)),
-                );
-            }
-            // A motion photo's motion plays over the still, fitted the same way.
-            if let Some(m) = pane.motion_frame.as_ref().filter(|_| pane.zoom <= 1.0) {
-                let sz = m.size(0);
-                let (mx, my, mw, mh) = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
-                root = root.child(crate::ui::media_fit(m, mw, mh, stretch).left(px(mx)).top(px(my)));
-            }
-            if pane.has_motion {
+        let (layers, column) = self.pane_layers(ix, w, h);
+        if column || !layers.is_empty() {
+            root = root.children(layers.iter().map(|l| l.element(1.0, (0.0, 0.0))));
+            if !column && pane.has_motion {
                 root = root.child(self.live_chip(ix, cx));
             }
         } else {
@@ -715,6 +668,103 @@ const NARROW_W: f32 = 720.0;
 
 /// Touchpad travel that counts as one wheel notch.
 const WHEEL_NOTCH_PX: f32 = 60.0;
+
+/// One thing a pane draws, placed in the pane: a picture (fitted, or over
+/// its whole box for Stretch), a page of a column not decoded yet (None), or
+/// the full-detail part of a zoomed picture (`detail`, drawn as it is).
+pub(crate) struct Layer {
+    image: Option<std::sync::Arc<gpui::RenderImage>>,
+    rect: (f32, f32, f32, f32),
+    stretch: bool,
+    detail: bool,
+    opacity: f32,
+}
+
+impl Layer {
+    /// The layer scaled by `s` and moved by `at`: 1 and the origin in the
+    /// pane itself, smaller in the picture in picture window.
+    pub(crate) fn element(&self, s: f32, at: (f32, f32)) -> AnyElement {
+        let (x, y, w, h) = (at.0 + self.rect.0 * s, at.1 + self.rect.1 * s, self.rect.2 * s, self.rect.3 * s);
+        match &self.image {
+            Some(image) if self.detail => {
+                img(image.clone()).absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).into_any_element()
+            }
+            Some(image) => crate::ui::media_fit(image, w, h, self.stretch)
+                .left(px(x))
+                .top(px(y))
+                .when(self.opacity < 1.0, |d| d.opacity(self.opacity))
+                .into_any_element(),
+            // Not decoded yet: its place, so the column does not jump.
+            None => div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).bg(theme::stage()).into_any_element(),
+        }
+    }
+}
+
+impl Rosier {
+    /// What pane `ix`, `w` by `h`, shows, bottom first: the column of pages
+    /// of vertical scroll, or the picture as it is fitted, zoomed and panned
+    /// (the one before under it while it fades in, the full-detail part and
+    /// a motion photo's motion over it), and whether it is a column. Empty
+    /// when it shows no picture (nothing open, still loading, or it could not
+    /// be opened). The picture in picture window draws the same, scaled
+    /// down, so it shows each pane as the main window does.
+    pub(crate) fn pane_layers(&self, ix: usize, w: f32, h: f32) -> (Vec<Layer>, bool) {
+        let pane = &self.panes[ix];
+        // Stretch draws the picture over the whole rectangle, out of shape.
+        let stretch = pane.fit == crate::pane::Fit::Stretch;
+        let layer = |image: Option<&std::sync::Arc<gpui::RenderImage>>, rect, opacity| Layer {
+            image: image.cloned(),
+            rect,
+            stretch,
+            detail: false,
+            opacity,
+        };
+        let mut layers = Vec::new();
+        if let Some((_, pages)) = self.strip_visible(ix) {
+            for (x, y, pw, ph, image) in pages {
+                layers.push(Layer { image, rect: (x, y, pw, ph), stretch: false, detail: false, opacity: 1.0 });
+            }
+            return (layers, true);
+        }
+        if pane.source.is_none() || pane.error.is_some() {
+            return (layers, false);
+        }
+        let Some(frame) = pane.frame.as_ref() else { return (layers, false) };
+        // While a picture fades in, the one before stays under it.
+        // (The one before is not kept on screen when this one failed.)
+        let fade = pane
+            .fade_from
+            .as_ref()
+            .map(|(old, at)| (old, at.elapsed().as_secs_f32() / crate::app::FADE.as_secs_f32()))
+            .filter(|(_, t)| *t < 1.0);
+        if let Some((old, _)) = fade {
+            let sz = old.size(0);
+            layers.push(layer(Some(old), pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32), 1.0));
+        }
+        let sz = frame.size(0);
+        let fit = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
+        let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
+        let opacity = fade.map_or(1.0, |(_, t)| t * t * (3.0 - 2.0 * t));
+        layers.push(layer(Some(frame), (ox, oy, dw, dh), opacity));
+        // Zoomed past the whole view's resolution: the visible part at
+        // full detail on top, placed where it sits in the picture now.
+        if let Some((detail, n)) = pane.detail.as_ref().filter(|_| pane.wants_detail()) {
+            layers.push(Layer {
+                image: Some(detail.clone()),
+                rect: (ox + n[0] * dw, oy + n[1] * dh, (n[2] - n[0]) * dw, (n[3] - n[1]) * dh),
+                stretch: false,
+                detail: true,
+                opacity: 1.0,
+            });
+        }
+        // A motion photo's motion plays over the still, fitted the same way.
+        if let Some(m) = pane.motion_frame.as_ref().filter(|_| pane.zoom <= 1.0) {
+            let sz = m.size(0);
+            layers.push(layer(Some(m), pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32), 1.0));
+        }
+        (layers, false)
+    }
+}
 
 fn focus_ring() -> gpui::Div {
     div().absolute().top_0().left_0().size_full().border_2().border_color(theme::accent())
