@@ -1,5 +1,6 @@
 # The player bar of a video: seek, stars, favorite, volume and the keys.
 version: '1'
+vars_from: displays.kago-vars.yaml
 suite:
   name: controls
 app:
@@ -40,12 +41,13 @@ settling:
   timeout: 60s
   # Settling leaves the video out: it never holds still while it plays.
   # Shots wait for rosier's idle file, which covers loading the video.
-  masks: [[0, 40, 1280, 680]]
+  masks: [[0, "${top} + 4", 1280, "716 - ${top}"]]
 scenarios:
   - name: controls
     steps:
-      # The window takes input once it has been clicked; the title bar is
-      # safe. A move after the click tells rosier where the pointer is.
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
       - click: [900, 12]
       - move: [905, 14]
       - move: [900, 12]

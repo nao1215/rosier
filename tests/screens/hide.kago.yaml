@@ -1,6 +1,7 @@
 # Hiding a file from the library: the eye on a tile, the tile dimmed until
 # the grid changes list, then the hidden list in the sidebar.
 version: '1'
+vars_from: displays.kago-vars.yaml
 suite:
   name: hide
 app:
@@ -33,21 +34,22 @@ settling:
 scenarios:
   - name: hide
     steps:
-      # The window takes input once it has been clicked; the title bar is
-      # safe. A move after the click tells rosier where the pointer is.
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
       - click: [900, 12]
       - move: [905, 14]
       - move: [900, 12]
-      - move: [640, 150]
+      - move: [640, "${top} + 114"]
       - wait: {delay: 300ms}
       - shot: eye-on-hover
-      - click: [715, 72]
+      - click: [715, "${top} + 36"]
       - move: [640, 400]
       - wait: {delay: 300ms}
       - shot: dimmed
       # Favorites, then All media: the file has left the library.
-      - click: [80, 150]
-      - click: [80, 116]
+      - click: [80, "${top} + 114"]
+      - click: [80, "${top} + 80"]
       - shot: gone
-      - click: [80, 218]
+      - click: [80, "${top} + 182"]
       - shot: hidden-list

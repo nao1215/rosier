@@ -1,5 +1,6 @@
 # Opening a picture, the controls, zoom, and the split layouts.
 version: '1'
+vars_from: displays.kago-vars.yaml
 suite:
   name: player
 app:
@@ -32,8 +33,9 @@ settling:
 scenarios:
   - name: player
     steps:
-      # The window takes input once it has been clicked; the title bar is
-      # safe. A move after the click tells rosier where the pointer is.
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
       - click: [900, 12]
       - move: [905, 14]
       - move: [900, 12]
@@ -50,18 +52,18 @@ scenarios:
       - wait: {delay: 1500ms}
       - shot: tooltip
       # The fit button opens a menu of how the picture fills the pane.
-      - click: [578, 66]
+      - click: [578, "${top} + 30"]
       - wait: {delay: 500ms}
       - shot: fit-menu
       # Stretch draws the picture over the whole pane, out of shape; then back to
       # Fit for the shots after.
-      - click: [650, 181]
+      - click: [650, "${top} + 145"]
       - move: [640, 400]
       - wait: {delay: 600ms}
       - shot: stretched
-      - click: [578, 66]
+      - click: [578, "${top} + 30"]
       - wait: {delay: 500ms}
-      - click: [633, 117]
+      - click: [633, "${top} + 81"]
       - move: [640, 400]
       # I opens the info panel (file, size and the camera's Exif, if any).
       - key: i
@@ -91,14 +93,14 @@ scenarios:
       # The empty pane picks its picture from the library.
       - click: [960, 456]
       - shot: picking-for-pane-2
-      - click: [888, 414]
+      - click: [888, "${top} + 378"]
       - move: [900, 12]
       # The controls fade 6 s after the pointer last moved (ROSIER_CONTROLS_IDLE_MS).
       - wait: {delay: 6500ms}
       - shot: split-2-filled
       # Y zooms and pans both panes together; the link in the toolbar lights up.
       - key: y
-      - move: [640, 40]
+      - move: [640, "${top} + 4"]
       - wait: {delay: 400ms}
       - shot: synced
       # Off the toolbar through the pane (leaving for the title bar alone does
