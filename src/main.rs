@@ -215,6 +215,9 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 ..Default::default()
             },
             |window, cx| {
+                // gpui's Wayland windows leave out the title given above, so
+                // the task bar showed none.
+                window.set_window_title(&i18n::t("app.title"));
                 let handle = window.window_handle();
                 let view = cx.new(|cx| {
                     let mut r = Rosier::new(db_path.clone(), initial.clone(), early.take(), cx);

@@ -286,6 +286,10 @@ pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Option<WindowHandle<PipView
                 ..Default::default()
             },
             |window, cx| {
+                // gpui's Wayland windows leave out the title given above, and
+                // KWin finds this window by it (pin_on_kde): without it, PiP
+                // was not kept above the main window on KDE.
+                window.set_window_title(TITLE);
                 let view = cx.new(|cx| PipView::new(rosier, cx));
                 window.focus(&view.read(cx).focus);
                 view

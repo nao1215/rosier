@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - In the filmstrip, the first and last pictures grow to the biggest size under the pointer like the others. The one next to them did, as the middle of the magnification was kept off the ends.
+- On KDE under Wayland the picture in picture window stays above the others, as it does elsewhere: picking a file in the library for it brought the main window over it and hid it. Under Wayland both windows had no title, so KWin could not find the one to keep above, and the task bar showed rosier's window without a name.
 - On macOS and Windows the picture in picture window has no system title bar (macOS keeps its traffic lights over the picture). It had one, white on macOS.
 
 ### Changed
