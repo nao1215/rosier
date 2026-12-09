@@ -47,13 +47,13 @@ scenarios:
       - move: [640, 400]
       - wait: {delay: 400ms}
       - shot: rest
-      - move: [623, 759]
+      - move: [641, 759]
       - wait: {delay: 400ms}
       # A first move over the opened row lights the stars up to that one.
-      - move: [624, 759]
+      - move: [642, 759]
       - wait: {delay: 400ms}
       - shot: open
-      - click: [623, 759]
+      - click: [641, 759]
       - wait: {delay: 300ms}
       - move: [640, 400]
       - wait: {delay: 600ms}

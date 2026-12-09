@@ -48,7 +48,7 @@ scenarios:
       - wait: {delay: 400ms}
       - shot: controls
       # Resting on a button shows what it does.
-      - move: [777, 759]
+      - move: [796, 759]
       - wait: {delay: 1500ms}
       - shot: tooltip
       # The fit button opens a menu of how the picture fills the pane.
@@ -126,20 +126,19 @@ scenarios:
       - shot: wheel-zoom
       - key: esc
       - shot: back-in-library
-      # The picture's bar: the slideshow interval, shuffle, the slideshow and the
-      # fade, each pressed twice so the setting ends as it began. No shot: these
-      # run for coverage.
+      # The picture's bar: the slideshow interval, the play order (three
+      # presses go round its three orders for a picture) and the fade (twice),
+      # so each setting ends as it began. No shot: these run for coverage.
       - key: enter
       - move: [640, 400]
       - wait: {delay: 400ms}
-      - click: [655, 759]
-      - click: [741, 759]
-      - click: [777, 759]
-      - click: [777, 759]
-      - click: [813, 759]
-      - click: [813, 759]
-      - click: [849, 759]
-      - click: [849, 759]
+      - click: [673, 759]
+      - click: [759, 759]
+      - click: [796, 759]
+      - click: [796, 759]
+      - click: [796, 759]
+      - click: [831, 759]
+      - click: [831, 759]
       # Over pictures the shortcut sheet lists the player's keys, not a video's.
       # The pointer leaves the bar first, so no tooltip shows behind the sheet.
       - move: [640, 400]

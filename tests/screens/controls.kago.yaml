@@ -60,10 +60,10 @@ scenarios:
       # 150 ms in a video's bar: the click waits until it has settled, or it lands
       # on whichever star passed under the pointer.
       - click: [500, 759]
-      - click: [815, 759]
-      - move: [847, 759]
+      - click: [861, 759]
+      - move: [892, 759]
       - wait: {delay: 600ms}
-      - click: [800, 759]
+      - click: [846, 759]
       # Dragging the volume knob halfway down.
       - move: [1050, 759]
       - drag: [1050, 759, 1015, 759]
