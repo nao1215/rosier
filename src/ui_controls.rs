@@ -324,15 +324,18 @@ impl Rosier {
         if let Some(i) = pane.current() {
             marks.push(self.star_row(ix, self.lib.rating(i), cx));
         }
-        // The play order, one button through three: in order, shuffled, the
-        // one on screen again and again. Play starts and stops the pictures.
-        let (order_icon, order_tip) = match (pane.shuffle, pane.repeat_one) {
-            (true, _) => (Icon::Shuffle, "help.shuffle"),
-            (false, true) => (Icon::RepeatOne, "help.repeat-one"),
-            (false, false) => (Icon::Repeat, "help.order"),
+        // The play order, one button through them in turn: in order, shuffled,
+        // round and round, and for a video that one again and again. Play
+        // starts and stops the pictures.
+        // None of the three is "on": its icon says which it is, unlit.
+        let (order_icon, order_tip) = match pane.mode(is_video) {
+            crate::pane::PlayOrder::InOrder => (Icon::InOrder, "help.in-order"),
+            crate::pane::PlayOrder::Shuffle => (Icon::Shuffle, "help.shuffle"),
+            crate::pane::PlayOrder::Loop => (Icon::Repeat, "help.order"),
+            crate::pane::PlayOrder::RepeatOne => (Icon::RepeatOne, "help.repeat-one"),
         };
         slides.push(
-            toggle_btn(format!("shuffle-{ix}").into(), order_icon, pane.shuffle || pane.repeat_one, order_tip)
+            toggle_btn(format!("shuffle-{ix}").into(), order_icon, false, order_tip)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.cycle_play_order(ix, cx);
                 }))

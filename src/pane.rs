@@ -25,6 +25,9 @@ pub struct PanePreferences {
     /// The item on screen plays again and again (a video loops; a picture
     /// stays) instead of the next following.
     pub repeat_one: bool,
+    /// In order, stopping after the last item instead of going round to the
+    /// first (the slideshow pauses, a video stays at its end).
+    pub stop_at_end: bool,
     pub lock_view: bool,
     pub fit: Fit,
     pub muted: bool,
@@ -38,6 +41,7 @@ impl Default for PanePreferences {
         Self {
             shuffle: false,
             repeat_one: false,
+            stop_at_end: false,
             lock_view: false,
             fit: Fit::Contain,
             muted: false,
@@ -46,6 +50,16 @@ impl Default for PanePreferences {
             speed: 1.0,
         }
     }
+}
+
+/// The play order button's four: in order stopping after the last,
+/// shuffled, round and round, and one again and again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayOrder {
+    InOrder,
+    Shuffle,
+    Loop,
+    RepeatOne,
 }
 
 /// Video speeds the speed keys step through.
@@ -93,8 +107,15 @@ pub struct Pane {
     pub listed: bool,
     pub slideshow: bool,
     pub shuffle: bool,
-    /// See PanePreferences::repeat_one.
+    /// See PanePreferences::repeat_one and stop_at_end.
     pub repeat_one: bool,
+    pub stop_at_end: bool,
+    /// A shuffled folder read as pages (two side by side, or in vertical
+    /// scroll) has its items in a random order made once, the picture on
+    /// screen first, and steps through them in that order, so the pages
+    /// still pair and follow each other. This is the list's own order, to
+    /// go back to.
+    pub unshuffled: Option<Vec<usize>>,
     /// Zoom and pan carry over to the next picture (Z), to compare the
     /// same spot across a series.
     pub lock_view: bool,
@@ -295,6 +316,8 @@ impl Pane {
             slideshow: false,
             shuffle: preferences.shuffle,
             repeat_one: preferences.repeat_one,
+            stop_at_end: preferences.stop_at_end,
+            unshuffled: None,
             lock_view: preferences.lock_view,
             fit: preferences.fit,
             muted: preferences.muted,
@@ -362,6 +385,7 @@ impl Pane {
         PanePreferences {
             shuffle: self.shuffle,
             repeat_one: self.repeat_one,
+            stop_at_end: self.stop_at_end,
             lock_view: self.lock_view,
             fit: self.fit,
             muted: self.muted,
@@ -375,6 +399,7 @@ impl Pane {
     pub fn restore_preferences(&mut self, preferences: PanePreferences) {
         self.shuffle = preferences.shuffle;
         self.repeat_one = preferences.repeat_one;
+        self.stop_at_end = preferences.stop_at_end;
         self.lock_view = preferences.lock_view;
         self.fit = preferences.fit;
         self.muted = preferences.muted;
@@ -441,6 +466,56 @@ impl Pane {
         !self.paused && (self.video.is_some() || self.slideshow)
     }
 
+    /// Which play order the pane is in, for a video on screen (`video`) or
+    /// a picture: one again and again is round and round for a picture.
+    pub fn mode(&self, video: bool) -> PlayOrder {
+        if self.shuffle {
+            PlayOrder::Shuffle
+        } else if self.repeat_one && video {
+            PlayOrder::RepeatOne
+        } else if self.repeat_one {
+            PlayOrder::Loop
+        } else if self.stop_at_end {
+            PlayOrder::InOrder
+        } else {
+            PlayOrder::Loop
+        }
+    }
+
+    /// Whether a step picks the next item at random: shuffle is on, and the
+    /// items are not already in a random order (see `unshuffled`).
+    pub fn steps_at_random(&self) -> bool {
+        self.shuffle && self.unshuffled.is_none()
+    }
+
+    /// Puts the items in a random order made once, the item on screen
+    /// first (`random`), or back in the list's order, keeping the item on
+    /// screen.
+    pub fn arrange(&mut self, random: bool, rng: &mut Rng) {
+        let current = self.current();
+        match (random, self.unshuffled.is_some()) {
+            (true, false) => {
+                let list = self.items.clone();
+                if let Some(at) = current.and_then(|c| self.items.iter().position(|&k| k == c)) {
+                    self.items.swap(0, at);
+                }
+                // Fisher-Yates over all but the first.
+                for k in (2..self.items.len()).rev() {
+                    let j = 1 + rng.below(k);
+                    self.items.swap(k, j);
+                }
+                self.unshuffled = Some(list);
+            }
+            (false, true) => self.items = self.unshuffled.take().unwrap_or_default(),
+            _ => return,
+        }
+        if let Some(at) = current.and_then(|c| self.items.iter().position(|&k| k == c)) {
+            self.pos = at;
+        }
+        self.forget_shuffle_history();
+        self.upcoming = None;
+    }
+
     /// Moves `delta` items along, wrapping at either end. With shuffle on, a
     /// step forward jumps to any other item, and a step back goes back
     /// through what was shown, in the order it was shown; past the first of
@@ -450,7 +525,7 @@ impl Pane {
         if n == 0 {
             return;
         }
-        if !self.shuffle || n == 1 {
+        if !self.steps_at_random() || n == 1 {
             self.forget_shuffle_history();
             self.pos = (self.pos as isize + delta).rem_euclid(n as isize) as usize;
         } else if delta > 0 {
@@ -516,7 +591,7 @@ impl Pane {
         if n == 0 {
             return None;
         }
-        if !self.shuffle || n == 1 {
+        if !self.steps_at_random() || n == 1 {
             return Some((self.pos + 1) % n);
         }
         // Back through the history, then forward again: where it was.
@@ -659,13 +734,16 @@ impl Pane {
         self.shown_at = Instant::now();
     }
 
-    /// The play order button: in order (round from the last to the first),
-    /// shuffled, then the one on screen again and again, then in order.
-    pub fn next_mode(&mut self) {
-        (self.shuffle, self.repeat_one) = match (self.shuffle, self.repeat_one) {
-            (false, false) => (true, false),
-            (true, _) => (false, true),
-            (false, true) => (false, false),
+    /// The play order button, in turn: in order stopping after the last,
+    /// shuffled, round and round (after the last the first), and, for a
+    /// video (`video`), that one again and again. A picture has no "one
+    /// again": it would only stay.
+    pub fn next_mode(&mut self, video: bool) {
+        (self.stop_at_end, self.shuffle, self.repeat_one) = match self.mode(video) {
+            PlayOrder::InOrder => (false, true, false),
+            PlayOrder::Shuffle => (false, false, false),
+            PlayOrder::Loop if video => (false, false, true),
+            PlayOrder::Loop | PlayOrder::RepeatOne => (true, false, false),
         };
         self.shown_at = Instant::now();
         if let Some(v) = &self.video {
@@ -693,7 +771,6 @@ impl Pane {
     pub fn slide_due(&self) -> bool {
         self.slideshow
             && !self.paused
-            && !self.repeat_one
             && self.video.is_none()
             && self.current().is_some()
             && self.shown_at.elapsed() >= self.interval
@@ -1281,6 +1358,31 @@ mod tests {
         p.pos = u;
         p.step(1, &mut rng);
         assert_ne!(p.pos, u);
+    }
+
+    /// The play order button goes in order, shuffled, round and round, and
+    /// for a video one again and again; a picture skips that last one.
+    #[test]
+    fn the_play_order_button_skips_repeat_one_for_a_picture() {
+        let mut p = Pane::empty();
+        assert_eq!(p.mode(false), PlayOrder::Loop, "round and round at first");
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            p.next_mode(false);
+            seen.push(p.mode(false));
+        }
+        assert_eq!(seen, [PlayOrder::InOrder, PlayOrder::Shuffle, PlayOrder::Loop, PlayOrder::InOrder]);
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            p.next_mode(true);
+            seen.push(p.mode(true));
+        }
+        assert_eq!(seen, [PlayOrder::Shuffle, PlayOrder::Loop, PlayOrder::RepeatOne, PlayOrder::InOrder]);
+        // Repeat one set on a video is round and round on a picture.
+        for _ in 0..3 {
+            p.next_mode(true);
+        }
+        assert_eq!((p.mode(true), p.mode(false)), (PlayOrder::RepeatOne, PlayOrder::Loop));
     }
 
     #[test]

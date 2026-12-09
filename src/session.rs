@@ -105,6 +105,9 @@ impl Session {
             if p.preferences.repeat_one {
                 put("repeat-one", "1");
             }
+            if p.preferences.stop_at_end {
+                put("stop-at-end", "1");
+            }
             if p.preferences.muted {
                 put("muted", "1");
             }
@@ -183,6 +186,11 @@ impl Session {
                         p.preferences.repeat_one = v == "1";
                     }
                 }
+                ("stop-at-end", v) => {
+                    if let Some(p) = pane {
+                        p.preferences.stop_at_end = v == "1";
+                    }
+                }
                 ("interval", v) => {
                     if let Some(p) = pane
                         && let Ok(secs) = v.parse::<u64>()
@@ -254,6 +262,7 @@ mod tests {
         let preferences = PanePreferences {
             shuffle: true,
             repeat_one: false,
+            stop_at_end: false,
             lock_view: true,
             fit: crate::pane::Fit::Actual,
             muted: true,
@@ -296,6 +305,7 @@ mod tests {
                     preferences: PanePreferences {
                         shuffle: true,
                         repeat_one: false,
+                        stop_at_end: false,
                         lock_view: true,
                         fit: crate::pane::Fit::Cover,
                         muted: true,

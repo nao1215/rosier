@@ -323,6 +323,9 @@ impl Rosier {
         let before = pane.pos;
         let kept_before = pane.items[..before.min(pane.items.len())].iter().filter(|&&k| keep(k)).count();
         pane.items.retain(|&k| keep(k));
+        if let Some(list) = pane.unshuffled.as_mut() {
+            list.retain(|&k| keep(k));
+        }
         // The library catches up in the background.
         self.rescan(cx);
         if self.panes[ix].items.is_empty() {
@@ -731,6 +734,29 @@ impl Rosier {
 
     /// Decodes pane `ix`'s picture again with a long side of `need`, after
     /// zooming in past what was decoded.
+    /// Pane `ix` grew (fewer panes, a larger window): what it shows was
+    /// decoded for its size before, so it is decoded again for this one
+    /// when that is much larger, and a column's pages are filled in again.
+    /// It used to stay at the smaller size, blurred, until the next picture.
+    pub(crate) fn sharpen_for_size(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if self.strip_at(ix).is_some() {
+            self.fill_strip(ix, cx);
+            return;
+        }
+        let pages = self.book_view(ix).map(|(pages, _)| pages.len());
+        let p = &self.panes[ix];
+        if p.video.is_some() || p.frame.is_none() || p.error.is_some() {
+            return;
+        }
+        let need = match pages {
+            Some(n) => page_long(p, n),
+            None => ((view_long(p) as f32) * p.zoom.max(1.0)).min(crate::pane::WHOLE_MAX as f32) as u32,
+        };
+        if self.panes[ix].request_sharper(need) {
+            self.sharpen(ix, need, cx);
+        }
+    }
+
     pub(crate) fn sharpen(&mut self, ix: usize, need: u32, cx: &mut Context<Self>) {
         #[cfg(feature = "devtools")]
         crate::optrace::sharpen_started(&mut self.panes[ix]);
@@ -787,15 +813,26 @@ impl Rosier {
     /// whether it went round from the last to the first (or back).
     pub(crate) fn advance(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
         let by_hand = !self.panes[ix].auto_step_next;
-        let (before, before_page) = (self.panes[ix].pos, self.panes[ix].page);
+        let (before, before_page, before_scroll) = (self.panes[ix].pos, self.panes[ix].page, self.panes[ix].scroll);
         self.step_pane(ix, delta, cx);
+        // In order: the slideshow, or a video played to its end, stops
+        // after the last item instead of going round to the first.
+        let p = &self.panes[ix];
+        let wrapped = delta > 0 && (p.pos < before || (p.pos == before && p.page < before_page));
+        if !by_hand && wrapped && p.stop_at_end && !p.shuffle && !p.repeat_one {
+            let p = &mut self.panes[ix];
+            (p.pos, p.page, p.scroll) = (before, before_page, before_scroll);
+            p.paused = true;
+            self.load_current(ix, cx);
+            return;
+        }
         let p = &self.panes[ix];
         // Another item, or another page of a book.
         if by_hand && (p.pos != before || p.page != before_page) {
             // Went round: to an earlier item going forward, or (a lone
             // book) to an earlier page; and the other way back.
             let (pos, page) = (p.pos, p.page);
-            let round = !p.shuffle
+            let round = !p.steps_at_random()
                 && ((delta > 0 && (pos < before || (pos == before && page < before_page)))
                     || (delta < 0 && (pos > before || (pos == before && page > before_page))));
             let wrap = round.then_some(delta > 0);
@@ -889,7 +926,7 @@ impl Rosier {
         let p = &mut self.panes[ix];
         // Book view turns pages: one or two at a time, the cover alone.
         if let Some(layout) = p.layout
-            && !(p.shuffle && p.book.is_none())
+            && !(p.steps_at_random() && p.book.is_none())
         {
             let in_book = p.book.is_some();
             let (start, n) = match &p.book {
@@ -1008,6 +1045,10 @@ impl Rosier {
             // The pane's own book view, kept across folders; else the one
             // remembered for this folder.
             p.layout = p.folder_layout.or_else(|| entry.path.parent().and_then(|d| self.lib.layouts.get(d)).copied());
+            // Shuffled and read as pages: in a random order made once.
+            let random = p.shuffle && p.layout.is_some();
+            p.arrange(random, &mut self.rng);
+            let p = &self.panes[ix];
             if let Some(l) = p.layout {
                 let pos = p.pos;
                 let start = l.view_start_in(pos, &self.alone(ix));
@@ -1045,9 +1086,11 @@ impl Rosier {
     /// kept showing the column's or the spread's picture, stretched over the
     /// pane at the column's lower resolution.
     pub(crate) fn cycle_play_order(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let video =
+            self.panes[ix].current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
         let p = &mut self.panes[ix];
         let was = p.shuffle;
-        p.next_mode();
+        p.next_mode(video);
         if p.shuffle != was && p.layout.is_some() && p.book.is_none() {
             self.load_current(ix, cx);
         }
@@ -1069,9 +1112,9 @@ impl Rosier {
             let pics = layout.view(start, pages.len()).into_iter().map(|k| crate::book::page_entry(book, &pages[k]));
             return Some((pics.collect(), layout.rtl));
         }
-        // A shuffled folder shows its pictures one at a time, as it steps:
-        // no spread of the next one in the list, which is not what comes next.
-        if p.shuffle {
+        // A shuffled folder still stepping at random (not yet put in a
+        // random order, see Pane::unshuffled) shows one picture at a time.
+        if p.steps_at_random() {
             return None;
         }
         let first = &self.lib.entries[*p.items.get(start)?];
@@ -1183,7 +1226,7 @@ impl Rosier {
     /// the pane scrolls its book vertically.
     pub(crate) fn strip_at(&self, ix: usize) -> Option<(usize, usize)> {
         let p = self.panes.get(ix)?;
-        if !p.layout?.vertical || (p.shuffle && p.book.is_none()) {
+        if !p.layout?.vertical || (p.steps_at_random() && p.book.is_none()) {
             return None;
         }
         match &p.book {
@@ -1361,12 +1404,7 @@ impl Rosier {
     /// glides (has not reached the end of its column).
     pub(crate) fn gliding(&self, ix: usize) -> bool {
         let p = &self.panes[ix];
-        p.slideshow
-            && !p.paused
-            && !p.repeat_one
-            && p.video.is_none()
-            && !p.glide_stopped
-            && self.strip_at(ix).is_some()
+        p.slideshow && !p.paused && p.video.is_none() && !p.glide_stopped && self.strip_at(ix).is_some()
     }
 
     /// One frame of a slideshow in vertical scroll: the column moves down
