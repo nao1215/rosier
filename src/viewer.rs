@@ -824,6 +824,12 @@ impl Rosier {
             (p.pos, p.page, p.scroll) = (before, before_page, before_scroll);
             p.paused = true;
             self.load_current(ix, cx);
+            // Loaded again at its end, paused, a video draws no new frame:
+            // its last one, still on screen, is this item's.
+            let p = &mut self.panes[ix];
+            if p.frame.is_some() && p.video.is_some() {
+                p.shown_gen = p.generation;
+            }
             return;
         }
         let p = &self.panes[ix];
