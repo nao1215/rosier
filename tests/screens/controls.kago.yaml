@@ -69,11 +69,9 @@ scenarios:
       - drag: [1050, 759, 1015, 759]
       - wait: {delay: 400ms}
       - shot: bar
-      # The video is one second long and, played in order, gives way to the
-      # next item at its end: R three times (shuffled, round and round, this
-      # one again and again) keeps it on screen for the keys below.
-      - key: r
-      - key: r
+      # The video is one second long and, played round and round, gives way
+      # to the next item at its end: R once (this one again and again) keeps
+      # it on screen for the keys below.
       - key: r
       # Play, then pause again; frame steps, speed, volume and mute by key.
       # The seek bar moves while the video plays: no settling after these.
