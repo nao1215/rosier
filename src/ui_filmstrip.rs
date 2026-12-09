@@ -47,6 +47,66 @@ pub(crate) fn strip_window(pos: usize, n: usize, slots: usize, shift: f32) -> (f
     (centre, first, last)
 }
 
+/// The magnification of a filmstrip under the pointer, in the strip's own x
+/// (its glass starts at 0). Sizes and gaps follow the distance from the
+/// pointer continuously (in pictures, at rest), so a picture sliding past it
+/// grows and shrinks smoothly instead of jumping a step, and the picture
+/// under the pointer is the biggest, the first and last ones included.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Lens {
+    /// What the sizes are measured from: the pointer, kept off an end of
+    /// the list no farther than the middle of its picture there.
+    pointer: f32,
+    /// Where the biggest picture is drawn: the pointer, except where the
+    /// list ends (its first or last picture is in the strip), where it is
+    /// kept far enough in that the biggest thumbnail stays inside the glass.
+    anchor: f32,
+    /// The ends of the glass the pictures stay within.
+    a: f32,
+    b: f32,
+    /// How much each end of the list is in the strip, 0 to 1 (more so over
+    /// the last picture of the way there, so it all moves smoothly).
+    lo_end: f32,
+    hi_end: f32,
+}
+
+/// The lens for a pointer at `x` over a glass `glass_w` wide, or None with
+/// no pointer over it.
+pub(crate) fn strip_lens(x: Option<f32>, glass_w: f32, (lo_end, hi_end): (f32, f32)) -> Option<Lens> {
+    let (a, b) = (10.0, glass_w - 10.0);
+    // Kept `margin` in from a glass end the list ends at.
+    let keep = |x: f32, margin: f32| x + lo_end * (a + margin - x).max(0.0) - hi_end * (x - (b - margin)).max(0.0);
+    x.map(|x| Lens { pointer: keep(x, STRIP_SIDE / 2.0), anchor: keep(x, STRIP_STEPS[0] / 2.0), a, b, lo_end, hi_end })
+}
+
+impl Lens {
+    /// Distance in pictures from the pointer to a picture resting at `x`.
+    pub(crate) fn dist(&self, x: f32) -> f32 {
+        (x - self.pointer).abs() / (STRIP_SIDE + STRIP_GAP)
+    }
+
+    /// The side of a picture resting at `x`.
+    pub(crate) fn size(&self, x: f32) -> f32 {
+        step_at(&STRIP_STEPS, self.dist(x))
+    }
+
+    /// Where the middle of a picture resting at `x` is drawn: spread out from
+    /// the anchor. Where the list goes on past the glass, the outer ones
+    /// slide out of it; where it ends, that side is drawn in so the end
+    /// stays inside.
+    pub(crate) fn centre(&self, x: f32) -> f32 {
+        let pitch = STRIP_SIDE + STRIP_GAP;
+        let spread = |x: f32| (x - self.pointer).signum() * strip_reach((x - self.pointer).abs() / pitch);
+        let (side, room, end) = if x >= self.pointer {
+            (spread(self.b), self.b - self.anchor, self.hi_end)
+        } else {
+            (-spread(self.a), self.anchor - self.a, self.lo_end)
+        };
+        let fit = (room / side.max(1.0)).min(1.0);
+        self.anchor + spread(x) * (1.0 - end * (1.0 - fit))
+    }
+}
+
 /// `table` read at distance `d` from the pointer (in pictures), between its
 /// steps in a straight line, its last value beyond them.
 pub(crate) fn step_at(table: &[f32; 6], d: f32) -> f32 {
@@ -160,45 +220,17 @@ impl Rosier {
         let bottom = 16.0 + PILL_H + 10.0;
         // Where each shown picture would sit at rest, in the strip's own x.
         let rest = |k: usize| mid - glass_left + (k as f32 - centre) * pitch;
-        // Sizes and gaps follow the distance from the pointer continuously
-        // (in pictures, at rest), so a picture sliding past the pointer
-        // grows and shrinks smoothly instead of jumping a step.
-        // The middle of the magnification: the pointer, everywhere alike.
-        // Only where the list ends (its first or last picture is in the
-        // strip) is it kept off that end, so the biggest thumbnail stays
-        // inside; more so over the last picture of the way there.
-        let (a, b) = (10.0, glass_w - 10.0);
         let half = (slots / 2) as f32;
-        let (lo_end, hi_end) = if n <= slots {
-            (1.0, 1.0)
-        } else {
-            ((1.0 - (centre - half)).clamp(0.0, 1.0), (1.0 - (n as f32 - 1.0 - half - centre)).clamp(0.0, 1.0))
-        };
-        let margin = STRIP_STEPS[0] / 2.0;
-        let px_in = self.strip_x.map(|x| {
-            let x = x - glass_left;
-            x + lo_end * (a + margin - x).max(0.0) - hi_end * (x - (b - margin)).max(0.0)
-        });
-        let dist = |k: usize| px_in.map_or(f32::MAX, |x| (rest(k) - x).abs() / pitch);
-        let size = |k: usize| if px_in.is_some() { step_at(&STRIP_STEPS, dist(k)) } else { STRIP_SIDE };
-        // Spread out from the middle of the magnification. Where the list
-        // goes on past the glass, the outer ones slide out of it; where it
-        // ends (the first or last picture is in the strip), that side is
-        // drawn in so the end stays inside, more so over the last picture of
-        // the way there, so it all moves smoothly.
-        let centre_x = |k: usize| -> f32 {
-            match px_in {
-                Some(f) => {
-                    let spread = |x: f32| (x - f).signum() * strip_reach((x - f).abs() / pitch);
-                    let x = rest(k);
-                    let (side, edge, end) =
-                        if x >= f { (spread(b), b - f, hi_end) } else { (-spread(a), f - a, lo_end) };
-                    let fit = (edge / side.max(1.0)).min(1.0);
-                    f + spread(x) * (1.0 - end * (1.0 - fit))
-                }
-                None => rest(k),
+        let lens = strip_lens(self.strip_x.map(|x| x - glass_left), glass_w, {
+            if n <= slots {
+                (1.0, 1.0)
+            } else {
+                ((1.0 - (centre - half)).clamp(0.0, 1.0), (1.0 - (n as f32 - 1.0 - half - centre)).clamp(0.0, 1.0))
             }
-        };
+        });
+        let dist = |k: usize| lens.map_or(f32::MAX, |l| l.dist(rest(k)));
+        let size = |k: usize| lens.map_or(STRIP_SIDE, |l| l.size(rest(k)));
+        let centre_x = |k: usize| lens.map_or(rest(k), |l| l.centre(rest(k)));
         // Farthest first, so the ones nearer the pointer overlap them.
         let mut order: Vec<(usize, usize)> = shown.clone();
         order.sort_by(|a, b| dist(b.0).total_cmp(&dist(a.0)));
@@ -336,6 +368,29 @@ mod tests {
         for pos in 0..96 {
             let (centre, first, last) = strip_window(pos, 96, 15, 0.0);
             assert!(centre - 7.0 >= first as f32 && centre + 7.0 <= last as f32, "pos {pos}");
+        }
+    }
+
+    /// The picture under the pointer is the biggest, the first and last ones
+    /// too (the one next to them was, as the middle of the magnification was
+    /// kept off the ends), and it stays inside the glass.
+    #[test]
+    fn the_picture_under_the_pointer_is_the_biggest() {
+        let pitch = STRIP_SIDE + STRIP_GAP;
+        let n = 7;
+        let glass_w = n as f32 * pitch - STRIP_GAP + 20.0;
+        let rest = |k: usize| 10.0 + STRIP_SIDE / 2.0 + k as f32 * pitch;
+        // Over each picture, and past either end of the list.
+        let mut points: Vec<(f32, usize)> = (0..n).map(|k| (rest(k), k)).collect();
+        points.push((12.0, 0));
+        points.push((glass_w - 12.0, n - 1));
+        for (x, want) in points {
+            let lens = strip_lens(Some(x), glass_w, (1.0, 1.0)).unwrap();
+            let biggest = (0..n).max_by(|&i, &j| lens.size(rest(i)).total_cmp(&lens.size(rest(j)))).unwrap();
+            assert_eq!(biggest, want, "pointer at {x}");
+            assert_eq!(lens.size(rest(want)), STRIP_STEPS[0], "pointer at {x}");
+            let (c, half) = (lens.centre(rest(want)), STRIP_STEPS[0] / 2.0);
+            assert!(c - half >= 10.0 - 0.01 && c + half <= glass_w - 10.0 + 0.01, "out of the glass, pointer at {x}");
         }
     }
 

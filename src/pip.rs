@@ -271,8 +271,15 @@ pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Option<WindowHandle<PipView
         .open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(gpui::TitlebarOptions { title: Some(TITLE.into()), ..Default::default() }),
-                // Client-side decorations that we never draw: no title bar.
+                // No title bar: on Linux client-side decorations that we never
+                // draw; on macOS and Windows, which ignore those, a transparent
+                // title bar (macOS keeps its traffic lights over the picture).
+                // The title stays: KWin finds the window by it (pin_on_kde).
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some(TITLE.into()),
+                    appears_transparent: true,
+                    ..Default::default()
+                }),
                 window_decorations: Some(WindowDecorations::Client),
                 app_id: Some("rosier".into()),
                 window_min_size: Some(size(px(192.0), px(108.0))),

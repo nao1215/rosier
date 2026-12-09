@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- In the filmstrip, the first and last pictures grow to the biggest size under the pointer like the others. The one next to them did, as the middle of the magnification was kept off the ends.
+- On macOS and Windows the picture in picture window has no system title bar (macOS keeps its traffic lights over the picture). It had one, white on macOS.
+
+### Changed
+
+- The button that hides a folder in the sidebar shows an open eye, as a visible tile's does. It showed a crossed-out eye.
+
 ## [0.8.0] - 2026-12-08
 
 ### Added
