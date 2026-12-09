@@ -155,7 +155,7 @@ impl Rosier {
             (Screen::Split, "space") => self.panes[f].play_pause(),
             (Screen::Split, "0") => self.toggle_actual_size(f, cx),
             (Screen::Split, "s") => self.panes[f].toggle_slideshow(),
-            (Screen::Split, "r") => self.panes[f].shuffle ^= true,
+            (Screen::Split, "r") => self.toggle_shuffle(f, cx),
             (Screen::Split, "z") => self.toggle_lock_view(f, cx),
             (Screen::Split, "b") if !mods.control => self.toggle_book(f, cx),
             (Screen::Split, "m") => {

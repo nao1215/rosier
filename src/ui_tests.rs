@@ -3588,3 +3588,25 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     h.settle();
     assert_eq!(h.read(|r| r.ambient.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
 }
+
+/// R in a folder shown as pages (vertical scroll here) shows the pictures
+/// one at a time at once, loaded for the pane, and R again the pages. It
+/// used to keep the column's picture on screen, stretched over the pane at
+/// the column's resolution, until the next step.
+#[gpui::test]
+fn shuffle_in_vertical_scroll_shows_one_picture_at_once(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let vertical = crate::book::Layout { spread: true, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    assert!(h.read(|r| r.strip_at(0)).is_some(), "a column of pages");
+    let before = h.read(|r| r.panes[0].generation);
+    h.keys("r");
+    assert!(h.read(|r| r.panes[0].shuffle));
+    assert!(h.read(|r| r.strip_at(0).is_none() && r.book_view(0).is_none()), "one picture at a time");
+    assert_ne!(h.read(|r| r.panes[0].generation), before, "loaded again");
+    assert!(h.wait_frame(0));
+    h.keys("r");
+    assert!(h.read(|r| r.strip_at(0)).is_some(), "the column again");
+}

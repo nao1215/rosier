@@ -1038,6 +1038,20 @@ impl Rosier {
 
     /// The pictures pane `ix` shows side by side in book view, and whether
     /// right to left; None outside book view (and for a video).
+    /// R: shuffle on or off for pane `ix`. A folder in book view or
+    /// vertical scroll shows its pictures one at a time while shuffled, and
+    /// as pages again after, so what it shows is loaded again at once: it
+    /// kept showing the column's or the spread's picture, stretched over the
+    /// pane at the column's lower resolution.
+    pub(crate) fn toggle_shuffle(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let p = &mut self.panes[ix];
+        p.shuffle ^= true;
+        if p.layout.is_some() && p.book.is_none() {
+            self.load_current(ix, cx);
+        }
+        cx.notify();
+    }
+
     pub(crate) fn book_view(&self, ix: usize) -> Option<(Vec<Entry>, bool)> {
         let p = &self.panes[ix];
         self.book_view_at(ix, if p.book.is_some() { p.page } else { p.pos })
@@ -1052,6 +1066,11 @@ impl Rosier {
             let book = &self.lib.entries[*b];
             let pics = layout.view(start, pages.len()).into_iter().map(|k| crate::book::page_entry(book, &pages[k]));
             return Some((pics.collect(), layout.rtl));
+        }
+        // A shuffled folder shows its pictures one at a time, as it steps:
+        // no spread of the next one in the list, which is not what comes next.
+        if p.shuffle {
+            return None;
         }
         let first = &self.lib.entries[*p.items.get(start)?];
         if first.kind != Kind::Image {
