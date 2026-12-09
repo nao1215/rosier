@@ -51,7 +51,7 @@ scenarios:
       - move: [905, 14]
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # Under Wayland the pointer rests on the top bar. Over there to the
+      # Under Wayland the pointer rests on the top bar. A step to the
       # next file and back, so the first shot shows the bars as every step
       # after it does, not while they fade from the start.
       - key: right
