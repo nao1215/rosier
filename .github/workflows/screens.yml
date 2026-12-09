@@ -13,7 +13,7 @@ name: Screenshots
 # The run uploads "screens-approved", whose content mirrors the repository
 # (tests/screens/__screens__/...), plus deleted-files.txt naming the images the
 # approval dropped. Look at the images, then copy them into the branch:
-#   gh run download <run id> -n screens-approved-<x11|wayland> -D /tmp/approved
+#   gh run download <run id> -n screens-approved-<x11|wayland|macos> -D /tmp/approved
 #   cp -R /tmp/approved/tests .
 #   xargs -r git rm < /tmp/approved/deleted-files.txt   # when present
 # A failing run's "screens" artifact holds each failing shot's actual,
@@ -80,19 +80,26 @@ jobs:
           fi
 
   # The same specs on X11 (rosier under Xwayland on labwc, its own title
-  # bar) and on Wayland (rosier native on sway, which keeps the decorations:
-  # no title bar of rosier's). Each keeps its images under
-  # __screens__/linux-<display>-<size>.
+  # bar), on Wayland (rosier native on sway, which keeps the decorations:
+  # no title bar of rosier's) and on macOS (the runner's own desktop, rosier's
+  # title bar around the system's traffic lights). Each keeps its images
+  # under __screens__/linux-<display>-<size> or __screens__/macos-<size>.
   screens:
     name: screens (${{ matrix.display }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    runs-on: ${{ matrix.os }}
+    # macOS builds without the Linux cache and runs every scenario on the one
+    # desktop it has.
+    timeout-minutes: ${{ matrix.display == 'macos' && 60 || 40 }}
     strategy:
       fail-fast: false
       matrix:
-        display: [x11, wayland]
+        include:
+          - {display: x11, os: ubuntu-latest}
+          - {display: wayland, os: ubuntu-latest}
+          # Pinned: the approved images belong to this runner image.
+          - {display: macos, os: macos-15}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,12 +127,27 @@ jobs:
       # kago and its headless compositor (labwc, Xwayland, lavapipe). Noto CJK:
       # the language menu and the Japanese screen need it.
       - name: Install kago, the compositor and CJK fonts
+        if: runner.os == 'Linux'
         uses: nao1215/setup-kago@7a190a6a6aeeec556cd9eadf58e92d2b16fc472f # v0.1.0
         with:
           version: v0.5.0
           packages: fonts-noto-cjk${{ matrix.display == 'wayland' && ' sway' || '' }}
 
-      # Reads the Linux test job's cache (same dependencies, same release
+      # kago's release has Linux binaries only, so macOS builds it; the
+      # runner's Go fetches the toolchain kago asks for. mpv plays the videos.
+      # The runner starts at 1024x768, smaller than the 1280x800 window and
+      # its title bar; displaymode sets 1920x1080 at scale 1 for good.
+      - name: Install kago and mpv, and enlarge the display (macOS)
+        if: runner.os == 'macOS'
+        env:
+          KAGO_VERSION: v0.5.0
+        run: |
+          brew install mpv
+          go install "github.com/nao1215/kago/cmd/kago@${KAGO_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "${GITHUB_PATH}"
+          go run "github.com/nao1215/kago/internal/dev/displaymode@${KAGO_VERSION}" 1920 1080
+
+      # Reads the test job's cache (same dependencies, same release
       # profile) and saves none of its own, to stay inside the 10 GB the
       # repository's caches may take.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -136,7 +158,8 @@ jobs:
       - name: Build
         run: cargo build --release --locked --features devtools,vendored-turbojpeg
 
-      # titlebar.kago.yaml clicks rosier's own title bar, which only X11 has.
+      # titlebar.kago.yaml clicks the buttons of rosier's own title bar, which
+      # only X11 has (macOS keeps its traffic lights instead).
       - name: Pick the specs
         id: specs
         env:
@@ -168,7 +191,9 @@ jobs:
           DISPLAY_KIND: ${{ matrix.display }}
         run: |
           read -ra specs <<< "${SPECS}"
-          kago run --display "${DISPLAY_KIND}" --parallel 1 --artifacts-dir screens "${specs[@]}"
+          args=(--parallel 1 --artifacts-dir screens)
+          if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
+          kago run "${args[@]}" "${specs[@]}"
 
       - name: Approve new images
         if: ${{ inputs.approve }}
@@ -178,7 +203,9 @@ jobs:
           DISPLAY_KIND: ${{ matrix.display }}
         run: |
           read -ra specs <<< "${SPECS}"
-          kago snapshot update --display "${DISPLAY_KIND}" --parallel 1 --artifacts-dir screens "${specs[@]}"
+          args=(--parallel 1 --artifacts-dir screens)
+          if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
+          kago snapshot update "${args[@]}" "${specs[@]}"
 
       # The images the approval added, changed or dropped, laid out as in the
       # repository.
@@ -190,7 +217,10 @@ jobs:
           mkdir -p "${out}"
           git ls-files -z --modified --others --exclude-standard -- tests/screens/__screens__ |
             while IFS= read -r -d '' file; do
-              if [ -e "${file}" ]; then cp --parents -- "${file}" "${out}"; fi
+              if [ -e "${file}" ]; then
+                mkdir -p "${out}/$(dirname "${file}")"
+                cp -- "${file}" "${out}/${file}"
+              fi
             done
           git ls-files --deleted -- tests/screens/__screens__ > "${out}/deleted-files.txt"
           [ -s "${out}/deleted-files.txt" ] || rm "${out}/deleted-files.txt"
