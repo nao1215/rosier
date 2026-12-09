@@ -1,0 +1,80 @@
+# Steps through files rosier has crashed on or shown wrong: rotated, mirrored
+# and cropped AVIFs, tiled ones (iPhone photos are tiled), a HEIC, the same
+# HEIC, an AVIF and a JPEG XL cut to their first 400 bytes, and a video with a rotation
+# tag. Each picture shows whole and upright, each cut file says it cannot be
+# opened (the picture before it does not stay), and the video plays upright
+# without taking rosier down. Moved here from kago's e2e/rosier.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: files
+app:
+  # The folder is put together in the scenario's own directory from
+  # tests/fixtures (the AVIFs are libavif's, see tests/fixtures/heif), named
+  # so the video comes last. The session opens the first AVIF; rosier stores
+  # media under their resolved paths (/private/... on macOS), so it is written
+  # with the folder's resolved path.
+  command: >-
+    set -e;
+    f="${specdir}/../fixtures";
+    mkdir -p "${workdir}/files" "${workdir}/data";
+    d=$(cd "${workdir}/files" && pwd -P);
+    cp "$f"/heif/*.avif "$f/still.heic" "$d/";
+    for e in heic avif jxl; do head -c 400 "$f/still.$e" > "$d/broken.$e"; done;
+    cp "$f/rotated.mp4" "$d/z-rotated.mp4";
+    printf '%s\n' "player 1" "split 1" "focused 0" "pane-folder $d" "file $d/abc_color_irot_alpha_irot.avif"
+    "shuffle 0" "interval 5" "volume 100" "speed 1" > "${workdir}/data/session";
+    "${env:ROSIER_BIN}" index "$d" > /dev/null;
+    exec "${env:ROSIER_BIN}"
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: odd-files
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: rotated-color-and-alpha
+      - key: right
+      - shot: broken-avif
+      - key: right
+      - shot: broken-heic
+      - key: right
+      - shot: broken-jxl
+      - key: right
+      - shot: clean-aperture-rotated-mirrored
+      - key: right
+      - shot: rotated-unknown-crop
+      - key: right
+      - shot: shared-grid-tile
+      - key: right
+      - shot: five-strip-grid
+      - key: right
+      - shot: heic
+      # Played in order, the video stops at its end, the last item, instead
+      # of going round to the first picture: R once on the HEIC.
+      - key: r
+      - key: right
+      - wait: {delay: 3000ms}
+      # The frames' content is masked: the black bands left and right say
+      # the video stands upright, and the shot that rosier is still there.
+      - shot:
+          name: rotated-video
+          masks: [[400, 32, 480, 768]]
