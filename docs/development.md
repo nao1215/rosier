@@ -2,12 +2,12 @@
 
 ## Screenshot tests
 
-The specs in `tests/screens` drive rosier with real keyboard and mouse input and compare each shot with the approved image in `tests/screens/__screens__`. They run with [kago](https://github.com/nao1215/kago) on a headless compositor with software rendering. The **Screenshots** workflow runs them on every pull request.
+The specs in `tests/screens` drive rosier with real keyboard and mouse input and compare each shot with the approved image in `tests/screens/__screens__`. They run with [kago](https://github.com/nao1215/kago). The **Screenshots** workflow runs them on every pull request in three places, each with its own images: X11 and Wayland on a headless Linux compositor with software rendering (`linux-x11-*`, `linux-wayland-*`), and the desktop of a macOS runner (`macos-*`). `tests/screens/displays.kago-vars.yaml` holds the one coordinate that differs between them, where rosier's content starts below its title bar. `titlebar.kago.yaml` clicks the buttons rosier draws in its title bar, which only X11 has, and runs there only.
 
 To run them locally, install kago and its compositor:
 
 ```sh
-go install github.com/nao1215/kago/cmd/kago@v0.2.0
+go install github.com/nao1215/kago/cmd/kago@v0.5.0
 ```
 
 ```sh
@@ -32,10 +32,10 @@ Fonts and rendering differ between machines, so approve new images on the CI run
 gh workflow run screens.yml --ref <branch> -f approve=true
 ```
 
-Add `-f spec=<name>` to approve one spec. The run uploads the `screens-approved` artifact, laid out as in the repository. Look at the images, then copy them into the branch:
+Add `-f spec=<name>` to approve one spec. The run uploads one artifact per place, `screens-approved-x11`, `screens-approved-wayland` and `screens-approved-macos`, laid out as in the repository. Look at the images, then copy them into the branch:
 
 ```sh
-gh run download <run id> -n screens-approved -D /tmp/approved
+gh run download <run id> -n screens-approved-macos -D /tmp/approved
 ```
 
 ```sh

@@ -113,9 +113,15 @@ scenarios:
       - key: '4'
       - shot: split-4
       - key: '1'
-      # The wheel goes to the next picture; Ctrl + wheel zooms around the pointer.
+      # The wheel goes to the next picture; Ctrl + wheel zooms around the pointer,
+      # one step per event. One notch per step: macOS merges notches sent
+      # together into fewer events, and the zoom then varies from run to run.
       - wheel: [640, 400, 1]
-      - wheel: [640, 400, -3]
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wheel: [640, 400, -1]
         mods: [ctrl]
       - shot: wheel-zoom
       - key: esc

@@ -2,9 +2,10 @@
 #
 # Under X11 rosier draws its own 36 px title bar (ui::TITLEBAR_H), so the
 # library, the player's top bar and every menu that drops from it start 36 px
-# down the window. sway keeps the decorations, so under Wayland rosier draws
+# down the window; on macOS the same bar holds the system's traffic lights.
+# sway keeps the decorations, so under Wayland rosier draws
 # none and the same content starts at the top. A coordinate of something laid
 # out from the top is written "${top} + n"; one from the bottom (the bottom bar,
 # the filmstrip, the player's bar and the menus that open up from them) is a
 # plain number, the same on both.
-top: {x11: 36, wayland: 0}
+top: {x11: 36, wayland: 0, macos: 36}
