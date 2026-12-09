@@ -79,7 +79,9 @@ scenarios:
       # of going round to the first picture: R once on the HEIC.
       - key: r
       - key: right
-      - wait: {delay: 3000ms}
+      # The picture before stays until the video's first frame: on a slow
+      # runner that takes more than a few seconds.
+      - wait: {screen: rotated-video, timeout: 30s}
       # The frames' content is masked: the black bands left and right say
       # the video stands upright, and the shot that rosier is still there.
       - shot:
