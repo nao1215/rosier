@@ -269,7 +269,7 @@ impl Rosier {
                 }
             }
             Kind::Video => {
-                let looping = !pane.slideshow;
+                let looping = pane.repeat_one;
                 let start = self.lib.resume_at(entry_ix).unwrap_or(0.0);
                 match Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start) {
                     Ok((video, rx)) => {
@@ -1038,15 +1038,17 @@ impl Rosier {
 
     /// The pictures pane `ix` shows side by side in book view, and whether
     /// right to left; None outside book view (and for a video).
-    /// R: shuffle on or off for pane `ix`. A folder in book view or
-    /// vertical scroll shows its pictures one at a time while shuffled, and
-    /// as pages again after, so what it shows is loaded again at once: it
+    /// R: the next play order for pane `ix` (in order, shuffled, one again
+    /// and again). A folder in book view or vertical scroll shows its
+    /// pictures one at a time while shuffled, and as pages again after, so
+    /// what it shows is loaded again at once when shuffle goes on or off: it
     /// kept showing the column's or the spread's picture, stretched over the
     /// pane at the column's lower resolution.
-    pub(crate) fn toggle_shuffle(&mut self, ix: usize, cx: &mut Context<Self>) {
+    pub(crate) fn cycle_play_order(&mut self, ix: usize, cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
-        p.shuffle ^= true;
-        if p.layout.is_some() && p.book.is_none() {
+        let was = p.shuffle;
+        p.next_mode();
+        if p.shuffle != was && p.layout.is_some() && p.book.is_none() {
             self.load_current(ix, cx);
         }
         cx.notify();
@@ -1359,7 +1361,12 @@ impl Rosier {
     /// glides (has not reached the end of its column).
     pub(crate) fn gliding(&self, ix: usize) -> bool {
         let p = &self.panes[ix];
-        p.slideshow && !p.paused && p.video.is_none() && !p.glide_stopped && self.strip_at(ix).is_some()
+        p.slideshow
+            && !p.paused
+            && !p.repeat_one
+            && p.video.is_none()
+            && !p.glide_stopped
+            && self.strip_at(ix).is_some()
     }
 
     /// One frame of a slideshow in vertical scroll: the column moves down

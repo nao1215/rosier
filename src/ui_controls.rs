@@ -324,18 +324,17 @@ impl Rosier {
         if let Some(i) = pane.current() {
             marks.push(self.star_row(ix, self.lib.rating(i), cx));
         }
+        // The play order, one button through three: in order, shuffled, the
+        // one on screen again and again. Play starts and stops the pictures.
+        let (order_icon, order_tip) = match (pane.shuffle, pane.repeat_one) {
+            (true, _) => (Icon::Shuffle, "help.shuffle"),
+            (false, true) => (Icon::RepeatOne, "help.repeat-one"),
+            (false, false) => (Icon::Repeat, "help.order"),
+        };
         slides.push(
-            toggle_btn(format!("shuffle-{ix}").into(), Icon::Shuffle, pane.shuffle, "help.shuffle")
+            toggle_btn(format!("shuffle-{ix}").into(), order_icon, pane.shuffle || pane.repeat_one, order_tip)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.toggle_shuffle(ix, cx);
-                }))
-                .into_any_element(),
-        );
-        slides.push(
-            toggle_btn(format!("slides-{ix}").into(), Icon::Slideshow, pane.slideshow, "tip.slideshow")
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.panes[ix].toggle_slideshow();
-                    cx.notify();
+                    this.cycle_play_order(ix, cx);
                 }))
                 .into_any_element(),
         );

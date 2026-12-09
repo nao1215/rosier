@@ -22,6 +22,9 @@ pub struct PaneError {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanePreferences {
     pub shuffle: bool,
+    /// The item on screen plays again and again (a video loops; a picture
+    /// stays) instead of the next following.
+    pub repeat_one: bool,
     pub lock_view: bool,
     pub fit: Fit,
     pub muted: bool,
@@ -34,6 +37,7 @@ impl Default for PanePreferences {
     fn default() -> Self {
         Self {
             shuffle: false,
+            repeat_one: false,
             lock_view: false,
             fit: Fit::Contain,
             muted: false,
@@ -89,6 +93,8 @@ pub struct Pane {
     pub listed: bool,
     pub slideshow: bool,
     pub shuffle: bool,
+    /// See PanePreferences::repeat_one.
+    pub repeat_one: bool,
     /// Zoom and pan carry over to the next picture (Z), to compare the
     /// same spot across a series.
     pub lock_view: bool,
@@ -288,6 +294,7 @@ impl Pane {
             pos: 0,
             slideshow: false,
             shuffle: preferences.shuffle,
+            repeat_one: preferences.repeat_one,
             lock_view: preferences.lock_view,
             fit: preferences.fit,
             muted: preferences.muted,
@@ -354,6 +361,7 @@ impl Pane {
     pub fn preferences(&self) -> PanePreferences {
         PanePreferences {
             shuffle: self.shuffle,
+            repeat_one: self.repeat_one,
             lock_view: self.lock_view,
             fit: self.fit,
             muted: self.muted,
@@ -366,6 +374,7 @@ impl Pane {
     /// Restores settings before playback starts; pause is session policy.
     pub fn restore_preferences(&mut self, preferences: PanePreferences) {
         self.shuffle = preferences.shuffle;
+        self.repeat_one = preferences.repeat_one;
         self.lock_view = preferences.lock_view;
         self.fit = preferences.fit;
         self.muted = preferences.muted;
@@ -642,13 +651,25 @@ impl Pane {
         }
     }
 
-    /// In a slideshow a video plays once and the next item follows; outside
-    /// one it loops.
+    /// Pictures move on by themselves (Play), or stay (Pause). A video
+    /// plays to its end and the next item follows whether or not, unless
+    /// the pane repeats one.
     pub fn toggle_slideshow(&mut self) {
         self.slideshow = !self.slideshow;
         self.shown_at = Instant::now();
+    }
+
+    /// The play order button: in order (round from the last to the first),
+    /// shuffled, then the one on screen again and again, then in order.
+    pub fn next_mode(&mut self) {
+        (self.shuffle, self.repeat_one) = match (self.shuffle, self.repeat_one) {
+            (false, false) => (true, false),
+            (true, _) => (false, true),
+            (false, true) => (false, false),
+        };
+        self.shown_at = Instant::now();
         if let Some(v) = &self.video {
-            v.set_looping(!self.slideshow);
+            v.set_looping(self.repeat_one);
         }
     }
 
@@ -672,6 +693,7 @@ impl Pane {
     pub fn slide_due(&self) -> bool {
         self.slideshow
             && !self.paused
+            && !self.repeat_one
             && self.video.is_none()
             && self.current().is_some()
             && self.shown_at.elapsed() >= self.interval
