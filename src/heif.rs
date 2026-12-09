@@ -185,6 +185,20 @@ impl Heif {
         graph.push_str("[vo]");
         Some(Plan { graph, ..Plan::default() })
     }
+
+    /// The plan for a grid that FFmpeg puts together itself (FFmpeg 9 and
+    /// later give it a track of its own, picked by default, and leave the
+    /// tiles' tracks without frames, so the graph of `plan` never starts):
+    /// only the grid's own transforms, which FFmpeg reports but leaves to
+    /// the player.
+    pub fn composed_grid_plan(&self) -> Option<Plan> {
+        let grid = self.grid.as_ref()?;
+        let filters = self.item(self.primary)?.filters(grid.size)?;
+        Some(Plan {
+            vf: if filters.is_empty() { String::new() } else { format!("lavfi=[{}]", filters.join(",")) },
+            ..Plan::default()
+        })
+    }
 }
 
 fn single_plan(item: &Item) -> Option<Plan> {
@@ -806,6 +820,9 @@ mod tests {
             h.plan(true, 1920).unwrap().graph,
             "[vid1][vid2][vid3][vid8]xstack=inputs=4:grid=2x2,crop=80:80:0:0:exact=1[vo]"
         );
+        // Put together by FFmpeg: no graph, and the default track.
+        let composed = h.composed_grid_plan().unwrap();
+        assert!(composed.graph.is_empty() && composed.vid.is_none() && composed.vf.is_empty());
     }
     /// Optional audit against the locally installed FFmpeg and external corpus.
     /// ROSIER_HEIF_PROBE_ROOTS is a platform path list (files or directories).

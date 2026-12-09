@@ -537,7 +537,12 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"));
     let is_heif = heif || path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("avif"));
     let plan = if is_heif {
-        crate::heif::read(path).and_then(|h| h.plan(viewer, max_long)).unwrap_or_default()
+        crate::heif::read(path)
+            .and_then(|h| {
+                let plan = h.plan(viewer, max_long)?;
+                if !plan.graph.is_empty() && composes_grids() { h.composed_grid_plan() } else { Some(plan) }
+            })
+            .unwrap_or_default()
     } else {
         crate::heif::Plan::default()
     };
@@ -601,6 +606,32 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         p.wait_event(Duration::from_millis(5));
     }
     bail!("timed out waiting for a frame")
+}
+
+/// Whether this libmpv's FFmpeg puts HEIF grids together itself: FFmpeg 9
+/// and later read them as one picture of their own (a "Tile grid" track),
+/// and the tiles' own tracks then give no frames to compose.
+fn composes_grids() -> bool {
+    use std::sync::OnceLock;
+    static COMPOSES: OnceLock<bool> = OnceLock::new();
+    *COMPOSES.get_or_init(|| {
+        Player::new(&[])
+            .ok()
+            .and_then(|p| p.get_string("ffmpeg-version"))
+            .and_then(|v| ffmpeg_major(&v))
+            .is_some_and(|major| major >= 9)
+    })
+}
+
+/// The major version in FFmpeg's version string ("9.1", "n8.0.1",
+/// "8.0.1-3ubuntu1"); a build from git ("N-121000-g…") gives none.
+fn ffmpeg_major(version: &str) -> Option<u32> {
+    let v = version.strip_prefix('n').unwrap_or(version);
+    let digits: String = v.chars().take_while(char::is_ascii_digit).collect();
+    if digits.is_empty() || !v[digits.len()..].starts_with('.') {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 /// The length of the video at `path` in seconds, read without decoding.
@@ -692,6 +723,17 @@ pub fn can_load() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ffmpeg_major_reads_release_versions_only() {
+        assert_eq!(ffmpeg_major("9.1"), Some(9));
+        assert_eq!(ffmpeg_major("n8.0.1"), Some(8));
+        assert_eq!(ffmpeg_major("8.0.1-3ubuntu1"), Some(8));
+        assert_eq!(ffmpeg_major("6.1.1-3ubuntu5"), Some(6));
+        assert_eq!(ffmpeg_major("N-121000-gabcdef"), None);
+        assert_eq!(ffmpeg_major("10"), None);
+        assert_eq!(ffmpeg_major(""), None);
+    }
 
     pub fn clip() -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm")
