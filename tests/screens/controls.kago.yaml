@@ -60,15 +60,19 @@ scenarios:
       # 150 ms in a video's bar: the click waits until it has settled, or it lands
       # on whichever star passed under the pointer.
       - click: [500, 759]
-      - click: [815, 759]
-      - move: [847, 759]
+      - click: [861, 759]
+      - move: [892, 759]
       - wait: {delay: 600ms}
-      - click: [800, 759]
+      - click: [846, 759]
       # Dragging the volume knob halfway down.
       - move: [1050, 759]
       - drag: [1050, 759, 1015, 759]
       - wait: {delay: 400ms}
       - shot: bar
+      # The video is one second long and, played round and round, gives way
+      # to the next item at its end: R once (this one again and again) keeps
+      # it on screen for the keys below.
+      - key: r
       # Play, then pause again; frame steps, speed, volume and mute by key.
       # The seek bar moves while the video plays: no settling after these.
       - click: [281, 759]

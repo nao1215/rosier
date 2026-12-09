@@ -580,6 +580,7 @@ impl Rosier {
             let entries = &self.lib.entries;
             pane.pos = state.file.and_then(|f| items.iter().position(|&k| entries[k].path == f)).unwrap_or(0);
             pane.items = items;
+            pane.unshuffled = None;
             pane.source = Some(state.source);
             pane.restore_preferences(state.preferences);
             // What was playing comes back paused: a video starting by itself
@@ -1781,6 +1782,7 @@ impl Rosier {
             pane.forget_shuffle_history();
         }
         pane.items = items;
+        pane.unshuffled = None;
         // An open book's entry moved with it, or went.
         if pane.book.is_some() {
             match found {
@@ -1848,6 +1850,7 @@ impl Rosier {
         }
         pane.source = Some(source);
         pane.items = items;
+        pane.unshuffled = None;
         pane.listed = from_grid;
         pane.jump(pos);
         pane.paused = false;
@@ -1990,6 +1993,8 @@ impl Rosier {
                 {
                     self.watch_unsaved.insert(id, w);
                 }
+                // Not a step by hand: in order, the last one stays at its end.
+                self.panes[ix].auto_step_next = true;
                 self.advance(ix, 1, cx);
                 false
             }

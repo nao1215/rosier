@@ -755,7 +755,8 @@ fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].interval.as_secs()), 6);
     h.keys("space");
     assert!(h.read(|r| !r.panes[0].playing()));
-    h.keys("s r");
+    // R goes round and round, in order, then shuffled.
+    h.keys("s r r");
     assert!(h.read(|r| !r.panes[0].slideshow && r.panes[0].shuffle));
     // Volume keys are a video's: over a picture they leave it alone (a
     // video's steps of 5 are checked with the videos).
@@ -2389,7 +2390,7 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
     });
     h.keys("2");
     h.update(|r, cx| r.play_in_pane(1, img, cx));
-    h.keys("r > >");
+    h.keys("r r > >");
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
     assert_eq!(h.read(|r| r.screen), Screen::Split, "back in the player");
@@ -3589,24 +3590,71 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     assert_eq!(h.read(|r| r.ambient.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
 }
 
-/// R in a folder shown as pages (vertical scroll here) shows the pictures
-/// one at a time at once, loaded for the pane, and R again the pages. It
-/// used to keep the column's picture on screen, stretched over the pane at
-/// the column's resolution, until the next step.
+/// Shuffle (R) in a folder read as pages (two side by side in vertical
+/// scroll here) keeps the pages: the pictures go in a random order made
+/// once, the one on screen first, and pair and follow each other in it.
+/// The next R (round and round) puts them back in the list's order. Shuffle used
+/// to show one picture at a time instead, the column's picture stretched
+/// over the pane at the column's resolution.
 #[gpui::test]
-fn shuffle_in_vertical_scroll_shows_one_picture_at_once(cx: &mut TestAppContext) {
+fn shuffle_in_vertical_scroll_keeps_the_pages_in_a_random_order(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
     let vertical = crate::book::Layout { spread: true, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     assert!(h.read(|r| r.strip_at(0)).is_some(), "a column of pages");
-    let before = h.read(|r| r.panes[0].generation);
+    let (list, on_screen) = h.read(|r| (r.panes[0].items.clone(), r.panes[0].current()));
+    // Round and round, then in order, then shuffled.
     h.keys("r");
-    assert!(h.read(|r| r.panes[0].shuffle));
-    assert!(h.read(|r| r.strip_at(0).is_none() && r.book_view(0).is_none()), "one picture at a time");
-    assert_ne!(h.read(|r| r.panes[0].generation), before, "loaded again");
-    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.panes[0].stop_at_end && r.panes[0].unshuffled.is_none()));
     h.keys("r");
+    let (items, pos, kept) = h.read(|r| (r.panes[0].items.clone(), r.panes[0].pos, r.panes[0].unshuffled.clone()));
+    assert!(h.read(|r| r.panes[0].shuffle && !r.panes[0].steps_at_random()));
+    assert_eq!(kept.as_ref(), Some(&list), "the list's order kept to go back to");
+    let mut sorted = items.clone();
+    sorted.sort_unstable();
+    let mut want = list.clone();
+    want.sort_unstable();
+    assert_eq!(sorted, want, "the same pictures");
+    assert_eq!((pos, items.first().copied()), (0, on_screen), "the picture on screen first");
+    assert!(h.read(|r| r.strip_at(0)).is_some(), "still a column");
+    // Round and round: the list's order again, on the same picture.
+    h.keys("r");
+    assert!(h.read(|r| !r.panes[0].shuffle && !r.panes[0].stop_at_end && r.panes[0].unshuffled.is_none()));
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), list);
+    assert_eq!(h.read(|r| r.panes[0].current()), on_screen);
     assert!(h.read(|r| r.strip_at(0)).is_some(), "the column again");
+}
+
+/// In order, the slideshow stops after the last picture (paused there)
+/// instead of going round to the first; round and round, it goes on.
+#[gpui::test]
+fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let last = h.read(|r| r.panes[0].items.len() - 1);
+    h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        p.jump(last);
+        r.load_current(0, cx);
+    });
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.panes[0].stop_at_end = true;
+        r.panes[0].slideshow = true;
+        r.panes[0].paused = false;
+        r.panes[0].auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert_eq!(h.read(|r| r.panes[0].pos), last, "stays on the last");
+    assert!(h.read(|r| r.panes[0].paused), "and pauses");
+    h.update(|r, cx| {
+        r.panes[0].stop_at_end = false;
+        r.panes[0].paused = false;
+        r.panes[0].auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert_eq!(h.read(|r| r.panes[0].pos), 0, "round to the first");
 }

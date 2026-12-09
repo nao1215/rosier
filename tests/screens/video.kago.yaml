@@ -57,9 +57,12 @@ scenarios:
       - move: [640, 400]
       - wait: {delay: 600ms}
       - shot: controls
-      # R shuffles the folder; the speaker mutes this pane. Both buttons light.
+      # R three times goes from round and round, through this one again and
+      # again and in order, to shuffled; the speaker mutes this pane, and lights.
       - key: r
-      - click: [780, 759]
+      - key: r
+      - key: r
+      - click: [826, 759]
       - move: [640, 400]
       - wait: {delay: 600ms}
       - shot: shuffled-muted
