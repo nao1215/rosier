@@ -133,10 +133,16 @@ jobs:
           version: v0.5.0
           packages: fonts-noto-cjk${{ matrix.display == 'wayland' && ' sway' || '' }}
 
-      # kago's release has Linux binaries only, so macOS builds it; the
-      # runner's Go fetches the toolchain kago asks for. mpv plays the videos.
-      # The runner starts at 1024x768, smaller than the 1280x800 window and
-      # its title bar; displaymode sets 1920x1080 at scale 1 for good.
+      # kago's release has Linux binaries only, so macOS builds it with Go.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: runner.os == 'macOS'
+        with:
+          go-version: stable
+          cache: false
+
+      # mpv plays the videos. The runner starts at 1024x768, smaller than the
+      # 1280x800 window and its title bar; displaymode sets 1920x1080 at
+      # scale 1 for good.
       - name: Install kago and mpv, and enlarge the display (macOS)
         if: runner.os == 'macOS'
         env:
