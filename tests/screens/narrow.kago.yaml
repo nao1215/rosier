@@ -1,6 +1,7 @@
 # A narrow window: what the bars have no room for goes into their "…"
 # menus instead of away.
 version: '1'
+vars_from: displays.kago-vars.yaml
 suite:
   name: narrow
 app:
@@ -33,8 +34,9 @@ settling:
 scenarios:
   - name: narrow
     steps:
-      # The window takes input once it has been clicked; the title bar is
-      # safe. A move after the click tells rosier where the pointer is.
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
       - click: [300, 12]
       - move: [305, 14]
       - move: [300, 12]
@@ -51,6 +53,6 @@ scenarios:
       # The top bar's "…": the view settings and picture in picture.
       - move: [240, 350]
       - wait: {delay: 400ms}
-      - click: [255, 66]
+      - click: [255, "${top} + 30"]
       - wait: {delay: 500ms}
       - shot: top-more

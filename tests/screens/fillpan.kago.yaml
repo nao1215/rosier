@@ -1,6 +1,7 @@
 # Fill, the view kept for the next picture (Z), dragged to the bottom edge:
 # the next picture, which fits the pane, shows in place, not moved off it.
 version: '1'
+vars_from: displays.kago-vars.yaml
 suite:
   name: fillpan
 app:
@@ -33,8 +34,9 @@ settling:
 scenarios:
   - name: fillpan
     steps:
-      # The window takes input once it has been clicked; the title bar is
-      # safe. A move after the click tells rosier where the pointer is.
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
       - click: [900, 12]
       - move: [905, 14]
       - move: [900, 12]
@@ -43,9 +45,9 @@ scenarios:
       - key: enter
       - move: [640, 400]
       - wait: {delay: 400ms}
-      - click: [578, 66]
+      - click: [578, "${top} + 30"]
       - wait: {delay: 500ms}
-      - click: [634, 149]
+      - click: [634, "${top} + 113"]
       - move: [640, 400]
       - wait: {delay: 400ms}
       - key: z

@@ -1,6 +1,7 @@
 # Browsing the library: the grid, moving the selection, tile sizes, the
 # sidebar, filters, sorting, favorites and hiding a folder from view.
 version: '1'
+vars_from: displays.kago-vars.yaml
 suite:
   name: library
 app:
@@ -33,8 +34,9 @@ settling:
 scenarios:
   - name: library
     steps:
-      # The window takes input once it has been clicked; the title bar is
-      # safe. A move after the click tells rosier where the pointer is.
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
       - click: [900, 12]
       - move: [905, 14]
       - move: [900, 12]
@@ -57,11 +59,11 @@ scenarios:
       - shot: sidebar-hidden
       - key: ctrl-b
       # Photos only, then videos only (the filter in the sidebar header).
-      - click: [188, 70]
+      - click: [188, "${top} + 34"]
       - shot: photos-only
-      - click: [218, 70]
+      - click: [218, "${top} + 34"]
       - shot: videos-only
-      - click: [158, 70]
+      - click: [158, "${top} + 34"]
       # Sort by size.
       - click: [1076, 772]
       - shot: sorted-by-size
@@ -71,15 +73,15 @@ scenarios:
       - click: [885, 772]
       # F on the selection makes it a favorite; the sidebar lists it.
       - key: f
-      - click: [80, 140]
+      - click: [80, "${top} + 104"]
       - shot: favorites
-      - click: [80, 105]
+      - click: [80, "${top} + 69"]
       # Ctrl+4 and Ctrl+5 give stars; the sidebar lists 3 stars and up.
       - key: ctrl-4
       - key: right
       - key: ctrl-5
       - shot: stars
-      - click: [80, 175]
+      - click: [80, "${top} + 139"]
       - shot: rated
-      - click: [80, 105]
+      - click: [80, "${top} + 69"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

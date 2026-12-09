@@ -13,7 +13,7 @@ name: Screenshots
 # The run uploads "screens-approved", whose content mirrors the repository
 # (tests/screens/__screens__/...), plus deleted-files.txt naming the images the
 # approval dropped. Look at the images, then copy them into the branch:
-#   gh run download <run id> -n screens-approved -D /tmp/approved
+#   gh run download <run id> -n screens-approved-<x11|wayland> -D /tmp/approved
 #   cp -R /tmp/approved/tests .
 #   xargs -r git rm < /tmp/approved/deleted-files.txt   # when present
 # A failing run's "screens" artifact holds each failing shot's actual,
@@ -79,11 +79,20 @@ jobs:
             echo "code=false" >> "${GITHUB_OUTPUT}"
           fi
 
+  # The same specs on X11 (rosier under Xwayland on labwc, its own title
+  # bar) and on Wayland (rosier native on sway, which keeps the decorations:
+  # no title bar of rosier's). Each keeps its images under
+  # __screens__/linux-<display>-<size>.
   screens:
+    name: screens (${{ matrix.display }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        display: [x11, wayland]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,8 +122,8 @@ jobs:
       - name: Install kago, the compositor and CJK fonts
         uses: nao1215/setup-kago@7a190a6a6aeeec556cd9eadf58e92d2b16fc472f # v0.1.0
         with:
-          version: v0.2.0
-          packages: fonts-noto-cjk
+          version: v0.5.0
+          packages: fonts-noto-cjk${{ matrix.display == 'wayland' && ' sway' || '' }}
 
       # Reads the Linux test job's cache (same dependencies, same release
       # profile) and saves none of its own, to stay inside the 10 GB the
@@ -127,13 +136,21 @@ jobs:
       - name: Build
         run: cargo build --release --locked --features devtools,vendored-turbojpeg
 
+      # titlebar.kago.yaml clicks rosier's own title bar, which only X11 has.
       - name: Pick the specs
         id: specs
         env:
           ONLY: ${{ inputs.spec }}
+          DISPLAY_KIND: ${{ matrix.display }}
         run: |
-          if [ -z "${ONLY}" ]; then
+          if [ -z "${ONLY}" ] && [ "${DISPLAY_KIND}" = x11 ]; then
             echo "paths=tests/screens" >> "${GITHUB_OUTPUT}"
+          elif [ -z "${ONLY}" ]; then
+            paths=$(find tests/screens -maxdepth 1 -name '*.kago.yaml' ! -name titlebar.kago.yaml | sort | tr '\n' ' ')
+            echo "paths=${paths}" >> "${GITHUB_OUTPUT}"
+          elif [ "${ONLY}" = titlebar ] && [ "${DISPLAY_KIND}" != x11 ]; then
+            echo "::error::the titlebar spec runs on X11 only"
+            exit 1
           elif [ -f "tests/screens/${ONLY}.kago.yaml" ]; then
             echo "paths=tests/screens/${ONLY}.kago.yaml" >> "${GITHUB_OUTPUT}"
           else
@@ -148,14 +165,20 @@ jobs:
         env:
           ROSIER_BIN: ${{ github.workspace }}/target/release/rosier
           SPECS: ${{ steps.specs.outputs.paths }}
-        run: kago run --parallel 1 --artifacts-dir screens "${SPECS}"
+          DISPLAY_KIND: ${{ matrix.display }}
+        run: |
+          read -ra specs <<< "${SPECS}"
+          kago run --display "${DISPLAY_KIND}" --parallel 1 --artifacts-dir screens "${specs[@]}"
 
       - name: Approve new images
         if: ${{ inputs.approve }}
         env:
           ROSIER_BIN: ${{ github.workspace }}/target/release/rosier
           SPECS: ${{ steps.specs.outputs.paths }}
-        run: kago snapshot update --parallel 1 --artifacts-dir screens "${SPECS}"
+          DISPLAY_KIND: ${{ matrix.display }}
+        run: |
+          read -ra specs <<< "${SPECS}"
+          kago snapshot update --display "${DISPLAY_KIND}" --parallel 1 --artifacts-dir screens "${specs[@]}"
 
       # The images the approval added, changed or dropped, laid out as in the
       # repository.
@@ -176,7 +199,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ inputs.approve && !cancelled() }}
         with:
-          name: screens-approved
+          name: screens-approved-${{ matrix.display }}
           path: ${{ runner.temp }}/approved
           # Nothing to upload means the approval matched the committed images.
           if-no-files-found: warn
@@ -184,7 +207,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
         with:
-          name: screens
+          name: screens-${{ matrix.display }}
           path: screens
           if-no-files-found: ignore
 
