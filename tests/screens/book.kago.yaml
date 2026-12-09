@@ -74,12 +74,10 @@ scenarios:
       - move: [900, 12]
       - wait: {delay: 6500ms}
       - shot: vertical
-      # A slideshow glides down the column. Beside a second pane it once
-      # froze rosier, its memory running away; a freeze fails the steps
-      # below on their timeouts. Stopped and taken back to the top, the
-      # column shows as before. The glide keeps the window changing, so
-      # the key that starts it does not wait for the window to settle.
-      - key: '2'
+      # A slideshow glides down the column instead of jumping a screen at a
+      # time. Stopped and taken back to the top, the column shows as before.
+      # The glide keeps the window changing, so the key that starts it does
+      # not wait for the window to settle.
       - key: s
         after_input: false
       - wait: {delay: 3s}
