@@ -87,7 +87,7 @@ More from the same machine:
 
 ## Install
 
-Download the file for your system from [Releases](https://github.com/nao1215/rosier/releases). Every system has an `x86_64` build (Intel and AMD) and an `aarch64` build (ARM: Apple silicon, Snapdragon, Raspberry Pi 5 and the like).
+Download the file for your system from [Releases](https://github.com/nao1215/rosier/releases). Linux and Windows have an `x86_64` build (Intel and AMD) and an `aarch64` build (ARM: Snapdragon, Raspberry Pi 5 and the like). macOS has an `aarch64` build only, for Apple silicon.
 
 ### Linux
 
