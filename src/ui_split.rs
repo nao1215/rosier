@@ -14,6 +14,59 @@ use crate::ui::{button, icon, primary_button};
 use crate::{grid, theme};
 
 impl Rosier {
+    /// Listens to the whole window for a pan drag in pane `ix`: element
+    /// listeners hear the pointer only while it is over the element, not
+    /// over the filmstrip or the controls on top of it.
+    fn pan_drag_follower(&self, ix: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        gpui::canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let moved = view.clone();
+                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, app| {
+                    if phase != gpui::DispatchPhase::Bubble {
+                        return;
+                    }
+                    let _ = moved.update(app, |this, cx| this.pan_drag_moved(ix, ev, cx));
+                });
+                let released = view.clone();
+                window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, app| {
+                    if phase != gpui::DispatchPhase::Bubble || ev.button != MouseButton::Left {
+                        return;
+                    }
+                    let _ = released.update(app, |this, _| {
+                        if let Some(p) = this.panes.get_mut(ix) {
+                            p.drag = None;
+                        }
+                    });
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+    }
+
+    /// The pointer moved during a pan drag in pane `ix`: the picture
+    /// follows it; a move with the button up (let go outside the window)
+    /// ends the drag.
+    fn pan_drag_moved(&mut self, ix: usize, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        match (p.drag, ev.pressed_button) {
+            (Some((lx, ly)), Some(MouseButton::Left)) => {
+                let (x, y) = (f32::from(ev.position.x), f32::from(ev.position.y));
+                p.pan.0 += x - lx;
+                p.pan.1 += y - ly;
+                p.keep_in_view();
+                p.drag = Some((x, y));
+                self.update_detail(ix, cx);
+                self.mirror_view(ix, cx);
+                cx.notify();
+            }
+            (Some(_), _) => p.drag = None,
+            _ => {}
+        }
+    }
+
     /// The info panel (I): file, size and what the camera recorded, on
     /// glass at the top right of a pane showing a picture.
     fn info_panel(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -533,29 +586,11 @@ impl Rosier {
                 }
             }))
             .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.pointer_moved(Some(ix), cx)))
-            .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                let p = &mut this.panes[ix];
-                match (p.drag, ev.pressed_button) {
-                    (Some((lx, ly)), Some(MouseButton::Left)) => {
-                        let (x, y) = (f32::from(ev.position.x), f32::from(ev.position.y));
-                        p.pan.0 += x - lx;
-                        p.pan.1 += y - ly;
-                        p.keep_in_view();
-                        p.drag = Some((x, y));
-                        this.update_detail(ix, cx);
-                        this.mirror_view(ix, cx);
-                        cx.notify();
-                    }
-                    (Some(_), _) => p.drag = None,
-                    _ => {}
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(move |this, _, _, _| {
-                    this.panes[ix].drag = None;
-                }),
-            );
+            // The drag follows the pointer anywhere in the window, and the
+            // button let go anywhere ends it: over the filmstrip or the
+            // controls, which keep the pointer from the pane, the picture
+            // stopped and the drag stayed held.
+            .child(self.pan_drag_follower(ix, cx));
 
         if pane.source.is_none() {
             return root

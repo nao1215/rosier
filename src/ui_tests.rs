@@ -1793,6 +1793,36 @@ fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
     }
 }
 
+/// A picture dragged down onto the filmstrip keeps following the pointer,
+/// and letting go over the strip ends the drag: the strip, over the pane,
+/// keeps the pointer from the pane's own listeners.
+#[gpui::test]
+fn a_pan_drag_follows_the_pointer_over_the_filmstrip(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    h.update(|r, cx| {
+        r.panes[0].zoom = 4.0;
+        cx.notify();
+    });
+    h.settle();
+    let (x, top) = (x0 + w / 2.0, y0 + ph / 3.0);
+    // Controls up first, so the strip is there to go over.
+    h.cx.simulate_mouse_move(point(px(x), px(top)), None, Modifiers::none());
+    h.settle();
+    h.cx.simulate_mouse_down(point(px(x), px(top)), gpui::MouseButton::Left, Modifiers::none());
+    let bottom = y0 + ph - 108.0;
+    h.cx.simulate_mouse_move(point(px(x), px(bottom)), Some(gpui::MouseButton::Left), Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.strip_x.is_some()), "the pointer is over the strip");
+    let pan = h.read(|r| r.panes[0].pan);
+    assert!((pan.1 - (bottom - top)).abs() < 0.5, "the picture came along: {pan:?}");
+    h.cx.simulate_mouse_up(point(px(x), px(bottom)), gpui::MouseButton::Left, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.panes[0].drag.is_none()), "let go over the strip");
+}
+
 #[gpui::test]
 fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
