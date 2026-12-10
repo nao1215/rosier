@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The Intel Mac build. Homebrew no longer builds Intel packages of libmpv and its dependencies, so building them from source took longer than the release allows. The Apple silicon build, Linux and Windows are unchanged. v0.9.0 was tagged but never published for this reason; this release carries its changes.
+
 ## [0.9.0] - 2026-12-10
 
 ### Changed

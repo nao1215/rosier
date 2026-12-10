@@ -307,9 +307,6 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             os: macos-latest
-          # Intel Macs: built natively, with Homebrew's Intel libmpv.
-          - target: x86_64-apple-darwin
-            os: macos-15-intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

@@ -136,8 +136,6 @@ jobs:
             "rosier-${GITHUB_REF_NAME}-aarch64-pc-windows-msvc.zip" \
             "rosier-${GITHUB_REF_NAME}-aarch64-apple-darwin.zip" \
             "rosier-${GITHUB_REF_NAME}-aarch64-apple-darwin.dmg" \
-            "rosier-${GITHUB_REF_NAME}-x86_64-apple-darwin.zip" \
-            "rosier-${GITHUB_REF_NAME}-x86_64-apple-darwin.dmg" \
             "rosier-apk.rsa.pub" \
             "rosier-${GITHUB_REF_NAME}-sbom.cdx.json"; do
             test -s "dist/${f}" || { echo "::error::missing ${f}"; exit 1; }
@@ -291,24 +289,20 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           sum() { awk -v f="rosier-${GITHUB_REF_NAME}-$1-apple-darwin.zip" '$2 == f { print $1 }' checksums.txt; }
           arm=$(sum aarch64)
-          intel=$(sum x86_64)
-          [ -n "${arm}" ] && [ -n "${intel}" ] || { echo "::error::macOS archives missing from checksums.txt"; exit 1; }
+          [ -n "${arm}" ] || { echo "::error::macOS archive missing from checksums.txt"; exit 1; }
           cat > rosier.rb <<CASK
           cask "rosier" do
             version "${version}"
 
-            on_arm do
-              sha256 "${arm}"
-              url "https://github.com/nao1215/rosier/releases/download/v#{version}/rosier-v#{version}-aarch64-apple-darwin.zip"
-            end
-            on_intel do
-              sha256 "${intel}"
-              url "https://github.com/nao1215/rosier/releases/download/v#{version}/rosier-v#{version}-x86_64-apple-darwin.zip"
-            end
+            sha256 "${arm}"
+            url "https://github.com/nao1215/rosier/releases/download/v#{version}/rosier-v#{version}-aarch64-apple-darwin.zip"
 
             name "Rosier"
             desc "Fast viewer for huge folders of pictures and videos"
             homepage "https://github.com/nao1215/rosier"
+
+            # Apple silicon only: Homebrew no longer builds Intel libmpv.
+            depends_on arch: :arm64
 
             livecheck do
               skip "Updated by the release workflow."
