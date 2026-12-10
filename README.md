@@ -145,6 +145,8 @@ Or download it:
 
 Extract the zip and run `rosier.exe`. libmpv is included. The program is unsigned, so SmartScreen warns on the first run: choose "More info", then "Run anyway".
 
+On the first screen, rosier adds itself to the Start menu and to Explorer's "Open with" for pictures, videos and books, for your user only. It changes no file type's default app: to open photos with rosier on a double-click, pick Rosier under Settings > Apps > Default apps.
+
 ### macOS
 
 With Homebrew:
@@ -214,7 +216,7 @@ gh attestation verify <archive> --repo nao1215/rosier
 | `rosier list [--json]` | the folders in the library, with how many files are there and missing |
 | `rosier scan [--json] [PATH...]` | updates the index of every folder, or of the ones given |
 | `rosier info [--json]` | version, OS, where the database and caches are, what the library holds, whether libmpv loads |
-| `rosier install-desktop` | adds rosier to the app menu (Linux) or Start menu (Windows) |
+| `rosier install-desktop` | adds rosier to the app menu (Linux), or to the Start menu and Explorer's Open with (Windows) |
 
 ```sh
 rosier add ~/Pictures

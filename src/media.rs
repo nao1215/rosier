@@ -73,6 +73,19 @@ pub(crate) fn ext_lower(path: &Path) -> Option<String> {
     Some(path.extension()?.to_str()?.to_ascii_lowercase())
 }
 
+/// The extensions rosier offers to open from the file manager ("Open with"
+/// on Windows): every one it shows but .zip, which is far more often an
+/// archive than a book.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) fn open_with_extensions() -> Vec<&'static str> {
+    let mut exts = JPEG.to_vec();
+    exts.extend(["png", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "cbz", "epub"]);
+    exts.extend(MPV_IMAGES);
+    exts.extend(crate::formats::RAW);
+    exts.extend(VIDEO);
+    exts
+}
+
 pub fn kind_of(path: &Path) -> Option<Kind> {
     match ext_lower(path)?.as_str() {
         e if JPEG.contains(&e) => Some(Kind::Image),
@@ -220,6 +233,24 @@ mod tests {
         assert_eq!(w(r"\\?\UNC\nas\share\Photos"), r"\\nas\share\Photos");
         assert_eq!(w(r"C:\Photos"), r"C:\Photos");
         assert_eq!(w("/home/me/Pictures"), "/home/me/Pictures");
+    }
+
+    /// Everything offered under "Open with" is something rosier shows, and
+    /// .zip, mostly archives, is left out.
+    #[test]
+    fn open_with_offers_what_rosier_shows_but_zip() {
+        let exts = super::open_with_extensions();
+        for e in &exts {
+            assert!(super::kind_of(Path::new(&format!("a.{e}"))).is_some(), "{e}");
+        }
+        assert!(!exts.contains(&"zip"));
+        for e in ["jpg", "heic", "png", "cbz", "mp4", "mkv", "dng"] {
+            assert!(exts.contains(&e), "{e}");
+        }
+        let mut sorted = exts.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), exts.len(), "no extension twice");
     }
 
     use super::natural_cmp;

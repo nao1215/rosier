@@ -6,8 +6,11 @@
 //!   rosier wrote a different entry, the entry is rewritten on the next start.
 //!   Folders are not among its types: claiming inode/directory made rosier the
 //!   default for opening every folder.
-//! - Windows: a Start menu shortcut for this user. The icon itself is built
-//!   into the exe (see build.rs).
+//! - Windows: a Start menu shortcut for this user, and rosier among the apps
+//!   Explorer offers under "Open with" for the files it shows, for this user
+//!   (HKCU). No extension's default app is changed: Windows leaves that to the
+//!   user, and Rosier is listed in Settings > Default apps to pick it. The
+//!   icon itself is built into the exe (see build.rs).
 //! - macOS: nothing at run time. An app is a `Rosier.app` bundle the user
 //!   drops into Applications, and Finder and Launchpad pick it up from there
 //!   (see `packaging/macos`).
@@ -258,6 +261,59 @@ mod imp {
     }
 }
 
+/// The ProgID the "Open with" entries name.
+#[cfg(any(windows, test))]
+const PROG_ID: &str = "Rosier.Media";
+
+/// Where the command that opens a file with rosier is kept, under HKCU.
+#[cfg(any(windows, test))]
+const OPEN_COMMAND_KEY: &str = r"Software\Classes\Rosier.Media\shell\open\command";
+
+/// The registry values, under HKCU, that put rosier in Explorer's "Open
+/// with" for the files it shows, as (key, value name, data); an empty name
+/// is the key's default value.
+///
+/// - A ProgID, Rosier.Media, whose open command passes the file to `exe`.
+/// - Each extension's OpenWithProgids naming it: the "Open with" menu.
+/// - Applications\rosier.exe with its SupportedTypes, which names the app
+///   in the "Open with" list and the "How do you want to open" dialog.
+/// - Capabilities registered under RegisteredApplications, which lists
+///   Rosier in Settings > Default apps.
+#[cfg(any(windows, test))]
+fn open_with_values(exe: &std::path::Path, description: &str) -> Vec<(String, String, String)> {
+    let exe_text = exe.display().to_string();
+    let command = format!("\"{exe_text}\" \"%1\"");
+    // The exe's file name, split by hand so the tests on Linux read a
+    // Windows path the same way.
+    let app = exe_text.rsplit(['\\', '/']).next().filter(|n| !n.is_empty()).unwrap_or("rosier.exe");
+    let classes = r"Software\Classes";
+    let capabilities = r"Software\Rosier\Capabilities";
+    let v = |k: String, n: &str, d: String| (k, n.to_string(), d);
+    let mut values = vec![
+        v(format!(r"{classes}\{PROG_ID}"), "", "Rosier".into()),
+        v(format!(r"{classes}\{PROG_ID}\DefaultIcon"), "", format!("\"{exe_text}\",0")),
+        v(OPEN_COMMAND_KEY.into(), "", command.clone()),
+        v(format!(r"{classes}\Applications\{app}"), "FriendlyAppName", "Rosier".into()),
+        v(format!(r"{classes}\Applications\{app}\shell\open\command"), "", command),
+        v(capabilities.into(), "ApplicationName", "Rosier".into()),
+        v(capabilities.into(), "ApplicationDescription", description.into()),
+        v(r"Software\RegisteredApplications".into(), "Rosier", capabilities.into()),
+    ];
+    for ext in crate::media::open_with_extensions() {
+        values.push(v(format!(r"{classes}\.{ext}\OpenWithProgids"), PROG_ID, String::new()));
+        values.push(v(format!(r"{classes}\Applications\{app}\SupportedTypes"), &format!(".{ext}"), String::new()));
+        values.push(v(format!(r"{capabilities}\FileAssociations"), &format!(".{ext}"), PROG_ID.into()));
+    }
+    values
+}
+
+/// The program an open command (`"C:\...\rosier.exe" "%1"`) starts.
+#[cfg(any(windows, test))]
+fn command_exe(command: &str) -> Option<std::path::PathBuf> {
+    let rest = command.strip_prefix('"')?;
+    Some(rest[..rest.find('"')?].into())
+}
+
 #[cfg(windows)]
 mod imp {
     use std::path::PathBuf;
@@ -272,8 +328,14 @@ mod imp {
     }
 
     pub fn install() -> anyhow::Result<Vec<PathBuf>> {
-        let lnk = shortcut_path().ok_or_else(|| anyhow::anyhow!("cannot find the Start menu folder"))?;
         let exe = std::env::current_exe()?;
+        let lnk = write_shortcut(&exe)?;
+        register_open_with(&exe)?;
+        Ok(vec![lnk, PathBuf::from(r"HKEY_CURRENT_USER\Software\Classes\Rosier.Media")])
+    }
+
+    fn write_shortcut(exe: &std::path::Path) -> anyhow::Result<PathBuf> {
+        let lnk = shortcut_path().ok_or_else(|| anyhow::anyhow!("cannot find the Start menu folder"))?;
         let dir = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
         // WScript.Shell makes .lnk files without any extra dependency. The
         // icon comes from the exe's own resources.
@@ -290,16 +352,129 @@ mod imp {
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .output()?;
         anyhow::ensure!(out.status.success(), "powershell: {}", String::from_utf8_lossy(&out.stderr));
-        Ok(vec![lnk])
+        Ok(lnk)
+    }
+
+    fn register_open_with(exe: &std::path::Path) -> std::io::Result<()> {
+        for (key, name, data) in super::open_with_values(exe, crate::i18n::t("app.description")) {
+            reg::set(&key, &name, &data)?;
+        }
+        // Explorer reads the associations again.
+        reg::associations_changed();
+        Ok(())
     }
 
     pub fn installed() -> bool {
-        shortcut_path().is_some_and(|p| p.exists())
+        shortcut_path().is_some_and(|p| p.exists()) || reg::get(super::OPEN_COMMAND_KEY, "").is_some()
     }
 
+    /// Registers "Open with" for a rosier added before it was offered, and
+    /// points the entries at this program when the one they name is gone.
+    /// The shortcut is made again then too: reading where a .lnk points
+    /// would need COM, so a missing program is the sign.
     pub fn refresh() {
-        // Reading a .lnk target would need COM, so a moved exe is fixed only
-        // by running `rosier install-desktop` again.
+        let Ok(exe) = std::env::current_exe() else { return };
+        match reg::get(super::OPEN_COMMAND_KEY, "").as_deref().and_then(super::command_exe) {
+            Some(named) if named.exists() => {}
+            Some(_) => {
+                let _ = write_shortcut(&exe);
+                let _ = register_open_with(&exe);
+            }
+            None => {
+                let _ = register_open_with(&exe);
+            }
+        }
+    }
+
+    /// The few registry calls this needs, straight from advapi32 and shell32.
+    mod reg {
+        use std::ffi::c_void;
+        use std::ptr::{null, null_mut};
+
+        type Hkey = isize;
+        /// HKEY_CURRENT_USER, sign-extended as Windows defines it.
+        const HKEY_CURRENT_USER: Hkey = 0x8000_0001_u32 as i32 as isize;
+        const REG_SZ: u32 = 1;
+        const RRF_RT_REG_SZ: u32 = 2;
+        const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
+
+        #[link(name = "advapi32")]
+        unsafe extern "system" {
+            fn RegSetKeyValueW(
+                key: Hkey,
+                sub: *const u16,
+                name: *const u16,
+                kind: u32,
+                data: *const c_void,
+                len: u32,
+            ) -> i32;
+            fn RegGetValueW(
+                key: Hkey,
+                sub: *const u16,
+                name: *const u16,
+                flags: u32,
+                kind: *mut u32,
+                data: *mut c_void,
+                len: *mut u32,
+            ) -> i32;
+        }
+
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn SHChangeNotify(event: i32, flags: u32, a: *const c_void, b: *const c_void);
+        }
+
+        fn wide(s: &str) -> Vec<u16> {
+            s.encode_utf16().chain(Some(0)).collect()
+        }
+
+        /// Sets a string value under HKCU, making the key if needed.
+        pub fn set(key: &str, name: &str, data: &str) -> std::io::Result<()> {
+            let (k, n, d) = (wide(key), wide(name), wide(data));
+            let len = u32::try_from(d.len() * 2).map_err(std::io::Error::other)?;
+            // SAFETY: every pointer is to a NUL-terminated UTF-16 buffer that
+            // outlives the call, and len is the data's size in bytes.
+            let status =
+                unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr(), REG_SZ, d.as_ptr().cast(), len) };
+            if status == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(status)) }
+        }
+
+        /// A string value under HKCU, or None when there is none.
+        pub fn get(key: &str, name: &str) -> Option<String> {
+            let (k, n) = (wide(key), wide(name));
+            let mut len = 0_u32;
+            // SAFETY: the first call only asks for the size; the second gets
+            // a buffer of that size.
+            let status = unsafe {
+                RegGetValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr(), RRF_RT_REG_SZ, null_mut(), null_mut(), &mut len)
+            };
+            if status != 0 {
+                return None;
+            }
+            let mut buf = vec![0_u16; (len as usize).div_ceil(2)];
+            // SAFETY: buf holds len bytes, as the first call asked for.
+            let status = unsafe {
+                RegGetValueW(
+                    HKEY_CURRENT_USER,
+                    k.as_ptr(),
+                    n.as_ptr(),
+                    RRF_RT_REG_SZ,
+                    null_mut(),
+                    buf.as_mut_ptr().cast(),
+                    &mut len,
+                )
+            };
+            if status != 0 {
+                return None;
+            }
+            let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            Some(String::from_utf16_lossy(&buf[..end]))
+        }
+
+        pub fn associations_changed() {
+            // SAFETY: SHCNE_ASSOCCHANGED takes no items.
+            unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, 0, null(), null()) }
+        }
     }
 }
 
@@ -316,4 +491,39 @@ mod imp {
     }
 
     pub fn refresh() {}
+}
+
+#[cfg(test)]
+mod open_with_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn open_with_names_the_exe_and_every_extension() {
+        let exe = Path::new(r"C:\Program Files\rosier\rosier.exe");
+        let values = open_with_values(exe, "Photos and videos");
+        let get =
+            |key: &str, name: &str| values.iter().find(|(k, n, _)| k == key && n == name).map(|(_, _, d)| d.as_str());
+        let command = get(OPEN_COMMAND_KEY, "").unwrap();
+        assert_eq!(command, r#""C:\Program Files\rosier\rosier.exe" "%1""#);
+        assert_eq!(command_exe(command).as_deref(), Some(exe));
+        assert_eq!(get(r"Software\Classes\Applications\rosier.exe\shell\open\command", ""), Some(command));
+        assert_eq!(get(r"Software\Classes\.heic\OpenWithProgids", PROG_ID), Some(""));
+        assert_eq!(get(r"Software\Classes\Applications\rosier.exe\SupportedTypes", ".mp4"), Some(""));
+        assert_eq!(get(r"Software\Rosier\Capabilities\FileAssociations", ".jpg"), Some(PROG_ID));
+        assert_eq!(get(r"Software\RegisteredApplications", "Rosier"), Some(r"Software\Rosier\Capabilities"));
+        assert_eq!(get(r"Software\Classes\.zip\OpenWithProgids", PROG_ID), None, "zip stays with archivers");
+        // No extension's default is set: only OpenWithProgids under it.
+        assert!(
+            values.iter().all(|(k, n, _)| !(k.starts_with(r"Software\Classes\.") && n.is_empty())),
+            "an extension's default value is the user's choice"
+        );
+    }
+
+    #[test]
+    fn command_exe_reads_the_quoted_program() {
+        assert_eq!(command_exe(r#""D:\apps\rosier.exe" "%1""#), Some(r"D:\apps\rosier.exe".into()));
+        assert_eq!(command_exe(r"D:\apps\rosier.exe %1"), None);
+        assert_eq!(command_exe(r#""unterminated"#), None);
+    }
 }
