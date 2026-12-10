@@ -45,15 +45,35 @@ scenarios:
       - key: right
       - key: down
       - shot: selection-moved
-      - wheel: [640, 400, -3]
+      # Ctrl + wheel resizes the tiles one step per event. One notch per
+      # step: macOS and Windows merge notches sent together into fewer events.
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wheel: [640, 400, -1]
         mods: [ctrl]
       - wait: {delay: 1500ms}
       - shot: tiles-larger
-      - wheel: [640, 400, 6]
+      - wheel: [640, 400, 1]
+        mods: [ctrl]
+      - wheel: [640, 400, 1]
+        mods: [ctrl]
+      - wheel: [640, 400, 1]
+        mods: [ctrl]
+      - wheel: [640, 400, 1]
+        mods: [ctrl]
+      - wheel: [640, 400, 1]
+        mods: [ctrl]
+      - wheel: [640, 400, 1]
         mods: [ctrl]
       - wait: {delay: 1500ms}
       - shot: tiles-smaller
-      - wheel: [640, 400, -3]
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wheel: [640, 400, -1]
         mods: [ctrl]
       - key: ctrl-b
       - shot: sidebar-hidden
