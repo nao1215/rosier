@@ -176,6 +176,7 @@ jobs:
           packaging/windows/fetch-libmpv.sh target/release
           powershell -NoProfile -Command 'Set-DisplayResolution -Width 1920 -Height 1080 -Force'
           powershell -NoProfile -Command 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::PrimaryScreen.Bounds'
+          python -c "import ctypes,sys; m=ctypes.CDLL(sys.argv[1]); m.mpv_create.restype=ctypes.c_void_p; m.mpv_get_property_string.restype=ctypes.c_char_p; h=ctypes.c_void_p(m.mpv_create()); m.mpv_initialize(h); print('ffmpeg-version', m.mpv_get_property_string(h, b'ffmpeg-version'))" "$(cygpath -w "$PWD/target/release/libmpv-2.dll")"
 
       # Reads the test job's cache (same dependencies, same release
       # profile) and saves none of its own, to stay inside the 10 GB the
