@@ -27,7 +27,7 @@ impl Rosier {
         let id = self.confirm_remove?;
         let src = self.lib.sources.iter().find(|s| s.id == id)?;
         let title = tf("remove.title", &[("name", grid::source_name(src))]);
-        let path = src.path.display().to_string();
+        let path = crate::media::shown(&src.path);
         Some(
             div()
                 .id("remove-source")

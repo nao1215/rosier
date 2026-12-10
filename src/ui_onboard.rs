@@ -64,7 +64,7 @@ impl Rosier {
                         .h(px(44.0))
                         .when(k > 0, |d| d.border_t_1().border_color(theme::line()))
                         .child(icon(Icon::Folder, 18.0, theme::text_dim()))
-                        .child(div().flex_grow().text_sm().truncate().child(p.display().to_string()))
+                        .child(div().flex_grow().text_sm().truncate().child(crate::media::shown(&p)))
                         .child(button(("onboard-remove", k)).child(t("onboard.folders.remove")).on_click(cx.listener(
                             move |this, _, _, cx| {
                                 if k < this.pending_sources.len() {

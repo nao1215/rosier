@@ -569,7 +569,7 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
     }
     let p = Player::new(&opts)?;
     if !grid_graph.is_empty() {
-        let composed = p.get_string("ffmpeg-version").and_then(|v| ffmpeg_major(&v)).is_some_and(|major| major >= 9);
+        let composed = p.get_string("ffmpeg-version").is_some_and(|v| composes_grids(&v));
         match heif_meta.as_ref().filter(|_| composed).and_then(|h| h.composed_grid_plan()) {
             Some(own) if !own.vf.is_empty() => p.command(&["set", "vf", &own.vf])?,
             Some(_) => {}
@@ -608,6 +608,15 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         p.wait_event(Duration::from_millis(5));
     }
     bail!("timed out waiting for a frame")
+}
+
+/// Whether the FFmpeg that reports `version` puts a grid together itself:
+/// releases from 9 on, and builds from git ("N-129782-ga08586ab6"). Those
+/// are nightly builds of FFmpeg's master, which has had the grid track since
+/// before 9.0; the Windows zip carries one (shinchiro's libmpv), on which
+/// rosier's own tile graph never started and every grid showed "Can't read".
+fn composes_grids(version: &str) -> bool {
+    version.starts_with("N-") || ffmpeg_major(version).is_some_and(|major| major >= 9)
 }
 
 /// The major version in FFmpeg's version string ("9.1", "n8.0.1",
@@ -720,6 +729,16 @@ mod tests {
         assert_eq!(ffmpeg_major("N-121000-gabcdef"), None);
         assert_eq!(ffmpeg_major("10"), None);
         assert_eq!(ffmpeg_major(""), None);
+    }
+
+    #[test]
+    fn grids_are_composed_by_ffmpeg_9_and_git_builds() {
+        assert!(composes_grids("9.1"));
+        assert!(composes_grids("n10.0"));
+        assert!(composes_grids("N-129782-ga08586ab6"));
+        assert!(!composes_grids("8.0.1-3ubuntu1"));
+        assert!(!composes_grids("6.1.1-3ubuntu5"));
+        assert!(!composes_grids(""));
     }
 
     pub fn clip() -> std::path::PathBuf {

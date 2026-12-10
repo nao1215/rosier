@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: tiled pictures (HEIC and AVIF made of tiles, as iPhone photos are) showed "Can't read". The libmpv in the Windows zip is built from FFmpeg's development tree, which puts tiles together itself as FFmpeg 9 does, and rosier took it for an older FFmpeg and assembled the tiles in a way that never started.
+- Windows: the info panel, the dialog that removes a folder and the list of folders on the first screen showed folders as `\\?\C:\...`, the form Windows uses inside programs. They show `C:\...` now; the library is not changed.
+
 ## [0.9.1] - 2026-12-10
 
 ### Removed

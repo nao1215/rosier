@@ -75,7 +75,7 @@ impl Rosier {
         let e = self.lib.entries.get(i)?;
         let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map(|(_, info)| info.clone()).unwrap_or_default();
         let name = e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let folder = e.path.parent().map(|p| p.display().to_string());
+        let folder = e.path.parent().map(crate::media::shown);
         let (fw, fh) = pane.full;
         let size = if fw > 0 {
             format!("{fw} × {fh}  ·  {}", crate::i18n::human_size(e.size))
