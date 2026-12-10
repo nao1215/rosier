@@ -536,16 +536,11 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"));
     let is_heif = heif || path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("avif"));
-    let plan = if is_heif {
-        crate::heif::read(path)
-            .and_then(|h| {
-                let plan = h.plan(viewer, max_long)?;
-                if !plan.graph.is_empty() && composes_grids() { h.composed_grid_plan() } else { Some(plan) }
-            })
-            .unwrap_or_default()
-    } else {
-        crate::heif::Plan::default()
-    };
+    let heif_meta = if is_heif { crate::heif::read(path) } else { None };
+    let mut plan = heif_meta.as_ref().and_then(|h| h.plan(viewer, max_long)).unwrap_or_default();
+    // A grid is put together by rosier's graph, or by FFmpeg itself from
+    // FFmpeg 9 on; which one is known once the player tells its FFmpeg.
+    let grid_graph = std::mem::take(&mut plan.graph);
     let mut opts = vec![
         ("pause", "yes"),
         ("audio", "no"),
@@ -565,11 +560,6 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
     // `Player::rotation`). HEIF plans apply their transforms in `vf`; any
     // other file is turned after rendering.
     opts.push(("video-rotate", "no"));
-    if !plan.graph.is_empty() {
-        opts.push(("lavfi-complex", &plan.graph));
-        // One decoder per tile: auto threads on each would oversubscribe CPUs.
-        opts.push(("vd-lavc-threads", "1"));
-    }
     if !plan.vf.is_empty() {
         opts.push(("vf", &plan.vf));
     }
@@ -578,6 +568,18 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         opts.push(("vid", vid));
     }
     let p = Player::new(&opts)?;
+    if !grid_graph.is_empty() {
+        let composed = p.get_string("ffmpeg-version").and_then(|v| ffmpeg_major(&v)).is_some_and(|major| major >= 9);
+        match heif_meta.as_ref().filter(|_| composed).and_then(|h| h.composed_grid_plan()) {
+            Some(own) if !own.vf.is_empty() => p.command(&["set", "vf", &own.vf])?,
+            Some(_) => {}
+            None => {
+                p.command(&["set", "lavfi-complex", &grid_graph])?;
+                // One decoder per tile: auto threads on each would oversubscribe CPUs.
+                p.command(&["set", "vd-lavc-threads", "1"])?;
+            }
+        }
+    }
     p.command(&["loadfile", &path.to_string_lossy()])?;
     let deadline = Instant::now() + Duration::from_secs(15);
     // Wait until the paused player has sought to `start`: a frame ready
@@ -606,21 +608,6 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         p.wait_event(Duration::from_millis(5));
     }
     bail!("timed out waiting for a frame")
-}
-
-/// Whether this libmpv's FFmpeg puts HEIF grids together itself: FFmpeg 9
-/// and later read them as one picture of their own (a "Tile grid" track),
-/// and the tiles' own tracks then give no frames to compose.
-fn composes_grids() -> bool {
-    use std::sync::OnceLock;
-    static COMPOSES: OnceLock<bool> = OnceLock::new();
-    *COMPOSES.get_or_init(|| {
-        Player::new(&[])
-            .ok()
-            .and_then(|p| p.get_string("ffmpeg-version"))
-            .and_then(|v| ffmpeg_major(&v))
-            .is_some_and(|major| major >= 9)
-    })
 }
 
 /// The major version in FFmpeg's version string ("9.1", "n8.0.1",
