@@ -184,14 +184,6 @@ fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
     let mut vids: Vec<_> = media::scan(root).entries.into_iter().filter(|e| e.kind == Kind::Video).collect();
     vids.sort_by_key(|e| std::cmp::Reverse(e.size));
     let picked: Vec<_> = vids.into_iter().take(panes).collect();
-    let cpu = |who| {
-        let mut ru: libc_rusage = unsafe { std::mem::zeroed() };
-        unsafe { getrusage(who, &mut ru) };
-        ru.ru_utime.tv_sec as f64
-            + ru.ru_utime.tv_usec as f64 / 1e6
-            + ru.ru_stime.tv_sec as f64
-            + ru.ru_stime.tv_usec as f64 / 1e6
-    };
     let mut handles = Vec::new();
     for e in &picked {
         let (v, rx) = Video::start(&e.path, true, true, 100.0, 1.0, 0.0)?;
@@ -199,7 +191,7 @@ fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
         v.want_glass(false);
         handles.push((v, rx));
     }
-    let start_cpu = cpu(0);
+    let start_cpu = cpu_seconds();
     let t = Instant::now();
     let mut first = vec![None::<f64>; handles.len()];
     let mut frames = vec![0usize; handles.len()];
@@ -217,7 +209,7 @@ fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     let el = t.elapsed().as_secs_f64();
-    let used = cpu(0) - start_cpu;
+    let used = cpu_seconds() - start_cpu;
     for (i, e) in picked.iter().enumerate() {
         println!(
             "pane {}: {:.0} MB file, first frame after {:.0} ms, {:.1} fps delivered at {}x{}",
@@ -234,19 +226,56 @@ fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
     Ok(())
 }
 
-#[repr(C)]
-struct Timeval {
-    tv_sec: i64,
-    tv_usec: i64,
+/// The user and system CPU time this process has used, in seconds.
+#[cfg(unix)]
+fn cpu_seconds() -> f64 {
+    #[repr(C)]
+    struct Timeval {
+        tv_sec: i64,
+        tv_usec: i64,
+    }
+    #[repr(C)]
+    struct Rusage {
+        ru_utime: Timeval,
+        ru_stime: Timeval,
+        _rest: [i64; 14],
+    }
+    unsafe extern "C" {
+        fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+    }
+    let mut ru: Rusage = unsafe { std::mem::zeroed() };
+    // RUSAGE_SELF
+    unsafe { getrusage(0, &mut ru) };
+    let secs = |t: &Timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
+    secs(&ru.ru_utime) + secs(&ru.ru_stime)
 }
-#[repr(C)]
-struct libc_rusage {
-    ru_utime: Timeval,
-    ru_stime: Timeval,
-    _rest: [i64; 14],
-}
-unsafe extern "C" {
-    fn getrusage(who: i32, usage: *mut libc_rusage) -> i32;
+
+/// The user and system CPU time this process has used, in seconds.
+#[cfg(windows)]
+fn cpu_seconds() -> f64 {
+    // FILETIME: 100 ns intervals, split in two 32-bit halves.
+    #[repr(C)]
+    #[derive(Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn GetProcessTimes(
+            process: *mut std::ffi::c_void,
+            creation: *mut FileTime,
+            exit: *mut FileTime,
+            kernel: *mut FileTime,
+            user: *mut FileTime,
+        ) -> i32;
+    }
+    let (mut creation, mut exit, mut kernel, mut user) =
+        (FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default());
+    unsafe { GetProcessTimes(GetCurrentProcess(), &mut creation, &mut exit, &mut kernel, &mut user) };
+    let secs = |t: &FileTime| ((u64::from(t.high) << 32) | u64::from(t.low)) as f64 / 1e7;
+    secs(&kernel) + secs(&user)
 }
 
 /// Subcommands this module adds when built with `--features devtools`.

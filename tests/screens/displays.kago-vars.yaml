@@ -8,4 +8,4 @@
 # out from the top is written "${top} + n"; one from the bottom (the bottom bar,
 # the filmstrip, the player's bar and the menus that open up from them) is a
 # plain number, the same on both.
-top: {x11: 36, wayland: 0, macos: 36}
+top: {x11: 36, wayland: 0, windows: 36, macos: 36}
