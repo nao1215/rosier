@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-10
+
 ### Changed
 
 - The player bar's shuffle button becomes the play order button, its icon saying which order, unlit: in order stopping after the last item, shuffled, round and round (after the last the first, as before), and for a video that one again and again (a picture skips it: it would only stay). Each press or R goes to the next. The slideshow button is gone: Play and Pause start and stop the pictures. A video now plays to its end and the next item follows, unless the order is one again and again, where it loops (it looped whenever the slideshow was off).
@@ -325,7 +327,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/nao1215/rosier/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/nao1215/rosier/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/nao1215/rosier/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/nao1215/rosier/compare/v0.5.2...v0.6.0
