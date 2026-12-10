@@ -17,7 +17,7 @@ Usage:
   rosier list [--json]               folders in the library, with file counts
   rosier scan [--json] [PATH...]     update the index of all or the given folders
   rosier info [--json]               version, paths, counts and libmpv, for bug reports
-  rosier install-desktop             add rosier to the app menu (Linux) or Start menu (Windows)
+  rosier install-desktop             add rosier to the app menu (Linux) or Start menu and Open with (Windows)
   rosier --help | --version
 
 A folder named like a command opens as ./add. add, remove and scan need rosier
@@ -105,7 +105,7 @@ pub fn help(name: Option<&str>) -> String {
             "Usage: rosier info [--json]\n\nThe version, OS, where the database and caches are, what the library holds,\nwhether libmpv loads and whether rosier is running: what a bug report needs.\nIt never creates a database.\n"
         }
         Some("install-desktop") => {
-            "Usage: rosier install-desktop\n\nAdds rosier to the application menu (Linux) or the Start menu (Windows).\n"
+            "Usage: rosier install-desktop\n\nAdds rosier to the application menu (Linux), or to the Start menu and to\nExplorer's Open with for pictures, videos and books (Windows). No file type's\ndefault app is changed.\n"
         }
         _ => {
             return format!(

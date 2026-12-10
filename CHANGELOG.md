@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Windows: rosier is offered under Explorer's "Open with" for the pictures, videos and books it shows (.zip left out, mostly archives), and listed in Settings > Default apps. The first screen's "Add rosier to the app menu" and `rosier install-desktop` register it for the current user, as the Linux app menu entry does; a rosier added before gets it on its next start, and a moved rosier.exe is followed. No file type's default app is changed.
+
 ## [0.9.2] - 2026-12-11
 
 ### Fixed
