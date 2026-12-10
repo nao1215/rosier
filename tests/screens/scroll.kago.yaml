@@ -43,7 +43,16 @@ scenarios:
       - drag: [1262, "${top} + 44", 1262, "${top} + 464"]
       - wait: {delay: 500ms}
       - shot: dragged
-      - wheel: [640, 400, -5]
+      # One notch per event: macOS and Windows merge notches sent together.
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wheel: [640, 400, -1]
         mods: [ctrl]
       - wait: {delay: 500ms}
       - shot: large

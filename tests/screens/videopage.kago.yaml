@@ -56,5 +56,7 @@ scenarios:
       # Rosier's idle file says when the video has opened, not the pixels.
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: pagedown
-      - wait: {delay: 800ms}
+      # The controls that came up at the start fade 6 s after the pointer
+      # last moved (ROSIER_CONTROLS_IDLE_MS).
+      - wait: {delay: 6500ms}
       - shot: next
