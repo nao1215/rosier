@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-10
+
 ### Removed
 
 - The Intel Mac build. Homebrew no longer builds Intel packages of libmpv and its dependencies, so building them from source took longer than the release allows. The Apple silicon build, Linux and Windows are unchanged. v0.9.0 was tagged but never published for this reason; this release carries its changes.
@@ -331,7 +333,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/nao1215/rosier/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/nao1215/rosier/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/nao1215/rosier/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/nao1215/rosier/compare/v0.6.0...v0.7.0
