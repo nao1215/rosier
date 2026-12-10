@@ -136,7 +136,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: nao1215/setup-kago@7a190a6a6aeeec556cd9eadf58e92d2b16fc472f # v0.1.0
         with:
-          version: v0.9.0
+          version: v0.10.0
           packages: fonts-noto-cjk${{ matrix.display == 'wayland' && ' sway' || '' }}
 
       # kago's release has Linux binaries only, so macOS and Windows build it
@@ -153,7 +153,7 @@ jobs:
       - name: Install kago and mpv, and enlarge the display (macOS)
         if: runner.os == 'macOS'
         env:
-          KAGO_VERSION: v0.9.0
+          KAGO_VERSION: v0.10.0
         run: |
           brew install mpv
           go install "github.com/nao1215/kago/cmd/kago@${KAGO_VERSION}"
@@ -168,7 +168,7 @@ jobs:
       - name: Install kago and libmpv, and enlarge the display (Windows)
         if: runner.os == 'Windows'
         env:
-          KAGO_VERSION: v0.9.0
+          KAGO_VERSION: v0.10.0
           GH_TOKEN: ${{ github.token }}
         run: |
           go install "github.com/nao1215/kago/cmd/kago@${KAGO_VERSION}"
@@ -205,11 +205,6 @@ jobs:
         run: |
           if [ -z "${ONLY}" ] && [ "${DISPLAY_KIND}" = x11 ]; then
             echo "paths=tests/screens" >> "${GITHUB_OUTPUT}"
-          elif [ -z "${ONLY}" ] && [ "${DISPLAY_KIND}" = windows ]; then
-            # kago v0.9.0 runs shell: true through /bin/sh, which Windows
-            # does not have (KGO4002), so Windows runs the specs without it.
-            paths=$(grep -L -E '^\s*shell: true' tests/screens/*.kago.yaml | sort | tr '\n' ' ')
-            echo "paths=${paths}" >> "${GITHUB_OUTPUT}"
           elif [ -z "${ONLY}" ]; then
             paths=$(find tests/screens -maxdepth 1 -name '*.kago.yaml' ! -name titlebar.kago.yaml | sort | tr '\n' ' ')
             echo "paths=${paths}" >> "${GITHUB_OUTPUT}"
