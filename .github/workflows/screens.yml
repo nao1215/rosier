@@ -205,6 +205,11 @@ jobs:
         run: |
           if [ -z "${ONLY}" ] && [ "${DISPLAY_KIND}" = x11 ]; then
             echo "paths=tests/screens" >> "${GITHUB_OUTPUT}"
+          elif [ -z "${ONLY}" ] && [ "${DISPLAY_KIND}" = windows ]; then
+            # kago v0.9.0 runs shell: true through /bin/sh, which Windows
+            # does not have (KGO4002), so Windows runs the specs without it.
+            paths=$(grep -L -E '^\s*shell: true' tests/screens/*.kago.yaml | sort | tr '\n' ' ')
+            echo "paths=${paths}" >> "${GITHUB_OUTPUT}"
           elif [ -z "${ONLY}" ]; then
             paths=$(find tests/screens -maxdepth 1 -name '*.kago.yaml' ! -name titlebar.kago.yaml | sort | tr '\n' ' ')
             echo "paths=${paths}" >> "${GITHUB_OUTPUT}"
