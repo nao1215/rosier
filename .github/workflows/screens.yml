@@ -232,6 +232,17 @@ jobs:
           if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
           kago run "${args[@]}" "${specs[@]}"
 
+      - name: Debug the session paths (Windows trial)
+        if: runner.os == 'Windows'
+        run: |
+          uname -s
+          w() { case "$(uname -s)" in MINGW*|MSYS*) printf '\\\\?\\%s' "$(cygpath -w -l "$1")";; *) printf '%s' "$1";; esac; }
+          l="$(cygpath -w "$PWD")\tests\screens/library"
+          echo "l=[$l]"
+          echo "w=[$(w "$l")]"
+          echo "w2=[$(w "$(cygpath -m "$PWD")/tests/screens/library")]"
+          w "$l" | od -c | head -3
+
       - name: Approve new images
         if: ${{ inputs.approve }}
         env:
@@ -242,6 +253,10 @@ jobs:
           args=(--parallel 1 --artifacts-dir screens)
           if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
           kago snapshot update "${args[@]}" "${specs[@]}"
+
+      - name: Print the debug session (Windows trial)
+        if: runner.os == 'Windows' && !cancelled()
+        run: cat -A tests/screens/session-debug.txt || true
 
       # The images the approval added, changed or dropped, laid out as in the
       # repository.

@@ -16,6 +16,7 @@ app:
     mkdir -p "${workdir}/data";
     printf '%s\n' "player 1" "split 1" "focused 0" "pane-folder $(w "$l")" "file $(w "$l/clip.webm")"
     "shuffle 0" "interval 5" "volume 100" "speed 1" > "${workdir}/data/session";
+    cp "${workdir}/data/session" "${specdir}/session-debug.txt"; echo "specdir=[${specdir}] workdir=[${workdir}]" >> "${specdir}/session-debug.txt";
     "${env:ROSIER_BIN}" index "$l" > /dev/null;
     exec "${env:ROSIER_BIN}"
   shell: true
