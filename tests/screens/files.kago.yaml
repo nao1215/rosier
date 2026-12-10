@@ -68,8 +68,9 @@ scenarios:
       - key: right
       - shot: rotated-unknown-crop
       - key: right
-      # On macOS the two grids say they cannot be opened (#145): their
-      # macOS images record that until it is fixed.
+      # A color grid that shares a tile with its alpha grid: FFmpeg 9, which
+      # macOS's libmpv uses, opens neither its own grid nor the tiles of it,
+      # so there the picture says it cannot be opened (#145).
       - shot: shared-grid-tile
       - key: right
       - shot: five-strip-grid

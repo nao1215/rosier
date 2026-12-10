@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A picture decoded for a smaller pane is decoded again when its pane grows (2 panes to 1, a larger window), and a column's pages too. It stayed blurred until the next picture.
 - The picture in picture window shows each pane as the main window does: a book in vertical scroll as its column of pages, and a picture with its fit (Fill, Stretch, actual size) and zoom. It showed every pane's current picture fitted, so a book scrolling down a column in the main window turned pages one by one in it.
 - On KDE under Wayland the picture in picture window stays above the others, as it does elsewhere: picking a file in the library for it brought the main window over it and hid it. Under Wayland both windows had no title, so KWin could not find the one to keep above, and the task bar showed rosier's window without a name.
+- Tiled AVIF and HEIC pictures (HEIF grids) open with a libmpv built on FFmpeg 9, as Homebrew's on macOS is. They said they could not be opened: FFmpeg 9 puts a grid together itself and gives its tiles no frames of their own, which rosier assembled. A grid that shares a tile with its alpha grid still cannot be opened there, by FFmpeg itself either.
 - On macOS and Windows the picture in picture window has no system title bar (macOS keeps its traffic lights over the picture). It had one, white on macOS.
 
 ## [0.8.0] - 2026-12-08
