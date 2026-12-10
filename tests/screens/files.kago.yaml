@@ -16,7 +16,7 @@ app:
   # \\?\D:\... on Windows), so it is written with the folder's resolved path.
   command: >-
     set -e;
-    w() { case "$(uname -s)" in MINGW*|MSYS*) printf '\\\\?\\%s' "$(cygpath -w -l "$1")";; *) printf '%s' "$1";; esac; };
+    w() { case "$(uname -s)" in MINGW*|MSYS*) b=$(cygpath -w / | tr -d ':A-Za-z ' | cut -c1); printf '%s%s?%s%s' "$b" "$b" "$b" "$(cygpath -w -l "$1")";; *) printf '%s' "$1";; esac; };
     f="${specdir}/../fixtures";
     mkdir -p "${workdir}/files" "${workdir}/data";
     d=$(cd "${workdir}/files" && pwd -P);

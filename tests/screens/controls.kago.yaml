@@ -11,7 +11,7 @@ app:
   # canonicalize gives.
   command: >-
     set -e;
-    w() { case "$(uname -s)" in MINGW*|MSYS*) printf '\\\\?\\%s' "$(cygpath -w -l "$1")";; *) printf '%s' "$1";; esac; };
+    w() { case "$(uname -s)" in MINGW*|MSYS*) b=$(cygpath -w / | tr -d ':A-Za-z ' | cut -c1); printf '%s%s?%s%s' "$b" "$b" "$b" "$(cygpath -w -l "$1")";; *) printf '%s' "$1";; esac; };
     l="${specdir}/library";
     mkdir -p "${workdir}/data";
     printf '%s\n' "player 1" "split 1" "focused 0" "pane-folder $(w "$l")" "file $(w "$l/clip.webm")"

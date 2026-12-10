@@ -8,15 +8,16 @@ app:
   # as rosier stores and shows the library's absolute path, and starts from
   # a session that has the video on screen. The session names the files as
   # rosier stores them: on Windows in the verbatim form (\\?\D:\...) that
-  # canonicalize gives.
+  # canonicalize gives. The backslash comes from cygpath, since kago v0.9
+  # loses some of those written in the command on Windows.
   command: >-
     set -e;
-    w() { case "$(uname -s)" in MINGW*|MSYS*) printf '\\\\?\\%s' "$(cygpath -w -l "$1")";; *) printf '%s' "$1";; esac; };
+    w() { case "$(uname -s)" in MINGW*|MSYS*) b=$(cygpath -w / | tr -d ':A-Za-z ' | cut -c1); printf '%s%s?%s%s' "$b" "$b" "$b" "$(cygpath -w -l "$1")";; *) printf '%s' "$1";; esac; };
     l="${specdir}/library";
     mkdir -p "${workdir}/data";
     printf '%s\n' "player 1" "split 1" "focused 0" "pane-folder $(w "$l")" "file $(w "$l/clip.webm")"
     "shuffle 0" "interval 5" "volume 100" "speed 1" > "${workdir}/data/session";
-    cp "${workdir}/data/session" "${specdir}/session-debug.txt"; echo "specdir=[${specdir}] workdir=[${workdir}]" >> "${specdir}/session-debug.txt";
+    cp "${workdir}/data/session" "${specdir}/session-debug.txt";
     "${env:ROSIER_BIN}" index "$l" > /dev/null;
     exec "${env:ROSIER_BIN}"
   shell: true
