@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-11
+
 ### Fixed
 
 - Windows: tiled pictures (HEIC and AVIF made of tiles, as iPhone photos are) showed "Can't read". The libmpv in the Windows zip is built from FFmpeg's development tree, which puts tiles together itself as FFmpeg 9 does, and rosier took it for an older FFmpeg and assembled the tiles in a way that never started.
@@ -338,7 +340,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/nao1215/rosier/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/nao1215/rosier/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/nao1215/rosier/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/nao1215/rosier/compare/v0.7.0...v0.8.0
