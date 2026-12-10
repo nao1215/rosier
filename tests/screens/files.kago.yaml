@@ -12,17 +12,18 @@ app:
   # The folder is put together in the scenario's own directory from
   # tests/fixtures (the AVIFs are libavif's, see tests/fixtures/heif), named
   # so the video comes last. The session opens the first AVIF; rosier stores
-  # media under their resolved paths (/private/... on macOS), so it is written
-  # with the folder's resolved path.
+  # media under their resolved paths (/private/... on macOS, the verbatim
+  # \\?\D:\... on Windows), so it is written with the folder's resolved path.
   command: >-
     set -e;
+    w() { case "$(uname -s)" in MINGW*|MSYS*) b=$(cygpath -w / | tr -d ':A-Za-z ' | cut -c1); printf '%s%s?%s%s' "$b" "$b" "$b" "$(cygpath -w -l "$1")";; *) printf '%s' "$1";; esac; };
     f="${specdir}/../fixtures";
     mkdir -p "${workdir}/files" "${workdir}/data";
     d=$(cd "${workdir}/files" && pwd -P);
     cp "$f"/heif/*.avif "$f/still.heic" "$d/";
     for e in heic avif jxl; do head -c 400 "$f/still.$e" > "$d/broken.$e"; done;
     cp "$f/rotated.mp4" "$d/z-rotated.mp4";
-    printf '%s\n' "player 1" "split 1" "focused 0" "pane-folder $d" "file $d/abc_color_irot_alpha_irot.avif"
+    printf '%s\n' "player 1" "split 1" "focused 0" "pane-folder $(w "$d")" "file $(w "$d/abc_color_irot_alpha_irot.avif")"
     "shuffle 0" "interval 5" "volume 100" "speed 1" > "${workdir}/data/session";
     "${env:ROSIER_BIN}" index "$d" > /dev/null;
     exec "${env:ROSIER_BIN}"

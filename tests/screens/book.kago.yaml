@@ -70,7 +70,10 @@ scenarios:
       - click: [674, "${top} + 30"]
       - wait: {delay: 500ms}
       - click: [680, "${top} + 177"]
-      - wheel: [640, 400, 3]
+      # One notch per event: macOS and Windows merge notches sent together.
+      - wheel: [640, 400, 1]
+      - wheel: [640, 400, 1]
+      - wheel: [640, 400, 1]
       - move: [900, 12]
       - wait: {delay: 6500ms}
       - shot: vertical
