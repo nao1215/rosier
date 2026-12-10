@@ -261,6 +261,10 @@ impl Hdr {
     }
 }
 
+/// How long a paused video may take to hand over its first frame before
+/// it is asked again (see `run`).
+const FIRST_FRAME_NUDGE: Duration = Duration::from_millis(500);
+
 fn run(
     player: &Player,
     stop: &AtomicBool,
@@ -273,6 +277,9 @@ fn run(
     // The first frame always brings its strip: a video that starts paused
     // draws no other, and its controls would show without the glass.
     let mut first = true;
+    // When the file is open, to ask again for a first frame that does not come.
+    let mut restarted_at: Option<Instant> = None;
+    let mut nudged = false;
     #[cfg(feature = "devtools")]
     let mut epochs = crate::optrace::VideoEpochs::default();
     while !stop.load(Relaxed) {
@@ -291,11 +298,26 @@ fn run(
                 return;
             }
             Event::Shutdown => return,
-            Event::Other | Event::Restarted => {}
+            Event::Restarted => restarted_at = restarted_at.or(Some(Instant::now())),
+            Event::Other => {}
             #[cfg(feature = "devtools")]
             Event::Seeking => {}
         }
         hdr = hdr.step(player, crate::mpv::HDR_TO_SDR);
+        // Opened paused, mpv sometimes decodes the first frame but never
+        // hands it over (one run in four or five on a CI runner, when the
+        // file took 0.4 s to open), and the picture before stays on screen
+        // for good. A seek to where it is, which mpv shows even paused,
+        // brings it.
+        if first
+            && !nudged
+            && restarted_at.is_some_and(|t| t.elapsed() > FIRST_FRAME_NUDGE)
+            && player.get_flag("pause") == Some(true)
+        {
+            nudged = true;
+            let at = player.get_string("time-pos").unwrap_or_else(|| "0".into());
+            let _ = player.command(&["seek", &at, "absolute+exact"]);
+        }
         let ready = player.frame_ready();
         #[cfg(feature = "devtools")]
         let ready = ready || redraw;
