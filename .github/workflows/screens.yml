@@ -161,9 +161,11 @@ jobs:
           go run "github.com/nao1215/kago/internal/dev/displaymode@${KAGO_VERSION}" 1920 1080
 
       # libmpv-2.dll beside rosier.exe, where rosier looks first, as in the
-      # release zip. The desktop's size is printed: kago needs the window at
-      # 100% scale and inside the screen.
-      - name: Install kago and libmpv (Windows)
+      # release zip. The runner's desktop starts at 1024x768, smaller than the
+      # 1280x800 window and its title bar, and Windows keeps a window inside
+      # the screen; it is set to 1920x1080 (kago needs 100% scale, which the
+      # runner has).
+      - name: Install kago and libmpv, and enlarge the display (Windows)
         if: runner.os == 'Windows'
         env:
           KAGO_VERSION: v0.9.0
@@ -172,7 +174,8 @@ jobs:
           go install "github.com/nao1215/kago/cmd/kago@${KAGO_VERSION}"
           echo "$(cygpath -u "$(go env GOPATH)")/bin" >> "${GITHUB_PATH}"
           packaging/windows/fetch-libmpv.sh target/release
-          powershell -NoProfile -Command 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | Format-List'
+          powershell -NoProfile -Command 'Set-DisplayResolution -Width 1920 -Height 1080 -Force'
+          powershell -NoProfile -Command 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::PrimaryScreen.Bounds'
 
       # Reads the test job's cache (same dependencies, same release
       # profile) and saves none of its own, to stay inside the 10 GB the
