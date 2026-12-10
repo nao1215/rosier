@@ -13,7 +13,7 @@ name: Screenshots
 # The run uploads "screens-approved", whose content mirrors the repository
 # (tests/screens/__screens__/...), plus deleted-files.txt naming the images the
 # approval dropped. Look at the images, then copy them into the branch:
-#   gh run download <run id> -n screens-approved-<x11|wayland|macos> -D /tmp/approved
+#   gh run download <run id> -n screens-approved-<x11|wayland|macos|windows> -D /tmp/approved
 #   cp -R /tmp/approved/tests .
 #   xargs -r git rm < /tmp/approved/deleted-files.txt   # when present
 # A failing run's "screens" artifact holds each failing shot's actual,
@@ -82,16 +82,21 @@ jobs:
   # The same specs on X11 (rosier under Xwayland on labwc, its own title
   # bar), on Wayland (rosier native on sway, which keeps the decorations:
   # no title bar of rosier's) and on macOS (the runner's own desktop, rosier's
-  # title bar around the system's traffic lights). Each keeps its images
-  # under __screens__/linux-<display>-<size> or __screens__/macos-<size>.
+  # title bar around the system's traffic lights) and on Windows (the runner's
+  # interactive desktop, rosier's own title bar). Each keeps its images under
+  # __screens__/linux-<display>-<size>, __screens__/macos-<size> or
+  # __screens__/windows-<size>.
   screens:
     name: screens (${{ matrix.display }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
-    # macOS builds without the Linux cache and runs every scenario on the one
-    # desktop it has.
-    timeout-minutes: ${{ matrix.display == 'macos' && 60 || 40 }}
+    # macOS and Windows build without the Linux cache and run every scenario
+    # on the one desktop they have.
+    timeout-minutes: ${{ (matrix.display == 'macos' || matrix.display == 'windows') && 60 || 40 }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -100,6 +105,7 @@ jobs:
           - {display: wayland, os: ubuntu-latest}
           # Pinned: the approved images belong to this runner image.
           - {display: macos, os: macos-15}
+          - {display: windows, os: windows-2025}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,9 +139,10 @@ jobs:
           version: v0.9.0
           packages: fonts-noto-cjk${{ matrix.display == 'wayland' && ' sway' || '' }}
 
-      # kago's release has Linux binaries only, so macOS builds it with Go.
+      # kago's release has Linux binaries only, so macOS and Windows build it
+      # with Go.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: runner.os == 'macOS'
+        if: runner.os != 'Linux'
         with:
           go-version: stable
           cache: false
@@ -153,6 +160,20 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "${GITHUB_PATH}"
           go run "github.com/nao1215/kago/internal/dev/displaymode@${KAGO_VERSION}" 1920 1080
 
+      # libmpv-2.dll beside rosier.exe, where rosier looks first, as in the
+      # release zip. The desktop's size is printed: kago needs the window at
+      # 100% scale and inside the screen.
+      - name: Install kago and libmpv (Windows)
+        if: runner.os == 'Windows'
+        env:
+          KAGO_VERSION: v0.9.0
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          go install "github.com/nao1215/kago/cmd/kago@${KAGO_VERSION}"
+          echo "$(cygpath -u "$(go env GOPATH)")/bin" >> "${GITHUB_PATH}"
+          packaging/windows/fetch-libmpv.sh target/release
+          powershell -NoProfile -Command 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | Format-List'
+
       # Reads the test job's cache (same dependencies, same release
       # profile) and saves none of its own, to stay inside the 10 GB the
       # repository's caches may take.
@@ -165,7 +186,14 @@ jobs:
         run: cargo build --release --locked --features devtools,vendored-turbojpeg
 
       # titlebar.kago.yaml clicks the buttons of rosier's own title bar, which
-      # only X11 has (macOS keeps its traffic lights instead).
+      # only X11 has (macOS keeps its traffic lights instead). ROSIER_BIN uses
+      # forward slashes, which both kago and the specs' shell take on Windows.
+      - name: Point the specs at rosier
+        run: |
+          bin="${GITHUB_WORKSPACE}/target/release/rosier"
+          if [ "${RUNNER_OS}" = Windows ]; then bin=$(cygpath -m "${bin}.exe"); fi
+          echo "ROSIER_BIN=${bin}" >> "${GITHUB_ENV}"
+
       - name: Pick the specs
         id: specs
         env:
@@ -192,7 +220,6 @@ jobs:
       - name: Compare with the approved images
         if: ${{ !inputs.approve }}
         env:
-          ROSIER_BIN: ${{ github.workspace }}/target/release/rosier
           SPECS: ${{ steps.specs.outputs.paths }}
           DISPLAY_KIND: ${{ matrix.display }}
         run: |
@@ -204,7 +231,6 @@ jobs:
       - name: Approve new images
         if: ${{ inputs.approve }}
         env:
-          ROSIER_BIN: ${{ github.workspace }}/target/release/rosier
           SPECS: ${{ steps.specs.outputs.paths }}
           DISPLAY_KIND: ${{ matrix.display }}
         run: |
