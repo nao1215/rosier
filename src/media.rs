@@ -8,6 +8,24 @@ pub fn canonical_or_original(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// A path as people write it, for showing: on Windows, `canonicalize` gives
+/// the verbatim form (`\\?\C:\Photos`, `\\?\UNC\server\share`), which
+/// rosier keeps as the path's identity but nobody types or recognizes.
+pub fn shown(path: &Path) -> String {
+    let text = path.display().to_string();
+    if cfg!(windows) { without_verbatim_prefix(&text) } else { text }
+}
+
+fn without_verbatim_prefix(text: &str) -> String {
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        text.to_string()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Image,
@@ -195,6 +213,15 @@ pub fn natural_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn verbatim_prefix_is_not_shown() {
+        use super::without_verbatim_prefix as w;
+        assert_eq!(w(r"\\?\C:\Photos\2026"), r"C:\Photos\2026");
+        assert_eq!(w(r"\\?\UNC\nas\share\Photos"), r"\\nas\share\Photos");
+        assert_eq!(w(r"C:\Photos"), r"C:\Photos");
+        assert_eq!(w("/home/me/Pictures"), "/home/me/Pictures");
+    }
+
     use super::natural_cmp;
     use std::cmp::Ordering::*;
     use std::path::Path;
