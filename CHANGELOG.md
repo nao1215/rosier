@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A video stepped to from a picture, which starts paused, always shows its first frame. Now and then libmpv decoded it but never handed it over, and the picture before stayed on screen; a paused video whose first frame has not come after half a second is now sought to where it is, which brings it.
 - A picture dragged onto the filmstrip or the controls keeps following the pointer, and letting go of the button over them ends the drag. The picture stopped where the pointer entered them, and the drag stayed held until the pointer moved again.
 - In the filmstrip, the first and last pictures grow to the biggest size under the pointer like the others. The one next to them did, as the middle of the magnification was kept off the ends.
 - Shuffle in a folder read as pages (two side by side, or in vertical scroll) keeps the pages: the pictures go in a random order made once, the one on screen first, and pair and follow each other in it; turned off, the list's order comes back on the same picture. It used to show one picture at a time, the column's picture stretched over the pane at the column's lower resolution, until the next step.
