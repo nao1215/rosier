@@ -7,6 +7,7 @@
 [![crates.io downloads](https://img.shields.io/crates/d/rosier?label=crates.io%20downloads)](https://crates.io/crates/rosier)
 [![License](https://img.shields.io/github/license/nao1215/rosier)](./LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/nao1215/rosier/badge)](https://scorecard.dev/viewer/?uri=github.com/nao1215/rosier)
+[![rosier | AlternativeTo](https://alternativeto.net/static/badges/badge-compact-color.svg)](https://alternativeto.net/software/rosier/about/?utm_source=badge&utm_medium=referral)
 
 # rosier
 
