@@ -141,6 +141,8 @@ scoop bucket add nao1215 https://github.com/nao1215/scoop-bucket
 scoop install rosier
 ```
 
+SmartScreen does not warn then: Scoop downloads the zip itself, so Windows does not mark the files as coming from the internet.
+
 Or download it:
 
 Extract the zip and run `rosier.exe`. libmpv is included. The program is unsigned, so SmartScreen warns on the first run: choose "More info", then "Run anyway".
