@@ -11,11 +11,10 @@ app:
   # clip lasts a second, and played it would end and step on by itself
   # before Page Down on a slow runner. The session names the files as
   # rosier stores them: on Windows in the verbatim form (\\?\D:\...) that
-  # canonicalize gives. The backslash comes from cygpath, since kago v0.10
-  # loses some of those written in the command on Windows.
+  # canonicalize gives.
   command: >-
     set -e;
-    w() { case "$(uname -s)" in MINGW*|MSYS*) b=$(cygpath -w / | tr -d ':A-Za-z ' | cut -c1); printf '%s%s?%s%s' "$b" "$b" "$b" "$(cygpath -w -l "$1")";; *) printf '%s' "$1";; esac; };
+    w() { case "$(uname -s)" in MINGW*|MSYS*) printf '%s%s' '\\?\' "$(cygpath -w -l "$1")";; *) printf '%s' "$1";; esac; };
     l="${specdir}/library";
     mkdir -p "${workdir}/data";
     printf '%s\n' "player 1" "split 1" "focused 0" "pane-folder $(w "$l")" "file $(w "$l/clip.webm")"
