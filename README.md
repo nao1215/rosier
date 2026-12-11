@@ -187,7 +187,7 @@ cargo install rosier
 <details>
 <summary>Verifying a release</summary>
 
-From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.10.0`):
+From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.10.1`):
 
 ```sh
 sha256sum --ignore-missing --check checksums.txt
@@ -241,7 +241,7 @@ rosier info
 
 ```text
 FIELD            VALUE
-version          0.10.0
+version          0.10.1
 os               linux
 architecture     x86_64
 database         /home/you/.local/share/rosier/rosier.db

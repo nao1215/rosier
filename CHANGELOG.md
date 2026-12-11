@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-11
+
+### Changed
+
+- The README says that installing with Scoop brings no SmartScreen warning. The app is the same as 0.10.0; this release also gives tools that pin rosier a tag with the latest screen tests.
+
 ## [0.10.0] - 2026-12-11
 
 ### Added
@@ -346,7 +352,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/nao1215/rosier/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/nao1215/rosier/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/nao1215/rosier/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/nao1215/rosier/compare/v0.9.0...v0.9.1
