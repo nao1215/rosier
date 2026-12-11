@@ -6,8 +6,11 @@ suite:
   name: library
 app:
   # Each scenario indexes the sample library into its own database first,
-  # as rosier stores and shows the library's absolute path.
-  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  # as rosier stores and shows the library's absolute path. The samples
+  # have no Exif date, so sorting by date taken falls back to the file
+  # time, which a checkout sets to the second it wrote each file; one
+  # fixed time keeps them in path order however the checkout went.
+  command: 'touch -t 202601010000 "${specdir}"/library/* "${specdir}"/library/volumes/* && "${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
   shell: true
   size: [1280, 800]
   timeout: 60s
