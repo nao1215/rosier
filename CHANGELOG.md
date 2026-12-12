@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Clicking a folder's × in the sidebar no longer leaves its tooltip showing over the dialog that asks whether to remove the folder.
+
 ## [0.10.1] - 2026-12-11
 
 ### Changed
