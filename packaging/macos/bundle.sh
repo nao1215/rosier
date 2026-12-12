@@ -185,13 +185,25 @@ for name in missing:
 # out now and then (ftpmirror.gnu.org did, failing a build on main), so
 # each link gets 5 tries, 5, 10, 20 and 40 s apart, before it counts.
 import time, urllib.request
-def opens(url):
+def open_one(url):
     headers = {"User-Agent": "rosier-release-check"}
     try:
         urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers=headers), timeout=30).close()
     except Exception:
         # Some hosts refuse HEAD; a plain GET decides.
         urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30).close()
+GNU_MIRROR = "https://ftpmirror.gnu.org/"
+def opens(url):
+    try:
+        open_one(url)
+    except Exception:
+        # ftpmirror.gnu.org redirects to a mirror near the runner, and one of
+        # those served a certificate chain Python could not verify, failing
+        # every try on main. The same file on ftp.gnu.org, the origin the
+        # mirrors copy, settles whether the link is good.
+        if not url.startswith(GNU_MIRROR):
+            raise
+        open_one("https://ftp.gnu.org/gnu/" + url[len(GNU_MIRROR):])
 bad = []
 for f in info:
     url = (f.get("urls", {}).get("stable") or {}).get("url")
