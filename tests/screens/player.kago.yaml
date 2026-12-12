@@ -53,6 +53,9 @@ scenarios:
       - shot: tooltip
       # The fit button opens a menu of how the picture fills the pane.
       - click: [578, "${top} + 30"]
+      # Off the button, so its tooltip, which shows or not depending on how
+      # slow the runner is, stays out of the shot.
+      - move: [640, 400]
       - wait: {delay: 500ms}
       - shot: fit-menu
       # Stretch draws the picture over the whole pane, out of shape; then back to
