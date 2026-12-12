@@ -47,6 +47,9 @@ scenarios:
       - wait: {delay: 300ms}
       - shot: dialog
       - key: esc
+      # Onto the row's name, off the ×: left on it, whether its tooltip shows
+      # once the dialog closes depends on the OS.
+      - move: [120, "${top} + 229"]
       - wait: {delay: 300ms}
       - shot: kept
       # A subfolder's button is an eye: it hides the folder (Hidden folders shows

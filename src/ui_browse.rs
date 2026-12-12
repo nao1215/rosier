@@ -393,7 +393,9 @@ impl Rosier {
                         .group_hover("side-src", |s| s.opacity(1.0))
                         .hover(|s| s.bg(theme::raised_hover()))
                         .child(icon(Icon::Close, 12.0, theme::text_dim()))
-                        .tooltip(crate::ui::tip(t("tip.remove-folder")))
+                        // Not while its dialog is open: the pointer is still
+                        // on the ×, and the tooltip would show over the dialog.
+                        .when(self.confirm_remove.is_none(), |d| d.tooltip(crate::ui::tip(t("tip.remove-folder"))))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.confirm_remove = Some(id);
