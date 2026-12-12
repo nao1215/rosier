@@ -44,9 +44,6 @@ scenarios:
       - wait: {delay: 300ms}
       - shot: x-on-hover
       - click: [222, "${top} + 229"]
-      # Off the ×, onto the dialog's text: left on the button, its tooltip
-      # shows or not depending on how slow the runner is.
-      - move: [640, 430]
       - wait: {delay: 300ms}
       - shot: dialog
       - key: esc
