@@ -8,6 +8,9 @@
 [![GitHub downloads](https://img.shields.io/github/downloads/nao1215/rosier/total?label=GitHub%20downloads)](https://github.com/nao1215/rosier/releases)
 [![crates.io downloads](https://img.shields.io/crates/d/rosier?label=crates.io%20downloads)](https://crates.io/crates/rosier)
 [![License](https://img.shields.io/github/license/nao1215/rosier)](./LICENSE)
+<!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
+[![All Contributors](https://img.shields.io/badge/all_contributors-2-orange.svg?style=flat-square)](#contributors-)
+<!-- ALL-CONTRIBUTORS-BADGE:END -->
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/nao1215/rosier/badge)](https://scorecard.dev/viewer/?uri=github.com/nao1215/rosier)
 
 # rosier
@@ -290,3 +293,26 @@ Press `?` in rosier for the keys that work on the screen you are on.
 ## License
 
 [MIT](LICENSE). Pictures in this README: see [docs/images/CREDITS.md](docs/images/CREDITS.md).
+
+## Contributors ✨
+
+Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/docs/en/emoji-key)):
+
+<!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
+<!-- prettier-ignore-start -->
+<!-- markdownlint-disable -->
+<table>
+  <tbody>
+    <tr>
+      <td align="center" valign="top" width="14.28%"><a href="https://debimate.jp/"><img src="https://avatars.githubusercontent.com/u/22737008?v=4?s=64" width="64px;" alt="CHIKAMATSU Naohiro"/><br /><sub><b>CHIKAMATSU Naohiro</b></sub></a><br /><a href="https://github.com/nao1215/rosier/commits?author=nao1215" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/moneymonkey11"><img src="https://avatars.githubusercontent.com/u/188824102?v=4?s=64" width="64px;" alt="Wu Keyu"/><br /><sub><b>Wu Keyu</b></sub></a><br /><a href="https://github.com/nao1215/rosier/issues?q=author%3Amoneymonkey11" title="Bug reports">🐛</a></td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- markdownlint-restore -->
+<!-- prettier-ignore-end -->
+
+<!-- ALL-CONTRIBUTORS-LIST:END -->
+
+This project follows the [all-contributors](https://github.com/all-contributors/all-contributors) specification. Contributions of any kind welcome!
