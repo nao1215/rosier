@@ -16,13 +16,7 @@ exe=${4:-target/release/rosier.exe}
 name="rosier-${tag}-${target}"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-mkdir -p "$stage/$name"
-cp "$exe" "$stage/$name/rosier.exe"
-cp "$mpv/libmpv-2.dll" "$mpv/LIBMPV.txt" "$stage/$name/"
-cp LICENSE CHANGELOG.md "$stage/$name/"
-[ -f README.md ] && cp README.md "$stage/$name/"
-cp -R third_party "$stage/$name/third_party"
-cp THIRD_PARTY_LICENSES.html "$stage/$name/"
+bash packaging/windows/stage.sh "$stage/$name" "$mpv" "$exe"
 
 mkdir -p dist
 zip="$PWD/dist/${name}.zip"

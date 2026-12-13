@@ -174,3 +174,4 @@ book-ltr = 왼쪽에서 오른쪽
 about-license = MIT 라이선스로 배포됩니다.
 about-third-party = 서드파티 라이선스
 about-source = 소스 코드
+about-privacy = 개인정보 처리방침

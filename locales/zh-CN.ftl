@@ -174,3 +174,4 @@ book-ltr = 从左到右
 about-license = 以 MIT 许可证发布。
 about-third-party = 第三方许可证
 about-source = 源代码
+about-privacy = 隐私政策

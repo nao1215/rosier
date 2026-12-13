@@ -12,6 +12,7 @@ use crate::ui::{button, glass, glass_sheen, icon, primary_button};
 
 pub const SPONSOR_URL: &str = "https://github.com/sponsors/nao1215";
 const REPO_URL: &str = "https://github.com/nao1215/rosier";
+const PRIVACY_URL: &str = "https://nao1215.github.io/rosier/privacy/";
 /// As in LICENSE.
 const COPYRIGHT: &str = "© 2026 Naohiro CHIKAMATSU";
 
@@ -107,7 +108,18 @@ impl Rosier {
                             .gap_1()
                             .text_xs()
                             .text_color(theme::text_dim())
-                            .child(format!("Rosier {}  ·  {COPYRIGHT}", env!("CARGO_PKG_VERSION")))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap_x_3()
+                                    .child(format!("Rosier {}  ·  {COPYRIGHT}", env!("CARGO_PKG_VERSION")))
+                                    .child(
+                                        link("about-privacy", t("about.privacy"))
+                                            .on_click(cx.listener(|_, _, _, cx| cx.open_url(PRIVACY_URL))),
+                                    ),
+                            )
                             .child(
                                 div()
                                     .flex()

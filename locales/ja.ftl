@@ -174,3 +174,4 @@ book-ltr = 左開き
 about-license = MIT ライセンスで公開しています。
 about-third-party = 使用しているライブラリのライセンス
 about-source = ソースコード
+about-privacy = プライバシーポリシー
