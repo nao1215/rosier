@@ -92,7 +92,64 @@ More from the same machine:
 
 ## Install
 
-Download the file for your system from [Releases](https://github.com/nao1215/rosier/releases). Linux and Windows have an `x86_64` build (Intel and AMD) and an `aarch64` build (ARM: Snapdragon, Raspberry Pi 5 and the like). macOS has an `aarch64` build only, for Apple silicon.
+| OS | Install with | Other ways |
+|:--|:--|:--|
+| Windows | Microsoft Store (x64) | Scoop or the zip (x64 and ARM) |
+| macOS | Homebrew (Apple silicon) | `.dmg` or `.zip` |
+| Linux | `.deb`, `.rpm`, `.apk` or AppImage (x86_64 and ARM) | `.tar.gz`, crates.io |
+
+The files are on [Releases](https://github.com/nao1215/rosier/releases). `x86_64` is for Intel and AMD, `aarch64` for ARM (Snapdragon, Apple silicon, Raspberry Pi 5 and the like).
+
+### Windows
+
+<a href="https://apps.microsoft.com/detail/9mzhbm21ch39"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Get it from Microsoft"/></a>
+
+The Microsoft Store build runs on Windows 10 22H2 and later, on x64 PCs. On an ARM PC, use Scoop or the zip.
+
+<details>
+<summary>With Scoop</summary>
+
+```sh
+scoop bucket add nao1215 https://github.com/nao1215/scoop-bucket
+```
+
+```sh
+scoop install rosier
+```
+
+SmartScreen does not warn: Scoop downloads the zip itself, so Windows does not mark the files as coming from the internet.
+
+</details>
+
+<details>
+<summary>From the zip</summary>
+
+Extract the zip and run `rosier.exe`. libmpv is included. The program is unsigned, so SmartScreen warns on the first run: choose "More info", then "Run anyway".
+
+</details>
+
+Rosier appears in Explorer's "Open with" for pictures, videos and books. With Scoop or the zip, the first screen adds it there and to the Start menu, for your user only. No file type's default app changes: to open photos with rosier on a double-click, pick Rosier under Settings > Apps > Default apps.
+
+### macOS
+
+```sh
+brew install --cask nao1215/tap/rosier
+```
+
+<details>
+<summary>From the .dmg or .zip</summary>
+
+Open the `.dmg` and drag Rosier to Applications, or unzip the `.zip` and move `Rosier.app` there. libmpv is included. The app is not notarized by Apple, so macOS stops it the first time:
+
+| Step | |
+|:--|:--|
+| 1 | Open Rosier. macOS says it cannot check it; choose Done. |
+| 2 | Open System Settings > Privacy & Security, scroll to Security, and choose Open Anyway next to the message about Rosier. |
+| 3 | Confirm with your password. Rosier opens, and from then on it opens normally. |
+
+On macOS 14 and earlier, right-clicking Rosier.app and choosing Open does the same.
+
+</details>
 
 ### Linux
 
@@ -104,7 +161,7 @@ Download the file for your system from [Releases](https://github.com/nao1215/ros
 | `.AppImage` | any distribution with glibc 2.35 or newer | included |
 | `.tar.gz` | any distribution with glibc 2.35 or newer | install it yourself (below) |
 
-Ubuntu and Debian, with the file you downloaded:
+Debian and Ubuntu:
 
 ```sh
 sudo apt install ./rosier-*-x86_64-unknown-linux-gnu.deb
@@ -116,7 +173,16 @@ Fedora:
 sudo dnf install ./rosier-*-x86_64-unknown-linux-gnu.rpm
 ```
 
-Alpine: trust the key the packages are signed with (once), then install.
+AppImage: make it executable and run it.
+
+```sh
+chmod +x rosier-*-x86_64-unknown-linux-gnu.AppImage
+```
+
+<details>
+<summary>Alpine</summary>
+
+Trust the key the packages are signed with (once), then install.
 
 ```sh
 sudo wget -O /etc/apk/keys/rosier-apk.rsa.pub https://github.com/nao1215/rosier/releases/latest/download/rosier-apk.rsa.pub
@@ -126,53 +192,14 @@ sudo wget -O /etc/apk/keys/rosier-apk.rsa.pub https://github.com/nao1215/rosier/
 sudo apk add ./rosier-*-x86_64-alpine-linux-musl.apk
 ```
 
-AppImage: make it executable and run it.
+</details>
 
-```sh
-chmod +x rosier-*-x86_64-unknown-linux-gnu.AppImage
-```
+<details>
+<summary>.tar.gz</summary>
 
-For the `.tar.gz`, install libmpv from your distribution (`libmpv2` on Debian and Ubuntu, `mpv-libs` on Fedora, `mpv` on Arch), extract it and run `rosier`. The first screen asks for your folders; outside a package it also adds rosier to the app menu.
+Install libmpv from your distribution (`libmpv2` on Debian and Ubuntu, `mpv-libs` on Fedora, `mpv` on Arch), extract the archive and run `rosier`. The first screen asks for your folders; outside a package it also adds rosier to the app menu.
 
-### Windows
-
-With Scoop:
-
-```sh
-scoop bucket add nao1215 https://github.com/nao1215/scoop-bucket
-```
-
-```sh
-scoop install rosier
-```
-
-SmartScreen does not warn then: Scoop downloads the zip itself, so Windows does not mark the files as coming from the internet.
-
-Or download it:
-
-Extract the zip and run `rosier.exe`. libmpv is included. The program is unsigned, so SmartScreen warns on the first run: choose "More info", then "Run anyway".
-
-On the first screen, rosier adds itself to the Start menu and to Explorer's "Open with" for pictures, videos and books, for your user only. It changes no file type's default app: to open photos with rosier on a double-click, pick Rosier under Settings > Apps > Default apps.
-
-### macOS
-
-With Homebrew:
-
-```sh
-brew install --cask nao1215/tap/rosier
-```
-
-Or download it:
-
-Open the `.dmg` and drag Rosier to Applications, or unzip the `.zip` and move `Rosier.app` there. libmpv is included. The app is not notarized by Apple, so macOS stops it the first time:
-
-| Step | |
-|:--|:--|
-| 1 | Open Rosier. macOS says it cannot check it; choose Done. |
-| 2 | Open System Settings > Privacy & Security, scroll to Security, and choose Open Anyway next to the message about Rosier. |
-| 3 | Confirm with your password. Rosier opens, and from then on it opens normally. |
-
-On macOS 14 and earlier, right-clicking Rosier.app and choosing Open does the same.
+</details>
 
 <details>
 <summary>From crates.io</summary>
