@@ -156,7 +156,10 @@ fn close_own_console() {
         unsafe extern "system" {
             fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
             fn FreeConsole() -> i32;
+            fn SetStdHandle(which: u32, handle: *mut std::ffi::c_void) -> i32;
         }
+        // STD_INPUT_HANDLE, STD_OUTPUT_HANDLE and STD_ERROR_HANDLE (-10, -11, -12).
+        const STD_HANDLES: [u32; 3] = [0xFFFF_FFF6, 0xFFFF_FFF5, 0xFFFF_FFF4];
         let mut pids = [0_u32; 2];
         // SAFETY: the buffer holds as many ids as the count passed.
         let attached = unsafe { GetConsoleProcessList(pids.as_mut_ptr(), 2) };
@@ -164,6 +167,16 @@ fn close_own_console() {
             // SAFETY: FreeConsole only detaches this process from its console.
             unsafe {
                 FreeConsole();
+            }
+            // FreeConsole closes the console's handles but leaves their values
+            // as the standard handles, and Windows can give a value out again
+            // for a file opened later. With no handle, Rust's stdio drops what
+            // eprintln! and the log write.
+            for which in STD_HANDLES {
+                // SAFETY: a null handle is a valid value for a standard handle.
+                unsafe {
+                    SetStdHandle(which, std::ptr::null_mut());
+                }
             }
         }
     }
