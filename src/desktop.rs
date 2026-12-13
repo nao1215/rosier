@@ -369,8 +369,12 @@ mod imp {
             icon = ps_quote(&format!("{},0", exe.display())),
             desc = ps_quote(crate::i18n::t("app.description")),
         );
+        // The viewer has let go of its console (close_own_console), so
+        // powershell, a console program, would get a window of its own.
+        use std::os::windows::process::CommandExt;
         let out = std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .output()?;
         anyhow::ensure!(out.status.success(), "powershell: {}", String::from_utf8_lossy(&out.stderr));
         Ok(lnk)

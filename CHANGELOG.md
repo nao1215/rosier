@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: since 0.10.2, adding rosier to the Start menu from the first screen, or starting a rosier.exe that was moved, briefly opened a black console window for the PowerShell that writes the shortcut. PowerShell now runs without a window.
+- Windows: after the viewer lets go of the console it was started with, it also clears its standard input, output and error handles. They kept the closed console's handle values, which Windows can reuse for a file opened later, so a log line could have been written into that file.
+
 ## [0.10.2] - 2026-12-13
 
 ### Fixed
