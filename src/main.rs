@@ -143,6 +143,32 @@ fn trim_memory() {
     }
 }
 
+/// Closes the console window Windows opened for the viewer.
+/// rosier.exe is a console program so that the CLI commands print to the
+/// shell. Started from Explorer or the Start menu, Windows gives it a console
+/// of its own, which stayed open next to the viewer window. When rosier is the
+/// only process on the console, the console is its own and is let go; started
+/// from a shell, the shell is on it too, and log output keeps going there.
+fn close_own_console() {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+            fn FreeConsole() -> i32;
+        }
+        let mut pids = [0_u32; 2];
+        // SAFETY: the buffer holds as many ids as the count passed.
+        let attached = unsafe { GetConsoleProcessList(pids.as_mut_ptr(), 2) };
+        if attached == 1 {
+            // SAFETY: FreeConsole only detaches this process from its console.
+            unsafe {
+                FreeConsole();
+            }
+        }
+    }
+}
+
 fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == mpv::helper::ARG {
@@ -187,6 +213,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
         Command::Cli(command) => return Ok(cli::run(&command)),
         Command::Open(folders) => folders,
     };
+    close_own_console();
     let db_path = cli::viewer_database_path();
     let _db_lock = cli::viewer_lock(&db_path);
     #[cfg(feature = "devtools")]

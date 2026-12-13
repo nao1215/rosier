@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Clicking a folder's × in the sidebar no longer leaves its tooltip showing over the dialog that asks whether to remove the folder.
+- Windows: starting rosier from Explorer or the Start menu no longer leaves a black console window open next to the viewer for as long as it runs. rosier.exe stays a console program so that `rosier list` and the other commands print to the shell; the viewer now lets go of the console when Windows opened it for rosier alone. Started from a shell, the viewer keeps the shell's console and its log output goes there as before.
 
 ## [0.10.1] - 2026-12-11
 
