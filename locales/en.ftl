@@ -177,3 +177,4 @@ book-ltr = Left to right
 about-license = Released under the MIT License.
 about-third-party = Third-party licenses
 about-source = Source code
+about-privacy = Privacy policy

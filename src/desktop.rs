@@ -22,8 +22,21 @@ pub fn supported() -> bool {
     cfg!(any(target_os = "linux", target_os = "freebsd", windows)) && !packaged()
 }
 
-/// Installed by a package (.deb, .rpm) into /usr, which brings its own menu
-/// entry: one for this user would show Rosier twice.
+// The MSIX manifest owns the Start entry and Open with associations.
+#[cfg(windows)]
+fn packaged() -> bool {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentPackageFullName(length: *mut u32, name: *mut u16) -> i32;
+    }
+    let mut length = 0;
+    // SAFETY: a null buffer and a writable length query the required size.
+    // ERROR_INSUFFICIENT_BUFFER means this process has a package identity.
+    unsafe { GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) == 122 }
+}
+
+/// Linux system packages install their own menu entry under /usr.
+#[cfg(not(windows))]
 fn packaged() -> bool {
     cfg!(target_os = "linux")
         && std::env::current_exe().is_ok_and(|e| e.starts_with("/usr/"))
@@ -43,6 +56,10 @@ fn program() -> std::io::Result<PathBuf> {
 
 /// Adds rosier to the app menu (or Start menu) for this user.
 pub fn install() -> anyhow::Result<Vec<PathBuf>> {
+    #[cfg(windows)]
+    if packaged() {
+        return Ok(Vec::new());
+    }
     imp::install()
 }
 
@@ -55,6 +72,10 @@ pub fn installed() -> bool {
 /// this program when the one it names is gone, and rewrites what an older
 /// rosier wrote. Cheap; run once at start.
 pub fn refresh() {
+    #[cfg(windows)]
+    if packaged() {
+        return;
+    }
     if installed() {
         imp::refresh();
     }

@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The About dialog links to rosier's privacy policy, in English and Japanese, at https://nao1215.github.io/rosier/privacy/. It describes the library, cached media, viewing history and diagnostic output that rosier keeps on your PC, and how to delete them.
+- Windows: rosier is on the Microsoft Store, for x64 PCs. The Store package declares the Start menu entry and the "Open with" file types itself, so a rosier installed from the Store does not write them for your user.
+
 ### Fixed
 
 - Windows: since 0.10.2, adding rosier to the Start menu from the first screen, or starting a rosier.exe that was moved, briefly opened a black console window for the PowerShell that writes the shortcut. PowerShell now runs without a window.

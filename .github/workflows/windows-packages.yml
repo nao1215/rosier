@@ -1,0 +1,124 @@
+name: Windows packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      store_version:
+        description: Microsoft Store package version (for example 1.0.0.0)
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag for portable ZIPs
+        type: string
+      store_version:
+        description: Package version for Store MSIXs (supply exactly one of tag and store_version)
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TURBOJPEG_SOURCE: vendor
+  TURBOJPEG_STATIC: "1"
+  CARGO_PROFILE_RELEASE_LTO: fat
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+  TAG: ${{ inputs.tag }}
+  STORE_VERSION: ${{ inputs.store_version }}
+
+jobs:
+  windows:
+    name: windows (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            mpv: x86_64
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+            mpv: aarch64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Store version
+        if: inputs.tag == '' || inputs.store_version != ''
+        run: |
+          if [ -n "${TAG}" ]; then
+            echo "::error::Choose either a release tag or a Store version"
+            exit 1
+          fi
+          python packaging/windows/store.py --check-version "${STORE_VERSION}"
+          python packaging/windows/test_store.py
+
+      - name: Set up the build
+        uses: ./.github/actions/setup-build
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build
+        run: cargo build --release --locked --features vendored-turbojpeg
+
+      # The license texts of every crate in the binary (about.toml).
+      - name: Write the third-party licenses
+        run: packaging/third-party-licenses.sh
+
+      - name: Download libmpv-2.dll
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MPV_ARCH: ${{ matrix.mpv }}
+        run: packaging/windows/fetch-libmpv.sh libmpv
+
+      - name: Fetch the Vulkan loader for Store installs
+        if: inputs.tag == ''
+        run: bash packaging/windows/fetch-store-vulkan.sh "${{ matrix.mpv }}" libmpv
+
+      # Loads the DLL and calls into it, so a broken download or a DLL that
+      # needs something Windows does not ship fails here, not on a user's PC.
+      - name: Check that libmpv-2.dll loads
+        if: inputs.tag != ''
+        run: python -c "import ctypes, sys; v = ctypes.CDLL(sys.argv[1]).mpv_client_api_version(); print('mpv client API', v >> 16, v & 0xffff)" "$(cygpath -w "$PWD/libmpv/libmpv-2.dll")"
+
+      - name: Pack release ZIP
+        if: inputs.tag != ''
+        run: packaging/windows/package.sh "${TAG}" "${{ matrix.target }}" libmpv
+
+      - name: Upload release ZIP
+        if: inputs.tag != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Pack Microsoft Store MSIX
+        if: inputs.tag == ''
+        run: |
+          stage="$(mktemp -d)"
+          trap 'rm -rf "${stage}"' EXIT
+          bash packaging/windows/stage.sh "${stage}" libmpv target/release/rosier.exe
+          cp libmpv/{vulkan-1.dll,VulkanRT-License.txt} "${stage}/"
+          python packaging/windows/store.py "${STORE_VERSION}" "${{ matrix.mpv }}" "$(cygpath -w "${stage}")"
+
+      - name: Upload Microsoft Store MSIX
+        if: inputs.tag == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-${{ inputs.store_version }}-${{ matrix.mpv }}
+          path: dist/*.msix
+          if-no-files-found: error
