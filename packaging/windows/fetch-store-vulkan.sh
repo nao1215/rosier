@@ -24,5 +24,6 @@ curl -fsSL --retry 4 --retry-all-errors -o "$work/runtime.zip" \
   "https://sdk.lunarg.com/sdk/download/$version/$platform/$archive.zip"
 echo "$sha  $work/runtime.zip" | sha256sum --check
 mkdir -p "$out"
-unzip -p "$work/runtime.zip" "$archive/${subdir}vulkan-1.dll" > "$out/vulkan-1.dll"
-unzip -p "$work/runtime.zip" "$archive/VulkanRT-License.txt" > "$out/VulkanRT-License.txt"
+(cd "$work" && 7z e -so runtime.zip "$archive/${subdir}vulkan-1.dll") > "$out/vulkan-1.dll"
+(cd "$work" && 7z e -so runtime.zip "$archive/VulkanRT-License.txt") > "$out/VulkanRT-License.txt"
+test -s "$out/vulkan-1.dll" && test -s "$out/VulkanRT-License.txt"
