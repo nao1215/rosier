@@ -1,0 +1,161 @@
+# Keys the other specs do not press: the vi keys and Page Down in the
+# library; Home, End, Ctrl+3, Ctrl+0, = and - and Space over a picture; Tab between two
+# panes; Ctrl+= and Ctrl+- on a book in vertical scroll.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: keys
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    # The controls stay 6 s after the pointer moves (2.5 s in use), so
+    # a shot of them is not lost to a slow runner; see controls_idle.
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: library-keys
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # L, L and J move the selection as Right, Right and Down do.
+      - key: l
+      - key: l
+      - key: j
+      - shot: vi-keys
+      # K and H go back up and left.
+      - key: k
+      - key: h
+      - shot: vi-keys-back
+      # Page Down goes a screen of rows down, Page Up back.
+      - key: pagedown
+      - shot: page-down
+      - key: pageup
+      - shot: page-up
+
+  - name: picture-keys
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # Pictures only, so no video plays off to the next file; the third.
+      - click: [181, "${top} + 42"]
+      - key: home
+      - key: right
+      - key: right
+      - key: enter
+      # Over a picture, Home goes to the first file. The bar shows over it
+      # from here on; each step's key note (1.5 s) is gone before its shot.
+      - key: home
+      - move: [640, 400]
+      - wait: {delay: 2s}
+      - shot: home
+      # Ctrl+3 rates the picture, Ctrl+0 takes the stars away.
+      - key: ctrl-3
+      - move: [645, 405]
+      - move: [640, 400]
+      - wait: {delay: 2s}
+      - shot: rated
+      - key: ctrl-0
+      - move: [645, 405]
+      - move: [640, 400]
+      - wait: {delay: 2s}
+      - shot: unrated
+      # = three times: the slideshow waits 8 s instead of 5. Space starts
+      # it, well before it would move on.
+      - key: '='
+      - key: '='
+      - key: '='
+      - key: space
+      - move: [645, 405]
+      - move: [640, 400]
+      - shot: slideshow-8s
+      # - once: 7 s; Space pauses it on the same picture.
+      - key: '-'
+      - key: space
+      - move: [645, 405]
+      - move: [640, 400]
+      - shot: paused-7s
+      # End goes to the last file: the book, on its cover.
+      - key: end
+      - move: [645, 405]
+      - move: [640, 400]
+      - wait: {delay: 2s}
+      - shot: end
+
+  - name: tab-focus
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      # Two panes: the new, empty one is chosen. Tab chooses the first
+      # again, and Right moves that one on.
+      - key: '2'
+      # The pointer stays well above the filmstrip, which grows its tiles
+      # under a pointer close to it.
+      - key: tab
+      - move: [640, 100]
+      - wait: {delay: 2s}
+      - shot: tab
+      - key: right
+      - move: [645, 105]
+      - move: [640, 100]
+      - wait: {delay: 2s}
+      - shot: tab-then-right
+
+  - name: strip-zoom
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The book, in vertical scroll from its menu on the top bar.
+      - key: end
+      - key: enter
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - click: [674, "${top} + 30"]
+      - wait: {delay: 500ms}
+      - click: [680, "${top} + 177"]
+      - move: [900, 12]
+      - wait: {delay: 6500ms}
+      - shot: vertical
+      # Ctrl+= widens the column, Ctrl+- narrows it.
+      - key: ctrl-=
+      - key: ctrl-=
+      - wait: {delay: 6500ms}
+      - shot: wider
+      - key: ctrl-minus
+      - key: ctrl-minus
+      - key: ctrl-minus
+      - key: ctrl-minus
+      - wait: {delay: 6500ms}
+      - shot: narrower
