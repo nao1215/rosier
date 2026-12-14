@@ -318,9 +318,9 @@ pub struct Rosier {
     saved_session: String,
     pub(crate) ticks: u32,
     /// Video positions noted since the last save, by item id.
-    watch_unsaved: HashMap<i64, db::Watch>,
+    pub(crate) watch_unsaved: HashMap<i64, db::Watch>,
     /// Videos whose watch profile changed since the last save.
-    heat_unsaved: HashSet<i64>,
+    pub(crate) heat_unsaved: HashSet<i64>,
     /// The video tile under the pointer in the library, playing muted once
     /// the pointer has rested on it: its entry, the player, the newest frame.
     pub(crate) tile_play: Option<TilePlay>,

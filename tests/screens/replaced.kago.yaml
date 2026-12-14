@@ -1,0 +1,64 @@
+# A video replaced by another of the same name. A minute-long clip watched
+# to half way shows 1:00 on its tile and is under Continue watching; copied
+# over by a one-second clip, the tile shows 0:01 and Continue watching goes,
+# as the new clip starts from its beginning.
+# replaced/long.webm is a plain minute at 1 fps:
+#   ffmpeg -f lavfi -i color=c=0x3a5f8a:s=96x64:r=1:d=60 -c:v libvpx -b:v 20k -g 1 long.webm
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: replaced
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/clip.webm
+      from: replaced/long.webm
+    - path: lib/pic_00.jpg
+      from: library/pic_00.jpg
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: replaced
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The clip comes first in the grid. Opened, sent 30 s on with ] and
+      # closed again, it keeps where it stopped.
+      - key: home
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: bracketright
+      - key: bracketright
+      - key: bracketright
+      - wait: {delay: 1500ms}
+      - key: esc
+      - move: [900, 500]
+      - wait: {delay: 1s}
+      - shot: watched
+      # Copied over with a newer time; the watcher rescans the folder.
+      - exec: {command: 'cp "${specdir}/library/clip.webm" lib/clip.webm', shell: true}
+      - wait: {delay: 5s}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: replaced

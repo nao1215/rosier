@@ -260,7 +260,8 @@ pub fn visible_item(conn: &Connection, path: &Path) -> Result<Option<Entry>> {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SyncStats {
     /// Items whose file changed (size or time): their date taken is read
-    /// again, since the file may now say another.
+    /// again, since the file may now say another, and a video's length,
+    /// place and watch profile are forgotten, since it may be another video.
     pub changed_ids: Vec<i64>,
     pub added: usize,
     pub changed: usize,
@@ -324,6 +325,8 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
             .prepare("INSERT INTO item (source_id, path, kind, size, mtime, missing) VALUES (?1, ?2, ?3, ?4, ?5, 0)")?;
         let mut update = tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, missing = 0 WHERE id = ?1")?;
         let mut forget_taken = tx.prepare("DELETE FROM taken WHERE item_id = ?1")?;
+        let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
+        let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
             match known.remove(path_blob(&e.path)) {
@@ -337,9 +340,12 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
                         stats.changed += 1;
                     }
                     // Edited (not only back from a drive taken out): the date
-                    // taken it had may not be the file's any more.
+                    // taken it had may not be the file's any more, nor a
+                    // video's length or where the user stopped in it.
                     if size != e.size || mtime != e.mtime {
                         forget_taken.execute([id])?;
+                        forget_watch.execute([id])?;
+                        forget_heat.execute([id])?;
                         stats.changed_ids.push(id);
                     }
                 }
@@ -668,6 +674,33 @@ mod tests {
         std::fs::write(folder.join("photo.jpg"), b"xy").unwrap();
         assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![id]);
         assert_eq!(taken(&c).unwrap().get(&id), None);
+    }
+
+    #[test]
+    fn a_replaced_video_forgets_its_length_and_place() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("clip.webm"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_position(&c, id, &Watch { duration: Some(60.0), position: 30.0, at: 1 }).unwrap();
+        set_heat(&c, id, &[1.0, 2.0]).unwrap();
+        // Unchanged, or back from a drive taken out: kept.
+        sync_source(&mut c, &src).unwrap();
+        std::fs::rename(&folder, d.0.join("offline")).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        std::fs::rename(d.0.join("offline"), &folder).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        assert_eq!(watch(&c).unwrap()[&id].position, 30.0);
+        assert_eq!(heat(&c).unwrap()[&id], vec![1.0, 2.0]);
+        // Another video under the same name: neither is its.
+        std::fs::write(folder.join("clip.webm"), b"xy").unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![id]);
+        assert!(watch(&c).unwrap().is_empty());
+        assert!(heat(&c).unwrap().is_empty());
     }
 
     #[test]
