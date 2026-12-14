@@ -2315,6 +2315,12 @@ impl Rosier {
             .or_else(|| (self.split > 1).then(|| self.panes.iter().position(|p| p.source.is_none())).flatten());
         if self.screen == Screen::Split {
             self.leave_player();
+            // The selection moves to what the viewer showed last, when the
+            // grid has it, so the library picks up where the viewer was.
+            let last = self.panes.get(self.focused).and_then(|p| p.current());
+            if let Some(i) = last.filter(|&i| self.rows.row_of(i).is_some()) {
+                self.select(i);
+            }
         }
         self.screen = Screen::Browse;
         self.bar_hover = None;

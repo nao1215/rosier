@@ -2517,6 +2517,25 @@ fn a_pane_opened_from_the_library_keeps_its_list_after_a_restart(cx: &mut TestAp
     assert!(h.read(|r| r.panes[0].listed), "a change to the library keeps the list too");
 }
 
+/// Back in the library, the selection is on the file the viewer showed
+/// last, not on the one that was opened.
+#[gpui::test]
+fn the_library_selects_the_file_the_viewer_showed_last(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("enter");
+    h.settle();
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    let opened = h.read(|r| r.selected);
+    h.keys("right");
+    h.keys("right");
+    h.settle();
+    let now = h.read(|r| r.panes[0].current());
+    assert_ne!(now, opened);
+    h.keys("escape");
+    h.settle();
+    assert_eq!(h.read(|r| (r.screen, r.selected)), (Screen::Browse, now));
+}
+
 #[gpui::test]
 fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
