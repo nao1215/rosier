@@ -133,11 +133,30 @@ impl Scan {
 /// Walks `root` in parallel. A folder that is not there (a disk taken
 /// out) gives nothing, so its items go missing until it is back.
 pub fn scan(root: &Path) -> Scan {
-    scan_with_metadata(root, &|p| std::fs::metadata(p))
+    scan_skipping(root, &own_dirs())
+}
+
+/// Rosier's own folders. Its thumbnails are JPEGs, and on Windows they sit
+/// in the user's profile, so a library that holds the profile would take
+/// them in as photos and make thumbnails of them in turn.
+pub fn own_dirs() -> Vec<PathBuf> {
+    [crate::dirs::rosier_data(), crate::dirs::rosier_cache()].iter().map(|d| canonical_or_original(d)).collect()
+}
+
+/// Whether `path` lies in one of `own` (see [`own_dirs`]).
+pub fn in_own_dirs(path: &Path, own: &[PathBuf]) -> bool {
+    own.iter().any(|d| path.starts_with(d))
+}
+
+/// [`scan`], leaving out the folders in `skip` and what is under them. A
+/// root inside one of them is still walked: the user chose it.
+pub fn scan_skipping(root: &Path, skip: &[PathBuf]) -> Scan {
+    scan_with_metadata(root, skip, &|p| std::fs::metadata(p))
 }
 
 fn scan_with_metadata(
     root: &Path,
+    skip: &[PathBuf],
     metadata: &(impl Fn(&PathBuf) -> std::io::Result<std::fs::Metadata> + Sync),
 ) -> Scan {
     use rayon::prelude::*;
@@ -149,7 +168,15 @@ fn scan_with_metadata(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Scan::default(),
         Err(_) => return Scan { entries: Vec::new(), unreadable: vec![root.to_path_buf()] },
     }
-    for entry in jwalk::WalkDir::new(root).skip_hidden(true) {
+    let skip = skip.to_vec();
+    let walk = jwalk::WalkDir::new(root).skip_hidden(true).process_read_dir(move |depth, _, _, children| {
+        // No depth: the call that hands over the root itself, kept.
+        if depth.is_none() {
+            return;
+        }
+        children.retain(|c| c.as_ref().map_or(true, |e| !(e.file_type().is_dir() && skip.contains(&e.path()))));
+    });
+    for entry in walk {
         let e = match entry {
             Ok(e) => e,
             Err(err) => {
@@ -288,7 +315,7 @@ mod tests {
         for n in ["a.jpg", "b.jpg", "c.jpg"] {
             std::fs::write(root.join(n), b"x").unwrap();
         }
-        let scan = super::scan_with_metadata(&root, &|p| match p.file_name().unwrap().to_str().unwrap() {
+        let scan = super::scan_with_metadata(&root, &[], &|p| match p.file_name().unwrap().to_str().unwrap() {
             "a.jpg" => Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied")),
             "b.jpg" => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "deleted")),
             _ => std::fs::metadata(p),
@@ -298,6 +325,23 @@ mod tests {
         assert_eq!(scan.unreadable, [root.join("a.jpg")]);
         assert!(scan.unseen(&root.join("a.jpg")) && !scan.unseen(&root.join("b.jpg")));
         assert!(super::scan(&root.join("not-there")).entries.is_empty(), "a missing folder lists nothing");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rosiers_own_thumbnails_are_not_taken_in() {
+        // The Windows layout: the cache inside the profile the user added.
+        let root =
+            super::canonical_or_original(&std::env::temp_dir()).join(format!("rosier-own-dirs-{}", std::process::id()));
+        let cache = root.join("AppData/Local/rosier/cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("0f3a9c.jpg"), b"x").unwrap();
+        std::fs::write(root.join("photo.jpg"), b"x").unwrap();
+        let own = [root.join("AppData/Local/rosier")];
+        let names: Vec<_> = super::scan_skipping(&root, &own).entries.iter().map(|e| e.path.clone()).collect();
+        assert_eq!(names, [root.join("photo.jpg")]);
+        // The user can still add the folder itself.
+        assert_eq!(super::scan_skipping(&cache, std::slice::from_ref(&cache)).entries.len(), 1);
         std::fs::remove_dir_all(root).unwrap();
     }
 

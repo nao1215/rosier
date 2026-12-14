@@ -69,8 +69,9 @@ impl Watch {
 /// A watcher on `dirs` and their subfolders whose events go to `events`;
 /// None when the system has none to give.
 fn register(events: mpsc::Sender<()>, dirs: &[PathBuf]) -> Option<notify::RecommendedWatcher> {
+    let own = crate::media::own_dirs();
     let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if res.is_ok_and(|e| relevant(&e)) {
+        if res.is_ok_and(|e| relevant(&e, &own)) {
             let _ = events.send(());
         }
     });
@@ -92,8 +93,13 @@ fn register(events: mpsc::Sender<()>, dirs: &[PathBuf]) -> Option<notify::Recomm
 }
 
 /// Whether an event can change what the library holds: a picture or video
-/// came, changed or went, or a folder was renamed or removed.
-fn relevant(e: &notify::Event) -> bool {
+/// came, changed or went, or a folder was renamed or removed. Not when it
+/// happened only in rosier's own folders (`own`): writing a thumbnail
+/// would ask for a rescan, which the scan leaves out anyway.
+fn relevant(e: &notify::Event, own: &[PathBuf]) -> bool {
+    if !e.paths.is_empty() && e.paths.iter().all(|p| crate::media::in_own_dirs(p, own)) {
+        return false;
+    }
     match e.kind {
         EventKind::Access(_) | EventKind::Other => false,
         EventKind::Remove(_) | EventKind::Modify(notify::event::ModifyKind::Name(_)) => true,
@@ -143,10 +149,22 @@ mod tests {
     fn only_media_and_folder_changes_count() {
         use notify::event::{AccessKind, CreateKind, RemoveKind};
         let ev = |kind, p: &str| notify::Event::new(kind).add_path(PathBuf::from(p));
-        assert!(relevant(&ev(EventKind::Create(CreateKind::File), "/a/b.png")));
-        assert!(!relevant(&ev(EventKind::Create(CreateKind::File), "/a/b.txt")));
-        assert!(!relevant(&ev(EventKind::Access(AccessKind::Any), "/a/b.png")));
-        assert!(relevant(&ev(EventKind::Remove(RemoveKind::Folder), "/a/old")));
+        assert!(relevant(&ev(EventKind::Create(CreateKind::File), "/a/b.png"), &[]));
+        assert!(!relevant(&ev(EventKind::Create(CreateKind::File), "/a/b.txt"), &[]));
+        assert!(!relevant(&ev(EventKind::Access(AccessKind::Any), "/a/b.png"), &[]));
+        assert!(relevant(&ev(EventKind::Remove(RemoveKind::Folder), "/a/old"), &[]));
+    }
+
+    #[test]
+    fn changes_in_rosiers_own_folders_do_not_count() {
+        use notify::event::{CreateKind, RemoveKind};
+        let own = [PathBuf::from("/home/u/AppData/Local/rosier")];
+        let ev = |kind, p: &str| notify::Event::new(kind).add_path(PathBuf::from(p));
+        assert!(!relevant(&ev(EventKind::Create(CreateKind::File), "/home/u/AppData/Local/rosier/cache/ab.jpg"), &own));
+        assert!(!relevant(&ev(EventKind::Remove(RemoveKind::Folder), "/home/u/AppData/Local/rosier/cache"), &own));
+        assert!(relevant(&ev(EventKind::Create(CreateKind::File), "/home/u/Pictures/a.jpg"), &own));
+        // A sibling whose name only starts the same is not rosier's.
+        assert!(relevant(&ev(EventKind::Create(CreateKind::File), "/home/u/AppData/Local/rosier-old/a.jpg"), &own));
     }
 
     #[test]
