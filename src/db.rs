@@ -29,7 +29,10 @@ CREATE TABLE IF NOT EXISTS item (
     mtime     INTEGER NOT NULL,
     -- 1 when the last scan did not find the file. Kept so playlists can
     -- show it as missing instead of silently losing it.
-    missing   INTEGER NOT NULL DEFAULT 0
+    missing   INTEGER NOT NULL DEFAULT 0,
+    -- The nanoseconds of mtime (see Entry::mtime_ns); added after 0.10.2, so
+    -- 0 in rows indexed before it until the next scan reads them.
+    mtime_ns  INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS item_source ON item(source_id);
 -- Folders inside a source that the user chose to hide (files untouched).
@@ -90,7 +93,20 @@ pub fn open(path: &Path) -> Result<Connection> {
     }
     let conn = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
     conn.execute_batch(SCHEMA)?;
+    migrate(&conn)?;
     Ok(conn)
+}
+
+/// Brings a database made by an older rosier up to `SCHEMA`.
+fn migrate(conn: &Connection) -> Result<()> {
+    let has_ns: bool =
+        conn.query_row("SELECT COUNT(*) FROM pragma_table_info('item') WHERE name = 'mtime_ns'", [], |r| {
+            r.get::<_, i64>(0).map(|n| n > 0)
+        })?;
+    if !has_ns {
+        conn.execute_batch("ALTER TABLE item ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0")?;
+    }
+    Ok(())
 }
 
 /// Inspection must not create a database or migrate its schema.
@@ -216,7 +232,7 @@ pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
 
 /// Every file that the last scans found, sorted by path.
 pub fn present_items(conn: &Connection) -> Result<Vec<Entry>> {
-    let mut st = conn.prepare("SELECT id, path, kind, size, mtime FROM item WHERE missing = 0")?;
+    let mut st = conn.prepare("SELECT id, path, kind, size, mtime, mtime_ns FROM item WHERE missing = 0")?;
     let mut v: Vec<Entry> = st.query_map([], entry_row)?.collect::<Result<_, _>>()?;
     // A large library has hundreds of thousands of paths: sorted on every
     // core, the sort takes a quarter of the time.
@@ -235,6 +251,7 @@ fn entry_row(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
         },
         size: r.get::<_, i64>(3)? as u64,
         mtime: r.get::<_, i64>(4)? as u64,
+        mtime_ns: r.get::<_, i64>(5)? as u32,
     })
 }
 
@@ -252,7 +269,8 @@ pub fn visible_item(conn: &Connection, path: &Path) -> Result<Option<Entry>> {
     if excluded(conn)?.iter().any(|x| path.starts_with(x)) {
         return Ok(None);
     }
-    let mut st = conn.prepare("SELECT id, path, kind, size, mtime FROM item WHERE missing = 0 AND path = ?1")?;
+    let mut st =
+        conn.prepare("SELECT id, path, kind, size, mtime, mtime_ns FROM item WHERE missing = 0 AND path = ?1")?;
     Ok(st.query_map([path_blob(path)], entry_row)?.next().transpose()?)
 }
 
@@ -269,12 +287,16 @@ pub struct SyncStats {
     /// Folders and files that could not be read; their items were left as
     /// they were.
     pub unreadable: usize,
+    /// Items indexed before rosier kept the nanoseconds of mtime, which
+    /// now has them: nothing changed for the user, but the index is read
+    /// again so the next change within a second is seen.
+    pub backfilled: usize,
 }
 
 impl SyncStats {
     pub fn is_empty(&self) -> bool {
         // Unreadable paths alone change nothing in the index.
-        self.added == 0 && self.changed == 0 && self.missing == 0
+        self.added == 0 && self.changed == 0 && self.missing == 0 && self.backfilled == 0
     }
 }
 
@@ -294,8 +316,8 @@ pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
     let Some(src) = sources(conn)?.into_iter().find(|s| path.starts_with(&s.path)) else { return Ok(()) };
     let Some(e) = media::entry(path.to_path_buf(), || std::fs::metadata(path).ok()) else { return Ok(()) };
     conn.execute(
-        "INSERT OR IGNORE INTO item (source_id, path, kind, size, mtime, missing) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
-        params![src.id, path_blob(&e.path), kind_code(e.kind), e.size as i64, e.mtime as i64],
+        "INSERT OR IGNORE INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+        params![src.id, path_blob(&e.path), kind_code(e.kind), e.size as i64, e.mtime as i64, e.mtime_ns],
     )?;
     Ok(())
 }
@@ -304,45 +326,50 @@ pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
 pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
     let scan = media::scan(&src.path);
     let scanned = &scan.entries;
-    let mut known: HashMap<Vec<u8>, (i64, u64, u64, bool)> = HashMap::new();
+    let mut known: HashMap<Vec<u8>, (i64, Entry, bool)> = HashMap::new();
     {
-        let mut st = conn.prepare("SELECT id, path, size, mtime, missing FROM item WHERE source_id = ?1")?;
-        let rows = st.query_map([src.id], |r| {
-            Ok((
-                r.get::<_, Vec<u8>>(1)?,
-                (r.get(0)?, r.get::<_, i64>(2)? as u64, r.get::<_, i64>(3)? as u64, r.get::<_, i64>(4)? != 0),
-            ))
-        })?;
+        let mut st =
+            conn.prepare("SELECT id, path, kind, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
+        let rows =
+            st.query_map([src.id], |r| Ok((r.get::<_, Vec<u8>>(1)?, (entry_row(r)?, r.get::<_, i64>(6)? != 0))))?;
         for row in rows {
-            let (path, v) = row?;
-            known.insert(path, v);
+            let (path, (e, missing)) = row?;
+            known.insert(path, (e.id, e, missing));
         }
     }
     let mut stats = SyncStats::default();
     let tx = conn.transaction()?;
     {
-        let mut insert = tx
-            .prepare("INSERT INTO item (source_id, path, kind, size, mtime, missing) VALUES (?1, ?2, ?3, ?4, ?5, 0)")?;
-        let mut update = tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, missing = 0 WHERE id = ?1")?;
+        let mut insert = tx.prepare(
+            "INSERT INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+        )?;
+        let mut update =
+            tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, mtime_ns = ?5, missing = 0 WHERE id = ?1")?;
         let mut forget_taken = tx.prepare("DELETE FROM taken WHERE item_id = ?1")?;
         let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
         let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
+            let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
             match known.remove(path_blob(&e.path)) {
                 None => {
-                    insert.execute(params![src.id, path_blob(&e.path), kind, e.size as i64, e.mtime as i64])?;
+                    insert.execute(params![src.id, path_blob(&e.path), kind, size, mtime, ns])?;
                     stats.added += 1;
                 }
-                Some((id, size, mtime, missing)) => {
-                    if size != e.size || mtime != e.mtime || missing {
-                        update.execute(params![id, kind, e.size as i64, e.mtime as i64])?;
+                Some((id, was, missing)) => {
+                    let edited = !was.same_version(e);
+                    if edited || missing {
+                        update.execute(params![id, kind, size, mtime, ns])?;
                         stats.changed += 1;
+                    } else if was.mtime_ns != e.mtime_ns {
+                        // Indexed before the nanoseconds were kept.
+                        update.execute(params![id, kind, size, mtime, ns])?;
+                        stats.backfilled += 1;
                     }
                     // Edited (not only back from a drive taken out): the date
                     // taken it had may not be the file's any more, nor a
                     // video's length or where the user stopped in it.
-                    if size != e.size || mtime != e.mtime {
+                    if edited {
                         forget_taken.execute([id])?;
                         forget_watch.execute([id])?;
                         forget_heat.execute([id])?;
@@ -353,7 +380,7 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
         }
         // Whatever is left in `known` was not found on disk this time.
         let mut gone = tx.prepare("UPDATE item SET missing = 1 WHERE id = ?1")?;
-        for (path, (id, _, _, missing)) in known {
+        for (path, (id, _, missing)) in known {
             // Not read this time (no permission, an I/O error) is not gone.
             if !missing && !scan.unseen(&blob_path(path)) {
                 gone.execute([id])?;
@@ -674,6 +701,76 @@ mod tests {
         std::fs::write(folder.join("photo.jpg"), b"xy").unwrap();
         assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![id]);
         assert_eq!(taken(&c).unwrap().get(&id), None);
+    }
+
+    #[test]
+    fn a_file_rewritten_within_the_same_second_at_the_same_size_is_edited() {
+        use std::time::Duration;
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("a.bmp");
+        let write = |bytes: &[u8], ms: u64| {
+            std::fs::write(&file, bytes).unwrap();
+            let f = std::fs::File::options().write(true).open(&file).unwrap();
+            f.set_modified(UNIX_EPOCH + Duration::from_millis(1_000_000 + ms)).unwrap();
+        };
+        write(b"red", 100);
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_taken(&c, id, 5).unwrap();
+        write(b"blu", 700);
+        let e = &present_items(&c).unwrap()[0];
+        if e.mtime_ns == 0 {
+            eprintln!("this file system keeps whole seconds: skipped");
+            return;
+        }
+        assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![id]);
+        assert_eq!(taken(&c).unwrap().get(&id), None, "read again");
+        assert_eq!(present_items(&c).unwrap()[0].mtime, 1000);
+    }
+
+    #[test]
+    fn an_index_from_before_the_nanoseconds_is_filled_in_without_edits() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        let ns = present_items(&c).unwrap()[0].mtime_ns;
+        // As an older rosier left it.
+        c.execute("UPDATE item SET mtime_ns = 0", []).unwrap();
+        set_taken(&c, id, 5).unwrap();
+        let stats = sync_source(&mut c, &src).unwrap();
+        assert!(stats.changed_ids.is_empty() && stats.changed == 0, "nothing the user did");
+        assert_eq!(stats.backfilled, usize::from(ns != 0));
+        assert_eq!(stats.is_empty(), ns == 0);
+        assert_eq!(taken(&c).unwrap().get(&id), Some(&5), "kept");
+        assert_eq!(present_items(&c).unwrap()[0].mtime_ns, ns);
+    }
+
+    #[test]
+    fn an_older_database_gets_the_nanoseconds_column() {
+        let d = tempdir::Dir::new();
+        let path = d.0.join("old.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE item (id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL, path BLOB NOT NULL UNIQUE,
+                 kind INTEGER NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, missing INTEGER NOT NULL DEFAULT 0);
+                 INSERT INTO item (source_id, path, kind, size, mtime) VALUES (1, x'2f61', 0, 1, 2);",
+            )
+            .unwrap();
+        }
+        let c = open(&path).unwrap();
+        assert_eq!(c.query_row("SELECT mtime_ns FROM item", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        drop(c);
+        open(&path).expect("opens again once migrated");
     }
 
     #[test]

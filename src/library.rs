@@ -346,6 +346,11 @@ impl Library {
         self.entries.binary_search_by(|e| media::natural_cmp(&e.path, path)).ok()
     }
 
+    /// Index of the entry with item id `id`, if it is in the library.
+    pub fn find_id(&self, id: i64) -> Option<usize> {
+        self.id_index.get(&id).copied()
+    }
+
     pub fn path(&self, i: usize) -> Option<&Path> {
         self.entries.get(i).map(|e| e.path.as_path())
     }
@@ -587,7 +592,7 @@ pub(crate) mod tests {
     use super::*;
 
     pub fn entry(id: i64, path: &str, kind: Kind, size: u64, mtime: u64) -> Entry {
-        Entry { id, path: PathBuf::from(path), kind, size, mtime }
+        Entry { id, path: PathBuf::from(path), kind, size, mtime, mtime_ns: 0 }
     }
 
     #[test]

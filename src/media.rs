@@ -41,10 +41,24 @@ pub struct Entry {
     pub path: PathBuf,
     pub kind: Kind,
     pub size: u64,
+    /// Last modified, in whole seconds since the epoch.
     pub mtime: u64,
+    /// The rest of that time, in nanoseconds; 0 where the file system
+    /// keeps whole seconds or the index has not read it yet.
+    pub mtime_ns: u32,
 }
 
 impl Entry {
+    /// Whether `self` and `other` are the same content of a file, by size
+    /// and time. A file rewritten within the same second at the same size
+    /// differs in `mtime_ns` alone. A 0 there is not known (an index from
+    /// before rosier kept it), not a difference.
+    pub fn same_version(&self, other: &Entry) -> bool {
+        self.size == other.size
+            && self.mtime == other.mtime
+            && (self.mtime_ns == other.mtime_ns || self.mtime_ns == 0 || other.mtime_ns == 0)
+    }
+
     pub fn is_jpeg(&self) -> bool {
         ext_lower(&self.path).is_some_and(|e| JPEG.contains(&e.as_str()))
     }
@@ -108,8 +122,9 @@ pub fn entry(path: PathBuf, metadata: impl FnOnce() -> Option<std::fs::Metadata>
         return None;
     }
     let md = metadata()?;
-    let mtime = md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-    Some(Entry { id: 0, path, kind, size: md.len(), mtime })
+    let since = md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+    let (mtime, mtime_ns) = since.map_or((0, 0), |d| (d.as_secs(), d.subsec_nanos()));
+    Some(Entry { id: 0, path, kind, size: md.len(), mtime, mtime_ns })
 }
 
 /// What a walk of a folder found.

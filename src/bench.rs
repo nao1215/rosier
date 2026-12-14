@@ -132,7 +132,7 @@ fn decode(long: u32, files: &[String]) -> Result<()> {
     for f in files {
         let path = Path::new(f);
         let Some(kind) = media::kind_of(path) else { continue };
-        let e = Entry { id: 0, path: path.to_path_buf(), kind, size: 0, mtime: 0 };
+        let e = Entry { id: 0, path: path.to_path_buf(), kind, size: 0, mtime: 0, mtime_ns: 0 };
         let t = Instant::now();
         let d = match kind {
             // A video's frame as the player draws it, 1 s in.
