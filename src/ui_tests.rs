@@ -2578,6 +2578,39 @@ fn video_lengths_are_read_together_and_kept(cx: &mut TestAppContext) {
     assert!(h.read(all));
 }
 
+/// A video copied over by another of the same name keeps neither the old
+/// one's length nor where the user stopped in it, nor its watch profile.
+#[gpui::test]
+fn a_replaced_video_forgets_the_old_ones_length_and_place(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let clip = root.join("clip.webm");
+    let screens = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens");
+    std::fs::copy(screens.join("replaced/long.webm"), &clip).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&clip)).expect("found");
+    let id = h.read(|r| r.lib.entries[i].id);
+    h.update(|r, _| {
+        r.lib.watch.insert(id, crate::db::Watch { duration: Some(60.0), position: 30.0, at: 1 });
+        r.lib.heat.insert(id, vec![1.0; 100]);
+        r.heat_unsaved.insert(id);
+        r.watch_unsaved.insert(id, r.lib.watch[&id]);
+    });
+    assert_eq!(h.read(|r| r.lib.resume_at(i)), Some(30.0));
+    std::fs::copy(screens.join("library/clip.webm"), &clip).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let gone = |r: &Rosier| r.lib.watch.get(&id).is_none_or(|w| w.position == 0.0 && w.duration != Some(60.0));
+    assert!(h.wait_for(|r| gone(r).then_some(())).is_some(), "the old length and place are gone");
+    let i = h.read(|r| r.lib.find(&clip).unwrap());
+    assert_eq!(h.read(|r| r.lib.resume_at(i)), None, "it starts from the beginning");
+    assert!(h.read(|r| !r.lib.heat.contains_key(&id)), "its watch profile too");
+    assert!(
+        h.read(|r| !r.watch_unsaved.contains_key(&id) && !r.heat_unsaved.contains(&id)),
+        "and nothing old is saved"
+    );
+    assert!(h.read(|r| r.lib.continue_entries().is_empty()), "nothing to continue");
+}
+
 #[gpui::test]
 fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {

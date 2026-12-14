@@ -181,9 +181,16 @@ impl Rosier {
                 this.indexing = false;
                 match synced {
                     Ok((total, index, issues)) => {
-                        // Edited files: their date taken is read again.
+                        // Edited files: their date taken is read again, and
+                        // a video's length too; where the user stopped in
+                        // it and its watch profile belonged to the old one.
                         for id in &total.changed_ids {
                             this.lib.taken.remove(id);
+                            this.lib.watch.remove(id);
+                            this.lib.heat.remove(id);
+                            this.watch_unsaved.remove(id);
+                            this.heat_unsaved.remove(id);
+                            this.probe_failed.remove(id);
                         }
                         // An open info panel shows an edited file's details
                         // anew (they may have been what changed).

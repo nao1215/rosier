@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A library folder that holds rosier's own data and cache folders no longer takes rosier's thumbnails in as photos. On Windows both sit in `%LOCALAPPDATA%\rosier`, so adding your whole user folder showed a growing number of small JPEGs with hash names, and each one got a thumbnail of its own. Writing a thumbnail also no longer starts a rescan of the library.
 - A picture opened from Favorites now goes on to the next tile the grid shows. It went through every favorite in the order they were added, so with Photos selected a favorite video could play next, and a sort by date or size was ignored. Taking a favorite out or putting one back while viewing keeps that list.
 - Zooming a picture with Ctrl + wheel keeps the spot under the pointer in place on Windows and macOS, and on Linux desktops where rosier draws the title bar. The zoom centered on a point 36 px below the pointer, the height of that title bar. Full screen was not affected.
+- A video copied over by another file of the same name no longer keeps the old video's length on its tile, its place under Continue watching, or its watch profile. rosier reads the new length, and the new video starts from the beginning. Before, the new video could start from where you stopped in the old one, possibly past its end.
 
 ## [0.10.2] - 2026-12-13
 
