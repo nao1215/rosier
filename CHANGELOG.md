@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A picture opened from the library keeps going through the list the library showed after rosier restarts. rosier saved only the picture's folder, so after a restart the pane went through every file of that folder in name order: with Photos selected, the next file could be a video, and a sort by size or date was lost.
+
 ## [0.11.0] - 2026-12-14
 
 ### Added
