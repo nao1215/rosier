@@ -1539,7 +1539,19 @@ impl Rosier {
         for ix in 0..self.panes.len() {
             if self.panes[ix].source == Some(PaneSource::Favorites) {
                 let cur = self.current_path(&self.panes[ix]);
-                if self.refresh_pane_items(ix, cur, None) {
+                // Opened from the grid, the pane keeps the grid's filter and
+                // order: a favorite taken out leaves it, one put back comes
+                // last, as it does in the favorites.
+                let kept = self.panes[ix].listed.then(|| {
+                    let pane = &self.panes[ix];
+                    let mut keep: Vec<usize> =
+                        pane.items.iter().copied().filter(|&k| self.lib.is_favorite(k)).collect();
+                    if on && !keep.contains(&i) {
+                        keep.push(i);
+                    }
+                    keep.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect()
+                });
+                if self.refresh_pane_items(ix, cur, kept) {
                     self.panes[ix].shown = None;
                     self.load_current(ix, cx);
                 }
@@ -1830,11 +1842,10 @@ impl Rosier {
         };
         // Opened from the library: the pane goes through what the library
         // lists, in its order (across folders when it shows several), so the
-        // next picture is the next tile. Otherwise the picture's folder.
-        let from_grid = !from_outside
-            && self.screen == Screen::Browse
-            && !matches!(source, PaneSource::Favorites)
-            && self.shown.contains(&i);
+        // next picture is the next tile. The favorites too: with only photos
+        // shown, a favorite video does not come next. Otherwise the
+        // picture's folder.
+        let from_grid = !from_outside && self.screen == Screen::Browse && self.shown.contains(&i);
         let mut items = if from_grid { self.shown.clone() } else { self.lib.items_for(&source) };
         // A hidden file opened from outside: its folder's list leaves it
         // out, but it is the one asked for (folder lists are in path order,

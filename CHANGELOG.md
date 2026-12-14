@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows: since 0.10.2, adding rosier to the Start menu from the first screen, or starting a rosier.exe that was moved, briefly opened a black console window for the PowerShell that writes the shortcut. PowerShell now runs without a window.
 - Windows: after the viewer lets go of the console it was started with, it also clears its standard input, output and error handles. They kept the closed console's handle values, which Windows can reuse for a file opened later, so a log line could have been written into that file.
 - A library folder that holds rosier's own data and cache folders no longer takes rosier's thumbnails in as photos. On Windows both sit in `%LOCALAPPDATA%\rosier`, so adding your whole user folder showed a growing number of small JPEGs with hash names, and each one got a thumbnail of its own. Writing a thumbnail also no longer starts a rescan of the library.
+- A picture opened from Favorites now goes on to the next tile the grid shows. It went through every favorite in the order they were added, so with Photos selected a favorite video could play next, and a sort by date or size was ignored. Taking a favorite out or putting one back while viewing keeps that list.
 
 ## [0.10.2] - 2026-12-13
 
