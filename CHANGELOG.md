@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-14
+
 ### Added
 
 - The About dialog links to rosier's privacy policy, in English and Japanese, at https://nao1215.github.io/rosier/privacy/. It describes the library, cached media, viewing history and diagnostic output that rosier keeps on your PC, and how to delete them.
@@ -378,7 +380,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.10.2...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/nao1215/rosier/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/nao1215/rosier/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/nao1215/rosier/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/nao1215/rosier/compare/v0.9.2...v0.10.0
