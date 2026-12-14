@@ -95,8 +95,15 @@ fn register(events: mpsc::Sender<()>, dirs: &[PathBuf]) -> Option<notify::Recomm
 /// Whether an event can change what the library holds: a picture or video
 /// came, changed or went, or a folder was renamed or removed. Not when it
 /// happened only in rosier's own folders (`own`): writing a thumbnail
-/// would ask for a rescan, which the scan leaves out anyway.
+/// would ask for a rescan, which the scan leaves out anyway. Always when
+/// the system lost track of the changes (Windows' change buffer ran over
+/// during a large copy, Linux's inotify queue filled up, macOS asked for
+/// the subfolders to be scanned): the event names no file, and only a
+/// rescan finds what changed.
 fn relevant(e: &notify::Event, own: &[PathBuf]) -> bool {
+    if e.need_rescan() {
+        return true;
+    }
     if !e.paths.is_empty() && e.paths.iter().all(|p| crate::media::in_own_dirs(p, own)) {
         return false;
     }
@@ -153,6 +160,15 @@ mod tests {
         assert!(!relevant(&ev(EventKind::Create(CreateKind::File), "/a/b.txt"), &[]));
         assert!(!relevant(&ev(EventKind::Access(AccessKind::Any), "/a/b.png"), &[]));
         assert!(relevant(&ev(EventKind::Remove(RemoveKind::Folder), "/a/old"), &[]));
+    }
+
+    #[test]
+    fn changes_the_system_lost_track_of_ask_for_a_rescan() {
+        use notify::event::Flag;
+        // What notify sends when Windows' change buffer ran over: no path.
+        let lost = notify::Event::new(EventKind::Other).set_flag(Flag::Rescan);
+        assert!(relevant(&lost, &[PathBuf::from("/home/u/AppData/Local/rosier")]));
+        assert!(!relevant(&notify::Event::new(EventKind::Other), &[]));
     }
 
     #[test]
