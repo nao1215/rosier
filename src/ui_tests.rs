@@ -2497,6 +2497,27 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_pane_opened_from_the_library_keeps_its_list_after_a_restart(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let img = h.read(|r| r.lib.find(&src.join("trip/img_3.jpg")).unwrap());
+    // Every folder, largest first: the pane goes through that list, not
+    // through img_3's folder in name order.
+    h.update(|r, cx| {
+        r.sort = SortBy::Size;
+        r.recompute_shown();
+        r.open(img, cx);
+    });
+    let before = h.read(|r| (r.panes[0].items.clone(), r.panes[0].pos));
+    assert_eq!(before.0, h.read(|r| r.shown.clone()));
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| (r.panes[0].items.clone(), r.panes[0].pos)), before);
+    assert!(h.read(|r| r.panes[0].listed), "a change to the library keeps the list too");
+}
+
+#[gpui::test]
 fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());

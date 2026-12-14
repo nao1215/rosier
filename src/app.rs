@@ -505,7 +505,12 @@ impl Rosier {
             .panes
             .iter()
             .map(|p| {
-                Some(PaneState { source: p.source.clone()?, file: self.current_path(p), preferences: p.preferences() })
+                Some(PaneState {
+                    source: p.source.clone()?,
+                    file: self.current_path(p),
+                    listed: p.listed,
+                    preferences: p.preferences(),
+                })
             })
             .collect();
         Session {
@@ -572,15 +577,27 @@ impl Rosier {
         // until the rescan, which left the viewer on "Loading" for good.
         let still_there = !self.session_files_gone;
         for (ix, state) in s.panes.into_iter().enumerate() {
-            let (Some(state), Some(pane)) = (state, self.panes.get_mut(ix)) else { continue };
-            let items = self.lib.items_for(&state.source);
+            let Some(state) = state else { continue };
+            if ix >= self.panes.len() {
+                continue;
+            }
+            // A pane opened from the library goes on through what the
+            // library lists (restored above with its filter and order), as
+            // long as its file is still in it; else through its source.
+            let entries = &self.lib.entries;
+            let at =
+                |items: &[usize]| state.file.as_ref().and_then(|f| items.iter().position(|&k| entries[k].path == *f));
+            let listed = state.listed && at(&self.shown).is_some();
+            let items = if listed { self.shown.clone() } else { self.lib.items_for(&state.source) };
             if items.is_empty() {
                 continue;
             }
-            let entries = &self.lib.entries;
-            pane.pos = state.file.and_then(|f| items.iter().position(|&k| entries[k].path == f)).unwrap_or(0);
+            let pos = at(&items).unwrap_or(0);
+            let pane = &mut self.panes[ix];
+            pane.pos = pos;
             pane.items = items;
             pane.unshuffled = None;
+            pane.listed = listed;
             pane.source = Some(state.source);
             pane.restore_preferences(state.preferences);
             // What was playing comes back paused: a video starting by itself

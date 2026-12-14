@@ -34,6 +34,9 @@ pub struct PaneState {
     pub source: PaneSource,
     /// The file on screen.
     pub file: Option<PathBuf>,
+    /// Opened from the library: the pane goes through what the library
+    /// lists, in its order, instead of `source`'s files.
+    pub listed: bool,
     pub preferences: PanePreferences,
 }
 
@@ -101,6 +104,9 @@ impl Session {
             if let Some(f) = p.file.as_deref().and_then(line_path) {
                 put("file", f);
             }
+            if p.listed {
+                put("listed", "1");
+            }
             put("shuffle", if p.preferences.shuffle { "1" } else { "0" });
             if p.preferences.repeat_one {
                 put("repeat-one", "1");
@@ -159,6 +165,11 @@ impl Session {
                 ("file", f) => {
                     if let Some(p) = pane {
                         p.file = Some(PathBuf::from(f));
+                    }
+                }
+                ("listed", v) => {
+                    if let Some(p) = pane {
+                        p.listed = v == "1";
                     }
                 }
                 ("muted", v) => {
@@ -227,7 +238,7 @@ impl Session {
 
 impl PaneState {
     pub fn new(source: PaneSource) -> Self {
-        PaneState { source, file: None, preferences: PanePreferences::default() }
+        PaneState { source, file: None, listed: false, preferences: PanePreferences::default() }
     }
 }
 
@@ -302,6 +313,7 @@ mod tests {
                 Some(PaneState {
                     source: PaneSource::Folder("/pics/trip 2026".into()),
                     file: Some("/pics/trip 2026/a b.jpg".into()),
+                    listed: true,
                     preferences: PanePreferences {
                         shuffle: true,
                         repeat_one: false,
