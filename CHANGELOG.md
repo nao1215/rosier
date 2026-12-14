@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Zooming a picture with Ctrl + wheel keeps the spot under the pointer in place on Windows and macOS, and on Linux desktops where rosier draws the title bar. The zoom centered on a point 36 px below the pointer, the height of that title bar. Full screen was not affected.
 - A video copied over by another file of the same name no longer keeps the old video's length on its tile, its place under Continue watching, or its watch profile. rosier reads the new length, and the new video starts from the beginning. Before, the new video could start from where you stopped in the old one, possibly past its end.
 - The library now rescans when the system says it lost track of changes in a watched folder. On Windows this happens when a large copy overflows the folder's change buffer, and rosier ignored it, so the last files copied could be missing from the library until something else changed there.
+- A picture that another program writes over while rosier shows it now shows again once the folder is rescanned. The pane kept the picture it had decoded, so an image generator's output or an exported file looked unchanged in the viewer while its tile in the library already showed the new one. A video being written to is not reloaded, since a recording would start over at every rescan.
 
 ## [0.10.2] - 2026-12-13
 

@@ -420,6 +420,24 @@ fn a_pane_opened_from_the_library_keeps_its_list_when_files_change(cx: &mut Test
     assert!(h.wait_for(|r| (r.panes[0].shown == cur).then_some(())).is_some(), "and shows");
 }
 
+/// The picture on screen written over by another under the same name: the
+/// pane shows the new one after the rescan, not the one decoded before.
+#[gpui::test]
+fn a_picture_written_over_while_it_shows_is_shown_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let path = root.join("trip/img_2.jpg");
+    let first = h.read(|r| r.lib.find(&path).unwrap());
+    h.update(|r, _| r.select(first));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    assert_ne!(h.read(|r| r.panes[0].full), (77, 55));
+    picture(&path, 77, 55, 200);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.panes[0].full == (77, 55) && r.panes[0].frame.is_some()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.panes[0].current()), h.read(|r| r.lib.find(&path)), "the same file");
+}
+
 /// A picture opened from a file manager adds its folder; when that folder
 /// empties while it shows, the library comes back instead of a pane left
 /// on "Loading" with nothing to load.

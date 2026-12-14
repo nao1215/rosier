@@ -307,15 +307,22 @@ impl Rosier {
         let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
         let showed_something = old_current.iter().any(Option::is_some);
         for (ix, (current, kept)) in old_current.into_iter().zip(old_items).enumerate() {
-            let shown = self.panes[ix].shown.and_then(|i| old.get(i)).map(|e| e.path.clone());
+            let shown = self.panes[ix].shown.and_then(|i| old.get(i)).cloned();
             drop_images(self.panes[ix].clear_ready(), cx);
             let moved = self.refresh_pane_items(ix, current, kept);
             let p = &mut self.panes[ix];
-            p.shown = shown.and_then(|path| self.lib.find(&path));
+            p.shown = shown.as_ref().and_then(|e| self.lib.find(&e.path));
+            // The picture shown was written over (another size or time): the
+            // new one shows. Not a video, which a recorder may still be
+            // writing to: it would start over at every rescan.
+            let rewritten = shown.zip(p.shown).is_some_and(|(was, i)| {
+                let now = &self.lib.entries[i];
+                now.kind != Kind::Video && (now.size != was.size || now.mtime != was.mtime)
+            });
             // The file shown went: show what took its place. Otherwise the
             // pictures decoded ahead were dropped with the old list; the
             // next one is decoded again.
-            if moved {
+            if moved || (rewritten && p.shown == p.current()) {
                 p.shown = None;
                 self.load_current(ix, cx);
             } else if p.shown.is_some() {
