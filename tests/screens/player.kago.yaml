@@ -127,6 +127,7 @@ scenarios:
       - wheel: [640, 400, -1]
         mods: [ctrl]
       - shot: wheel-zoom
+      # Esc: the library, with the picture shown last selected.
       - key: esc
       - shot: back-in-library
       # The picture's bar: the slideshow interval, the play order (three
