@@ -729,6 +729,38 @@ fn favorites_toggle_from_the_grid_and_the_player(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.shown.len(), r.panes[0].items.len())), (0, 0));
 }
 
+/// Opened from the favorites with only photos shown, the pane goes through
+/// the favorite photos the grid lists: the favorite video added between
+/// them does not come next, before or after the favorites change.
+#[gpui::test]
+fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let clip = root.join("clips/a.webm");
+    std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), &clip).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let video = h.wait_for(|r| r.lib.find(&clip)).unwrap();
+    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.find(&root.join("trip").join(name)).unwrap());
+    let (a, c) = (find(&mut h, "img_1.jpg"), find(&mut h, "img_3.jpg"));
+    h.update(|r, cx| {
+        for i in [a, video, c] {
+            r.toggle_favorite(i, cx);
+        }
+        r.set_scope(Scope::Favorites, cx);
+        r.kind = KindFilter::Photos;
+        r.recompute_shown();
+    });
+    assert_eq!(h.read(|r| r.shown.clone()), vec![a, c]);
+    h.update(|r, cx| r.open(a, cx));
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), vec![a, c], "the photos the grid lists");
+    // Taking a favorite out keeps the filter; one put back comes last.
+    h.update(|r, cx| r.toggle_favorite(c, cx));
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), vec![a]);
+    h.update(|r, cx| r.toggle_favorite(c, cx));
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), vec![a, c]);
+}
+
 #[gpui::test]
 fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
