@@ -328,6 +328,36 @@ fn open_with_values(exe: &std::path::Path, description: &str) -> Vec<(String, St
     values
 }
 
+/// What a Windows install writes besides the shortcut.
+#[cfg(any(windows, test))]
+const OPEN_WITH_KEY: &str = r"HKEY_CURRENT_USER\Software\Classes\Rosier.Media";
+
+/// Makes the Start menu shortcut and registers "Open with", each whether or
+/// not the other worked: PowerShell may be blocked, or the Start menu folder
+/// not writable, while the registry for this user is. Fails when either
+/// failed, saying what was written.
+#[cfg(any(windows, test))]
+fn install_both(
+    shortcut: impl FnOnce() -> anyhow::Result<PathBuf>,
+    open_with: impl FnOnce() -> std::io::Result<()>,
+) -> anyhow::Result<Vec<PathBuf>> {
+    let shortcut = shortcut();
+    let open_with = open_with().map(|()| PathBuf::from(OPEN_WITH_KEY));
+    match (shortcut, open_with) {
+        (Ok(lnk), Ok(key)) => Ok(vec![lnk, key]),
+        (Err(e), Ok(key)) => {
+            Err(e.context(format!("the Start menu shortcut was not made ({} was written)", key.display())))
+        }
+        (Ok(lnk), Err(e)) => {
+            Err(anyhow::Error::from(e)
+                .context(format!("\"Open with\" was not registered ({} was written)", lnk.display())))
+        }
+        (Err(e), Err(reg)) => {
+            Err(e.context(format!("neither the Start menu shortcut nor \"Open with\" was written ({reg})")))
+        }
+    }
+}
+
 /// The program an open command (`"C:\...\rosier.exe" "%1"`) starts.
 #[cfg(any(windows, test))]
 fn command_exe(command: &str) -> Option<std::path::PathBuf> {
@@ -350,9 +380,7 @@ mod imp {
 
     pub fn install() -> anyhow::Result<Vec<PathBuf>> {
         let exe = std::env::current_exe()?;
-        let lnk = write_shortcut(&exe)?;
-        register_open_with(&exe)?;
-        Ok(vec![lnk, PathBuf::from(r"HKEY_CURRENT_USER\Software\Classes\Rosier.Media")])
+        super::install_both(|| write_shortcut(&exe), || register_open_with(&exe))
     }
 
     fn write_shortcut(exe: &std::path::Path) -> anyhow::Result<PathBuf> {
@@ -550,5 +578,30 @@ mod open_with_tests {
         assert_eq!(command_exe(r#""D:\apps\rosier.exe" "%1""#), Some(r"D:\apps\rosier.exe".into()));
         assert_eq!(command_exe(r"D:\apps\rosier.exe %1"), None);
         assert_eq!(command_exe(r#""unterminated"#), None);
+    }
+
+    #[test]
+    fn open_with_is_registered_when_the_shortcut_fails() {
+        let mut registered = false;
+        let res = install_both(
+            || Err(anyhow::anyhow!("powershell: blocked")),
+            || {
+                registered = true;
+                Ok(())
+            },
+        );
+        assert!(registered, "the registry is written all the same");
+        let msg = format!("{:#}", res.unwrap_err());
+        assert!(
+            msg.contains("shortcut was not made") && msg.contains("Rosier.Media") && msg.contains("blocked"),
+            "{msg}"
+        );
+        // And the other way round.
+        let lnk = PathBuf::from(r"C:\Users\u\Start Menu\Rosier.lnk");
+        let res = install_both(|| Ok(lnk.clone()), || Err(std::io::Error::other("denied")));
+        let msg = format!("{:#}", res.unwrap_err());
+        assert!(msg.contains("was not registered") && msg.contains("Rosier.lnk") && msg.contains("denied"), "{msg}");
+        let both = install_both(|| Ok(lnk.clone()), || Ok(())).unwrap();
+        assert_eq!(both, vec![lnk, PathBuf::from(OPEN_WITH_KEY)]);
     }
 }

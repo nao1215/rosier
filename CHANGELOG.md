@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A picture that another program writes over while rosier shows it now shows again once the folder is rescanned. The pane kept the picture it had decoded, so an image generator's output or an exported file looked unchanged in the viewer while its tile in the library already showed the new one. A video being written to is not reloaded, since a recording would start over at every rescan.
 - A file written over by another of the same size within the same second is now seen as changed. rosier compared sizes and modification times in whole seconds, so it kept the old thumbnail, even after a restart, and the viewer kept the old picture. The index now keeps the fraction of the second too. The first scan after this update reads it for every file without treating any file as changed, so no thumbnail is made again and no date taken or resume point is lost.
 - Zooming into a large picture in quick steps no longer leaves it blurred. Each step asks for a sharper decode, and when a smaller one finished after a larger one, it replaced the sharper picture on screen; rosier then took the picture as sharp enough and did not decode it again.
+- Windows (ZIP and Scoop): when rosier cannot make its Start menu shortcut (PowerShell blocked, or the Start menu folder not writable), it still adds itself to "Open with" for pictures and videos. The failed shortcut stopped the registration, so neither was added.
 
 ## [0.10.2] - 2026-12-13
 
