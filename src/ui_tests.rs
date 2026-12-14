@@ -1245,6 +1245,15 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.panes[0].zoom) > zoom);
     assert_eq!(h.read(|r| r.panes[0].current()), first);
+    // Zoomed with the pointer at the pane's center, the center stays put:
+    // the pointer is in window coordinates, below rosier's title bar.
+    h.update(|r, _| r.panes[0].reset_view());
+    let ((x, y, w, hgt), titlebar) = h.read(|r| (r.panes[0].rect, r.titlebar_h));
+    let center = point(px(x + w / 2.0), px(titlebar + y + hgt / 2.0));
+    h.cx.simulate_mouse_move(center, None, Modifiers::none());
+    h.cx.simulate_event(gpui::ScrollWheelEvent { position: center, ..wheel(1.0, Modifiers::control()) });
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].pan), (0.0, 0.0));
 }
 
 /// In a split, the wheel over a pane makes it the focused one: the arrows

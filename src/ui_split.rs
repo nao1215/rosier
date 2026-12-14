@@ -547,8 +547,7 @@ impl Rosier {
                         this.zoom_strip(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, cx);
                         return;
                     }
-                    let (x, y, w, h) = this.panes[ix].rect;
-                    let at = (f32::from(ev.position.x) - (x + w / 2.0), f32::from(ev.position.y) - (y + h / 2.0));
+                    let at = from_pane_center(ev.position, this.panes[ix].rect, this.titlebar_h);
                     this.zoom_pane(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, at, cx);
                     return;
                 }
@@ -808,6 +807,14 @@ fn focus_ring() -> gpui::Div {
     div().absolute().top_0().left_0().size_full().border_2().border_color(theme::accent())
 }
 
+/// Where `position`, in window coordinates, lies from the center of a pane
+/// at `rect`. Pane rectangles start below rosier's own title bar
+/// (`titlebar_h` high, none in full screen), window coordinates above it.
+fn from_pane_center(position: gpui::Point<gpui::Pixels>, rect: (f32, f32, f32, f32), titlebar_h: f32) -> (f32, f32) {
+    let (x, y, w, h) = rect;
+    (f32::from(position.x) - (x + w / 2.0), f32::from(position.y) - titlebar_h - (y + h / 2.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -825,5 +832,16 @@ mod tests {
         assert_eq!(notches(&mut rest, &pixels(-25.0)), -1, "75 px make one notch");
         assert_eq!(notches(&mut rest, &pixels(130.0)), 1, "-15 + 130 = 115: one notch, 55 left");
         assert_eq!(notches(&mut rest, &pixels(70.0)), 2, "55 + 70 = 125: two");
+    }
+
+    /// Ctrl + wheel zooms around the point under the pointer. The pointer is
+    /// in window coordinates, the pane below a 36 px title bar: the center
+    /// of the second row's pane is 36 px lower in the window.
+    #[test]
+    fn the_zoom_point_is_measured_below_the_title_bar() {
+        let rect = (0.0, 300.0, 800.0, 300.0);
+        let center = gpui::point(px(400.0), px(36.0 + 450.0));
+        assert_eq!(from_pane_center(center, rect, 36.0), (0.0, 0.0));
+        assert_eq!(from_pane_center(gpui::point(px(500.0), px(450.0)), rect, 0.0), (100.0, 0.0), "full screen");
     }
 }
