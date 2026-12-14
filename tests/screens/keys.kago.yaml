@@ -1,6 +1,8 @@
 # Keys the other specs do not press: the vi keys and Page Down in the
-# library; Home, End, Ctrl+3, Ctrl+0, = and - and Space over a picture; Tab between two
-# panes; Ctrl+= and Ctrl+- on a book in vertical scroll.
+# library; Home, End, Page Up and Down, Ctrl+3, Ctrl+0, = and - and Space
+# over a picture; Tab between two panes; Ctrl+= and Ctrl+- on a book in
+# vertical scroll; the keys the shortcut sheet holds; Esc to the library
+# and back.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
@@ -159,3 +161,73 @@ scenarios:
       - key: ctrl-minus
       - wait: {delay: 6500ms}
       - shot: narrower
+
+  - name: picture-page-keys
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # Pictures only, the third: 3/14.
+      - click: [181, "${top} + 42"]
+      - key: home
+      - key: right
+      - key: right
+      - key: enter
+      # Page Down steps like Right: twice, 5/14. Page Up back: 4/14.
+      - key: pagedown
+      - key: pagedown
+      - key: pageup
+      - move: [640, 400]
+      - wait: {delay: 2s}
+      - shot: page-keys
+      # Up and Down are a video's volume: over a picture they do nothing,
+      # so no note shows and the picture stays 4/14.
+      - key: up
+      - key: down
+      - move: [645, 405]
+      - move: [640, 400]
+      - shot: arrows-ignored
+
+  - name: help-holds-keys
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [181, "${top} + 42"]
+      - key: home
+      - key: right
+      - key: right
+      - key: enter
+      # The shortcut sheet keeps the keys: Right, F and Ctrl+3 do nothing to
+      # the picture behind it.
+      - key: question
+      - key: right
+      - key: f
+      - key: ctrl-3
+      - shot: help-open
+      # Esc closes the sheet: still 3/14, no heart, no stars.
+      - key: esc
+      - move: [640, 400]
+      - wait: {delay: 2s}
+      - shot: help-closed
+
+  - name: library-escape
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [181, "${top} + 42"]
+      - key: home
+      - key: right
+      - key: right
+      - key: enter
+      # Esc goes to the library; Esc there goes back to the picture, 3/14.
+      - key: esc
+      - shot: library
+      - key: esc
+      - move: [640, 400]
+      - wait: {delay: 2s}
+      - shot: back-to-picture
