@@ -783,7 +783,9 @@ impl Rosier {
                 let Some(pane) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
                 #[cfg(feature = "devtools")]
                 crate::optrace::sharpen_finished(pane, need, res.is_ok());
-                if let Ok(image) = res {
+                if let Ok(image) = res
+                    && pane.sharper_arrived(need)
+                {
                     swap_image(&mut pane.frame, image, cx);
                     pane.partial = false;
                 }

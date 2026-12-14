@@ -853,6 +853,14 @@ impl Pane {
         false
     }
 
+    /// Whether a sharper decode at long side `need`, just finished, is to be
+    /// shown. Not when a larger one was asked for since: zooming in twice
+    /// asks twice, and the smaller one finishing last would blur the
+    /// picture, while `decoded_long` says it is already sharp.
+    pub fn sharper_arrived(&self, need: u32) -> bool {
+        need >= self.decoded_long
+    }
+
     /// Zooms by `factor` around `at` (relative to the pane's center), keeping
     /// that point of the image under the pointer. Returns the long side to
     /// decode the image at when the zoom outgrew the current decode.
@@ -1242,6 +1250,23 @@ mod tests {
             assert_eq!((p.pos, p.page, p.upcoming), (2, 0, None));
             assert!(!p.auto_step && !p.auto_step_next && !p.glide_stopped);
         }
+    }
+
+    #[test]
+    fn a_smaller_sharpening_finishing_last_is_not_shown() {
+        let mut p = pane(1);
+        p.decoded_long = 1000;
+        // Zoomed in twice: 2000 asked for, then 4000.
+        assert!(p.request_sharper(2000));
+        assert!(p.request_sharper(4000));
+        // 4000 finishes first and shows; 2000 finishing after it does not.
+        assert!(p.sharper_arrived(4000));
+        assert!(!p.sharper_arrived(2000));
+        // In order, each shows as it comes.
+        let mut p = pane(1);
+        p.decoded_long = 1000;
+        assert!(p.request_sharper(2000));
+        assert!(p.sharper_arrived(2000));
     }
 
     #[test]

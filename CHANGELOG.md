@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The library now rescans when the system says it lost track of changes in a watched folder. On Windows this happens when a large copy overflows the folder's change buffer, and rosier ignored it, so the last files copied could be missing from the library until something else changed there.
 - A picture that another program writes over while rosier shows it now shows again once the folder is rescanned. The pane kept the picture it had decoded, so an image generator's output or an exported file looked unchanged in the viewer while its tile in the library already showed the new one. A video being written to is not reloaded, since a recording would start over at every rescan.
 - A file written over by another of the same size within the same second is now seen as changed. rosier compared sizes and modification times in whole seconds, so it kept the old thumbnail, even after a restart, and the viewer kept the old picture. The index now keeps the fraction of the second too. The first scan after this update reads it for every file without treating any file as changed, so no thumbnail is made again and no date taken or resume point is lost.
+- Zooming into a large picture in quick steps no longer leaves it blurred. Each step asks for a sharper decode, and when a smaller one finished after a larger one, it replaced the sharper picture on screen; rosier then took the picture as sharp enough and did not decode it again.
 
 ## [0.10.2] - 2026-12-13
 
