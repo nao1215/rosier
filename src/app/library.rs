@@ -185,6 +185,13 @@ impl Rosier {
                         // a video's length too; where the user stopped in
                         // it and its watch profile belonged to the old one.
                         for id in &total.changed_ids {
+                            // Its thumbnails too: one rewritten within the
+                            // same second at the same size has the same
+                            // name in the cache, and the old picture would
+                            // be shown for it.
+                            if let Some(e) = this.lib.find_id(*id).map(|i| &this.lib.entries[i]) {
+                                crate::thumb::forget(e);
+                            }
                             this.lib.taken.remove(id);
                             this.lib.watch.remove(id);
                             this.lib.heat.remove(id);
@@ -298,8 +305,7 @@ impl Rosier {
             self.thumbs.remap(|i| {
                 let e = &old[i];
                 let k = lib.find(&e.path)?;
-                let n = &lib.entries[k];
-                (n.size == e.size && n.mtime == e.mtime).then_some(k)
+                lib.entries[k].same_version(e).then_some(k)
             }),
             cx,
         );
@@ -317,7 +323,7 @@ impl Rosier {
             // writing to: it would start over at every rescan.
             let rewritten = shown.zip(p.shown).is_some_and(|(was, i)| {
                 let now = &self.lib.entries[i];
-                now.kind != Kind::Video && (now.size != was.size || now.mtime != was.mtime)
+                now.kind != Kind::Video && !now.same_version(&was)
             });
             // The file shown went: show what took its place. Otherwise the
             // pictures decoded ahead were dropped with the old list; the

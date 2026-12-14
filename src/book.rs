@@ -97,6 +97,7 @@ pub fn page_entry(book: &crate::media::Entry, name: &str) -> crate::media::Entry
         kind: crate::media::Kind::Image,
         size: book.size,
         mtime: book.mtime,
+        mtime_ns: book.mtime_ns,
     }
 }
 

@@ -183,7 +183,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn e(p: &str) -> Entry {
-        Entry { id: 0, path: PathBuf::from(p), kind: Kind::Image, size: 0, mtime: 0 }
+        Entry { id: 0, path: PathBuf::from(p), kind: Kind::Image, size: 0, mtime: 0, mtime_ns: 0 }
     }
 
     fn entries(n: usize) -> Vec<Entry> {

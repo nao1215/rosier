@@ -399,6 +399,14 @@ pub fn cached(e: &Entry, side: u32) -> Option<Bgra> {
     crate::decoder::guard(&e.path, || turbo::decode_scaled(&data, u32::MAX)).ok()
 }
 
+/// Deletes the cached thumbnails of `e` (the file as it was), of every
+/// size.
+pub fn forget(e: &Entry) {
+    for side in [SQUARE_PX, 512, 768] {
+        let _ = fs::remove_file(cache_path(e, side));
+    }
+}
+
 /// Generates a thumbnail and stores it in the cache.
 pub fn make(e: &Entry, side: u32) -> Result<Bgra> {
     crate::decoder::guard(&e.path, || make_inner(e, side))

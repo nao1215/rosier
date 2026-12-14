@@ -1,0 +1,56 @@
+# A picture replaced by another of the same size within the same second.
+# samesecond/red.bmp and blue.bmp are both 96x64 BMPs of 18486 bytes:
+#   ffmpeg -f lavfi -i color=c=0xc0392b:s=96x64 -frames:v 1 -pix_fmt bgr24 red.bmp
+#   ffmpeg -f lavfi -i color=c=0x2e86c1:s=96x64 -frames:v 1 -pix_fmt bgr24 blue.bmp
+# The red one is indexed as modified at 00:00:00.1; the blue one is copied
+# over it as modified at 00:00:00.7 of the same second. The tile turns blue
+# once the watcher has rescanned.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: samesecond
+app:
+  command: >-
+    touch -d 2026-01-01T00:00:00.1 "${workdir}/lib/swap.bmp" &&
+    "${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null &&
+    exec "${env:ROSIER_BIN}"
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/swap.bmp
+      from: samesecond/red.bmp
+    - path: lib/pic_00.jpg
+      from: library/pic_00.jpg
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: samesecond
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [900, 500]
+      - shot: red
+      - exec: {command: 'cp "${specdir}/samesecond/blue.bmp" lib/swap.bmp && touch -d 2026-01-01T00:00:00.7 lib/swap.bmp', shell: true}
+      - wait: {delay: 5s}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: blue

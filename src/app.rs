@@ -1091,7 +1091,7 @@ impl Rosier {
                                 .lib
                                 .find(&e.path)
                                 .and_then(|i| this.lib.entries.get(i))
-                                .is_some_and(|now| (now.size, now.mtime) == (e.size, e.mtime))
+                                .is_some_and(|now| now.same_version(&e))
                             {
                                 this.lib.taken.insert(e.id, at);
                             }
