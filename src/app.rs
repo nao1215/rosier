@@ -299,6 +299,9 @@ pub struct Rosier {
     /// The pane whose volume column is up over its speaker button (the
     /// pointer is over them).
     pub(crate) vol_open: Option<usize>,
+    /// The slider the left button went down on and is still held: it
+    /// follows the pointer anywhere in the window until let go.
+    pub(crate) slider_held: Option<gpui::SharedString>,
     /// The star under the pointer in the open row: the rating a click gives.
     pub(crate) star_hover: Option<u8>,
     /// The layout menu under the top bar's layout button is open.
@@ -462,6 +465,7 @@ impl Rosier {
             strip_slots: 1,
             stars_open: None,
             vol_open: None,
+            slider_held: None,
             star_hover: None,
             layout_open: false,
             interval_held: None,
@@ -2311,7 +2315,9 @@ impl Rosier {
         let was = ix.map(|i| self.controls_visible(i)).unwrap_or(false);
         self.pointer_moved_at = Instant::now();
         // Over a pane, away from the layout button and its menu.
-        if self.layout_open || self.stars_open.is_some() || self.vol_open.is_some() {
+        // Not while a slider is dragged: the volume stays up when the pointer
+        // strays off it.
+        if self.slider_held.is_none() && (self.layout_open || self.stars_open.is_some() || self.vol_open.is_some()) {
             self.layout_open = false;
             self.stars_open = None;
             self.vol_open = None;

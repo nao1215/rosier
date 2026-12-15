@@ -125,3 +125,28 @@ scenarios:
       - key: f11
       - wait: {delay: 600ms}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  - name: volume
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      # The speed menu stands over the speaker: resting on the speaker then
+      # leaves the volume closed, as it would open under the menu.
+      - click: [1031, 760]
+      - move: [892, 759]
+      - wait: {delay: 600ms}
+      - shot: under-menu
+      - key: esc
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      # A drag from the knob (at 100) that strays off the column to the right
+      # and ends below it: the volume stays up and goes down to none.
+      - move: [892, 759]
+      - wait: {delay: 600ms}
+      - drag: [892, 654, 930, 775]
+      - wait: {delay: 400ms}
+      - shot: drag-off

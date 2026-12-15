@@ -377,7 +377,9 @@ impl Rosier {
                     // close the volume (see pointer_moved).
                     .occlude()
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                        if *hovered && this.vol_open != Some(ix) {
+                        // Not under an open menu of the bar, which would cover it.
+                        let menu = [this.track_menu, this.speed_menu, this.bar_more].contains(&Some(ix));
+                        if *hovered && !menu && this.vol_open != Some(ix) {
                             this.vol_open = Some(ix);
                             cx.notify();
                         }
@@ -647,8 +649,10 @@ impl Rosier {
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
         let b1 = bounds.clone();
         let b2 = bounds.clone();
-        let b3 = bounds.clone();
         let set_down = on_set.clone();
+        let down_id = id.clone();
+        let held_id = id.clone();
+        let view = cx.entity().downgrade();
         let frac = move |b: &Rc<Cell<Bounds<Pixels>>>, at: gpui::Point<Pixels>| -> f64 {
             let b = b.get();
             let f = if vertical {
@@ -680,7 +684,50 @@ impl Rosier {
             .flex()
             .items_center()
             .cursor_pointer()
-            .child(canvas(move |b, _, _| b1.set(b), |_, _, _, _| {}).absolute().size_full())
+            .child(
+                canvas(
+                    move |b, _, _| b1.set(b),
+                    // Held: the pointer is followed over the whole window, so
+                    // a drag that strays off the slider, or past its end to
+                    // none or full, still sets it. Listening on every frame,
+                    // and asking at each move whether this slider is held,
+                    // also catches moves that come before the next frame.
+                    move |_, _, window, _| {
+                        let v = view.clone();
+                        let up_id = held_id.clone();
+                        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                            if phase != gpui::DispatchPhase::Bubble {
+                                return;
+                            }
+                            let f = frac(&bounds, ev.position);
+                            let _ = v.update(cx, |this, cx| {
+                                if this.slider_held.as_ref() != Some(&held_id) {
+                                    return;
+                                }
+                                if ev.pressed_button == Some(MouseButton::Left) {
+                                    on_set(this, f);
+                                } else {
+                                    this.slider_held = None;
+                                }
+                                cx.notify();
+                            });
+                        });
+                        let v = view.clone();
+                        window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
+                            if phase == gpui::DispatchPhase::Bubble && ev.button == MouseButton::Left {
+                                let _ = v.update(cx, |this, cx| {
+                                    if this.slider_held.as_ref() == Some(&up_id) {
+                                        this.slider_held = None;
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
             .children(under)
             .child(track)
             .child(knob)
@@ -688,16 +735,11 @@ impl Rosier {
                 MouseButton::Left,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     set_down(this, frac(&b2, ev.position));
+                    this.slider_held = Some(down_id.clone());
                     cx.stop_propagation();
                     cx.notify();
                 }),
             )
-            .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                if ev.pressed_button == Some(MouseButton::Left) {
-                    on_set(this, frac(&b3, ev.position));
-                    cx.notify();
-                }
-            }))
             .into_any_element()
     }
 
