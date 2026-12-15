@@ -620,9 +620,10 @@ impl Library {
             // Index order is natural path order; favorites stay in the
             // order they were added, and videos to continue most recent first.
             // Rated: the most stars first, in path order within each.
-            SortBy::Name if *scope == Scope::Rated => {
-                shown.sort_unstable_by_key(|&i| (std::cmp::Reverse(self.rating(i)), i))
-            }
+            SortBy::Name if *scope == Scope::Rated => match dir {
+                Some(Dir::Asc) => shown.sort_unstable_by_key(|&i| (self.rating(i), i)),
+                _ => shown.sort_unstable_by_key(|&i| (std::cmp::Reverse(self.rating(i)), i)),
+            },
             SortBy::Name if !matches!(scope, Scope::Favorites | Scope::Continue) => shown.sort_unstable(),
             SortBy::Name => {}
             SortBy::Date => sort_on(&mut shown, dir.unwrap_or(Dir::Desc), |i| e[i].mtime),
@@ -630,9 +631,10 @@ impl Library {
             SortBy::Taken => sort_on(&mut shown, dir.unwrap_or(Dir::Desc), |i| self.taken_or_modified(i)),
         }
         // A list's own order runs one way: paths and favorites from the
-        // first, videos to continue and stars from the most recent and most.
-        let own = if matches!(scope, Scope::Continue | Scope::Rated) { Dir::Desc } else { Dir::Asc };
-        if sort == SortBy::Name && dir.is_some_and(|d| d != own) {
+        // first, videos to continue from the most recent. Stars are sorted
+        // above, so that equal stars stay in path order either way.
+        let own = if *scope == Scope::Continue { Dir::Desc } else { Dir::Asc };
+        if sort == SortBy::Name && *scope != Scope::Rated && dir.is_some_and(|d| d != own) {
             shown.reverse();
         }
         shown
@@ -806,10 +808,12 @@ pub(crate) mod tests {
         assert_eq!(photos(desc), vec![1, 2, 4], "the same date stays in path order");
         assert_eq!(photos(asc), vec![1, 2, 4]);
         let (a, b) = (lib.find(Path::new("/p/a.jpg")).unwrap(), lib.find(Path::new("/p/trip/b.jpg")).unwrap());
+        let clip = lib.find(Path::new("/v/clip.mkv")).unwrap();
         lib.set_rating(a, 3);
         lib.set_rating(b, 5);
-        assert_eq!(shown(&lib, &Scope::Rated, SortBy::Name, desc), vec![2, 1], "the most stars first");
-        assert_eq!(shown(&lib, &Scope::Rated, SortBy::Name, asc), vec![1, 2]);
+        lib.set_rating(clip, 3);
+        assert_eq!(shown(&lib, &Scope::Rated, SortBy::Name, desc), vec![2, 1, 5], "the most stars first");
+        assert_eq!(shown(&lib, &Scope::Rated, SortBy::Name, asc), vec![1, 5, 2], "equal stars in path order");
     }
 
     #[test]

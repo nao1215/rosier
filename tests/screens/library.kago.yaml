@@ -113,9 +113,16 @@ scenarios:
       # Ctrl+4 and Ctrl+5 give stars; the sidebar lists 3 stars and up.
       - key: ctrl-4
       - key: right
+      - key: ctrl-4
+      - key: right
       - key: ctrl-5
       - shot: stars
       - click: [80, "${top} + 139"]
       - shot: rated
+      # Fewest stars first: the two with 4 stars keep their path order.
+      - click: [885, 772]
+      - click: [885, 772]
+      - shot: rated-fewest-first
+      - click: [885, 772]
       - click: [80, "${top} + 69"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
