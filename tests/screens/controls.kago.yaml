@@ -64,7 +64,10 @@ scenarios:
       - click: [913, 759]
       # Resting on the speaker brings up the volume above it. The wheel over
       # the speaker turns it up past 100 (the mark) to 120; kago's -1 is the
-      # wheel turned up.
+      # wheel turned up. The pointer leaves the bar first: the open stars
+      # reach over the speaker until it does.
+      - move: [640, 400]
+      - wait: {delay: 400ms}
       - move: [892, 759]
       - wait: {delay: 600ms}
       - wheel: [892, 759, -1]
