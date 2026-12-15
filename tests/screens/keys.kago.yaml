@@ -224,7 +224,9 @@ scenarios:
       - key: right
       - key: right
       - key: enter
-      # Esc goes to the library; Esc there goes back to the picture, 3/14.
+      - key: right
+      # Esc goes to the library, with the fourth tile, the picture shown
+      # last, selected; Esc there goes back to that picture, 4/14.
       - key: esc
       - shot: library
       - key: esc

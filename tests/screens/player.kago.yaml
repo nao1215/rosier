@@ -127,11 +127,13 @@ scenarios:
       - wheel: [640, 400, -1]
         mods: [ctrl]
       - shot: wheel-zoom
+      # Esc: the library, with the picture shown last selected.
       - key: esc
       - shot: back-in-library
       # The picture's bar: the slideshow interval, the play order (three
       # presses go round its three orders for a picture) and the fade (twice),
       # so each setting ends as it began. No shot: these run for coverage.
+      # Enter opens the selected tile: the picture shown last.
       - key: enter
       - move: [640, 400]
       - wait: {delay: 400ms}

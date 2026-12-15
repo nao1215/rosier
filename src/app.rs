@@ -40,6 +40,19 @@ const PROBE_WORKERS: usize = 3;
 /// How long lengths that arrive are gathered before one save and redraw.
 #[cfg(not(test))]
 const PROBE_BATCH: Duration = Duration::from_millis(200);
+/// The pause before a video whose length could not be read is tried again.
+const PROBE_RETRY: Duration = Duration::from_secs(1);
+
+/// Reads a video's length with `probe`, and when that fails, once more
+/// after `pause`. A failure can be temporary: the file is still being
+/// written, or a busy machine ran past the read's deadline. A video that fails twice is left
+/// without a length until its file changes.
+fn probe_with_retry(probe: impl Fn() -> Option<f64>, pause: impl FnOnce()) -> Option<f64> {
+    probe().or_else(|| {
+        pause();
+        probe()
+    })
+}
 
 /// How long a picture takes to fade into the next.
 pub const FADE: Duration = Duration::from_millis(350);
@@ -994,7 +1007,10 @@ impl Rosier {
                     loop {
                         let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
                         let Some(e) = next else { return };
-                        let d = crate::mpv::probe_duration(&e.path).ok();
+                        let d = probe_with_retry(
+                            || crate::mpv::probe_duration(&e.path).ok(),
+                            || std::thread::sleep(PROBE_RETRY),
+                        );
                         if one_tx.send((e.id, d)).await.is_err() {
                             return;
                         }
@@ -2315,6 +2331,12 @@ impl Rosier {
             .or_else(|| (self.split > 1).then(|| self.panes.iter().position(|p| p.source.is_none())).flatten());
         if self.screen == Screen::Split {
             self.leave_player();
+            // The selection moves to what the viewer showed last, when the
+            // grid has it, so the library picks up where the viewer was.
+            let last = self.panes.get(self.focused).and_then(|p| p.current());
+            if let Some(i) = last.filter(|&i| self.rows.row_of(i).is_some()) {
+                self.select(i);
+            }
         }
         self.screen = Screen::Browse;
         self.bar_hover = None;
@@ -2398,5 +2420,51 @@ impl Render for Rosier {
                     .children(confirm),
             )
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::probe_with_retry;
+
+    #[test]
+    fn a_failed_length_read_is_tried_once_more_after_a_pause() {
+        let calls = Cell::new(0);
+        let paused = Cell::new(false);
+        let d = probe_with_retry(
+            || {
+                calls.set(calls.get() + 1);
+                (calls.get() > 1).then_some(1.5)
+            },
+            || paused.set(true),
+        );
+        assert_eq!(d, Some(1.5));
+        assert_eq!(calls.get(), 2);
+        assert!(paused.get());
+    }
+
+    #[test]
+    fn a_read_that_works_is_not_repeated_and_two_failures_give_up() {
+        let calls = Cell::new(0);
+        let d = probe_with_retry(
+            || {
+                calls.set(calls.get() + 1);
+                Some(2.0)
+            },
+            || panic!("no pause after a read that worked"),
+        );
+        assert_eq!((d, calls.get()), (Some(2.0), 1));
+
+        calls.set(0);
+        let d = probe_with_retry(
+            || {
+                calls.set(calls.get() + 1);
+                None
+            },
+            || {},
+        );
+        assert_eq!((d, calls.get()), (None, 2));
     }
 }

@@ -6,9 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Going back to the library from the viewer selects the file the viewer showed last and scrolls to it. Until now the selection stayed on the file you opened, so after moving on with the arrow keys, Enter opened that first file again instead of the one you had reached.
+
 ### Fixed
 
 - A picture opened from the library keeps going through the list the library showed after rosier restarts. rosier saved only the picture's folder, so after a restart the pane went through every file of that folder in name order: with Photos selected, the next file could be a video, and a sort by size or date was lost.
+- When rosier cannot read a video's length, it tries once more a second later. One failed read, for example on a file still being copied in or on a busy PC, left the tile without its length until the file changed again or rosier restarted.
 
 ## [0.11.0] - 2026-12-14
 
