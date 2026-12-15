@@ -545,7 +545,11 @@ impl Rosier {
                         // rosier's own icon: what opens is about rosier
                         // (and how to support it).
                         button("side-sponsor")
-                            .tooltip(crate::ui::tip(t("tip.about")))
+                            // Not while its dialog is open: a tooltip already up
+                            // when the button was clicked would stay over the
+                            // dialog until something repaints, as gpui checks a
+                            // tooltip only when it paints the window.
+                            .when(!self.show_sponsor, |b| b.tooltip(crate::ui::tip(t("tip.about"))))
                             .flex_none()
                             .w(px(theme::CONTROL_H))
                             .px_0()

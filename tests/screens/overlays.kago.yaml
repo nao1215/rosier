@@ -52,12 +52,13 @@ scenarios:
       - wait: {delay: 200ms}
       - shot: help-paged
       - key: esc
+      # The pointer rests on the button until its tooltip is up, then clicks
+      # it: the dialog that opens hides the tooltip. Then off the button, in
+      # the window (under X11 y 12 is the title bar, outside it), on the empty
+      # middle of the status bar. Moving keeps the dialog open.
+      - move: [187, 766]
+      - wait: {delay: 900ms}
       - click: [187, 766]
-      # Off the button, so its tooltip, which shows or not depending on how
-      # long the shot takes, is not in it. The pointer stays in the window, on
-      # the empty middle of the status bar: under X11 y 12 is the title bar,
-      # outside it, and rosier never hears that the pointer left the button.
-      # Moving keeps the dialog open.
       - move: [700, 772]
       - shot: sponsor
       - key: esc
