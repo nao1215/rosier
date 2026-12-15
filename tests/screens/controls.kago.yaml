@@ -58,13 +58,30 @@ scenarios:
       # 150 ms in a video's bar: the click waits until it has settled, or it lands
       # on whichever star passed under the pointer.
       - click: [500, 759]
-      - click: [861, 759]
+      - click: [928, 759]
+      - move: [959, 759]
+      - wait: {delay: 600ms}
+      - click: [913, 759]
+      # Resting on the speaker brings up the volume above it. The wheel over
+      # the speaker turns it up past 100 (the mark) to 120; kago's -1 is the
+      # wheel turned up.
       - move: [892, 759]
       - wait: {delay: 600ms}
-      - click: [846, 759]
-      # Dragging the volume knob halfway down.
-      - move: [1050, 759]
-      - drag: [1050, 759, 1015, 759]
+      - wheel: [892, 759, -1]
+      - wheel: [892, 759, -1]
+      - wheel: [892, 759, -1]
+      - wheel: [892, 759, -1]
+      - wait: {delay: 400ms}
+      - shot: volume
+      # Dragging its knob from 120 down to half way (75). The column runs from
+      # y 731 (none) to 615 (150).
+      - drag: [892, 638, 892, 673]
+      - wait: {delay: 400ms}
+      - shot: volume-drag
+      # A click on the speaker still mutes; moving on over the video closes
+      # the volume.
+      - click: [892, 759]
+      - move: [640, 400]
       - wait: {delay: 400ms}
       - shot: bar
       # The video is one second long and, played round and round, gives way
@@ -92,13 +109,13 @@ scenarios:
       - move: [640, 400]
       - wait: {delay: 600ms}
       - shot: keys
-      # The wheel over the seek bar and the volume knob; chapters, the audio and
+      # The wheel over the seek bar and the speaker; chapters, the audio and
       # subtitle keys, and F11 in and out of full screen. No shot: these run for
       # coverage.
       - wheel: [500, 759, 1]
       - wheel: [500, 759, -1]
-      - wheel: [1015, 759, -1]
-      - wheel: [1015, 759, 1]
+      - wheel: [892, 759, -1]
+      - wheel: [892, 759, 1]
       - key: pagedown
       - key: pageup
       - key: c

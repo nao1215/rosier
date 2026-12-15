@@ -49,11 +49,14 @@ impl Video {
         start: f64,
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
         let (volume, speed, start_at) = (format!("{volume:.0}"), format!("{speed}"), format!("{start:.1}"));
+        let volume_max = format!("{:.0}", crate::pane::MAX_VOLUME);
         let mut opts = vec![
             ("hwdec", crate::mpv::HWDEC_COPY),
             ("mute", if muted { "yes" } else { "no" }),
             ("loop-file", if looping { "inf" } else { "no" }),
             ("keep-open", "no"),
+            // Above 100 boosts; mpv stops at 130 unless told otherwise.
+            ("volume-max", volume_max.as_str()),
             ("volume", volume.as_str()),
             ("speed", speed.as_str()),
             // mpv guesses the display's timing, wrongly with nothing on
@@ -174,7 +177,7 @@ impl Video {
     }
 
     pub fn set_volume(&self, volume: f64) {
-        let _ = self.player.set("volume", &format!("{:.0}", volume.clamp(0.0, 100.0)));
+        let _ = self.player.set("volume", &format!("{:.0}", volume.clamp(0.0, crate::pane::MAX_VOLUME)));
     }
 
     /// Playback speed, 1 being normal. The pitch stays as it is.

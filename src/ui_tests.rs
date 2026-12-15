@@ -1944,6 +1944,24 @@ fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.focused), 0);
 }
 
+/// The volume over the speaker keeps the controls up while it is open, and
+/// the pointer moving on over the pane closes it.
+#[gpui::test]
+fn the_volume_closes_when_the_pointer_moves_on(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.vol_open = Some(0);
+        r.pointer_moved_at = Instant::now() - Duration::from_secs(60);
+        cx.notify();
+    });
+    assert!(h.read(|r| r.controls_visible(0)), "the controls stay up under the open volume");
+    h.cx.simulate_mouse_move(point(px(200.0), px(200.0)), None, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.vol_open), None);
+}
+
 /// The bottom bar stays up while the pointer rests on it, as the top bar
 /// does: hiding it took a button's tooltip away while it was being read.
 /// Off the bar, it hides once the pointer has rested.
@@ -3264,13 +3282,23 @@ fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
         r.speed_menu = Some(3);
         r.track_menu = Some(3);
         r.stars_open = Some(3);
+        r.vol_open = Some(3);
         r.picking_for = Some(3);
         r.hover_pane = Some(3);
         r.set_split(1, cx);
         assert!(
-            [r.fit_menu, r.book_menu, r.speed_menu, r.track_menu, r.stars_open, r.picking_for, r.hover_pane]
-                .iter()
-                .all(Option::is_none)
+            [
+                r.fit_menu,
+                r.book_menu,
+                r.speed_menu,
+                r.track_menu,
+                r.stars_open,
+                r.vol_open,
+                r.picking_for,
+                r.hover_pane
+            ]
+            .iter()
+            .all(Option::is_none)
         );
     });
 }

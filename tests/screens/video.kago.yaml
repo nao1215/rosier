@@ -60,14 +60,14 @@ scenarios:
       - key: r
       - key: r
       - key: r
-      - click: [826, 759]
+      - click: [892, 759]
       - move: [640, 400]
       - wait: {delay: 600ms}
       - shot: shuffled-muted
       # The speed button opens the speeds.
       - move: [640, 400]
       - wait: {delay: 600ms}
-      - click: [955, 760]
+      - click: [1031, 760]
       - wait: {delay: 300ms}
       - shot: speed-menu
       # Esc closes the menu only; then the sheet lists the video's keys too.
