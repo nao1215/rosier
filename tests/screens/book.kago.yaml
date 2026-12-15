@@ -90,4 +90,3 @@ scenarios:
       - move: [900, 12]
       - wait: {delay: 6500ms}
       - shot: vertical-after-glide
-
