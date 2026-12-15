@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A picture opened from the library keeps going through the list the library showed after rosier restarts. rosier saved only the picture's folder, so after a restart the pane went through every file of that folder in name order: with Photos selected, the next file could be a video, and a sort by size or date was lost.
 - When rosier cannot read a video's length, it tries once more a second later. One failed read, for example on a file still being copied in or on a busy PC, left the tile without its length until the file changed again or rosier restarted.
+- The About button's tooltip no longer stays on top of the About dialog. A tooltip that was showing when you clicked the button stayed there until something else made rosier redraw the window.
 
 ## [0.11.0] - 2026-12-14
 
