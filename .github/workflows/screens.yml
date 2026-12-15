@@ -160,22 +160,19 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "${GITHUB_PATH}"
           go run "github.com/nao1215/kago/internal/dev/displaymode@${KAGO_VERSION}" 1920 1080
 
-      # libmpv-2.dll beside rosier.exe, where rosier looks first, as in the
-      # release zip. The runner's desktop starts at 1024x768, smaller than the
+      # The runner's desktop starts at 1024x768, smaller than the
       # 1280x800 window and its title bar, and Windows keeps a window inside
       # the screen; it is set to 1920x1080 (kago needs 100% scale, which the
       # runner has). The specs' commands are POSIX shell, and kago runs
       # them with cmd.exe on Windows unless KAGO_SHELL names another shell.
-      - name: Install kago and libmpv, and enlarge the display (Windows)
+      - name: Install kago and enlarge the display (Windows)
         if: runner.os == 'Windows'
         env:
           KAGO_VERSION: v0.11.1
-          GH_TOKEN: ${{ github.token }}
         run: |
           go install "github.com/nao1215/kago/cmd/kago@${KAGO_VERSION}"
           echo "$(cygpath -u "$(go env GOPATH)")/bin" >> "${GITHUB_PATH}"
           echo 'KAGO_SHELL=C:\Program Files\Git\bin\bash.exe' >> "${GITHUB_ENV}"
-          packaging/windows/fetch-libmpv.sh target/release
           powershell -NoProfile -Command 'Set-DisplayResolution -Width 1920 -Height 1080 -Force'
           powershell -NoProfile -Command 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::PrimaryScreen.Bounds'
 
@@ -186,6 +183,16 @@ jobs:
         with:
           shared-key: release-test
           save-if: false
+
+      # libmpv-2.dll beside rosier.exe, where rosier looks first, as in the
+      # release zip. Fetched after the cache: when Cargo.lock no longer
+      # matches the cached key, rust-cache deletes the loose files in
+      # target/release, and the library with them.
+      - name: Fetch libmpv (Windows)
+        if: runner.os == 'Windows'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/windows/fetch-libmpv.sh target/release
 
       - name: Build
         run: cargo build --release --locked --features devtools,vendored-turbojpeg

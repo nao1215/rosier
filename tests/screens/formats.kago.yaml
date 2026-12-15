@@ -1,0 +1,73 @@
+# Books in other formats than ZIP: a RAR (CBR), a 7z (CB7) and a PDF each
+# open with their pages, and an archive of volumes (two CBZ inside a CBR)
+# reads on from the first volume into the second. Each shows its cover in
+# the library, and its page count. The fixtures come from
+# `cargo test --features devtools -- --ignored write_format_books`.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: formats
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/comic.cb7
+      from: formats/comic.cb7
+    - path: lib/comic.cbr
+      from: formats/comic.cbr
+    - path: lib/slides.pdf
+      from: formats/slides.pdf
+    - path: lib/volumes.cbr
+      from: formats/volumes.cbr
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: formats
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: grid
+      - key: home
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: cb7
+      - key: esc
+      - key: right
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: cbr
+      - key: esc
+      - key: right
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: pdf
+      - key: esc
+      - key: right
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: volumes
+      # End: the last page, the second volume's.
+      - key: end
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: volumes-end

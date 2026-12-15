@@ -33,6 +33,7 @@ ignore = [
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz: gpui's text shaping (cosmic-text) and SVG (usvg)" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant: D-Bus portals through gpui's ashpd and oo7 (Linux)" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: D-Bus portals through gpui's ashpd and oo7 (Linux)" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, no flaw; rars uses it on Windows for archive times, which rosier does not read" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: D-Bus portals through gpui's ashpd and oo7 (Linux)" },
     { id = "RUSTSEC-2026-0441", reason = "pin-utils: through gpui_http_client's zed-async-tar" },
 ]
@@ -56,6 +57,9 @@ allow = [
     # dwrote, option-ext and cbindgen (gpui's font and platform stack): a
     # file-level copyleft that asks only for changes to those files to stay open.
     "MPL-2.0",
+    # libbz2-rs-sys (bzip2 in 7z books, through sevenz-rust2): permissive,
+    # like BSD; it asks only that the notice be kept.
+    "bzip2-1.0.6",
 ]
 
 [bans]

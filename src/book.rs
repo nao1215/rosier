@@ -1,12 +1,13 @@
-//! Books: comic archives (ZIP, CBZ) and picture EPUBs, read as a run of
-//! pages, and how a book is laid out on screen (one page or two side by
-//! side, read right to left or left to right).
+//! Books: comic archives (ZIP, CBZ, RAR, CBR, 7z, CB7), picture EPUBs and
+//! PDFs, read as a run of pages, and how a book is laid out on screen (one
+//! page or two side by side, read right to left or left to right).
 //!
 //! Only the archive's directory and the pages shown are read; nothing is
-//! extracted to disk.
+//! extracted to disk. A book inside a book (volumes kept in one archive)
+//! adds its pages under its own name, one level deep.
 
+#[cfg(test)]
 use std::fs::File;
-use std::io::{BufReader, Read};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
@@ -26,36 +27,58 @@ fn is_page(name: &str) -> bool {
         && lower.rsplit_once('.').is_some_and(|(_, e)| PAGE_EXTS.contains(&e))
 }
 
-type Archive = zip::ZipArchive<BufReader<File>>;
+use crate::archive::Archive;
+
+/// A book inside a book larger than this is left out: it is read into
+/// memory whole.
+const INNER_MAX: u64 = 512 << 20;
 
 /// Archives opened lately, newest last, so turning a page does not read the
-/// archive's directory again. Keyed by path, size and modification time:
-/// a book changed on disk is opened afresh.
-type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
-static OPEN: std::sync::Mutex<Vec<(Key, std::sync::Arc<std::sync::Mutex<Archive>>)>> =
-    std::sync::Mutex::new(Vec::new());
+/// archive's directory again. Keyed by path, size and modification time (a
+/// book changed on disk is opened afresh), and the name of the book inside
+/// it, empty for the file itself.
+type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>, String);
+type Shared = std::sync::Arc<std::sync::Mutex<Archive>>;
+static OPEN: std::sync::Mutex<Vec<(Key, Shared)>> = std::sync::Mutex::new(Vec::new());
 
 /// How many archives stay open.
 const OPEN_MAX: usize = 4;
 
-fn open(path: &Path) -> Result<std::sync::Arc<std::sync::Mutex<Archive>>> {
+/// The book at `path`, or with `inner` the book of that name inside it.
+fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
     let md = std::fs::metadata(path).with_context(|| format!("open {}", path.display()))?;
-    let key: Key = (path.to_path_buf(), md.len(), md.modified().ok());
-    let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(k) = open.iter().position(|(k, a)| *k == key && !a.is_poisoned()) {
-        let hit = open.remove(k);
-        let a = hit.1.clone();
-        open.push(hit);
-        return Ok(a);
+    let key: Key = (path.to_path_buf(), md.len(), md.modified().ok(), inner.unwrap_or_default().to_owned());
+    {
+        let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(k) = open.iter().position(|(k, a)| *k == key && !a.is_poisoned()) {
+            let hit = open.remove(k);
+            let a = hit.1.clone();
+            open.push(hit);
+            return Ok(a);
+        }
     }
-    let f = File::open(path).with_context(|| format!("open {}", path.display()))?;
-    let a = std::sync::Arc::new(std::sync::Mutex::new(zip::ZipArchive::new(BufReader::new(f))?));
-    open.retain(|(k, _)| k.0 != key.0);
+    // Opened with the cache let go: a book inside a book opens the outer one
+    // through it first.
+    let archive = match inner {
+        None => Archive::open(path)?,
+        Some(name) => {
+            let outer = open(path, None)?;
+            let data = lock(&outer)?.read(name, INNER_MAX)?;
+            Archive::from_bytes(data).with_context(|| format!("open {name} in {}", path.display()))?
+        }
+    };
+    let a = std::sync::Arc::new(std::sync::Mutex::new(archive));
+    let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    open.retain(|(k, _)| (&k.0, &k.3) != (&key.0, &key.3));
     open.push((key, a.clone()));
     if open.len() > OPEN_MAX {
         open.remove(0);
     }
     Ok(a)
+}
+
+fn lock(a: &Shared) -> Result<std::sync::MutexGuard<'_, Archive>> {
+    a.lock().map_err(|_| anyhow::anyhow!("archive decoder previously failed"))
 }
 
 /// The pages of the book at `path`, in reading order: an EPUB's spine, or
@@ -65,22 +88,47 @@ pub fn pages(path: &Path) -> Result<Vec<String>> {
 }
 
 fn pages_inner(path: &Path) -> Result<Vec<String>> {
-    let z = open(path)?;
-    let mut z = z.lock().map_err(|_| anyhow::anyhow!("archive decoder previously failed"))?;
-    let z = &mut *z;
-    let names: Vec<String> = z.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
-    if let Some(order) = epub_order(z, &names) {
+    let (names, order) = book_pages(&open(path, None)?)?;
+    if let Some(order) = order {
         if order.is_empty() {
             bail!("an EPUB without pictures (text books are not supported)");
         }
         return Ok(order);
     }
-    let mut v: Vec<String> = names.into_iter().filter(|n| is_page(n)).collect();
-    v.sort_by(|a, b| crate::media::natural_cmp(Path::new(a), Path::new(b)));
+    // Each picture alone, each book inside with its pages, in name order.
+    let mut groups: Vec<(&str, Vec<String>)> = Vec::new();
+    for n in &names {
+        if is_page(n) {
+            groups.push((n, vec![n.clone()]));
+        } else if is_book(Path::new(n)) {
+            let inner = open(path, Some(n)).and_then(|a| book_pages(&a));
+            if let Ok((inner_names, inner_order)) = inner {
+                let pages = inner_order.unwrap_or_else(|| sorted_pages(inner_names));
+                groups.push((n, pages.into_iter().map(|p| format!("{n}/{p}")).collect()));
+            }
+        }
+    }
+    groups.sort_by(|a, b| crate::media::natural_cmp(Path::new(a.0), Path::new(b.0)));
+    let v: Vec<String> = groups.into_iter().flat_map(|(_, pages)| pages).collect();
     if v.is_empty() {
         bail!("no pictures in the archive");
     }
     Ok(v)
+}
+
+/// The file names of a book, and its pages in spine order if it is an EPUB.
+fn book_pages(a: &Shared) -> Result<(Vec<String>, Option<Vec<String>>)> {
+    let mut a = lock(a)?;
+    let names = a.names();
+    let order = epub_order(&mut a, &names);
+    Ok((names, order))
+}
+
+/// The pictures among `names`, in natural name order.
+fn sorted_pages(names: Vec<String>) -> Vec<String> {
+    let mut v: Vec<String> = names.into_iter().filter(|n| is_page(n)).collect();
+    v.sort_by(|a, b| crate::media::natural_cmp(Path::new(a), Path::new(b)));
+    v
 }
 
 /// Is `path` a book (by its name)?
@@ -124,26 +172,21 @@ fn read_page(path: &Path, name: &str) -> Result<Vec<u8>> {
 }
 
 fn read_page_inner(path: &Path, name: &str) -> Result<Vec<u8>> {
-    let z = open(path)?;
-    let mut z = z.lock().map_err(|_| anyhow::anyhow!("archive decoder previously failed"))?;
-    let mut f = z.by_name(name)?;
-    if f.size() > PAGE_MAX {
-        bail!("page too large");
+    // A page of a book inside this one: "<inner book>/<page>".
+    for (k, _) in name.match_indices('/') {
+        let (inner, page) = (&name[..k], &name[k + 1..]);
+        if is_book(Path::new(inner))
+            && let Ok(a) = open(path, Some(inner))
+        {
+            return lock(&a)?.read(page, PAGE_MAX);
+        }
     }
-    let mut data = Vec::with_capacity(f.size() as usize);
-    f.read_to_end(&mut data)?;
-    Ok(data)
+    lock(&open(path, None)?)?.read(name, PAGE_MAX)
 }
 
 /// The text of member `name`, if it is there and small.
 fn read_text(z: &mut Archive, name: &str) -> Option<String> {
-    let mut f = z.by_name(name).ok()?;
-    if f.size() > 4 << 20 {
-        return None;
-    }
-    let mut s = String::new();
-    f.read_to_string(&mut s).ok()?;
-    Some(s)
+    String::from_utf8(z.read(name, 4 << 20).ok()?).ok()
 }
 
 /// For an EPUB, its pictures in spine order: each spine document's first
@@ -466,6 +509,184 @@ pub(crate) mod tests {
         w.finish().unwrap();
     }
 
+    /// A RAR 5 archive holding `files`.
+    pub fn rar_of(path: &Path, files: &[(&str, &[u8])]) {
+        let mut b = rars::Builder::new(rars::ArchiveVersion::Rar50);
+        for (name, data) in files {
+            b.add_bytes(name.as_bytes().to_vec(), data.to_vec(), None, None).unwrap();
+        }
+        b.write_to_path(path, None).unwrap();
+    }
+
+    /// A 7z archive holding `files`.
+    pub fn sevenz_of(path: &Path, files: &[(&str, &[u8])]) {
+        let mut w = sevenz_rust2::ArchiveWriter::create(path).unwrap();
+        for (name, data) in files {
+            w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(*data)).unwrap();
+        }
+        w.finish().unwrap();
+    }
+
+    /// A PDF of `pages` pages, each 100 x 50 pt, red with "rosier" on it.
+    pub fn pdf_of(path: &Path, pages: usize) {
+        pdf_sized(path, pages, (100, 50));
+    }
+
+    /// A PDF of `pages` pages, each `size` pt, red with "rosier" on it.
+    pub fn pdf_sized(path: &Path, pages: usize, size: (u32, u32)) {
+        let (w, h) = size;
+        let mut objs: Vec<String> = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            format!(
+                "<< /Type /Pages /Kids [{}] /Count {pages} >>",
+                (0..pages).map(|k| format!("{} 0 R", 4 + k)).collect::<Vec<_>>().join(" ")
+            ),
+            {
+                // Red, with "rosier" in white across it.
+                let body = format!("1 0 0 rg 0 0 {w} {h} re f 1 1 1 rg BT /F1 16 Tf 24 18 Td (rosier) Tj ET");
+                format!("<< /Length {} >>\nstream\n{body}\nendstream", body.len())
+            },
+        ];
+        for _ in 0..pages {
+            objs.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Contents 3 0 R \
+                 /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>"
+            ));
+        }
+        let mut out = String::from("%PDF-1.4\n");
+        let mut offsets = Vec::new();
+        for (k, o) in objs.iter().enumerate() {
+            offsets.push(out.len());
+            out += &format!("{} 0 obj\n{o}\nendobj\n", k + 1);
+        }
+        let xref = out.len();
+        out += &format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1);
+        for o in offsets {
+            out += &format!("{o:010} 00000 n \n");
+        }
+        out += &format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1);
+        std::fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn rar_7z_and_pdf_books_give_their_pages() {
+        let d = dir();
+        let files: &[(&str, &[u8])] = &[("p10.jpg", b"x"), ("p2.jpg", b"y"), ("notes.txt", b"z"), ("sub/p1.png", b"v")];
+        let rar = d.path().join("vol.cbr");
+        rar_of(&rar, files);
+        let sz = d.path().join("vol.cb7");
+        sevenz_of(&sz, files);
+        for p in [&rar, &sz] {
+            assert_eq!(pages(p).unwrap(), ["p2.jpg", "p10.jpg", "sub/p1.png"], "{}", p.display());
+            assert_eq!(read(&p.join("p10.jpg")).unwrap(), b"x", "{}", p.display());
+            assert_eq!(read(&p.join("sub/p1.png")).unwrap(), b"v", "{}", p.display());
+            assert!(read(&p.join("missing.jpg")).is_err());
+        }
+        // A .cbr that is a ZIP inside, as many are: read by what it is.
+        let zip_cbr = d.path().join("zip.cbr");
+        zip_of(&zip_cbr, &[("a.jpg", b"a")]);
+        assert_eq!(pages(&zip_cbr).unwrap(), ["a.jpg"]);
+        // A PDF's pages are drawn: red, as wide as twice their height.
+        let pdf = d.path().join("doc.pdf");
+        pdf_of(&pdf, 3);
+        assert_eq!(pages(&pdf).unwrap(), ["0001.bmp", "0002.bmp", "0003.bmp"]);
+        let page = image::load_from_memory(&read(&pdf.join("0002.bmp")).unwrap()).unwrap().to_rgb8();
+        assert_eq!((page.width(), page.height()), (800, 400), "at most 8 times its size in points");
+        assert_eq!(page.get_pixel(400, 200).0, [255, 0, 0]);
+        assert!(read(&pdf.join("0004.bmp")).is_err());
+    }
+
+    /// Archives as other tools write them: page names in Shift JIS from an
+    /// old RAR, "\" between folders and Deflate in a 7z.
+    #[test]
+    fn archives_from_other_packers_read_every_page() {
+        let d = dir();
+        let rar = d.path().join("old.cbr");
+        let mut b = rars::Builder::new(rars::ArchiveVersion::Rar29);
+        // 第01話_表紙.jpg and 第01話_本文.jpg in Shift JIS ("表" ends in the
+        // byte of "\\").
+        b.add_bytes(b"\x91\xe601\x98b_\x95\\\x8e\x86.jpg".to_vec(), b"cover".to_vec(), None, None).unwrap();
+        b.add_bytes(b"\x91\xe601\x98b_\x96{\x95\xb6.jpg".to_vec(), b"text".to_vec(), None, None).unwrap();
+        b.write_to_path(&rar, None).unwrap();
+        let names = pages(&rar).unwrap();
+        assert_eq!(names.len(), 2);
+        assert!(names.contains(&"第01話_表紙.jpg".to_string()), "{names:?}");
+        assert_eq!(read(&rar.join("第01話_本文.jpg")).unwrap(), b"text");
+        assert_eq!(read(&rar.join("第01話_表紙.jpg")).unwrap(), b"cover");
+
+        let sz = d.path().join("win.cb7");
+        sevenz_of(&sz, &[("Chapter 1\\001.jpg", b"page")]);
+        assert_eq!(pages(&sz).unwrap(), ["Chapter 1/001.jpg"]);
+        assert_eq!(read(&sz.join("Chapter 1/001.jpg")).unwrap(), b"page");
+
+        let deflate = d.path().join("deflate.cb7");
+        let mut w = sevenz_rust2::ArchiveWriter::create(&deflate).unwrap();
+        w.set_content_methods(vec![sevenz_rust2::EncoderMethod::DEFLATE.into()]);
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("p1.jpg"), Some(&b"deflated"[..])).unwrap();
+        w.finish().unwrap();
+        assert_eq!(read(&deflate.join("p1.jpg")).unwrap(), b"deflated");
+    }
+
+    /// A long strip on one PDF page keeps enough width to read zoomed in.
+    #[test]
+    fn a_long_pdf_strip_is_drawn_wide_enough() {
+        let d = dir();
+        let pdf = d.path().join("strip.pdf");
+        pdf_sized(&pdf, 1, (100, 1500));
+        let page = image::load_from_memory(&read(&pdf.join("0001.bmp")).unwrap()).unwrap();
+        assert!(page.width() >= 800, "{} px wide", page.width());
+    }
+
+    /// Volumes kept in one archive: each one's pages follow in name order,
+    /// under its name, among the archive's own pictures.
+    #[test]
+    fn a_book_inside_a_book_adds_its_pages() {
+        let d = dir();
+        let vol = |name: &str, pages: &[(&str, &[u8])]| {
+            let p = d.path().join(name);
+            zip_of(&p, pages);
+            std::fs::read(&p).unwrap()
+        };
+        let v1 = vol("v1.cbz", &[("p2.jpg", b"1b"), ("p1.jpg", b"1a")]);
+        let v10 = vol("v10.cbz", &[("p1.jpg", b"10a")]);
+        let empty = vol("notes.zip", &[("a.txt", b"z")]);
+        let outer = d.path().join("set.cbr");
+        rar_of(
+            &outer,
+            &[("v10.cbz", &v10), ("cover.jpg", b"c"), ("v1.cbz", &v1), ("notes.zip", &empty), ("readme.txt", b"r")],
+        );
+        assert_eq!(pages(&outer).unwrap(), ["cover.jpg", "v1.cbz/p1.jpg", "v1.cbz/p2.jpg", "v10.cbz/p1.jpg"]);
+        assert_eq!(read(&outer.join("v1.cbz/p2.jpg")).unwrap(), b"1b");
+        assert_eq!(read(&outer.join("v10.cbz/p1.jpg")).unwrap(), b"10a");
+        assert_eq!(read(&outer.join("cover.jpg")).unwrap(), b"c");
+        assert!(read(&outer.join("v1.cbz/p3.jpg")).is_err());
+    }
+
+    /// Writes the books of the formats screen spec into
+    /// tests/screens/formats, from the pictures in tests/screens/library:
+    /// `cargo test --features devtools -- --ignored write_format_books`.
+    #[test]
+    #[ignore = "writes the screen spec's fixtures"]
+    fn write_format_books() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens");
+        let pic = |k: usize| std::fs::read(root.join(format!("library/pic_{k:02}.jpg"))).unwrap();
+        let out = root.join("formats");
+        std::fs::create_dir_all(&out).unwrap();
+        let (p0, p1, p2) = (pic(0), pic(1), pic(2));
+        rar_of(&out.join("comic.cbr"), &[("p1.jpg", &p0), ("p2.jpg", &p1), ("p3.jpg", &p2)]);
+        let (p3, p4, p5) = (pic(3), pic(4), pic(5));
+        sevenz_of(&out.join("comic.cb7"), &[("p1.jpg", &p3), ("p2.jpg", &p4), ("p3.jpg", &p5)]);
+        let d = dir();
+        let vol = |name: &str, a: usize, b: usize| {
+            let p = d.path().join(name);
+            zip_of(&p, &[("p1.jpg", &pic(a)), ("p2.jpg", &pic(b))]);
+            std::fs::read(&p).unwrap()
+        };
+        let (v1, v2) = (vol("v1.cbz", 6, 7), vol("v2.cbz", 8, 9));
+        rar_of(&out.join("volumes.cbr"), &[("v1.cbz", &v1), ("v2.cbz", &v2)]);
+        pdf_of(&out.join("slides.pdf"), 3);
+    }
+
     /// A fresh folder for one test, removed when dropped.
     struct Dir(std::path::PathBuf);
     impl Dir {
@@ -495,7 +716,7 @@ pub(crate) mod tests {
         let d = dir();
         let path = d.path().join("poisoned.cbz");
         zip_of(&path, &[("page.jpg", b"page")]);
-        let archive = open(&path).unwrap();
+        let archive = open(&path, None).unwrap();
         let result = crate::decoder::guard::<()>(&path, || {
             let _decoder = archive.lock().unwrap();
             panic!("archive decode failed");
@@ -504,7 +725,7 @@ pub(crate) mod tests {
         assert!(archive.is_poisoned());
         assert_eq!(pages(&path).unwrap(), ["page.jpg"]);
         assert_eq!(read_page(&path, "page.jpg").unwrap(), b"page");
-        assert!(!open(&path).unwrap().is_poisoned());
+        assert!(!open(&path, None).unwrap().is_poisoned());
     }
 
     #[test]
