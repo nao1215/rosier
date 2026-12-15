@@ -2,6 +2,7 @@
 
 mod anim;
 mod app;
+mod archive;
 mod assets;
 #[cfg(feature = "devtools")]
 mod bench;

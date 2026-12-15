@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- rosier reads RAR (CBR) and 7z (CB7) comic archives and PDFs as books, as it reads CBZ. A .cbr that is a ZIP inside, as many are, opens too. An archive that keeps several volumes as CBZ, CBR or CB7 files reads as one book, the volumes in name order. Archives with a password are not read.
 - A video's volume goes up to 150%, to make quiet videos louder. The volume bar marks 100%, the level the video was recorded at.
 - A book opens where you stopped reading it, also after rosier restarts. Its tile shows how far you read, and "Continue watching" lists it with the videos you stopped part way. A book you closed on its cover, or read to its last spread or page (in vertical scroll, to the end of the column), opens at the cover again. Stepping back into a book from the next one still lands on its last page.
 
