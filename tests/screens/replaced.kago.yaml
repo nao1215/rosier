@@ -59,6 +59,8 @@ scenarios:
       - shot: watched
       # Copied over with a newer time; the watcher rescans the folder.
       - exec: {command: 'cp "${specdir}/library/clip.webm" lib/clip.webm', shell: true}
-      - wait: {delay: 5s}
+      # Until the screen shows the change: the watcher hears of it within a
+      # second or so, but a busy macOS runner has taken more than 5 s.
+      - wait: {screen: replaced, timeout: 30s}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: replaced
