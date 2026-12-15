@@ -54,13 +54,16 @@ scenarios:
       - key: esc
       - click: [187, 766]
       # Off the button, so its tooltip, which shows or not depending on how
-      # long the shot takes, is not in it. Moving keeps the dialog open.
-      - move: [900, 12]
+      # long the shot takes, is not in it. The pointer stays in the window, on
+      # the empty middle of the status bar: under X11 y 12 is the title bar,
+      # outside it, and rosier never hears that the pointer left the button.
+      # Moving keeps the dialog open.
+      - move: [700, 772]
       - shot: sponsor
       - key: esc
       - click: [223, 766]
       # The same for the language button; moving keeps the menu open.
-      - move: [900, 12]
+      - move: [700, 772]
       - shot: language-menu
       # 日本語 is the second entry in the menu.
       - click: [110, 430]
