@@ -36,6 +36,12 @@ pub struct PanePreferences {
     pub speed: f64,
 }
 
+/// The loudest a video plays: 100 is as recorded, above it is boosted, for
+/// quiet videos. mpv's volume is cubic, so 150 is about +10.6 dB. Measured on
+/// the sample films, quiet scenes then clip on 0.002% of samples or fewer
+/// (at 200, about 0.1%); loud scenes clip even at 120, but need no boost.
+pub const MAX_VOLUME: f64 = 150.0;
+
 impl Default for PanePreferences {
     fn default() -> Self {
         Self {
@@ -808,7 +814,7 @@ impl Pane {
     }
 
     pub fn set_volume(&mut self, vol: f64) {
-        self.volume = vol.clamp(0.0, 100.0);
+        self.volume = vol.clamp(0.0, MAX_VOLUME);
         if let Some(v) = &self.video {
             v.set_volume(self.volume);
         }
@@ -1541,10 +1547,12 @@ mod tests {
     }
 
     #[test]
-    fn volume_stays_between_0_and_100() {
+    fn volume_stays_between_0_and_the_boost() {
         let mut p = pane(1);
         p.set_volume(140.0);
-        assert_eq!(p.volume, 100.0);
+        assert_eq!(p.volume, 140.0);
+        p.set_volume(160.0);
+        assert_eq!(p.volume, MAX_VOLUME);
         p.set_volume(-5.0);
         assert_eq!(p.volume, 0.0);
     }

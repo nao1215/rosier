@@ -296,6 +296,12 @@ pub struct Rosier {
     pub(crate) strip_slots: usize,
     /// The pane whose star row is open (the pointer is over it).
     pub(crate) stars_open: Option<usize>,
+    /// The pane whose volume column is up over its speaker button (the
+    /// pointer is over them).
+    pub(crate) vol_open: Option<usize>,
+    /// The slider the left button went down on and is still held: it
+    /// follows the pointer anywhere in the window until let go.
+    pub(crate) slider_held: Option<gpui::SharedString>,
     /// The star under the pointer in the open row: the rating a click gives.
     pub(crate) star_hover: Option<u8>,
     /// The layout menu under the top bar's layout button is open.
@@ -458,6 +464,8 @@ impl Rosier {
             strip_edge: (0, Instant::now(), Instant::now()),
             strip_slots: 1,
             stars_open: None,
+            vol_open: None,
+            slider_held: None,
             star_hover: None,
             layout_open: false,
             interval_held: None,
@@ -2107,6 +2115,7 @@ impl Rosier {
             self.panes.swap(0, f);
             self.close_menus();
             self.stars_open = None;
+            self.vol_open = None;
             self.hover_pane = None;
             self.bar_hover = None;
             self.interval_held = None;
@@ -2125,6 +2134,7 @@ impl Rosier {
             &mut self.track_menu,
             &mut self.bar_more,
             &mut self.stars_open,
+            &mut self.vol_open,
             &mut self.picking_for,
             &mut self.hover_pane,
         ] {
@@ -2245,7 +2255,8 @@ impl Rosier {
     /// moved recently, or the user is dragging.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
         // An open menu keeps its controls up.
-        [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu, self.stars_open, self.bar_more].contains(&Some(ix))
+        [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu, self.stars_open, self.vol_open, self.bar_more]
+            .contains(&Some(ix))
             || self.top_more
             // The pointer resting on the filmstrip (it may be scrolling it).
             || self.strip_x.is_some() && self.hover_pane == Some(ix)
@@ -2304,9 +2315,12 @@ impl Rosier {
         let was = ix.map(|i| self.controls_visible(i)).unwrap_or(false);
         self.pointer_moved_at = Instant::now();
         // Over a pane, away from the layout button and its menu.
-        if self.layout_open || self.stars_open.is_some() {
+        // Not while a slider is dragged: the volume stays up when the pointer
+        // strays off it.
+        if self.slider_held.is_none() && (self.layout_open || self.stars_open.is_some() || self.vol_open.is_some()) {
             self.layout_open = false;
             self.stars_open = None;
+            self.vol_open = None;
             self.star_hover = None;
             cx.notify();
         }

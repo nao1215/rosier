@@ -213,7 +213,7 @@ impl Session {
                     if let Some(p) = pane
                         && let Ok(vol) = v.parse::<f64>()
                     {
-                        p.preferences.volume = vol.clamp(0.0, 100.0);
+                        p.preferences.volume = vol.clamp(0.0, crate::pane::MAX_VOLUME);
                     }
                 }
                 ("speed", v) => {
@@ -365,7 +365,7 @@ mod tests {
         let p = s.panes[0].as_ref().unwrap();
         assert_eq!(
             (p.file.as_ref(), p.preferences.volume, p.preferences.speed, p.preferences.interval.as_secs()),
-            (None, 100.0, 4.0, 1)
+            (None, crate::pane::MAX_VOLUME, 4.0, 1)
         );
     }
 

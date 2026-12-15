@@ -1,6 +1,6 @@
 //! The glass controls floating over a pane: the player bar with its seek
-//! bar, stars and buttons, the view settings of the top bar, and the slider
-//! the seek bar and volume share.
+//! bar, stars, volume and buttons, the view settings of the top bar, and the
+//! slider the seek bar and volume share.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -14,7 +14,7 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::mpv::TrackKind;
-use crate::pane::clock;
+use crate::pane::{MAX_VOLUME, clock};
 use crate::theme;
 use crate::ui::icon;
 use crate::ui_split::notches;
@@ -162,7 +162,8 @@ impl Rosier {
         .into_any_element()
     }
 
-    /// The floating glass pill: transport, seek bar (video), toggles, volume.
+    /// The floating glass pill: transport, seek bar and volume (video),
+    /// toggles.
     pub(crate) fn glass_controls(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         let pane = &self.panes[ix];
         let (pill_top, pill_w) = pill_geometry(w, h);
@@ -363,40 +364,37 @@ impl Rosier {
             );
         }
         if is_video {
+            // The speaker: a click mutes; resting on it brings up the volume
+            // above it (see volume_column), and the wheel over either turns
+            // it up or down.
             let muted = pane.muted || pane.volume <= 0.0;
             core.push(
-                toggle_btn(
-                    format!("mute-{ix}").into(),
-                    if muted { Icon::Mute } else { Icon::Volume },
-                    false,
-                    "help.mute",
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle_mute(ix, cx)))
-                .into_any_element(),
-            );
-            sound.push(
                 div()
-                    .id(("vol-wrap", ix))
+                    .id(("speaker", ix))
+                    .relative()
                     .flex_none()
-                    .w(px(72.0))
-                    .child(self.slider(
-                        format!("vol-{ix}").into(),
-                        pane.volume / 100.0,
-                        SliderStyle::on_glass(),
-                        None,
-                        cx,
-                        move |this, f| this.panes[ix].set_volume(f * 100.0),
-                    ))
-                    // Wheel over the slider: louder or quieter by 5.
-                    .on_scroll_wheel(cx.listener(move |this, ev: &gpui::ScrollWheelEvent, _, cx| {
-                        cx.stop_propagation();
-                        let n = notches(&mut this.wheel_rest, &ev.delta);
-                        if n != 0 {
-                            let p = &mut this.panes[ix];
-                            p.set_volume(p.volume + 5.0 * n as f64);
+                    // Moving over it is not moving over the pane, which would
+                    // close the volume (see pointer_moved).
+                    .occlude()
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        // Not under an open menu of the bar, which would cover it.
+                        let menu = [this.track_menu, this.speed_menu, this.bar_more].contains(&Some(ix));
+                        if *hovered && !menu && this.vol_open != Some(ix) {
+                            this.vol_open = Some(ix);
                             cx.notify();
                         }
                     }))
+                    .on_scroll_wheel(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
+                    .child(
+                        toggle_btn(
+                            format!("mute-{ix}").into(),
+                            if muted { Icon::Mute } else { Icon::Volume },
+                            false,
+                            "help.mute",
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_mute(ix, cx))),
+                    )
+                    .children((self.vol_open == Some(ix)).then(|| self.volume_column(ix, cx)))
                     .into_any_element(),
             );
         }
@@ -571,8 +569,57 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// A horizontal slider (seek or volume). `on_set` gets 0..=1 on click
-    /// and while dragging.
+    /// The volume of video pane `ix`, standing over its speaker button and
+    /// touching it, so the pointer goes up onto it without leaving both:
+    /// none at the bottom, `MAX_VOLUME` at the top, with a mark at 100 (as
+    /// recorded; above it is boosted).
+    fn volume_column(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let full = (100.0 / MAX_VOLUME) as f32;
+        let mark = div()
+            .absolute()
+            .left(px(4.0))
+            .w(px(16.0))
+            .h(px(2.0))
+            .bottom(gpui::relative(full))
+            .mb(px(-1.0))
+            .rounded_full()
+            .bg(gpui::rgba(0xffffffa0));
+        crate::ui::menu_surface()
+            .id(("vol-col", ix))
+            .occlude()
+            .absolute()
+            .left_0()
+            .bottom(px(32.0))
+            .w(px(32.0))
+            .h(px(140.0))
+            .py(px(12.0))
+            .flex()
+            .justify_center()
+            .on_scroll_wheel(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
+            .child(self.slider_along(
+                format!("vol-{ix}").into(),
+                self.panes[ix].volume / MAX_VOLUME,
+                SliderStyle::on_chrome(),
+                Some(mark.into_any_element()),
+                true,
+                cx,
+                move |this, f| this.panes[ix].set_volume(f * MAX_VOLUME),
+            ))
+            .into_any_element()
+    }
+
+    /// The wheel over the speaker or its volume: louder (up) or quieter by 5.
+    fn wheel_volume(&mut self, ix: usize, ev: &gpui::ScrollWheelEvent, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        let n = notches(&mut self.wheel_rest, &ev.delta);
+        if n != 0 {
+            let p = &mut self.panes[ix];
+            p.set_volume(p.volume + 5.0 * n as f64);
+            cx.notify();
+        }
+    }
+
+    /// A horizontal slider. `on_set` gets 0..=1 on click and while dragging.
     pub(crate) fn slider(
         &self,
         id: SharedString,
@@ -582,53 +629,117 @@ impl Rosier {
         cx: &mut Context<Self>,
         on_set: impl Fn(&mut Self, f64) + Clone + 'static,
     ) -> AnyElement {
+        self.slider_along(id, value, style, under, false, cx, on_set)
+    }
+
+    /// A slider, `vertical` (0 at the bottom) or horizontal (0 at the left),
+    /// with `under` drawn beneath its track.
+    #[allow(clippy::too_many_arguments)]
+    fn slider_along(
+        &self,
+        id: SharedString,
+        value: f64,
+        style: SliderStyle,
+        under: Option<AnyElement>,
+        vertical: bool,
+        cx: &mut Context<Self>,
+        on_set: impl Fn(&mut Self, f64) + Clone + 'static,
+    ) -> AnyElement {
         let value = value.clamp(0.0, 1.0) as f32;
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
         let b1 = bounds.clone();
         let b2 = bounds.clone();
-        let b3 = bounds.clone();
         let set_down = on_set.clone();
-        let frac = move |b: &Rc<Cell<Bounds<Pixels>>>, x: Pixels| -> f64 {
+        let down_id = id.clone();
+        let held_id = id.clone();
+        let view = cx.entity().downgrade();
+        let frac = move |b: &Rc<Cell<Bounds<Pixels>>>, at: gpui::Point<Pixels>| -> f64 {
             let b = b.get();
-            crate::pane::fraction_at(f32::from(x), f32::from(b.origin.x), f32::from(b.size.width)) as f64
+            let f = if vertical {
+                1.0 - crate::pane::fraction_at(f32::from(at.y), f32::from(b.origin.y), f32::from(b.size.height))
+            } else {
+                crate::pane::fraction_at(f32::from(at.x), f32::from(b.origin.x), f32::from(b.size.width))
+            };
+            f as f64
         };
-        div()
+        let track = div().relative().rounded_full().bg(style.track);
+        let fill = div().absolute().left_0().rounded_full().bg(style.fill);
+        let knob = div().absolute().size(px(12.0)).rounded_full().bg(style.knob).shadow_sm();
+        let (frame, track, knob) = if vertical {
+            (
+                div().w(px(24.0)).h_full().justify_center(),
+                track.w(px(4.0)).h_full().child(fill.bottom_0().w_full().h(gpui::relative(value))),
+                knob.left(px(6.0)).bottom(gpui::relative(value)).mb(px(-6.0)),
+            )
+        } else {
+            (
+                div().h(px(24.0)).w_full(),
+                track.w_full().h(px(4.0)).child(fill.top_0().h_full().w(gpui::relative(value))),
+                knob.left(gpui::relative(value)).ml(px(-6.0)),
+            )
+        };
+        frame
             .id(id)
             .relative()
-            .h(px(24.0))
-            .w_full()
             .flex()
             .items_center()
             .cursor_pointer()
-            .child(canvas(move |b, _, _| b1.set(b), |_, _, _, _| {}).absolute().size_full())
-            .children(under)
-            .child(div().relative().w_full().h(px(4.0)).rounded_full().bg(style.track).child(
-                div().absolute().left_0().top_0().h_full().rounded_full().bg(style.fill).w(gpui::relative(value)),
-            ))
             .child(
-                div()
-                    .absolute()
-                    .left(gpui::relative(value))
-                    .ml(px(-6.0))
-                    .size(px(12.0))
-                    .rounded_full()
-                    .bg(style.knob)
-                    .shadow_sm(),
+                canvas(
+                    move |b, _, _| b1.set(b),
+                    // Held: the pointer is followed over the whole window, so
+                    // a drag that strays off the slider, or past its end to
+                    // none or full, still sets it. Listening on every frame,
+                    // and asking at each move whether this slider is held,
+                    // also catches moves that come before the next frame.
+                    move |_, _, window, _| {
+                        let v = view.clone();
+                        let up_id = held_id.clone();
+                        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                            if phase != gpui::DispatchPhase::Bubble {
+                                return;
+                            }
+                            let f = frac(&bounds, ev.position);
+                            let _ = v.update(cx, |this, cx| {
+                                if this.slider_held.as_ref() != Some(&held_id) {
+                                    return;
+                                }
+                                if ev.pressed_button == Some(MouseButton::Left) {
+                                    on_set(this, f);
+                                } else {
+                                    this.slider_held = None;
+                                }
+                                cx.notify();
+                            });
+                        });
+                        let v = view.clone();
+                        window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
+                            if phase == gpui::DispatchPhase::Bubble && ev.button == MouseButton::Left {
+                                let _ = v.update(cx, |this, cx| {
+                                    if this.slider_held.as_ref() == Some(&up_id) {
+                                        this.slider_held = None;
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
             )
+            .children(under)
+            .child(track)
+            .child(knob)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                    set_down(this, frac(&b2, ev.position.x));
+                    set_down(this, frac(&b2, ev.position));
+                    this.slider_held = Some(down_id.clone());
                     cx.stop_propagation();
                     cx.notify();
                 }),
             )
-            .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                if ev.pressed_button == Some(MouseButton::Left) {
-                    on_set(this, frac(&b3, ev.position.x));
-                    cx.notify();
-                }
-            }))
             .into_any_element()
     }
 
@@ -643,16 +754,16 @@ impl Rosier {
 }
 
 /// Which parts of the player bar fit a pane `w` wide: the slideshow's (and
-/// a video's sound), and favourite and stars. Prev, play, next and the
-/// position always stay. Widths: buttons 36 px with their gap, the interval
-/// control 124, the stars at rest 44, a video's seek bar at least 120 with
-/// its times.
+/// a video's speed and tracks), and favourite and stars. Prev, play, next,
+/// the position and a video's speaker always stay. Widths: buttons 36 px with
+/// their gap, the interval control 124, the stars at rest 44, the speed 44, a
+/// video's seek bar at least 120 with its times.
 pub(crate) fn bar_fits(is_video: bool, has_tracks: bool, w: f32) -> (bool, bool) {
     let room = w - 24.0;
     let core = if is_video { 16.0 + 108.0 + 104.0 + 120.0 + 36.0 } else { 16.0 + 108.0 + 60.0 };
     let marks = 36.0 + 44.0;
     let slides = if is_video { 72.0 } else { 124.0 + 108.0 };
-    let sound = if is_video { 76.0 + 44.0 + if has_tracks { 36.0 } else { 0.0 } } else { 0.0 };
+    let sound = if is_video { 44.0 + if has_tracks { 36.0 } else { 0.0 } } else { 0.0 };
     if core + marks + slides + sound <= room {
         return (true, true);
     }
@@ -715,8 +826,9 @@ mod tests {
         assert_eq!(bar_fits(false, false, 640.0), (true, true));
         assert_eq!(bar_fits(false, false, 400.0), (false, true));
         assert_eq!(bar_fits(false, false, 250.0), (false, false));
-        // A video's bar is longer: at 640 its sound and slideshow go.
-        assert_eq!(bar_fits(true, true, 640.0), (false, true));
+        // A video's bar is longer: at 600 its speed, tracks and slideshow go.
+        assert_eq!(bar_fits(true, true, 600.0), (false, true));
+        assert_eq!(bar_fits(true, true, 640.0), (true, true));
         assert_eq!(bar_fits(true, false, 900.0), (true, true));
         assert_eq!(bar_fits(true, false, 420.0), (false, false));
         // The "…" button needs its room too: just wide enough for core and

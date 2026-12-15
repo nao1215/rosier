@@ -8,16 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A video's volume goes up to 150%, to make quiet videos louder. The volume bar marks 100%, the level the video was recorded at.
 - A book opens where you stopped reading it, also after rosier restarts. Its tile shows how far you read, and "Continue watching" lists it with the videos you stopped part way. A book you closed on its cover, or read to its last spread or page (in vertical scroll, to the end of the column), opens at the cover again. Stepping back into a book from the next one still lands on its last page.
 
 ### Changed
 
+- A video's volume is now a vertical bar that comes up over the speaker button while the pointer rests on it. The volume slider at the right end of the player bar is gone, so the seek bar is longer. The wheel over the speaker turns the volume up or down by 5, and a click on the speaker still mutes.
 - Going back to the library from the viewer selects the file the viewer showed last and scrolls to it. Until now the selection stayed on the file you opened, so after moving on with the arrow keys, Enter opened that first file again instead of the one you had reached.
 
 ### Fixed
 
 - A picture opened from the library keeps going through the list the library showed after rosier restarts. rosier saved only the picture's folder, so after a restart the pane went through every file of that folder in name order: with Photos selected, the next file could be a video, and a sort by size or date was lost.
 - When rosier cannot read a video's length, it tries once more a second later. One failed read, for example on a file still being copied in or on a busy PC, left the tile without its length until the file changed again or rosier restarted.
+- A drag on the seek bar keeps following the pointer when it strays off the bar. Before, the knob stopped where the pointer left the bar, so a quick drag past an end stopped short of the start or the end of the video.
 - The About button's tooltip no longer stays on top of the About dialog. A tooltip that was showing when you clicked the button stayed there until something else made rosier redraw the window.
 
 ## [0.11.0] - 2026-12-14
