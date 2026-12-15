@@ -22,6 +22,8 @@ app:
     ROSIER_CONTROLS_IDLE_MS: '6000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
+    # Why a video's length could not be read, in the log a failure keeps.
+    RUST_LOG: rosier=warn
   fixtures:
     - path: data/session
       content: ''
@@ -59,6 +61,8 @@ scenarios:
       - shot: watched
       # Copied over with a newer time; the watcher rescans the folder.
       - exec: {command: 'cp "${specdir}/library/clip.webm" lib/clip.webm', shell: true}
-      - wait: {delay: 5s}
+      # Until the screen shows the change: the watcher hears of it within a
+      # second or so, but a busy macOS runner has taken more than 5 s.
+      - wait: {screen: replaced, timeout: 30s}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: replaced

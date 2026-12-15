@@ -26,6 +26,8 @@ app:
     ROSIER_CONTROLS_IDLE_MS: '6000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
+    # Why a video's length could not be read, in the log a failure keeps.
+    RUST_LOG: rosier=warn
   fixtures:
     - path: data/session
       content: ''
@@ -51,6 +53,8 @@ scenarios:
       - move: [900, 500]
       - shot: red
       - exec: {command: 'cp "${specdir}/samesecond/blue.bmp" lib/swap.bmp && touch -d 2026-01-01T00:00:00.7 lib/swap.bmp', shell: true}
-      - wait: {delay: 5s}
+      # Until the screen shows the change: the watcher hears of it within a
+      # second or so, but a busy macOS runner has taken more than 5 s.
+      - wait: {screen: blue, timeout: 30s}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: blue
