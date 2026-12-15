@@ -83,6 +83,10 @@ runs:
           done
           return 1
         }
+        # Everything below comes from Ubuntu. The runner also lists
+        # packages.microsoft.com, which now and then answers 403 and fails
+        # the whole update (2026-12-15, one runner of four).
+        { grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
         sudo apt-get update
         install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
           libfontconfig-dev libfreetype-dev libx11-xcb-dev cmake nasm
