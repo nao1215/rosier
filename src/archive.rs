@@ -25,7 +25,9 @@ enum Inner {
     },
     SevenZ {
         reader: Box<sevenz_rust2::ArchiveReader<Box<dyn Source>>>,
-        names: Vec<String>,
+        /// Each file's name with "/" between folders, and as stored (some
+        /// tools store "\\").
+        names: Vec<(String, String)>,
         /// A solid 7z's files, decoded together on the first read.
         solid: Option<std::collections::HashMap<String, Vec<u8>>>,
     },
@@ -38,6 +40,10 @@ enum Inner {
 /// The tallest a PDF page is drawn, in pixels: a full screen's height with
 /// room to zoom a little.
 const PDF_PAGE_PX: f32 = 2400.0;
+
+/// The longest side a PDF page is drawn with, in pixels: what a GPU takes
+/// as one picture.
+const PDF_SIDE_MAX: f32 = 16384.0;
 
 /// The largest solid 7z kept decoded in memory. Read a file at a time, a
 /// solid 7z decodes its whole block for each one: 1.8 s a page for a
@@ -63,21 +69,33 @@ impl Archive {
         src.rewind()?;
         if head.starts_with(b"Rar!\x1a\x07") || head.starts_with(b"RE~^") {
             let archive = rars::ArchiveReader::read_reader(src)?;
-            let names = archive
-                .members()
-                .map(|m| if m.meta.has_payload() { m.meta.name_lossy().replace('\\', "/") } else { String::new() })
-                .collect();
+            // Names from before RAR stored Unicode are in the packer's code
+            // page, Shift JIS for many Japanese scans: guessed for the whole
+            // archive, so pages are not all read as the same "??.jpg".
+            let legacy = archive.detect_legacy_name_encoding();
+            let names = unique(archive.members().map(|m| {
+                if !m.meta.has_payload() {
+                    return String::new();
+                }
+                let name = match m.decoded_name(legacy) {
+                    Ok(n) => String::from_utf8_lossy(&n).into_owned(),
+                    Err(_) => m.meta.name_lossy(),
+                };
+                name.replace('\\', "/")
+            }));
             return Ok(Self(Inner::Rar { archive: Box::new(archive), names }));
         }
         if head.starts_with(b"7z\xbc\xaf\x27\x1c") {
             let reader = sevenz_rust2::ArchiveReader::new(src, sevenz_rust2::Password::empty())?;
-            let names = reader
+            let stored: Vec<String> = reader
                 .archive()
                 .files
                 .iter()
                 .filter(|f| f.has_stream && !f.is_directory)
                 .map(|f| f.name.clone())
                 .collect();
+            let shown = unique(stored.iter().map(|n| n.replace('\\', "/")));
+            let names = shown.into_iter().zip(stored).collect();
             return Ok(Self(Inner::SevenZ { reader: Box::new(reader), names, solid: None }));
         }
         if head.starts_with(b"%PDF") {
@@ -100,7 +118,7 @@ impl Archive {
                 z.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).filter(|n| !n.ends_with('/')).collect()
             }
             Inner::Rar { names, .. } => names.iter().filter(|n| !n.is_empty()).cloned().collect(),
-            Inner::SevenZ { names, .. } => names.clone(),
+            Inner::SevenZ { names, .. } => names.iter().map(|(shown, _)| shown.clone()).collect(),
             Inner::Pdf { pages, .. } => (1..=*pages).map(pdf_page_name).collect(),
         }
     }
@@ -126,11 +144,11 @@ impl Archive {
                 archive.read_member_at(i, None)?.with_context(|| format!("{name} holds no data"))
             }
             Inner::SevenZ { reader, names, solid } => {
-                if !names.iter().any(|n| n == name) {
+                let Some((_, name)) = names.iter().find(|(shown, _)| shown == name) else {
                     bail!("no {name} in the archive");
-                }
+                };
                 let files = &reader.archive().files;
-                let size = files.iter().find(|f| f.name == name).map_or(0, |f| f.size);
+                let size = files.iter().find(|f| &f.name == name).map_or(0, |f| f.size);
                 if size > max {
                     bail!("{name} is too large");
                 }
@@ -147,7 +165,7 @@ impl Archive {
                     })?;
                     *solid = Some(all);
                 }
-                match solid.as_ref().and_then(|all| all.get(name)) {
+                match solid.as_ref().and_then(|all| all.get(name.as_str())) {
                     Some(data) => Ok(data.clone()),
                     None => Ok(reader.read_file(name)?),
                 }
@@ -162,6 +180,24 @@ impl Archive {
             }
         }
     }
+}
+
+/// `names` with each one met before given its place in the archive before
+/// its extension ("p~3.jpg"), so every name reads one file.
+fn unique(names: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    names
+        .enumerate()
+        .map(|(k, n)| {
+            if n.is_empty() || seen.insert(n.clone()) {
+                return n;
+            }
+            match n.rsplit_once('.') {
+                Some((stem, ext)) => format!("{stem}~{k}.{ext}"),
+                None => format!("{n}~{k}"),
+            }
+        })
+        .collect()
 }
 
 /// Reads up to `buf.len()` bytes from the start; a file shorter than that
@@ -192,7 +228,10 @@ fn pdf_page(data: &[u8], k: usize) -> Result<Vec<u8>> {
     if w <= 0.0 || h <= 0.0 {
         bail!("page {} has no size", k + 1);
     }
-    let scale = (PDF_PAGE_PX / w.max(h)).clamp(0.25, 8.0);
+    // The long side PDF_PAGE_PX, the short at least half that: a long strip
+    // drawn by its length alone would be too narrow to read zoomed in.
+    let scale = (PDF_PAGE_PX / w.max(h)).max(PDF_PAGE_PX / 2.0 / w.min(h));
+    let scale = scale.min(PDF_SIDE_MAX / w.max(h)).clamp(0.25, 8.0);
     let px = hayro::render(
         page,
         &RenderCache::new(),

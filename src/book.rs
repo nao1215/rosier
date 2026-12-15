@@ -529,6 +529,12 @@ pub(crate) mod tests {
 
     /// A PDF of `pages` pages, each 100 x 50 pt, red with "rosier" on it.
     pub fn pdf_of(path: &Path, pages: usize) {
+        pdf_sized(path, pages, (100, 50));
+    }
+
+    /// A PDF of `pages` pages, each `size` pt, red with "rosier" on it.
+    pub fn pdf_sized(path: &Path, pages: usize, size: (u32, u32)) {
+        let (w, h) = size;
         let mut objs: Vec<String> = vec![
             "<< /Type /Catalog /Pages 2 0 R >>".into(),
             format!(
@@ -537,16 +543,15 @@ pub(crate) mod tests {
             ),
             {
                 // Red, with "rosier" in white across it.
-                let body = "1 0 0 rg 0 0 100 50 re f 1 1 1 rg BT /F1 16 Tf 24 18 Td (rosier) Tj ET";
+                let body = format!("1 0 0 rg 0 0 {w} {h} re f 1 1 1 rg BT /F1 16 Tf 24 18 Td (rosier) Tj ET");
                 format!("<< /Length {} >>\nstream\n{body}\nendstream", body.len())
             },
         ];
         for _ in 0..pages {
-            objs.push(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 50] /Contents 3 0 R \
+            objs.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Contents 3 0 R \
                  /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>"
-                    .into(),
-            );
+            ));
         }
         let mut out = String::from("%PDF-1.4\n");
         let mut offsets = Vec::new();
@@ -589,6 +594,47 @@ pub(crate) mod tests {
         assert_eq!((page.width(), page.height()), (800, 400), "at most 8 times its size in points");
         assert_eq!(page.get_pixel(400, 200).0, [255, 0, 0]);
         assert!(read(&pdf.join("0004.bmp")).is_err());
+    }
+
+    /// Archives as other tools write them: page names in Shift JIS from an
+    /// old RAR, "\" between folders and Deflate in a 7z.
+    #[test]
+    fn archives_from_other_packers_read_every_page() {
+        let d = dir();
+        let rar = d.path().join("old.cbr");
+        let mut b = rars::Builder::new(rars::ArchiveVersion::Rar29);
+        // 第01話_表紙.jpg and 第01話_本文.jpg in Shift JIS ("表" ends in the
+        // byte of "\\").
+        b.add_bytes(b"\x91\xe601\x98b_\x95\\\x8e\x86.jpg".to_vec(), b"cover".to_vec(), None, None).unwrap();
+        b.add_bytes(b"\x91\xe601\x98b_\x96{\x95\xb6.jpg".to_vec(), b"text".to_vec(), None, None).unwrap();
+        b.write_to_path(&rar, None).unwrap();
+        let names = pages(&rar).unwrap();
+        assert_eq!(names.len(), 2);
+        assert!(names.contains(&"第01話_表紙.jpg".to_string()), "{names:?}");
+        assert_eq!(read(&rar.join("第01話_本文.jpg")).unwrap(), b"text");
+        assert_eq!(read(&rar.join("第01話_表紙.jpg")).unwrap(), b"cover");
+
+        let sz = d.path().join("win.cb7");
+        sevenz_of(&sz, &[("Chapter 1\\001.jpg", b"page")]);
+        assert_eq!(pages(&sz).unwrap(), ["Chapter 1/001.jpg"]);
+        assert_eq!(read(&sz.join("Chapter 1/001.jpg")).unwrap(), b"page");
+
+        let deflate = d.path().join("deflate.cb7");
+        let mut w = sevenz_rust2::ArchiveWriter::create(&deflate).unwrap();
+        w.set_content_methods(vec![sevenz_rust2::EncoderMethod::DEFLATE.into()]);
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("p1.jpg"), Some(&b"deflated"[..])).unwrap();
+        w.finish().unwrap();
+        assert_eq!(read(&deflate.join("p1.jpg")).unwrap(), b"deflated");
+    }
+
+    /// A long strip on one PDF page keeps enough width to read zoomed in.
+    #[test]
+    fn a_long_pdf_strip_is_drawn_wide_enough() {
+        let d = dir();
+        let pdf = d.path().join("strip.pdf");
+        pdf_sized(&pdf, 1, (100, 1500));
+        let page = image::load_from_memory(&read(&pdf.join("0001.bmp")).unwrap()).unwrap();
+        assert!(page.width() >= 800, "{} px wide", page.width());
     }
 
     /// Volumes kept in one archive: each one's pages follow in name order,
