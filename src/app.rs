@@ -1008,7 +1008,13 @@ impl Rosier {
                         let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
                         let Some(e) = next else { return };
                         let d = probe_with_retry(
-                            || crate::mpv::probe_duration(&e.path).ok(),
+                            || {
+                                crate::mpv::probe_duration(&e.path)
+                                    .inspect_err(|err| {
+                                        log::warn!("could not read the length of {}: {err:#}", e.path.display())
+                                    })
+                                    .ok()
+                            },
                             || std::thread::sleep(PROBE_RETRY),
                         );
                         if one_tx.send((e.id, d)).await.is_err() {
