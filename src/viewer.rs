@@ -901,6 +901,9 @@ impl Rosier {
     }
 
     fn step_pane(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
+        // The page a book is left at is noted before the step, which can
+        // take the pane on to another item before the next tick would.
+        self.note_book_pages(crate::app::now_secs());
         let p = &mut self.panes[ix];
         // Set by the slideshow just before; any other step is the user's.
         p.auto_step = std::mem::take(&mut p.auto_step_next);
@@ -969,6 +972,7 @@ impl Rosier {
     /// first or last page of its book; in vertical scroll, the top or the
     /// end of the column.
     pub(crate) fn go_to_end(&mut self, ix: usize, end: bool, cx: &mut Context<Self>) {
+        self.note_book_pages(crate::app::now_secs());
         let p = &mut self.panes[ix];
         p.auto_step = std::mem::take(&mut p.auto_step_next);
         p.glide_stopped = false;
@@ -1041,15 +1045,28 @@ impl Rosier {
                 // The pages are listed off the UI thread first.
                 p.book = None;
                 p.layout = None;
+                p.resumed = false;
                 return false;
             }
             let layout = self.lib.layouts.get(&entry.path).copied().unwrap_or_default();
             p.layout = Some(layout);
             let n = p.book.as_ref().map_or(0, |(_, v)| v.len());
+            // Entered at its start (not stepped back into from its end):
+            // where reading stopped last time.
+            if !p.resumed {
+                if p.page == 0
+                    && let Some(r) = self.lib.resume_page(i).filter(|&r| r < n)
+                {
+                    p.page = r;
+                    p.scroll = 0.0;
+                }
+                p.resumed = true;
+            }
             p.page = layout.view_start(p.page.min(n.saturating_sub(1)));
         } else {
             p.book = None;
             p.page = 0;
+            p.resumed = false;
             // The pane's own book view, kept across folders; else the one
             // remembered for this folder.
             p.layout = p.folder_layout.or_else(|| entry.path.parent().and_then(|d| self.lib.layouts.get(d)).copied());
@@ -1375,6 +1392,17 @@ impl Rosier {
             }
         }
         Some((cw, pages))
+    }
+
+    /// Whether pane `ix`'s column is scrolled to its end: it can go no
+    /// further down, though its last row may sit below a row at the top.
+    pub(crate) fn strip_at_end(&self, ix: usize) -> bool {
+        let Some((rows, row, _, pw)) = self.strip_rows(ix) else { return false };
+        let p = &self.panes[ix];
+        let pos = crate::strip::Pos { top: row, offset: p.scroll };
+        let (after, stopped) =
+            crate::strip::scroll(pos, 1.0, rows.len(), p.rect.3, |r| self.row_height(ix, rows[r], pw));
+        stopped && after.top == pos.top && after.offset <= pos.offset
     }
 
     /// Scrolls pane `ix`'s column by `dy` pixels (down when positive).

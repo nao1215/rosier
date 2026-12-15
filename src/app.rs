@@ -124,7 +124,7 @@ fn no_backdrop() -> bool {
     false
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
@@ -139,6 +139,12 @@ pub enum Screen {
 /// Where the chosen display language is kept: beside the library database.
 pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
     db_path.with_file_name("lang")
+}
+
+/// The first page of the last view of a book of `n` pages laid out as
+/// `l`: its last spread or page, or in vertical scroll its last row.
+fn book_last(l: crate::book::Layout, n: usize) -> usize {
+    if l.vertical { l.rows_in(n, &|_| false).last().copied().unwrap_or(0) } else { l.view_start(n.saturating_sub(1)) }
 }
 
 /// The file pane `p` shows.
@@ -732,6 +738,7 @@ impl Rosier {
                 }
             }
         }
+        self.note_book_pages(now);
         if self.ticks.is_multiple_of(25) {
             self.save_watch();
         }
@@ -972,6 +979,27 @@ impl Rosier {
             if pos > 0.5
                 && let Some((id, w)) = self.lib.record(i, pos, dur, now)
             {
+                self.watch_unsaved.insert(id, w);
+            }
+        }
+        self.note_book_pages(now);
+    }
+
+    /// Takes note of the page each open book is at, to open it there next
+    /// time: only once its remembered page was applied, so that one is not
+    /// lost before it shows.
+    pub(crate) fn note_book_pages(&mut self, now: i64) {
+        for ix in 0..self.panes.len() {
+            let p = &self.panes[ix];
+            let (Some((b, pages)), Some(l)) = (&p.book, p.layout) else { continue };
+            if !p.resumed {
+                continue;
+            }
+            let (b, n, page) = (*b, pages.len(), p.page);
+            // In vertical scroll the column's end can leave a row before the
+            // last at the top: scrolled to the end, it was read through.
+            let last = if l.vertical && self.strip_at_end(ix) { page } else { book_last(l, n) };
+            if let Some((id, w)) = self.lib.record_page(b, page, n, last, now) {
                 self.watch_unsaved.insert(id, w);
             }
         }

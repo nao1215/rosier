@@ -1443,6 +1443,164 @@ fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].page), 0);
 }
 
+/// A book opens where reading stopped, saved for the next start; from the
+/// cover or read to its end, it opens at the cover. Turning pages in it,
+/// Home too, is never taken back to that page.
+#[gpui::test]
+fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
+    crate::book::tests::zip_of(&dir.join("b.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
+    let b = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
+    let open = |h: &mut Harness, k: usize| {
+        h.update(|r, cx| r.play_in_pane(0, k, cx));
+        assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == k).then_some(())).is_some());
+        h.read(|r| r.panes[0].page)
+    };
+    assert_eq!(open(&mut h, a), 0, "never read: the cover");
+    // The cover, then 2-3, then 4-5 (pages 1 and 3 from 0).
+    h.keys("left left");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), Some(3));
+    assert_eq!(h.read(|r| r.lib.continue_entries()), vec![a], "listed to go on with");
+    assert_eq!(open(&mut h, b), 0, "another book: its own cover");
+    assert_eq!(open(&mut h, a), 3, "back in the first: where reading stopped");
+    // Saved for the next start.
+    let db = h.read(|r| r.db_path.clone());
+    let id = h.read(|r| r.lib.entries[a].id);
+    h.update(|r, _| r.save_watch());
+    let saved = h.wait_for(|_| {
+        let w = crate::db::watch(&crate::db::open(&db).ok()?).ok()?.get(&id).copied()?;
+        (w.position == 3.0 && w.duration == Some(6.0)).then_some(())
+    });
+    assert!(saved.is_some(), "the page and the page count are in the database");
+    // Home in the book stays at the cover, and the book opens there again.
+    h.keys("home");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| (r.panes[0].page, r.lib.resume_page(a))), (0, None));
+    assert_eq!(open(&mut h, b), 0);
+    assert_eq!(open(&mut h, a), 0);
+    // Read to the last spread: done, it starts over and leaves the list.
+    h.keys("left left");
+    h.update(|r, cx| r.tick(cx));
+    h.keys("end");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), None);
+    assert!(h.read(|r| r.lib.continue_entries().is_empty()));
+}
+
+/// A file added in front of an open book moves the book along the library;
+/// Home in it still goes to the cover, and the page kept is not put back.
+#[gpui::test]
+fn home_in_a_book_moved_by_a_rescan_stays_at_the_cover(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::book::tests::zip_of(&dir.join("m.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let path = dir.join("m.cbz").canonicalize().unwrap();
+    let b = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, b, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == b).then_some(())).is_some());
+    h.keys("left left");
+    h.update(|r, cx| r.tick(cx));
+    picture(&dir.join("a.jpg"), 40, 40, 1);
+    h.update(|r, cx| r.rescan(cx));
+    let moved = h.wait_for(|r| r.lib.find(&path).filter(|&k| k != b)).unwrap();
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].book.as_ref().map(|(o, _)| *o)), Some(moved));
+    h.keys("home");
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].page), 0, "Home goes to the cover");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(moved)), None, "and the cover is what is kept");
+}
+
+/// End and at once on past the book, before a tick: it was read through.
+#[gpui::test]
+fn a_book_left_at_once_from_its_end_counts_as_read(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
+    crate::book::tests::zip_of(&dir.join("b.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    h.keys("left");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), Some(1));
+    h.keys("end left");
+    assert_ne!(h.read(|r| r.panes[0].current()), Some(a), "on to the next book");
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), None, "read through");
+}
+
+/// Stepping back into a book from the next item lands on its last page,
+/// not on the page reading stopped at.
+#[gpui::test]
+fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
+    crate::book::tests::zip_of(&dir.join("b.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
+    let b = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    h.keys("left");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), Some(1));
+    h.update(|r, cx| r.play_in_pane(0, b, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == b).then_some(())).is_some());
+    // Right (back, reading right to left) from b's cover: a's last spread.
+    h.keys("right");
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.panes[0].page), 5);
+}
+
 #[gpui::test]
 fn a_tall_page_in_vertical_scroll_is_decoded_again_at_its_real_shape(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

@@ -1,0 +1,154 @@
+# A book opens where reading stopped: back in the library its tile shows how
+# far it was read and "Continue watching" lists it; opened again, and after
+# a restart, it is at the same spread. Read to its end, in pages or in
+# vertical scroll, it leaves the list. The library is copied into the
+# scenario's folder, so a file can be added in front of the book.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: bookresume
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    # The book first in the grid, a picture after it.
+    - path: lib/m/vol1.cbz
+      from: library/volumes/vol1.cbz
+    - path: lib/x.jpg
+      from: library/pic_03.jpg
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: book-resume
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      # The cover, then two spreads on (read right to left).
+      - key: left
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: two-spreads-on
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The selection's frame covers a tile's bottom edge: the picture
+      # after the book is chosen, so the book's bar shows.
+      - key: right
+      - shot: library-reading
+      - key: left
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: reopened
+      # A spread back, and rosier quits right away: that spread is kept.
+      - key: right
+      - restart: {}
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 6500ms}
+      - shot: after-restart
+
+  # A file added in front of the book while it is read moves the book along
+  # the library. Home still goes to the cover: the spread reading stopped
+  # at is not put back.
+  - name: book-resume-file-added
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      - key: left
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - exec: {command: 'cp lib/x.jpg lib/a.jpg', shell: true}
+      - wait: {delay: 5s}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 6500ms}
+      - shot: home-after-file-added
+
+  # End, and at once on past the book: it was read to its end, so it is
+  # not listed to go on with and its tile has no bar.
+  - name: book-resume-read-through
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: end
+        after_input: false
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: library-read-through
+
+  # Vertical scroll to the end of the column: read to its end too.
+  - name: book-resume-vertical-end
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The book menu on the top bar: Vertical scroll.
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - click: [674, "${top} + 30"]
+      - wait: {delay: 500ms}
+      - click: [680, "${top} + 177"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # A narrow column: the last page is shorter than the pane, so at the
+      # end the row before it is still at the top.
+      - wheel: [640, 400, 1]
+        mods: [ctrl]
+      - wheel: [640, 400, 1]
+        mods: [ctrl]
+      - wheel: [640, 400, 1]
+        mods: [ctrl]
+      - wheel: [640, 400, 1]
+        mods: [ctrl]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: pagedown
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: end
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: vertical-end
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [900, 12]
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: right
+      - shot: library-vertical-end

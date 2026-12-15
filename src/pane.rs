@@ -220,6 +220,10 @@ pub struct Pane {
     /// First page of the view on screen, in `book`; `usize::MAX` asks for
     /// the last view (stepping back into a book).
     pub page: usize,
+    /// Whether the open book's remembered page has been applied since it
+    /// was entered: turning pages in it (Home too) is not taken back there.
+    /// A flag, not the book's entry index, which a rescan can move.
+    pub resumed: bool,
     /// The item on screen came from the slideshow (it fades in); one the
     /// user stepped to shows at once. `auto_step_next` marks the coming step.
     pub auto_step: bool,
@@ -365,6 +369,7 @@ impl Pane {
             folder_layout: None,
             book: None,
             page: 0,
+            resumed: false,
             has_motion: false,
             motion: None,
             motion_frame: None,
@@ -573,6 +578,7 @@ impl Pane {
     pub fn jump(&mut self, pos: usize) {
         self.pos = pos;
         self.page = 0;
+        self.resumed = false;
         self.upcoming = None;
         self.forget_shuffle_history();
         self.auto_step = false;

@@ -86,7 +86,7 @@ More from the same machine:
 | Pictures | JPEG (also .jfif, .jpe), PNG, GIF and WebP (animated), BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, camera RAW (CR2, NEF, ARW, DNG: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant. AVIF, HEIC and JPEG XL are read through libmpv, as videos are |
 | Books | Comic archives (ZIP, CBZ) and picture EPUBs with JPEG, PNG, GIF, WebP, BMP or TIFF (.tif) pages: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too |
 | Video | MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters |
-| Picks up where you left off | Panes, library view, and where you stopped in each video (Continue watching; near the start or the end, it starts over) |
+| Picks up where you left off | Panes, library view, where you stopped in each video, and the page you reached in each book (Continue watching; near the start or the end, it starts over) |
 | Library | Sort by name, date taken, date modified or size; favorites, stars (1 to 5), hidden folders and files, new files appear while it runs, drag and drop |
 | Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
 
