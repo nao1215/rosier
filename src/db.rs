@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS hidden_item (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE
 );
 -- What rosier knows about each video: its length (read once in the
--- background, for the tiles) and where the user stopped watching it.
+-- background, for the tiles) and where the user stopped watching it. For a
+-- book, its page count and the first page shown where the user stopped.
 CREATE TABLE IF NOT EXISTS watch (
     item_id  INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
     duration REAL,
@@ -188,8 +189,9 @@ fn blob_path(b: Vec<u8>) -> PathBuf {
     PathBuf::from(unsafe { std::ffi::OsString::from_encoded_bytes_unchecked(b) })
 }
 
-/// A video's length and where playback stopped. `position` 0 means from
-/// the start (never watched, or watched to the end).
+/// A video's length and where playback stopped, in seconds; for a book,
+/// its page count and the page reading stopped at (counted from 0).
+/// `position` 0 means from the start (never watched or read, or finished).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Watch {
     pub duration: Option<f64>,

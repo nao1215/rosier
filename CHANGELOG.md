@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A book opens where you stopped reading it, also after rosier restarts. Its tile shows how far you read, and "Continue watching" lists it with the videos you stopped part way. A book you closed on its cover, or read to its last spread or page (in vertical scroll, to the end of the column), opens at the cover again. Stepping back into a book from the next one still lands on its last page.
+
 ### Changed
 
 - Going back to the library from the viewer selects the file the viewer showed last and scrolls to it. Until now the selection stayed on the file you opened, so after moving on with the arrow keys, Enter opened that first file again instead of the one you had reached.

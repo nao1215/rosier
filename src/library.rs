@@ -197,7 +197,8 @@ pub struct Library {
     pub ratings: HashMap<i64, u8>,
     /// When pictures were taken (0: no date in the file), by item id.
     pub taken: HashMap<i64, i64>,
-    /// Length and stopping point of videos, by item id.
+    /// Length and stopping point of videos, and page count and page
+    /// reached of books, by item id.
     pub watch: HashMap<i64, Watch>,
     /// Seconds watched in each of `HEAT_BINS` stretches of a video, by item
     /// id: parts watched again stand out.
@@ -467,6 +468,33 @@ impl Library {
         Some((id, *w))
     }
 
+    /// The page to open book entry `i` at: where reading stopped, unless
+    /// that was the first page or the book was read to its end.
+    pub fn resume_page(&self, i: usize) -> Option<usize> {
+        let w = self.watch.get(&self.entries.get(i)?.id)?;
+        (w.position >= 1.0).then_some(w.position as usize)
+    }
+
+    /// Notes that book entry `i` of `pages` pages shows `page` first, where
+    /// `last` is the first page of its last view. On the first page nothing
+    /// is kept; on the last view it counts as read and opens at its start
+    /// next time. Returns the item id and what to save, when that changed.
+    pub fn record_page(&mut self, i: usize, page: usize, pages: usize, last: usize, now: i64) -> Option<(i64, Watch)> {
+        if pages == 0 {
+            return None;
+        }
+        let id = self.entries.get(i)?.id;
+        let w = self.watch.entry(id).or_default();
+        let position = if page >= last { 0.0 } else { page as f64 };
+        if w.position == position && (position == 0.0 || w.duration == Some(pages as f64)) {
+            return None;
+        }
+        w.duration = Some(pages as f64);
+        w.position = position;
+        w.at = now;
+        Some((id, *w))
+    }
+
     /// Adds `secs` of playback at `pos` of `dur` seconds to entry `i`'s
     /// watch profile. Returns the item id.
     pub fn add_watched(&mut self, i: usize, pos: f64, dur: f64, secs: f64) -> Option<i64> {
@@ -517,7 +545,8 @@ impl Library {
             .collect()
     }
 
-    /// Videos stopped part way, the most recently watched first.
+    /// Videos and books stopped part way, the most recently watched or
+    /// read first.
     pub fn continue_entries(&self) -> Vec<usize> {
         let mut v: Vec<(i64, usize)> = self
             .watch
@@ -648,6 +677,30 @@ pub(crate) mod tests {
         assert_eq!(lib.resume_at(clip), None);
         assert_eq!(ids(&lib, &lib.continue_entries()), vec![3]);
         assert_eq!(lib.record(clip, 0.5, 600.0, 5), None, "nothing new to save");
+    }
+
+    #[test]
+    fn books_open_where_reading_stopped_unless_at_either_end() {
+        let sources = vec![Source { id: 1, path: "/b".into() }];
+        let items = vec![entry(6, "/b/vol1.cbz", Kind::Book, 60, 6), entry(7, "/b/vol2.cbz", Kind::Book, 60, 7)];
+        let index = Index::build(&sources, items);
+        let mut lib = Library::default();
+        lib.replace(sources, index, Vec::new(), Vec::new());
+        let book = lib.find(Path::new("/b/vol1.cbz")).unwrap();
+        assert_eq!(lib.record_page(book, 0, 20, 19, 1), None, "the cover is not kept");
+        assert_eq!(lib.resume_page(book), None);
+        let (id, w) = lib.record_page(book, 7, 20, 19, 2).unwrap();
+        assert_eq!((id, w.position, w.duration, w.at), (6, 7.0, Some(20.0), 2));
+        assert_eq!(lib.resume_page(book), Some(7));
+        assert_eq!(lib.progress(book), Some(0.35), "the tile's bar runs as far as the page");
+        assert_eq!(lib.record_page(book, 7, 20, 19, 3), None, "the same page again: nothing new to save");
+        assert_eq!(ids(&lib, &lib.continue_entries()), vec![6], "a book read part way is listed to go on with");
+        // The last view (a spread starting at 19, or 18 and 19): read to the end.
+        let (_, w) = lib.record_page(book, 19, 20, 19, 4).unwrap();
+        assert_eq!(w.position, 0.0);
+        assert_eq!(lib.resume_page(book), None);
+        assert!(lib.continue_entries().is_empty());
+        assert_eq!(lib.record_page(book, 3, 0, 0, 5), None, "a book with no pages is not kept");
     }
 
     #[test]
