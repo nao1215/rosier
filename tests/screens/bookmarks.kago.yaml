@@ -60,6 +60,9 @@ scenarios:
       - move: ["${ribbon_x}", "${top} + 16"]
       - wait: {delay: 300ms}
       - click: ["${ribbon_x}", "${top} + 16"]
+      # The pointer moves off the ribbon, whose tooltip shows in some runs
+      # and not others, and stays over the pages to keep the bars out.
+      - move: [640, 400]
       - wait: {delay: 500ms}
       - shot: marked
       - move: [900, 12]
