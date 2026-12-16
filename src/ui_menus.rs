@@ -111,6 +111,16 @@ impl Rosier {
                 },
             ))
         });
+        // Pages without their margins, in every book: not in vertical scroll,
+        // where the pages keep their own shape.
+        let crop = cur.is_some_and(|l| !l.vertical).then(|| {
+            menu_row(format!("book.crop-{ix}").into(), t("book.crop").to_string(), self.crop_margins).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.book_menu = None;
+                    this.toggle_crop(cx);
+                }),
+            )
+        });
         self.menu_panel("book-menu", ix, 220.0, true, cx, |this| this.book_menu = None)
             .children(rows.into_iter().map(|(key, on, layout)| {
                 menu_row(format!("{key}-{ix}").into(), t(key).to_string(), on).on_click(cx.listener(
@@ -120,6 +130,7 @@ impl Rosier {
                     },
                 ))
             }))
+            .children(crop)
             .children(shift)
             .children(self.bookmark_rows(ix, cx))
             .into_any_element()

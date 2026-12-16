@@ -179,6 +179,7 @@ book-comic = 만화 (표지 단독)
 book-vertical = 세로 스크롤
 book-rtl = 오른쪽에서 왼쪽
 book-ltr = 왼쪽에서 오른쪽
+book-crop = 여백 자르기
 book-shift = 두 쪽 묶음을 한 쪽 밀기
 bookmarks-page = { $n }쪽
 bookmarks-remove = 책갈피 삭제

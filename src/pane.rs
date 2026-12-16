@@ -276,7 +276,7 @@ pub struct StripPage {
 }
 
 /// A book view's pages, direction and decode size.
-pub type BookKey = (Vec<PathBuf>, bool, u32);
+pub type BookKey = (Vec<PathBuf>, bool, u32, bool);
 
 /// Requests from a removed pane must never match a new pane in its slot.
 fn next_generation() -> u64 {
@@ -1390,7 +1390,7 @@ mod tests {
                 p.frame = Some(frame.clone());
                 let mut keep = |r: Ready| {
                     if books {
-                        p.keep_book_ready((vec![PathBuf::from(r.entry.to_string())], false, 1), r)
+                        p.keep_book_ready((vec![PathBuf::from(r.entry.to_string())], false, 1, false), r)
                     } else {
                         p.keep(r)
                     }
@@ -1420,7 +1420,7 @@ mod tests {
         let frame = shown.image.clone();
         p.frame = Some(frame.clone());
         p.keep(shown);
-        p.keep_book_ready((vec![], false, 1), Ready { image: frame.clone(), ..ready(0) });
+        p.keep_book_ready((vec![], false, 1, false), Ready { image: frame.clone(), ..ready(0) });
         let other = ready(1);
         let other_image = other.image.clone();
         p.keep(other);

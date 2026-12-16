@@ -183,6 +183,7 @@ book-comic = Комикс (обложка отдельно)
 book-vertical = Вертикальная прокрутка
 book-rtl = Справа налево
 book-ltr = Слева направо
+book-crop = Обрезать поля
 book-shift = Сдвинуть пары на страницу
 bookmarks-page = Страница { $n }
 bookmarks-remove = Убрать закладку

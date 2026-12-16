@@ -10,6 +10,7 @@ mod book;
 mod cli;
 #[cfg(test)]
 mod corrupt_tests;
+mod crop;
 mod db;
 mod decoder;
 mod desktop;

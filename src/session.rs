@@ -22,6 +22,8 @@ pub struct Session {
     pub fade: bool,
     /// Zooming or panning one pane does the same in the others.
     pub sync_view: bool,
+    /// Book pages are shown without their margins.
+    pub crop_margins: bool,
     pub split: usize,
     pub split_side: bool,
     /// The player was on screen (not the library).
@@ -84,6 +86,9 @@ impl Session {
         put("fade", if self.fade { "1" } else { "0" });
         if self.sync_view {
             put("sync-view", "1");
+        }
+        if self.crop_margins {
+            put("crop-margins", "1");
         }
         put("split", &self.split.to_string());
         put("side", if self.split_side { "1" } else { "0" });
@@ -162,6 +167,7 @@ impl Session {
                 ("sidebar", v) => s.sidebar = v == "1",
                 ("fade", v) => s.fade = v == "1",
                 ("sync-view", v) => s.sync_view = v == "1",
+                ("crop-margins", v) => s.crop_margins = v == "1",
                 ("split", v) => s.split = v.parse().ok().filter(|n| [1, 2, 4].contains(n)).unwrap_or(s.split),
                 ("side", v) => s.split_side = v == "1",
                 ("player", v) => s.in_player = v == "1",
@@ -268,6 +274,7 @@ mod tests {
             sidebar: true,
             fade: true,
             sync_view: false,
+            crop_margins: false,
             split: 1,
             split_side: false,
             in_player: false,
@@ -319,6 +326,7 @@ mod tests {
             sidebar: false,
             fade: false,
             sync_view: true,
+            crop_margins: true,
             split: 2,
             split_side: true,
             in_player: true,

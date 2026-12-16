@@ -182,6 +182,7 @@ book-comic = Cómic (portada sola)
 book-vertical = Desplazamiento vertical
 book-rtl = De derecha a izquierda
 book-ltr = De izquierda a derecha
+book-crop = Recortar los márgenes
 book-shift = Desplazar los pares una página
 bookmarks-page = Página { $n }
 bookmarks-remove = Quitar marcador

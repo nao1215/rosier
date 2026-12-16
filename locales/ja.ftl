@@ -179,6 +179,7 @@ book-comic = 漫画（表紙は単独）
 book-vertical = 縦スクロール
 book-rtl = 右開き
 book-ltr = 左開き
+book-crop = 余白を切る
 book-shift = 見開きを 1 ページずらす
 bookmarks-page = { $n } ページ
 bookmarks-remove = 栞を外す

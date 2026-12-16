@@ -182,6 +182,7 @@ book-comic = Comic (Cover einzeln)
 book-vertical = Vertikal scrollen
 book-rtl = Von rechts nach links
 book-ltr = Von links nach rechts
+book-crop = Ränder abschneiden
 book-shift = Seitenpaare um eine Seite verschieben
 bookmarks-page = Seite { $n }
 bookmarks-remove = Lesezeichen entfernen

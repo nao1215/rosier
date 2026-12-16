@@ -179,6 +179,7 @@ book-comic = 漫画（封面单独）
 book-vertical = 竖向滚动
 book-rtl = 从右到左
 book-ltr = 从左到右
+book-crop = 裁掉页边
 book-shift = 双页错开一页
 bookmarks-page = 第 { $n } 页
 bookmarks-remove = 移除书签

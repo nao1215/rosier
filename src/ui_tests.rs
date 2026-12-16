@@ -1759,6 +1759,37 @@ fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut Tes
     assert_eq!(h.read(|r| r.panes[0].page), 5);
 }
 
+/// "Crop margins" shows a book's pages without their plain border, and
+/// with it again when switched off.
+#[gpui::test]
+fn crop_margins_shows_pages_without_their_border(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    // 200 x 300, white around a dark block from (20, 30) to (180, 270).
+    let mut img = image::RgbImage::from_pixel(200, 300, image::Rgb([250, 250, 250]));
+    for y in 30..270 {
+        for x in 20..180 {
+            img.put_pixel(x, y, image::Rgb([30, 30, 60]));
+        }
+    }
+    let mut page = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png).unwrap();
+    let path = dir.join("one.cbz");
+    crate::book::tests::zip_of(&path, &[("1.png", &page)]);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    let full = |h: &mut Harness, want: (u32, u32)| h.wait_for(|r| (r.panes[0].full == want).then_some(())).is_some();
+    assert!(full(&mut h, (200, 300)), "the whole page");
+    h.update(|r, cx| r.toggle_crop(cx));
+    assert!(full(&mut h, (160, 240)), "the page without its border");
+    assert!(h.read(|r| r.session().crop_margins), "kept with the session");
+    h.update(|r, cx| r.toggle_crop(cx));
+    assert!(full(&mut h, (200, 300)), "whole again");
+}
+
 /// Past the last page of a book, the next volume of its folder by name,
 /// whatever order the list is in; past the first page, the one before.
 #[gpui::test]
@@ -3827,7 +3858,7 @@ fn regression_manual_pages_evict_only_unowned_frames(cx: &mut TestAppContext) {
         let cached = ready_color(0, 30);
         let id = cached.image.id;
         r.panes[0].frame = Some(cached.image.clone());
-        r.panes[0].book_ready.push(((vec![], false, 1280), cached));
+        r.panes[0].book_ready.push(((vec![], false, 1280, false), cached));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.show_ready(0, ready_color(0, 40), cx);
         id
@@ -3857,7 +3888,7 @@ fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
         });
         p.ready.push(crate::pane::Ready { image: images[7].clone(), ..ready_color(0, 0) });
         p.book_ready
-            .push(((vec![], false, 1280), crate::pane::Ready { image: images[8].clone(), ..ready_color(0, 0) }));
+            .push(((vec![], false, 1280, false), crate::pane::Ready { image: images[8].clone(), ..ready_color(0, 0) }));
         p.ready.push(crate::pane::Ready { image: images[0].clone(), ..ready_color(1, 0) });
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.set_split(1, cx);
@@ -4186,7 +4217,7 @@ fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
         let p = &mut r.panes[0];
         p.fade_from = Some((fading.image.clone(), Instant::now()));
         p.ready.push(fading);
-        p.book_ready.push(((vec![], false, 1280), unused));
+        p.book_ready.push(((vec![], false, 1280, false), unused));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         crate::render_images::drop_images(p.clear_ready(), cx);
         ids

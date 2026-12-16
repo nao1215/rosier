@@ -80,8 +80,8 @@ impl Early {
 }
 
 /// What a decoded book view shows: its pages, direction and size.
-pub(crate) fn book_key(pages: &[crate::media::Entry], rtl: bool, long: u32) -> crate::pane::BookKey {
-    (pages.iter().map(|e| e.path.clone()).collect(), rtl, long)
+pub(crate) fn book_key(pages: &[crate::media::Entry], rtl: bool, long: u32, crop: bool) -> crate::pane::BookKey {
+    (pages.iter().map(|e| e.path.clone()).collect(), rtl, long, crop)
 }
 
 impl Rosier {
@@ -367,7 +367,8 @@ impl Rosier {
         let Some((pages, rtl)) = self.book_view(ix) else { return false };
         let long = page_long(&self.panes[ix], pages.len());
         self.panes[ix].shown = None;
-        let key = book_key(&pages, rtl, long);
+        let crop = self.crop_margins;
+        let key = book_key(&pages, rtl, long, crop);
         if let Some(r) = self.panes[ix].take_book_ready(&key) {
             self.show_ready(ix, r, cx);
             self.panes[ix].shown = None;
@@ -375,7 +376,7 @@ impl Rosier {
             return true;
         }
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long) }).await;
+            let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long, crop) }).await;
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 let ix = this.pane_of(generation).unwrap_or(usize::MAX);
@@ -570,6 +571,18 @@ impl Rosier {
         }
         self.update_detail(ix, cx);
         self.mirror_view(ix, cx);
+        cx.notify();
+    }
+
+    /// "Crop margins" in the book menu: book pages are shown without the
+    /// plain border around them, or with it again, in every pane.
+    pub(crate) fn toggle_crop(&mut self, cx: &mut Context<Self>) {
+        self.crop_margins = !self.crop_margins;
+        for ix in 0..self.panes.len() {
+            if self.panes[ix].layout.is_some() {
+                self.load_current(ix, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -777,12 +790,13 @@ impl Rosier {
         let entry = self.lib.entries[i].clone();
         // In book view the pages on screen are decoded again, side by side.
         let pages = self.book_view(ix);
+        let crop = self.crop_margins;
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
                     match pages {
-                        Some((pages, rtl)) => decode_pages(&pages, rtl, need).map(|r| r.image),
+                        Some((pages, rtl)) => decode_pages(&pages, rtl, need, crop).map(|r| r.image),
                         None => thumb::decode_image(&entry, need)
                             .and_then(|d| render_decoded(d).ok_or_else(|| anyhow::anyhow!("cannot draw"))),
                     }
@@ -1483,13 +1497,14 @@ impl Rosier {
         let Some(next) = layout.step_in(start, 1, n, &self.alone(ix)) else { return };
         let Some((pages, rtl)) = self.book_view_at(ix, next) else { return };
         let long = page_long(p, pages.len());
-        let key = book_key(&pages, rtl, long);
+        let crop = self.crop_margins;
+        let key = book_key(&pages, rtl, long, crop);
         if p.book_ready.iter().any(|(k, _)| *k == key) {
             return;
         }
         let generation = p.generation;
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long) }).await;
+            let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long, crop) }).await;
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 let ix = this.pane_of(generation).unwrap_or(usize::MAX);

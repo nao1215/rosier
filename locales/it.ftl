@@ -182,6 +182,7 @@ book-comic = Fumetto (copertina da sola)
 book-vertical = Scorrimento verticale
 book-rtl = Da destra a sinistra
 book-ltr = Da sinistra a destra
+book-crop = Ritaglia i margini
 book-shift = Sposta le coppie di una pagina
 bookmarks-page = Pagina { $n }
 bookmarks-remove = Rimuovi segnalibro

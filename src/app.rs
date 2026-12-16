@@ -258,6 +258,8 @@ pub struct Rosier {
     /// Zooming or panning one pane does the same in the others showing a
     /// picture (Y, or the link in the toolbar), to compare them side by side.
     pub(crate) sync_view: bool,
+    /// Book pages are shown without their margins (the book menu).
+    pub(crate) crop_margins: bool,
     /// Split pane waiting for the user to pick something in the grid.
     pub(crate) picking_for: Option<usize>,
 
@@ -454,6 +456,7 @@ impl Rosier {
             book_menu: None,
             bookmark_thumbs: HashMap::new(),
             sync_view: false,
+            crop_margins: false,
             reading_taken: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
@@ -560,6 +563,7 @@ impl Rosier {
             sidebar: self.sidebar_visible,
             fade: self.fade,
             sync_view: self.sync_view,
+            crop_margins: self.crop_margins,
             split: self.split,
             split_side: self.split_side,
             in_player: self.screen == Screen::Split,
@@ -595,6 +599,7 @@ impl Rosier {
         self.sidebar_visible = s.sidebar;
         self.fade = s.fade;
         self.sync_view = s.sync_view;
+        self.crop_margins = s.crop_margins;
         self.split = s.split;
         self.split_side = s.split_side;
         self.panes = (0..s.split).map(|_| Pane::empty()).collect();

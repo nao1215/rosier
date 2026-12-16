@@ -189,7 +189,7 @@ pub fn reset(p: &mut Pane) {
     p.trace = PaneTrace::default();
 }
 pub fn decoded(r: &mut Rosier, ix: usize, ready: &Ready) {
-    let book = r.book_view(ix).map(|(pages, rtl)| crate::viewer::book_key(&pages, rtl, ready.long));
+    let book = r.book_view(ix).map(|(pages, rtl)| crate::viewer::book_key(&pages, rtl, ready.long, r.crop_margins));
     let p = &mut r.panes[ix];
     p.trace.generation = Some(p.generation);
     p.trace.book = book;
@@ -255,7 +255,7 @@ fn spread_ready(p: &Pane, key: &BookKey) -> bool {
     p.frame.is_some()
         && p.trace.complete
         && p.trace.generation == Some(p.generation)
-        && p.trace.book.as_ref().is_some_and(|k| k.0 == key.0 && k.1 == key.1 && p.trace.long >= key.2)
+        && p.trace.book.as_ref().is_some_and(|k| k.0 == key.0 && k.1 == key.1 && k.3 == key.3 && p.trace.long >= key.2)
 }
 
 pub fn settled(r: &Rosier) -> bool {
@@ -299,7 +299,7 @@ pub fn settled(r: &Rosier) -> bool {
                 });
         }
         if let Some((pages, rtl)) = r.book_view(ix) {
-            let key = crate::viewer::book_key(&pages, rtl, crate::viewer::page_long(p, pages.len()));
+            let key = crate::viewer::book_key(&pages, rtl, crate::viewer::page_long(p, pages.len()), r.crop_margins);
             return spread_ready(p, &key);
         }
         match r.lib.entries[i].kind {
@@ -398,7 +398,7 @@ mod tests {
     fn a_spread_must_match_every_page_and_direction() {
         let mut p = Pane::empty();
         p.frame = crate::render_images::to_render_image(crate::turbo::Bgra { width: 2, height: 1, pixels: vec![0; 8] });
-        let key = (vec!["one.jpg".into(), "two.jpg".into()], true, 800);
+        let key = (vec!["one.jpg".into(), "two.jpg".into()], true, 800, false);
         p.trace.book = Some(key.clone());
         p.trace.long = 800;
         p.trace.generation = Some(p.generation);
@@ -413,6 +413,9 @@ mod tests {
         next = key.clone();
         next.2 = 801;
         assert!(!spread_ready(&p, &next));
+        next = key.clone();
+        next.3 = true;
+        assert!(!spread_ready(&p, &next), "cropped is another spread");
         p.trace.complete = false;
         assert!(!spread_ready(&p, &key));
     }
