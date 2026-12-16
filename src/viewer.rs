@@ -933,8 +933,10 @@ impl Rosier {
         let Some(mode) = p.sphere else { return };
         if let Some(v) = &p.video {
             let (w, h) = sphere_size(p.px_size);
-            let filter = crate::sphere::video_filter(mode, p.sphere_view, w, h);
-            v.turn_sphere(&filter, &crate::sphere::angles(p.sphere_view, w, h), p.paused);
+            // The whole filter is set again: v360 takes its angles as
+            // commands one at a time, each turning from where the last left
+            // the camera, so absolute angles sent as commands do not add up.
+            v.set_sphere(Some(&crate::sphere::video_filter(mode, p.sphere_view, w, h)));
             return;
         }
         self.update_sphere(ix, cx);

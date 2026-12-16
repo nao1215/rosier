@@ -219,23 +219,6 @@ impl Video {
         }
     }
 
-    /// Turns the camera of a video shown as a sphere. While it plays the
-    /// angles go to the filter as it runs; paused, the filter is set anew
-    /// (a command alone would wait for the next frame).
-    pub fn turn_sphere(&self, filter: &str, angles: &[(&str, String)], paused: bool) {
-        if !paused {
-            let sent = angles.iter().all(|(name, value)| {
-                self.player.command(&["vf-command", crate::sphere::LABEL, *name, value.as_str()]).is_ok()
-            });
-            if sent {
-                self.filters.lock().unwrap_or_else(|e| e.into_inner()).sphere = Some(filter.to_string());
-                return;
-            }
-        }
-        // Paused, or an FFmpeg whose v360 takes no commands: set it whole.
-        self.set_sphere(Some(filter));
-    }
-
     pub fn set_volume(&self, volume: f64) {
         let _ = self.player.set("volume", &format!("{:.0}", volume.clamp(0.0, crate::pane::MAX_VOLUME)));
     }

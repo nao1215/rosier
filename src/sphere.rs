@@ -194,7 +194,7 @@ fn sample(src: &Bgra, ex: f32, ey: f32, ew: f32, eh: f32, x: f32, y: f32, wraps:
 }
 
 /// mpv's video filter that shows a video's sphere as `view` sees it, `w` ×
-/// `h` pixels. Labelled, so the angles can change with `commands`.
+/// `h` pixels.
 pub fn video_filter(mode: Mode, view: View, w: u32, h: u32) -> String {
     let input = match mode.cover {
         Cover::Full => "e",
@@ -206,23 +206,12 @@ pub fn video_filter(mode: Mode, view: View, w: u32, h: u32) -> String {
         Eyes::TopBottom => "tb",
     };
     format!(
-        "@{LABEL}:lavfi=[v360=input={input}:output=flat:in_stereo={stereo}:out_stereo=2d:w={w}:h={h}:{}:interp=linear]",
-        angles(view, w, h).iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(":")
+        "lavfi=[v360=input={input}:output=flat:in_stereo={stereo}:out_stereo=2d:w={w}:h={h}:yaw={:.2}:pitch={:.2}:h_fov={:.2}:v_fov={:.2}:interp=linear]",
+        view.yaw,
+        view.pitch,
+        view.fov,
+        view.v_fov(w, h)
     )
-}
-
-/// The label of the filter `video_filter` makes.
-pub const LABEL: &str = "sphere";
-
-/// The v360 options that follow `view` in a `w` × `h` pane, to send as
-/// filter commands while the video plays.
-pub fn angles(view: View, w: u32, h: u32) -> [(&'static str, String); 4] {
-    [
-        ("yaw", format!("{:.2}", view.yaw)),
-        ("pitch", format!("{:.2}", view.pitch)),
-        ("h_fov", format!("{:.2}", view.fov)),
-        ("v_fov", format!("{:.2}", view.v_fov(w, h))),
-    ]
 }
 
 /// The mode a file says it is in, when it says so plainly: a picture's
@@ -405,7 +394,7 @@ mod tests {
     #[test]
     fn the_video_filter_names_the_input_and_the_angles() {
         let vf = video_filter(MODES[1], View::default(), 1600, 900);
-        assert!(vf.starts_with("@sphere:lavfi=[v360=input=hequirect:output=flat:in_stereo=sbs:"), "{vf}");
+        assert!(vf.starts_with("lavfi=[v360=input=hequirect:output=flat:in_stereo=sbs:"), "{vf}");
         assert!(vf.contains(":w=1600:h=900:") && vf.contains("h_fov=90.00") && vf.contains("v_fov=58.7"), "{vf}");
     }
 }
