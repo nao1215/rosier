@@ -405,33 +405,49 @@ impl Rosier {
                     .children(more_menu),
             )
             // File details: apart, at the right; the panel opens below it.
-            .children((self.panes[tix].video.is_none() && self.panes[tix].current().is_some()).then(|| {
-                div()
-                    .absolute()
-                    .top(px(theme::GUTTER))
-                    .right(px(theme::GUTTER))
-                    .when(!self.controls_shown && !self.layout_open && !self.show_info, |d| {
-                        d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
-                    })
-                    .child(
-                        crate::ui::glass(theme::R_PANEL)
-                            .flex()
-                            .items_center()
-                            .h(px(theme::TOOLBAR_H - 8.0))
-                            .px_2()
-                            .child(crate::ui::glass_sheen(theme::R_PANEL))
-                            .child(
-                                button("split-info")
-                                    .tooltip(crate::ui::tip(t("help.info")))
-                                    .child(icon(
-                                        Icon::Info,
-                                        16.0,
-                                        if self.show_info { theme::accent() } else { theme::text_dim() },
-                                    ))
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
-                            ),
-                    )
-            }))
+            // Private mode shows its eye there too, for videos as well.
+            .children({
+                let picture = self.panes[tix].video.is_none() && self.panes[tix].current().is_some();
+                (picture || self.private).then(|| {
+                    div()
+                        .absolute()
+                        .top(px(theme::GUTTER))
+                        .right(px(theme::GUTTER))
+                        .when(!self.controls_shown && !self.layout_open && !self.show_info, |d| {
+                            d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
+                        })
+                        .child(
+                            crate::ui::glass(theme::R_PANEL)
+                                .flex()
+                                .items_center()
+                                .h(px(theme::TOOLBAR_H - 8.0))
+                                .px_2()
+                                .child(crate::ui::glass_sheen(theme::R_PANEL))
+                                // Private mode: nothing watched here is kept.
+                                .when(self.private, |d| {
+                                    d.child(
+                                        div()
+                                            .id("private-mark")
+                                            .px_1()
+                                            .tooltip(crate::ui::tip(t("status.private")))
+                                            .child(icon(Icon::EyeOff, 16.0, theme::accent())),
+                                    )
+                                })
+                                .when(picture, |d| {
+                                    d.child(
+                                        button("split-info")
+                                            .tooltip(crate::ui::tip(t("help.info")))
+                                            .child(icon(
+                                                Icon::Info,
+                                                16.0,
+                                                if self.show_info { theme::accent() } else { theme::text_dim() },
+                                            ))
+                                            .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
+                                    )
+                                }),
+                        )
+                })
+            })
             // Back to the library: apart from the settings, at the left.
             .child(
                 div()
@@ -454,17 +470,7 @@ impl Rosier {
                                     .child(icon(Icon::Grid, 16.0, theme::text_dim()))
                                     .when(!narrow, |d| d.child(t("tool.view.grid")))
                                     .on_click(cx.listener(|this, _, _, cx| this.go_browse(None, cx))),
-                            )
-                            // Private mode: nothing watched here is kept.
-                            .when(self.private, |d| {
-                                d.child(
-                                    div()
-                                        .id("private-mark")
-                                        .px_1()
-                                        .tooltip(crate::ui::tip(t("status.private")))
-                                        .child(icon(Icon::EyeOff, 16.0, theme::accent())),
-                                )
-                            }),
+                            ),
                     ),
             );
 
