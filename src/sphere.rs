@@ -125,9 +125,10 @@ impl View {
     }
 }
 
-/// An angle in degrees brought into -180..180.
+/// An angle in degrees brought into -180 (exclusive) to 180.
 fn wrap(a: f32) -> f32 {
-    (a + 180.0).rem_euclid(360.0) - 180.0
+    let w = (a + 180.0).rem_euclid(360.0) - 180.0;
+    if w <= -180.0 { w + 360.0 } else { w }
 }
 
 /// What the camera sees of `src`, `out` pixels in size.
@@ -315,9 +316,15 @@ mod tests {
         // Turned right a quarter: three quarters across; up 45°: a quarter down.
         let c = centre(&project(&src, full, View { yaw: 90.0, pitch: 45.0, fov: 90.0 }, (64, 48)));
         assert!((c[0] as i32 - 191).abs() <= 2 && (c[1] as i32 - 64).abs() <= 2, "{c:?}");
-        // Turned round: the file's left and right edges meet behind.
-        let c = centre(&project(&src, full, View { yaw: 179.0, pitch: 0.0, fov: 90.0 }, (64, 48)));
-        assert!(c[0] >= 250, "{c:?}");
+        // Turned nearly round: close to the file's right edge.
+        let c = centre(&project(&src, full, View { yaw: 170.0, pitch: 0.0, fov: 90.0 }, (64, 48)));
+        assert!((c[0] as i32 - 248).abs() <= 2, "{c:?}");
+        // Right behind, the left and right edges meet: the colour is
+        // blended across the seam, not cut off at it.
+        let behind = project(&src, full, View { yaw: 180.0, pitch: 0.0, fov: 90.0 }, (64, 48));
+        let row = &behind.pixels[(24 * 64 * 4) as usize..(25 * 64 * 4) as usize];
+        assert!(row[..28 * 4].chunks(4).all(|p| p[0] >= 200), "left of the seam is the file's right edge");
+        assert!(row[36 * 4..].chunks(4).all(|p| p[0] <= 55), "right of the seam is its left edge");
     }
 
     #[test]
