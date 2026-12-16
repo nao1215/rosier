@@ -510,6 +510,26 @@ pub const HDR_TO_SDR: &str =
 /// these too, mpv drops the filter and the video plays as before.
 pub const HDR_TO_SDR_CPU: &str = "lavfi=[zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p]";
 
+/// How long a still picture's tone mapping may take to show up before the
+/// picture is shown without it.
+const STILL_TONE_MAP_WAIT: Duration = Duration::from_secs(3);
+
+/// The CPU chain of `HDR_TO_SDR_CPU` for a still picture, which is one
+/// frame and so gains nothing from the GPU, and comes out the same on
+/// every machine. It keeps full color (no 4:2:0) so edges do not bleed.
+/// For a thumbnail (`shrink`) it first makes the longer side at most that:
+/// tone mapping a 12 MP picture in floats on the thumbnail's one thread
+/// took 0.7 s more. The viewer's picture keeps its size, which mpv reports
+/// as the picture's.
+pub fn hdr_still_to_sdr(shrink: Option<u32>) -> String {
+    let scale = shrink.map_or(String::new(), |l| {
+        format!("scale=w='min(iw,{l})':h='min(ih,{l})':force_original_aspect_ratio=decrease,")
+    });
+    format!(
+        "lavfi=[{scale}zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=pc,format=gbrp]"
+    )
+}
+
 /// Whether mpv's `video-params/gamma` names an HDR transfer.
 pub fn is_hdr(gamma: &str) -> bool {
     matches!(gamma, "pq" | "hlg")
@@ -529,6 +549,29 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) ->
 }
 
 fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
+    // An FFmpeg that cannot build the tone mapping graph (one without
+    // zscale) fails the whole file when the graph is set before it opens:
+    // the picture is opened again with the graph tried once it is open,
+    // where a graph that does not build is dropped.
+    // A file that fails for another reason is not opened twice.
+    let heif_ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["avif", "heic", "heif"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    let tone_first = viewer && heif_ext && crate::heif::read(path).is_some_and(|h| h.is_hdr());
+    match grab_once(path, start, max_long, viewer, tone_first) {
+        Err(_) if tone_first => grab_once(path, start, max_long, viewer, false),
+        done => done,
+    }
+}
+
+fn grab_once(
+    path: &std::path::Path,
+    start: &str,
+    max_long: u32,
+    viewer: bool,
+    tone_first: bool,
+) -> Result<(Bgra, (u32, u32))> {
     // HEIC is HEVC, which GPUs decode several times faster than software
     // (4K: 0.13 s against 0.66 s). AV1 stills (AVIF) were slower on the GPU.
     let heif = path
@@ -541,6 +584,18 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
     // A grid is put together by rosier's graph, or by FFmpeg itself from
     // FFmpeg 9 on; which one is known once the player tells its FFmpeg.
     let grid_graph = std::mem::take(&mut plan.graph);
+    // A HEIF that says it is HDR is tone-mapped from the start
+    // (`tone_first`, see `grab_inner`); set after the picture opened, the
+    // filter cost 0.2 to 0.4 s more (mpv rebuilds the frame). Other
+    // pictures are checked once open, below, and so are thumbnails: their
+    // plan may take the file's own SDR preview.
+    let tone = tone_first.then(|| hdr_still_to_sdr(None));
+    let with_tone = |vf: &str| match &tone {
+        Some(t) if vf.is_empty() => t.clone(),
+        Some(t) => format!("{vf},{t}"),
+        None => vf.to_string(),
+    };
+    plan.vf = with_tone(&plan.vf);
     let mut opts = vec![
         ("pause", "yes"),
         ("audio", "no"),
@@ -575,10 +630,15 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         opts.push(("vid", vid));
     }
     let p = Player::new(&opts)?;
+    // The filters the player now has, which tone mapping found late adds to.
+    let mut vf_now = plan.vf.clone();
     if !grid_graph.is_empty() {
         let composed = p.get_string("ffmpeg-version").is_some_and(|v| composes_grids(&v));
         match heif_meta.as_ref().filter(|_| composed).and_then(|h| h.composed_grid_plan()) {
-            Some(own) if !own.vf.is_empty() => p.command(&["set", "vf", &own.vf])?,
+            Some(own) if !own.vf.is_empty() => {
+                vf_now = with_tone(&own.vf);
+                p.command(&["set", "vf", &vf_now])?;
+            }
             Some(_) => {}
             None => {
                 p.command(&["set", "lavfi-complex", &grid_graph])?;
@@ -600,6 +660,25 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         }
     }
     let (vw, vh) = p.video_size().ok_or_else(|| anyhow::anyhow!("no video track"))?;
+    // An HDR picture (PQ or HLG, as AVIF, HEIC and JPEG XL can be) came
+    // out with everything above 100 nits white, as HDR video did. The
+    // filter goes after the picture's own transforms, and the frame is
+    // asked for again through it.
+    if tone.is_none() && p.get_string("video-params/gamma").is_some_and(|g| is_hdr(&g)) {
+        let tone = hdr_still_to_sdr((!viewer).then_some(max_long));
+        let vf = if vf_now.is_empty() { tone } else { format!("{vf_now},{tone}") };
+        p.set("vf", &vf)?;
+        // mpv drops a graph its FFmpeg cannot build (one without zscale)
+        // and keeps the HDR frame; that one is shown as before.
+        let give_up = Instant::now() + STILL_TONE_MAP_WAIT;
+        while p.get_string("video-out-params/gamma").is_none_or(|g| is_hdr(&g)) {
+            if Instant::now() > give_up {
+                p.set("vf", &vf_now)?;
+                break;
+            }
+            p.wait_event(Duration::from_millis(5));
+        }
+    }
     let rotation = if is_heif { 0 } else { p.rotation() };
     let (vw, vh) = stored_shape((vw, vh), rotation);
     let (w, h) = stored_shape(crate::pixels::fit_size(vw, vh, max_long), rotation);
@@ -790,6 +869,37 @@ mod tests {
         drop(video);
         let (white, row) = fewest;
         assert!(white * 100 < row.len() * 35, "{white} of {} white: {row:?}", row.len());
+    }
+
+    /// The middle row's green values of `b` and how many are white.
+    fn white_in_middle(b: &Bgra) -> (usize, Vec<u8>) {
+        let y = b.height / 2;
+        let row: Vec<u8> = (0..b.width).map(|x| b.pixels[(y * b.width + x) as usize * 4 + 1]).collect();
+        (row.iter().filter(|&&v| v >= 250).count(), row)
+    }
+
+    #[test]
+    fn hdr_stills_are_tone_mapped_to_sdr() {
+        if !can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        // The PQ ramp of hdr_ramp.mkv as stills (ffmpeg, 1024x256): the AVIF
+        // says it is HDR in its color box and is tone-mapped from the start,
+        // the JPEG XL only once open. Untouched, 9 of 16 steps were white.
+        for name in ["hdr_ramp.avif", "hdr_ramp.jxl"] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
+            for (viewer, long) in [(true, 1024), (false, 1024), (false, 128)] {
+                let (b, full) = grab(&path, "0", long, viewer).unwrap();
+                assert_eq!(full, (1024, 256), "{name} at {long}: the size is the picture's");
+                let (white, row) = white_in_middle(&b);
+                assert!(
+                    white * 100 < row.len() * 35,
+                    "{name} viewer={viewer}: {white} of {} white: {row:?}",
+                    row.len()
+                );
+            }
+        }
     }
 
     /// tests/fixtures/rotated.mp4 is a 64x36 blue frame with a red block in

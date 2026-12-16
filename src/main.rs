@@ -45,6 +45,7 @@ mod theme;
 mod thumb;
 mod thumbcache;
 mod thumbpool;
+mod tones;
 mod turbo;
 mod turn;
 mod ui;

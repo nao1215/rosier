@@ -1963,6 +1963,84 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     assert!(on(&mut h, v2), "the slideshow stopped at vol1's end");
 }
 
+/// "Split wide pages" shows a wide page as its two halves, the right one
+/// first in a book read right to left; a bookmark and the page reading
+/// stopped at keep to the book's own pages either way.
+#[gpui::test]
+fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let png = |w: u32, h: u32| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(w, h, image::Rgb([90, 90, 90]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let (tall, wide) = (png(60, 90), png(120, 90));
+    let path = dir.join("w.cbz");
+    crate::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &wide), ("3.png", &tall), ("4.png", &tall)]);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    let pages = |h: &mut Harness| h.read(|r| r.panes[0].book.as_ref().map(|(_, p)| p.len()));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    let single = crate::book::Layout { spread: false, rtl: true, vertical: false, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(single), cx));
+    assert_eq!(pages(&mut h), Some(4));
+    h.update(|r, cx| r.toggle_split_wide(cx));
+    assert_eq!(pages(&mut h), Some(5), "the wide page in two");
+    let names = h.read(|r| r.panes[0].book.as_ref().unwrap().1.as_ref().clone());
+    assert_eq!(&names[1..3], ["#right/2.png", "#left/2.png"]);
+    // The left half (third shown page) bookmarked: the book's page 2.
+    h.update(|r, cx| r.go_to_page(0, 2, cx));
+    h.update(|r, cx| r.toggle_bookmark(0, cx));
+    assert_eq!(h.read(|r| r.book_bookmarks(0).cloned()), Some([1].into_iter().collect()));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(1), "the book's own page");
+    // Whole again: still on page 2, still bookmarked.
+    h.update(|r, cx| r.toggle_split_wide(cx));
+    assert_eq!((pages(&mut h), h.read(|r| r.panes[0].page)), (Some(4), 1));
+    assert!(h.read(|r| r.view_bookmarked(0)));
+    assert!(!h.read(|r| r.session().split_wide));
+}
+
+/// A wide last page split in two: on its first half the book is not read
+/// through yet, so it opens there again; on its second half it is.
+#[gpui::test]
+fn the_first_half_of_a_wide_last_page_keeps_the_place(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let png = |w: u32, h: u32| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(w, h, image::Rgb([90, 90, 90]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let (tall, wide) = (png(60, 90), png(120, 90));
+    let path = dir.join("end.cbz");
+    crate::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &tall), ("3.png", &wide)]);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(single), cx));
+    h.update(|r, cx| r.toggle_split_wide(cx));
+    assert_eq!(h.read(|r| r.panes[0].book.as_ref().map(|(_, p)| p.len())), Some(4));
+    h.update(|r, cx| r.go_to_page(0, 2, cx));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(2), "the last page, half read");
+    h.update(|r, cx| r.go_to_page(0, 3, cx));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(i)), None, "read through");
+}
+
 /// "Crop margins" shows a book's pages without their plain border, and
 /// with it again when switched off.
 #[gpui::test]
@@ -3131,6 +3209,40 @@ fn the_info_panel_reads_what_the_camera_recorded(cx: &mut TestAppContext) {
     assert_eq!(taken.flatten().as_deref(), Some("2016-02-03 10:33"));
     h.keys("i");
     assert!(!h.read(|r| r.show_info));
+}
+
+/// O marks the clipped parts of the picture, and the info panel shows its
+/// histogram: a picture whose left half is white and right half gray has
+/// half of it clipped, and only that half carries the red overlay.
+#[gpui::test]
+fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/tones");
+    std::fs::create_dir_all(&dir).unwrap();
+    let img = image::RgbImage::from_fn(64, 32, |x, _| {
+        if x < 32 { image::Rgb([255, 255, 255]) } else { image::Rgb([128, 128, 128]) }
+    });
+    img.save(dir.join("half.png")).unwrap();
+    let path = dir.join("half.png").canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.panes[0].tones.is_none()), "worked out only when asked for");
+    h.keys("i");
+    let share = h.wait_for(|r| r.panes[0].tones.as_ref().and_then(|t| t.histogram.as_ref()).map(|h| h.highlights));
+    assert!(share.is_some_and(|s| (s - 0.5).abs() < 0.05), "{share:?}");
+    h.keys("o");
+    let mask = h.wait_for(|r| r.panes[0].tones.as_ref().and_then(|t| t.mask.clone())).unwrap();
+    let bytes = mask.as_bytes(0).unwrap();
+    let w = i32::from(mask.size(0).width) as usize;
+    let at = |x: usize| &bytes[x * 4..x * 4 + 4];
+    assert_eq!(at(1)[3], 255, "the white half is marked");
+    assert_eq!(at(w - 2)[3], 0, "the gray half is not");
+    assert!(h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "drawn over the picture");
+    h.keys("o");
+    assert!(!h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "and taken away");
+    assert!(h.read(|r| r.panes[0].tones.as_ref().is_some_and(|t| t.mask.is_none())), "and let go of");
 }
 
 #[gpui::test]

@@ -209,8 +209,12 @@ impl Rosier {
                     };
                     match res {
                         Ok((pages, wide)) => {
-                            p.book = Some((entry_ix, Arc::new(pages)));
-                            p.wide = Arc::new(wide);
+                            let (pages, wide) = (Arc::new(pages), Arc::new(wide));
+                            p.book_orig = Some((pages.clone(), wide.clone()));
+                            p.book = Some((entry_ix, pages));
+                            p.wide = wide;
+                            p.page_orig = Arc::default();
+                            this.split_book(ix);
                             // Same item: keep the generation, show it now.
                             this.open_book(ix, entry_ix);
                             this.show_book(ix, generation, cx);
@@ -611,6 +615,53 @@ impl Rosier {
             if self.panes[j].current() == Some(i) {
                 self.panes[j].shown = None;
                 self.load_current(j, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The pages of pane `ix`'s book as shown: each wide page cut in two
+    /// when "Split wide pages" is on (not in vertical scroll, where a wide
+    /// page takes the column's width), in reading order; otherwise the
+    /// book's own. The view stays on the same page of the book.
+    pub(crate) fn split_book(&mut self, ix: usize) {
+        let Some(p) = self.panes.get(ix) else { return };
+        let (Some((b, _)), Some((pages, wide))) = (&p.book, &p.book_orig) else { return };
+        let (b, pages, wide) = (*b, pages.clone(), wide.clone());
+        let at = p.orig_page(p.page.min(p.book.as_ref().map_or(0, |(_, v)| v.len().saturating_sub(1))));
+        let keep_end = p.page == usize::MAX;
+        let layout = p.layout.or_else(|| self.lib.layouts.get(&self.lib.entries[b].path).copied()).unwrap_or_default();
+        let p = &mut self.panes[ix];
+        if self.split_wide && !layout.vertical && wide.iter().any(|&w| w) {
+            let (shown, still_wide, orig) = crate::book::split_wide(&pages, &wide, layout.rtl);
+            p.book = Some((b, Arc::new(shown)));
+            p.wide = Arc::new(still_wide);
+            p.page_orig = Arc::new(orig);
+        } else {
+            p.book = Some((b, pages));
+            p.wide = wide;
+            p.page_orig = Arc::default();
+        }
+        if !keep_end {
+            p.page = p.shown_page(at);
+        }
+    }
+
+    /// "Split wide pages" in the book menu: wide pages shown as their two
+    /// halves, or whole again, in every pane.
+    pub(crate) fn toggle_split_wide(&mut self, cx: &mut Context<Self>) {
+        self.split_wide = !self.split_wide;
+        for ix in 0..self.panes.len() {
+            // Only a book on screen read a page at a time: vertical scroll
+            // shows wide pages whole either way, and a pane that moved on to
+            // a video or a picture keeps the last book's pages but shows
+            // something else.
+            let p = &self.panes[ix];
+            let paged = p.layout.is_some_and(|l| !l.vertical) && p.video.is_none() && p.book.is_some();
+            if paged && p.book_orig.is_some() {
+                self.split_book(ix);
+                self.panes[ix].shown = None;
+                self.load_current(ix, cx);
             }
         }
         cx.notify();
@@ -1167,7 +1218,7 @@ impl Rosier {
             if folder {
                 p.items.get(k).and_then(|&i| self.lib.entries.get(i)).is_none_or(|e| e.kind != Kind::Image)
             } else {
-                p.wide.get(k).copied().unwrap_or(false) || shift.is_some_and(|s| s.pages.contains(&k))
+                p.wide.get(k).copied().unwrap_or(false) || shift.is_some_and(|s| s.pages.contains(&p.orig_page(k)))
             }
         }
     }
@@ -1203,7 +1254,7 @@ impl Rosier {
         } else {
             l.view_in(p.page, pages.len(), &alone)
         };
-        shown.iter().any(|k| marks.contains(k))
+        shown.iter().any(|&k| marks.contains(&p.orig_page(k)))
     }
 
     /// D or the ribbon: bookmarks the page on screen in pane `ix`'s book, or
@@ -1217,6 +1268,11 @@ impl Rosier {
             Some(l) => l.view_in(page, pages.len(), &self.alone(ix)),
             None => vec![page],
         };
+        // Kept in the book's own page numbers (see Pane::page_orig).
+        let p = &self.panes[ix];
+        let page = p.orig_page(page);
+        let mut shown: Vec<usize> = shown.into_iter().map(|k| p.orig_page(k)).collect();
+        shown.dedup();
         let marks = self.lib.bookmarks.entry(path.clone()).or_default();
         let on_screen: Vec<usize> = shown.into_iter().filter(|k| marks.contains(k)).collect();
         let changes: Vec<(usize, bool)> =
@@ -1281,10 +1337,24 @@ impl Rosier {
         self.note_position(ix, None, cx);
     }
 
-    /// The small picture of page `page` of pane `ix`'s book in the bookmark
-    /// list, once made.
+    /// Goes to the book's own page `orig` (a bookmark), whichever way its
+    /// wide pages are shown.
+    pub(crate) fn go_to_orig_page(&mut self, ix: usize, orig: usize, cx: &mut Context<Self>) {
+        let Some(page) = self.panes.get(ix).map(|p| p.shown_page(orig)) else { return };
+        self.go_to_page(ix, page, cx);
+    }
+
+    /// The book's own pages of pane `ix` (its wide pages whole).
+    fn orig_pages(&self, ix: usize) -> Option<Arc<Vec<String>>> {
+        let p = self.panes.get(ix)?;
+        p.book_orig.as_ref().map(|(pages, _)| pages.clone()).or_else(|| p.book.as_ref().map(|(_, pages)| pages.clone()))
+    }
+
+    /// The small picture of the book's own page `page` of pane `ix` in the
+    /// bookmark list, once made.
     pub(crate) fn bookmark_thumb(&self, ix: usize, page: usize) -> Option<Arc<RenderImage>> {
-        let (b, pages) = self.panes.get(ix)?.book.as_ref()?;
+        let (b, _) = self.panes.get(ix)?.book.as_ref()?;
+        let pages = self.orig_pages(ix)?;
         let path = self.lib.entries.get(*b)?.path.join(pages.get(page)?);
         self.bookmark_thumbs.get(&path).cloned().flatten()
     }
@@ -1299,7 +1369,8 @@ impl Rosier {
     }
 
     fn make_bookmark_thumb(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
-        let Some((b, pages)) = self.panes.get(ix).and_then(|p| p.book.clone()) else { return };
+        let Some((b, _)) = self.panes.get(ix).and_then(|p| p.book.clone()) else { return };
+        let Some(pages) = self.orig_pages(ix) else { return };
         let Some(name) = pages.get(page) else { return };
         let entry = crate::book::page_entry(&self.lib.entries[b], name);
         if self.bookmark_thumbs.contains_key(&entry.path) {
@@ -1349,7 +1420,8 @@ impl Rosier {
         // On a page alone (the cover, a wide page) the first pair after it
         // is the one that moves.
         let mut page = start;
-        if shown.len() == 1 && !shift.pages.contains(&start) {
+        let orig = |k: usize| self.panes[ix].orig_page(k);
+        if shown.len() == 1 && !shift.pages.contains(&orig(start)) {
             let alone = self.alone(ix);
             page = start + 1;
             while page < n && layout.view_in(page, n, &alone).len() < 2 {
@@ -1359,6 +1431,8 @@ impl Rosier {
         if page >= n {
             return;
         }
+        // Kept in the book's own page numbers (see Pane::page_orig).
+        let page = orig(page);
         if !shift.pages.remove(&page) {
             shift.pages.insert(page);
         }
@@ -1421,6 +1495,8 @@ impl Rosier {
                 // The pages are listed off the UI thread first.
                 p.book = None;
                 p.wide = Arc::default();
+                p.book_orig = None;
+                p.page_orig = Arc::default();
                 p.layout = None;
                 p.resumed = false;
                 return false;
@@ -1432,9 +1508,9 @@ impl Rosier {
             // where reading stopped last time.
             if !p.resumed {
                 if p.page == 0
-                    && let Some(r) = self.lib.resume_page(i).filter(|&r| r < n)
+                    && let Some(r) = self.lib.resume_page(i).filter(|&r| r < p.orig_count())
                 {
-                    p.page = r;
+                    p.page = p.shown_page(r);
                     p.scroll = 0.0;
                 }
                 p.resumed = true;
@@ -1445,6 +1521,8 @@ impl Rosier {
         } else {
             p.book = None;
             p.wide = Arc::default();
+            p.book_orig = None;
+            p.page_orig = Arc::default();
             p.page = 0;
             p.resumed = false;
             // The pane's own book view, kept across folders; else the one
@@ -1597,6 +1675,10 @@ impl Rosier {
         // The pane goes on reading folders this way, across folders too.
         if !in_book {
             self.panes[ix].folder_layout = layout;
+        } else {
+            // The halves of wide pages follow the reading direction.
+            self.panes[ix].layout = layout;
+            self.split_book(ix);
         }
         let bits = layout.map(crate::book::Layout::to_bits);
         let db_path = self.db_path.clone();

@@ -122,7 +122,41 @@ fn pages_inner(path: &Path) -> Result<Vec<String>> {
 /// wide.
 const WIDE_BUDGET: std::time::Duration = std::time::Duration::from_millis(1500);
 
-/// Which of `pages` (as `pages` lists them) of the book at `path` are wider
+/// The marker folder in front of a half of a wide page's name: the page
+/// "p03.jpg" cut in two is "#left/p03.jpg" and "#right/p03.jpg". The name
+/// keeps its extension, so the half decodes as the page does.
+pub const HALVES: [&str; 2] = ["#left", "#right"];
+
+/// Which half of a page `name` is: Some(false) the left, Some(true) the
+/// right, and the page's own name; None for a whole page.
+pub fn half_of(name: &str) -> Option<(bool, &str)> {
+    let (dir, rest) = name.split_once('/')?;
+    HALVES.iter().position(|h| *h == dir).map(|k| (k == 1, rest))
+}
+
+/// `pages` with each wide one (see `wide_pages`) cut into its two halves,
+/// the one read first first: the right in a book read right to left. Also
+/// gives which pages are wide still (none of the halves) and, for each
+/// page of the new list, its place in `pages`.
+pub fn split_wide(pages: &[String], wide: &[bool], rtl: bool) -> (Vec<String>, Vec<bool>, Vec<usize>) {
+    let mut split = Vec::with_capacity(pages.len());
+    let mut orig = Vec::with_capacity(pages.len());
+    for (k, name) in pages.iter().enumerate() {
+        if wide.get(k).copied().unwrap_or(false) {
+            let (first, second) = if rtl { (HALVES[1], HALVES[0]) } else { (HALVES[0], HALVES[1]) };
+            split.push(format!("{first}/{name}"));
+            split.push(format!("{second}/{name}"));
+            orig.extend([k, k]);
+        } else {
+            split.push(name.clone());
+            orig.push(k);
+        }
+    }
+    let still_wide = vec![false; split.len()];
+    (split, still_wide, orig)
+}
+
+/// Which of `pages` (as `pages` lists them) of the book at `path` are wider/// Which of `pages` (as `pages` lists them) of the book at `path` are wider
 /// than tall, turned upright by their EXIF orientation. A spread shows such
 /// a page alone: two printed pages scanned as one.
 pub fn wide_pages(path: &Path, pages: &[String]) -> Vec<bool> {
@@ -235,7 +269,9 @@ pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
         if is_book(book) && book.is_file() {
             let name = path.strip_prefix(book).map_err(std::io::Error::other)?;
             let name = name.to_string_lossy().replace('\\', "/");
-            return read_page(book, &name).map_err(std::io::Error::other);
+            // A half of a wide page reads the whole page (decoding cuts it).
+            let name = half_of(&name).map_or(name.as_str(), |(_, page)| page);
+            return read_page(book, name).map_err(std::io::Error::other);
         }
     }
     Err(err)
@@ -549,6 +585,49 @@ pub(crate) mod tests {
 
     /// A vertical column in a spread: the cover alone, then two pages a
     /// row, the later one on the left when reading right to left.
+    #[test]
+    fn wide_pages_split_into_halves_in_reading_order() {
+        let pages: Vec<String> = ["p1.jpg", "p2.jpg", "sub/p3.png"].iter().map(|s| s.to_string()).collect();
+        let wide = [false, true, true];
+        let (split, still_wide, orig) = split_wide(&pages, &wide, true);
+        assert_eq!(split, ["p1.jpg", "#right/p2.jpg", "#left/p2.jpg", "#right/sub/p3.png", "#left/sub/p3.png"]);
+        assert_eq!(still_wide, [false; 5]);
+        assert_eq!(orig, [0, 1, 1, 2, 2]);
+        let (split, _, _) = split_wide(&pages, &wide, false);
+        assert_eq!(&split[1..3], ["#left/p2.jpg", "#right/p2.jpg"]);
+        assert_eq!(half_of("#left/sub/p3.png"), Some((false, "sub/p3.png")));
+        assert_eq!(half_of("#right/p2.jpg"), Some((true, "p2.jpg")));
+        assert_eq!(half_of("sub/p3.png"), None);
+        assert_eq!(half_of("p1.jpg"), None);
+        // Nothing wide: the list as it was.
+        let (same, w, orig) = split_wide(&pages, &[false; 3], true);
+        assert_eq!((same, w, orig), (pages.clone(), vec![false; 3], vec![0, 1, 2]));
+    }
+
+    #[test]
+    fn a_half_page_reads_and_decodes_as_its_half() {
+        let d = dir();
+        // 200 x 100: red on the left, blue on the right.
+        let mut img = image::RgbImage::from_pixel(200, 100, image::Rgb([220, 20, 20]));
+        for y in 0..100 {
+            for x in 100..200 {
+                img.put_pixel(x, y, image::Rgb([20, 20, 220]));
+            }
+        }
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let book = d.path().join("w.cbz");
+        zip_of(&book, &[("p.png", &png)]);
+        assert_eq!(read(&book.join("#left/p.png")).unwrap(), png, "the half reads the page");
+        let entry = crate::media::entry(book.clone(), || std::fs::metadata(&book).ok()).unwrap();
+        for (half, blue) in [("#left/p.png", false), ("#right/p.png", true)] {
+            let dec = crate::thumb::decode_image(&page_entry(&entry, half), 1000).unwrap();
+            assert_eq!(((dec.image.width, dec.image.height), dec.full), ((100, 100), (100, 100)), "{half}");
+            // BGRA: blue first.
+            assert_eq!(dec.image.pixels[0] > 200, blue, "{half}");
+        }
+    }
+
     #[test]
     fn pages_that_stand_alone_are_never_paired() {
         // A folder of pictures with a video at 1: 0 | 1 | 2-3 | 4.

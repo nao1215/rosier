@@ -157,6 +157,7 @@ impl Rosier {
             (_, "4") => self.set_split(4, cx),
             (_, "p") => self.toggle_pip(cx),
             (Screen::Split, "i") => self.toggle_info(cx),
+            (Screen::Split, "o") if !mods.modified() => self.toggle_clipping(cx),
             (Screen::Split, "y") => self.toggle_sync_view(cx),
             (Screen::Split, "escape") => self.go_browse(None, cx),
             (Screen::Split, "tab") => self.set_focus((f + 1) % self.panes.len()),

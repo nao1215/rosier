@@ -144,7 +144,102 @@ impl Rosier {
                 .children(folder.map(|f| div().text_xs().text_color(gpui::rgba(0xffffff90)).child(f)))
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
                 .children(rows.into_iter().filter_map(|(label, v)| v.map(|v| line(label.into(), v))))
+                .children(self.histogram_rows(ix, cx))
                 .children(exif.generation.map(|g| self.generation_rows(ix, g, cx)))
+                .into_any_element(),
+        )
+    }
+
+    /// The histogram of the picture on screen, red, green and blue over each
+    /// other, with how much of it is clipped and the switch for the clipping
+    /// overlay (O). Nothing until it is worked out.
+    fn histogram_rows(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // A column of vertical scroll is not one picture (see refresh_tones),
+        // and a file that could not be opened has none: the picture still
+        // kept is the one before.
+        let pane = &self.panes[ix];
+        if self.strip_at(ix).is_some() || pane.error.is_some() {
+            return None;
+        }
+        let frame = pane.frame.as_ref()?;
+        let h = pane
+            .tones
+            .as_ref()
+            .filter(|t| std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))?
+            .histogram
+            .clone()?;
+        let percent = |share: f32| {
+            if share > 0.0 && share < 0.001 { "<0.1%".to_string() } else { format!("{:.1}%", share * 100.0) }
+        };
+        let clipped = crate::i18n::tf("info.clipped", &[("high", percent(h.highlights)), ("low", percent(h.shadows))]);
+        let on = self.show_clipping;
+        let chart = gpui::canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                // The end bins (clipped pixels pile up there) would flatten
+                // the rest: the scale is set by the bins between them.
+                let top = h.channels.iter().flat_map(|c| c[1..crate::tones::BINS - 1].iter()).copied().max();
+                let top = top.unwrap_or(0).max(1) as f32;
+                let bw = f32::from(bounds.size.width) / crate::tones::BINS as f32;
+                let bh = f32::from(bounds.size.height);
+                // Drawn as light adds up, as photo editors draw it: where
+                // all three channels reach, white; where two do, yellow,
+                // magenta or cyan; above that, the one channel's color.
+                let [r, g, b] = &h.channels;
+                for (k, counts) in r.iter().zip(g).zip(b).map(|((r, g), b)| [*r, *g, *b]).enumerate() {
+                    let mut v = [0, 1, 2].map(|c| ((counts[c] as f32 / top).min(1.0) * bh, c));
+                    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let [(low, _), (mid, c1), (high, c2)] = v;
+                    let two = match c1 + c2 {
+                        1 => 0xffe45aff, // red and green
+                        2 => 0xe45affff, // red and blue
+                        _ => 0x5ae4ffff, // green and blue
+                    };
+                    let one = [0xff5a5aff, 0x5ae45aff, 0x5a8affff][c2];
+                    let x = bounds.origin.x + px(k as f32 * bw);
+                    for (from, to, color) in [(0.0, low, 0xe8e8e8ffu32), (low, mid, two), (mid, high, one)] {
+                        if to - from < 0.25 {
+                            continue;
+                        }
+                        let bar = gpui::Bounds::new(
+                            gpui::point(x, bounds.origin.y + px(bh - to)),
+                            gpui::size(px(bw.max(1.0)), px(to - from)),
+                        );
+                        window.paint_quad(gpui::fill(bar, gpui::rgba(color)));
+                    }
+                }
+            },
+        );
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_xs().text_color(gpui::rgba(0xffffff90)).child(t("info.histogram")))
+                        .child(
+                            div()
+                                .id(("clipping", ix))
+                                .px_2()
+                                .py_0p5()
+                                .rounded_full()
+                                .text_xs()
+                                .cursor_pointer()
+                                .text_color(if on { gpui::white().into() } else { gpui::rgba(0xffffffc0) })
+                                .bg(if on { theme::accent() } else { gpui::rgba(0xffffff1a) })
+                                .when(!on, |d| d.hover(|s| s.bg(gpui::rgba(0xffffff30))))
+                                .tooltip(crate::ui::tip(format!("{} (O)", t("help.clipping"))))
+                                .child(t("info.clipping"))
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_clipping(cx))),
+                        ),
+                )
+                .child(div().h(px(56.0)).w_full().rounded_sm().bg(gpui::rgba(0x0000003a)).child(chart.size_full()))
+                .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(clipped))
                 .into_any_element(),
         )
     }
@@ -846,6 +941,12 @@ pub(crate) struct Layer {
 }
 
 impl Layer {
+    /// Whether the layer draws `image`.
+    #[cfg(test)]
+    pub(crate) fn shows(&self, image: &std::sync::Arc<gpui::RenderImage>) -> bool {
+        self.image.as_ref().is_some_and(|i| std::sync::Arc::ptr_eq(i, image))
+    }
+
     /// The layer scaled by `s` and moved by `at`: 1 and the origin in the
     /// pane itself, smaller in the picture in picture window.
     pub(crate) fn element(&self, s: f32, at: (f32, f32)) -> AnyElement {
@@ -921,6 +1022,15 @@ impl Rosier {
                 detail: true,
                 opacity: 1.0,
             });
+        }
+        // The clipping overlay (O), over the picture it was made from.
+        if let Some(mask) = pane
+            .tones
+            .as_ref()
+            .filter(|t| self.show_clipping && std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
+            .and_then(|t| t.mask.as_ref())
+        {
+            layers.push(layer(Some(mask), (ox, oy, dw, dh), opacity));
         }
         // A motion photo's motion plays over the still, fitted the same way.
         if let Some(m) = pane.motion_frame.as_ref().filter(|_| pane.zoom <= 1.0) {

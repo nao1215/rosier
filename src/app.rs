@@ -250,6 +250,9 @@ pub struct Rosier {
     pub(crate) fade: bool,
     /// The info panel (I) is open in every pane showing a picture.
     pub(crate) show_info: bool,
+    /// O: red over the clipped highlights of the picture on screen, blue
+    /// over its clipped shadows. Off each time rosier starts.
+    pub(crate) show_clipping: bool,
     counting_pages: bool,
     /// Pane whose book menu is open.
     /// Small pictures of bookmarked pages for the book menu, by page path.
@@ -260,6 +263,8 @@ pub struct Rosier {
     pub(crate) sync_view: bool,
     /// Book pages are shown without their margins (the book menu).
     pub(crate) crop_margins: bool,
+    /// Wide book pages are shown as their two halves (the book menu).
+    pub(crate) split_wide: bool,
     /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
     /// and the session is not written. Off at every start.
     pub(crate) private: bool,
@@ -455,11 +460,13 @@ impl Rosier {
             sidebar_visible: true,
             fade: true,
             show_info: false,
+            show_clipping: false,
             counting_pages: false,
             book_menu: None,
             bookmark_thumbs: HashMap::new(),
             sync_view: false,
             crop_margins: false,
+            split_wide: false,
             private: false,
             reading_taken: false,
             picking_for: None,
@@ -571,6 +578,7 @@ impl Rosier {
             fade: self.fade,
             sync_view: self.sync_view,
             crop_margins: self.crop_margins,
+            split_wide: self.split_wide,
             split: self.split,
             split_side: self.split_side,
             in_player: self.screen == Screen::Split,
@@ -625,6 +633,7 @@ impl Rosier {
         self.fade = s.fade;
         self.sync_view = s.sync_view;
         self.crop_margins = s.crop_margins;
+        self.split_wide = s.split_wide;
         self.split = s.split;
         self.split_side = s.split_side;
         self.panes = (0..s.split).map(|_| Pane::empty()).collect();
@@ -1063,6 +1072,13 @@ impl Rosier {
             // In vertical scroll the column's end can leave a row before the
             // last at the top: scrolled to the end, it was read through.
             let last = if l.vertical && self.strip_at_end(ix) { page } else { book_last(l, n, &self.alone(ix)) };
+            // In the book's own page numbers (see Pane::page_orig). Whether
+            // it was read through is decided on the pages shown: on the first
+            // half of a wide last page, the book's last page is not read yet
+            // though it is the page shown.
+            let read = page >= last;
+            let (page, n) = (p.orig_page(page), p.orig_count());
+            let last = if read { page } else { usize::MAX };
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, now) {
                 self.watch_unsaved.insert(id, w);
             }
@@ -2090,6 +2106,90 @@ impl Rosier {
         cx.notify();
     }
 
+    /// O: shows or hides the clipping overlay in every pane.
+    pub(crate) fn toggle_clipping(&mut self, cx: &mut Context<Self>) {
+        self.show_clipping = !self.show_clipping;
+        // Off, the overlays go: each is as large as the picture.
+        if !self.show_clipping {
+            for p in &mut self.panes {
+                if let Some(t) = p.tones.as_mut() {
+                    t.masked = false;
+                    let mask = t.mask.take();
+                    crate::render_images::clear_image(mask, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Works out, in the background, what the info panel's histogram and
+    /// the clipping overlay need for each pane's picture, once for each
+    /// picture, while either is on. Videos are left out, and so are the
+    /// columns of vertical scroll, which are not one picture.
+    pub(crate) fn refresh_tones(&mut self, cx: &mut Context<Self>) {
+        if !self.show_info && !self.show_clipping {
+            return;
+        }
+        for ix in 0..self.panes.len() {
+            let column = self.strip_at(ix).is_some();
+            let p = &mut self.panes[ix];
+            let Some(frame) = p.frame.clone().filter(|_| p.video.is_none() && p.error.is_none() && !column) else {
+                continue;
+            };
+            let same = p.tones.as_ref().is_some_and(|t| std::ptr::eq(t.of.as_ptr(), Arc::as_ptr(&frame)));
+            let need_mask = self.show_clipping && !p.tones.as_ref().is_some_and(|t| same && t.masked);
+            if same && (p.tones.as_ref().is_some_and(|t| t.busy) || !need_mask) {
+                continue;
+            }
+            let size = frame.size(0);
+            let (w, h) = (i32::from(size.width) as u32, i32::from(size.height) as u32);
+            let old = p.tones.replace(crate::pane::Tones {
+                of: Arc::downgrade(&frame),
+                histogram: p.tones.as_ref().filter(|_| same).and_then(|t| t.histogram.clone()),
+                mask: None,
+                masked: false,
+                busy: true,
+            });
+            crate::render_images::clear_image(old.and_then(|t| t.mask), cx);
+            let generation = p.generation;
+            let picture = frame.clone();
+            cx.spawn(async move |this, cx| {
+                let (histogram, mask) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        // Read where it lies: a copy on the UI thread cost a
+                        // frame's time on a large picture.
+                        let bytes = picture.as_bytes(0).unwrap_or_default();
+                        let histogram = crate::tones::histogram(bytes);
+                        let mask = need_mask.then(|| crate::tones::clip_mask(bytes)).flatten().and_then(|m| {
+                            crate::render_images::to_render_image(crate::turbo::Bgra { width: w, height: h, pixels: m })
+                        });
+                        (histogram, mask)
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    // By generation: the pane may have moved (a split
+                    // collapsed to the focused pane).
+                    let p = this.pane_of(generation).and_then(|ix| this.panes.get_mut(ix));
+                    let Some(t) = p.and_then(|p| p.tones.as_mut()).filter(|t| t.of.upgrade().is_some()) else {
+                        crate::render_images::clear_image(mask, cx);
+                        return;
+                    };
+                    if !std::ptr::eq(t.of.as_ptr(), Arc::as_ptr(&frame)) {
+                        crate::render_images::clear_image(mask, cx);
+                        return;
+                    }
+                    t.histogram = Some(histogram);
+                    t.mask = mask;
+                    t.masked = need_mask;
+                    t.busy = false;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
     /// Reads the Exif lines for what pane `ix` shows, in the background.
     pub(crate) fn read_info(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(i) = self.panes.get(ix).and_then(|p| p.current()) else { return };
@@ -2494,6 +2594,9 @@ impl Render for Rosier {
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
         if self.screen != Screen::Split {
             self.let_go_of_strip();
+        }
+        if self.screen == Screen::Split {
+            self.refresh_tones(cx);
         }
         let body = match self.screen {
             Screen::Onboarding => self.render_onboarding(cx),
