@@ -817,6 +817,11 @@ pub(crate) mod tests {
         let (v1, v2) = (vol("v1.cbz", 6, 7), vol("v2.cbz", 8, 9));
         rar_of(&out.join("volumes.cbr"), &[("v1.cbz", &v1), ("v2.cbz", &v2)]);
         pdf_of(&out.join("slides.pdf"), 3);
+        // Tall pages with a wide one (pic 1) at page 4: 0 | 1-2 | 3 | 4-5 | 6.
+        let pages: Vec<(String, Vec<u8>)> =
+            [0, 3, 6, 1, 9, 0, 3].iter().enumerate().map(|(k, &p)| (format!("p{k}.jpg"), pic(p))).collect();
+        let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        zip_of(&out.join("wide.cbz"), &files);
     }
 
     /// A fresh folder for one test, removed when dropped.
