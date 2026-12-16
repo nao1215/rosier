@@ -921,6 +921,9 @@ impl Rosier {
     /// selected one, and what is still going on.
     pub(crate) fn status_meta(&self) -> Vec<String> {
         let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
+        if self.private {
+            meta.insert(0, t("status.private").into());
+        }
         // The selected file, so the keys need no pointer to say what is
         // selected (the tile shows its name only on hover).
         if let Some(e) = self.selected.filter(|i| self.shown.contains(i)).and_then(|i| self.lib.entries.get(i)) {

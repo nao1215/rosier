@@ -60,6 +60,10 @@ zip = { version = "9.9", default-features = false, features = ["deflate-flate2-z
 rars = { version = "0.13.4", default-features = false, features = ["parallel", "cjk-names"] }
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 hayro = "0.10"
+# The prompt AI image generators write into a PNG (text chunks, a JSON
+# graph): both are already built for the image crate and gpui.
+png = "0.18"
+serde_json = "1"
 
 # packaging/linux/rpm.sh: `cargo generate-rpm` packs the files it staged
 # under target/rpmroot.
@@ -94,5 +98,3 @@ gpui = { version = "0.2.2", features = ["test-support"] }
 # Writing the RAR and 7z books the tests read.
 rars = { version = "0.13.4", default-features = false, features = ["write", "cjk-names"] }
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress", "deflate"] }
-# Writing the animated PNGs the tests read (the image crate reads them only).
-png = "0.18"

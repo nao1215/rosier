@@ -1,5 +1,6 @@
 //! rosier: a fast viewer for large picture and video libraries.
 
+mod ai_meta;
 mod anim;
 mod app;
 mod archive;
@@ -10,6 +11,7 @@ mod book;
 mod cli;
 #[cfg(test)]
 mod corrupt_tests;
+mod crop;
 mod db;
 mod decoder;
 mod desktop;
@@ -44,6 +46,7 @@ mod thumb;
 mod thumbcache;
 mod thumbpool;
 mod turbo;
+mod turn;
 mod ui;
 mod ui_browse;
 mod ui_controls;
@@ -236,7 +239,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     trim_memory();
 
     // Before gpui starts: its window takes about as long as the decode.
-    let mut early = viewer::Early::start(&initial);
+    let mut early = viewer::Early::start(&initial, &db_path);
     i18n::init(std::fs::read_to_string(app::lang_file(&db_path)).ok().as_deref());
     // The menu entry's program is gone (moved or deleted): point it here.
     std::thread::spawn(desktop::refresh);

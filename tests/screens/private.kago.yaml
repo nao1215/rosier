@@ -1,0 +1,68 @@
+# Private mode (Ctrl+Shift+N) keeps no history: a book read in it shows no
+# progress on its tile, and after a restart it opens at its cover again.
+# The library's status bar and the player's top bar say the mode is on.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: private
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/vol1.cbz
+      from: library/volumes/vol1.cbz
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: private
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: ctrl-shift-n
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      # Two spreads on, with the bars out: the eye beside Browse.
+      - key: left
+      - key: left
+      - move: [640, 400]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: player
+      # The library: "Private mode" in the status bar, no progress on the
+      # book's tile.
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: library
+      # After a restart the book opens at its cover.
+      - restart: {}
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 6500ms}
+      - shot: after-restart

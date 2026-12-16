@@ -258,6 +258,11 @@ pub struct Rosier {
     /// Zooming or panning one pane does the same in the others showing a
     /// picture (Y, or the link in the toolbar), to compare them side by side.
     pub(crate) sync_view: bool,
+    /// Book pages are shown without their margins (the book menu).
+    pub(crate) crop_margins: bool,
+    /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
+    /// and the session is not written. Off at every start.
+    pub(crate) private: bool,
     /// Split pane waiting for the user to pick something in the grid.
     pub(crate) picking_for: Option<usize>,
 
@@ -454,6 +459,8 @@ impl Rosier {
             book_menu: None,
             bookmark_thumbs: HashMap::new(),
             sync_view: false,
+            crop_margins: false,
+            private: false,
             reading_taken: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
@@ -543,6 +550,9 @@ impl Rosier {
             .panes
             .iter()
             .map(|p| {
+                if p.opened_private {
+                    return None;
+                }
                 Some(PaneState {
                     source: p.source.clone()?,
                     file: self.current_path(p),
@@ -560,6 +570,7 @@ impl Rosier {
             sidebar: self.sidebar_visible,
             fade: self.fade,
             sync_view: self.sync_view,
+            crop_margins: self.crop_margins,
             split: self.split,
             split_side: self.split_side,
             in_player: self.screen == Screen::Split,
@@ -568,9 +579,27 @@ impl Rosier {
         }
     }
 
+    /// Ctrl+Shift+N: private mode on or off. Going in, what was noted so
+    /// far is saved first. Coming out, a pane still showing what it opened
+    /// in private mode stays out of the record (see `Pane::opened_private`).
+    pub(crate) fn toggle_private(&mut self, cx: &mut Context<Self>) {
+        if !self.private {
+            self.note_video_places();
+            self.save_watch();
+            self.save_session();
+        }
+        self.private = !self.private;
+        let text = i18n::t(if self.private { "note.private_on" } else { "note.private_off" }).to_string();
+        match self.screen {
+            Screen::Split => self.note_key(self.focused, text, cx),
+            _ => self.flash_note(text, cx),
+        }
+        cx.notify();
+    }
+
     /// Writes the session when it changed since the last write.
     pub(crate) fn save_session(&mut self) {
-        if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() {
+        if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() || self.private {
             return;
         }
         let text = self.session().to_text();
@@ -595,6 +624,7 @@ impl Rosier {
         self.sidebar_visible = s.sidebar;
         self.fade = s.fade;
         self.sync_view = s.sync_view;
+        self.crop_margins = s.crop_margins;
         self.split = s.split;
         self.split_side = s.split_side;
         self.panes = (0..s.split).map(|_| Pane::empty()).collect();
@@ -732,7 +762,9 @@ impl Rosier {
                 // Playback since the last tick counts toward the profile;
                 // a jump (a seek) does not.
                 let last = p.time.0;
-                if (0.0..2.0).contains(&(pos - last))
+                if !self.private
+                    && !p.opened_private
+                    && (0.0..2.0).contains(&(pos - last))
                     && pos > last
                     && let Some(i) = p.current()
                     && let Some(id) = self.lib.add_watched(i, last, dur, pos - last)
@@ -752,6 +784,8 @@ impl Rosier {
                 // A just-started video reads 0 until it reaches its resume
                 // point; that must not wipe the point.
                 if pos > 0.5
+                    && !self.private
+                    && !p.opened_private
                     && let Some(i) = p.current()
                     && let Some((id, w)) = self.lib.record(i, pos, dur, now)
                 {
@@ -905,9 +939,12 @@ impl Rosier {
         // A pane still showing the item before (until the new one's picture or
         // first video frame arrives) is waiting too. A column of pages scrolls
         // without a new frame of its own: it waits only while it has none.
-        let waiting_pane = self.panes.iter().enumerate().any(|(ix, p)| {
-            p.current().is_some() && !p.on_screen() && (p.frame.is_none() || self.strip_at(ix).is_none())
-        });
+        // Only in the player: a pane restored with the library on screen
+        // loads its picture when the player opens.
+        let waiting_pane = self.screen == Screen::Split
+            && self.panes.iter().enumerate().any(|(ix, p)| {
+                p.current().is_some() && !p.on_screen() && (p.frame.is_none() || self.strip_at(ix).is_none())
+            });
         // The selected tile is on show with its thumbnail, but not yet its
         // backdrop (a selection the filters hide gets none).
         let backdrop = !no_backdrop()
@@ -993,8 +1030,11 @@ impl Rosier {
     /// leaving the player or quitting before that tick, or the save on the
     /// timer, comes.
     pub(crate) fn note_video_places(&mut self) {
+        if self.private {
+            return;
+        }
         let now = now_secs();
-        for p in &self.panes {
+        for p in self.panes.iter().filter(|p| !p.opened_private) {
             let (Some(v), Some(i)) = (&p.video, p.current()) else { continue };
             let (pos, dur, _) = v.status();
             if pos > 0.5
@@ -1010,10 +1050,13 @@ impl Rosier {
     /// time: only once its remembered page was applied, so that one is not
     /// lost before it shows.
     pub(crate) fn note_book_pages(&mut self, now: i64) {
+        if self.private {
+            return;
+        }
         for ix in 0..self.panes.len() {
             let p = &self.panes[ix];
             let (Some((b, pages)), Some(l)) = (&p.book, p.layout) else { continue };
-            if !p.resumed {
+            if !p.resumed || p.opened_private {
                 continue;
             }
             let (b, n, page) = (*b, pages.len(), p.page);
@@ -2056,7 +2099,14 @@ impl Rosier {
         let Some(e) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image) else { return };
         let path = e.path.clone();
         cx.spawn(async move |this, cx| {
-            let info = cx.background_executor().spawn(async move { crate::exif::info(&path) }).await;
+            let info = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut info = crate::exif::info(&path);
+                    info.generation = crate::ai_meta::read(&path);
+                    info
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = this.panes.get_mut(ix).filter(|p| p.current() == Some(i)) {
                     p.info = Some((i, info));
@@ -2094,7 +2144,9 @@ impl Rosier {
             }
             Msg::Ended => {
                 // Played to the end: next time it starts over.
-                if let Some(i) = pane.current()
+                if !self.private
+                    && !pane.opened_private
+                    && let Some(i) = pane.current()
                     && let Some(d) = self.lib.duration(i)
                     && let Some((id, w)) = self.lib.record(i, d, d, now_secs())
                 {

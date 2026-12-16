@@ -1,0 +1,65 @@
+# Past the last spread of a book, the next volume of its folder opens at its
+# cover, though the library lists a picture between them; back from that
+# cover is the last spread of the volume before.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: nextvolume
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/m/vol1.cbz
+      from: library/volumes/vol1.cbz
+    - path: lib/m/vol1b.jpg
+      from: library/pic_03.jpg
+    - path: lib/m/vol2.cbz
+      from: library/volumes/vol1.cbz
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: next-volume
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: library
+      - key: home
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The last spread, then on (read right to left): vol2's cover, its
+      # name in the note.
+      - key: end
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: next-volume
+      # In the library the selection is on vol2, the third tile.
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: selected
+      # Back from vol2's cover: vol1's last spread.
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: back

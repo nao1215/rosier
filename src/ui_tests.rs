@@ -1759,6 +1759,294 @@ fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut Tes
     assert_eq!(h.read(|r| r.panes[0].page), 5);
 }
 
+/// Private mode (Ctrl+Shift+N) keeps no history: the page a book is read
+/// to is not noted and the session is not written; out of it, both are
+/// again.
+#[gpui::test]
+fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(60, 90, image::Rgb([80, 80, 80]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
+        .unwrap();
+    let names: Vec<String> = (1..=12).map(|k| format!("{k:02}.png")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
+    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
+    let session = h.read(|r| crate::session::file(&r.db_path));
+    h.keys("ctrl-shift-n");
+    assert!(h.read(|r| r.private));
+    let _ = std::fs::remove_file(&session);
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    h.keys("left");
+    h.keys("left");
+    h.update(|r, cx| {
+        r.tick(cx);
+        r.save_video_places();
+        r.save_session();
+    });
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), None, "no page noted");
+    assert!(!session.exists(), "no session written");
+    // Out of it: the page is noted again, and the session written.
+    h.keys("ctrl-shift-n");
+    h.keys("left");
+    h.update(|r, cx| {
+        r.tick(cx);
+        r.save_session();
+    });
+    assert!(h.read(|r| r.lib.resume_page(a)).is_some());
+    assert!(session.exists());
+}
+
+/// What a pane opened in private mode stays out of the record after the
+/// mode ends: back in the library, turning it off writes no session with
+/// that book, and turning it on again notes no page of it.
+#[gpui::test]
+fn a_pane_opened_in_private_mode_stays_private(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(60, 90, image::Rgb([80, 80, 80]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
+        .unwrap();
+    let names: Vec<String> = (1..=12).map(|k| format!("{k:02}.png")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
+    crate::book::tests::zip_of(&dir.join("secret.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("secret.cbz").canonicalize().ok()?)).unwrap();
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    h.keys("left");
+    h.keys("left");
+    h.keys("escape");
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| {
+        r.tick(cx);
+        r.save_session();
+    });
+    let session = h.read(|r| crate::session::file(&r.db_path));
+    let text = std::fs::read_to_string(&session).unwrap_or_default();
+    assert!(!text.contains("secret.cbz"), "{text}");
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), None);
+}
+
+/// The info panel shows the prompt an AI image generator wrote into a PNG.
+#[gpui::test]
+fn the_info_panel_reads_a_generated_pictures_prompt(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/ai");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("duck.png");
+    {
+        let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        let mut enc = png::Encoder::new(file, 8, 8);
+        enc.set_color(png::ColorType::Rgb);
+        enc.add_text_chunk(
+            "parameters".into(),
+            "photo of a duck\nNegative prompt: monochrome\nSteps: 15, Sampler: UniPC, Seed: 235284042".into(),
+        )
+        .unwrap();
+        enc.write_header().unwrap().write_image_data(&[90; 8 * 8 * 3]).unwrap();
+    }
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.keys("i");
+    let g = h
+        .wait_for(|r| r.panes[0].info.as_ref().filter(|(at, _)| *at == i).and_then(|(_, info)| info.generation.clone()))
+        .unwrap();
+    assert_eq!((g.tool, g.prompt.as_str()), ("AUTOMATIC1111", "photo of a duck"));
+    assert_eq!(g.negative.as_deref(), Some("monochrome"));
+    assert_eq!(g.settings.as_deref(), Some("Steps: 15, Sampler: UniPC, Seed: 235284042"));
+}
+
+/// Ctrl+R turns the picture on screen a quarter clockwise and keeps it in
+/// the library database, the file untouched; Ctrl+Shift+R turns it back.
+#[gpui::test]
+fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/turn");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("wide.png");
+    image::RgbImage::from_pixel(80, 40, image::Rgb([200, 30, 30])).save(&path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    let full = |h: &mut Harness, want: (u32, u32)| h.wait_for(|r| (r.panes[0].full == want).then_some(())).is_some();
+    assert!(full(&mut h, (80, 40)));
+    h.keys("ctrl-r");
+    assert!(full(&mut h, (40, 80)), "turned a quarter");
+    let db = h.read(|r| r.db_path.clone());
+    let kept = || crate::db::turns(&crate::db::open(&db).unwrap()).unwrap().get(&path).copied();
+    assert_eq!(kept(), Some(1));
+    h.keys("ctrl-r");
+    assert!(full(&mut h, (80, 40)), "upside down");
+    assert_eq!(kept(), Some(2));
+    h.keys("ctrl-shift-r");
+    h.keys("ctrl-shift-r");
+    assert!(full(&mut h, (80, 40)));
+    assert_eq!(kept(), None, "back as the file has it");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes, "the file is never written");
+    // Plain R still changes the play order.
+    let order = h.read(|r| r.panes[0].mode(false));
+    h.keys("r");
+    assert_ne!(h.read(|r| r.panes[0].mode(false)), order);
+}
+
+/// Volume 2 listed before volume 1 (larger, sorted by size): going on from
+/// 1 to 2 is not a step round the list, so no "back to the first" note, and
+/// a slideshow playing in order does not stop there.
+#[gpui::test]
+fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let book = |name: &str, n: u8| {
+        let pages: Vec<(String, Vec<u8>)> = (1..=n).map(|k| (format!("{k:02}.png"), page(k * 20))).collect();
+        let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        crate::book::tests::zip_of(&dir.join(name), &files);
+    };
+    book("vol1.cbz", 2);
+    book("vol2.cbz", 5);
+    h.update(|r, cx| {
+        r.sort = SortBy::Size;
+        r.rescan(cx);
+    });
+    let find = |h: &mut Harness, n: &str| {
+        let p = dir.join(n);
+        h.wait_for(move |r| r.lib.find(&p.canonicalize().ok()?)).unwrap()
+    };
+    let (v1, v2) = (find(&mut h, "vol1.cbz"), find(&mut h, "vol2.cbz"));
+    let folder = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.set_scope(Scope::Folder(folder.clone()), cx));
+    let shown = h.wait_for(|r| (r.shown.len() == 2).then(|| r.shown.clone())).unwrap();
+    assert_eq!(shown, vec![v2, v1], "vol2 first");
+    h.update(|r, cx| r.play_in_pane(0, v1, cx));
+    let on = |h: &mut Harness, i: usize| {
+        h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == i).then_some(())).is_some()
+    };
+    assert!(on(&mut h, v1));
+    h.keys("end");
+    h.keys("left");
+    assert!(on(&mut h, v2));
+    let note = h.read(|r| r.position_note(0)).unwrap_or_default();
+    assert!(!note.contains("first"), "{note}");
+    // A slideshow in order goes on from vol1's end to vol2 too.
+    h.update(|r, cx| r.play_in_pane(0, v1, cx));
+    assert!(on(&mut h, v1));
+    h.keys("end");
+    h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        p.stop_at_end = true;
+        p.auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert!(on(&mut h, v2), "the slideshow stopped at vol1's end");
+}
+
+/// "Crop margins" shows a book's pages without their plain border, and
+/// with it again when switched off.
+#[gpui::test]
+fn crop_margins_shows_pages_without_their_border(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    // 200 x 300, white around a dark block from (20, 30) to (180, 270).
+    let mut img = image::RgbImage::from_pixel(200, 300, image::Rgb([250, 250, 250]));
+    for y in 30..270 {
+        for x in 20..180 {
+            img.put_pixel(x, y, image::Rgb([30, 30, 60]));
+        }
+    }
+    let mut page = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png).unwrap();
+    let path = dir.join("one.cbz");
+    crate::book::tests::zip_of(&path, &[("1.png", &page)]);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    let full = |h: &mut Harness, want: (u32, u32)| h.wait_for(|r| (r.panes[0].full == want).then_some(())).is_some();
+    assert!(full(&mut h, (200, 300)), "the whole page");
+    h.update(|r, cx| r.toggle_crop(cx));
+    assert!(full(&mut h, (160, 240)), "the page without its border");
+    assert!(h.read(|r| r.session().crop_margins), "kept with the session");
+    h.update(|r, cx| r.toggle_crop(cx));
+    assert!(full(&mut h, (200, 300)), "whole again");
+}
+
+/// Past the last page of a book, the next volume of its folder by name,
+/// whatever order the list is in; past the first page, the one before.
+#[gpui::test]
+fn the_end_of_a_book_goes_on_to_the_next_volume(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let book = |name: &str, n: u8| {
+        let pages: Vec<(String, Vec<u8>)> = (1..=n).map(|k| (format!("{k:02}.png"), page(k * 20))).collect();
+        let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        crate::book::tests::zip_of(&dir.join(name), &files);
+    };
+    // Largest first, the list puts another book between vol1 and vol2.
+    book("vol1.cbz", 6);
+    book("other.cbz", 3);
+    book("vol2.cbz", 1);
+    h.update(|r, cx| {
+        r.sort = SortBy::Size;
+        r.rescan(cx);
+    });
+    let find = |h: &mut Harness, n: &str| {
+        let p = dir.join(n);
+        h.wait_for(move |r| r.lib.find(&p.canonicalize().ok()?)).unwrap()
+    };
+    let (v1, v2) = (find(&mut h, "vol1.cbz"), find(&mut h, "vol2.cbz"));
+    let folder = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.set_scope(Scope::Folder(folder.clone()), cx));
+    let shown = h.wait_for(|r| (r.shown.len() == 3).then(|| r.shown.clone())).unwrap();
+    let after_v1 = shown[(shown.iter().position(|&k| k == v1).unwrap() + 1) % 3];
+    assert_ne!(after_v1, v2, "the list itself would not go to vol2");
+    h.update(|r, cx| r.play_in_pane(0, v1, cx));
+    let on = |h: &mut Harness, i: usize| {
+        h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == i).then_some(())).is_some()
+    };
+    assert!(on(&mut h, v1));
+    // Read right to left: End is the last spread, Left goes past it.
+    h.keys("end");
+    h.keys("left");
+    assert!(on(&mut h, v2), "vol2, not the next tile");
+    assert_eq!(h.read(|r| r.panes[0].page), 0);
+    // Back (Right) from vol2's cover: vol1's last spread.
+    h.keys("right");
+    assert!(on(&mut h, v1));
+    assert_eq!(h.read(|r| r.panes[0].page), 5);
+}
+
 #[gpui::test]
 fn a_tall_page_in_vertical_scroll_is_decoded_again_at_its_real_shape(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -3774,7 +4062,7 @@ fn regression_manual_pages_evict_only_unowned_frames(cx: &mut TestAppContext) {
         let cached = ready_color(0, 30);
         let id = cached.image.id;
         r.panes[0].frame = Some(cached.image.clone());
-        r.panes[0].book_ready.push(((vec![], false, 1280), cached));
+        r.panes[0].book_ready.push(((vec![], false, 1280, false), cached));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.show_ready(0, ready_color(0, 40), cx);
         id
@@ -3804,7 +4092,7 @@ fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
         });
         p.ready.push(crate::pane::Ready { image: images[7].clone(), ..ready_color(0, 0) });
         p.book_ready
-            .push(((vec![], false, 1280), crate::pane::Ready { image: images[8].clone(), ..ready_color(0, 0) }));
+            .push(((vec![], false, 1280, false), crate::pane::Ready { image: images[8].clone(), ..ready_color(0, 0) }));
         p.ready.push(crate::pane::Ready { image: images[0].clone(), ..ready_color(1, 0) });
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.set_split(1, cx);
@@ -4133,7 +4421,7 @@ fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
         let p = &mut r.panes[0];
         p.fade_from = Some((fading.image.clone(), Instant::now()));
         p.ready.push(fading);
-        p.book_ready.push(((vec![], false, 1280), unused));
+        p.book_ready.push(((vec![], false, 1280, false), unused));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         crate::render_images::drop_images(p.clear_ready(), cx);
         ids

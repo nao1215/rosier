@@ -191,16 +191,33 @@ pub fn decode_first(e: &Entry, max_long: u32) -> Result<Decoded> {
 }
 
 fn decode_with(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
-    if e.decoded_by_mpv() {
+    let d = if e.decoded_by_mpv() {
         let _slot = HEAVY.enter();
         let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
-        return Ok(Decoded::still(image, full));
+        Decoded::still(image, full)
+    } else {
+        let mut d = decode_still(e, DecodeFor::Viewer { max_long, all_frames })?;
+        if d.frames.is_empty() && !d.more && may_be_transparent(e) {
+            checker_under(&mut d.image);
+        }
+        d
+    };
+    Ok(turned(e, d))
+}
+
+/// `d` as the user turned the picture (Ctrl+R), every frame of it.
+fn turned(e: &Entry, mut d: Decoded) -> Decoded {
+    let q = crate::turn::of(&e.path);
+    if q == 0 {
+        return d;
     }
-    let mut d = decode_still(e, DecodeFor::Viewer { max_long, all_frames })?;
-    if d.frames.is_empty() && !d.more && may_be_transparent(e) {
-        checker_under(&mut d.image);
+    let empty = || Bgra { width: 0, height: 0, pixels: Vec::new() };
+    d.image = crate::turn::apply(std::mem::replace(&mut d.image, empty()), q);
+    d.full = crate::turn::size(d.full, q);
+    for (frame, _) in &mut d.frames {
+        *frame = crate::turn::apply(std::mem::replace(frame, empty()), q);
     }
-    Ok(d)
+    d
 }
 
 /// Whether a picture's format can hold transparency at all: JPEG, camera
@@ -318,10 +335,12 @@ pub fn square(b: Bgra, side: u32) -> Result<Bgra> {
 
 /// Decodes so the *shorter* side is at least `side`, for square crops.
 fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
-    if e.decoded_by_mpv() {
-        return crate::mpv::grab_frame(&e.path, "0", side * 2);
-    }
-    decode_still(e, DecodeFor::Square(side)).map(|d| d.image)
+    let b = if e.decoded_by_mpv() {
+        crate::mpv::grab_frame(&e.path, "0", side * 2)?
+    } else {
+        decode_still(e, DecodeFor::Square(side))?.image
+    };
+    Ok(crate::turn::apply(b, crate::turn::of(&e.path)))
 }
 
 /// SVG, camera raw and Photoshop files, by extension (None for others).

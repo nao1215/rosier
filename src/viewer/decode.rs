@@ -24,12 +24,24 @@ pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyh
     })
 }
 
-/// Decodes the pages of a book view and puts them side by side.
-pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32) -> anyhow::Result<Ready> {
+/// Decodes the pages of a book view and puts them side by side, each
+/// without its margins when `crop`.
+pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32, crop: bool) -> anyhow::Result<Ready> {
     use rayon::prelude::*;
     // The pages of a spread decode side by side. A page that cannot be
     // read leaves the other shown; only when none can is it an error.
-    let results = pages.par_iter().map(|e| thumb::decode_image(e, long)).collect::<Vec<_>>();
+    let results = pages
+        .par_iter()
+        .map(|e| {
+            let mut d = thumb::decode_image(e, long)?;
+            if crop {
+                let image =
+                    std::mem::replace(&mut d.image, crate::turbo::Bgra { width: 0, height: 0, pixels: Vec::new() });
+                (d.image, d.full) = crate::crop::trim(image, d.full);
+            }
+            Ok(d)
+        })
+        .collect::<Vec<_>>();
     join_decoded_pages(results, rtl, long)
 }
 
@@ -89,7 +101,7 @@ mod tests {
 
     #[test]
     fn empty_pages_report_no_pages() {
-        assert_eq!(decode_pages(&[], false, 256).err().unwrap().to_string(), "no pages");
+        assert_eq!(decode_pages(&[], false, 256, false).err().unwrap().to_string(), "no pages");
     }
 
     #[test]

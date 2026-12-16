@@ -38,13 +38,33 @@ fn capture_datetime(exif: &exif::Exif) -> Option<exif::DateTime> {
 /// data: kamadak-exif goes on through the whole compressed image when no
 /// Exif segment comes first, about a millisecond for a 4 MB photo, which
 /// added up to 20 s of "dates taken" for 20,000 pictures without Exif.
-fn read(path: &Path) -> Option<exif::Exif> {
+pub(crate) fn read(path: &Path) -> Option<exif::Exif> {
+    read_with(path, false)
+}
+
+/// As `read`, keeping what was read before a fault: AUTOMATIC1111 writes an
+/// Exif whose last directory points on to another, which the strict reader
+/// refuses whole.
+pub(crate) fn read_lenient(path: &Path) -> Option<exif::Exif> {
+    read_with(path, true)
+}
+
+fn read_with(path: &Path, lenient: bool) -> Option<exif::Exif> {
+    let mut reader = Reader::new();
+    if lenient {
+        reader.continue_on_error(true);
+    }
+    let partial = |r: Result<exif::Exif, exif::Error>| match r {
+        Ok(e) => Some(e),
+        Err(exif::Error::PartialResult(p)) => Some(p.into_inner().0),
+        Err(_) => None,
+    };
     let mut r = BufReader::new(std::fs::File::open(path).ok()?);
     if r.fill_buf().ok()?.starts_with(&[0xFF, 0xD8]) {
-        return Reader::new().read_raw(jpeg_exif(&mut r)?).ok();
+        return partial(reader.read_raw(jpeg_exif(&mut r)?));
     }
     r.rewind().ok()?;
-    Reader::new().read_from_container(&mut r).ok()
+    partial(reader.read_from_container(&mut r))
 }
 
 /// The Exif block (after "Exif\0\0") of the JPEG `r` is at the start of,
@@ -93,6 +113,8 @@ pub struct Info {
     pub exposure: Option<String>,
     /// When it was taken, "2016-02-03 10:33".
     pub taken: Option<String>,
+    /// The prompt an AI image generator wrote into the file.
+    pub generation: Option<crate::ai_meta::Generation>,
 }
 
 /// Reads the panel's lines from the picture at `path`; empty when it has
@@ -130,6 +152,7 @@ fn info_inner(path: &Path) -> Info {
         exposure,
         taken: capture_datetime(&exif)
             .map(|d| format!("{:04}-{:02}-{:02} {:02}:{:02}", d.year, d.month, d.day, d.hour, d.minute)),
+        generation: None,
     }
 }
 

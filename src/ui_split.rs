@@ -144,8 +144,62 @@ impl Rosier {
                 .children(folder.map(|f| div().text_xs().text_color(gpui::rgba(0xffffff90)).child(f)))
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
                 .children(rows.into_iter().filter_map(|(label, v)| v.map(|v| line(label.into(), v))))
+                .children(exif.generation.map(|g| self.generation_rows(ix, g, cx)))
                 .into_any_element(),
         )
+    }
+
+    /// The prompt an AI image generator wrote into the picture: which one,
+    /// the prompt and the negative prompt (a few lines of each, the copy
+    /// button takes all of it) and its settings.
+    fn generation_rows(&self, ix: usize, g: crate::ai_meta::Generation, cx: &mut Context<Self>) -> AnyElement {
+        let dim = gpui::rgba(0xffffff90);
+        let text_block = |key: &'static str, text: String, lines: usize| {
+            let copied = text.clone();
+            div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_xs().text_color(dim).child(t(key)))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("{key}-copy-{ix}")))
+                                .size(px(22.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .cursor_pointer()
+                                .hover(|s| s.bg(gpui::rgba(0xffffff24)))
+                                .tooltip(crate::ui::tip(t("info.copy")))
+                                .child(icon(Icon::Copy, 13.0, gpui::rgba(0xffffffc0)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.clone()));
+                                    this.note_key(ix, t("note.copied").to_string(), cx);
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(div().text_xs().text_color(gpui::white()).line_clamp(lines).child(crate::ai_meta::shown(&text)))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .pt_1()
+            .border_t_1()
+            .border_color(gpui::rgba(0xffffff1f))
+            .child(div().text_xs().text_color(dim).child(g.tool))
+            .children((!g.prompt.is_empty()).then(|| text_block("info.prompt", g.prompt, 6)))
+            .children(g.negative.map(|n| text_block("info.negative", n, 3)))
+            .children(g.settings.map(|s| div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(s)))
+            .into_any_element()
     }
 
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -351,33 +405,49 @@ impl Rosier {
                     .children(more_menu),
             )
             // File details: apart, at the right; the panel opens below it.
-            .children((self.panes[tix].video.is_none() && self.panes[tix].current().is_some()).then(|| {
-                div()
-                    .absolute()
-                    .top(px(theme::GUTTER))
-                    .right(px(theme::GUTTER))
-                    .when(!self.controls_shown && !self.layout_open && !self.show_info, |d| {
-                        d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
-                    })
-                    .child(
-                        crate::ui::glass(theme::R_PANEL)
-                            .flex()
-                            .items_center()
-                            .h(px(theme::TOOLBAR_H - 8.0))
-                            .px_2()
-                            .child(crate::ui::glass_sheen(theme::R_PANEL))
-                            .child(
-                                button("split-info")
-                                    .tooltip(crate::ui::tip(t("help.info")))
-                                    .child(icon(
-                                        Icon::Info,
-                                        16.0,
-                                        if self.show_info { theme::accent() } else { theme::text_dim() },
-                                    ))
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
-                            ),
-                    )
-            }))
+            // Private mode shows its eye there too, for videos as well.
+            .children({
+                let picture = self.panes[tix].video.is_none() && self.panes[tix].current().is_some();
+                (picture || self.private).then(|| {
+                    div()
+                        .absolute()
+                        .top(px(theme::GUTTER))
+                        .right(px(theme::GUTTER))
+                        .when(!self.controls_shown && !self.layout_open && !self.show_info, |d| {
+                            d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
+                        })
+                        .child(
+                            crate::ui::glass(theme::R_PANEL)
+                                .flex()
+                                .items_center()
+                                .h(px(theme::TOOLBAR_H - 8.0))
+                                .px_2()
+                                .child(crate::ui::glass_sheen(theme::R_PANEL))
+                                // Private mode: nothing watched here is kept.
+                                .when(self.private, |d| {
+                                    d.child(
+                                        div()
+                                            .id("private-mark")
+                                            .px_1()
+                                            .tooltip(crate::ui::tip(t("status.private")))
+                                            .child(icon(Icon::EyeOff, 16.0, theme::accent())),
+                                    )
+                                })
+                                .when(picture, |d| {
+                                    d.child(
+                                        button("split-info")
+                                            .tooltip(crate::ui::tip(t("help.info")))
+                                            .child(icon(
+                                                Icon::Info,
+                                                16.0,
+                                                if self.show_info { theme::accent() } else { theme::text_dim() },
+                                            ))
+                                            .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
+                                    )
+                                }),
+                        )
+                })
+            })
             // Back to the library: apart from the settings, at the left.
             .child(
                 div()

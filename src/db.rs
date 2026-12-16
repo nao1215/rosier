@@ -78,6 +78,11 @@ CREATE TABLE IF NOT EXISTS book_layout (
 -- Pages of a book the user set alone in a spread, shifting the pairs after
 -- them (comma separated, from 0); kept for the file of that size and
 -- modification time only.
+-- Pictures the user turned, in quarter turns clockwise (1 to 3).
+CREATE TABLE IF NOT EXISTS turn (
+    path    BLOB PRIMARY KEY,
+    quarter INTEGER NOT NULL
+);
 -- Pages of a book the user bookmarked (from 0).
 CREATE TABLE IF NOT EXISTS bookmark (
     path BLOB NOT NULL,
@@ -478,6 +483,31 @@ pub fn set_layout(conn: &Connection, path: &Path, bits: Option<i64>) -> Result<(
         )?,
         None => conn.execute("DELETE FROM book_layout WHERE path = ?1", [path_blob(path)])?,
     };
+    Ok(())
+}
+
+/// The pictures the user turned, in quarter turns clockwise.
+pub fn turns(conn: &Connection) -> Result<HashMap<PathBuf, u8>> {
+    let mut st = conn.prepare("SELECT path, quarter FROM turn")?;
+    let mut out = HashMap::new();
+    for row in st.query_map([], |r| Ok((blob_path(r.get(0)?), r.get::<_, i64>(1)?)))? {
+        let (path, q) = row?;
+        out.insert(path, (q.rem_euclid(4)) as u8);
+    }
+    Ok(out)
+}
+
+/// Keeps the picture at `path` turned `quarter` quarters clockwise; 0 is
+/// as the file has it.
+pub fn set_turn(conn: &Connection, path: &Path, quarter: u8) -> Result<()> {
+    if quarter.is_multiple_of(4) {
+        conn.execute("DELETE FROM turn WHERE path = ?1", params![path_blob(path)])?;
+    } else {
+        conn.execute(
+            "INSERT OR REPLACE INTO turn (path, quarter) VALUES (?1, ?2)",
+            params![path_blob(path), i64::from(quarter % 4)],
+        )?;
+    }
     Ok(())
 }
 
