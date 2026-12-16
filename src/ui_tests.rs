@@ -3177,6 +3177,39 @@ fn the_info_panel_reads_what_the_camera_recorded(cx: &mut TestAppContext) {
     assert!(!h.read(|r| r.show_info));
 }
 
+/// O marks the clipped parts of the picture, and the info panel shows its
+/// histogram: a picture whose left half is white and right half gray has
+/// half of it clipped, and only that half carries the red overlay.
+#[gpui::test]
+fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/tones");
+    std::fs::create_dir_all(&dir).unwrap();
+    let img = image::RgbImage::from_fn(64, 32, |x, _| {
+        if x < 32 { image::Rgb([255, 255, 255]) } else { image::Rgb([128, 128, 128]) }
+    });
+    img.save(dir.join("half.png")).unwrap();
+    let path = dir.join("half.png").canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.panes[0].tones.is_none()), "worked out only when asked for");
+    h.keys("i");
+    let share = h.wait_for(|r| r.panes[0].tones.as_ref().and_then(|t| t.histogram.as_ref()).map(|h| h.highlights));
+    assert!(share.is_some_and(|s| (s - 0.5).abs() < 0.05), "{share:?}");
+    h.keys("o");
+    let mask = h.wait_for(|r| r.panes[0].tones.as_ref().and_then(|t| t.mask.clone())).unwrap();
+    let bytes = mask.as_bytes(0).unwrap();
+    let w = i32::from(mask.size(0).width) as usize;
+    let at = |x: usize| &bytes[x * 4..x * 4 + 4];
+    assert_eq!(at(1)[3], 255, "the white half is marked");
+    assert_eq!(at(w - 2)[3], 0, "the gray half is not");
+    assert!(h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "drawn over the picture");
+    h.keys("o");
+    assert!(!h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "and taken away");
+}
+
 #[gpui::test]
 fn every_pane_keeps_its_sound_until_muted(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

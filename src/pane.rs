@@ -100,6 +100,19 @@ pub enum PaneSource {
     Favorites,
 }
 
+/// What `crate::tones` worked out for the picture `of`: its histogram, and
+/// its clipping overlay once asked for (`None` inside when nothing is
+/// clipped). Both stay `None` while the work runs.
+pub struct Tones {
+    pub of: std::sync::Weak<RenderImage>,
+    pub histogram: Option<crate::tones::Histogram>,
+    pub mask: Option<Arc<RenderImage>>,
+    /// Whether `mask` was worked out (an empty one is `None` too).
+    pub masked: bool,
+    /// Whether the work for `of` is under way.
+    pub busy: bool,
+}
+
 pub struct Pane {
     #[cfg(feature = "devtools")]
     pub trace: crate::optrace::PaneTrace,
@@ -258,6 +271,9 @@ pub struct Pane {
     /// Its motion playing over the still, and the latest frame of it.
     pub motion: Option<Video>,
     pub motion_frame: Option<Arc<RenderImage>>,
+    /// The histogram and clipping overlay of `frame`, while the info panel
+    /// or the overlay is on (see `Rosier::refresh_tones`).
+    pub tones: Option<Tones>,
     /// Book views decoded ahead, at most two.
     pub book_ready: Vec<(BookKey, Ready)>,
     /// Vertical scroll (strip.rs): how far the top page has scrolled above
@@ -318,6 +334,7 @@ impl Pane {
             self.frame.take(),
             self.glass.take(),
             self.motion_frame.take(),
+            self.tones.take().and_then(|t| t.mask),
             self.fade_from.take().map(|v| v.0),
             self.detail.take().map(|v| v.0),
             self.preview.take().map(|v| v.1),
@@ -405,6 +422,7 @@ impl Pane {
             has_motion: false,
             motion: None,
             motion_frame: None,
+            tones: None,
             auto_step: false,
             auto_step_next: false,
             went_round: None,
@@ -478,6 +496,7 @@ impl Pane {
         self.motion = None;
         self.has_motion = false;
         gone.extend(self.motion_frame.take());
+        gone.extend(self.tones.take().and_then(|t| t.mask));
         self.error = None;
         self.time = (0.0, 0.0);
         self.ab = (None, None);
@@ -744,6 +763,7 @@ impl Pane {
             self.fade_from.as_ref().map(|v| &v.0),
             self.glass.as_ref(),
             self.motion_frame.as_ref(),
+            self.tones.as_ref().and_then(|t| t.mask.as_ref()),
             self.detail.as_ref().map(|v| &v.0),
             self.preview.as_ref().map(|v| &v.1),
         ]

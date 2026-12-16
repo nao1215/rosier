@@ -250,6 +250,9 @@ pub struct Rosier {
     pub(crate) fade: bool,
     /// The info panel (I) is open in every pane showing a picture.
     pub(crate) show_info: bool,
+    /// O: red over the clipped highlights of the picture on screen, blue
+    /// over its clipped shadows. Off each time rosier starts.
+    pub(crate) show_clipping: bool,
     counting_pages: bool,
     /// Pane whose book menu is open.
     /// Small pictures of bookmarked pages for the book menu, by page path.
@@ -457,6 +460,7 @@ impl Rosier {
             sidebar_visible: true,
             fade: true,
             show_info: false,
+            show_clipping: false,
             counting_pages: false,
             book_menu: None,
             bookmark_thumbs: HashMap::new(),
@@ -2097,6 +2101,71 @@ impl Rosier {
         cx.notify();
     }
 
+    /// O: shows or hides the clipping overlay in every pane.
+    pub(crate) fn toggle_clipping(&mut self, cx: &mut Context<Self>) {
+        self.show_clipping = !self.show_clipping;
+        cx.notify();
+    }
+
+    /// Works out, in the background, what the info panel's histogram and
+    /// the clipping overlay need for each pane's picture, once for each
+    /// picture, while either is on. Videos are left out.
+    pub(crate) fn refresh_tones(&mut self, cx: &mut Context<Self>) {
+        if !self.show_info && !self.show_clipping {
+            return;
+        }
+        for ix in 0..self.panes.len() {
+            let p = &mut self.panes[ix];
+            let Some(frame) = p.frame.clone().filter(|_| p.video.is_none() && p.error.is_none()) else { continue };
+            let same = p.tones.as_ref().is_some_and(|t| std::ptr::eq(t.of.as_ptr(), Arc::as_ptr(&frame)));
+            let need_mask = self.show_clipping && !p.tones.as_ref().is_some_and(|t| same && t.masked);
+            if same && (p.tones.as_ref().is_some_and(|t| t.busy) || !need_mask) {
+                continue;
+            }
+            let Some(bytes) = frame.as_bytes(0).map(<[u8]>::to_vec) else { continue };
+            let size = frame.size(0);
+            let (w, h) = (i32::from(size.width) as u32, i32::from(size.height) as u32);
+            let old = p.tones.replace(crate::pane::Tones {
+                of: Arc::downgrade(&frame),
+                histogram: p.tones.as_ref().filter(|_| same).and_then(|t| t.histogram.clone()),
+                mask: None,
+                masked: false,
+                busy: true,
+            });
+            crate::render_images::clear_image(old.and_then(|t| t.mask), cx);
+            let generation = p.generation;
+            cx.spawn(async move |this, cx| {
+                let (histogram, mask) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let histogram = crate::tones::histogram(&bytes);
+                        let mask = need_mask.then(|| crate::tones::clip_mask(&bytes)).flatten().and_then(|m| {
+                            crate::render_images::to_render_image(crate::turbo::Bgra { width: w, height: h, pixels: m })
+                        });
+                        (histogram, mask)
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    let p = this.panes.get_mut(ix).filter(|p| p.generation == generation);
+                    let Some(t) = p.and_then(|p| p.tones.as_mut()).filter(|t| t.of.upgrade().is_some()) else {
+                        crate::render_images::clear_image(mask, cx);
+                        return;
+                    };
+                    if !std::ptr::eq(t.of.as_ptr(), Arc::as_ptr(&frame)) {
+                        crate::render_images::clear_image(mask, cx);
+                        return;
+                    }
+                    t.histogram = Some(histogram);
+                    t.mask = mask;
+                    t.masked = need_mask;
+                    t.busy = false;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
     /// Reads the Exif lines for what pane `ix` shows, in the background.
     pub(crate) fn read_info(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(i) = self.panes.get(ix).and_then(|p| p.current()) else { return };
@@ -2501,6 +2570,9 @@ impl Render for Rosier {
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
         if self.screen != Screen::Split {
             self.let_go_of_strip();
+        }
+        if self.screen == Screen::Split {
+            self.refresh_tones(cx);
         }
         let body = match self.screen {
             Screen::Onboarding => self.render_onboarding(cx),
