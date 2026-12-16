@@ -789,6 +789,57 @@ mod orientation_tests {
         }
     }
 
+    #[test]
+    fn netpbm_pictures_decode_by_their_first_bytes() {
+        let dir = std::env::temp_dir().join(format!("rosier-netpbm-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let pam = b"P7\nWIDTH 2\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
+        let files: [(&str, Vec<u8>, [u8; 3]); 5] = [
+            // Red then blue; BGRA comes back, so the first pixel is [0, 0, 255].
+            ("red.ppm", [&b"P6\n2 1\n255\n"[..], &[255, 0, 0, 0, 0, 255]].concat(), [0, 0, 255]),
+            // 16 bits a sample: half of 65535 is about 128.
+            ("grey.pgm", [&b"P5\n2 1\n65535\n"[..], &[0x80, 0x00, 0x80, 0x00]].concat(), [128, 128, 128]),
+            // Plain text, 1 is black.
+            ("ink.pbm", b"P1\n2 1\n1 0\n".to_vec(), [0, 0, 0]),
+            // Any of them may be named .pnm.
+            ("any.pnm", [&b"P6\n2 1\n255\n"[..], &[0, 255, 0, 0, 255, 0]].concat(), [0, 255, 0]),
+            ("solid.pam", [&pam[..], &[0, 0, 255, 255, 0, 0, 255, 255]].concat(), [255, 0, 0]),
+        ];
+        for (name, bytes, first) in files {
+            let path = dir.join(name);
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(crate::media::kind_of(&path), Some(Kind::Image), "{name}");
+            let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+            assert!(!e.decoded_by_mpv(), "{name}");
+            let d = decode_image(&e, 100).unwrap();
+            assert_eq!(d.full, (2, 1), "{name}");
+            assert_eq!(d.image.pixels[..3], first, "{name}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pfm_pictures_decode_through_libmpv() {
+        if !crate::mpv::can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("rosier-pfm-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // Colour, 4 x 2, little endian (a negative scale), every sample 0.5.
+        let mut bytes = b"PF\n4 2\n-1.0\n".to_vec();
+        for _ in 0..4 * 2 * 3 {
+            bytes.extend(0.5f32.to_le_bytes());
+        }
+        let path = dir.join("half.pfm");
+        fs::write(&path, bytes).unwrap();
+        let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+        assert!(e.decoded_by_mpv());
+        let d = decode_image(&e, 100).unwrap();
+        assert_eq!(d.full, (4, 2));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     /// How far `b` is from the reference picture tests/fixtures/still.png,
     /// as the mean difference per channel (0 to 255).
     fn off_reference(b: &Bgra) -> f64 {

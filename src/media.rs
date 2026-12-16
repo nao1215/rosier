@@ -71,7 +71,13 @@ impl Entry {
     }
 }
 
-const MPV_IMAGES: [&str; 4] = ["avif", "heic", "heif", "jxl"];
+/// Pictures read through libmpv: PFM (Netpbm's floating-point kin) too,
+/// which the image crate does not read.
+const MPV_IMAGES: [&str; 5] = ["avif", "heic", "heif", "jxl", "pfm"];
+
+/// Netpbm's pictures, which the image crate reads (it knows them by their
+/// first bytes, P1 to P7).
+const NETPBM: [&str; 5] = ["pbm", "pgm", "ppm", "pnm", "pam"];
 
 /// A JPEG's extensions: .jfif is what browsers on Windows long saved
 /// downloads as, and .jpe an old short form.
@@ -95,6 +101,7 @@ pub(crate) fn open_with_extensions() -> Vec<&'static str> {
     let mut exts = JPEG.to_vec();
     exts.extend(["png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "cbz", "cbr", "cb7", "epub", "pdf"]);
     exts.extend(MPV_IMAGES);
+    exts.extend(NETPBM);
     exts.extend(crate::formats::RAW);
     exts.extend(VIDEO);
     exts
@@ -104,7 +111,7 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
     match ext_lower(path)?.as_str() {
         e if JPEG.contains(&e) => Some(Kind::Image),
         "png" | "apng" | "gif" | "webp" | "bmp" | "tif" | "tiff" => Some(Kind::Image),
-        e if MPV_IMAGES.contains(&e) => Some(Kind::Image),
+        e if MPV_IMAGES.contains(&e) || NETPBM.contains(&e) => Some(Kind::Image),
         "svg" | "psd" => Some(Kind::Image),
         e if crate::formats::RAW.contains(&e) => Some(Kind::Image),
         "zip" | "cbz" | "epub" | "rar" | "cbr" | "7z" | "cb7" | "pdf" => Some(Kind::Book),
