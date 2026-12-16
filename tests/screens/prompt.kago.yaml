@@ -5,7 +5,9 @@ vars_from: displays.kago-vars.yaml
 suite:
   name: prompt
 app:
-  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  # The picture is indexed where it is, not copied to the scenario's own
+  # folder: its name changes every run, and the info panel shows it.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/ai" > /dev/null && exec "${env:ROSIER_BIN}"'
   shell: true
   size: [1280, 800]
   timeout: 60s
@@ -21,8 +23,6 @@ app:
   fixtures:
     - path: data/session
       content: ''
-    - path: lib/generated.png
-      from: ai/generated.png
   idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
   quit: {file: busy.quit, timeout: 10s}
 settling:
