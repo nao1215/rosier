@@ -102,7 +102,7 @@ def main():
         video = os.path.join(HERE, "stage_180_LR.webm")
         subprocess.run(
             ["ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-i", frame, "-t", "600", "-r", "1", "-g", "600",
-             "-c:v", "libvpx", "-b:v", "20k", "-threads", "1", "-pix_fmt", "yuv420p", video],
+             "-c:v", "libvpx", "-crf", "6", "-b:v", "2M", "-threads", "1", "-pix_fmt", "yuv420p", video],
             check=True,
         )
     return 0
