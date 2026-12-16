@@ -10,6 +10,14 @@ use crate::mpv::TrackKind;
 const ARROW_SCROLL: f32 = 0.15;
 
 impl Rosier {
+    /// The mouse's side buttons: back goes to the previous file or page of
+    /// the focused pane, forward to the next, whichever way a book reads.
+    pub(crate) fn nav_button(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if self.screen == Screen::Split && self.panes.get(self.focused).is_some() {
+            self.advance(self.focused, if forward { 1 } else { -1 }, cx);
+        }
+    }
+
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
         let mods = &ev.keystroke.modifiers;

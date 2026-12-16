@@ -39,7 +39,7 @@ enum Inner {
 
 /// How much of a page `head` reads from a ZIP: a picture's size is in its
 /// first bytes, past an EXIF block (with its thumbnail) at most.
-const HEAD_MAX: u64 = 256 << 10;
+pub(crate) const HEAD_MAX: u64 = 256 << 10;
 
 /// The tallest a PDF page is drawn, in pixels: a full screen's height with
 /// room to zoom a little.

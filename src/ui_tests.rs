@@ -1425,6 +1425,45 @@ fn a_wide_page_stands_alone_and_shift_b_moves_the_pairs(cx: &mut TestAppContext)
     assert_eq!(rows, vec![vec![0], vec![2, 1], vec![3], vec![4], vec![6, 5]], "page 4 still set alone");
 }
 
+/// Shift+B on a wide page among wide pages moves the first pair after
+/// them, and a second pane on the same book follows at once.
+#[gpui::test]
+fn shift_b_past_wide_pages_moves_the_next_pair_in_both_panes(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = |w: u32| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(w, 90, image::Rgb([90, 90, 90]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    // 0 | 1 (wide) | 2 (wide) | 3-4 | 5.
+    let pages: Vec<(String, Vec<u8>)> =
+        (1..=6).map(|k| (format!("{k:02}.png"), page(if k == 2 || k == 3 { 120 } else { 60 }))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let path = dir.join("vol.cbz");
+    crate::book::tests::zip_of(&path, &files);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.set_split(2, cx));
+    for ix in 0..2 {
+        h.update(|r, cx| r.play_in_pane(ix, i, cx));
+        assert!(h.wait_frame(ix));
+    }
+    h.update(|r, _| r.set_focus(0));
+    // Pane 0 on the first wide page, pane 1 on 3-4.
+    h.update(|r, cx| r.advance(0, 1, cx));
+    h.update(|r, cx| r.advance(1, 3, cx));
+    assert_eq!(h.read(|r| (r.panes[0].page, r.panes[1].page)), (1, 3));
+    assert_eq!(h.read(|r| r.book_view(1).map(|v| v.0.len())), Some(2));
+    h.keys("shift-b");
+    assert_eq!(h.read(|r| r.lib.shifts.get(&path).map(|s| s.pages.iter().copied().collect::<Vec<_>>())), Some(vec![3]));
+    assert_eq!(h.read(|r| (r.panes[1].page, r.book_view(1).map(|v| v.0.len()))), (3, Some(1)), "pane 1: 3 alone");
+}
+
 /// A page that cannot be read leaves the other page of its spread shown.
 #[gpui::test]
 fn a_broken_page_leaves_the_other_page_of_its_spread(cx: &mut TestAppContext) {
@@ -1943,6 +1982,33 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
 
 fn frame_changed(r: &Rosier, before: Option<(i32, i32)>) -> bool {
     r.panes[0].frame.as_ref().map(|f| (i32::from(f.size(0).width), i32::from(f.size(0).height))) != before
+}
+
+/// The mouse's side buttons go to the previous and next file.
+#[gpui::test]
+fn the_side_buttons_go_back_and_forward(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let first = h.read(|r| r.panes[0].current());
+    let side = |h: &mut Harness, dir: gpui::NavigationDirection| {
+        let at = point(px(400.0), px(300.0));
+        let button = gpui::MouseButton::Navigate(dir);
+        h.cx.simulate_event(gpui::MouseDownEvent {
+            button,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        h.cx.simulate_event(gpui::MouseUpEvent { button, position: at, modifiers: Modifiers::none(), click_count: 1 });
+        h.settle();
+    };
+    side(&mut h, gpui::NavigationDirection::Forward);
+    let next = h.read(|r| r.panes[0].current());
+    assert_ne!(next, first, "forward: the next file");
+    side(&mut h, gpui::NavigationDirection::Back);
+    assert_eq!(h.read(|r| r.panes[0].current()), first, "back: the one before");
 }
 
 #[gpui::test]

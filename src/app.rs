@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, FocusHandle, ListAlignment, ListOffset, ListState, PathPromptOptions, RenderImage, Window, div,
-    prelude::*, px,
+    Context, FocusHandle, ListAlignment, ListOffset, ListState, MouseButton, NavigationDirection, PathPromptOptions,
+    RenderImage, Window, div, prelude::*, px,
 };
 
 mod library;
@@ -2461,6 +2461,14 @@ impl Render for Rosier {
         let root = root.child(crate::optrace::input_layer());
         root.track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, _, cx| this.nav_button(false, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|this, _, _, cx| this.nav_button(true, cx)),
+            )
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
             .relative()
             .size_full()

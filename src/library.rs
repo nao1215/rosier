@@ -253,6 +253,7 @@ pub struct Library {
 pub struct BookShift {
     pub size: u64,
     pub mtime: u64,
+    pub mtime_ns: u32,
     pub pages: std::collections::BTreeSet<usize>,
 }
 

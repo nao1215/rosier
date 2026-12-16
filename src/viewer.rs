@@ -1037,7 +1037,7 @@ impl Rosier {
     fn book_shift(&self, ix: usize) -> Option<&crate::library::BookShift> {
         let (b, _) = self.panes[ix].book.as_ref()?;
         let e = self.lib.entries.get(*b)?;
-        self.lib.shifts.get(&e.path).filter(|s| (s.size, s.mtime) == (e.size, e.mtime))
+        self.lib.shifts.get(&e.path).filter(|s| (s.size, s.mtime, s.mtime_ns) == (e.size, e.mtime, e.mtime_ns))
     }
 
     /// Whether pane `ix`'s book has a page set alone.
@@ -1051,20 +1051,33 @@ impl Rosier {
     /// alone, the page pairs again.
     pub(crate) fn shift_pages(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get(ix) else { return };
-        let (Some((b, pages)), Some(layout)) = (&p.book, p.layout) else { return };
+        let (Some(&(b, ref pages)), Some(layout)) = (p.book.as_ref(), p.layout) else { return };
         if !layout.spread {
             return;
         }
         let (n, start) = (pages.len(), p.page);
-        let e = &self.lib.entries[*b];
-        let (path, size, mtime) = (e.path.clone(), e.size, e.mtime);
-        let mut shift =
-            self.book_shift(ix).cloned().unwrap_or(crate::library::BookShift { size, mtime, ..Default::default() });
+        let e = &self.lib.entries[b];
+        let (path, size, mtime, mtime_ns) = (e.path.clone(), e.size, e.mtime, e.mtime_ns);
+        let mut shift = self.book_shift(ix).cloned().unwrap_or(crate::library::BookShift {
+            size,
+            mtime,
+            mtime_ns,
+            ..Default::default()
+        });
         let shown = {
             let alone = self.alone(ix);
             if layout.vertical { layout.row_pages_in(start, n, &alone) } else { layout.view_in(start, n, &alone) }
         };
-        let page = if shown.len() == 2 || shift.pages.contains(&start) { start } else { start + 1 };
+        // On a page alone (the cover, a wide page) the first pair after it
+        // is the one that moves.
+        let mut page = start;
+        if shown.len() == 1 && !shift.pages.contains(&start) {
+            let alone = self.alone(ix);
+            page = start + 1;
+            while page < n && layout.view_in(page, n, &alone).len() < 2 {
+                page += 1;
+            }
+        }
         if page >= n {
             return;
         }
@@ -1072,9 +1085,22 @@ impl Rosier {
             shift.pages.insert(page);
         }
         self.lib.shifts.insert(path.clone(), shift.clone());
-        // The view now holding the page that was on screen.
-        let start = layout.view_start_in(start, &self.alone(ix));
-        self.panes[ix].page = start;
+        // Every pane on this book: the view now holding the page it showed.
+        let on_book: Vec<usize> =
+            (0..self.panes.len()).filter(|&k| self.panes[k].book.as_ref().is_some_and(|(e, _)| *e == b)).collect();
+        for k in on_book {
+            let Some(l) = self.panes[k].layout else { continue };
+            let start = if l.vertical {
+                let rows = l.rows_in(n, &self.alone(k));
+                rows[rows.partition_point(|&r| r <= self.panes[k].page).saturating_sub(1)]
+            } else {
+                l.view_start_in(self.panes[k].page, &self.alone(k))
+            };
+            self.panes[k].page = start;
+            if k != ix {
+                self.load_current(k, cx);
+            }
+        }
         let db_path = self.db_path.clone();
         cx.background_executor()
             .spawn(async move {
@@ -1580,21 +1606,23 @@ impl Rosier {
         let hi = (last + crate::strip::AHEAD).min(rows.len().saturating_sub(1));
         // Nearest first: the top row, the rest on screen, then ahead; the
         // top row's first page in reading order first of all.
-        let want: Vec<Entry> = {
+        // Each with the width it is drawn at (a wide page in a column of
+        // spreads takes two places).
+        let want: Vec<(Entry, f32)> = {
             let alone = self.alone(ix);
             let mut top_pages = layout.row_pages_in(rows[row], n, &alone);
             top_pages.sort_unstable();
             top_pages
                 .into_iter()
                 .chain((row + 1..=hi).chain(lo..row).flat_map(|r| layout.row_pages_in(rows[r], n, &alone)))
-                .filter_map(|k| self.strip_entry(ix, k))
+                .filter_map(|k| Some((self.strip_entry(ix, k)?, self.strip_width(ix, k, pw))))
                 .collect()
         };
         let px_scale = self.panes[ix].px_size.0 as f32 / w.max(1.0);
         let p = &mut self.panes[ix];
         let mut gone = Vec::new();
         p.strip.retain(|s| {
-            let keep = want.iter().any(|e| e.path == s.path);
+            let keep = want.iter().any(|(e, _)| e.path == s.path);
             if !keep {
                 gone.push(s.image.clone());
             }
@@ -1603,7 +1631,7 @@ impl Rosier {
         // The top page under the glass controls. Scrolling within that page
         // reuses the uploaded backdrop; only a different frame needs expansion.
         let mut glass_changed = false;
-        if let Some(s) = want.first().and_then(|e| p.strip.iter().find(|s| s.path == e.path))
+        if let Some(s) = want.first().and_then(|(e, _)| p.strip.iter().find(|s| s.path == e.path))
             && !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &s.image))
         {
             p.glass_src = Some(s.glass.clone());
@@ -1619,11 +1647,11 @@ impl Rosier {
         if glass_changed {
             self.refresh_glass(ix, cx);
         }
-        for e in want {
+        for (e, kw) in want {
             let p = &mut self.panes[ix];
             // Wide enough for the column; a tall page needs a longer side.
             let aspect = p.aspects.get(&e.path).copied().unwrap_or(crate::strip::GUESS).max(1.0);
-            let long = strip_long(pw * px_scale, aspect);
+            let long = strip_long(kw * px_scale, aspect);
             // A page decoded before its shape was known (at the guessed
             // aspect) is decoded again once it turns out taller.
             // A memory-limited decode may stay smaller than requested;

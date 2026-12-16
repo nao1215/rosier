@@ -135,24 +135,48 @@ fn wide_pages_inner(path: &Path, pages: &[String]) -> Vec<bool> {
     if let Some(sizes) = lock(&outer).ok().and_then(|a| a.pdf_sizes()) {
         return (0..pages.len()).map(|k| sizes.get(k).is_some_and(|&(w, h)| w > h)).collect();
     }
-    pages
-        .iter()
-        .map(|name| {
-            if start.elapsed() > WIDE_BUDGET {
-                return false;
+    // The page sizes of each PDF inside, read once: its pages are not drawn.
+    let mut inner_pdfs: std::collections::HashMap<&str, Option<Vec<(f32, f32)>>> = Default::default();
+    let mut wide = Vec::with_capacity(pages.len());
+    for name in pages {
+        if start.elapsed() > WIDE_BUDGET {
+            wide.push(false);
+            continue;
+        }
+        // A page of a book inside this one: "<inner book>/<page>".
+        let inner = name.match_indices('/').find_map(|(k, _)| {
+            let (book, page) = (&name[..k], &name[k + 1..]);
+            is_book(Path::new(book)).then(|| open(path, Some(book)).ok().map(|a| (book, a, page))).flatten()
+        });
+        let a = match &inner {
+            Some((book, a, page)) => {
+                let sizes = inner_pdfs.entry(book).or_insert_with(|| lock(a).ok().and_then(|a| a.pdf_sizes()));
+                if let Some(sizes) = sizes {
+                    let k = page.strip_suffix(".bmp").and_then(|n| n.parse::<usize>().ok());
+                    wide.push(k.and_then(|k| sizes.get(k.wrapping_sub(1))).is_some_and(|&(w, h)| w > h));
+                    continue;
+                }
+                a.clone()
             }
-            // A page of a book inside this one: "<inner book>/<page>".
-            let inner = name.match_indices('/').find_map(|(k, _)| {
-                let (book, page) = (&name[..k], &name[k + 1..]);
-                is_book(Path::new(book)).then(|| open(path, Some(book)).ok().map(|a| (a, page))).flatten()
-            });
-            let head = match inner {
-                Some((a, page)) => lock(&a).and_then(|mut a| a.head(page, PAGE_MAX)),
-                None => lock(&outer).and_then(|mut a| a.head(name, PAGE_MAX)),
-            };
-            head.ok().and_then(|d| upright_size(&d)).is_some_and(|(w, h)| w > h)
-        })
-        .collect()
+            None => outer.clone(),
+        };
+        let member = inner.as_ref().map_or(name.as_str(), |(_, _, page)| page);
+        let Ok(mut a) = lock(&a) else {
+            wide.push(false);
+            continue;
+        };
+        // A size past the first bytes (a large EXIF block before it): the
+        // whole page.
+        let size = match a.head(member, PAGE_MAX) {
+            Ok(d) if d.len() as u64 >= crate::archive::HEAD_MAX => {
+                upright_size(&d).or_else(|| a.read(member, PAGE_MAX).ok().and_then(|d| upright_size(&d)))
+            }
+            Ok(d) => upright_size(&d),
+            Err(_) => None,
+        };
+        wide.push(size.is_some_and(|(w, h)| w > h));
+    }
+    wide
 }
 
 /// The size of the picture whose first bytes are `data`, turned upright.
@@ -578,6 +602,22 @@ pub(crate) mod tests {
         let rar = dir.path().join("b.cbr");
         rar_of(&rar, &[("1.png", &wide), ("2.jpg", &tall)]);
         assert_eq!(wide_pages(&rar, &pages_of(&rar)), vec![true, false]);
+        // A size past the first 256 KiB (big APP segments before it): the
+        // whole page is read.
+        let mut padded = picture(80, 40, image::ImageFormat::Jpeg);
+        for _ in 0..6 {
+            let mut seg = vec![0xFF, 0xEF, 0xFF, 0xFF];
+            seg.resize(0xFFFF + 2, 0);
+            padded.splice(2..2, seg);
+        }
+        assert!(padded.len() > 256 << 10);
+        // A PDF inside: its pages' boxes, nothing drawn.
+        let inner = dir.path().join("in.pdf");
+        pdf_sized(&inner, 1, (200, 100));
+        let inner = std::fs::read(&inner).unwrap();
+        let mixed = dir.path().join("m.cbz");
+        zip_of(&mixed, &[("1.jpg", &padded), ("2.pdf", &inner), ("3.jpg", &tall)]);
+        assert_eq!(wide_pages(&mixed, &pages_of(&mixed)), vec![true, true, false]);
     }
 
     fn pages_of(path: &Path) -> Vec<String> {
