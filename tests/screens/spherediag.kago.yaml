@@ -35,7 +35,7 @@ settling:
   stable_for: 400ms
   timeout: 60s
 scenarios:
-  - name: sphere
+  - name: spherediag
     steps:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
