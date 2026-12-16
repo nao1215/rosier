@@ -178,9 +178,9 @@ impl Rosier {
                 .hover(|s| s.bg(gpui::rgba(0xffffff24)))
                 .child(icon(ic, size, gpui::white()))
         };
-        let toggle_btn = |id: SharedString, ic: Icon, on: bool, tip: &'static str| {
+        let toggle_btn = |id: SharedString, ic: Icon, on: bool, tip: Option<&'static str>| {
             crate::ui::round_button(id, 32.0)
-                .when(shown, |d| d.tooltip(crate::ui::tip(t(tip))))
+                .when_some(tip.filter(|_| shown), |d, tip| d.tooltip(crate::ui::tip(t(tip))))
                 .when(on, |d| d.bg(gpui::rgba(0xffffff26)))
                 .hover(|s| s.bg(gpui::rgba(0xffffff30)))
                 .child(icon(ic, 17.0, if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) }))
@@ -314,13 +314,18 @@ impl Rosier {
 
         let fav = pane.current().is_some_and(|i| self.lib.is_favorite(i));
         marks.push(
-            toggle_btn(format!("fav-{ix}").into(), if fav { Icon::HeartFill } else { Icon::Heart }, fav, "help.fav")
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(i) = this.mark_target(ix) {
-                        this.toggle_favorite(i, cx);
-                    }
-                }))
-                .into_any_element(),
+            toggle_btn(
+                format!("fav-{ix}").into(),
+                if fav { Icon::HeartFill } else { Icon::Heart },
+                fav,
+                Some("help.fav"),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(i) = this.mark_target(ix) {
+                    this.toggle_favorite(i, cx);
+                }
+            }))
+            .into_any_element(),
         );
         if let Some(i) = pane.current() {
             marks.push(self.star_row(ix, self.lib.rating(i), cx));
@@ -336,7 +341,7 @@ impl Rosier {
             crate::pane::PlayOrder::RepeatOne => (Icon::RepeatOne, "help.repeat-one"),
         };
         slides.push(
-            toggle_btn(format!("shuffle-{ix}").into(), order_icon, false, order_tip)
+            toggle_btn(format!("shuffle-{ix}").into(), order_icon, false, Some(order_tip))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.cycle_play_order(ix, cx);
                 }))
@@ -344,7 +349,7 @@ impl Rosier {
         );
         if !is_video {
             slides.push(
-                toggle_btn(format!("fade-{ix}").into(), Icon::Fade, self.fade, "tip.fade")
+                toggle_btn(format!("fade-{ix}").into(), Icon::Fade, self.fade, Some("tip.fade"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.fade ^= true;
                         cx.notify();
@@ -355,7 +360,7 @@ impl Rosier {
         if is_video && has_tracks {
             let open = self.track_menu == Some(ix);
             sound.push(
-                toggle_btn(format!("tracks-{ix}").into(), Icon::Captions, open, "tip.tracks")
+                toggle_btn(format!("tracks-{ix}").into(), Icon::Captions, open, Some("tip.tracks"))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         this.bar_more = None;
                         this.toggle_menu(ev, ix, |r| &mut r.track_menu, cx);
@@ -390,7 +395,9 @@ impl Rosier {
                             format!("mute-{ix}").into(),
                             if muted { Icon::Mute } else { Icon::Volume },
                             false,
-                            "help.mute",
+                            // The volume above it says what it is; the tip
+                            // would cover the seek bar under it.
+                            (self.vol_open != Some(ix)).then_some("help.mute"),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| this.toggle_mute(ix, cx))),
                     )
@@ -419,7 +426,7 @@ impl Rosier {
         let more_open = self.bar_more == Some(ix) && !more.is_empty();
         if !more.is_empty() {
             row_items.push(
-                toggle_btn(format!("more-{ix}").into(), Icon::More, more_open, "tip.more")
+                toggle_btn(format!("more-{ix}").into(), Icon::More, more_open, Some("tip.more"))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         this.speed_menu = None;
                         this.track_menu = None;
