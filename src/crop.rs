@@ -16,9 +16,17 @@ const KEEP: f32 = 0.5;
 /// The part of `b` inside its margins, as [x0, y0, x1, y1] fractions of its
 /// width and height. The whole page when its corners do not share a color,
 /// as on a page printed to the edge.
+#[cfg(test)]
 pub fn content(b: &Bgra) -> [f32; 4] {
+    let [x0, y0, x1, y1] = content_px(b);
+    let (w, h) = (b.width as f32, b.height as f32);
+    [x0 as f32 / w, y0 as f32 / h, x1 as f32 / w, y1 as f32 / h]
+}
+
+/// As `content`, in pixels: [x0, y0, x1, y1], the ends left out.
+fn content_px(b: &Bgra) -> [usize; 4] {
     let (w, h) = (b.width as usize, b.height as usize);
-    let whole = [0.0, 0.0, 1.0, 1.0];
+    let whole = [0, 0, w, h];
     if w < 8 || h < 8 {
         return whole;
     }
@@ -63,23 +71,25 @@ pub fn content(b: &Bgra) -> [f32; 4] {
     if x1 - x0 < keep_w {
         return whole;
     }
-    [x0 as f32 / w as f32, y0 as f32 / h as f32, x1 as f32 / w as f32, y1 as f32 / h as f32]
+    [x0, y0, x1, y1]
 }
 
 /// `b` without its margins, and `full` (the page's own size) cut the same
-/// way.
+/// way. The kept part is copied as it is, row by row: whole pixels, no
+/// scaling.
 pub fn trim(b: Bgra, full: (u32, u32)) -> (Bgra, (u32, u32)) {
-    let c = content(&b);
-    if c == [0.0, 0.0, 1.0, 1.0] {
+    let (w, h) = (b.width as usize, b.height as usize);
+    let [x0, y0, x1, y1] = content_px(&b);
+    if [x0, y0, x1, y1] == [0, 0, w, h] {
         return (b, full);
     }
-    let size = |n: u32, a: f32, z: f32| ((n as f32 * (z - a)).round() as u32).max(1);
-    let shown = (size(b.width, c[0], c[2]), size(b.height, c[1], c[3]));
-    let full = (size(full.0, c[0], c[2]), size(full.1, c[1], c[3]));
-    match crate::thumb::cut(&b, c, shown, true) {
-        Ok(cut) => (cut, full),
-        Err(_) => (b, full),
+    let mut pixels = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
+    for y in y0..y1 {
+        pixels.extend_from_slice(&b.pixels[(y * w + x0) * 4..(y * w + x1) * 4]);
     }
+    let scaled = |n: u32, a: usize, z: usize, of: usize| ((n as u64 * (z - a) as u64) / of.max(1) as u64).max(1) as u32;
+    let full = (scaled(full.0, x0, x1, w), scaled(full.1, y0, y1, h));
+    (Bgra { width: (x1 - x0) as u32, height: (y1 - y0) as u32, pixels }, full)
 }
 
 #[cfg(test)]
@@ -134,6 +144,20 @@ mod tests {
         // A page with only a small mark is not cut down to it.
         assert_eq!(content(&page(100, 100, 250, [45, 45, 55, 55])), whole);
         assert_eq!(content(&page(4, 4, 250, [1, 1, 3, 3])), whole);
+    }
+
+    #[test]
+    fn a_crop_that_reaches_an_edge_still_cuts() {
+        // White corners, the drawing from column 20 to the right edge: the
+        // fractions sum past 1.0 in floating point.
+        let mut b = page(100, 100, 250, [20, 10, 100, 90]);
+        for y in [0usize, 99] {
+            let k = (y * 100 + 99) * 4;
+            b.pixels[k..k + 3].copy_from_slice(&[250, 250, 250]);
+        }
+        let (cut, full) = trim(b, (1000, 1000));
+        assert_eq!(((cut.width, cut.height), full), ((80, 80), (800, 800)));
+        assert_eq!(&cut.pixels[..3], &[40, 40, 40], "the drawing's corner first");
     }
 
     #[test]

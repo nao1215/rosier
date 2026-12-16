@@ -65,7 +65,7 @@ impl Early {
     /// known yet; the decode fills a maximized full HD window (a JPEG costs
     /// about the same at that size as at a smaller one, other formats decode
     /// whole either way), and a larger screen sharpens it after it shows.
-    pub(crate) fn start(args: &[PathBuf]) -> Option<Self> {
+    pub(crate) fn start(args: &[PathBuf], db_path: &std::path::Path) -> Option<Self> {
         let path = args.iter().find(|p| p.is_file())?;
         let path = crate::media::canonical_or_original(path);
         let entry = crate::media::entry(path.clone(), || std::fs::metadata(&path).ok())?;
@@ -74,7 +74,15 @@ impl Early {
         }
         let long = view_long(&Pane::empty()).max(EARLY_LONG);
         let (tx, rx) = async_channel::bounded(1);
-        std::thread::spawn(move || tx.send_blocking(decode_ready(&entry, 0, long)));
+        let db_path = db_path.to_path_buf();
+        std::thread::spawn(move || {
+            // A picture turned before (Ctrl+R) shows turned at once: the
+            // turns are read here, before the library is.
+            if let Ok(turns) = db::open(&db_path).and_then(|c| db::turns(&c)) {
+                crate::turn::load(turns);
+            }
+            tx.send_blocking(decode_ready(&entry, 0, long))
+        });
         Some(Self { path, rx })
     }
 }
@@ -579,7 +587,9 @@ impl Rosier {
     /// thumbnail is made again turned.
     pub(crate) fn turn_picture(&mut self, ix: usize, quarters: u8, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get(ix) else { return };
-        if p.layout.is_some() || p.video.is_some() {
+        // Only the picture on screen: right after a step, the one before
+        // still shows while the next loads.
+        if p.layout.is_some() || p.video.is_some() || !p.on_screen() {
             return;
         }
         let Some(i) = p.current() else { return };
@@ -592,11 +602,12 @@ impl Rosier {
         crate::thumb::forget(&entry);
         let gone = self.thumbs.remap(|k| (k != i).then_some(k));
         drop_images(gone, cx);
-        // Every pane showing it, and what was decoded ahead.
+        // What every pane decoded ahead (another may hold it), and every
+        // pane showing it.
         for j in 0..self.panes.len() {
+            let old = self.panes[j].clear_ready();
+            drop_images(old, cx);
             if self.panes[j].current() == Some(i) {
-                let old = self.panes[j].clear_ready();
-                drop_images(old, cx);
                 self.panes[j].shown = None;
                 self.load_current(j, cx);
             }
@@ -608,8 +619,11 @@ impl Rosier {
     /// plain border around them, or with it again, in every pane.
     pub(crate) fn toggle_crop(&mut self, cx: &mut Context<Self>) {
         self.crop_margins = !self.crop_margins;
+        // Only pages turned one view at a time: a column in vertical scroll
+        // keeps its place, a video plays on.
         for ix in 0..self.panes.len() {
-            if self.panes[ix].layout.is_some() {
+            let paged = self.panes[ix].layout.is_some_and(|l| !l.vertical) && self.panes[ix].video.is_none();
+            if paged && self.book_view(ix).is_some() {
                 self.load_current(ix, cx);
             }
         }
@@ -874,8 +888,13 @@ impl Rosier {
         self.step_pane(ix, delta, cx);
         // In order: the slideshow, or a video played to its end, stops
         // after the last item instead of going round to the first.
+        // A step from book to book says itself whether it went round:
+        // volumes go in name order, not the list's.
+        let volume_round = self.panes[ix].went_round.take();
         let p = &self.panes[ix];
-        let wrapped = delta > 0 && (p.pos < before || (p.pos == before && p.page < before_page));
+        let wrapped = volume_round
+            .map(|r| r && delta > 0)
+            .unwrap_or(delta > 0 && (p.pos < before || (p.pos == before && p.page < before_page)));
         if !by_hand && wrapped && p.stop_at_end && !p.shuffle && !p.repeat_one {
             let p = &mut self.panes[ix];
             (p.pos, p.page, p.scroll) = (before, before_page, before_scroll);
@@ -895,9 +914,11 @@ impl Rosier {
             // Went round: to an earlier item going forward, or (a lone
             // book) to an earlier page; and the other way back.
             let (pos, page) = (p.pos, p.page);
-            let round = !p.steps_at_random()
-                && ((delta > 0 && (pos < before || (pos == before && page < before_page)))
-                    || (delta < 0 && (pos > before || (pos == before && page > before_page))));
+            let round = volume_round.unwrap_or_else(|| {
+                !p.steps_at_random()
+                    && ((delta > 0 && (pos < before || (pos == before && page < before_page)))
+                        || (delta < 0 && (pos > before || (pos == before && page > before_page))))
+            });
             let wrap = round.then_some(delta > 0);
             self.note_position(ix, wrap, cx);
         }
@@ -1074,20 +1095,23 @@ impl Rosier {
     }
 
     /// Past either end of the book in pane `ix`: the next or previous
-    /// volume of its folder by name, whatever order the list is in. With
-    /// shuffle on, or no such volume in the list, the list's next item.
+    /// volume of its folder by name, whatever order the list is in (see
+    /// `pane::book_step`). With shuffle on, the list's next item. Notes on
+    /// the pane whether the step went round, as the list order cannot tell.
     fn step_book(&mut self, ix: usize, delta: isize) {
         let p = &self.panes[ix];
-        let volume =
-            (!p.steps_at_random()).then(|| p.current().and_then(|i| self.lib.path(i))).flatten().and_then(|cur| {
-                let items = p.items.iter().enumerate().filter_map(|(k, &i)| Some((k, self.lib.path(i)?)));
-                crate::pane::volume_beside(cur, items, delta > 0)
-            });
+        let step = (!p.shuffle)
+            .then(|| {
+                let paths: Option<Vec<&std::path::Path>> = p.items.iter().map(|&i| self.lib.path(i)).collect();
+                crate::pane::book_step(p.pos, &paths?, delta > 0)
+            })
+            .flatten();
         let p = &mut self.panes[ix];
-        match volume {
-            Some(pos) => {
+        match step {
+            Some((pos, round)) => {
                 p.forget_shuffle_history();
                 p.pos = pos;
+                p.went_round = Some(round);
             }
             None => p.step(delta.signum(), &mut self.rng),
         }

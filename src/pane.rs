@@ -240,6 +240,9 @@ pub struct Pane {
     /// user stepped to shows at once. `auto_step_next` marks the coming step.
     pub auto_step: bool,
     pub auto_step_next: bool,
+    /// Set by a step from one book to another (see `book_step`): whether it
+    /// went round the list. Taken by the step's caller.
+    pub went_round: Option<bool>,
     /// The picture on screen is a motion photo (Pixel, Samsung, iPhone Live).
     pub has_motion: bool,
     /// Its motion playing over the still, and the latest frame of it.
@@ -389,6 +392,7 @@ impl Pane {
             motion_frame: None,
             auto_step: false,
             auto_step_next: false,
+            went_round: None,
             book_ready: Vec::new(),
             scroll: 0.0,
             strip: Vec::new(),
@@ -1194,6 +1198,38 @@ pub fn volume_beside<'a>(
     best.map(|(k, _)| k)
 }
 
+/// A step past either end of the book at `pos` in `items` (each position's
+/// file): the next volume of its folder by name, or the one before with
+/// `fwd` false. Past the last volume, the next item of the list that is
+/// not one of those volumes; with none, the first volume again. Returns
+/// the position and whether the step went round.
+pub fn book_step(pos: usize, items: &[&Path], fwd: bool) -> Option<(usize, bool)> {
+    let current = *items.get(pos)?;
+    let listed = || items.iter().copied().enumerate();
+    if let Some(next) = volume_beside(current, listed(), fwd) {
+        return Some((next, false));
+    }
+    let folder = current.parent();
+    let in_series = |p: &Path| p.parent() == folder && crate::media::kind_of(p) == Some(crate::media::Kind::Book);
+    let n = items.len();
+    for k in 1..n {
+        let at = if fwd { (pos + k) % n } else { (pos + n - k) % n };
+        if !in_series(items[at]) {
+            let round = if fwd { at < pos } else { at > pos };
+            return Some((at, round));
+        }
+    }
+    // Only the series in the list: round to its first volume (its last,
+    // going back).
+    let ends = listed().filter(|(_, p)| in_series(p));
+    let end = if fwd {
+        ends.min_by(|a, b| crate::media::natural_cmp(a.1, b.1))
+    } else {
+        ends.max_by(|a, b| crate::media::natural_cmp(a.1, b.1))
+    }?;
+    Some((end.0, true))
+}
+
 /// The shortest A-B loop the marks can be dragged to, in seconds.
 pub const AB_MIN: f64 = 0.5;
 
@@ -1242,6 +1278,30 @@ mod volume_tests {
         assert_eq!(at("/m/A/vol10.cbz", false), Some(7));
         assert_eq!(at("/m/A/vol1.cbz", false), None, "the first volume");
         assert_eq!(at("/m/B/vol2.cbz", true), None, "alone in its folder");
+    }
+
+    #[test]
+    fn past_the_last_volume_the_list_goes_on_outside_the_series() {
+        use super::book_step;
+        let step = |list: &[&str], from: usize, fwd| {
+            let paths: Vec<&Path> = list.iter().map(Path::new).collect();
+            book_step(from, &paths, fwd)
+        };
+        // Listed newest first: 3, 2, 1. Forward from 1 reads 2, then 3,
+        // then (nothing else) 1 again, gone round; never back to 2.
+        let desc = ["/m/A/v3.cbz", "/m/A/v2.cbz", "/m/A/v1.cbz"];
+        assert_eq!(step(&desc, 2, true), Some((1, false)));
+        assert_eq!(step(&desc, 1, true), Some((0, false)));
+        assert_eq!(step(&desc, 0, true), Some((2, true)));
+        assert_eq!(step(&desc, 2, false), Some((0, true)), "back from the first: the last");
+        // Another folder's book and a picture in the list: after the last
+        // volume, the next of them in list order.
+        let mixed = ["/m/A/v1.cbz", "/m/A/pic.jpg", "/m/A/v2.cbz", "/m/B/x.cbz"];
+        assert_eq!(step(&mixed, 0, true), Some((2, false)));
+        assert_eq!(step(&mixed, 2, true), Some((3, false)), "B's book, not the picture before");
+        assert_eq!(step(&mixed, 0, false), Some((3, true)), "back past v1: round to the end");
+        let wrapped = ["/m/B/x.cbz", "/m/A/v1.cbz", "/m/A/v2.cbz"];
+        assert_eq!(step(&wrapped, 2, true), Some((0, true)), "round to the start");
     }
 }
 

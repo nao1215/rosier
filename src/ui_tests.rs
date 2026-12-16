@@ -1794,6 +1794,64 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     assert_ne!(h.read(|r| r.panes[0].mode(false)), order);
 }
 
+/// Volume 2 listed before volume 1 (larger, sorted by size): going on from
+/// 1 to 2 is not a step round the list, so no "back to the first" note, and
+/// a slideshow playing in order does not stop there.
+#[gpui::test]
+fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let book = |name: &str, n: u8| {
+        let pages: Vec<(String, Vec<u8>)> = (1..=n).map(|k| (format!("{k:02}.png"), page(k * 20))).collect();
+        let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        crate::book::tests::zip_of(&dir.join(name), &files);
+    };
+    book("vol1.cbz", 2);
+    book("vol2.cbz", 5);
+    h.update(|r, cx| {
+        r.sort = SortBy::Size;
+        r.rescan(cx);
+    });
+    let find = |h: &mut Harness, n: &str| {
+        let p = dir.join(n);
+        h.wait_for(move |r| r.lib.find(&p.canonicalize().ok()?)).unwrap()
+    };
+    let (v1, v2) = (find(&mut h, "vol1.cbz"), find(&mut h, "vol2.cbz"));
+    let folder = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.set_scope(Scope::Folder(folder.clone()), cx));
+    let shown = h.wait_for(|r| (r.shown.len() == 2).then(|| r.shown.clone())).unwrap();
+    assert_eq!(shown, vec![v2, v1], "vol2 first");
+    h.update(|r, cx| r.play_in_pane(0, v1, cx));
+    let on = |h: &mut Harness, i: usize| {
+        h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == i).then_some(())).is_some()
+    };
+    assert!(on(&mut h, v1));
+    h.keys("end");
+    h.keys("left");
+    assert!(on(&mut h, v2));
+    let note = h.read(|r| r.position_note(0)).unwrap_or_default();
+    assert!(!note.contains("first"), "{note}");
+    // A slideshow in order goes on from vol1's end to vol2 too.
+    h.update(|r, cx| r.play_in_pane(0, v1, cx));
+    assert!(on(&mut h, v1));
+    h.keys("end");
+    h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        p.stop_at_end = true;
+        p.auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert!(on(&mut h, v2), "the slideshow stopped at vol1's end");
+}
+
 /// "Crop margins" shows a book's pages without their plain border, and
 /// with it again when switched off.
 #[gpui::test]
