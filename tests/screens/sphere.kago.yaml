@@ -80,3 +80,9 @@ scenarios:
       - drag: [800, 400, 560, 400]
       - wait: {delay: 7000ms}
       - shot: vr180-turned
+      # Playing again, a drag turns it on as the video runs.
+      - key: space
+      - move: [560, 400]
+      - drag: [560, 400, 560, 250]
+      - wait: {delay: 7000ms}
+      - shot: vr180-playing

@@ -5,8 +5,8 @@
 //! BGRA buffers to the UI through a channel that keeps only the newest frame.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -37,6 +37,22 @@ pub struct Video {
     target: Arc<AtomicU64>,
     /// Whether the controls are up, so each frame needs its blurred strip.
     glass: Arc<AtomicBool>,
+    filters: Arc<Mutex<Filters>>,
+}
+
+/// The video filters in use, which mpv takes as one chain: tone mapping
+/// an HDR video, then the projection of a sphere looked around in.
+#[derive(Default)]
+struct Filters {
+    hdr: Option<&'static str>,
+    sphere: Option<String>,
+}
+
+impl Filters {
+    fn apply(&self, player: &Player) {
+        let chain: Vec<&str> = self.hdr.into_iter().chain(self.sphere.as_deref()).collect();
+        let _ = player.set("vf", &chain.join(","));
+    }
 }
 
 impl Video {
@@ -81,11 +97,13 @@ impl Video {
         let stop = Arc::new(AtomicBool::new(false));
         let target = Arc::new(AtomicU64::new((640u64 << 32) | 360));
         let glass = Arc::new(AtomicBool::new(true));
+        let filters = Arc::new(Mutex::new(Filters::default()));
         let (tx, rx) = async_channel::bounded(2);
         #[cfg(feature = "devtools")]
         let trace = Arc::new(crate::optrace::VideoTrace::default());
         {
-            let (player, stop, target, glass) = (player.clone(), stop.clone(), target.clone(), glass.clone());
+            let (player, stop, target, glass, filters) =
+                (player.clone(), stop.clone(), target.clone(), glass.clone(), filters.clone());
             #[cfg(feature = "devtools")]
             let trace = trace.clone();
             std::thread::Builder::new().name("rosier-video".into()).spawn(move || {
@@ -94,6 +112,7 @@ impl Video {
                     &stop,
                     &target,
                     &glass,
+                    &filters,
                     &tx,
                     #[cfg(feature = "devtools")]
                     &trace,
@@ -106,6 +125,7 @@ impl Video {
                 stop,
                 target,
                 glass,
+                filters,
                 #[cfg(feature = "devtools")]
                 trace,
             },
@@ -185,27 +205,35 @@ impl Video {
     }
 
     /// Shows the video as a sphere looked around in (see `crate::sphere`),
-    /// or flat again with None.
+    /// or flat again with None, after any HDR tone mapping.
     pub fn set_sphere(&self, filter: Option<&str>) {
-        let _ = self.player.set("vf", filter.unwrap_or(""));
+        let mut f = self.filters.lock().unwrap_or_else(|e| e.into_inner());
+        f.sphere = filter.map(str::to_string);
+        f.apply(&self.player);
+        drop(f);
+        // Paused, mpv keeps the frame it has until asked for it again; a
+        // seek to where it is brings it through the new filters.
+        if self.player.get_flag("pause") == Some(true) {
+            let at = self.player.get_string("time-pos").unwrap_or_else(|| "0".into());
+            let _ = self.player.command(&["seek", &at, "absolute+exact"]);
+        }
     }
 
     /// Turns the camera of a video shown as a sphere. While it plays the
-    /// angles go to the filter as it runs; paused, the filter is set again,
-    /// which draws the frame on screen anew (a command alone would wait for
-    /// the next frame).
+    /// angles go to the filter as it runs; paused, the filter is set anew
+    /// (a command alone would wait for the next frame).
     pub fn turn_sphere(&self, filter: &str, angles: &[(&str, String)], paused: bool) {
-        if paused {
-            self.set_sphere(Some(filter));
-            return;
-        }
-        for &(name, ref value) in angles {
-            if self.player.command(&["vf-command", crate::sphere::LABEL, name, value.as_str()]).is_err() {
-                // An FFmpeg whose v360 takes no commands: set it whole.
-                self.set_sphere(Some(filter));
+        if !paused {
+            let sent = angles.iter().all(|(name, value)| {
+                self.player.command(&["vf-command", crate::sphere::LABEL, *name, value.as_str()]).is_ok()
+            });
+            if sent {
+                self.filters.lock().unwrap_or_else(|e| e.into_inner()).sphere = Some(filter.to_string());
                 return;
             }
         }
+        // Paused, or an FFmpeg whose v360 takes no commands: set it whole.
+        self.set_sphere(Some(filter));
     }
 
     pub fn set_volume(&self, volume: f64) {
@@ -270,12 +298,17 @@ const GPU_TONE_MAP_WAIT: Duration = Duration::from_millis(1500);
 
 impl Hdr {
     /// Moves on from what mpv now says, `gpu` being the filter tried first.
-    fn step(self, player: &Player, gpu: &str) -> Self {
+    fn step(self, player: &Player, gpu: &'static str, filters: &Mutex<Filters>) -> Self {
+        let set = |vf: &'static str| {
+            let mut f = filters.lock().unwrap_or_else(|e| e.into_inner());
+            f.hdr = Some(vf);
+            f.apply(player);
+        };
         match self {
             Hdr::Unchecked => match player.get_string("video-params/gamma") {
                 None => self,
                 Some(gamma) if crate::mpv::is_hdr(&gamma) => {
-                    let _ = player.set("vf", gpu);
+                    set(gpu);
                     Hdr::TryingGpu(Instant::now())
                 }
                 Some(_) => Hdr::Settled,
@@ -285,7 +318,7 @@ impl Hdr {
                 if out.is_some_and(|g| !crate::mpv::is_hdr(&g)) {
                     Hdr::Settled
                 } else if since.elapsed() > GPU_TONE_MAP_WAIT {
-                    let _ = player.set("vf", crate::mpv::HDR_TO_SDR_CPU);
+                    set(crate::mpv::HDR_TO_SDR_CPU);
                     Hdr::Settled
                 } else {
                     self
@@ -305,6 +338,7 @@ fn run(
     stop: &AtomicBool,
     target: &AtomicU64,
     glass: &AtomicBool,
+    filters: &Mutex<Filters>,
     tx: &async_channel::Sender<Msg>,
     #[cfg(feature = "devtools")] trace: &crate::optrace::VideoTrace,
 ) {
@@ -338,7 +372,7 @@ fn run(
             #[cfg(feature = "devtools")]
             Event::Seeking => {}
         }
-        hdr = hdr.step(player, crate::mpv::HDR_TO_SDR);
+        hdr = hdr.step(player, crate::mpv::HDR_TO_SDR, filters);
         // Opened paused, mpv sometimes decodes the first frame but never
         // hands it over (one run in four or five on a CI runner, when the
         // file took 0.4 s to open), and the picture before stays on screen
@@ -411,7 +445,7 @@ mod tests {
         let mut out = None;
         while Instant::now() < deadline {
             let _ = player.wait_event(Duration::from_millis(20));
-            hdr = hdr.step(&player, "lavfi=[nosuchfilter]");
+            hdr = hdr.step(&player, "lavfi=[nosuchfilter]", &Mutex::default());
             if matches!(hdr, Hdr::Settled) {
                 out = player.get_string("video-out-params/gamma");
                 if out.as_deref().is_some_and(|g| !crate::mpv::is_hdr(g)) {
