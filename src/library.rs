@@ -207,6 +207,8 @@ pub struct Library {
     /// entry is shown one item at a time; a book with none, as a spread
     /// read right to left).
     pub layouts: HashMap<PathBuf, crate::book::Layout>,
+    /// Pages set alone in a spread, by book.
+    pub shifts: HashMap<PathBuf, BookShift>,
     /// Pages of each book, once counted (for the tiles).
     pub book_pages: HashMap<PathBuf, usize>,
     /// Files per source, and the folders right under each, for the sidebar.
@@ -214,6 +216,17 @@ pub struct Library {
     pub side_folders: Vec<Vec<SideFolder>>,
     /// Sources the last scan could not read in full, by source id.
     pub source_issues: HashMap<i64, SourceIssue>,
+}
+
+/// Pages of a book the user set alone in a spread: the pairs after each
+/// one move by a page (a book whose pairs came out of step, as after a
+/// missing or doubled page). They hold for the file of this size and
+/// modification time only: another file under that name has other pages.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BookShift {
+    pub size: u64,
+    pub mtime: u64,
+    pub pages: std::collections::BTreeSet<usize>,
 }
 
 /// Why a source's files may be out of date.

@@ -176,7 +176,17 @@ impl Rosier {
             let gate = self.test_gates.get("book").cloned();
             cx.spawn(async move |this, cx| {
                 let work_path = path.clone();
-                let res = cx.background_executor().spawn(async move { crate::book::pages(&work_path) }).await;
+                // The pages' sizes too, before the book is shown: pairs
+                // made again once they came would move the page on screen.
+                let res = cx
+                    .background_executor()
+                    .spawn(async move {
+                        crate::book::pages(&work_path).map(|pages| {
+                            let wide = crate::book::wide_pages(&work_path, &pages);
+                            (pages, wide)
+                        })
+                    })
+                    .await;
                 #[cfg(test)]
                 if let Some(gate) = gate {
                     let _ = gate.recv().await;
@@ -189,8 +199,9 @@ impl Rosier {
                         return;
                     };
                     match res {
-                        Ok(pages) => {
+                        Ok((pages, wide)) => {
                             p.book = Some((entry_ix, Arc::new(pages)));
+                            p.wide = Arc::new(wide);
                             // Same item: keep the generation, show it now.
                             this.open_book(ix, entry_ix);
                             this.show_book(ix, generation, cx);
@@ -1007,11 +1018,72 @@ impl Rosier {
     }
 
     /// Which of pane `ix`'s pages stand alone in book view: in a folder,
-    /// anything but a picture (a video plays, a book opens); none in a book.
+    /// anything but a picture (a video plays, a book opens); in a book, the
+    /// wide pages and those the user set alone.
     pub(crate) fn alone(&self, ix: usize) -> impl Fn(usize) -> bool + '_ {
         let p = &self.panes[ix];
         let folder = p.book.is_none();
-        move |k| folder && p.items.get(k).and_then(|&i| self.lib.entries.get(i)).is_none_or(|e| e.kind != Kind::Image)
+        let shift = self.book_shift(ix);
+        move |k| {
+            if folder {
+                p.items.get(k).and_then(|&i| self.lib.entries.get(i)).is_none_or(|e| e.kind != Kind::Image)
+            } else {
+                p.wide.get(k).copied().unwrap_or(false) || shift.is_some_and(|s| s.pages.contains(&k))
+            }
+        }
+    }
+
+    /// The pages set alone in pane `ix`'s book, if set for this very file.
+    fn book_shift(&self, ix: usize) -> Option<&crate::library::BookShift> {
+        let (b, _) = self.panes[ix].book.as_ref()?;
+        let e = self.lib.entries.get(*b)?;
+        self.lib.shifts.get(&e.path).filter(|s| (s.size, s.mtime) == (e.size, e.mtime))
+    }
+
+    /// Whether pane `ix`'s book has a page set alone.
+    pub(crate) fn book_shifted(&self, ix: usize) -> bool {
+        self.book_shift(ix).is_some_and(|s| !s.pages.is_empty())
+    }
+
+    /// Shift+B: the pairs of pane `ix`'s spread from the view on screen on
+    /// move by a page. Its first page is set alone, or, already alone (the
+    /// cover, a wide page), the page after it; pressed again on a page set
+    /// alone, the page pairs again.
+    pub(crate) fn shift_pages(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get(ix) else { return };
+        let (Some((b, pages)), Some(layout)) = (&p.book, p.layout) else { return };
+        if !layout.spread {
+            return;
+        }
+        let (n, start) = (pages.len(), p.page);
+        let e = &self.lib.entries[*b];
+        let (path, size, mtime) = (e.path.clone(), e.size, e.mtime);
+        let mut shift =
+            self.book_shift(ix).cloned().unwrap_or(crate::library::BookShift { size, mtime, ..Default::default() });
+        let shown = {
+            let alone = self.alone(ix);
+            if layout.vertical { layout.row_pages_in(start, n, &alone) } else { layout.view_in(start, n, &alone) }
+        };
+        let page = if shown.len() == 2 || shift.pages.contains(&start) { start } else { start + 1 };
+        if page >= n {
+            return;
+        }
+        if !shift.pages.remove(&page) {
+            shift.pages.insert(page);
+        }
+        self.lib.shifts.insert(path.clone(), shift.clone());
+        // The view now holding the page that was on screen.
+        let start = layout.view_start_in(start, &self.alone(ix));
+        self.panes[ix].page = start;
+        let db_path = self.db_path.clone();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = db::open(&db_path) {
+                    let _ = db::set_shift(&conn, &path, &shift);
+                }
+            })
+            .detach();
+        self.load_current(ix, cx);
     }
 
     /// "5 / 15": where pane `ix` is in its folder, or in book view which
@@ -1044,6 +1116,7 @@ impl Rosier {
             if p.book.as_ref().is_none_or(|(b, _)| *b != i) {
                 // The pages are listed off the UI thread first.
                 p.book = None;
+                p.wide = Arc::default();
                 p.layout = None;
                 p.resumed = false;
                 return false;
@@ -1062,9 +1135,12 @@ impl Rosier {
                 }
                 p.resumed = true;
             }
-            p.page = layout.view_start(p.page.min(n.saturating_sub(1)));
+            let page = p.page.min(n.saturating_sub(1));
+            let start = layout.view_start_in(page, &self.alone(ix));
+            self.panes[ix].page = start;
         } else {
             p.book = None;
+            p.wide = Arc::default();
             p.page = 0;
             p.resumed = false;
             // The pane's own book view, kept across folders; else the one
@@ -1134,7 +1210,10 @@ impl Rosier {
         let layout = p.layout?;
         if let Some((b, pages)) = &p.book {
             let book = &self.lib.entries[*b];
-            let pics = layout.view(start, pages.len()).into_iter().map(|k| crate::book::page_entry(book, &pages[k]));
+            let pics = layout
+                .view_in(start, pages.len(), &self.alone(ix))
+                .into_iter()
+                .map(|k| crate::book::page_entry(book, &pages[k]));
             return Some((pics.collect(), layout.rtl));
         }
         // A shuffled folder still stepping at random (not yet put in a
@@ -1358,13 +1437,21 @@ impl Rosier {
         pw * aspect
     }
 
+    /// The width of page `k` of pane `ix`'s column, a page being `pw` wide:
+    /// a wide page in a column of spreads takes the row's two places.
+    fn strip_width(&self, ix: usize, k: usize, pw: f32) -> f32 {
+        let p = &self.panes[ix];
+        let two = p.layout.is_some_and(|l| l.spread) && p.book.is_some() && p.wide.get(k).copied().unwrap_or(false);
+        if two { pw * 2.0 } else { pw }
+    }
+
     /// The height of the row starting at page `start`: its tallest page.
     fn row_height(&self, ix: usize, start: usize, pw: f32) -> f32 {
         let (layout, n) = (self.panes[ix].layout.unwrap_or_default(), self.strip_at(ix).map_or(0, |s| s.1));
         layout
             .row_pages_in(start, n, &self.alone(ix))
             .into_iter()
-            .map(|k| self.strip_height(ix, k, pw))
+            .map(|k| self.strip_height(ix, k, self.strip_width(ix, k, pw)))
             .fold(0.0, f32::max)
     }
 
@@ -1382,13 +1469,16 @@ impl Rosier {
         for (r, y, _) in shown {
             let in_row = layout.row_pages_in(rows[r], n, &self.alone(ix));
             // A row of one (the cover, a last odd page) sits in the middle.
-            let x0 = (w - pw * in_row.len() as f32) / 2.0;
-            for (slot, k) in in_row.into_iter().enumerate() {
+            let row_w: f32 = in_row.iter().map(|&k| self.strip_width(ix, k, pw)).sum();
+            let mut x = (w - row_w) / 2.0;
+            for k in in_row {
                 let image = self
                     .strip_entry(ix, k)
                     .and_then(|e| p.strip.iter().find(|s| s.path == e.path))
                     .map(|s| s.image.clone());
-                pages.push((x0 + slot as f32 * pw, y, pw, self.strip_height(ix, k, pw), image));
+                let kw = self.strip_width(ix, k, pw);
+                pages.push((x, y, kw, self.strip_height(ix, k, kw), image));
+                x += kw;
             }
         }
         Some((cw, pages))

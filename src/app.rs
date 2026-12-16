@@ -142,9 +142,14 @@ pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
 }
 
 /// The first page of the last view of a book of `n` pages laid out as
-/// `l`: its last spread or page, or in vertical scroll its last row.
-fn book_last(l: crate::book::Layout, n: usize) -> usize {
-    if l.vertical { l.rows_in(n, &|_| false).last().copied().unwrap_or(0) } else { l.view_start(n.saturating_sub(1)) }
+/// `l` (with the pages `alone` says stand alone): its last spread or page,
+/// or in vertical scroll its last row.
+fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) -> usize {
+    if l.vertical {
+        l.rows_in(n, alone).last().copied().unwrap_or(0)
+    } else {
+        l.view_start_in(n.saturating_sub(1), alone)
+    }
 }
 
 /// The file pane `p` shows.
@@ -1006,7 +1011,7 @@ impl Rosier {
             let (b, n, page) = (*b, pages.len(), p.page);
             // In vertical scroll the column's end can leave a row before the
             // last at the top: scrolled to the end, it was read through.
-            let last = if l.vertical && self.strip_at_end(ix) { page } else { book_last(l, n) };
+            let last = if l.vertical && self.strip_at_end(ix) { page } else { book_last(l, n, &self.alone(ix)) };
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, now) {
                 self.watch_unsaved.insert(id, w);
             }
@@ -1879,7 +1884,10 @@ impl Rosier {
         if pane.book.is_some() {
             match found {
                 Some(_) => pane.book.as_mut().unwrap().0 = pane.items[pos],
-                None => pane.book = None,
+                None => {
+                    pane.book = None;
+                    pane.wide = Arc::default();
+                }
             }
         }
         if found.is_some() {

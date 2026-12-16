@@ -157,6 +157,7 @@ impl Rosier {
             (Screen::Split, "s") => self.panes[f].toggle_slideshow(),
             (Screen::Split, "r") => self.cycle_play_order(f, cx),
             (Screen::Split, "z") => self.toggle_lock_view(f, cx),
+            (Screen::Split, "b") if mods.shift && !mods.control => self.shift_pages(f, cx),
             (Screen::Split, "b") if !mods.control => self.toggle_book(f, cx),
             (Screen::Split, "m") => {
                 self.toggle_mute(f, cx);

@@ -37,6 +37,10 @@ enum Inner {
     },
 }
 
+/// How much of a page `head` reads from a ZIP: a picture's size is in its
+/// first bytes, past an EXIF block (with its thumbnail) at most.
+const HEAD_MAX: u64 = 256 << 10;
+
 /// The tallest a PDF page is drawn, in pixels: a full screen's height with
 /// room to zoom a little.
 const PDF_PAGE_PX: f32 = 2400.0;
@@ -121,6 +125,26 @@ impl Archive {
             Inner::SevenZ { names, .. } => names.iter().map(|(shown, _)| shown.clone()).collect(),
             Inner::Pdf { pages, .. } => (1..=*pages).map(pdf_page_name).collect(),
         }
+    }
+
+    /// The start of file `name`, enough to read a picture's size: of a ZIP
+    /// its first bytes, of the others the whole file (if no larger than
+    /// `max`), as they decode a file whole.
+    pub(crate) fn head(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
+        if let Inner::Zip(z) = &mut self.0 {
+            let mut data = Vec::new();
+            z.by_name(name)?.take(HEAD_MAX).read_to_end(&mut data)?;
+            return Ok(data);
+        }
+        self.read(name, max)
+    }
+
+    /// A PDF's page sizes in points, its pages turned as shown; None for
+    /// archives that are not PDFs.
+    pub(crate) fn pdf_sizes(&self) -> Option<Vec<(f32, f32)>> {
+        let Inner::Pdf { data, .. } = &self.0 else { return None };
+        let pdf = hayro::hayro_syntax::Pdf::new(data.clone()).ok()?;
+        Some(pdf.pages().iter().map(|p| p.render_dimensions()).collect())
     }
 
     /// The bytes of file `name`, if it is no larger than `max` bytes.
