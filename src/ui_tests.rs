@@ -2366,6 +2366,57 @@ fn picture_in_picture_opens_and_closes(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.pip.is_none()));
 }
 
+/// The A-B button: the loop's start, then its end (the two swapped when the
+/// end comes first), then no loop, each said where the position note goes.
+#[gpui::test]
+fn the_ab_button_sets_a_loop_then_takes_it_away(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let clips = h._dir.0.join("Pictures/clips");
+    std::fs::create_dir_all(&clips).unwrap();
+    let clips = clips.canonicalize().unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), clips.join("a.webm"))
+        .unwrap();
+    h.update(|r, cx| r.folders_picked(Vec::new(), cx));
+    h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
+    h.keys("enter");
+    assert!(h.read(|r| r.panes[0].video.is_some()));
+    // Paused at the start once mpv has read the file: A there.
+    assert!(h.wait_for(|r| (r.panes[0].video.as_ref()?.status().1 > 0.0).then_some(())).is_some());
+    h.update(|r, _| r.panes[0].video.as_ref().unwrap().set_paused(true));
+    h.update(|r, _| r.panes[0].video.as_ref().unwrap().seek_to(0.0));
+    assert!(h.wait_for(|r| (r.panes[0].video.as_ref()?.status().0 < 0.05).then_some(())).is_some());
+    let press = |h: &mut Harness| {
+        h.update(|r, cx| r.cycle_ab(0, cx));
+        (h.read(|r| r.panes[0].ab), h.read(|r| r.position_note(0)).unwrap_or_default())
+    };
+    let (ab, note) = press(&mut h);
+    assert_eq!((ab.0.map(|a| a < 0.1), ab.1), (Some(true), None));
+    assert_eq!(note, "Loop from 0:00");
+    // Seeked on (read from mpv, not the polled time): B there.
+    let moved = h.wait_for(|r| {
+        let v = r.panes[0].video.as_ref()?;
+        if v.status().0 > 0.3 {
+            return Some(());
+        }
+        // Sent again until mpv has done it.
+        v.seek_to(0.6);
+        None
+    });
+    assert!(moved.is_some());
+    let (ab, note) = press(&mut h);
+    assert!(ab.1.is_some_and(|b| b > 0.3), "{ab:?}");
+    assert!(note.starts_with("Loop 0:00 to "), "{note}");
+    assert_eq!(press(&mut h), ((None, None), "Loop off".to_string()));
+    // A loop set, then another item: none.
+    press(&mut h);
+    h.update(|r, cx| r.load_current(0, cx));
+    assert_eq!(h.read(|r| r.panes[0].ab), (None, None));
+}
+
 #[gpui::test]
 fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {

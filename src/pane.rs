@@ -145,6 +145,9 @@ pub struct Pane {
     pub volume: f64,
     /// Video playback speed (1 = normal); kept for the next video too.
     pub speed: f64,
+    /// The video's A-B loop: its start and end in seconds, while set. Kept
+    /// in memory only, for this video.
+    pub ab: (Option<f64>, Option<f64>),
     /// Bumped whenever the shown item changes, so late results are ignored.
     pub generation: u64,
     /// The generation whose picture is on screen: until it equals
@@ -343,6 +346,7 @@ impl Pane {
             time: (0.0, 0.0),
             volume: preferences.volume,
             speed: preferences.speed,
+            ab: (None, None),
             generation: next_generation(),
             shown_at: Instant::now(),
             shown_gen: 0,
@@ -456,6 +460,7 @@ impl Pane {
         gone.extend(self.motion_frame.take());
         self.error = None;
         self.time = (0.0, 0.0);
+        self.ab = (None, None);
         // A locked view keeps zoom and pan for the next picture; videos
         // always start fitted.
         if !self.lock_view || video_next {
@@ -1160,6 +1165,18 @@ pub fn preview_second(f: f32, dur: f64) -> f64 {
     ((f as f64 * dur / step).round() * step).min(dur - 0.5).max(0.0)
 }
 
+/// The A-B loop after its button is pressed at `now` (seconds): its start,
+/// then its end (the two swapped when the end comes first; the same moment
+/// again changes nothing), then no loop.
+pub fn next_ab(ab: (Option<f64>, Option<f64>), now: f64) -> (Option<f64>, Option<f64>) {
+    match ab {
+        (None, _) => (Some(now), None),
+        (Some(a), None) if (now - a).abs() < 0.1 => (Some(a), None),
+        (Some(a), None) => (Some(a.min(now)), Some(a.max(now))),
+        (Some(_), Some(_)) => (None, None),
+    }
+}
+
 pub fn clock(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
@@ -1743,6 +1760,16 @@ mod tests {
         let place = (0.0, 0.0, 1200.0, 800.0);
         assert_eq!(visible_part((120, 80), place, 1200.0, 800.0, 2.0, false).unwrap().1, (120, 80));
         assert_eq!(visible_part((120, 80), place, 1200.0, 800.0, 2.0, true).unwrap().1, (2400, 1600));
+    }
+
+    #[test]
+    fn the_ab_loop_goes_start_end_off() {
+        let ab = next_ab((None, None), 12.0);
+        assert_eq!(ab, (Some(12.0), None));
+        assert_eq!(next_ab(ab, 12.05), ab, "the same moment again");
+        assert_eq!(next_ab(ab, 20.0), (Some(12.0), Some(20.0)));
+        assert_eq!(next_ab(ab, 5.0), (Some(5.0), Some(12.0)), "the end before the start");
+        assert_eq!(next_ab((Some(5.0), Some(12.0)), 7.0), (None, None));
     }
 
     #[test]

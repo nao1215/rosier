@@ -129,7 +129,11 @@ impl Rosier {
     /// page's picture and number, a click to go there and × to take the
     /// bookmark away. Nothing while the book has none.
     fn bookmark_rows(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let marks: Vec<usize> = self.book_bookmarks(ix).map(|m| m.iter().copied().collect()).unwrap_or_default();
+        // Pages past the book's end (a shorter file under the same name)
+        // are left out.
+        let n = self.panes.get(ix).and_then(|p| p.book.as_ref()).map_or(0, |(_, pages)| pages.len());
+        let marks: Vec<usize> =
+            self.book_bookmarks(ix).map(|m| m.iter().copied().filter(|&k| k < n).collect()).unwrap_or_default();
         if marks.is_empty() {
             return Vec::new();
         }
@@ -184,7 +188,17 @@ impl Rosier {
                 }))
                 .into_any_element()
         });
-        std::iter::once(heading).chain(rows).collect()
+        // Many bookmarks scroll within the menu instead of running off the
+        // window.
+        let list = div()
+            .id(SharedString::from(format!("bookmark-list-{ix}")))
+            .max_h(px(5.0 * 40.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .children(rows)
+            .into_any_element();
+        vec![heading, list]
     }
 
     /// The speeds a video plays at, above the controls.

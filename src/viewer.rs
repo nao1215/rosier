@@ -880,6 +880,27 @@ impl Rosier {
         cx.notify();
     }
 
+    /// The A-B button of video pane `ix`: the loop's start at the position
+    /// playing, then its end (the two swapped when the end comes first), then
+    /// no loop. Each press says what it set where the position note goes.
+    pub(crate) fn cycle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(video) = &p.video else { return };
+        // Read from mpv now: the polled time lags a seek just made.
+        let now = video.status().0;
+        p.ab = crate::pane::next_ab(p.ab, now);
+        video.set_ab(p.ab.0, p.ab.1);
+        let text = match p.ab {
+            (Some(a), None) => i18n::tf("note.ab_start", &[("a", crate::pane::clock(a))]),
+            (Some(a), Some(b)) => {
+                i18n::tf("note.ab_loop", &[("a", crate::pane::clock(a)), ("b", crate::pane::clock(b))])
+            }
+            _ => i18n::t("note.ab_off").to_string(),
+        };
+        self.note_key(ix, text, cx);
+        cx.notify();
+    }
+
     /// Shows over pane `ix`, where the position note goes and for as long,
     /// what a key just did: "1.5×", "Volume 60", a subtitle's name.
     pub(crate) fn note_key(&mut self, ix: usize, text: String, cx: &mut Context<Self>) {
@@ -1092,16 +1113,14 @@ impl Rosier {
         if marks.is_empty() {
             self.lib.bookmarks.remove(&path);
         }
-        let db_path = self.db_path.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = db::open(&db_path) {
-                    for (k, on) in changes {
-                        let _ = db::set_bookmark(&conn, &path, k, on);
-                    }
-                }
-            })
-            .detach();
+        // Written here and now (a row or two): written off the UI thread, a
+        // bookmark set and taken away in quick succession could land in
+        // the other order and come back after a restart.
+        if let Ok(conn) = db::open(&self.db_path) {
+            for (k, on) in changes {
+                let _ = db::set_bookmark(&conn, &path, k, on);
+            }
+        }
         cx.notify();
     }
 
@@ -1115,14 +1134,9 @@ impl Rosier {
                 self.lib.bookmarks.remove(&path);
             }
         }
-        let db_path = self.db_path.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = db::open(&db_path) {
-                    let _ = db::set_bookmark(&conn, &path, page, false);
-                }
-            })
-            .detach();
+        if let Ok(conn) = db::open(&self.db_path) {
+            let _ = db::set_bookmark(&conn, &path, page, false);
+        }
         cx.notify();
     }
 
@@ -1143,6 +1157,8 @@ impl Rosier {
         let p = &mut self.panes[ix];
         p.page = start;
         p.scroll = 0.0;
+        // A slideshow stopped at the end of a column glides on from here.
+        p.glide_stopped = false;
         self.load_current(ix, cx);
         self.note_position(ix, None, cx);
     }

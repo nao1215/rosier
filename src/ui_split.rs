@@ -627,9 +627,15 @@ impl Rosier {
             // A book's bookmark ribbon at the top right of its pages: always
             // while a page on screen is bookmarked, else with the bars.
             let marked = self.view_bookmarked(ix);
-            if !column && pane.book.is_some() && (marked || self.bar_visible(ix) || self.controls_visible(ix)) {
-                let right = layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w);
-                let top = layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0);
+            if pane.book.is_some() && (marked || self.bar_visible(ix) || self.controls_visible(ix)) {
+                // In vertical scroll, at the top right of the column.
+                let (right, top) = match self.strip_visible(ix).filter(|_| column) {
+                    Some((cw, _)) => (((w + cw) / 2.0).min(w), 0.0),
+                    None => (
+                        layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
+                        layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
+                    ),
+                };
                 let tip = if marked { "bookmarks.remove" } else { "tip.bookmark" };
                 root = root.child(
                     div().absolute().left(px(right - 44.0)).top(px(top)).child(

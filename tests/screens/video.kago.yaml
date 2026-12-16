@@ -81,3 +81,29 @@ scenarios:
       - wait: {delay: 300ms}
       - shot: help
       - key: esc
+  # The A-B button right of the length: the loop's start at the paused
+  # start, its end at the end of the clip (a click at the seek bar's end),
+  # each said above the video; the stretch shows pink on the seek bar with a
+  # knob at each end. Pressed again, the loop goes.
+  - name: ab-loop
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - click: [852, 760]
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: ab-start
+      - click: [766, 760]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [852, 760]
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: ab-loop
+      - click: [852, 760]
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: ab-off
