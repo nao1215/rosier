@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::library::{KindFilter, Scope, SortBy};
+use crate::library::{Dir, KindFilter, Scope, SortBy};
 use crate::pane::{PanePreferences, PaneSource};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -14,6 +14,8 @@ pub struct Session {
     pub scope: Scope,
     pub kind: KindFilter,
     pub sort: SortBy,
+    /// Which way `sort` runs; None for the list's own order.
+    pub sort_dir: Option<Dir>,
     pub tile_size: f32,
     pub sidebar: bool,
     /// Pictures cross-fade into the next one.
@@ -74,6 +76,9 @@ impl Session {
         }
         put("kind", ["all", "photos", "videos"][self.kind as usize]);
         put("sort", ["name", "date", "size", "taken"][self.sort as usize]);
+        if let Some(dir) = self.sort_dir {
+            put("sort-dir", if dir == Dir::Asc { "asc" } else { "desc" });
+        }
         put("tile", &self.tile_size.round().to_string());
         put("sidebar", if self.sidebar { "1" } else { "0" });
         put("fade", if self.fade { "1" } else { "0" });
@@ -151,6 +156,8 @@ impl Session {
                 ("sort", "date") => s.sort = SortBy::Date,
                 ("sort", "taken") => s.sort = SortBy::Taken,
                 ("sort", "size") => s.sort = SortBy::Size,
+                ("sort-dir", "desc") => s.sort_dir = Some(Dir::Desc),
+                ("sort-dir", "asc") => s.sort_dir = Some(Dir::Asc),
                 ("tile", v) => s.tile_size = v.parse().unwrap_or(s.tile_size),
                 ("sidebar", v) => s.sidebar = v == "1",
                 ("fade", v) => s.fade = v == "1",
@@ -226,6 +233,11 @@ impl Session {
                 _ => {}
             }
         }
+        // Sessions from before sorts had a direction: date, size and date
+        // taken ran newest and largest first.
+        if s.sort != SortBy::Name && s.sort_dir.is_none() {
+            s.sort_dir = Some(Dir::Desc);
+        }
         s.panes.truncate(s.split);
         s.focused = s.focused.min(s.split - 1);
         s
@@ -251,6 +263,7 @@ mod tests {
             scope: Scope::All,
             kind: KindFilter::All,
             sort: SortBy::Name,
+            sort_dir: None,
             tile_size: 180.0,
             sidebar: true,
             fade: true,
@@ -301,6 +314,7 @@ mod tests {
             scope: Scope::Folder("/pics/trip 2026".into()),
             kind: KindFilter::Videos,
             sort: SortBy::Date,
+            sort_dir: Some(Dir::Asc),
             tile_size: 240.0,
             sidebar: false,
             fade: false,
@@ -335,15 +349,24 @@ mod tests {
     #[test]
     fn every_scope_filter_and_sort_comes_back() {
         for scope in [Scope::All, Scope::Favorites, Scope::Rated, Scope::Continue, Scope::Hidden] {
-            for (kind, sort) in [
-                (KindFilter::All, SortBy::Name),
-                (KindFilter::Photos, SortBy::Taken),
-                (KindFilter::Videos, SortBy::Size),
+            for (kind, sort, sort_dir) in [
+                (KindFilter::All, SortBy::Name, None),
+                (KindFilter::All, SortBy::Name, Some(Dir::Asc)),
+                (KindFilter::Photos, SortBy::Taken, Some(Dir::Desc)),
+                (KindFilter::Videos, SortBy::Size, Some(Dir::Asc)),
             ] {
-                let s = Session { scope: scope.clone(), kind, sort, ..base() };
+                let s = Session { scope: scope.clone(), kind, sort, sort_dir, ..base() };
                 assert_eq!(Session::parse(&s.to_text(), base()), s);
             }
         }
+    }
+
+    #[test]
+    fn a_sort_saved_without_a_direction_runs_as_before() {
+        let s = Session::parse("sort size\n", base());
+        assert_eq!((s.sort, s.sort_dir), (SortBy::Size, Some(Dir::Desc)));
+        let s = Session::parse("sort name\n", base());
+        assert_eq!((s.sort, s.sort_dir), (SortBy::Name, None));
     }
 
     #[test]

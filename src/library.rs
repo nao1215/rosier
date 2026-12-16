@@ -45,6 +45,33 @@ pub enum SortBy {
     Taken,
 }
 
+/// Which way a sort runs. Descending puts the newest, largest, last name
+/// (or, for a list's own order, the most recent and most stars) first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Dir {
+    Desc,
+    Asc,
+}
+
+/// The sort after a click on the `clicked` sort button. A button sorts
+/// descending first, ascending on the next click, and the click after that
+/// turns sorting off: the list's own order, `(Name, None)`.
+pub fn next_sort(now: (SortBy, Option<Dir>), clicked: SortBy) -> (SortBy, Option<Dir>) {
+    match now {
+        (s, Some(Dir::Desc)) if s == clicked => (s, Some(Dir::Asc)),
+        (s, Some(Dir::Asc)) if s == clicked => (SortBy::Name, None),
+        _ => (clicked, Some(Dir::Desc)),
+    }
+}
+
+/// Sorts `v` by `key`, keeping the current order among equal keys.
+fn sort_on<K: Ord>(v: &mut [usize], dir: Dir, key: impl Fn(usize) -> K) {
+    match dir {
+        Dir::Desc => v.sort_by_key(|&i| std::cmp::Reverse(key(i))),
+        Dir::Asc => v.sort_by_key(|&i| key(i)),
+    }
+}
+
 /// The fewest stars a file needs to be listed under Rated.
 const RATED_MIN: u8 = 3;
 
@@ -559,8 +586,9 @@ impl Library {
         v.into_iter().map(|(_, i)| i).collect()
     }
 
-    /// Which files the grid shows for `scope` and `kind`, in `sort` order.
-    pub fn shown(&self, scope: &Scope, kind: KindFilter, sort: SortBy) -> Vec<usize> {
+    /// Which files the grid shows for `scope` and `kind`, in `sort` order,
+    /// run in `dir` (None: the way each sort runs by default).
+    pub fn shown(&self, scope: &Scope, kind: KindFilter, sort: SortBy, dir: Option<Dir>) -> Vec<usize> {
         let e = &self.entries;
         let mut shown: Vec<usize> = match scope {
             Scope::All => (0..e.len()).filter(|&i| self.listed(i)).collect(),
@@ -592,14 +620,22 @@ impl Library {
             // Index order is natural path order; favorites stay in the
             // order they were added, and videos to continue most recent first.
             // Rated: the most stars first, in path order within each.
-            SortBy::Name if *scope == Scope::Rated => {
-                shown.sort_unstable_by_key(|&i| (std::cmp::Reverse(self.rating(i)), i))
-            }
+            SortBy::Name if *scope == Scope::Rated => match dir {
+                Some(Dir::Asc) => shown.sort_unstable_by_key(|&i| (self.rating(i), i)),
+                _ => shown.sort_unstable_by_key(|&i| (std::cmp::Reverse(self.rating(i)), i)),
+            },
             SortBy::Name if !matches!(scope, Scope::Favorites | Scope::Continue) => shown.sort_unstable(),
             SortBy::Name => {}
-            SortBy::Date => shown.sort_by_key(|&i| std::cmp::Reverse(e[i].mtime)),
-            SortBy::Size => shown.sort_by_key(|&i| std::cmp::Reverse(e[i].size)),
-            SortBy::Taken => shown.sort_by_key(|&i| std::cmp::Reverse(self.taken_or_modified(i))),
+            SortBy::Date => sort_on(&mut shown, dir.unwrap_or(Dir::Desc), |i| e[i].mtime),
+            SortBy::Size => sort_on(&mut shown, dir.unwrap_or(Dir::Desc), |i| e[i].size),
+            SortBy::Taken => sort_on(&mut shown, dir.unwrap_or(Dir::Desc), |i| self.taken_or_modified(i)),
+        }
+        // A list's own order runs one way: paths and favorites from the
+        // first, videos to continue from the most recent. Stars are sorted
+        // above, so that equal stars stay in path order either way.
+        let own = if *scope == Scope::Continue { Dir::Desc } else { Dir::Asc };
+        if sort == SortBy::Name && *scope != Scope::Rated && dir.is_some_and(|d| d != own) {
+            shown.reverse();
         }
         shown
     }
@@ -670,7 +706,7 @@ pub(crate) mod tests {
         assert_eq!(lib.resume_at(clip), Some(120.0));
         assert_eq!(lib.progress(clip), Some(0.2));
         lib.record(c, 50.0, 100.0, 3);
-        assert_eq!(ids(&lib, &lib.shown(&Scope::Continue, KindFilter::All, SortBy::Name)), vec![3, 5]);
+        assert_eq!(ids(&lib, &lib.shown(&Scope::Continue, KindFilter::All, SortBy::Name, None)), vec![3, 5]);
         // Watched to the end: starts over, and leaves the list.
         let (_, w) = lib.record(clip, 595.0, 600.0, 4).unwrap();
         assert_eq!(w.position, 0.0);
@@ -741,18 +777,58 @@ pub(crate) mod tests {
     #[test]
     fn scope_kind_and_sort_pick_the_grid() {
         let lib = sample();
-        let all = lib.shown(&Scope::All, KindFilter::All, SortBy::Name);
+        let all = lib.shown(&Scope::All, KindFilter::All, SortBy::Name, None);
         assert_eq!(ids(&lib, &all), vec![1, 2, 3, 4, 5]);
-        let trip = lib.shown(&Scope::Folder("/p/trip".into()), KindFilter::All, SortBy::Name);
+        let trip = lib.shown(&Scope::Folder("/p/trip".into()), KindFilter::All, SortBy::Name, None);
         assert_eq!(ids(&lib, &trip), vec![2, 3, 4], "a folder includes its subfolders");
-        let videos = lib.shown(&Scope::All, KindFilter::Videos, SortBy::Name);
+        let videos = lib.shown(&Scope::All, KindFilter::Videos, SortBy::Name, None);
         assert_eq!(ids(&lib, &videos), vec![3, 5]);
-        let photos = lib.shown(&Scope::All, KindFilter::Photos, SortBy::Size);
+        let photos = lib.shown(&Scope::All, KindFilter::Photos, SortBy::Size, None);
         assert_eq!(ids(&lib, &photos), vec![2, 1, 4], "largest first");
-        let newest = lib.shown(&Scope::All, KindFilter::All, SortBy::Date);
+        let newest = lib.shown(&Scope::All, KindFilter::All, SortBy::Date, None);
         assert_eq!(ids(&lib, &newest), vec![4, 5, 1, 3, 2], "newest first");
-        let favs = lib.shown(&Scope::Favorites, KindFilter::All, SortBy::Name);
+        let favs = lib.shown(&Scope::Favorites, KindFilter::All, SortBy::Name, None);
         assert_eq!(ids(&lib, &favs), vec![5, 2], "favorites keep the order they were added");
+    }
+
+    #[test]
+    fn each_sort_runs_both_ways() {
+        let mut lib = sample();
+        let shown = |lib: &Library, scope: &Scope, sort, dir| ids(lib, &lib.shown(scope, KindFilter::All, sort, dir));
+        let (desc, asc) = (Some(Dir::Desc), Some(Dir::Asc));
+        // mtimes: a 3, b 1, c.mp4 2, d 5, clip 4.
+        assert_eq!(shown(&lib, &Scope::All, SortBy::Date, desc), vec![4, 5, 1, 3, 2]);
+        assert_eq!(shown(&lib, &Scope::All, SortBy::Date, asc), vec![2, 3, 1, 5, 4]);
+        assert_eq!(shown(&lib, &Scope::All, SortBy::Name, desc), vec![5, 4, 3, 2, 1]);
+        assert_eq!(shown(&lib, &Scope::All, SortBy::Name, asc), vec![1, 2, 3, 4, 5]);
+        assert_eq!(shown(&lib, &Scope::Favorites, SortBy::Name, desc), vec![2, 5], "the last added first");
+        assert_eq!(shown(&lib, &Scope::Favorites, SortBy::Name, asc), vec![5, 2]);
+        lib.taken = HashMap::from([(1, 7), (2, 7), (4, 7)]);
+        let photos = |dir| ids(&lib, &lib.shown(&Scope::All, KindFilter::Photos, SortBy::Taken, dir));
+        assert_eq!(photos(desc), vec![1, 2, 4], "the same date stays in path order");
+        assert_eq!(photos(asc), vec![1, 2, 4]);
+        let (a, b) = (lib.find(Path::new("/p/a.jpg")).unwrap(), lib.find(Path::new("/p/trip/b.jpg")).unwrap());
+        let clip = lib.find(Path::new("/v/clip.mkv")).unwrap();
+        lib.set_rating(a, 3);
+        lib.set_rating(b, 5);
+        lib.set_rating(clip, 3);
+        assert_eq!(shown(&lib, &Scope::Rated, SortBy::Name, desc), vec![2, 1, 5], "the most stars first");
+        assert_eq!(shown(&lib, &Scope::Rated, SortBy::Name, asc), vec![1, 5, 2], "equal stars in path order");
+    }
+
+    #[test]
+    fn a_sort_button_goes_down_up_then_off() {
+        use SortBy::*;
+        let off = (Name, None);
+        let size_down = next_sort(off, Size);
+        assert_eq!(size_down, (Size, Some(Dir::Desc)));
+        let size_up = next_sort(size_down, Size);
+        assert_eq!(size_up, (Size, Some(Dir::Asc)));
+        assert_eq!(next_sort(size_up, Size), off);
+        assert_eq!(next_sort(size_up, Date), (Date, Some(Dir::Desc)), "another button starts again");
+        let name_down = next_sort(off, Name);
+        assert_eq!(name_down, (Name, Some(Dir::Desc)), "the list's own order too");
+        assert_eq!(next_sort(next_sort(name_down, Name), Name), off);
     }
 
     #[test]
@@ -774,9 +850,9 @@ pub(crate) mod tests {
         lib.set_rating(d, 2);
         lib.set_rating(clip, 9);
         assert_eq!((lib.rating(a), lib.rating(d), lib.rating(clip)), (3, 2, 5), "capped at 5");
-        let rated = lib.shown(&Scope::Rated, KindFilter::All, SortBy::Name);
+        let rated = lib.shown(&Scope::Rated, KindFilter::All, SortBy::Name, None);
         assert_eq!(ids(&lib, &rated), vec![2, 5, 1], "2 stars are left out; 5 before 3, path order within");
-        assert_eq!(ids(&lib, &lib.shown(&Scope::Rated, KindFilter::Photos, SortBy::Name)), vec![2, 1]);
+        assert_eq!(ids(&lib, &lib.shown(&Scope::Rated, KindFilter::Photos, SortBy::Name, None)), vec![2, 1]);
         assert_eq!(lib.set_rating(b, 0), Some((2, 0)));
         assert_eq!(lib.rating(b), 0);
         assert_eq!(ids(&lib, &lib.rated_entries()), vec![1, 5]);
@@ -789,9 +865,9 @@ pub(crate) mod tests {
         // mtimes: a 3, b 1, c.mp4 2, d 5, clip 4. b was taken last, d has
         // no date (0) and sorts by its mtime.
         lib.taken = HashMap::from([(1, 100), (2, 900), (4, 0)]);
-        let order = lib.shown(&Scope::All, KindFilter::All, SortBy::Taken);
+        let order = lib.shown(&Scope::All, KindFilter::All, SortBy::Taken, None);
         assert_eq!(ids(&lib, &order), vec![2, 1, 4, 5, 3]);
-        assert_eq!(ids(&lib, &lib.shown(&Scope::All, KindFilter::Photos, SortBy::Taken)), vec![2, 1, 4]);
+        assert_eq!(ids(&lib, &lib.shown(&Scope::All, KindFilter::Photos, SortBy::Taken, None)), vec![2, 1, 4]);
         // Pictures not read yet; videos are never read.
         lib.taken.remove(&4);
         let todo: Vec<i64> = lib.without_taken().iter().map(|e| e.id).collect();

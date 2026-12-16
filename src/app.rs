@@ -202,6 +202,8 @@ pub struct Rosier {
     pub(crate) scope: Scope,
     pub(crate) kind: KindFilter,
     pub(crate) sort: SortBy,
+    /// Which way `sort` runs; None for the list's own order.
+    pub(crate) sort_dir: Option<crate::library::Dir>,
     /// Target tile width in logical pixels (status bar slider).
     pub(crate) tile_size: f32,
     /// Entry indices the grid shows, in display order.
@@ -417,6 +419,7 @@ impl Rosier {
             scope: Scope::All,
             kind: KindFilter::All,
             sort: SortBy::Name,
+            sort_dir: None,
             tile_size: theme::TILE_DEFAULT,
             shown: Vec::new(),
             rows: grid::Layout::default(),
@@ -544,6 +547,7 @@ impl Rosier {
             scope: self.scope.clone(),
             kind: self.kind,
             sort: self.sort,
+            sort_dir: self.sort_dir,
             tile_size: self.tile_size,
             sidebar: self.sidebar_visible,
             fade: self.fade,
@@ -578,6 +582,7 @@ impl Rosier {
         self.scope = s.scope.clone();
         self.kind = s.kind;
         self.sort = s.sort;
+        self.sort_dir = s.sort_dir;
         self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
         self.sidebar_visible = s.sidebar;
         self.fade = s.fade;
@@ -1316,7 +1321,7 @@ impl Rosier {
 
     /// Recomputes which files the grid shows from scope, kind and sort.
     pub(crate) fn recompute_shown(&mut self) {
-        self.shown = self.lib.shown(&self.scope, self.kind, self.sort);
+        self.shown = self.lib.shown(&self.scope, self.kind, self.sort, self.sort_dir);
         self.rows_dirty = true;
     }
 
