@@ -20,6 +20,8 @@ enum Property {
     Rotate(u8),
     Mirror(u8),
     Clap([u32; 8]),
+    /// The transfer characteristics of an `nclx` color box (ITU-T H.273).
+    Transfer(u16),
 }
 
 #[derive(Debug)]
@@ -119,6 +121,16 @@ pub struct Plan {
 impl Heif {
     fn item(&self, id: u32) -> Option<&Item> {
         self.items.iter().find(|i| i.id == id)
+    }
+
+    /// Whether the picture is HDR: its color box names PQ (16) or HLG (18)
+    /// as the transfer, on the primary item or, for a grid, on its first
+    /// tile (where encoders put it).
+    pub fn is_hdr(&self) -> bool {
+        let hdr = |id: u32| {
+            self.item(id).is_some_and(|i| i.properties.iter().any(|p| matches!(p, Property::Transfer(16 | 18))))
+        };
+        hdr(self.primary) || self.grid.as_ref().and_then(|g| g.tiles.first()).is_some_and(|&t| hdr(t))
     }
 
     pub fn plan(&self, viewer: bool, max_long: u32) -> Option<Plan> {
@@ -342,6 +354,12 @@ fn property(kind: [u8; 4], data: &[u8]) -> Option<Property> {
                 *n = r.u32()?;
             }
             Property::Clap(v)
+        }
+        // Only the transfer is kept; an ICC profile ("prof", "rICC") says
+        // nothing mpv reads as HDR.
+        b"colr" if r.take(4)? == b"nclx" => {
+            r.u16()?;
+            Property::Transfer(r.u16()?)
         }
         _ => Property::Other,
     })
@@ -603,6 +621,22 @@ mod tests {
     fn size(w: u32, h: u32) -> Vec<u8> {
         atom(b"ispe", &full(0, &[w.to_be_bytes(), h.to_be_bytes()].concat()))
     }
+    #[test]
+    fn a_pq_or_hlg_color_box_marks_the_picture_hdr() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        assert!(read(&dir.join("hdr_ramp.avif")).unwrap().is_hdr());
+        assert!(!read(&dir.join("still.avif")).unwrap().is_hdr());
+        assert!(!read(&dir.join("still.heic")).unwrap().is_hdr());
+        let colr = |transfer: u16| {
+            let data =
+                [b"nclx".as_slice(), &9u16.to_be_bytes(), &transfer.to_be_bytes(), &9u16.to_be_bytes(), &[0]].concat();
+            property(*b"colr", &data)
+        };
+        assert!(matches!(colr(16), Some(Property::Transfer(16))));
+        assert!(matches!(colr(18), Some(Property::Transfer(18))));
+        assert!(matches!(property(*b"colr", b"prof\0\0\0\0"), Some(Property::Other)));
+    }
+
     fn fixture() -> Vec<u8> {
         let mut iinf = 4u16.to_be_bytes().to_vec();
         for (id, kind) in [(99u16, b"grid"), (8, b"av01"), (3, b"av01"), (7, b"av01")] {
