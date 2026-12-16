@@ -199,8 +199,8 @@ impl Video {
             self.set_sphere(Some(filter));
             return;
         }
-        for (name, value) in angles {
-            if self.player.command(&["vf-command", crate::sphere::LABEL, name, value]).is_err() {
+        for &(name, ref value) in angles {
+            if self.player.command(&["vf-command", crate::sphere::LABEL, name, value.as_str()]).is_err() {
                 // An FFmpeg whose v360 takes no commands: set it whole.
                 self.set_sphere(Some(filter));
                 return;
