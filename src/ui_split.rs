@@ -634,6 +634,8 @@ impl Rosier {
                 root = root.child(
                     div().absolute().left(px(right - 44.0)).top(px(top)).child(
                         crate::ui::button(SharedString::from(format!("ribbon-{ix}")))
+                            // The outline needs a dark ground on a white page.
+                            .when(!marked, |d| d.bg(theme::scrim_light()))
                             .tooltip(crate::ui::tip(t(tip)))
                             .child(icon(
                                 if marked { Icon::BookmarkFill } else { Icon::Bookmark },
