@@ -67,7 +67,7 @@ impl Archive {
     }
 
     fn from_source(mut src: Box<dyn Source>) -> Result<Self> {
-        let mut head = [0u8; PDF_HEADER_WITHIN];
+        let mut head = [0u8; PDF_HEADER_WITHIN + 3];
         let n = read_head(&mut src, &mut head)?;
         let head = &head[..n];
         src.rewind()?;
@@ -232,7 +232,8 @@ fn unique(names: impl Iterator<Item = String>) -> Vec<String> {
 
 /// Reads up to `buf.len()` bytes from the start; a file shorter than that
 /// gives what it has.
-/// How far into a file its "%PDF" header may start.
+/// The last byte at which a PDF's "%PDF" header may start, plus one. The
+/// head read holds three bytes more, for the rest of the header.
 const PDF_HEADER_WITHIN: usize = 1024;
 
 fn read_head(src: &mut dyn Source, buf: &mut [u8]) -> Result<usize> {
