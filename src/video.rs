@@ -336,7 +336,12 @@ fn run(
             match player.render(w, h).map(|frame| crate::mpv::upright(frame, rotation)) {
                 // force_send drops the oldest frame if the UI is behind.
                 Ok(frame) => {
-                    let strip = (glass.load(Relaxed) || first).then(|| crate::glass::strip(&frame));
+                    // A paused video draws few frames, and one with the
+                    // strip can be dropped behind newer ones (a resize
+                    // while the UI is busy): every paused frame brings it,
+                    // or the controls would show without the glass.
+                    let paused = player.get_flag("pause") == Some(true);
+                    let strip = (glass.load(Relaxed) || first || paused).then(|| crate::glass::strip(&frame));
                     first = false;
                     _ = tx.force_send(Msg::Frame {
                         image: frame,

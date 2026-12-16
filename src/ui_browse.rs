@@ -703,14 +703,21 @@ impl Rosier {
             (SortBy::Date, t("tool.sort.date")),
             (SortBy::Size, t("tool.sort.size")),
         ];
+        // The button sorting now shows which way: ↓ descending, ↑ ascending.
         let sort_ctl = segmented().children(sorts.into_iter().map(|(s, label)| {
-            segment(SharedString::from(format!("sort-{s:?}")), self.sort == s).h(px(20.0)).child(label).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.sort = s;
+            let arrow = match self.sort_dir.filter(|_| self.sort == s) {
+                Some(crate::library::Dir::Desc) => " ↓",
+                Some(crate::library::Dir::Asc) => " ↑",
+                None => "",
+            };
+            segment(SharedString::from(format!("sort-{s:?}")), self.sort == s)
+                .h(px(20.0))
+                .child(format!("{label}{arrow}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    (this.sort, this.sort_dir) = crate::library::next_sort((this.sort, this.sort_dir), s);
                     this.recompute_shown();
                     cx.notify();
-                }),
-            )
+                }))
         }));
         let range = theme::TILE_MAX - theme::TILE_MIN;
         let size_ctl = div()

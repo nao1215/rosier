@@ -145,6 +145,9 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: end
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The bars fade out 6 s after the pointer last moved
+      # (ROSIER_CONTROLS_IDLE_MS), so the shot waits until they are gone.
+      - wait: {delay: 7000ms}
       - shot: vertical-end
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [900, 12]
