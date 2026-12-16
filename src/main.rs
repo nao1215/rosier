@@ -38,6 +38,7 @@ mod pip;
 mod pixels;
 mod render_images;
 mod session;
+mod sphere;
 mod strip;
 #[cfg(test)]
 mod test_tiff;

@@ -299,6 +299,12 @@ impl Rosier {
                     Ok((video, rx)) => {
                         video.set_target(pane.px_size.0, pane.px_size.1);
                         video.set_paused(pane.paused || hidden);
+                        // A VR video named as such opens looked around in.
+                        pane.sphere = crate::sphere::detect(&entry.path, true);
+                        if let Some(mode) = pane.sphere {
+                            let (w, h) = sphere_size(pane.px_size);
+                            video.set_sphere(Some(&crate::sphere::video_filter(mode, pane.sphere_view, w, h)));
+                        }
                         pane.video = Some(video);
                         pane.tracks.clear();
                         pane.chapters.clear();
@@ -424,6 +430,14 @@ impl Rosier {
         #[cfg(feature = "devtools")]
         crate::optrace::decoded(self, ix, &r);
         let pane = &mut self.panes[ix];
+        // A picture new on screen that says it is a 360° one (a sharper
+        // decode of the same picture keeps the mode the user chose). Only
+        // 2:1 pictures are read for it.
+        let detect = pane.shown != Some(r.entry)
+            && pane.sphere.is_none()
+            && pane.book.is_none()
+            && pane.layout.is_none()
+            && r.full.0 == r.full.1 * 2;
         pane.shown = Some(r.entry);
         pane.decoded_long = r.long;
         pane.full = r.full;
@@ -477,7 +491,14 @@ impl Rosier {
             let long = self.panes[ix].decoded_long;
             self.sharpen(ix, long, cx);
         }
-        if !self.panes[ix].has_motion {
+        if detect && let Some(mode) = self.lib.entries.get(r.entry).and_then(|e| crate::sphere::detect(&e.path, false))
+        {
+            self.panes[ix].sphere = Some(mode);
+            self.apply_sphere(ix, cx);
+        } else if self.panes[ix].sphere.is_some() {
+            self.update_sphere(ix, cx);
+        }
+        if !self.panes[ix].has_motion && self.panes[ix].sphere.is_none() {
             self.start_motion(ix, cx);
         }
         cx.notify();
@@ -737,21 +758,15 @@ impl Rosier {
         }
     }
 
-    /// Past what the whole view was decoded at, draws the visible part cut
-    /// from the full-size picture at screen resolution: a 100-megapixel
-    /// photo zoomed in shows its own pixels, not a blown-up 8K copy. The
-    /// full-size picture is decoded once; cuts follow the view, one at a
-    /// time, the newest view next.
-    pub(crate) fn update_detail(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(pane) = self.panes.get_mut(ix) else { return };
-        if !pane.wants_detail() {
-            clear_image(pane.detail.take().map(|v| v.0), cx);
-            return;
-        }
-        let Some(entry) = pane.shown else { return };
+    /// The picture on screen in pane `ix` at full size, once decoded; the
+    /// first call starts decoding it, and the cut-out (zoomed in) or the
+    /// sphere's view (V) that wanted it follows when it is done.
+    fn full_picture(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Arc<crate::turbo::Bgra>> {
+        let pane = self.panes.get_mut(ix)?;
+        let entry = pane.shown?;
         let generation = pane.generation;
-        let full = match &pane.full_res {
-            Some((e, b)) if *e == entry => b.clone(),
+        match &pane.full_res {
+            Some((e, b)) if *e == entry => Some(b.clone()),
             _ => {
                 if pane.full_res_loading != Some(entry) {
                     pane.full_res_loading = Some(entry);
@@ -783,15 +798,33 @@ impl Rosier {
                                 {
                                     p.full_res = Some((entry, Arc::new(b)));
                                     this.update_detail(ix, cx);
+                                    this.update_sphere(ix, cx);
                                 }
                             }
                         });
                     })
                     .detach();
                 }
-                return;
+                None
             }
-        };
+        }
+    }
+
+    /// Past what the whole view was decoded at, draws the visible part cut
+    /// from the full-size picture at screen resolution: a 100-megapixel
+    /// photo zoomed in shows its own pixels, not a blown-up 8K copy. The
+    /// full-size picture is decoded once; cuts follow the view, one at a
+    /// time, the newest view next.
+    pub(crate) fn update_detail(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(ix) else { return };
+        if !pane.wants_detail() {
+            clear_image(pane.detail.take().map(|v| v.0), cx);
+            return;
+        }
+        let Some(entry) = pane.shown else { return };
+        let generation = pane.generation;
+        let Some(full) = self.full_picture(ix, cx) else { return };
+        let pane = &mut self.panes[ix];
         if pane.detail_busy {
             pane.detail_again = true;
             return;
@@ -842,8 +875,129 @@ impl Rosier {
         .detach();
     }
 
+    /// V: looks around in pane `ix`'s picture or video as a 360° or 180°
+    /// one, stepping through the kinds files come in and back to flat.
+    pub(crate) fn cycle_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        // Pages of a book are never spheres.
+        if (p.shown.is_none() && p.video.is_none()) || p.book.is_some() || p.layout.is_some() {
+            return;
+        }
+        p.sphere = crate::sphere::Mode::next(p.sphere);
+        p.sphere_view = crate::sphere::View::default();
+        let text = crate::i18n::t(p.sphere.map_or("sphere.flat", |m| m.label_key())).to_string();
+        self.note_key(ix, text, cx);
+        self.apply_sphere(ix, cx);
+    }
+
+    /// Shows pane `ix` as its sphere mode says, after the mode changed, a
+    /// video started or the pane changed size.
+    pub(crate) fn apply_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        if let Some(v) = &p.video {
+            let (w, h) = sphere_size(p.px_size);
+            let filter = p.sphere.map(|m| crate::sphere::video_filter(m, p.sphere_view, w, h));
+            v.set_sphere(filter.as_deref());
+            return;
+        }
+        // The camera turns instead of the picture zooming and moving.
+        p.reset_view();
+        if p.sphere.is_none() {
+            clear_image(p.sphere_image.take(), cx);
+            cx.notify();
+            return;
+        }
+        self.update_sphere(ix, cx);
+    }
+
+    /// A drag of (dx, dy) logical pixels over pane `ix` turns its camera.
+    pub(crate) fn turn_sphere(&mut self, ix: usize, dx: f32, dy: f32, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        p.sphere_view.drag(dx, dy, p.rect.2);
+        self.sphere_view_changed(ix, cx);
+    }
+
+    /// Ctrl + wheel over pane `ix` narrows (factor < 1) or widens its
+    /// camera's view; "0" sets it back to where it started.
+    pub(crate) fn zoom_sphere(&mut self, ix: usize, factor: Option<f32>, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        match factor {
+            Some(f) => p.sphere_view.zoom(f),
+            None => p.sphere_view = crate::sphere::View::default(),
+        }
+        self.sphere_view_changed(ix, cx);
+    }
+
+    fn sphere_view_changed(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(mode) = p.sphere else { return };
+        if let Some(v) = &p.video {
+            let (w, h) = sphere_size(p.px_size);
+            // The whole filter is set again: v360 takes its angles as
+            // commands one at a time, each turning from where the last left
+            // the camera, so absolute angles sent as commands do not add up.
+            v.set_sphere(Some(&crate::sphere::video_filter(mode, p.sphere_view, w, h)));
+            return;
+        }
+        self.update_sphere(ix, cx);
+        cx.notify();
+    }
+
+    /// Makes what the camera sees of pane `ix`'s picture, from the picture
+    /// at full size, one view at a time, the newest next.
+    pub(crate) fn update_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get(ix) else { return };
+        let (Some(mode), None, Some(entry)) = (pane.sphere, pane.video.as_ref(), pane.shown) else { return };
+        let generation = pane.generation;
+        let Some(full) = self.full_picture(ix, cx) else { return };
+        let pane = &mut self.panes[ix];
+        if pane.sphere_busy {
+            pane.sphere_again = true;
+            return;
+        }
+        let (view, size) = (pane.sphere_view, sphere_size(pane.px_size));
+        pane.sphere_busy = true;
+        pane.sphere_again = false;
+        cx.spawn(async move |this, cx| {
+            let image = cx
+                .background_executor()
+                .spawn(async move { to_render_image(crate::sphere::project(&full, mode, view, size)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                // The pane may have moved (1 pane kept from a split): found by generation.
+                let ix = this.pane_of(generation).unwrap_or(usize::MAX);
+                let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else {
+                    clear_image(image, cx);
+                    return;
+                };
+                p.sphere_busy = false;
+                if p.shown != Some(entry) || p.sphere != Some(mode) {
+                    clear_image(image, cx);
+                    // Turned flat, or another kind, while this one was made.
+                    if p.sphere.is_some() {
+                        this.update_sphere(ix, cx);
+                    }
+                    return;
+                }
+                if let Some(image) = image {
+                    let old = p.sphere_image.replace(image);
+                    clear_image(old, cx);
+                }
+                if p.sphere_again {
+                    this.update_sphere(ix, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// "0" in the player: fit, or actual size.
     pub(crate) fn toggle_actual_size(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if self.panes[ix].sphere.is_some() {
+            self.zoom_sphere(ix, None, cx);
+            return;
+        }
         if let Some(need) = self.panes[ix].toggle_actual_size() {
             self.sharpen(ix, need, cx);
         }
@@ -2106,4 +2260,16 @@ fn strip_long(width_px: f32, aspect: f32) -> u32 {
 fn image_long(image: &RenderImage) -> u32 {
     let size = image.size(0);
     i32::from(size.width).max(i32::from(size.height)).max(0) as u32
+}
+
+/// The size a sphere's view is made at for a pane of `px` physical pixels:
+/// the pane's own, up to 2560 across (more is drawn enlarged), and some
+/// size before the pane is laid out.
+fn sphere_size(px: (u32, u32)) -> (u32, u32) {
+    const MAX: u32 = 2560;
+    let (w, h) = if px.0 < 2 || px.1 < 2 { (1280, 720) } else { px };
+    if w <= MAX {
+        return (w, h);
+    }
+    (MAX, (h as u64 * MAX as u64 / w as u64).max(1) as u32)
 }

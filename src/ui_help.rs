@@ -44,6 +44,7 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["D"], "help.bookmark"),
     (&["I"], "help.info"),
     (&["O"], "help.clipping"),
+    (&["V"], "help.sphere"),
     (&["−", "+"], "help.interval"),
     (&["1", "2", "4"], "help.split"),
     (&["Tab"], "help.nextpane"),

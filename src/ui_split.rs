@@ -54,6 +54,12 @@ impl Rosier {
         match (p.drag, ev.pressed_button) {
             (Some((lx, ly)), Some(MouseButton::Left)) => {
                 let (x, y) = (f32::from(ev.position.x), f32::from(ev.position.y));
+                if p.sphere.is_some() {
+                    p.drag = Some((x, y));
+                    self.turn_sphere(ix, x - lx, y - ly, cx);
+                    cx.notify();
+                    return;
+                }
                 p.pan.0 += x - lx;
                 p.pan.1 += y - ly;
                 p.keep_in_view();
@@ -327,6 +333,9 @@ impl Rosier {
             }
             if resized && p.wants_detail() {
                 cx.defer_in(window, move |this, _, cx| this.update_detail(ix, cx));
+            }
+            if resized && p.sphere.is_some() {
+                cx.defer_in(window, move |this, _, cx| this.apply_sphere(ix, cx));
             }
             if let Some(v) = &p.video {
                 v.set_target(phys.0, phys.1);
@@ -704,6 +713,11 @@ impl Rosier {
                 }
                 if ev.modifiers.control || ev.modifiers.platform {
                     let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
+                    // A sphere's camera sees narrower (closer) or wider.
+                    if dy != 0.0 && this.panes[ix].sphere.is_some() {
+                        this.zoom_sphere(ix, Some(if dy > 0.0 { 1.0 / 1.15 } else { 1.15 }), cx);
+                        return;
+                    }
                     if dy == 0.0 || this.panes[ix].video.is_some() {
                         return;
                     }
@@ -996,6 +1010,18 @@ impl Rosier {
             return (layers, false);
         }
         let Some(frame) = pane.frame.as_ref() else { return (layers, false) };
+        // A picture looked around in (V): the camera's view fills the pane.
+        // Until the first is made, the picture shows flat.
+        if let Some(view) = pane.sphere_image.as_ref().filter(|_| pane.sphere.is_some() && pane.video.is_none()) {
+            layers.push(Layer {
+                image: Some(view.clone()),
+                rect: (0.0, 0.0, w, h),
+                stretch: true,
+                detail: false,
+                opacity: 1.0,
+            });
+            return (layers, false);
+        }
         // While a picture fades in, the one before stays under it.
         // (The one before is not kept on screen when this one failed.)
         let fade = pane
