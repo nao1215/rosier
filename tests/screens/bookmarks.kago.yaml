@@ -1,5 +1,5 @@
-# Bookmarks in a book: D bookmarks the pages on screen and the ribbon at
-# their top right turns pink; the book menu lists the bookmark with its
+# Bookmarks in a book: with the bars out a ribbon hangs from the pages' top
+# corner, D bookmarks them and it turns pink; the book menu lists it with its
 # page's picture, a click there goes back to it, and the book's tile in the
 # library carries a small bookmark.
 version: '1'
@@ -42,12 +42,19 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - key: enter
-      # Read right to left: Left turns to pages 2-3. D bookmarks them; the
-      # bars fade, the pink ribbon stays.
+      # Read right to left: Left turns to pages 2-3. With the bars out, a
+      # white ribbon hangs at the top left; D bookmarks the pages and it
+      # turns pink. Once the bars fade, the ribbon goes with them.
       - key: left
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: unmarked
       - key: d
-      - wait: {delay: 6500ms}
+      - wait: {delay: 300ms}
       - shot: marked
+      - move: [900, 12]
+      - wait: {delay: 6500ms}
+      - shot: bars-gone
       # Back at the cover, the book menu lists the bookmark.
       - key: home
       - move: [640, 400]

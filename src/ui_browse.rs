@@ -1004,7 +1004,7 @@ impl Rosier {
                     self.lib.book_pages.get(&entry.path).filter(|&&n| n > 0).map(|&n| crate::i18n::thousands(n)),
                 )
                 .when(self.lib.bookmarks.contains_key(&entry.path), |d| {
-                    d.child(icon(Icon::BookmarkFill, 11.0, theme::accent()))
+                    d.child(icon(Icon::Ribbon, 12.0, theme::accent()).w(px(7.5)).h(px(12.0)))
                 }),
             ),
             Kind::Image => None,
