@@ -549,6 +549,29 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) ->
 }
 
 fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
+    // An FFmpeg that cannot build the tone mapping graph (one without
+    // zscale) fails the whole file when the graph is set before it opens:
+    // the picture is opened again with the graph tried once it is open,
+    // where a graph that does not build is dropped.
+    // A file that fails for another reason is not opened twice.
+    let heif_ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["avif", "heic", "heif"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    let tone_first = viewer && heif_ext && crate::heif::read(path).is_some_and(|h| h.is_hdr());
+    match grab_once(path, start, max_long, viewer, tone_first) {
+        Err(_) if tone_first => grab_once(path, start, max_long, viewer, false),
+        done => done,
+    }
+}
+
+fn grab_once(
+    path: &std::path::Path,
+    start: &str,
+    max_long: u32,
+    viewer: bool,
+    tone_first: bool,
+) -> Result<(Bgra, (u32, u32))> {
     // HEIC is HEVC, which GPUs decode several times faster than software
     // (4K: 0.13 s against 0.66 s). AV1 stills (AVIF) were slower on the GPU.
     let heif = path
@@ -561,11 +584,12 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
     // A grid is put together by rosier's graph, or by FFmpeg itself from
     // FFmpeg 9 on; which one is known once the player tells its FFmpeg.
     let grid_graph = std::mem::take(&mut plan.graph);
-    // A HEIF that says it is HDR is tone-mapped from the start; set after
-    // the picture opened, the filter cost 0.2 to 0.4 s more (mpv rebuilds
-    // the frame). Other pictures are checked once open, below, and so are
-    // thumbnails: their plan may take the file's own SDR preview.
-    let tone = heif_meta.as_ref().filter(|_| viewer).is_some_and(|h| h.is_hdr()).then(|| hdr_still_to_sdr(None));
+    // A HEIF that says it is HDR is tone-mapped from the start
+    // (`tone_first`, see `grab_inner`); set after the picture opened, the
+    // filter cost 0.2 to 0.4 s more (mpv rebuilds the frame). Other
+    // pictures are checked once open, below, and so are thumbnails: their
+    // plan may take the file's own SDR preview.
+    let tone = tone_first.then(|| hdr_still_to_sdr(None));
     let with_tone = |vf: &str| match &tone {
         Some(t) if vf.is_empty() => t.clone(),
         Some(t) => format!("{vf},{t}"),

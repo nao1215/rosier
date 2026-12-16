@@ -154,11 +154,13 @@ impl Rosier {
     /// other, with how much of it is clipped and the switch for the clipping
     /// overlay (O). Nothing until it is worked out.
     fn histogram_rows(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        // A column of vertical scroll is not one picture (see refresh_tones).
-        if self.strip_at(ix).is_some() {
+        // A column of vertical scroll is not one picture (see refresh_tones),
+        // and a file that could not be opened has none: the picture still
+        // kept is the one before.
+        let pane = &self.panes[ix];
+        if self.strip_at(ix).is_some() || pane.error.is_some() {
             return None;
         }
-        let pane = &self.panes[ix];
         let frame = pane.frame.as_ref()?;
         let h = pane
             .tones
