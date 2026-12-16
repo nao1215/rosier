@@ -195,7 +195,10 @@ jobs:
       - name: Build and pack in Alpine
         env:
           ARCH: ${{ matrix.arch }}
-          IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+          # Docker Hub's alpine through Amazon ECR Public, the same digest:
+          # pulling it from Docker Hub once failed on both arches with
+          # "authentication required - incorrect username or password".
+          IMAGE: public.ecr.aws/docker/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
           APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
         run: |
           # The signing key goes to a file only the container reads, outside the
