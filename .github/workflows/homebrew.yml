@@ -1,0 +1,37 @@
+name: Homebrew install
+
+# Installs rosier the way the README tells macOS users to, with the newest
+# Homebrew on a clean runner: a change in Homebrew (a tap that must now be
+# trusted, a cask rule that rejects ours) shows up here before a user meets it.
+# Weekly, by hand, and whenever this file changes.
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/homebrew.yml"
+  pull_request:
+    paths:
+      - ".github/workflows/homebrew.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Update Homebrew
+        run: |
+          brew update
+          brew --version
+      - name: Install as the README says
+        run: brew install --cask nao1215/tap/rosier
+      - name: Check the app
+        run: |
+          test -d /Applications/Rosier.app
+          /Applications/Rosier.app/Contents/MacOS/rosier --version
+          brew info --cask nao1215/tap/rosier
