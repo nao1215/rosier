@@ -100,6 +100,17 @@ impl Rosier {
             ("book.rtl", cur.is_some_and(|l| l.rtl), Some(Layout { rtl: true, ..base })),
             ("book.ltr", cur.is_some_and(|l| !l.rtl), Some(Layout { rtl: false, ..base })),
         ]);
+        // A book's spread: its pairs moved by a page from the view on screen
+        // (shown on while any page of it is set alone).
+        let shift = (pane.book.is_some() && cur.is_some_and(|l| l.spread)).then(|| {
+            let on = self.book_shifted(ix);
+            menu_row(format!("book.shift-{ix}").into(), t("book.shift").to_string(), on).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.book_menu = None;
+                    this.shift_pages(ix, cx);
+                },
+            ))
+        });
         self.menu_panel("book-menu", ix, 220.0, true, cx, |this| this.book_menu = None)
             .children(rows.into_iter().map(|(key, on, layout)| {
                 menu_row(format!("{key}-{ix}").into(), t(key).to_string(), on).on_click(cx.listener(
@@ -109,6 +120,7 @@ impl Rosier {
                     },
                 ))
             }))
+            .children(shift)
             .into_any_element()
     }
 

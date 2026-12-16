@@ -75,6 +75,16 @@ CREATE TABLE IF NOT EXISTS book_layout (
     path BLOB PRIMARY KEY,
     bits INTEGER NOT NULL
 );
+-- Pages of a book the user set alone in a spread, shifting the pairs after
+-- them (comma separated, from 0); kept for the file of that size and
+-- modification time only.
+CREATE TABLE IF NOT EXISTS book_shift (
+    path  BLOB PRIMARY KEY,
+    size     INTEGER NOT NULL,
+    mtime    INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    pages    TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS playlist (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL UNIQUE,
@@ -462,6 +472,39 @@ pub fn set_layout(conn: &Connection, path: &Path, bits: Option<i64>) -> Result<(
         )?,
         None => conn.execute("DELETE FROM book_layout WHERE path = ?1", [path_blob(path)])?,
     };
+    Ok(())
+}
+
+/// The pages each book has set alone, with the size and modification time
+/// of the file they were set for.
+pub fn shifts(conn: &Connection) -> Result<HashMap<PathBuf, crate::library::BookShift>> {
+    let mut st = conn.prepare("SELECT path, size, mtime, mtime_ns, pages FROM book_shift")?;
+    let rows = st.query_map([], |r| {
+        let pages: String = r.get(4)?;
+        let shift = crate::library::BookShift {
+            size: r.get::<_, i64>(1)? as u64,
+            mtime: r.get::<_, i64>(2)? as u64,
+            mtime_ns: r.get::<_, i64>(3)? as u32,
+            pages: pages.split(',').filter_map(|p| p.parse().ok()).collect(),
+        };
+        Ok((blob_path(r.get(0)?), shift))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Remembers the pages of the book at `path` set alone; none forgets them.
+pub fn set_shift(conn: &Connection, path: &Path, shift: &crate::library::BookShift) -> Result<()> {
+    if shift.pages.is_empty() {
+        conn.execute("DELETE FROM book_shift WHERE path = ?1", [path_blob(path)])?;
+        return Ok(());
+    }
+    let pages = shift.pages.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
+    conn.execute(
+        "INSERT INTO book_shift (path, size, mtime, mtime_ns, pages) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime,
+         mtime_ns = excluded.mtime_ns, pages = excluded.pages",
+        params![path_blob(path), shift.size as i64, shift.mtime as i64, i64::from(shift.mtime_ns), pages],
+    )?;
     Ok(())
 }
 

@@ -1,0 +1,66 @@
+# A spread with a wide page (two printed pages scanned as one): the wide
+# page shows alone, and the pages after it pair from the next one on.
+# Shift+B moves the pairs by a page from the view on screen, and the book
+# menu shows it on. The book comes from
+# `cargo test --features devtools -- --ignored write_format_books`: tall
+# pages with a wide one at page 4, read as 1 | 2-3 | 4 | 5-6 | 7.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: spread
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/wide.cbz
+      from: formats/wide.cbz
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: spread
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      # Read right to left: Left turns to the next page. Pages 2-3, then
+      # the wide page 4 alone.
+      - key: left
+      - key: left
+      - wait: {delay: 6500ms}
+      - shot: wide-alone
+      # Then 5-6, not 5 alone.
+      - key: left
+      - wait: {delay: 6500ms}
+      - shot: after-wide
+      # Shift+B: page 5 alone, the pairs after it moved by a page.
+      - key: shift-b
+      - wait: {delay: 6500ms}
+      - shot: shifted
+      # The book menu on the top bar shows the shift on.
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - click: [674, "${top} + 30"]
+      - wait: {delay: 500ms}
+      - shot: menu

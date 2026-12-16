@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- In a two-page spread, a wide page (two printed pages scanned as one picture) shows alone, and the pages after it pair from the next one on. rosier reads the page sizes when it opens the book, so the pairs do not change while you read. In vertical scroll a wide page takes the width of both pages.
+- Shift+B, or "Shift pairs by one page" in the book menu, moves the pairs of a spread by one page from the pages on screen, for a book whose pairs come out of step, as after a missing page. rosier keeps this for each book until the file changes.
+- The mouse's back and forward side buttons go to the previous and next file or page.
+
 - rosier reads RAR (CBR) and 7z (CB7) comic archives and PDFs as books, as it reads CBZ. A .cbr that is a ZIP inside, as many are, opens too. An archive that keeps several volumes as CBZ, CBR or CB7 files reads as one book, the volumes in name order. Archives with a password are not read.
 - Sorting runs both ways. Clicking a sort button sorts descending (the newest, largest or last name first), clicking it again sorts ascending, and a third click goes back to the list's own order. The button shows ↓ or ↑, and the direction is kept when rosier restarts.
 - A video's volume goes up to 150%, to make quiet videos louder. The volume bar marks 100%, the level the video was recorded at.

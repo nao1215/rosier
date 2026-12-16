@@ -1358,6 +1358,112 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
     assert_eq!(h.wait_for(|r| r.lib.book_pages.get(&path).copied()), Some(5));
 }
 
+/// A wide page (a spread scanned as one) stands alone, the pages after it
+/// pair from the next one on, and Shift+B moves the pairs by a page.
+#[gpui::test]
+fn a_wide_page_stands_alone_and_shift_b_moves_the_pairs(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = |w: u32| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(w, 90, image::Rgb([90, 90, 90]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    // 0 | 1-2 | 3 (wide) | 4-5 | 6.
+    let pages: Vec<(String, Vec<u8>)> =
+        (1..=7).map(|k| (format!("{k:02}.png"), page(if k == 4 { 120 } else { 60 }))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let path = dir.join("vol.cbz");
+    crate::book::tests::zip_of(&path, &files);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].wide.to_vec()), vec![false, false, false, true, false, false, false]);
+    let shown = |h: &mut Harness| h.read(|r| r.book_view(0).map(|v| v.0.len())).unwrap_or(0);
+    h.keys("left");
+    assert_eq!((h.read(|r| r.panes[0].page), shown(&mut h)), (1, 2));
+    h.keys("left");
+    assert_eq!((h.read(|r| r.panes[0].page), shown(&mut h)), (3, 1), "the wide page alone");
+    h.keys("left");
+    assert_eq!((h.read(|r| r.panes[0].page), shown(&mut h)), (4, 2), "4-5 after it, not 4 alone");
+    // Shift+B on 4-5: 4 alone, then 5-6.
+    h.keys("shift-b");
+    assert_eq!((h.read(|r| r.panes[0].page), shown(&mut h)), (4, 1));
+    assert_eq!(h.read(|r| r.lib.shifts.get(&path).map(|s| s.pages.iter().copied().collect::<Vec<_>>())), Some(vec![4]));
+    h.keys("left");
+    assert_eq!((h.read(|r| r.panes[0].page), shown(&mut h)), (5, 2));
+    // Again on page 4: paired again with 5.
+    h.keys("right");
+    h.keys("shift-b");
+    assert_eq!((h.read(|r| r.panes[0].page), shown(&mut h)), (4, 2));
+    assert!(h.read(|r| !r.book_shifted(0)));
+    // The wide page on screen: Shift+B sets the page after it alone.
+    h.keys("right");
+    h.keys("shift-b");
+    assert_eq!(h.read(|r| r.lib.shifts.get(&path).map(|s| s.pages.iter().copied().collect::<Vec<_>>())), Some(vec![4]));
+    // Kept in the library database for this file.
+    let db = h.read(|r| r.db_path.clone());
+    let saved = h.wait_for(|_| {
+        let conn = crate::db::open(&db).ok()?;
+        crate::db::shifts(&conn).ok()?.get(&path).filter(|s| s.pages.contains(&4)).map(|_| ())
+    });
+    assert_eq!(saved, Some(()));
+    // In a column of spreads: the cover alone, then pages side by side.
+    let column = crate::book::Layout { spread: true, rtl: true, vertical: true, cover: true };
+    h.update(|r, _| r.panes[0].page = 0);
+    h.update(|r, cx| r.set_layout(0, Some(column), cx));
+    let rows = h.read(|r| {
+        let alone = r.alone(0);
+        let rows = column.rows_in(7, &alone);
+        rows.iter().map(|&s| column.row_pages_in(s, 7, &alone)).collect::<Vec<_>>()
+    });
+    assert_eq!(rows, vec![vec![0], vec![2, 1], vec![3], vec![4], vec![6, 5]], "page 4 still set alone");
+}
+
+/// Shift+B on a wide page among wide pages moves the first pair after
+/// them, and a second pane on the same book follows at once.
+#[gpui::test]
+fn shift_b_past_wide_pages_moves_the_next_pair_in_both_panes(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = |w: u32| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(w, 90, image::Rgb([90, 90, 90]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    // 0 | 1 (wide) | 2 (wide) | 3-4 | 5.
+    let pages: Vec<(String, Vec<u8>)> =
+        (1..=6).map(|k| (format!("{k:02}.png"), page(if k == 2 || k == 3 { 120 } else { 60 }))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let path = dir.join("vol.cbz");
+    crate::book::tests::zip_of(&path, &files);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.set_split(2, cx));
+    for ix in 0..2 {
+        h.update(|r, cx| r.play_in_pane(ix, i, cx));
+        assert!(h.wait_frame(ix));
+    }
+    h.update(|r, _| r.set_focus(0));
+    // Pane 0 on the first wide page, pane 1 on 3-4.
+    h.update(|r, cx| r.advance(0, 1, cx));
+    h.update(|r, cx| r.advance(1, 3, cx));
+    assert_eq!(h.read(|r| (r.panes[0].page, r.panes[1].page)), (1, 3));
+    assert_eq!(h.read(|r| r.book_view(1).map(|v| v.0.len())), Some(2));
+    h.keys("shift-b");
+    assert_eq!(h.read(|r| r.lib.shifts.get(&path).map(|s| s.pages.iter().copied().collect::<Vec<_>>())), Some(vec![3]));
+    assert_eq!(h.read(|r| (r.panes[1].page, r.book_view(1).map(|v| v.0.len()))), (3, Some(1)), "pane 1: 3 alone");
+}
+
 /// A page that cannot be read leaves the other page of its spread shown.
 #[gpui::test]
 fn a_broken_page_leaves_the_other_page_of_its_spread(cx: &mut TestAppContext) {
@@ -1856,25 +1962,53 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
         h.read(|r| r.lib.layouts.get(&path).copied()),
         Some(crate::book::Layout { spread: true, rtl: true, vertical: false, cover: true })
     );
-    // Two pages side by side in the column too: the cover alone in the
-    // middle, then pairs, the later page on the left (right to left).
+    // Two pages a row in the column too, but these pages are wide (spreads
+    // scanned as one): each stands alone in its row, as wide as two pages,
+    // in the middle.
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     let spreads = crate::book::Layout { spread: true, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(spreads), cx));
     assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 3).then_some(())).is_some());
-    let (_, shown) = h.read(|r| r.strip_visible(0)).unwrap();
+    let (cw, shown) = h.read(|r| r.strip_visible(0)).unwrap();
     let w = h.read(|r| r.panes[0].rect.2);
-    let (cover_x, _, cover_w, _, _) = shown[0];
+    assert!(shown.len() >= 2);
+    let (cover_x, cover_y, cover_w, cover_h, _) = shown[0];
+    let (x, y, pw, _, _) = shown[1];
     assert!((cover_x + cover_w / 2.0 - w / 2.0).abs() < 1.0, "the cover alone, in the middle");
-    assert!(shown.len() >= 3);
-    let (lx, ly, lw, _, _) = shown[1];
-    let (rx, ry, _, _, _) = shown[2];
-    assert!((ly - ry).abs() < 0.01 && (rx - (lx + lw)).abs() < 0.01, "two pages side by side");
+    assert!((pw - cw).abs() < 0.01 && (x + pw / 2.0 - w / 2.0).abs() < 1.0, "a wide page as wide as the column");
+    assert!(y >= cover_y + cover_h, "under the cover, not beside it");
 }
 
 fn frame_changed(r: &Rosier, before: Option<(i32, i32)>) -> bool {
     r.panes[0].frame.as_ref().map(|f| (i32::from(f.size(0).width), i32::from(f.size(0).height))) != before
+}
+
+/// The mouse's side buttons go to the previous and next file.
+#[gpui::test]
+fn the_side_buttons_go_back_and_forward(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let first = h.read(|r| r.panes[0].current());
+    let side = |h: &mut Harness, dir: gpui::NavigationDirection| {
+        let at = point(px(400.0), px(300.0));
+        let button = gpui::MouseButton::Navigate(dir);
+        h.cx.simulate_event(gpui::MouseDownEvent {
+            button,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        h.cx.simulate_event(gpui::MouseUpEvent { button, position: at, modifiers: Modifiers::none(), click_count: 1 });
+        h.settle();
+    };
+    side(&mut h, gpui::NavigationDirection::Forward);
+    let next = h.read(|r| r.panes[0].current());
+    assert_ne!(next, first, "forward: the next file");
+    side(&mut h, gpui::NavigationDirection::Back);
+    assert_eq!(h.read(|r| r.panes[0].current()), first, "back: the one before");
 }
 
 #[gpui::test]

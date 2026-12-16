@@ -223,6 +223,9 @@ pub struct Pane {
     pub folder_layout: Option<crate::book::Layout>,
     /// The book on screen: its entry and its pages.
     pub book: Option<(usize, Arc<Vec<String>>)>,
+    /// Which of `book`'s pages are wider than tall (shown alone in a
+    /// spread), read with its pages; empty without a book.
+    pub wide: Arc<Vec<bool>>,
     /// First page of the view on screen, in `book`; `usize::MAX` asks for
     /// the last view (stepping back into a book).
     pub page: usize,
@@ -374,6 +377,7 @@ impl Pane {
             layout: None,
             folder_layout: None,
             book: None,
+            wide: Arc::default(),
             page: 0,
             resumed: false,
             has_motion: false,

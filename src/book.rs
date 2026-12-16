@@ -116,6 +116,81 @@ fn pages_inner(path: &Path) -> Result<Vec<String>> {
     Ok(v)
 }
 
+/// How long opening a book spends at most reading its pages' sizes. A ZIP
+/// reads each page's first bytes (30,000 pages in about 0.6 s); a RAR or 7z
+/// decodes each page whole, and the pages not read by then count as not
+/// wide.
+const WIDE_BUDGET: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Which of `pages` (as `pages` lists them) of the book at `path` are wider
+/// than tall, turned upright by their EXIF orientation. A spread shows such
+/// a page alone: two printed pages scanned as one.
+pub fn wide_pages(path: &Path, pages: &[String]) -> Vec<bool> {
+    crate::decoder::guard(path, || Ok(wide_pages_inner(path, pages))).unwrap_or_else(|_| vec![false; pages.len()])
+}
+
+fn wide_pages_inner(path: &Path, pages: &[String]) -> Vec<bool> {
+    let start = std::time::Instant::now();
+    let Ok(outer) = open(path, None) else { return vec![false; pages.len()] };
+    if let Some(sizes) = lock(&outer).ok().and_then(|a| a.pdf_sizes()) {
+        return (0..pages.len()).map(|k| sizes.get(k).is_some_and(|&(w, h)| w > h)).collect();
+    }
+    // The page sizes of each PDF inside, read once: its pages are not drawn.
+    let mut inner_pdfs: std::collections::HashMap<&str, Option<Vec<(f32, f32)>>> = Default::default();
+    let mut wide = Vec::with_capacity(pages.len());
+    for name in pages {
+        if start.elapsed() > WIDE_BUDGET {
+            wide.push(false);
+            continue;
+        }
+        // A page of a book inside this one: "<inner book>/<page>".
+        let inner = name.match_indices('/').find_map(|(k, _)| {
+            let (book, page) = (&name[..k], &name[k + 1..]);
+            is_book(Path::new(book)).then(|| open(path, Some(book)).ok().map(|a| (book, a, page))).flatten()
+        });
+        let a = match &inner {
+            Some((book, a, page)) => {
+                let sizes = inner_pdfs.entry(book).or_insert_with(|| lock(a).ok().and_then(|a| a.pdf_sizes()));
+                if let Some(sizes) = sizes {
+                    let k = page.strip_suffix(".bmp").and_then(|n| n.parse::<usize>().ok());
+                    wide.push(k.and_then(|k| sizes.get(k.wrapping_sub(1))).is_some_and(|&(w, h)| w > h));
+                    continue;
+                }
+                a.clone()
+            }
+            None => outer.clone(),
+        };
+        let member = inner.as_ref().map_or(name.as_str(), |(_, _, page)| page);
+        let Ok(mut a) = lock(&a) else {
+            wide.push(false);
+            continue;
+        };
+        // A size past the first bytes (a large EXIF block before it): the
+        // whole page.
+        let size = match a.head(member, PAGE_MAX) {
+            Ok(d) if d.len() as u64 >= crate::archive::HEAD_MAX => {
+                upright_size(&d).or_else(|| a.read(member, PAGE_MAX).ok().and_then(|d| upright_size(&d)))
+            }
+            Ok(d) => upright_size(&d),
+            Err(_) => None,
+        };
+        wide.push(size.is_some_and(|(w, h)| w > h));
+    }
+    wide
+}
+
+/// The size of the picture whose first bytes are `data`, turned upright.
+fn upright_size(data: &[u8]) -> Option<(u32, u32)> {
+    let (w, h) =
+        image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    let o = match image::guess_format(data).ok()? {
+        image::ImageFormat::Jpeg => crate::orient::jpeg_orientation(data),
+        image::ImageFormat::WebP => crate::orient::webp_orientation(data),
+        _ => 1,
+    };
+    Some(if o >= 5 { (h, w) } else { (w, h) })
+}
+
 /// The file names of a book, and its pages in spine order if it is an EPUB.
 fn book_pages(a: &Shared) -> Result<(Vec<String>, Option<Vec<String>>)> {
     let mut a = lock(a)?;
@@ -324,6 +399,7 @@ impl Layout {
 
     /// The first page of the view holding page `p` of `n`: the cover alone,
     /// then pages 1-2, 3-4 and so on; without the cover 0-1, 2-3.
+    #[cfg(test)]
     pub fn view_start(self, p: usize) -> usize {
         self.view_start_in(p, &|_| false)
     }
@@ -331,18 +407,33 @@ impl Layout {
     /// As `view_start`, with the pages `alone` says stand alone (a video or
     /// a book among a folder's pictures) never paired.
     pub fn view_start_in(self, p: usize, alone: &dyn Fn(usize) -> bool) -> usize {
-        if p > 0 && self.pairs(self.two(), p - 1, p + 1, alone) { p - 1 } else { p }
+        self.start_of(self.two(), p, alone)
     }
 
-    /// Whether page `s` and the next are side by side (`two` pages a view or
-    /// row) among `n`.
+    /// Whether page `s`, the first of a view or row, has the next beside it
+    /// (`two` pages a view or row) among `n`.
     fn pairs(self, two: bool, s: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> bool {
-        let f = self.first_pair();
-        two && s >= f && (s - f).is_multiple_of(2) && s + 1 < n && !alone(s) && !alone(s + 1)
+        two && s >= self.first_pair() && s + 1 < n && !alone(s) && !alone(s + 1)
+    }
+
+    /// The first page of the view or row holding page `p`. Pages pair from
+    /// the first pair on, each pair after the last, and pairing starts again
+    /// after a page that stands alone: a wide page (a spread scanned as one)
+    /// leaves the pages after it paired as the book prints them.
+    fn start_of(self, two: bool, p: usize, alone: &dyn Fn(usize) -> bool) -> usize {
+        let mut s = 0;
+        loop {
+            let len = if self.pairs(two, s, p + 1, alone) { 2 } else { 1 };
+            if s + len > p {
+                return s;
+            }
+            s += len;
+        }
     }
 
     /// The pages of the view starting at `start`: one, or two in a spread
     /// (the cover and a last odd page stay alone).
+    #[cfg(test)]
     pub fn view(self, start: usize, n: usize) -> Vec<usize> {
         self.view_in(start, n, &|_| false)
     }
@@ -369,7 +460,13 @@ impl Layout {
 
     /// As `rows`, with the pages `alone` says stand alone in rows of their own.
     pub fn rows_in(self, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
-        (0..n).filter(|&p| p == 0 || !self.pairs(self.spread, p - 1, n, alone)).collect()
+        let mut rows = Vec::new();
+        let mut s = 0;
+        while s < n {
+            rows.push(s);
+            s += if self.pairs(self.spread, s, n, alone) { 2 } else { 1 };
+        }
+        rows
     }
 
     /// The pages of the column's row starting at `start`, left to right on
@@ -472,6 +569,81 @@ pub(crate) mod tests {
         assert_eq!(column.rows_in(5, &alone), vec![0, 1, 2, 4]);
         assert_eq!(column.row_pages_in(2, 5, &alone), vec![2, 3]);
         assert_eq!(column.row_pages_in(0, 5, &alone), vec![0]);
+    }
+
+    /// A picture `w` x `h` in `format`.
+    fn picture(w: u32, h: u32, format: image::ImageFormat) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(w, h, image::Rgb([200, 100, 50])).write_to(&mut out, format).unwrap();
+        out.into_inner()
+    }
+
+    /// The pages wider than tall are found from their first bytes, turned
+    /// upright first: a phone photo stored wide with orientation 6 is tall.
+    #[test]
+    fn wide_pages_are_found_turned_upright() {
+        let dir = dir();
+        let wide = picture(80, 40, image::ImageFormat::Png);
+        let tall = picture(40, 80, image::ImageFormat::Jpeg);
+        // A wide JPEG with an EXIF block saying "turn a quarter" (6) after
+        // its start: the APP1 segment of orient's test JPEG.
+        let exif = crate::orient::tests::exif_jpeg(6, true);
+        let mut turned = picture(80, 40, image::ImageFormat::Jpeg);
+        turned.splice(2..2, exif[8..exif.len() - 6].iter().copied());
+        let path = dir.path().join("b.cbz");
+        zip_of(&path, &[("1.jpg", &tall), ("2.png", &wide), ("3.jpg", &turned), ("4.jpg", &tall)]);
+        let pages = pages(&path).unwrap();
+        assert_eq!(wide_pages(&path, &pages), vec![false, true, false, false]);
+        // A PDF's pages from their boxes, nothing drawn.
+        let pdf = dir.path().join("b.pdf");
+        pdf_sized(&pdf, 2, (200, 100));
+        assert_eq!(wide_pages(&pdf, &pages_of(&pdf)), vec![true, true]);
+        // Inside a RAR, read whole.
+        let rar = dir.path().join("b.cbr");
+        rar_of(&rar, &[("1.png", &wide), ("2.jpg", &tall)]);
+        assert_eq!(wide_pages(&rar, &pages_of(&rar)), vec![true, false]);
+        // A size past the first 256 KiB (big APP segments before it): the
+        // whole page is read.
+        let mut padded = picture(80, 40, image::ImageFormat::Jpeg);
+        for _ in 0..6 {
+            let mut seg = vec![0xFF, 0xEF, 0xFF, 0xFF];
+            seg.resize(0xFFFF + 2, 0);
+            padded.splice(2..2, seg);
+        }
+        assert!(padded.len() > 256 << 10);
+        // A PDF inside: its pages' boxes, nothing drawn.
+        let inner = dir.path().join("in.pdf");
+        pdf_sized(&inner, 1, (200, 100));
+        let inner = std::fs::read(&inner).unwrap();
+        let mixed = dir.path().join("m.cbz");
+        zip_of(&mixed, &[("1.jpg", &padded), ("2.pdf", &inner), ("3.jpg", &tall)]);
+        assert_eq!(wide_pages(&mixed, &pages_of(&mixed)), vec![true, true, false]);
+    }
+
+    fn pages_of(path: &Path) -> Vec<String> {
+        pages(path).unwrap()
+    }
+
+    /// A wide page (two printed pages scanned as one) stands alone, and the
+    /// pages after it pair from the next one on: 0 | 1-2 | 3 (wide) | 4-5 |
+    /// 6-7, where pairing by odd and even would give 4 alone and 5-6.
+    #[test]
+    fn pairing_starts_again_after_a_page_alone() {
+        let comic = Layout { spread: true, rtl: true, vertical: false, cover: true };
+        let wide = |k: usize| k == 3;
+        let starts: Vec<usize> = (0..8).map(|p| comic.view_start_in(p, &wide)).collect();
+        assert_eq!(starts, vec![0, 1, 1, 3, 4, 4, 6, 6]);
+        assert_eq!(comic.view_in(4, 8, &wide), vec![4, 5]);
+        assert_eq!(comic.step_in(3, 1, 8, &wide), Some(4));
+        assert_eq!(comic.step_in(4, -1, 8, &wide), Some(3));
+        assert_eq!(comic.step_in(6, -2, 8, &wide), Some(3));
+        let column = Layout { vertical: true, ..comic };
+        assert_eq!(column.rows_in(8, &wide), vec![0, 1, 3, 4, 6]);
+        assert_eq!(column.row_pages_in(4, 8, &wide), vec![5, 4]);
+        // A shifted page (marked to stand alone) moves the pairs after it.
+        let shifted = |k: usize| k == 1;
+        let starts: Vec<usize> = (0..6).map(|p| comic.view_start_in(p, &shifted)).collect();
+        assert_eq!(starts, vec![0, 1, 2, 2, 4, 4]);
     }
 
     #[test]
@@ -685,6 +857,11 @@ pub(crate) mod tests {
         let (v1, v2) = (vol("v1.cbz", 6, 7), vol("v2.cbz", 8, 9));
         rar_of(&out.join("volumes.cbr"), &[("v1.cbz", &v1), ("v2.cbz", &v2)]);
         pdf_of(&out.join("slides.pdf"), 3);
+        // Tall pages with a wide one (pic 1) at page 4: 0 | 1-2 | 3 | 4-5 | 6.
+        let pages: Vec<(String, Vec<u8>)> =
+            [0, 3, 6, 1, 9, 0, 3].iter().enumerate().map(|(k, &p)| (format!("p{k}.jpg"), pic(p))).collect();
+        let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        zip_of(&out.join("wide.cbz"), &files);
     }
 
     /// A fresh folder for one test, removed when dropped.
