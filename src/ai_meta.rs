@@ -19,10 +19,39 @@ pub struct Generation {
 /// The generation of the picture at `path`, if a generator wrote one.
 pub fn read(path: &Path) -> Option<Generation> {
     let ext = crate::media::ext_lower(path)?;
-    match ext.as_str() {
-        "png" => from_png_text(&png_text(path)?),
-        "jpg" | "jpeg" | "webp" => a1111(&user_comment(path)?),
-        _ => None,
+    if ext == "png" {
+        return from_png_text(&png_text(path)?);
+    }
+    if reads_exif_comment(path) {
+        return from_comment(&user_comment(path)?);
+    }
+    None
+}
+
+/// Whether AUTOMATIC1111 keeps its parameters in the Exif comment of the
+/// file at `path`: a JPEG (by any of its names) or a WebP.
+fn reads_exif_comment(path: &Path) -> bool {
+    crate::media::ext_lower(path).is_some_and(|e| e == "webp" || crate::media::JPEG.contains(&e.as_str()))
+}
+
+/// The parameters in an Exif comment. Cameras and editors write captions
+/// there too: only a comment with AUTOMATIC1111's settings line counts.
+fn from_comment(text: &str) -> Option<Generation> {
+    a1111(text).filter(|g| g.settings.is_some())
+}
+
+/// The keywords read; other text, maybe large, is left compressed.
+const KEYWORDS: [&str; 5] = ["parameters", "prompt", "Description", "Comment", "Software"];
+/// The most a compressed text chunk is inflated to.
+const INFLATE_MAX: usize = 1 << 20;
+/// The most of a prompt the panel lays out; the copy button takes it all.
+const SHOWN_MAX: usize = 4000;
+
+/// `text` cut to what the panel shows, with "…" where it was cut.
+pub fn shown(text: &str) -> String {
+    match text.char_indices().nth(SHOWN_MAX) {
+        Some((at, _)) => format!("{}…", &text[..at]),
+        None => text.to_string(),
     }
 }
 
@@ -31,15 +60,26 @@ fn png_text(path: &Path) -> Option<Vec<(String, String)>> {
     let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
     let reader = png::Decoder::new(file).read_info().ok()?;
     let info = reader.info();
-    let mut out: Vec<(String, String)> =
-        info.uncompressed_latin1_text.iter().map(|t| (t.keyword.clone(), t.text.clone())).collect();
-    for t in &info.compressed_latin1_text {
-        if let Ok(text) = t.get_text() {
+    let wanted = |k: &str| KEYWORDS.contains(&k);
+    let mut out: Vec<(String, String)> = info
+        .uncompressed_latin1_text
+        .iter()
+        .filter(|t| wanted(&t.keyword))
+        .map(|t| (t.keyword.clone(), t.text.clone()))
+        .collect();
+    for t in info.compressed_latin1_text.iter().filter(|t| wanted(&t.keyword)) {
+        let mut t = t.clone();
+        if t.decompress_text_with_limit(INFLATE_MAX).is_ok()
+            && let Ok(text) = t.get_text()
+        {
             out.push((t.keyword.clone(), text));
         }
     }
-    for t in &info.utf8_text {
-        if let Ok(text) = t.get_text() {
+    for t in info.utf8_text.iter().filter(|t| wanted(&t.keyword)) {
+        let mut t = t.clone();
+        if t.decompress_text_with_limit(INFLATE_MAX).is_ok()
+            && let Ok(text) = t.get_text()
+        {
             out.push((t.keyword.clone(), text));
         }
     }
@@ -70,9 +110,11 @@ fn decode_comment(bytes: &[u8]) -> Option<String> {
     let (code, body) = bytes.split_at_checked(8)?;
     let text = match code {
         b"UNICODE\0" => {
-            // Big-endian as A1111 writes it, little-endian from some tools:
-            // the zero byte of ASCII text says which.
-            let be = body.first() == Some(&0);
+            // Big-endian as A1111 writes it, little-endian from some tools.
+            // Text that is mostly ASCII (the settings line always is) has
+            // its zero bytes first in each pair when big-endian.
+            let zeros = |odd: usize| body.iter().skip(odd).step_by(2).filter(|&&b| b == 0).count();
+            let be = zeros(0) >= zeros(1);
             let units =
                 body.as_chunks::<2>().0.iter().map(|&c| if be { u16::from_be_bytes(c) } else { u16::from_le_bytes(c) });
             String::from_utf16_lossy(&units.collect::<Vec<_>>())
@@ -134,18 +176,29 @@ fn plain(v: &serde_json::Value) -> String {
     }
 }
 
-/// ComfyUI's graph: the sampler's positive and negative inputs, followed
-/// back to the text they were encoded from, and its settings.
+/// ComfyUI's graph: the sampler whose result was saved, its positive and
+/// negative inputs followed back to the text they were encoded from, and
+/// its settings.
 fn comfyui(graph: &str) -> Option<Generation> {
     let g: serde_json::Value = serde_json::from_str(graph).ok()?;
     let nodes = g.as_object()?;
-    let sampler = nodes.values().find(|n| {
+    let is_sampler = |n: &serde_json::Value| {
         let i = &n["inputs"];
-        i.get("positive").is_some() && i.get("negative").is_some()
-    })?;
+        i.get("positive").is_some() && i.get("negative").is_some() && i.get("model").is_some()
+            || n["class_type"].as_str().is_some_and(|c| c.contains("Sampler")) && i.get("positive").is_some()
+    };
+    let sampler = saved_sampler(nodes, &is_sampler)
+        .or_else(|| {
+            let mut ids: Vec<&String> = nodes.keys().filter(|k| is_sampler(&nodes[*k])).collect();
+            ids.sort_by_key(|k| k.parse::<u64>().unwrap_or(u64::MAX));
+            ids.first().map(|k| &nodes[*k])
+        })
+        .or_else(|| {
+            nodes.values().find(|n| n["inputs"].get("positive").is_some() && n["inputs"].get("negative").is_some())
+        })?;
     let inputs = &sampler["inputs"];
-    let prompt = text_of(nodes, &inputs["positive"], 0).join("\n");
-    let negative = text_of(nodes, &inputs["negative"], 0).join("\n");
+    let prompt = texts(nodes, &inputs["positive"]).join("\n");
+    let negative = texts(nodes, &inputs["negative"]).join("\n");
     let mut settings = Vec::new();
     for (label, key) in [("Steps", "steps"), ("Sampler", "sampler_name"), ("Seed", "seed"), ("CFG", "cfg")] {
         if let Some(v) = inputs.get(key).filter(|v| !v.is_array() && !v.is_null()) {
@@ -165,43 +218,87 @@ fn comfyui(graph: &str) -> Option<Generation> {
     })
 }
 
-/// The texts a link (["node id", slot]) leads back to: a text input
-/// itself, or through nodes that combine or edit conditioning.
-fn text_of(nodes: &serde_json::Map<String, serde_json::Value>, link: &serde_json::Value, depth: usize) -> Vec<String> {
-    if depth > 16 {
-        return Vec::new();
-    }
-    if let Some(s) = link.as_str() {
-        return if s.trim().is_empty() { Vec::new() } else { vec![s.trim().to_string()] };
-    }
-    let Some(id) =
-        link.get(0).and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
-    else {
-        return Vec::new();
-    };
-    let Some(inputs) = nodes.get(&id).and_then(|n| n["inputs"].as_object()) else { return Vec::new() };
-    // An encoder's own text first ("text", or SDXL's "text_g" and "text_l").
-    for key in ["text", "text_g", "text_l", "prompt"] {
-        if let Some(v) = inputs.get(key) {
-            let found = text_of(nodes, v, depth + 1);
-            if !found.is_empty() {
-                return found;
+/// The sampler the saved image came from: back from a SaveImage node
+/// through its inputs, nearest first.
+fn saved_sampler<'a>(
+    nodes: &'a serde_json::Map<String, serde_json::Value>,
+    is_sampler: &dyn Fn(&serde_json::Value) -> bool,
+) -> Option<&'a serde_json::Value> {
+    let save = nodes.values().find(|n| n["class_type"].as_str().is_some_and(|c| c.contains("SaveImage")))?;
+    let mut queue: std::collections::VecDeque<&serde_json::Value> = [save].into();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(n) = queue.pop_front() {
+        let Some(inputs) = n["inputs"].as_object() else { continue };
+        for v in inputs.values() {
+            let Some(id) = link_id(v) else { continue };
+            if !seen.insert(id.clone()) {
+                continue;
             }
+            let Some(next) = nodes.get(&id) else { continue };
+            if is_sampler(next) {
+                return Some(next);
+            }
+            queue.push_back(next);
         }
     }
-    // Otherwise every linked input, in order: conditioning combined or
-    // set on areas.
+    None
+}
+
+/// The node a link (["node id", slot]) comes from.
+fn link_id(link: &serde_json::Value) -> Option<String> {
+    let id = link.as_array()?.first()?;
+    id.as_str().map(str::to_string).or_else(|| id.as_u64().map(|n| n.to_string()))
+}
+
+/// The texts a link leads back to, each node visited once.
+fn texts(nodes: &serde_json::Map<String, serde_json::Value>, link: &serde_json::Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    text_of(nodes, link, &mut seen, &mut out);
+    out
+}
+
+/// The texts a link leads to: a text input itself, an encoder's texts, or
+/// through nodes that combine or edit conditioning. A node with positive
+/// and negative inputs (ControlNet) hands on the one its output slot is.
+fn text_of(
+    nodes: &serde_json::Map<String, serde_json::Value>,
+    link: &serde_json::Value,
+    seen: &mut std::collections::HashSet<(String, u64)>,
+    out: &mut Vec<String>,
+) {
+    if let Some(s) = link.as_str() {
+        let s = s.trim();
+        if !s.is_empty() && !out.iter().any(|t| t == s) {
+            out.push(s.to_string());
+        }
+        return;
+    }
+    let Some(id) = link_id(link) else { return };
+    let slot = link.get(1).and_then(|v| v.as_u64()).unwrap_or(0);
+    if !seen.insert((id.clone(), slot)) {
+        return;
+    }
+    let Some(inputs) = nodes.get(&id).and_then(|n| n["inputs"].as_object()) else { return };
+    // An encoder's own texts ("text", or SDXL's "text_g" and "text_l").
+    let own: Vec<&serde_json::Value> =
+        ["text", "text_g", "text_l", "prompt"].iter().filter_map(|k| inputs.get(*k)).collect();
+    if !own.is_empty() {
+        for v in own {
+            text_of(nodes, v, seen, out);
+        }
+        return;
+    }
+    if let (Some(pos), Some(neg)) = (inputs.get("positive"), inputs.get("negative")) {
+        text_of(nodes, if slot == 1 { neg } else { pos }, seen, out);
+        return;
+    }
+    // Otherwise every linked input, in name order.
     let mut keys: Vec<&String> = inputs.keys().filter(|k| inputs[*k].is_array()).collect();
     keys.sort();
-    let mut out: Vec<String> = Vec::new();
     for k in keys {
-        for t in text_of(nodes, &inputs[k], depth + 1) {
-            if !out.contains(&t) {
-                out.push(t);
-            }
-        }
+        text_of(nodes, &inputs[k], seen, out);
     }
-    out
 }
 
 #[cfg(test)]
@@ -285,6 +382,86 @@ mod tests {
                          "2": {"inputs": {"conditioning": ["2", 0]}}}"#;
         assert_eq!(comfyui(looped), None);
         assert_eq!(comfyui("not json"), None);
+    }
+
+    #[test]
+    fn a_camera_comment_is_not_a_prompt_and_cjk_reads_in_either_order() {
+        // A plain caption has no settings line: not AUTOMATIC1111's.
+        assert_eq!(from_comment("Family vacation"), None);
+        let utf16 = |s: &str, be: bool| -> Vec<u8> {
+            let mut out = b"UNICODE\0".to_vec();
+            for u in s.encode_utf16() {
+                out.extend(if be { u.to_be_bytes() } else { u.to_le_bytes() });
+            }
+            out
+        };
+        // A prompt that starts with a CJK character (no zero byte first).
+        for be in [true, false] {
+            let text = "猫, 窓辺\nSteps: 20, Seed: 1";
+            assert_eq!(decode_comment(&utf16(text, be)).as_deref(), Some(text), "be {be}");
+        }
+    }
+
+    #[test]
+    fn comfyui_follows_the_slot_and_the_saved_image_and_keeps_both_sdxl_texts() {
+        // ControlNetApplyAdvanced hands positive (slot 0) and negative
+        // (slot 1) on; two samplers, the saved image from the second.
+        let graph = r#"{
+            "1": {"class_type": "KSampler", "inputs": {"seed": 1, "steps": 10, "positive": ["5", 0], "negative": ["5", 1]}},
+            "2": {"class_type": "KSampler", "inputs": {"seed": 2, "steps": 30, "positive": ["5", 0], "negative": ["5", 1]}},
+            "3": {"class_type": "VAEDecode", "inputs": {"samples": ["2", 0]}},
+            "4": {"class_type": "SaveImage", "inputs": {"images": ["3", 0]}},
+            "5": {"class_type": "ControlNetApplyAdvanced", "inputs": {"positive": ["6", 0], "negative": ["7", 0]}},
+            "6": {"class_type": "CLIPTextEncodeSDXL", "inputs": {"text_g": "a red fox", "text_l": "in snow"}},
+            "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry"}}
+        }"#;
+        let g = comfyui(graph).unwrap();
+        assert_eq!(g.prompt, "a red fox\nin snow");
+        assert_eq!(g.negative.as_deref(), Some("blurry"));
+        assert!(g.settings.unwrap().starts_with("Steps: 30"), "the sampler of the saved image");
+    }
+
+    #[test]
+    fn a_graph_of_shared_nodes_is_walked_once_each() {
+        // 40 levels, each node linking twice to the next: 2^40 paths.
+        let mut nodes = vec![r#""0": {"inputs": {"positive": ["1", 0], "negative": ["1", 0]}}"#.to_string()];
+        for k in 1..40 {
+            nodes.push(format!(r#""{k}": {{"inputs": {{"a": ["{n}", 0], "b": ["{n}", 0]}}}}"#, n = k + 1));
+        }
+        nodes.push(r#""40": {"inputs": {"text": "deep"}}"#.to_string());
+        let graph = format!("{{{}}}", nodes.join(","));
+        let t = std::time::Instant::now();
+        let _ = comfyui(&graph);
+        assert!(t.elapsed() < std::time::Duration::from_secs(1), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn shown_text_is_cut_and_jpeg_names_all_count() {
+        let long = "x".repeat(SHOWN_MAX * 3);
+        assert_eq!(shown(&long).chars().count(), SHOWN_MAX + 1);
+        assert_eq!(shown("short"), "short");
+        for e in ["jfif", "jpe", "JPG"] {
+            assert!(reads_exif_comment(&std::path::PathBuf::from(format!("a.{e}"))), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_huge_compressed_text_is_not_inflated() {
+        let dir = std::env::temp_dir().join(format!("rosier-ai-meta-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bomb.png");
+        {
+            let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+            let mut enc = png::Encoder::new(file, 1, 1);
+            enc.set_color(png::ColorType::Grayscale);
+            // 64 MB of one letter: a few kilobytes compressed.
+            enc.add_ztxt_chunk("Comment".into(), "a".repeat(64 << 20)).unwrap();
+            enc.add_ztxt_chunk("parameters".into(), "a cat\nSteps: 20".into()).unwrap();
+            enc.write_header().unwrap().write_image_data(&[0]).unwrap();
+        }
+        let g = read(&path).unwrap();
+        assert_eq!(g.prompt, "a cat");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Every picture of the generators sd-parsers keeps for its tests

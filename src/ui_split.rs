@@ -186,7 +186,7 @@ impl Rosier {
                                 })),
                         ),
                 )
-                .child(div().text_xs().text_color(gpui::white()).line_clamp(lines).child(text))
+                .child(div().text_xs().text_color(gpui::white()).line_clamp(lines).child(crate::ai_meta::shown(&text)))
         };
         div()
             .flex()
