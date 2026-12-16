@@ -1,7 +1,7 @@
 //! One cell of the split view: a folder (or the favorites) shown one item at
 //! a time, as a slideshow or with video playback.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -1165,6 +1165,35 @@ pub fn preview_second(f: f32, dur: f64) -> f64 {
     ((f as f64 * dur / step).round() * step).min(dur - 0.5).max(0.0)
 }
 
+/// Of `items` (a pane's position and file), the book in the folder of
+/// `current` that comes right after it in name order, or right before it
+/// when `fwd` is false: the next or previous volume, whatever order the
+/// list is in.
+pub fn volume_beside<'a>(
+    current: &Path,
+    items: impl IntoIterator<Item = (usize, &'a Path)>,
+    fwd: bool,
+) -> Option<usize> {
+    use std::cmp::Ordering;
+    let folder = current.parent()?;
+    let mut best: Option<(usize, &Path)> = None;
+    for (k, p) in items {
+        if p.parent() != Some(folder) || crate::media::kind_of(p) != Some(crate::media::Kind::Book) {
+            continue;
+        }
+        let order = crate::media::natural_cmp(p, current);
+        let on_side = if fwd { order == Ordering::Greater } else { order == Ordering::Less };
+        let closer = best.is_none_or(|(_, b)| {
+            let o = crate::media::natural_cmp(p, b);
+            if fwd { o == Ordering::Less } else { o == Ordering::Greater }
+        });
+        if on_side && closer {
+            best = Some((k, p));
+        }
+    }
+    best.map(|(k, _)| k)
+}
+
 /// The shortest A-B loop the marks can be dragged to, in seconds.
 pub const AB_MIN: f64 = 0.5;
 
@@ -1180,6 +1209,40 @@ pub fn clock(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
     if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+}
+
+#[cfg(test)]
+mod volume_tests {
+    use super::volume_beside;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn the_next_volume_is_the_next_book_of_its_folder_by_name() {
+        // Listed newest first, with a picture, another series' folder and
+        // a video between the volumes.
+        let list: Vec<PathBuf> = [
+            "/m/A/vol10.cbz",
+            "/m/A/cover.jpg",
+            "/m/B/vol2.cbz",
+            "/m/A/vol2.cbz",
+            "/m/A/vol1.cbz",
+            "/m/A/clip.mp4",
+            "/m/A/extra/vol3.cbz",
+            "/m/A/vol9.cbr",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        let items = || list.iter().enumerate().map(|(k, p)| (k, p.as_path()));
+        let at = |p: &str, fwd| volume_beside(Path::new(p), items(), fwd);
+        assert_eq!(at("/m/A/vol1.cbz", true), Some(3), "vol2, not B's");
+        assert_eq!(at("/m/A/vol2.cbz", true), Some(7), "vol9: not in the subfolder");
+        assert_eq!(at("/m/A/vol9.cbr", true), Some(0), "vol10 after vol9");
+        assert_eq!(at("/m/A/vol10.cbz", true), None, "the last volume");
+        assert_eq!(at("/m/A/vol10.cbz", false), Some(7));
+        assert_eq!(at("/m/A/vol1.cbz", false), None, "the first volume");
+        assert_eq!(at("/m/B/vol2.cbz", true), None, "alone in its folder");
+    }
 }
 
 #[cfg(test)]

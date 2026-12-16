@@ -1759,6 +1759,59 @@ fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut Tes
     assert_eq!(h.read(|r| r.panes[0].page), 5);
 }
 
+/// Past the last page of a book, the next volume of its folder by name,
+/// whatever order the list is in; past the first page, the one before.
+#[gpui::test]
+fn the_end_of_a_book_goes_on_to_the_next_volume(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let book = |name: &str, n: u8| {
+        let pages: Vec<(String, Vec<u8>)> = (1..=n).map(|k| (format!("{k:02}.png"), page(k * 20))).collect();
+        let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        crate::book::tests::zip_of(&dir.join(name), &files);
+    };
+    // Largest first, the list puts another book between vol1 and vol2.
+    book("vol1.cbz", 6);
+    book("other.cbz", 3);
+    book("vol2.cbz", 1);
+    h.update(|r, cx| {
+        r.sort = SortBy::Size;
+        r.rescan(cx);
+    });
+    let find = |h: &mut Harness, n: &str| {
+        let p = dir.join(n);
+        h.wait_for(move |r| r.lib.find(&p.canonicalize().ok()?)).unwrap()
+    };
+    let (v1, v2) = (find(&mut h, "vol1.cbz"), find(&mut h, "vol2.cbz"));
+    let folder = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.set_scope(Scope::Folder(folder.clone()), cx));
+    let shown = h.wait_for(|r| (r.shown.len() == 3).then(|| r.shown.clone())).unwrap();
+    let after_v1 = shown[(shown.iter().position(|&k| k == v1).unwrap() + 1) % 3];
+    assert_ne!(after_v1, v2, "the list itself would not go to vol2");
+    h.update(|r, cx| r.play_in_pane(0, v1, cx));
+    let on = |h: &mut Harness, i: usize| {
+        h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == i).then_some(())).is_some()
+    };
+    assert!(on(&mut h, v1));
+    // Read right to left: End is the last spread, Left goes past it.
+    h.keys("end");
+    h.keys("left");
+    assert!(on(&mut h, v2), "vol2, not the next tile");
+    assert_eq!(h.read(|r| r.panes[0].page), 0);
+    // Back (Right) from vol2's cover: vol1's last spread.
+    h.keys("right");
+    assert!(on(&mut h, v1));
+    assert_eq!(h.read(|r| r.panes[0].page), 5);
+}
+
 #[gpui::test]
 fn a_tall_page_in_vertical_scroll_is_decoded_again_at_its_real_shape(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

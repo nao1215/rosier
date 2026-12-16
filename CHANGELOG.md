@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Past the last page of a book, rosier opens the next volume: the next book of the same folder by name (vol2 after vol1, vol10 after vol9), whatever order the library lists them in. Back from the first page is the volume before, at its last page. Until now it went to the next tile, which with a sort by date or size, or with pictures in the folder, was often something else. With shuffle on, or after the last volume, the next tile still follows.
 - A video's volume is now a vertical bar that comes up over the speaker button while the pointer rests on it. The volume slider at the right end of the player bar is gone, so the seek bar is longer. The wheel over the speaker turns the volume up or down by 5, and a click on the speaker still mutes.
 - Going back to the library from the viewer selects the file the viewer showed last and scrolls to it. Until now the selection stayed on the file you opened, so after moving on with the arrow keys, Enter opened that first file again instead of the one you had reached.
 

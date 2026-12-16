@@ -986,8 +986,8 @@ impl Rosier {
             let p = &mut self.panes[ix];
             match (p.book.is_some(), delta > 0) {
                 (true, fwd) => {
-                    p.step(delta.signum(), &mut self.rng);
-                    p.page = if fwd { 0 } else { usize::MAX };
+                    self.step_book(ix, delta);
+                    self.panes[ix].page = if fwd { 0 } else { usize::MAX };
                 }
                 (false, true) => p.pos = 0,
                 (false, false) => p.pos = n - 1,
@@ -1016,8 +1016,8 @@ impl Rosier {
                 // Past either end of a book: the next or previous item,
                 // entered from its first or last page.
                 None if in_book => {
-                    p.step(delta.signum(), &mut self.rng);
-                    p.page = if delta < 0 { usize::MAX } else { 0 };
+                    self.step_book(ix, delta);
+                    self.panes[ix].page = if delta < 0 { usize::MAX } else { 0 };
                 }
                 // Past either end of a folder: around to the other end.
                 None => p.pos = if delta > 0 { 0 } else { last },
@@ -1027,6 +1027,26 @@ impl Rosier {
             p.page = 0;
         }
         self.load_current(ix, cx);
+    }
+
+    /// Past either end of the book in pane `ix`: the next or previous
+    /// volume of its folder by name, whatever order the list is in. With
+    /// shuffle on, or no such volume in the list, the list's next item.
+    fn step_book(&mut self, ix: usize, delta: isize) {
+        let p = &self.panes[ix];
+        let volume =
+            (!p.steps_at_random()).then(|| p.current().and_then(|i| self.lib.path(i))).flatten().and_then(|cur| {
+                let items = p.items.iter().enumerate().filter_map(|(k, &i)| Some((k, self.lib.path(i)?)));
+                crate::pane::volume_beside(cur, items, delta > 0)
+            });
+        let p = &mut self.panes[ix];
+        match volume {
+            Some(pos) => {
+                p.forget_shuffle_history();
+                p.pos = pos;
+            }
+            None => p.step(delta.signum(), &mut self.rng),
+        }
     }
 
     /// Home and End: the first or last item of pane `ix`'s folder, or the
