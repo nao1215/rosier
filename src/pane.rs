@@ -1761,6 +1761,36 @@ mod tests {
         assert_eq!(visible_part((120, 80), place, 1200.0, 800.0, 2.0, true).unwrap().1, (2400, 1600));
     }
 
+    /// Any run of drags, either mark anywhere (past the other, before the
+    /// start, past the end), on videos long and shorter than `AB_MIN`:
+    /// A never passes B.
+    #[test]
+    fn the_ab_marks_never_cross() {
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for dur in [0.2, 0.5, 0.75, 1.0, 37.3, 7200.0] {
+            for _ in 0..2_000 {
+                let mut ab = (0.0, dur);
+                for _ in 0..50 {
+                    let b = next() < 0.5;
+                    // Up to half a video before the start and past the end.
+                    let t = (next() * 2.0 - 0.5) * dur;
+                    ab = drag_ab(ab, b, t, dur);
+                    let (a, bb) = ab;
+                    assert!(a >= 0.0 && bb <= dur && a <= bb, "dur {dur}: {ab:?}");
+                    if dur >= AB_MIN {
+                        assert!(bb - a >= AB_MIN - 1e-9, "dur {dur}: {ab:?} closer than AB_MIN");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_ab_marks_stay_inside_the_video_and_apart() {
         let ab = (0.0, 60.0);
