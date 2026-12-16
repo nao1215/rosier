@@ -189,6 +189,7 @@ book-vertical = 直向捲動
 book-rtl = 由右至左
 book-ltr = 由左至右
 book-crop = 裁掉頁邊
+book-split = 拆分橫向頁面
 book-shift = 雙頁錯開一頁
 bookmarks-page = 第 { $n } 頁
 bookmarks-remove = 移除書籤

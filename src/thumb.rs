@@ -205,13 +205,36 @@ fn decode_with(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
     Ok(turned(e, d))
 }
 
+/// The half of a wide book page the entry names (see `book::half_of`):
+/// Some(true) the right, Some(false) the left; None for a whole picture.
+fn half(e: &Entry) -> Option<bool> {
+    let name = e.path.to_str()?;
+    ["#left/", "#right/"].iter().position(|h| name.contains(*h)).map(|k| k == 1)
+}
+
+/// The left or right half of `b`.
+fn half_cut(b: Bgra, right: bool) -> Bgra {
+    let (w, h) = (b.width as usize, b.height as usize);
+    let half = (w / 2).max(1);
+    let x0 = if right { w - half } else { 0 };
+    let mut pixels = Vec::with_capacity(half * h * 4);
+    for y in 0..h {
+        pixels.extend_from_slice(&b.pixels[(y * w + x0) * 4..(y * w + x0 + half) * 4]);
+    }
+    Bgra { width: half as u32, height: b.height, pixels }
+}
+
 /// `d` as the user turned the picture (Ctrl+R), every frame of it.
 fn turned(e: &Entry, mut d: Decoded) -> Decoded {
+    let empty = || Bgra { width: 0, height: 0, pixels: Vec::new() };
+    if let Some(right) = half(e) {
+        d.image = half_cut(std::mem::replace(&mut d.image, empty()), right);
+        d.full = ((d.full.0 / 2).max(1), d.full.1);
+    }
     let q = crate::turn::of(&e.path);
     if q == 0 {
         return d;
     }
-    let empty = || Bgra { width: 0, height: 0, pixels: Vec::new() };
     d.image = crate::turn::apply(std::mem::replace(&mut d.image, empty()), q);
     d.full = crate::turn::size(d.full, q);
     for (frame, _) in &mut d.frames {
@@ -339,6 +362,10 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
         crate::mpv::grab_frame(&e.path, "0", side * 2)?
     } else {
         decode_still(e, DecodeFor::Square(side))?.image
+    };
+    let b = match half(e) {
+        Some(right) => half_cut(b, right),
+        None => b,
     };
     Ok(crate::turn::apply(b, crate::turn::of(&e.path)))
 }

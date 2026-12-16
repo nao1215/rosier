@@ -1,0 +1,70 @@
+# "Split wide pages" in the book menu shows a wide page (two printed pages
+# scanned as one) as its two halves, one at a time in one-page view: the
+# right half first in a book read right to left.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: splitwide
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    # Six tall pages and a wide one, the fourth.
+    - path: lib/wide.cbz
+      from: formats/wide.cbz
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: split-wide
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # One page at a time, then Split wide pages (its row below Crop
+      # margins).
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - click: [674, "${top} + 30"]
+      - wait: {delay: 1s}
+      - click: [690, "${top} + 81"]
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - click: [674, "${top} + 30"]
+      - wait: {delay: 1s}
+      - shot: menu
+      - click: [690, "${top} + 305"]
+      # Pages 1 to 3, then the wide page's right half.
+      - key: left
+      - key: left
+      - key: left
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 6500ms}
+      - shot: right-half
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 6500ms}
+      - shot: left-half

@@ -229,6 +229,13 @@ pub struct Pane {
     /// Which of `book`'s pages are wider than tall (shown alone in a
     /// spread), read with its pages; empty without a book.
     pub wide: Arc<Vec<bool>>,
+    /// The book's own pages and which are wide, as read; `book` holds them
+    /// with wide pages cut in two when "Split wide pages" is on.
+    pub book_orig: Option<BookPages>,
+    /// For each page of `book`, its number among the book's own pages;
+    /// empty when they are the same. Bookmarks, the page reading stopped at
+    /// and pages set alone are kept in the book's own numbers.
+    pub page_orig: Arc<Vec<usize>>,
     /// First page of the view on screen, in `book`; `usize::MAX` asks for
     /// the last view (stepping back into a book).
     pub page: usize,
@@ -282,6 +289,9 @@ pub struct StripPage {
 }
 
 /// A book view's pages, direction and decode size.
+/// A book's page names and which of them are wide.
+pub type BookPages = (Arc<Vec<String>>, Arc<Vec<bool>>);
+
 pub type BookKey = (Vec<PathBuf>, bool, u32, bool);
 
 /// Requests from a removed pane must never match a new pane in its slot.
@@ -388,6 +398,8 @@ impl Pane {
             folder_layout: None,
             book: None,
             wide: Arc::default(),
+            book_orig: None,
+            page_orig: Arc::default(),
             page: 0,
             resumed: false,
             has_motion: false,
@@ -507,6 +519,29 @@ impl Pane {
             PlayOrder::InOrder
         } else {
             PlayOrder::Loop
+        }
+    }
+
+    /// Page `k` of the book on screen, among the book's own pages.
+    pub fn orig_page(&self, k: usize) -> usize {
+        self.page_orig.get(k).copied().unwrap_or(k)
+    }
+
+    /// The first page of the book on screen that is (or is part of) the
+    /// book's own page `orig`.
+    pub fn shown_page(&self, orig: usize) -> usize {
+        if self.page_orig.is_empty() {
+            return orig;
+        }
+        self.page_orig.iter().position(|&o| o >= orig).unwrap_or(self.page_orig.len().saturating_sub(1))
+    }
+
+    /// How many pages the book itself has.
+    pub fn orig_count(&self) -> usize {
+        match (&self.book_orig, &self.book) {
+            (Some((pages, _)), _) => pages.len(),
+            (None, Some((_, pages))) => pages.len(),
+            (None, None) => 0,
         }
     }
 

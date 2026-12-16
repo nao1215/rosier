@@ -189,6 +189,7 @@ book-vertical = 縦スクロール
 book-rtl = 右開き
 book-ltr = 左開き
 book-crop = 余白を切る
+book-split = 横長のページを分ける
 book-shift = 見開きを 1 ページずらす
 bookmarks-page = { $n } ページ
 bookmarks-remove = 栞を外す

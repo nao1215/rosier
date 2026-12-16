@@ -193,6 +193,7 @@ book-vertical = Вертикальная прокрутка
 book-rtl = Справа налево
 book-ltr = Слева направо
 book-crop = Обрезать поля
+book-split = Делить широкие страницы
 book-shift = Сдвинуть пары на страницу
 bookmarks-page = Страница { $n }
 bookmarks-remove = Убрать закладку

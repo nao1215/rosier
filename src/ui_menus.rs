@@ -121,6 +121,16 @@ impl Rosier {
                 }),
             )
         });
+        // A book's wide pages as their two halves, in every book: not in
+        // vertical scroll, where a wide page takes the column's width.
+        let split = (pane.book.is_some() && cur.is_some_and(|l| !l.vertical)).then(|| {
+            menu_row(format!("book.split-{ix}").into(), t("book.split").to_string(), self.split_wide).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.book_menu = None;
+                    this.toggle_split_wide(cx);
+                }),
+            )
+        });
         self.menu_panel("book-menu", ix, 220.0, true, cx, |this| this.book_menu = None)
             .children(rows.into_iter().map(|(key, on, layout)| {
                 menu_row(format!("{key}-{ix}").into(), t(key).to_string(), on).on_click(cx.listener(
@@ -131,6 +141,7 @@ impl Rosier {
                 ))
             }))
             .children(crop)
+            .children(split)
             .children(shift)
             .children(self.bookmark_rows(ix, cx))
             .into_any_element()
@@ -142,7 +153,7 @@ impl Rosier {
     fn bookmark_rows(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         // Pages past the book's end (a shorter file under the same name)
         // are left out.
-        let n = self.panes.get(ix).and_then(|p| p.book.as_ref()).map_or(0, |(_, pages)| pages.len());
+        let n = self.panes.get(ix).map_or(0, |p| p.orig_count());
         let marks: Vec<usize> =
             self.book_bookmarks(ix).map(|m| m.iter().copied().filter(|&k| k < n).collect()).unwrap_or_default();
         if marks.is_empty() {
@@ -195,7 +206,7 @@ impl Rosier {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.book_menu = None;
-                    this.go_to_page(ix, page, cx);
+                    this.go_to_orig_page(ix, page, cx);
                 }))
                 .into_any_element()
         });

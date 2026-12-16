@@ -24,6 +24,8 @@ pub struct Session {
     pub sync_view: bool,
     /// Book pages are shown without their margins.
     pub crop_margins: bool,
+    /// Wide book pages are shown as their two halves.
+    pub split_wide: bool,
     pub split: usize,
     pub split_side: bool,
     /// The player was on screen (not the library).
@@ -89,6 +91,9 @@ impl Session {
         }
         if self.crop_margins {
             put("crop-margins", "1");
+        }
+        if self.split_wide {
+            put("split-wide", "1");
         }
         put("split", &self.split.to_string());
         put("side", if self.split_side { "1" } else { "0" });
@@ -168,6 +173,7 @@ impl Session {
                 ("fade", v) => s.fade = v == "1",
                 ("sync-view", v) => s.sync_view = v == "1",
                 ("crop-margins", v) => s.crop_margins = v == "1",
+                ("split-wide", v) => s.split_wide = v == "1",
                 ("split", v) => s.split = v.parse().ok().filter(|n| [1, 2, 4].contains(n)).unwrap_or(s.split),
                 ("side", v) => s.split_side = v == "1",
                 ("player", v) => s.in_player = v == "1",
@@ -275,6 +281,7 @@ mod tests {
             fade: true,
             sync_view: false,
             crop_margins: false,
+            split_wide: false,
             split: 1,
             split_side: false,
             in_player: false,
@@ -327,6 +334,7 @@ mod tests {
             fade: false,
             sync_view: true,
             crop_margins: true,
+            split_wide: true,
             split: 2,
             split_side: true,
             in_player: true,

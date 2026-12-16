@@ -192,6 +192,7 @@ book-vertical = Vertical scroll
 book-rtl = Right to left
 book-ltr = Left to right
 book-crop = Crop margins
+book-split = Split wide pages
 book-shift = Shift pairs by one page
 bookmarks-page = Page { $n }
 bookmarks-remove = Remove bookmark

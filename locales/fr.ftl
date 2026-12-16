@@ -192,6 +192,7 @@ book-vertical = Défilement vertical
 book-rtl = De droite à gauche
 book-ltr = De gauche à droite
 book-crop = Rogner les marges
+book-split = Couper les pages larges
 book-shift = Décaler les paires d’une page
 bookmarks-page = Page { $n }
 bookmarks-remove = Retirer le signet

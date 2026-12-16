@@ -192,6 +192,7 @@ book-vertical = Rolagem vertical
 book-rtl = Da direita para a esquerda
 book-ltr = Da esquerda para a direita
 book-crop = Cortar as margens
+book-split = Dividir as páginas largas
 book-shift = Deslocar os pares em uma página
 bookmarks-page = Página { $n }
 bookmarks-remove = Remover marcador

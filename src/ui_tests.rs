@@ -1963,6 +1963,50 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     assert!(on(&mut h, v2), "the slideshow stopped at vol1's end");
 }
 
+/// "Split wide pages" shows a wide page as its two halves, the right one
+/// first in a book read right to left; a bookmark and the page reading
+/// stopped at keep to the book's own pages either way.
+#[gpui::test]
+fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let png = |w: u32, h: u32| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(w, h, image::Rgb([90, 90, 90]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let (tall, wide) = (png(60, 90), png(120, 90));
+    let path = dir.join("w.cbz");
+    crate::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &wide), ("3.png", &tall), ("4.png", &tall)]);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    let pages = |h: &mut Harness| h.read(|r| r.panes[0].book.as_ref().map(|(_, p)| p.len()));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    let single = crate::book::Layout { spread: false, rtl: true, vertical: false, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(single), cx));
+    assert_eq!(pages(&mut h), Some(4));
+    h.update(|r, cx| r.toggle_split_wide(cx));
+    assert_eq!(pages(&mut h), Some(5), "the wide page in two");
+    let names = h.read(|r| r.panes[0].book.as_ref().unwrap().1.as_ref().clone());
+    assert_eq!(&names[1..3], ["#right/2.png", "#left/2.png"]);
+    // The left half (third shown page) bookmarked: the book's page 2.
+    h.update(|r, cx| r.go_to_page(0, 2, cx));
+    h.update(|r, cx| r.toggle_bookmark(0, cx));
+    assert_eq!(h.read(|r| r.book_bookmarks(0).cloned()), Some([1].into_iter().collect()));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(1), "the book's own page");
+    // Whole again: still on page 2, still bookmarked.
+    h.update(|r, cx| r.toggle_split_wide(cx));
+    assert_eq!((pages(&mut h), h.read(|r| r.panes[0].page)), (Some(4), 1));
+    assert!(h.read(|r| r.view_bookmarked(0)));
+    assert!(!h.read(|r| r.session().split_wide));
+}
+
 /// "Crop margins" shows a book's pages without their plain border, and
 /// with it again when switched off.
 #[gpui::test]

@@ -260,6 +260,8 @@ pub struct Rosier {
     pub(crate) sync_view: bool,
     /// Book pages are shown without their margins (the book menu).
     pub(crate) crop_margins: bool,
+    /// Wide book pages are shown as their two halves (the book menu).
+    pub(crate) split_wide: bool,
     /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
     /// and the session is not written. Off at every start.
     pub(crate) private: bool,
@@ -460,6 +462,7 @@ impl Rosier {
             bookmark_thumbs: HashMap::new(),
             sync_view: false,
             crop_margins: false,
+            split_wide: false,
             private: false,
             reading_taken: false,
             picking_for: None,
@@ -571,6 +574,7 @@ impl Rosier {
             fade: self.fade,
             sync_view: self.sync_view,
             crop_margins: self.crop_margins,
+            split_wide: self.split_wide,
             split: self.split,
             split_side: self.split_side,
             in_player: self.screen == Screen::Split,
@@ -625,6 +629,7 @@ impl Rosier {
         self.fade = s.fade;
         self.sync_view = s.sync_view;
         self.crop_margins = s.crop_margins;
+        self.split_wide = s.split_wide;
         self.split = s.split;
         self.split_side = s.split_side;
         self.panes = (0..s.split).map(|_| Pane::empty()).collect();
@@ -1063,6 +1068,8 @@ impl Rosier {
             // In vertical scroll the column's end can leave a row before the
             // last at the top: scrolled to the end, it was read through.
             let last = if l.vertical && self.strip_at_end(ix) { page } else { book_last(l, n, &self.alone(ix)) };
+            // In the book's own page numbers (see Pane::page_orig).
+            let (page, n, last) = (p.orig_page(page), p.orig_count(), p.orig_page(last));
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, now) {
                 self.watch_unsaved.insert(id, w);
             }
