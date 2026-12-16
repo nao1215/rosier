@@ -5,7 +5,7 @@
 
 - room.jpg: a 360° picture (2048 x 1024, equirectangular) with Google's
   Photo Sphere XMP, so rosier opens it looked around in.
-- stage_180_LR.webm: a VR180 video, the two eyes side by side (1024 x 512),
+- stage_180_LR.webm: a 30-second VR180 video, the two eyes side by side (1024 x 512),
   named as VR players read it. The right eye is tinted red, so a shot shows
   which eye is on screen.
 
@@ -100,8 +100,8 @@ def main():
         eyes.save(frame)
         video = os.path.join(HERE, "stage_180_LR.webm")
         subprocess.run(
-            ["ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-i", frame, "-t", "2", "-r", "10",
-             "-c:v", "libvpx", "-b:v", "600k", "-threads", "1", "-pix_fmt", "yuv420p", video],
+            ["ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-i", frame, "-t", "30", "-r", "5",
+             "-c:v", "libvpx", "-b:v", "200k", "-threads", "1", "-pix_fmt", "yuv420p", video],
             check=True,
         )
     return 0
