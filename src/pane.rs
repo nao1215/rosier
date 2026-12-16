@@ -229,6 +229,16 @@ pub struct Pane {
     /// A cut is being made; `detail_again` asks for another once it is done.
     pub detail_busy: bool,
     pub detail_again: bool,
+    /// The item on screen is looked around in as a 360° or 180° picture or
+    /// video (V), and where the camera looks.
+    pub sphere: Option<crate::sphere::Mode>,
+    pub sphere_view: crate::sphere::View,
+    /// What the camera sees of a picture, made from `full_res`; for a
+    /// video, mpv projects the frames.
+    pub sphere_image: Option<Arc<RenderImage>>,
+    /// A view is being made; `sphere_again` asks for another once it is done.
+    pub sphere_busy: bool,
+    pub sphere_again: bool,
     /// What the info panel shows for the item on screen, once read.
     pub info: Option<(usize, crate::exif::Info)>,
     /// Book view: pages one or two at a time (None: one item at a time, as
@@ -337,6 +347,7 @@ impl Pane {
             self.tones.take().and_then(|t| t.mask),
             self.fade_from.take().map(|v| v.0),
             self.detail.take().map(|v| v.0),
+            self.sphere_image.take(),
             self.preview.take().map(|v| v.1),
         ]
         .into_iter()
@@ -410,6 +421,11 @@ impl Pane {
             detail: None,
             detail_busy: false,
             detail_again: false,
+            sphere: None,
+            sphere_view: crate::sphere::View::default(),
+            sphere_image: None,
+            sphere_busy: false,
+            sphere_again: false,
             info: None,
             layout: None,
             folder_layout: None,
@@ -492,6 +508,12 @@ impl Pane {
         self.detail_busy = false;
         self.detail_again = false;
         gone.extend(self.detail.take().map(|v| v.0));
+        // Each item says for itself whether it is a sphere.
+        self.sphere = None;
+        self.sphere_view = crate::sphere::View::default();
+        self.sphere_busy = false;
+        self.sphere_again = false;
+        gone.extend(self.sphere_image.take());
         self.video = None;
         self.motion = None;
         self.has_motion = false;
@@ -765,6 +787,7 @@ impl Pane {
             self.motion_frame.as_ref(),
             self.tones.as_ref().and_then(|t| t.mask.as_ref()),
             self.detail.as_ref().map(|v| &v.0),
+            self.sphere_image.as_ref(),
             self.preview.as_ref().map(|v| &v.1),
         ]
         .into_iter()
@@ -1092,7 +1115,7 @@ impl Pane {
     /// the full-size picture has more to give: then cut-outs are drawn.
     pub fn wants_detail(&self) -> bool {
         let Some(frame) = &self.frame else { return false };
-        if self.video.is_some() || self.shown.is_none() || self.rect.2 <= 0.0 {
+        if self.video.is_some() || self.shown.is_none() || self.rect.2 <= 0.0 || self.sphere.is_some() {
             return false;
         }
         let sz = frame.size(0);
@@ -1132,6 +1155,9 @@ impl Pane {
 
     /// Whether dragging moves the picture: zoomed in, or larger than the pane.
     pub fn can_pan(&self) -> bool {
+        if self.sphere.is_some() {
+            return true;
+        }
         let (ox, oy) = self.overflow();
         self.zoom > 1.0 || ox > 0.5 || oy > 0.5
     }

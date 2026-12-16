@@ -184,6 +184,30 @@ impl Video {
         let _ = self.player.set("ab-loop-b", &end(b));
     }
 
+    /// Shows the video as a sphere looked around in (see `crate::sphere`),
+    /// or flat again with None.
+    pub fn set_sphere(&self, filter: Option<&str>) {
+        let _ = self.player.set("vf", filter.unwrap_or(""));
+    }
+
+    /// Turns the camera of a video shown as a sphere. While it plays the
+    /// angles go to the filter as it runs; paused, the filter is set again,
+    /// which draws the frame on screen anew (a command alone would wait for
+    /// the next frame).
+    pub fn turn_sphere(&self, filter: &str, angles: &[(&str, String)], paused: bool) {
+        if paused {
+            self.set_sphere(Some(filter));
+            return;
+        }
+        for (name, value) in angles {
+            if self.player.command(&["vf-command", crate::sphere::LABEL, name, value]).is_err() {
+                // An FFmpeg whose v360 takes no commands: set it whole.
+                self.set_sphere(Some(filter));
+                return;
+            }
+        }
+    }
+
     pub fn set_volume(&self, volume: f64) {
         let _ = self.player.set("volume", &format!("{:.0}", volume.clamp(0.0, crate::pane::MAX_VOLUME)));
     }

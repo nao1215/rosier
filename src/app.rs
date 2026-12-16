@@ -972,6 +972,7 @@ impl Rosier {
             (self.thumbs.pending > 0, "thumbnails"),
             (waiting_pane, "pane picture"),
             (self.panes.iter().any(|p| p.detail_busy || p.full_res_loading.is_some()), "full resolution"),
+            (self.panes.iter().any(|p| p.sphere_busy || p.sphere_again), "sphere view"),
         ]
         .into_iter()
         .find_map(|(on, why)| on.then_some(why))
