@@ -1,0 +1,111 @@
+# 360° and 180° pictures and videos, looked around in. A picture with Photo
+# Sphere XMP opens as a 360° one: straight ahead first, then turned right
+# and up by a drag, then closer with Ctrl + wheel; V steps through the
+# kinds and back to flat. A video named "_180_LR" opens as VR180 with its
+# left eye only (the right eye is tinted red); paused, a drag still turns it.
+# The samples come from sphere/make.py.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: spherediag
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/a-room.jpg
+      from: sphere/room.jpg
+    - path: lib/b-stage_180_LR.webm
+      from: sphere/stage_180_LR.webm
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: sphere
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 600ms}
+      - shot: picture
+      # Dragged left and down: the camera turns right and up.
+      - move: [800, 400]
+      - drag: [800, 400, 480, 500]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: turned
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wheel: [640, 400, -1]
+        mods: [ctrl]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: closer
+      # 180° 3D side by side, 360° 3D top and bottom, 180°, then flat.
+      - key: v
+      - key: v
+      - key: v
+      - key: v
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # After the note naming the mode has gone (6 s).
+      - wait: {delay: 7000ms}
+      - shot: flat
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 600]
+      - wait: {delay: 300ms}
+      - shot: d0-opened
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # Paused, and shot once the controls have gone (6 s after the
+      # pointer last moved), so the time on them is not in the shot.
+      - key: space
+      - wait: {delay: 7000ms}
+      - shot: vr180
+      - move: [640, 610]
+      - wait: {delay: 300ms}
+      - shot: d-vr180
+      - move: [640, 600]
+      - move: [800, 400]
+      - drag: [800, 400, 560, 400]
+      - wait: {delay: 7000ms}
+      - shot: vr180-turned
+      - move: [640, 610]
+      - wait: {delay: 300ms}
+      - shot: d-vr180-turned
+      - move: [640, 600]
+      # Played again without a drag: the turn made while paused holds.
+      - key: space
+      - wait: {delay: 7000ms}
+      - shot: vr180-resumed
+      - move: [640, 610]
+      - wait: {delay: 300ms}
+      - shot: d-vr180-resumed
+      - move: [640, 600]
+      # Playing, a drag turns it on as the video runs.
+      - move: [560, 400]
+      - drag: [560, 400, 560, 250]
+      - wait: {delay: 7000ms}
+      - shot: vr180-playing
+      - move: [640, 610]
+      - wait: {delay: 300ms}
+      - shot: d-vr180-playing
+      - move: [640, 600]
