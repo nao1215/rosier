@@ -93,6 +93,7 @@ help-colwidth = 加寬或縮窄欄（也可用 Ctrl + − / +）
 help-book = 書本檢視：單頁或雙頁
 help-shift = 雙頁組合錯開一頁
 help-bookmark = 為頁面加入書籤
+help-turn = 旋轉圖片（Shift：反向）
 help-zoomreset = 符合窗格大小 / 實際大小
 help-lockview = 切換圖片時保持縮放
 help-info = 檔案資訊（Exif）

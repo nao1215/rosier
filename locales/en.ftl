@@ -96,6 +96,7 @@ help-colwidth = Column wider or narrower (also Ctrl + − and +)
 help-book = Book view: one page or two
 help-shift = Shift spread pairs by a page
 help-bookmark = Bookmark the page
+help-turn = Turn the picture (Shift: back)
 help-zoomreset = Fit to pane or actual size
 help-lockview = Keep zoom for the next picture
 help-info = File details (Exif)

@@ -1759,6 +1759,41 @@ fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut Tes
     assert_eq!(h.read(|r| r.panes[0].page), 5);
 }
 
+/// Ctrl+R turns the picture on screen a quarter clockwise and keeps it in
+/// the library database, the file untouched; Ctrl+Shift+R turns it back.
+#[gpui::test]
+fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/turn");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("wide.png");
+    image::RgbImage::from_pixel(80, 40, image::Rgb([200, 30, 30])).save(&path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    let full = |h: &mut Harness, want: (u32, u32)| h.wait_for(|r| (r.panes[0].full == want).then_some(())).is_some();
+    assert!(full(&mut h, (80, 40)));
+    h.keys("ctrl-r");
+    assert!(full(&mut h, (40, 80)), "turned a quarter");
+    let db = h.read(|r| r.db_path.clone());
+    let kept = || crate::db::turns(&crate::db::open(&db).unwrap()).unwrap().get(&path).copied();
+    assert_eq!(kept(), Some(1));
+    h.keys("ctrl-r");
+    assert!(full(&mut h, (80, 40)), "upside down");
+    assert_eq!(kept(), Some(2));
+    h.keys("ctrl-shift-r");
+    h.keys("ctrl-shift-r");
+    assert!(full(&mut h, (80, 40)));
+    assert_eq!(kept(), None, "back as the file has it");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes, "the file is never written");
+    // Plain R still changes the play order.
+    let order = h.read(|r| r.panes[0].mode(false));
+    h.keys("r");
+    assert_ne!(h.read(|r| r.panes[0].mode(false)), order);
+}
+
 /// "Crop margins" shows a book's pages without their plain border, and
 /// with it again when switched off.
 #[gpui::test]

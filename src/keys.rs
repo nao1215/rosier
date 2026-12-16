@@ -163,6 +163,8 @@ impl Rosier {
             (Screen::Split, "space") => self.panes[f].play_pause(),
             (Screen::Split, "0") => self.toggle_actual_size(f, cx),
             (Screen::Split, "s") => self.panes[f].toggle_slideshow(),
+            // Ctrl+R turns the picture a quarter clockwise, with Shift back.
+            (Screen::Split, "r") if mods.control => self.turn_picture(f, if mods.shift { 3 } else { 1 }, cx),
             (Screen::Split, "r") => self.cycle_play_order(f, cx),
             (Screen::Split, "z") => self.toggle_lock_view(f, cx),
             (Screen::Split, "b") if mods.shift && !mods.control => self.shift_pages(f, cx),

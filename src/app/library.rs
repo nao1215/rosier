@@ -65,6 +65,7 @@ impl Rosier {
                 let layouts = db::layouts(&conn)?;
                 let shifts = db::shifts(&conn)?;
                 let bookmarks = db::bookmarks(&conn)?;
+                crate::turn::load(db::turns(&conn)?);
                 Ok::<_, anyhow::Error>(LibrarySnapshot {
                     sources,
                     index,

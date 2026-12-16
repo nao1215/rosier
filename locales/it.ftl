@@ -96,6 +96,7 @@ help-colwidth = Colonna più larga o più stretta (anche Ctrl + − e +)
 help-book = Vista libro: una o due pagine
 help-shift = Sposta le coppie di pagine di una pagina
 help-bookmark = Segnalibro sulla pagina
+help-turn = Ruota l’immagine (Maiusc: indietro)
 help-zoomreset = Adatta al riquadro o dimensioni reali
 help-lockview = Mantieni lo zoom per l'immagine successiva
 help-info = Dati del file (Exif)

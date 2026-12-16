@@ -36,6 +36,7 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["Ctrl", "Wheel"], "help.zoom"),
     (&["0"], "help.zoomreset"),
     (&["Z"], "help.lockview"),
+    (&["Ctrl", "R"], "help.turn"),
     (&["B"], "help.book"),
     (&["Shift", "B"], "help.shift"),
     (&["D"], "help.bookmark"),

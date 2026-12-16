@@ -910,9 +910,12 @@ impl Rosier {
         // A pane still showing the item before (until the new one's picture or
         // first video frame arrives) is waiting too. A column of pages scrolls
         // without a new frame of its own: it waits only while it has none.
-        let waiting_pane = self.panes.iter().enumerate().any(|(ix, p)| {
-            p.current().is_some() && !p.on_screen() && (p.frame.is_none() || self.strip_at(ix).is_none())
-        });
+        // Only in the player: a pane restored with the library on screen
+        // loads its picture when the player opens.
+        let waiting_pane = self.screen == Screen::Split
+            && self.panes.iter().enumerate().any(|(ix, p)| {
+                p.current().is_some() && !p.on_screen() && (p.frame.is_none() || self.strip_at(ix).is_none())
+            });
         // The selected tile is on show with its thumbnail, but not yet its
         // backdrop (a selection the filters hide gets none).
         let backdrop = !no_backdrop()

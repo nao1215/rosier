@@ -93,6 +93,7 @@ help-colwidth = 列の幅を広げる・狭める（Ctrl + − / + でも）
 help-book = 本の表示（1 ページ・見開き）
 help-shift = 見開きの組を 1 ページずらす
 help-bookmark = ページに栞を挟む
+help-turn = 画像を回す（Shift で逆）
 help-zoomreset = ペインに合わせる / 実寸
 help-lockview = 次の画像でも倍率と位置を保つ
 help-info = ファイルの情報（Exif）

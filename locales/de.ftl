@@ -96,6 +96,7 @@ help-colwidth = Spalte breiter oder schmaler (auch Strg + − und +)
 help-book = Buchansicht: eine oder zwei Seiten
 help-shift = Seitenpaare um eine Seite verschieben
 help-bookmark = Lesezeichen setzen
+help-turn = Bild drehen (Umschalt: zurück)
 help-zoomreset = An Bereich anpassen oder Originalgröße
 help-lockview = Zoom für das nächste Bild behalten
 help-info = Dateiinfos (Exif)

@@ -93,6 +93,7 @@ help-colwidth = 열 너비 넓히기・좁히기 (Ctrl + − / + 도)
 help-book = 책 보기: 한 쪽 또는 두 쪽
 help-shift = 두 쪽 보기의 묶음을 한 쪽 밀기
 help-bookmark = 쪽에 책갈피
+help-turn = 사진 돌리기 (Shift: 반대로)
 help-zoomreset = 창에 맞추기 / 실제 크기
 help-lockview = 다음 사진에도 확대 유지
 help-info = 파일 정보 (Exif)

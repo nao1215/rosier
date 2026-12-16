@@ -96,6 +96,7 @@ help-colwidth = Columna más ancha o estrecha (también Ctrl + − y +)
 help-book = Vista de libro: una o dos páginas
 help-shift = Desplazar los pares de páginas una página
 help-bookmark = Marcar la página
+help-turn = Girar la imagen (Mayús: atrás)
 help-zoomreset = Ajustar al panel o tamaño real
 help-lockview = Mantener el zoom en la siguiente imagen
 help-info = Datos del archivo (Exif)

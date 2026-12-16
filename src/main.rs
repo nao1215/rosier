@@ -45,6 +45,7 @@ mod thumb;
 mod thumbcache;
 mod thumbpool;
 mod turbo;
+mod turn;
 mod ui;
 mod ui_browse;
 mod ui_controls;

@@ -574,6 +574,36 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Ctrl+R (and Ctrl+Shift+R back): the picture in pane `ix` turned a
+    /// quarter, kept in the library database, the file left as it is. Its
+    /// thumbnail is made again turned.
+    pub(crate) fn turn_picture(&mut self, ix: usize, quarters: u8, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get(ix) else { return };
+        if p.layout.is_some() || p.video.is_some() {
+            return;
+        }
+        let Some(i) = p.current() else { return };
+        let Some(entry) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image).cloned() else { return };
+        let q = crate::turn::turn(&entry.path, quarters);
+        // Written at once, in order, as a bookmark is.
+        if let Ok(conn) = db::open(&self.db_path) {
+            let _ = db::set_turn(&conn, &entry.path, q);
+        }
+        crate::thumb::forget(&entry);
+        let gone = self.thumbs.remap(|k| (k != i).then_some(k));
+        drop_images(gone, cx);
+        // Every pane showing it, and what was decoded ahead.
+        for j in 0..self.panes.len() {
+            if self.panes[j].current() == Some(i) {
+                let old = self.panes[j].clear_ready();
+                drop_images(old, cx);
+                self.panes[j].shown = None;
+                self.load_current(j, cx);
+            }
+        }
+        cx.notify();
+    }
+
     /// "Crop margins" in the book menu: book pages are shown without the
     /// plain border around them, or with it again, in every pane.
     pub(crate) fn toggle_crop(&mut self, cx: &mut Context<Self>) {
