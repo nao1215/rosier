@@ -78,7 +78,8 @@ fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: (Option
             .rounded_full()
             .bg(gpui::rgba(0x000000d0))
     });
-    // The A-B loop: its stretch of the track in pink, a knob at each end.
+    // The A-B loop: its stretch of the track in pink (the marks to drag
+    // go over the track, see ab_marks).
     let at = |t: f64| if dur > 0.0 { (t / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let span = match ab {
         (Some(a), Some(b)) if dur > 0.0 => Some(
@@ -95,27 +96,7 @@ fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: (Option
         ),
         _ => None,
     };
-    let knobs = [ab.0, ab.1].into_iter().flatten().filter(|_| dur > 0.0).map(|t| {
-        div()
-            .absolute()
-            .top(px(3.0))
-            .left(gpui::relative(at(t)))
-            .ml(px(-2.0))
-            .w(px(4.0))
-            .h(px(18.0))
-            .rounded_full()
-            .bg(theme::accent())
-    });
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .children(ridge)
-        .children(notches)
-        .children(span)
-        .children(knobs)
-        .into_any_element()
+    div().absolute().top_0().left_0().size_full().children(ridge).children(notches).children(span).into_any_element()
 }
 
 impl Rosier {
@@ -257,13 +238,9 @@ impl Rosier {
             core.push(
                 div().flex_none().w(px(52.0)).text_color(gpui::rgba(0xffffffb0)).child(clock(dur)).into_any_element(),
             );
-            // A-B loop, right of the length: start, end, off. Lit while
-            // either end is set.
-            let (a, b) = pane.ab;
-            let label = match (a, b) {
-                (Some(_), None) => "A-",
-                _ => "A-B",
-            };
+            // A-B loop, right of the length: on (A and B marks on the seek
+            // bar to drag), then off. Lit while on.
+            let on = pane.ab.0.is_some();
             core.push(
                 div()
                     .id(("ab", ix))
@@ -279,9 +256,9 @@ impl Rosier {
                     .cursor_pointer()
                     .text_sm()
                     .hover(|s| s.bg(gpui::rgba(0xffffff30)))
-                    .text_color(if a.is_some() { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| this.cycle_ab(ix, cx)))
+                    .text_color(if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
+                    .child("A-B")
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_ab(ix, cx)))
                     .into_any_element(),
             );
             // The speed: a button opening the speeds where there is room
@@ -591,7 +568,14 @@ impl Rosier {
                 move |this, f| this.seek_pane(ix, f),
             ))
             .children(preview)
+            .children(match pane.ab {
+                (Some(a), Some(b)) if dur > 0.0 => Some(self.ab_marks(ix, (a / dur) as f32, (b / dur) as f32, cx)),
+                _ => None,
+            })
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                if this.slider_held.as_ref().is_some_and(|h| h.starts_with("ab-")) {
+                    return;
+                }
                 this.hover_seek(ix, Some(at(ev.position.x)), cx);
             }))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -608,6 +592,113 @@ impl Rosier {
                     cx.notify();
                 }
             }))
+            .into_any_element()
+    }
+
+    /// The A-B loop's ends over the seek bar of pane `ix`, at fractions `a`
+    /// and `b` of the video: a pink mark with its letter above, dragged
+    /// along the bar to set where the loop starts and ends.
+    fn ab_marks(&self, ix: usize, a: f32, b: f32, cx: &mut Context<Self>) -> AnyElement {
+        let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
+        let b1 = bounds.clone();
+        let view = cx.entity().downgrade();
+        let id = |end: bool| SharedString::from(format!("ab-{}-{ix}", if end { "b" } else { "a" }));
+        let mark = |end: bool, f: f32| {
+            let held = id(end);
+            div()
+                .id(held.clone())
+                .absolute()
+                .top(px(-12.0))
+                .left(gpui::relative(f))
+                .ml(px(-8.0))
+                .w(px(16.0))
+                .h(px(36.0))
+                .flex()
+                .flex_col()
+                .items_center()
+                .cursor_ew_resize()
+                .child(
+                    div()
+                        .h(px(12.0))
+                        .text_size(px(11.0))
+                        .line_height(px(12.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(gpui::white())
+                        .child(if end { "B" } else { "A" }),
+                )
+                .child(div().w(px(4.0)).h(px(18.0)).rounded_full().bg(theme::accent()))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        this.slider_held = Some(held.clone());
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+        };
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(
+                canvas(
+                    move |bb, _, _| b1.set(bb),
+                    // Held: followed over the whole window, as a slider is.
+                    move |_, _, window, _| {
+                        let v = view.clone();
+                        let b2 = bounds.clone();
+                        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                            if phase != gpui::DispatchPhase::Bubble {
+                                return;
+                            }
+                            let bb = b2.get();
+                            let f = crate::pane::fraction_at(
+                                f32::from(ev.position.x),
+                                f32::from(bb.origin.x),
+                                f32::from(bb.size.width),
+                            ) as f64;
+                            let _ = v.update(cx, |this, cx| {
+                                let Some(held) = this.slider_held.clone() else { return };
+                                let end = if held == format!("ab-a-{ix}") {
+                                    false
+                                } else if held == format!("ab-b-{ix}") {
+                                    true
+                                } else {
+                                    return;
+                                };
+                                if ev.pressed_button == Some(MouseButton::Left) {
+                                    this.drag_ab(ix, end, f, cx);
+                                } else {
+                                    this.slider_held = None;
+                                    this.ab_dropped(ix, cx);
+                                }
+                                cx.notify();
+                            });
+                        });
+                        let v = view.clone();
+                        window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
+                            if phase == gpui::DispatchPhase::Bubble && ev.button == MouseButton::Left {
+                                let _ = v.update(cx, |this, cx| {
+                                    if this
+                                        .slider_held
+                                        .as_ref()
+                                        .is_some_and(|h| h.starts_with("ab-") && h.ends_with(&format!("-{ix}")))
+                                    {
+                                        this.slider_held = None;
+                                        this.ab_dropped(ix, cx);
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+            .child(mark(false, a))
+            .child(mark(true, b))
             .into_any_element()
     }
 

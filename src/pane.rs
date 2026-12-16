@@ -1165,16 +1165,15 @@ pub fn preview_second(f: f32, dur: f64) -> f64 {
     ((f as f64 * dur / step).round() * step).min(dur - 0.5).max(0.0)
 }
 
-/// The A-B loop after its button is pressed at `now` (seconds): its start,
-/// then its end (the two swapped when the end comes first; the same moment
-/// again changes nothing), then no loop.
-pub fn next_ab(ab: (Option<f64>, Option<f64>), now: f64) -> (Option<f64>, Option<f64>) {
-    match ab {
-        (None, _) => (Some(now), None),
-        (Some(a), None) if (now - a).abs() < 0.1 => (Some(a), None),
-        (Some(a), None) => (Some(a.min(now)), Some(a.max(now))),
-        (Some(_), Some(_)) => (None, None),
-    }
+/// The shortest A-B loop the marks can be dragged to, in seconds.
+pub const AB_MIN: f64 = 0.5;
+
+/// End `b` (or start, `b` false) of the A-B loop `ab` of a video `dur` long
+/// dragged to `t` seconds: kept inside the video and `AB_MIN` from the
+/// other end.
+pub fn drag_ab(ab: (f64, f64), b: bool, t: f64, dur: f64) -> (f64, f64) {
+    let (a0, b0) = ab;
+    if b { (a0, t.min(dur).max(a0 + AB_MIN).min(dur)) } else { (t.max(0.0).min(b0 - AB_MIN).max(0.0), b0) }
 }
 
 pub fn clock(secs: f64) -> String {
@@ -1763,13 +1762,14 @@ mod tests {
     }
 
     #[test]
-    fn the_ab_loop_goes_start_end_off() {
-        let ab = next_ab((None, None), 12.0);
-        assert_eq!(ab, (Some(12.0), None));
-        assert_eq!(next_ab(ab, 12.05), ab, "the same moment again");
-        assert_eq!(next_ab(ab, 20.0), (Some(12.0), Some(20.0)));
-        assert_eq!(next_ab(ab, 5.0), (Some(5.0), Some(12.0)), "the end before the start");
-        assert_eq!(next_ab((Some(5.0), Some(12.0)), 7.0), (None, None));
+    fn the_ab_marks_stay_inside_the_video_and_apart() {
+        let ab = (0.0, 60.0);
+        assert_eq!(drag_ab(ab, false, 12.0, 60.0), (12.0, 60.0));
+        assert_eq!(drag_ab(ab, true, 20.0, 60.0), (0.0, 20.0));
+        assert_eq!(drag_ab(ab, false, -3.0, 60.0), (0.0, 60.0), "not before the start");
+        assert_eq!(drag_ab(ab, true, 99.0, 60.0), (0.0, 60.0), "not past the end");
+        assert_eq!(drag_ab((10.0, 20.0), false, 25.0, 60.0), (19.5, 20.0), "A stops short of B");
+        assert_eq!(drag_ab((10.0, 20.0), true, 5.0, 60.0), (10.0, 10.5), "B stops short of A");
     }
 
     #[test]

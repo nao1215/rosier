@@ -880,25 +880,46 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The A-B button of video pane `ix`: the loop's start at the position
-    /// playing, then its end (the two swapped when the end comes first), then
-    /// no loop. Each press says what it set where the position note goes.
-    pub(crate) fn cycle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
+    /// The A-B button of video pane `ix`: a loop over the whole video, its
+    /// ends A and B marks on the seek bar to drag in; pressed again, no
+    /// loop. Each press says what it did where the position note goes.
+    pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let Some(video) = &p.video else { return };
-        // Read from mpv now: the polled time lags a seek just made.
-        let now = video.status().0;
-        p.ab = crate::pane::next_ab(p.ab, now);
-        video.set_ab(p.ab.0, p.ab.1);
-        let text = match p.ab {
-            (Some(a), None) => i18n::tf("note.ab_start", &[("a", crate::pane::clock(a))]),
-            (Some(a), Some(b)) => {
-                i18n::tf("note.ab_loop", &[("a", crate::pane::clock(a)), ("b", crate::pane::clock(b))])
-            }
-            _ => i18n::t("note.ab_off").to_string(),
+        let dur = video.status().1;
+        if dur <= 0.0 {
+            return;
+        }
+        p.ab = match p.ab {
+            (Some(_), Some(_)) => (None, None),
+            _ => (Some(0.0), Some(dur)),
         };
-        self.note_key(ix, text, cx);
+        video.set_ab(p.ab.0, p.ab.1);
+        let text = if p.ab.0.is_some() { i18n::t("note.ab_start") } else { i18n::t("note.ab_off") };
+        self.note_key(ix, text.to_string(), cx);
         cx.notify();
+    }
+
+    /// Mark B (or A, `b` false) of video pane `ix`'s A-B loop dragged to
+    /// fraction `f` of the video; the seek bar's preview shows the frame
+    /// there.
+    pub(crate) fn drag_ab(&mut self, ix: usize, b: bool, f: f64, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        let (Some(a0), Some(b0), Some(video)) = (p.ab.0, p.ab.1, &p.video) else { return };
+        let dur = p.time.1.max(video.status().1);
+        let (a, b_) = crate::pane::drag_ab((a0, b0), b, f * dur, dur);
+        p.ab = (Some(a), Some(b_));
+        video.set_ab(p.ab.0, p.ab.1);
+        let shown = if b { b_ } else { a } / dur.max(f64::EPSILON);
+        self.hover_seek(ix, Some(shown as f32), cx);
+    }
+
+    /// The drag of an A-B mark of pane `ix` ended: the loop's span is said.
+    pub(crate) fn ab_dropped(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.hover_seek(ix, None, cx);
+        let Some((Some(a), Some(b))) = self.panes.get(ix).map(|p| p.ab) else { return };
+        let text = i18n::tf("note.ab_loop", &[("a", crate::pane::clock(a)), ("b", crate::pane::clock(b))]);
+        self.note_key(ix, text, cx);
     }
 
     /// Shows over pane `ix`, where the position note goes and for as long,
