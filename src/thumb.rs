@@ -191,6 +191,9 @@ pub fn decode_first(e: &Entry, max_long: u32) -> Result<Decoded> {
 }
 
 fn decode_with(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
+    // Half of a wide page: the page at twice the size, so the half cut from
+    // it still has `max_long` across and is not enlarged on screen.
+    let max_long = if half(e).is_some() { max_long.saturating_mul(2) } else { max_long };
     let d = if e.decoded_by_mpv() {
         let _slot = HEAVY.enter();
         let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
@@ -207,15 +210,26 @@ fn decode_with(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
 
 /// The half of a wide book page the entry names (see `book::half_of`):
 /// Some(true) the right, Some(false) the left; None for a whole picture.
+/// The marker counts only right after the book's own file, so a real
+/// folder named "#left" is not taken for one.
 fn half(e: &Entry) -> Option<bool> {
-    let name = e.path.to_str()?;
-    ["#left/", "#right/"].iter().position(|h| name.contains(*h)).map(|k| k == 1)
+    let mut book = std::path::PathBuf::new();
+    for c in e.path.components() {
+        let k = crate::book::HALVES.iter().position(|h| c.as_os_str() == *h);
+        if let Some(k) = k.filter(|_| book.is_file()) {
+            return Some(k == 1);
+        }
+        book.push(c);
+    }
+    None
 }
 
 /// The left or right half of `b`.
 fn half_cut(b: Bgra, right: bool) -> Bgra {
     let (w, h) = (b.width as usize, b.height as usize);
-    let half = (w / 2).max(1);
+    // An odd width gives its middle column to both halves, so no line of
+    // the drawing is lost between them.
+    let half = w.div_ceil(2).max(1);
     let x0 = if right { w - half } else { 0 };
     let mut pixels = Vec::with_capacity(half * h * 4);
     for y in 0..h {
@@ -229,7 +243,7 @@ fn turned(e: &Entry, mut d: Decoded) -> Decoded {
     let empty = || Bgra { width: 0, height: 0, pixels: Vec::new() };
     if let Some(right) = half(e) {
         d.image = half_cut(std::mem::replace(&mut d.image, empty()), right);
-        d.full = ((d.full.0 / 2).max(1), d.full.1);
+        d.full = (d.full.0.div_ceil(2).max(1), d.full.1);
     }
     let q = crate::turn::of(&e.path);
     if q == 0 {
@@ -485,6 +499,27 @@ pub fn side_for(tile_px: f32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn halves_keep_the_middle_column_and_need_a_book() {
+        use super::*;
+        // 3 wide: the middle column in both halves.
+        let b = Bgra { width: 3, height: 1, pixels: vec![1, 1, 1, 255, 2, 2, 2, 255, 3, 3, 3, 255] };
+        assert_eq!(half_cut(b.clone(), false).pixels, [1, 1, 1, 255, 2, 2, 2, 255]);
+        assert_eq!(half_cut(b, true).pixels, [2, 2, 2, 255, 3, 3, 3, 255]);
+        let dir = std::env::temp_dir().join(format!("rosier-halves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let entry =
+            |path: PathBuf| Entry { id: 0, path, kind: crate::media::Kind::Image, size: 0, mtime: 0, mtime_ns: 0 };
+        // A real folder named like the marker holds whole pictures.
+        std::fs::create_dir_all(dir.join("#left")).unwrap();
+        assert_eq!(half(&entry(dir.join("#left/p.jpg"))), None);
+        // Right after the book's file it names a half.
+        std::fs::write(dir.join("b.cbz"), b"PK").unwrap();
+        assert_eq!(half(&entry(dir.join("b.cbz/#right/p.jpg"))), Some(true));
+        assert_eq!(half(&entry(dir.join("b.cbz/#left/sub/p.jpg"))), Some(false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn test_cache_is_removed_on_process_exit() {
         const CHILD: &str = "ROSIER_TEST_CACHE_CLEANUP_CHILD";

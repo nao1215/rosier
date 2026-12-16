@@ -2007,6 +2007,40 @@ fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
     assert!(!h.read(|r| r.session().split_wide));
 }
 
+/// A wide last page split in two: on its first half the book is not read
+/// through yet, so it opens there again; on its second half it is.
+#[gpui::test]
+fn the_first_half_of_a_wide_last_page_keeps_the_place(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let png = |w: u32, h: u32| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(w, h, image::Rgb([90, 90, 90]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let (tall, wide) = (png(60, 90), png(120, 90));
+    let path = dir.join("end.cbz");
+    crate::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &tall), ("3.png", &wide)]);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(single), cx));
+    h.update(|r, cx| r.toggle_split_wide(cx));
+    assert_eq!(h.read(|r| r.panes[0].book.as_ref().map(|(_, p)| p.len())), Some(4));
+    h.update(|r, cx| r.go_to_page(0, 2, cx));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(2), "the last page, half read");
+    h.update(|r, cx| r.go_to_page(0, 3, cx));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(i)), None, "read through");
+}
+
 /// "Crop margins" shows a book's pages without their plain border, and
 /// with it again when switched off.
 #[gpui::test]
@@ -3208,6 +3242,7 @@ fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext)
     assert!(h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "drawn over the picture");
     h.keys("o");
     assert!(!h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "and taken away");
+    assert!(h.read(|r| r.panes[0].tones.as_ref().is_some_and(|t| t.mask.is_none())), "and let go of");
 }
 
 #[gpui::test]

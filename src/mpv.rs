@@ -563,8 +563,9 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
     let grid_graph = std::mem::take(&mut plan.graph);
     // A HEIF that says it is HDR is tone-mapped from the start; set after
     // the picture opened, the filter cost 0.2 to 0.4 s more (mpv rebuilds
-    // the frame). Other pictures are checked once open, below.
-    let tone = heif_meta.as_ref().is_some_and(|h| h.is_hdr()).then(|| hdr_still_to_sdr((!viewer).then_some(max_long)));
+    // the frame). Other pictures are checked once open, below, and so are
+    // thumbnails: their plan may take the file's own SDR preview.
+    let tone = heif_meta.as_ref().filter(|_| viewer).is_some_and(|h| h.is_hdr()).then(|| hdr_still_to_sdr(None));
     let with_tone = |vf: &str| match &tone {
         Some(t) if vf.is_empty() => t.clone(),
         Some(t) => format!("{vf},{t}"),
@@ -605,10 +606,15 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         opts.push(("vid", vid));
     }
     let p = Player::new(&opts)?;
+    // The filters the player now has, which tone mapping found late adds to.
+    let mut vf_now = plan.vf.clone();
     if !grid_graph.is_empty() {
         let composed = p.get_string("ffmpeg-version").is_some_and(|v| composes_grids(&v));
         match heif_meta.as_ref().filter(|_| composed).and_then(|h| h.composed_grid_plan()) {
-            Some(own) if !own.vf.is_empty() => p.command(&["set", "vf", &with_tone(&own.vf)])?,
+            Some(own) if !own.vf.is_empty() => {
+                vf_now = with_tone(&own.vf);
+                p.command(&["set", "vf", &vf_now])?;
+            }
             Some(_) => {}
             None => {
                 p.command(&["set", "lavfi-complex", &grid_graph])?;
@@ -636,14 +642,14 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
     // asked for again through it.
     if tone.is_none() && p.get_string("video-params/gamma").is_some_and(|g| is_hdr(&g)) {
         let tone = hdr_still_to_sdr((!viewer).then_some(max_long));
-        let vf = if plan.vf.is_empty() { tone } else { format!("{},{tone}", plan.vf) };
+        let vf = if vf_now.is_empty() { tone } else { format!("{vf_now},{tone}") };
         p.set("vf", &vf)?;
         // mpv drops a graph its FFmpeg cannot build (one without zscale)
         // and keeps the HDR frame; that one is shown as before.
         let give_up = Instant::now() + STILL_TONE_MAP_WAIT;
         while p.get_string("video-out-params/gamma").is_none_or(|g| is_hdr(&g)) {
             if Instant::now() > give_up {
-                p.set("vf", &plan.vf)?;
+                p.set("vf", &vf_now)?;
                 break;
             }
             p.wait_event(Duration::from_millis(5));
@@ -859,9 +865,9 @@ mod tests {
         // the JPEG XL only once open. Untouched, 9 of 16 steps were white.
         for name in ["hdr_ramp.avif", "hdr_ramp.jxl"] {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
-            for viewer in [true, false] {
-                let (b, full) = grab(&path, "0", 1024, viewer).unwrap();
-                assert_eq!(full, (1024, 256), "{name}: the size is the picture's");
+            for (viewer, long) in [(true, 1024), (false, 1024), (false, 128)] {
+                let (b, full) = grab(&path, "0", long, viewer).unwrap();
+                assert_eq!(full, (1024, 256), "{name} at {long}: the size is the picture's");
                 let (white, row) = white_in_middle(&b);
                 assert!(
                     white * 100 < row.len() * 35,

@@ -652,7 +652,13 @@ impl Rosier {
     pub(crate) fn toggle_split_wide(&mut self, cx: &mut Context<Self>) {
         self.split_wide = !self.split_wide;
         for ix in 0..self.panes.len() {
-            if self.panes[ix].book_orig.is_some() {
+            // Only a book on screen read a page at a time: vertical scroll
+            // shows wide pages whole either way, and a pane that moved on to
+            // a video or a picture keeps the last book's pages but shows
+            // something else.
+            let p = &self.panes[ix];
+            let paged = p.layout.is_some_and(|l| !l.vertical) && p.video.is_none() && p.book.is_some();
+            if paged && p.book_orig.is_some() {
                 self.split_book(ix);
                 self.panes[ix].shown = None;
                 self.load_current(ix, cx);
@@ -1515,6 +1521,8 @@ impl Rosier {
         } else {
             p.book = None;
             p.wide = Arc::default();
+            p.book_orig = None;
+            p.page_orig = Arc::default();
             p.page = 0;
             p.resumed = false;
             // The pane's own book view, kept across folders; else the one

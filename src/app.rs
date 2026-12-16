@@ -1072,8 +1072,13 @@ impl Rosier {
             // In vertical scroll the column's end can leave a row before the
             // last at the top: scrolled to the end, it was read through.
             let last = if l.vertical && self.strip_at_end(ix) { page } else { book_last(l, n, &self.alone(ix)) };
-            // In the book's own page numbers (see Pane::page_orig).
-            let (page, n, last) = (p.orig_page(page), p.orig_count(), p.orig_page(last));
+            // In the book's own page numbers (see Pane::page_orig). Whether
+            // it was read through is decided on the pages shown: on the first
+            // half of a wide last page, the book's last page is not read yet
+            // though it is the page shown.
+            let read = page >= last;
+            let (page, n) = (p.orig_page(page), p.orig_count());
+            let last = if read { page } else { usize::MAX };
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, now) {
                 self.watch_unsaved.insert(id, w);
             }
@@ -2104,25 +2109,38 @@ impl Rosier {
     /// O: shows or hides the clipping overlay in every pane.
     pub(crate) fn toggle_clipping(&mut self, cx: &mut Context<Self>) {
         self.show_clipping = !self.show_clipping;
+        // Off, the overlays go: each is as large as the picture.
+        if !self.show_clipping {
+            for p in &mut self.panes {
+                if let Some(t) = p.tones.as_mut() {
+                    t.masked = false;
+                    let mask = t.mask.take();
+                    crate::render_images::clear_image(mask, cx);
+                }
+            }
+        }
         cx.notify();
     }
 
     /// Works out, in the background, what the info panel's histogram and
     /// the clipping overlay need for each pane's picture, once for each
-    /// picture, while either is on. Videos are left out.
+    /// picture, while either is on. Videos are left out, and so are the
+    /// columns of vertical scroll, which are not one picture.
     pub(crate) fn refresh_tones(&mut self, cx: &mut Context<Self>) {
         if !self.show_info && !self.show_clipping {
             return;
         }
         for ix in 0..self.panes.len() {
+            let column = self.strip_at(ix).is_some();
             let p = &mut self.panes[ix];
-            let Some(frame) = p.frame.clone().filter(|_| p.video.is_none() && p.error.is_none()) else { continue };
+            let Some(frame) = p.frame.clone().filter(|_| p.video.is_none() && p.error.is_none() && !column) else {
+                continue;
+            };
             let same = p.tones.as_ref().is_some_and(|t| std::ptr::eq(t.of.as_ptr(), Arc::as_ptr(&frame)));
             let need_mask = self.show_clipping && !p.tones.as_ref().is_some_and(|t| same && t.masked);
             if same && (p.tones.as_ref().is_some_and(|t| t.busy) || !need_mask) {
                 continue;
             }
-            let Some(bytes) = frame.as_bytes(0).map(<[u8]>::to_vec) else { continue };
             let size = frame.size(0);
             let (w, h) = (i32::from(size.width) as u32, i32::from(size.height) as u32);
             let old = p.tones.replace(crate::pane::Tones {
@@ -2134,19 +2152,25 @@ impl Rosier {
             });
             crate::render_images::clear_image(old.and_then(|t| t.mask), cx);
             let generation = p.generation;
+            let picture = frame.clone();
             cx.spawn(async move |this, cx| {
                 let (histogram, mask) = cx
                     .background_executor()
                     .spawn(async move {
-                        let histogram = crate::tones::histogram(&bytes);
-                        let mask = need_mask.then(|| crate::tones::clip_mask(&bytes)).flatten().and_then(|m| {
+                        // Read where it lies: a copy on the UI thread cost a
+                        // frame's time on a large picture.
+                        let bytes = picture.as_bytes(0).unwrap_or_default();
+                        let histogram = crate::tones::histogram(bytes);
+                        let mask = need_mask.then(|| crate::tones::clip_mask(bytes)).flatten().and_then(|m| {
                             crate::render_images::to_render_image(crate::turbo::Bgra { width: w, height: h, pixels: m })
                         });
                         (histogram, mask)
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
-                    let p = this.panes.get_mut(ix).filter(|p| p.generation == generation);
+                    // By generation: the pane may have moved (a split
+                    // collapsed to the focused pane).
+                    let p = this.pane_of(generation).and_then(|ix| this.panes.get_mut(ix));
                     let Some(t) = p.and_then(|p| p.tones.as_mut()).filter(|t| t.of.upgrade().is_some()) else {
                         crate::render_images::clear_image(mask, cx);
                         return;

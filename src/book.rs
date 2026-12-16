@@ -125,7 +125,7 @@ const WIDE_BUDGET: std::time::Duration = std::time::Duration::from_millis(1500);
 /// The marker folder in front of a half of a wide page's name: the page
 /// "p03.jpg" cut in two is "#left/p03.jpg" and "#right/p03.jpg". The name
 /// keeps its extension, so the half decodes as the page does.
-const HALVES: [&str; 2] = ["#left", "#right"];
+pub const HALVES: [&str; 2] = ["#left", "#right"];
 
 /// Which half of a page `name` is: Some(false) the left, Some(true) the
 /// right, and the page's own name; None for a whole page.
