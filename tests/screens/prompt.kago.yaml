@@ -22,7 +22,7 @@ app:
     - path: data/session
       content: ''
     - path: lib/generated.png
-      from: library/generated.png
+      from: ai/generated.png
   idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
   quit: {file: busy.quit, timeout: 10s}
 settling:
