@@ -454,7 +454,17 @@ impl Rosier {
                                     .child(icon(Icon::Grid, 16.0, theme::text_dim()))
                                     .when(!narrow, |d| d.child(t("tool.view.grid")))
                                     .on_click(cx.listener(|this, _, _, cx| this.go_browse(None, cx))),
-                            ),
+                            )
+                            // Private mode: nothing watched here is kept.
+                            .when(self.private, |d| {
+                                d.child(
+                                    div()
+                                        .id("private-mark")
+                                        .px_1()
+                                        .tooltip(crate::ui::tip(t("status.private")))
+                                        .child(icon(Icon::EyeOff, 16.0, theme::accent())),
+                                )
+                            }),
                     ),
             );
 

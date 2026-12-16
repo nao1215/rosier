@@ -260,6 +260,9 @@ pub struct Rosier {
     pub(crate) sync_view: bool,
     /// Book pages are shown without their margins (the book menu).
     pub(crate) crop_margins: bool,
+    /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
+    /// and the session is not written. Off at every start.
+    pub(crate) private: bool,
     /// Split pane waiting for the user to pick something in the grid.
     pub(crate) picking_for: Option<usize>,
 
@@ -457,6 +460,7 @@ impl Rosier {
             bookmark_thumbs: HashMap::new(),
             sync_view: false,
             crop_margins: false,
+            private: false,
             reading_taken: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
@@ -572,9 +576,29 @@ impl Rosier {
         }
     }
 
+    /// Ctrl+Shift+N: private mode on or off. Going in, what was noted so
+    /// far is saved first; coming out, the session is written again.
+    pub(crate) fn toggle_private(&mut self, cx: &mut Context<Self>) {
+        if !self.private {
+            self.note_video_places();
+            self.save_watch();
+            self.save_session();
+        }
+        self.private = !self.private;
+        if !self.private {
+            self.save_session();
+        }
+        let text = i18n::t(if self.private { "note.private_on" } else { "note.private_off" }).to_string();
+        match self.screen {
+            Screen::Split => self.note_key(self.focused, text, cx),
+            _ => self.flash_note(text, cx),
+        }
+        cx.notify();
+    }
+
     /// Writes the session when it changed since the last write.
     pub(crate) fn save_session(&mut self) {
-        if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() {
+        if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() || self.private {
             return;
         }
         let text = self.session().to_text();
@@ -737,7 +761,8 @@ impl Rosier {
                 // Playback since the last tick counts toward the profile;
                 // a jump (a seek) does not.
                 let last = p.time.0;
-                if (0.0..2.0).contains(&(pos - last))
+                if !self.private
+                    && (0.0..2.0).contains(&(pos - last))
                     && pos > last
                     && let Some(i) = p.current()
                     && let Some(id) = self.lib.add_watched(i, last, dur, pos - last)
@@ -757,6 +782,7 @@ impl Rosier {
                 // A just-started video reads 0 until it reaches its resume
                 // point; that must not wipe the point.
                 if pos > 0.5
+                    && !self.private
                     && let Some(i) = p.current()
                     && let Some((id, w)) = self.lib.record(i, pos, dur, now)
                 {
@@ -1001,6 +1027,9 @@ impl Rosier {
     /// leaving the player or quitting before that tick, or the save on the
     /// timer, comes.
     pub(crate) fn note_video_places(&mut self) {
+        if self.private {
+            return;
+        }
         let now = now_secs();
         for p in &self.panes {
             let (Some(v), Some(i)) = (&p.video, p.current()) else { continue };
@@ -1018,6 +1047,9 @@ impl Rosier {
     /// time: only once its remembered page was applied, so that one is not
     /// lost before it shows.
     pub(crate) fn note_book_pages(&mut self, now: i64) {
+        if self.private {
+            return;
+        }
         for ix in 0..self.panes.len() {
             let p = &self.panes[ix];
             let (Some((b, pages)), Some(l)) = (&p.book, p.layout) else { continue };
@@ -2109,7 +2141,8 @@ impl Rosier {
             }
             Msg::Ended => {
                 // Played to the end: next time it starts over.
-                if let Some(i) = pane.current()
+                if !self.private
+                    && let Some(i) = pane.current()
                     && let Some(d) = self.lib.duration(i)
                     && let Some((id, w)) = self.lib.record(i, d, d, now_secs())
                 {

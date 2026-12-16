@@ -99,6 +99,11 @@ impl Rosier {
             }
             return;
         }
+        // Private mode, on any screen but the first.
+        if key == "n" && mods.control && mods.shift && self.screen != Screen::Onboarding {
+            self.toggle_private(cx);
+            return;
+        }
         if key == "b" && mods.control {
             self.sidebar_visible = !self.sidebar_visible;
             cx.notify();

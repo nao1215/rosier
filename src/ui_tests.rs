@@ -1759,6 +1759,49 @@ fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut Tes
     assert_eq!(h.read(|r| r.panes[0].page), 5);
 }
 
+/// Private mode (Ctrl+Shift+N) keeps no history: the page a book is read
+/// to is not noted and the session is not written; out of it, both are
+/// again.
+#[gpui::test]
+fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(60, 90, image::Rgb([80, 80, 80]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
+        .unwrap();
+    let names: Vec<String> = (1..=12).map(|k| format!("{k:02}.png")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
+    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
+    let session = h.read(|r| crate::session::file(&r.db_path));
+    h.keys("ctrl-shift-n");
+    assert!(h.read(|r| r.private));
+    let _ = std::fs::remove_file(&session);
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    h.keys("left");
+    h.keys("left");
+    h.update(|r, cx| {
+        r.tick(cx);
+        r.save_video_places();
+        r.save_session();
+    });
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), None, "no page noted");
+    assert!(!session.exists(), "no session written");
+    // Out of it: the page is noted again, and the session written.
+    h.keys("ctrl-shift-n");
+    h.keys("left");
+    h.update(|r, cx| {
+        r.tick(cx);
+        r.save_session();
+    });
+    assert!(h.read(|r| r.lib.resume_page(a)).is_some());
+    assert!(session.exists());
+}
+
 /// The info panel shows the prompt an AI image generator wrote into a PNG.
 #[gpui::test]
 fn the_info_panel_reads_a_generated_pictures_prompt(cx: &mut TestAppContext) {
