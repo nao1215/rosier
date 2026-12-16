@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- HDR pictures (AVIF, HEIC and JPEG XL in PQ or HLG) are tone-mapped to the screen, as HDR videos already were. Every part brighter than an ordinary white came out white, so skies and lights lost their detail. A 12 MP HDR AVIF takes about 0.15 s longer to show, and an HDR JPEG XL about 0.25 s longer.
+- HDR pictures (AVIF, HEIC and JPEG XL in PQ or HLG) are tone-mapped to the screen, as HDR videos already were. Every part brighter than an ordinary white came out white, so skies and lights lost their detail. A 12 MP HDR AVIF takes about 0.15 s longer to show, and an HDR JPEG XL about 0.25 s longer. On macOS with Homebrew's mpv, the tone mapping does not build, and HDR pictures show as before.
 - An animated JPEG XL opens (its first frame, as with other JPEG XL files). It waited 15 seconds and then showed "Can't read": libjxl, under the demuxer FFmpeg chose for an animation, failed on every packet and never gave up.
 - A PDF with a line or other bytes before its "%PDF" header opens as a book, as other readers open it. rosier looked for the header only at the very start, and tried such a file as a ZIP.
 - A picture opened from the library keeps going through the list the library showed after rosier restarts. rosier saved only the picture's folder, so after a restart the pane went through every file of that folder in name order: with Photos selected, the next file could be a video, and a sort by size or date was lost.
