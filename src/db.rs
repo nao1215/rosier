@@ -78,6 +78,12 @@ CREATE TABLE IF NOT EXISTS book_layout (
 -- Pages of a book the user set alone in a spread, shifting the pairs after
 -- them (comma separated, from 0); kept for the file of that size and
 -- modification time only.
+-- Pages of a book the user bookmarked (from 0).
+CREATE TABLE IF NOT EXISTS bookmark (
+    path BLOB NOT NULL,
+    page INTEGER NOT NULL,
+    PRIMARY KEY (path, page)
+);
 CREATE TABLE IF NOT EXISTS book_shift (
     path  BLOB PRIMARY KEY,
     size     INTEGER NOT NULL,
@@ -472,6 +478,31 @@ pub fn set_layout(conn: &Connection, path: &Path, bits: Option<i64>) -> Result<(
         )?,
         None => conn.execute("DELETE FROM book_layout WHERE path = ?1", [path_blob(path)])?,
     };
+    Ok(())
+}
+
+/// The bookmarked pages of each book.
+pub fn bookmarks(conn: &Connection) -> Result<HashMap<PathBuf, std::collections::BTreeSet<usize>>> {
+    let mut st = conn.prepare("SELECT path, page FROM bookmark")?;
+    let mut out: HashMap<PathBuf, std::collections::BTreeSet<usize>> = HashMap::new();
+    for row in st.query_map([], |r| Ok((blob_path(r.get(0)?), r.get::<_, i64>(1)?)))? {
+        let (path, page) = row?;
+        out.entry(path).or_default().insert(page as usize);
+    }
+    Ok(out)
+}
+
+/// Bookmarks page `page` of the book at `path`, or with `on` false takes
+/// the bookmark away.
+pub fn set_bookmark(conn: &Connection, path: &Path, page: usize, on: bool) -> Result<()> {
+    if on {
+        conn.execute(
+            "INSERT OR IGNORE INTO bookmark (path, page) VALUES (?1, ?2)",
+            params![path_blob(path), page as i64],
+        )?;
+    } else {
+        conn.execute("DELETE FROM bookmark WHERE path = ?1 AND page = ?2", params![path_blob(path), page as i64])?;
+    }
     Ok(())
 }
 

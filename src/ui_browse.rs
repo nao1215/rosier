@@ -996,11 +996,17 @@ impl Rosier {
         let badge = match entry.kind {
             Kind::Video => Some(tile_badge(Icon::Play, 10.0, self.lib.duration(i).map(clock))),
             // Books: a book mark with the page count once it is known.
-            Kind::Book => Some(tile_badge(
-                Icon::Book,
-                12.0,
-                self.lib.book_pages.get(&entry.path).filter(|&&n| n > 0).map(|&n| crate::i18n::thousands(n)),
-            )),
+            // A small pink bookmark after it when a page is bookmarked.
+            Kind::Book => Some(
+                tile_badge(
+                    Icon::Book,
+                    12.0,
+                    self.lib.book_pages.get(&entry.path).filter(|&&n| n > 0).map(|&n| crate::i18n::thousands(n)),
+                )
+                .when(self.lib.bookmarks.contains_key(&entry.path), |d| {
+                    d.child(icon(Icon::BookmarkFill, 11.0, theme::accent()))
+                }),
+            ),
             Kind::Image => None,
         };
         let progress = self.lib.progress(i).map(|f| {

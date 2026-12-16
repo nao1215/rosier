@@ -1464,6 +1464,58 @@ fn shift_b_past_wide_pages_moves_the_next_pair_in_both_panes(cx: &mut TestAppCon
     assert_eq!(h.read(|r| (r.panes[1].page, r.book_view(1).map(|v| v.0.len()))), (3, Some(1)), "pane 1: 3 alone");
 }
 
+/// D bookmarks the page on screen; the list goes back to it and takes it
+/// away, and the bookmark is kept in the database.
+#[gpui::test]
+fn d_bookmarks_a_page_and_the_list_goes_back_to_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(60, 90, image::Rgb([90, 90, 90]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
+        .unwrap();
+    let names: Vec<String> = (1..=6).map(|k| format!("{k:02}.png")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
+    let path = dir.join("vol.cbz");
+    crate::book::tests::zip_of(&path, &files);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    // 0 | 1-2 | 3-4 | 5: bookmark the spread 3-4 (its first page).
+    h.keys("left left");
+    assert_eq!(h.read(|r| r.panes[0].page), 3);
+    assert!(!h.read(|r| r.view_bookmarked(0)));
+    h.keys("d");
+    assert!(h.read(|r| r.view_bookmarked(0)));
+    let marks = |h: &mut Harness| h.read(|r| r.lib.bookmarks.get(&path).map(|m| m.iter().copied().collect::<Vec<_>>()));
+    assert_eq!(marks(&mut h), Some(vec![3]));
+    // Back at the cover, the list goes to it.
+    h.keys("home");
+    assert_eq!(h.read(|r| r.panes[0].page), 0);
+    h.update(|r, cx| r.make_bookmark_thumbs(0, cx));
+    assert!(h.wait_for(|r| r.bookmark_thumb(0, 3).map(|_| ())).is_some(), "the page's picture in the list");
+    h.update(|r, cx| r.go_to_page(0, 3, cx));
+    assert_eq!(h.read(|r| r.panes[0].page), 3);
+    // Kept in the database.
+    let db = h.read(|r| r.db_path.clone());
+    let saved = h.wait_for(|_| {
+        let conn = crate::db::open(&db).ok()?;
+        crate::db::bookmarks(&conn).ok()?.get(&path).filter(|m| m.contains(&3)).map(|_| ())
+    });
+    assert_eq!(saved, Some(()));
+    // D again on the bookmarked spread takes it away.
+    h.keys("d");
+    assert_eq!(marks(&mut h), None);
+    // The list's × takes a bookmark away too.
+    h.keys("d");
+    assert_eq!(marks(&mut h), Some(vec![3]));
+    h.update(|r, cx| r.remove_bookmark(0, 3, cx));
+    assert_eq!(marks(&mut h), None);
+}
+
 /// A page that cannot be read leaves the other page of its spread shown.
 #[gpui::test]
 fn a_broken_page_leaves_the_other_page_of_its_spread(cx: &mut TestAppContext) {

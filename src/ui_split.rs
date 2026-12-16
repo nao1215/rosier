@@ -624,6 +624,26 @@ impl Rosier {
             if !column && pane.has_motion {
                 root = root.child(self.live_chip(ix, cx));
             }
+            // A book's bookmark ribbon at the top right of its pages: always
+            // while a page on screen is bookmarked, else with the bars.
+            let marked = self.view_bookmarked(ix);
+            if !column && pane.book.is_some() && (marked || self.bar_visible(ix) || self.controls_visible(ix)) {
+                let right = layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w);
+                let top = layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0);
+                let tip = if marked { "bookmarks.remove" } else { "tip.bookmark" };
+                root = root.child(
+                    div().absolute().left(px(right - 44.0)).top(px(top)).child(
+                        crate::ui::button(SharedString::from(format!("ribbon-{ix}")))
+                            .tooltip(crate::ui::tip(t(tip)))
+                            .child(icon(
+                                if marked { Icon::BookmarkFill } else { Icon::Bookmark },
+                                24.0,
+                                if marked { theme::accent() } else { theme::text() },
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_bookmark(ix, cx))),
+                    ),
+                );
+            }
         } else {
             // Can't open it: why, and which file (or, still loading, that).
             let body = match &pane.error {

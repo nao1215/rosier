@@ -121,7 +121,70 @@ impl Rosier {
                 ))
             }))
             .children(shift)
+            .children(self.bookmark_rows(ix, cx))
             .into_any_element()
+    }
+
+    /// The bookmarks of pane `ix`'s book, at the foot of the book menu: each
+    /// page's picture and number, a click to go there and × to take the
+    /// bookmark away. Nothing while the book has none.
+    fn bookmark_rows(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let marks: Vec<usize> = self.book_bookmarks(ix).map(|m| m.iter().copied().collect()).unwrap_or_default();
+        if marks.is_empty() {
+            return Vec::new();
+        }
+        let heading = div()
+            .mt_1()
+            .pt_1()
+            .px_2()
+            .pb_0p5()
+            .border_t_1()
+            .border_color(theme::line())
+            .text_xs()
+            .text_color(theme::text_faint())
+            .child(t("tip.bookmarks"))
+            .into_any_element();
+        let rows = marks.into_iter().map(|page| {
+            let thumb = self.bookmark_thumb(ix, page);
+            div()
+                .id(SharedString::from(format!("bookmark-{ix}-{page}")))
+                .h(px(40.0))
+                .px_2()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .rounded(px(theme::R_SMALL))
+                .text_sm()
+                .text_color(theme::text_dim())
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::raised_hover()))
+                .child(
+                    div()
+                        .size(px(32.0))
+                        .flex_none()
+                        .rounded(px(theme::R_SMALL))
+                        .overflow_hidden()
+                        .bg(theme::raised_hover())
+                        .children(thumb.map(|img| gpui::img(img).size_full())),
+                )
+                .child(div().flex_grow().child(tf("bookmarks.page", &[("n", (page + 1).to_string())])))
+                .child(
+                    crate::ui::button(SharedString::from(format!("bookmark-remove-{ix}-{page}")))
+                        .tooltip(crate::ui::tip(t("bookmarks.remove")))
+                        .child(icon(Icon::Close, 14.0, theme::text_dim()))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.remove_bookmark(ix, page, cx);
+                        })),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.book_menu = None;
+                    this.go_to_page(ix, page, cx);
+                }))
+                .into_any_element()
+        });
+        std::iter::once(heading).chain(rows).collect()
     }
 
     /// The speeds a video plays at, above the controls.

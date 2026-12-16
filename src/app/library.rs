@@ -25,6 +25,7 @@ struct LibrarySnapshot {
     taken: HashMap<i64, i64>,
     layouts: HashMap<PathBuf, i64>,
     shifts: HashMap<PathBuf, crate::library::BookShift>,
+    bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
 }
 
 impl Rosier {
@@ -63,6 +64,7 @@ impl Rosier {
                 let taken = db::taken(&conn)?;
                 let layouts = db::layouts(&conn)?;
                 let shifts = db::shifts(&conn)?;
+                let bookmarks = db::bookmarks(&conn)?;
                 Ok::<_, anyhow::Error>(LibrarySnapshot {
                     sources,
                     index,
@@ -75,6 +77,7 @@ impl Rosier {
                     taken,
                     layouts,
                     shifts,
+                    bookmarks,
                 })
             });
             // Closed without a message when there is no such picture.
@@ -102,8 +105,10 @@ impl Rosier {
                         taken,
                         layouts,
                         shifts,
+                        bookmarks,
                     }) => {
                         this.lib.shifts = shifts;
+                        this.lib.bookmarks = bookmarks;
                         this.lib.layouts =
                             layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
                         if first && sources.is_empty() {

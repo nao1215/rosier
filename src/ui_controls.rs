@@ -814,6 +814,9 @@ impl Rosier {
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         this.top_more = false;
                         this.toggle_menu(ev, ix, |r| &mut r.book_menu, cx);
+                        if this.book_menu == Some(ix) {
+                            this.make_bookmark_thumbs(ix, cx);
+                        }
                     }))
                     .into_any_element(),
             );
