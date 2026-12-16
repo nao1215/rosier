@@ -39,6 +39,7 @@ $languages
               <uap:FileType>.jpe</uap:FileType>
               <uap:FileType>.jfif</uap:FileType>
               <uap:FileType>.png</uap:FileType>
+              <uap:FileType>.apng</uap:FileType>
               <uap:FileType>.gif</uap:FileType>
               <uap:FileType>.webp</uap:FileType>
               <uap:FileType>.bmp</uap:FileType>

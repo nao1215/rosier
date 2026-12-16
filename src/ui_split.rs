@@ -657,7 +657,11 @@ impl Rosier {
                             .w(px(RIBBON_W))
                             .h(px(RIBBON_H))
                             .cursor_pointer()
-                            .occlude()
+                            // Not occluded: that takes the hover from the
+                            // pane, whose bars (and this ribbon) then went
+                            // away before the click. The press and the click
+                            // stay here instead, so they turn no page.
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .tooltip(crate::ui::tip(t(tip)))
                             .opacity(RIBBON_OPACITY)
                             .when(marked, |d| d.child(shape(Icon::Ribbon, theme::accent())))
@@ -665,7 +669,10 @@ impl Rosier {
                                 d.child(shape(Icon::Ribbon, gpui::rgba(0xffffffff)))
                                     .child(shape(Icon::RibbonOutline, gpui::rgba(0x8a8a94ff)))
                             })
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_bookmark(ix, cx))),
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_bookmark(ix, cx)
+                            })),
                     );
                 }
             }

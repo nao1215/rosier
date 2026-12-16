@@ -297,6 +297,18 @@ mod tests {
         assert_eq!(sorted.len(), exts.len(), "no extension twice");
     }
 
+    /// The Store package declares its "Open with" types itself: the same.
+    #[test]
+    fn the_store_package_opens_the_same_files() {
+        let manifest = include_str!("../packaging/windows/AppxManifest.xml.in");
+        let mut declared: Vec<String> =
+            manifest.split("<uap:FileType>.").skip(1).map(|rest| rest.split('<').next().unwrap().to_string()).collect();
+        let mut ours: Vec<String> = super::open_with_extensions().iter().map(|e| e.to_string()).collect();
+        declared.sort();
+        ours.sort();
+        assert_eq!(declared, ours);
+    }
+
     use super::natural_cmp;
     use std::cmp::Ordering::*;
     use std::path::Path;

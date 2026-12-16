@@ -1,9 +1,14 @@
 # Bookmarks in a book: with the bars out a ribbon hangs from the pages' top
-# corner, D bookmarks them and it turns pink; the book menu lists it with its
-# page's picture, a click there goes back to it, and the book's tile in the
-# library carries a small bookmark.
+# corner, a click on it bookmarks them and it turns pink; the book menu lists
+# it with its page's picture, a click there goes back to it, and the book's
+# tile in the library carries a small bookmark.
 version: '1'
 vars_from: displays.kago-vars.yaml
+# The middle of the ribbon on pages 2-3: the pages are as tall as the window
+# under the title bar, so with no title bar (Wayland) they are wider and
+# start further left.
+vars:
+  ribbon_x: {x11: 161, wayland: 136, windows: 161, macos: 161}
 suite:
   name: bookmarks
 app:
@@ -43,14 +48,19 @@ scenarios:
       - key: home
       - key: enter
       # Read right to left: Left turns to pages 2-3. With the bars out, a
-      # white ribbon hangs at the top left; D bookmarks the pages and it
-      # turns pink. Once the bars fade, the ribbon goes with them.
+      # white ribbon hangs at the top left. Clicking it bookmarks the pages
+      # (D does too): it turns pink, the bars stay out with the pointer on
+      # it, and the page does not turn. Once the bars fade, the ribbon goes
+      # with them.
       - key: left
       - move: [640, 400]
       - wait: {delay: 600ms}
       - shot: unmarked
-      - key: d
+      - move: ["${ribbon_x} - 1", "${top} + 14"]
+      - move: ["${ribbon_x}", "${top} + 16"]
       - wait: {delay: 300ms}
+      - click: ["${ribbon_x}", "${top} + 16"]
+      - wait: {delay: 500ms}
       - shot: marked
       - move: [900, 12]
       - wait: {delay: 6500ms}

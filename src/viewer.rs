@@ -914,10 +914,18 @@ impl Rosier {
         self.hover_seek(ix, Some(shown as f32), cx);
     }
 
-    /// The drag of an A-B mark of pane `ix` ended: the loop's span is said.
+    /// The drag of an A-B mark of pane `ix` ended: the loop's span is said,
+    /// and a playhead left outside it goes back to A. mpv loops only when
+    /// playback crosses B, so from past it the video played on to its end.
     pub(crate) fn ab_dropped(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.hover_seek(ix, None, cx);
         let Some((Some(a), Some(b))) = self.panes.get(ix).map(|p| p.ab) else { return };
+        if let Some(video) = &self.panes[ix].video {
+            let t = video.status().0;
+            if t < a || t > b {
+                video.seek_to(a);
+            }
+        }
         let text = i18n::tf("note.ab_loop", &[("a", crate::pane::clock(a)), ("b", crate::pane::clock(b))]);
         self.note_key(ix, text, cx);
     }

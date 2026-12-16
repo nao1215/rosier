@@ -783,6 +783,12 @@ pub(crate) mod tests {
         std::fs::write(&pdf, &data).unwrap();
         assert_eq!(pages(&pdf).unwrap(), ["0001.bmp", "0002.bmp"]);
         assert!(image::load_from_memory(&read(&pdf.join("0001.bmp")).unwrap()).is_ok());
+        // Starting at byte 1023, the last it may start at, it still is.
+        let mut edge = vec![b' '; 1023];
+        edge.extend(std::fs::read(&clean).unwrap());
+        let edge_pdf = d.path().join("edge.pdf");
+        std::fs::write(&edge_pdf, &edge).unwrap();
+        assert_eq!(pages(&edge_pdf).unwrap().len(), 2);
         // Past 1024 bytes it is not taken for a PDF.
         let mut far = vec![b' '; 1100];
         far.extend(std::fs::read(&clean).unwrap());

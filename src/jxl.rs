@@ -9,18 +9,20 @@
 /// Whether the JPEG XL `data` (a bare codestream or in its container) says
 /// it holds an animation. False for anything it cannot read.
 pub fn is_animated(data: &[u8]) -> bool {
-    codestream(data).and_then(animated).unwrap_or(false)
+    codestream(data).and_then(|cs| animated(&cs)).unwrap_or(false)
 }
 
-/// The start of the codestream: the file itself, or the first jxlc or jxlp
-/// box of a container.
-fn codestream(data: &[u8]) -> Option<&[u8]> {
+/// The start of the codestream: the file itself, or in a container the
+/// jxlc box, or the jxlp boxes' parts joined (an encoder may split the
+/// codestream anywhere, even inside its header).
+fn codestream(data: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
     if data.starts_with(&[0xff, 0x0a]) {
-        return Some(data);
+        return Some(data.into());
     }
     if !data.starts_with(&[0, 0, 0, 0x0c, b'J', b'X', b'L', b' ', 0x0d, 0x0a, 0x87, 0x0a]) {
         return None;
     }
+    let mut parts: Vec<u8> = Vec::new();
     let mut at = 0usize;
     while at + 8 <= data.len() {
         let size = u32::from_be_bytes(data[at..at + 4].try_into().ok()?) as usize;
@@ -31,17 +33,19 @@ fn codestream(data: &[u8]) -> Option<&[u8]> {
             s => (8, s),
         };
         if size < head {
-            return None;
+            break;
         }
-        let body = data.get(at + head..)?;
+        // The box as far as `data` holds it: a header needs only its start.
+        let body = data.get(at + head..at.saturating_add(size).min(data.len()))?;
         match kind {
-            b"jxlc" => return Some(body),
+            b"jxlc" => return Some(body.into()),
             // A part of the codestream, after its 4-byte index.
-            b"jxlp" => return body.get(4..),
-            _ => at = at.checked_add(size)?,
+            b"jxlp" => parts.extend_from_slice(body.get(4..)?),
+            _ => {}
         }
+        at = at.checked_add(size)?;
     }
-    None
+    (!parts.is_empty()).then_some(parts.into())
 }
 
 /// The have_animation bit of the codestream's ImageMetadata.
@@ -191,6 +195,12 @@ mod tests {
             [sig.as_slice(), &ftyp, &boxed(b"jxll", &[5]), &boxed(b"jxlp", &[[0, 0, 0, 0].as_slice(), &cs].concat())]
                 .concat();
         assert!(is_animated(&jxlp));
+        // The codestream in parts, split right after its signature, with a
+        // box between them: the parts read as one.
+        let part = |k: u32, b: &[u8]| boxed(b"jxlp", &[k.to_be_bytes().as_slice(), b].concat());
+        let split = [sig.as_slice(), &ftyp, &part(0, &cs[..2]), &boxed(b"Exif", &[0; 9]), &part(0x8000_0001, &cs[2..])]
+            .concat();
+        assert!(is_animated(&split));
     }
 
     #[test]

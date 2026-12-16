@@ -2411,6 +2411,46 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let clips = h._dir.0.join("Pictures/clips");
+    std::fs::create_dir_all(&clips).unwrap();
+    let clips = clips.canonicalize().unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), clips.join("a.webm"))
+        .unwrap();
+    h.update(|r, cx| r.folders_picked(Vec::new(), cx));
+    h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
+    h.keys("enter");
+    let dur = h.wait_for(|r| Some(r.panes[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
+    h.update(|r, cx| r.toggle_ab(0, cx));
+    // Paused at 80%, B dragged to half: mpv loops only when playback
+    // crosses B, so from past it the video would play on to its end.
+    let late = dur * 0.8;
+    h.wait_for(|r| {
+        let v = r.panes[0].video.as_ref()?;
+        v.set_paused(true);
+        v.seek_to(late);
+        ((v.status().0 - late).abs() < 0.05).then_some(())
+    })
+    .unwrap();
+    h.update(|r, cx| {
+        r.drag_ab(0, true, 0.5, cx);
+        r.ab_dropped(0, cx);
+    });
+    let (a, b) = h.read(|r| r.panes[0].ab);
+    let (a, b) = (a.unwrap(), b.unwrap());
+    h.wait_for(|r| {
+        let t = r.panes[0].video.as_ref()?.status().0;
+        (t >= a - 0.05 && t <= b + 0.05).then_some(())
+    })
+    .unwrap_or_else(|| panic!("the playhead stays past B ({a}..{b})"));
+}
+
+#[gpui::test]
 fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {
         eprintln!("libmpv not found: skipped");

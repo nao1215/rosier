@@ -35,7 +35,7 @@ pub fn decode(data: &[u8], max_long: u32) -> Result<Option<Animation>> {
 /// it is an animated GIF, WebP or PNG: what the viewer shows while the rest is
 /// decoded. Reads one frame past it to tell an animation from a still.
 pub fn first(data: &[u8], max_long: u32) -> Result<Option<(Bgra, (u32, u32))>> {
-    let Some(mut frames) = frames_of(data)? else { return Ok(None) };
+    let Some((mut frames, _)) = frames_of(data)? else { return Ok(None) };
     let Some(frame) = frames.next() else { return Ok(None) };
     let buf = frame?.into_buffer();
     if frames.next().is_none() {
@@ -46,37 +46,42 @@ pub fn first(data: &[u8], max_long: u32) -> Result<Option<(Bgra, (u32, u32))>> {
     Ok(Some((fit(b, max_long.min(full.0.max(full.1)))?, full)))
 }
 
-/// The frames of an animated GIF, WebP or PNG; None for other formats and
-/// for a still WebP or PNG.
-fn frames_of(data: &[u8]) -> Result<Option<image::Frames<'_>>> {
+/// The frames of an animated GIF, WebP or PNG, and the delay in ms under
+/// which a frame plays at 100 ms; None for other formats and for a still
+/// WebP or PNG.
+fn frames_of(data: &[u8]) -> Result<Option<(image::Frames<'_>, f64)>> {
     let cursor = Cursor::new(data);
     Ok(Some(match image::guess_format(data) {
-        Ok(image::ImageFormat::Gif) => image::codecs::gif::GifDecoder::new(cursor)?.into_frames(),
+        Ok(image::ImageFormat::Gif) => (image::codecs::gif::GifDecoder::new(cursor)?.into_frames(), GIF_FLOOR_MS),
         Ok(image::ImageFormat::WebP) => {
             let d = image::codecs::webp::WebPDecoder::new(cursor)?;
             if !d.has_animation() {
                 return Ok(None);
             }
-            d.into_frames()
+            (d.into_frames(), GIF_FLOOR_MS)
         }
         Ok(image::ImageFormat::Png) => {
+            use image::ImageDecoder as _;
             let d = image::codecs::png::PngDecoder::new(cursor)?;
-            if !d.is_apng()? {
+            let (w, h) = d.dimensions();
+            // The decoder keeps two canvases of the full size whatever the
+            // frames are fitted to: past the budget it shows as a still.
+            if w as usize * h as usize * 4 > BUDGET_BYTES || !d.is_apng()? {
                 return Ok(None);
             }
-            d.apng()?.into_frames()
+            (d.apng()?.into_frames(), APNG_FLOOR_MS)
         }
         _ => return Ok(None),
     }))
 }
 
 fn decode_within(data: &[u8], max_long: u32, budget: usize) -> Result<Option<Animation>> {
-    let Some(frames) = frames_of(data)? else { return Ok(None) };
+    let Some((frames, floor_ms)) = frames_of(data)? else { return Ok(None) };
     let mut out: Vec<(Bgra, Duration)> = Vec::new();
     let (mut long, mut bytes, mut full) = (max_long, 0, (0, 0));
     for frame in frames.take(MAX_FRAMES) {
         let frame = frame?;
-        let delay = shown_for(frame.delay());
+        let delay = shown_for(frame.delay(), floor_ms);
         let buf = frame.into_buffer();
         full = buf.dimensions();
         let b = Bgra::from_rgba(full.0, full.1, buf.into_raw());
@@ -99,12 +104,18 @@ fn decode_within(data: &[u8], max_long: u32, budget: usize) -> Result<Option<Ani
     Ok((out.len() > 1).then_some(Animation { frames: out, full }))
 }
 
-/// How long a frame shows. Like browsers, delays under 20 ms (often 0 in
-/// old GIFs) play at 100 ms.
-fn shown_for(delay: image::Delay) -> Duration {
+/// Delays under this many ms (often 0 in old GIFs) play at 100 ms, as in
+/// browsers.
+const GIF_FLOOR_MS: f64 = 20.0;
+/// The same for an animated PNG, which can hold shorter delays (16 ms for
+/// 60 frames a second): only 10 ms and under count as unset.
+const APNG_FLOOR_MS: f64 = 10.5;
+
+/// How long a frame shows: `delay`, or 100 ms when it is under `floor_ms`.
+fn shown_for(delay: image::Delay, floor_ms: f64) -> Duration {
     let (num, den) = delay.numer_denom_ms();
     let ms = num as f64 / den.max(1) as f64;
-    if ms < 20.0 { Duration::from_millis(100) } else { Duration::from_secs_f64(ms / 1000.0) }
+    if ms < floor_ms { Duration::from_millis(100) } else { Duration::from_secs_f64(ms / 1000.0) }
 }
 
 #[cfg(test)]
@@ -157,6 +168,28 @@ pub(crate) mod tests {
         assert_eq!(&a.frames[0].0.pixels[..4], &[255, 0, 0, 255], "red first");
         assert!(first(&apng(2, 40, 20, 50), 1000).unwrap().is_some());
         assert!(first(&apng(1, 40, 20, 50), 1000).unwrap().is_none(), "one frame is a still");
+        // A canvas past the budget (here 20000 x 12000, 960 MB a frame)
+        // is not decoded as an animation: the decoder would hold two.
+        let mut huge = apng(2, 8, 8, 50);
+        // The size in IHDR and in the first frame's fcTL (after a sequence
+        // number), each chunk's CRC taken again over its name and data.
+        let set_size = |png: &mut Vec<u8>, name: &[u8], at: usize| {
+            let start = png.windows(4).position(|w| w == name).unwrap();
+            let len = u32::from_be_bytes(png[start - 4..start].try_into().unwrap()) as usize;
+            png[start + 4 + at..start + 8 + at].copy_from_slice(&20_000u32.to_be_bytes());
+            png[start + 8 + at..start + 12 + at].copy_from_slice(&12_000u32.to_be_bytes());
+            let crc = !png[start..start + 4 + len].iter().fold(!0u32, |c, &b| {
+                (0..8).fold(c ^ b as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xedb8_8320 } else { c >> 1 })
+            });
+            png[start + 4 + len..start + 8 + len].copy_from_slice(&crc.to_be_bytes());
+        };
+        set_size(&mut huge, b"IHDR", 0);
+        set_size(&mut huge, b"fcTL", 4);
+        assert!(decode(&huge, 1000).unwrap().is_none());
+        assert!(first(&huge, 1000).unwrap().is_none());
+        // 60 frames a second, which a GIF cannot hold, plays as written.
+        let a = decode(&apng(2, 8, 8, 16), 1000).unwrap().unwrap();
+        assert_eq!(a.frames[0].1, Duration::from_millis(16));
     }
 
     #[test]
