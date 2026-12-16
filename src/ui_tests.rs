@@ -1759,6 +1759,38 @@ fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut Tes
     assert_eq!(h.read(|r| r.panes[0].page), 5);
 }
 
+/// The info panel shows the prompt an AI image generator wrote into a PNG.
+#[gpui::test]
+fn the_info_panel_reads_a_generated_pictures_prompt(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/ai");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("duck.png");
+    {
+        let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        let mut enc = png::Encoder::new(file, 8, 8);
+        enc.set_color(png::ColorType::Rgb);
+        enc.add_text_chunk(
+            "parameters".into(),
+            "photo of a duck\nNegative prompt: monochrome\nSteps: 15, Sampler: UniPC, Seed: 235284042".into(),
+        )
+        .unwrap();
+        enc.write_header().unwrap().write_image_data(&[90; 8 * 8 * 3]).unwrap();
+    }
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.keys("i");
+    let g = h
+        .wait_for(|r| r.panes[0].info.as_ref().filter(|(at, _)| *at == i).and_then(|(_, info)| info.generation.clone()))
+        .unwrap();
+    assert_eq!((g.tool, g.prompt.as_str()), ("AUTOMATIC1111", "photo of a duck"));
+    assert_eq!(g.negative.as_deref(), Some("monochrome"));
+    assert_eq!(g.settings.as_deref(), Some("Steps: 15, Sampler: UniPC, Seed: 235284042"));
+}
+
 /// Ctrl+R turns the picture on screen a quarter clockwise and keeps it in
 /// the library database, the file untouched; Ctrl+Shift+R turns it back.
 #[gpui::test]

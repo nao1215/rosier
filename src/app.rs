@@ -2064,7 +2064,14 @@ impl Rosier {
         let Some(e) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image) else { return };
         let path = e.path.clone();
         cx.spawn(async move |this, cx| {
-            let info = cx.background_executor().spawn(async move { crate::exif::info(&path) }).await;
+            let info = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut info = crate::exif::info(&path);
+                    info.generation = crate::ai_meta::read(&path);
+                    info
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = this.panes.get_mut(ix).filter(|p| p.current() == Some(i)) {
                     p.info = Some((i, info));

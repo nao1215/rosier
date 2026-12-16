@@ -7,6 +7,7 @@
     {"name": "pngsuite", "repo": "https://github.com/lunapaint/pngsuite", "commit": "8cd768dd0d0063195174d0d01cacbd5a7d1e5605", "paths": ["png"], "license": "PngSuite (free use with the copyright notice)"},
     {"name": "image-png", "repo": "https://github.com/image-rs/image-png", "commit": "6f79aaacd121e63c31290917a93052df807c29ac", "paths": ["tests"], "license": "Apache-2.0 OR MIT"},
     {"name": "jxl-testdata", "repo": "https://github.com/libjxl/testdata", "commit": "73695d303670c90e4d506ea89d9901b081385089", "paths": ["jxl"], "license": "CC-BY-4.0"},
-    {"name": "pdfjs", "repo": "https://github.com/mozilla/pdf.js", "commit": "79cabe3657648676ceaeb76d3677fd1abff73e77", "paths": ["test/pdfs"], "license": "Apache-2.0 (some test PDFs are third-party documents; used locally only)"}
+    {"name": "pdfjs", "repo": "https://github.com/mozilla/pdf.js", "commit": "79cabe3657648676ceaeb76d3677fd1abff73e77", "paths": ["test/pdfs"], "license": "Apache-2.0 (some test PDFs are third-party documents; used locally only)"},
+    {"name": "sd-parsers", "repo": "https://github.com/d3x-at/sd-parsers", "commit": "0949676c24a5bbaf26ef0aa8c362132b7b27cb5b", "paths": ["tests/resources"], "license": "MIT"}
   ]
 }

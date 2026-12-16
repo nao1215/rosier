@@ -1,5 +1,6 @@
 //! rosier: a fast viewer for large picture and video libraries.
 
+mod ai_meta;
 mod anim;
 mod app;
 mod archive;

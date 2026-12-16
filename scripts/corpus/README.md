@@ -37,3 +37,9 @@ JPEG XL files from stills against what ffprobe reads them as:
 ```sh
 ROSIER_JXL_PROBE_ROOT=$HOME/rosier-bench/corpus cargo test --release --features devtools -- --ignored jxl::
 ```
+
+Another reads the prompts in the AI-generated pictures of sd-parsers:
+
+```sh
+ROSIER_AI_META_ROOT=$HOME/rosier-bench/corpus/sd-parsers/tests/resources/parsers cargo test --release --features devtools -- --ignored ai_meta::
+```

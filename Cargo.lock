@@ -5402,6 +5402,7 @@ dependencies = [
  "rayon",
  "resvg 0.50.0",
  "rusqlite",
+ "serde_json",
  "sevenz-rust2",
  "sys-locale",
  "turbojpeg-sys",
