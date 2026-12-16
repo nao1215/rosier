@@ -624,6 +624,58 @@ impl Rosier {
             if !column && pane.has_motion {
                 root = root.child(self.live_chip(ix, cx));
             }
+            // A book's bookmark, as in Kindle: a ribbon hanging from the
+            // top edge of the pages, at the corner the book opens from (the
+            // left reading right to left). It shows with the bars only, so
+            // reading and a slideshow have the page to themselves: white
+            // with an outline, a click sets it; pink once set. Both let a
+            // little of the page through.
+            if pane.book.is_some() {
+                let marked = self.view_bookmarked(ix);
+                if self.bar_visible(ix) || self.controls_visible(ix) {
+                    let rtl = pane.layout.is_some_and(|l| l.rtl);
+                    // In vertical scroll, the column's top corner.
+                    let (left, right, top) = match self.strip_visible(ix).filter(|_| column) {
+                        Some((cw, _)) => (((w - cw) / 2.0).max(0.0), ((w + cw) / 2.0).min(w), 0.0),
+                        None => (
+                            layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
+                            layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
+                            layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
+                        ),
+                    };
+                    let x = if rtl { left + RIBBON_INSET } else { right - RIBBON_INSET - RIBBON_W };
+                    let tip = if marked { "bookmarks.remove" } else { "tip.bookmark" };
+                    let shape = |ic: Icon, color: gpui::Rgba| {
+                        icon(ic, RIBBON_H, color).w(px(RIBBON_W)).h(px(RIBBON_H)).absolute().top_0().left_0()
+                    };
+                    root = root.child(
+                        div()
+                            .id(SharedString::from(format!("ribbon-{ix}")))
+                            .absolute()
+                            .left(px(x))
+                            .top(px(top))
+                            .w(px(RIBBON_W))
+                            .h(px(RIBBON_H))
+                            .cursor_pointer()
+                            // Not occluded: that takes the hover from the
+                            // pane, whose bars (and this ribbon) then went
+                            // away before the click. The press and the click
+                            // stay here instead, so they turn no page.
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .tooltip(crate::ui::tip(t(tip)))
+                            .opacity(RIBBON_OPACITY)
+                            .when(marked, |d| d.child(shape(Icon::Ribbon, theme::accent())))
+                            .when(!marked, |d| {
+                                d.child(shape(Icon::Ribbon, gpui::rgba(0xffffffff)))
+                                    .child(shape(Icon::RibbonOutline, gpui::rgba(0x8a8a94ff)))
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_bookmark(ix, cx)
+                            })),
+                    );
+                }
+            }
         } else {
             // Can't open it: why, and which file (or, still loading, that).
             let body = match &pane.error {
@@ -670,6 +722,12 @@ impl Rosier {
         root.children(focused.then(focus_ring)).into_any_element()
     }
 }
+
+/// A bookmark ribbon's size, and how far in from the page's side it hangs.
+const RIBBON_W: f32 = 26.0;
+const RIBBON_H: f32 = 41.6;
+const RIBBON_INSET: f32 = 16.0;
+const RIBBON_OPACITY: f32 = 0.75;
 
 /// Whole wheel notches in `delta`, up (away from the user) positive. A
 /// mouse wheel reports lines, one notch each; a touchpad reports pixels,

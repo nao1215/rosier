@@ -880,6 +880,56 @@ impl Rosier {
         cx.notify();
     }
 
+    /// The A-B button of video pane `ix`: a loop over the whole video, its
+    /// ends A and B marks on the seek bar to drag in; pressed again, no
+    /// loop. Each press says what it did where the position note goes.
+    pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(video) = &p.video else { return };
+        let dur = video.status().1;
+        if dur <= 0.0 {
+            return;
+        }
+        p.ab = match p.ab {
+            (Some(_), Some(_)) => (None, None),
+            _ => (Some(0.0), Some(dur)),
+        };
+        video.set_ab(p.ab.0, p.ab.1);
+        let text = if p.ab.0.is_some() { i18n::t("note.ab_start") } else { i18n::t("note.ab_off") };
+        self.note_key(ix, text.to_string(), cx);
+        cx.notify();
+    }
+
+    /// Mark B (or A, `b` false) of video pane `ix`'s A-B loop dragged to
+    /// fraction `f` of the video; the seek bar's preview shows the frame
+    /// there.
+    pub(crate) fn drag_ab(&mut self, ix: usize, b: bool, f: f64, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        let (Some(a0), Some(b0), Some(video)) = (p.ab.0, p.ab.1, &p.video) else { return };
+        let dur = p.time.1.max(video.status().1);
+        let (a, b_) = crate::pane::drag_ab((a0, b0), b, f * dur, dur);
+        p.ab = (Some(a), Some(b_));
+        video.set_ab(p.ab.0, p.ab.1);
+        let shown = if b { b_ } else { a } / dur.max(f64::EPSILON);
+        self.hover_seek(ix, Some(shown as f32), cx);
+    }
+
+    /// The drag of an A-B mark of pane `ix` ended: the loop's span is said,
+    /// and a playhead left outside it goes back to A. mpv loops only when
+    /// playback crosses B, so from past it the video played on to its end.
+    pub(crate) fn ab_dropped(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.hover_seek(ix, None, cx);
+        let Some((Some(a), Some(b))) = self.panes.get(ix).map(|p| p.ab) else { return };
+        if let Some(video) = &self.panes[ix].video {
+            let t = video.status().0;
+            if t < a || t > b {
+                video.seek_to(a);
+            }
+        }
+        let text = i18n::tf("note.ab_loop", &[("a", crate::pane::clock(a)), ("b", crate::pane::clock(b))]);
+        self.note_key(ix, text, cx);
+    }
+
     /// Shows over pane `ix`, where the position note goes and for as long,
     /// what a key just did: "1.5×", "Volume 60", a subtitle's name.
     pub(crate) fn note_key(&mut self, ix: usize, text: String, cx: &mut Context<Self>) {
@@ -1038,6 +1088,145 @@ impl Rosier {
         let (b, _) = self.panes[ix].book.as_ref()?;
         let e = self.lib.entries.get(*b)?;
         self.lib.shifts.get(&e.path).filter(|s| (s.size, s.mtime, s.mtime_ns) == (e.size, e.mtime, e.mtime_ns))
+    }
+
+    /// The page of pane `ix`'s book a bookmark goes on: the first page of
+    /// the view or row on screen.
+    pub(crate) fn bookmark_page(&self, ix: usize) -> Option<usize> {
+        let p = self.panes.get(ix)?;
+        let (_, pages) = p.book.as_ref()?;
+        (p.page < pages.len()).then_some(p.page)
+    }
+
+    /// The bookmarked pages of pane `ix`'s book.
+    pub(crate) fn book_bookmarks(&self, ix: usize) -> Option<&std::collections::BTreeSet<usize>> {
+        let (b, _) = self.panes.get(ix)?.book.as_ref()?;
+        self.lib.bookmarks.get(&self.lib.entries.get(*b)?.path)
+    }
+
+    /// Whether a page on screen in pane `ix` is bookmarked.
+    pub(crate) fn view_bookmarked(&self, ix: usize) -> bool {
+        let (Some(marks), Some(p)) = (self.book_bookmarks(ix), self.panes.get(ix)) else { return false };
+        let (Some((_, pages)), Some(l)) = (&p.book, p.layout) else { return false };
+        let alone = self.alone(ix);
+        let shown = if l.vertical {
+            l.row_pages_in(p.page, pages.len(), &alone)
+        } else {
+            l.view_in(p.page, pages.len(), &alone)
+        };
+        shown.iter().any(|k| marks.contains(k))
+    }
+
+    /// D or the ribbon: bookmarks the page on screen in pane `ix`'s book, or
+    /// takes away the bookmark of the pages on screen.
+    pub(crate) fn toggle_bookmark(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(page) = self.bookmark_page(ix) else { return };
+        let Some((b, pages)) = self.panes[ix].book.clone() else { return };
+        let path = self.lib.entries[b].path.clone();
+        let shown: Vec<usize> = match self.panes[ix].layout {
+            Some(l) if l.vertical => l.row_pages_in(page, pages.len(), &self.alone(ix)),
+            Some(l) => l.view_in(page, pages.len(), &self.alone(ix)),
+            None => vec![page],
+        };
+        let marks = self.lib.bookmarks.entry(path.clone()).or_default();
+        let on_screen: Vec<usize> = shown.into_iter().filter(|k| marks.contains(k)).collect();
+        let changes: Vec<(usize, bool)> =
+            if on_screen.is_empty() { vec![(page, true)] } else { on_screen.into_iter().map(|k| (k, false)).collect() };
+        for &(k, on) in &changes {
+            if on {
+                marks.insert(k);
+            } else {
+                marks.remove(&k);
+            }
+        }
+        if marks.is_empty() {
+            self.lib.bookmarks.remove(&path);
+        }
+        // Written here and now (a row or two): written off the UI thread, a
+        // bookmark set and taken away in quick succession could land in
+        // the other order and come back after a restart.
+        if let Ok(conn) = db::open(&self.db_path) {
+            for (k, on) in changes {
+                let _ = db::set_bookmark(&conn, &path, k, on);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Takes the bookmark off page `page` of pane `ix`'s book.
+    pub(crate) fn remove_bookmark(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
+        let Some((b, _)) = self.panes.get(ix).and_then(|p| p.book.clone()) else { return };
+        let path = self.lib.entries[b].path.clone();
+        if let Some(marks) = self.lib.bookmarks.get_mut(&path) {
+            marks.remove(&page);
+            if marks.is_empty() {
+                self.lib.bookmarks.remove(&path);
+            }
+        }
+        if let Ok(conn) = db::open(&self.db_path) {
+            let _ = db::set_bookmark(&conn, &path, page, false);
+        }
+        cx.notify();
+    }
+
+    /// Goes to page `page` of pane `ix`'s book: the view or row holding it.
+    pub(crate) fn go_to_page(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get(ix) else { return };
+        let (Some((_, pages)), Some(l)) = (&p.book, p.layout) else { return };
+        let n = pages.len();
+        if page >= n {
+            return;
+        }
+        let start = if l.vertical {
+            let rows = l.rows_in(n, &self.alone(ix));
+            rows[rows.partition_point(|&r| r <= page).saturating_sub(1)]
+        } else {
+            l.view_start_in(page, &self.alone(ix))
+        };
+        let p = &mut self.panes[ix];
+        p.page = start;
+        p.scroll = 0.0;
+        // A slideshow stopped at the end of a column glides on from here.
+        p.glide_stopped = false;
+        self.load_current(ix, cx);
+        self.note_position(ix, None, cx);
+    }
+
+    /// The small picture of page `page` of pane `ix`'s book in the bookmark
+    /// list, once made.
+    pub(crate) fn bookmark_thumb(&self, ix: usize, page: usize) -> Option<Arc<RenderImage>> {
+        let (b, pages) = self.panes.get(ix)?.book.as_ref()?;
+        let path = self.lib.entries.get(*b)?.path.join(pages.get(page)?);
+        self.bookmark_thumbs.get(&path).cloned().flatten()
+    }
+
+    /// Makes the small pictures of pane `ix`'s bookmarked pages for the book
+    /// menu, off the UI thread.
+    pub(crate) fn make_bookmark_thumbs(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let marks: Vec<usize> = self.book_bookmarks(ix).map(|m| m.iter().copied().collect()).unwrap_or_default();
+        for page in marks {
+            self.make_bookmark_thumb(ix, page, cx);
+        }
+    }
+
+    fn make_bookmark_thumb(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
+        let Some((b, pages)) = self.panes.get(ix).and_then(|p| p.book.clone()) else { return };
+        let Some(name) = pages.get(page) else { return };
+        let entry = crate::book::page_entry(&self.lib.entries[b], name);
+        if self.bookmark_thumbs.contains_key(&entry.path) {
+            return;
+        }
+        self.bookmark_thumbs.insert(entry.path.clone(), None);
+        cx.spawn(async move |this, cx| {
+            let work = entry.clone();
+            let made = cx.background_executor().spawn(async move { crate::thumb::make(&work, 96).ok() }).await;
+            let image = made.and_then(crate::render_images::to_render_image);
+            let _ = this.update(cx, |this, cx| {
+                this.bookmark_thumbs.insert(entry.path, image);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Whether pane `ix`'s book has a page set alone.

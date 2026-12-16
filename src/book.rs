@@ -14,7 +14,7 @@ use anyhow::{Context as _, Result, bail};
 
 /// Pictures a page can be. Formats libmpv decodes (AVIF, HEIC, JPEG XL)
 /// are left out: it reads files, not bytes held in memory.
-const PAGE_EXTS: [&str; 7] = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif"];
+const PAGE_EXTS: [&str; 8] = ["jpg", "jpeg", "png", "apng", "gif", "webp", "bmp", "tif"];
 
 /// Pages larger than this are skipped rather than read into memory.
 const PAGE_MAX: u64 = 256 << 20;
@@ -770,6 +770,37 @@ pub(crate) mod tests {
 
     /// Archives as other tools write them: page names in Shift JIS from an
     /// old RAR, "\" between folders and Deflate in a 7z.
+    #[test]
+    fn a_pdf_with_bytes_before_its_header_is_still_a_pdf() {
+        // Readers look for "%PDF" in the first 1024 bytes; some writers put
+        // a line or a mail header first.
+        let d = dir();
+        let clean = d.path().join("clean.pdf");
+        pdf_of(&clean, 2);
+        let mut data = b"Some junk before the header\n\n".to_vec();
+        data.extend(std::fs::read(&clean).unwrap());
+        let pdf = d.path().join("junk.pdf");
+        std::fs::write(&pdf, &data).unwrap();
+        assert_eq!(pages(&pdf).unwrap(), ["0001.bmp", "0002.bmp"]);
+        assert!(image::load_from_memory(&read(&pdf.join("0001.bmp")).unwrap()).is_ok());
+        // Starting at byte 1023, the last it may start at, it still is.
+        let mut edge = vec![b' '; 1023];
+        edge.extend(std::fs::read(&clean).unwrap());
+        let edge_pdf = d.path().join("edge.pdf");
+        std::fs::write(&edge_pdf, &edge).unwrap();
+        assert_eq!(pages(&edge_pdf).unwrap().len(), 2);
+        // Past 1024 bytes it is not taken for a PDF.
+        let mut far = vec![b' '; 1100];
+        far.extend(std::fs::read(&clean).unwrap());
+        let far_pdf = d.path().join("far.pdf");
+        std::fs::write(&far_pdf, &far).unwrap();
+        assert!(pages(&far_pdf).is_err());
+        // A ZIP whose first file is a PDF stays a ZIP.
+        let zip = d.path().join("pdfs.cbz");
+        zip_of(&zip, &[("a.pdf", &std::fs::read(&clean).unwrap()), ("b.jpg", b"b")]);
+        assert_eq!(pages(&zip).unwrap(), ["a.pdf/0001.bmp", "a.pdf/0002.bmp", "b.jpg"]);
+    }
+
     #[test]
     fn archives_from_other_packers_read_every_page() {
         let d = dir();

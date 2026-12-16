@@ -1,0 +1,86 @@
+# Bookmarks in a book: with the bars out a ribbon hangs from the pages' top
+# corner, a click on it bookmarks them and it turns pink; the book menu lists
+# it with its page's picture, a click there goes back to it, and the book's
+# tile in the library carries a small bookmark.
+version: '1'
+vars_from: displays.kago-vars.yaml
+# The middle of the ribbon on pages 2-3: the pages are as tall as the window
+# under the title bar, so with no title bar (Wayland) they are wider and
+# start further left.
+vars:
+  ribbon_x: {x11: 161, wayland: 136, windows: 161, macos: 161}
+suite:
+  name: bookmarks
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/vol1.cbz
+      from: library/volumes/vol1.cbz
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: bookmarks
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      # Read right to left: Left turns to pages 2-3. With the bars out, a
+      # white ribbon hangs at the top left. Clicking it bookmarks the pages
+      # (D does too): it turns pink, the bars stay out with the pointer on
+      # it, and the page does not turn. Once the bars fade, the ribbon goes
+      # with them.
+      - key: left
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: unmarked
+      - move: ["${ribbon_x} - 1", "${top} + 14"]
+      - move: ["${ribbon_x}", "${top} + 16"]
+      - wait: {delay: 300ms}
+      - click: ["${ribbon_x}", "${top} + 16"]
+      # The pointer moves off the ribbon, whose tooltip shows in some runs
+      # and not others, and stays over the pages to keep the bars out.
+      - move: [640, 400]
+      - wait: {delay: 500ms}
+      - shot: marked
+      - move: [900, 12]
+      - wait: {delay: 6500ms}
+      - shot: bars-gone
+      # Back at the cover, the book menu lists the bookmark.
+      - key: home
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - click: [674, "${top} + 30"]
+      - wait: {delay: 1s}
+      - shot: menu
+      # Its row goes back to pages 2-3.
+      - click: [690, "${top} + 325"]
+      - move: [900, 12]
+      - wait: {delay: 6500ms}
+      - shot: jumped
+      # The library: the book's tile with a bookmark beside its page count.
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: tile

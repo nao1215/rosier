@@ -55,7 +55,7 @@ const PREVIEW_W: f32 = 168.0;
 /// What sits on the seek bar besides the position: the parts watched most,
 /// as a soft ridge just above it (one column per stretch, its height the
 /// share of the most watched), and a notch where each chapter starts.
-fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64) -> AnyElement {
+fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: (Option<f64>, Option<f64>)) -> AnyElement {
     let ridge = profile.map(|p| {
         div()
             .absolute()
@@ -78,7 +78,25 @@ fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64) -> AnyEleme
             .rounded_full()
             .bg(gpui::rgba(0x000000d0))
     });
-    div().absolute().top_0().left_0().size_full().children(ridge).children(notches).into_any_element()
+    // The A-B loop: its stretch of the track in pink (the marks to drag
+    // go over the track, see ab_marks).
+    let at = |t: f64| if dur > 0.0 { (t / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    let span = match ab {
+        (Some(a), Some(b)) if dur > 0.0 => Some(
+            div()
+                .absolute()
+                // Wider than the 4 px track it lies under, so it shows past
+                // the played part too.
+                .top(px(7.0))
+                .left(gpui::relative(at(a)))
+                .w(gpui::relative(at(b) - at(a)))
+                .h(px(10.0))
+                .rounded_full()
+                .bg(gpui::rgba(0xe8678fb0)),
+        ),
+        _ => None,
+    };
+    div().absolute().top_0().left_0().size_full().children(ridge).children(notches).children(span).into_any_element()
 }
 
 impl Rosier {
@@ -219,6 +237,29 @@ impl Rosier {
             core.push(self.seek_bar(ix, cx));
             core.push(
                 div().flex_none().w(px(52.0)).text_color(gpui::rgba(0xffffffb0)).child(clock(dur)).into_any_element(),
+            );
+            // A-B loop, right of the length: on (A and B marks on the seek
+            // bar to drag), then off. Lit while on.
+            let on = pane.ab.0.is_some();
+            core.push(
+                div()
+                    .id(("ab", ix))
+                    .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.ab"))))
+                    .flex_none()
+                    .h(px(28.0))
+                    .min_w(px(40.0))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_sm()
+                    .hover(|s| s.bg(gpui::rgba(0xffffff30)))
+                    .text_color(if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
+                    .child("A-B")
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_ab(ix, cx)))
+                    .into_any_element(),
             );
             // The speed: a button opening the speeds where there is room
             // (with the sound's controls), else only when it is not normal.
@@ -522,12 +563,19 @@ impl Rosier {
                 format!("seek-{ix}").into(),
                 if dur > 0.0 { pos / dur } else { 0.0 },
                 SliderStyle::on_glass(),
-                Some(seek_marks(pane.current().and_then(|i| self.lib.heat_profile(i)), &pane.chapters, dur)),
+                Some(seek_marks(pane.current().and_then(|i| self.lib.heat_profile(i)), &pane.chapters, dur, pane.ab)),
                 cx,
                 move |this, f| this.seek_pane(ix, f),
             ))
             .children(preview)
+            .children(match pane.ab {
+                (Some(a), Some(b)) if dur > 0.0 => Some(self.ab_marks(ix, (a / dur) as f32, (b / dur) as f32, cx)),
+                _ => None,
+            })
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                if this.slider_held.as_ref().is_some_and(|h| h.starts_with("ab-")) {
+                    return;
+                }
                 this.hover_seek(ix, Some(at(ev.position.x)), cx);
             }))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -544,6 +592,113 @@ impl Rosier {
                     cx.notify();
                 }
             }))
+            .into_any_element()
+    }
+
+    /// The A-B loop's ends over the seek bar of pane `ix`, at fractions `a`
+    /// and `b` of the video: a pink mark with its letter above, dragged
+    /// along the bar to set where the loop starts and ends.
+    fn ab_marks(&self, ix: usize, a: f32, b: f32, cx: &mut Context<Self>) -> AnyElement {
+        let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
+        let b1 = bounds.clone();
+        let view = cx.entity().downgrade();
+        let id = |end: bool| SharedString::from(format!("ab-{}-{ix}", if end { "b" } else { "a" }));
+        let mark = |end: bool, f: f32| {
+            let held = id(end);
+            div()
+                .id(held.clone())
+                .absolute()
+                .top(px(-12.0))
+                .left(gpui::relative(f))
+                .ml(px(-8.0))
+                .w(px(16.0))
+                .h(px(36.0))
+                .flex()
+                .flex_col()
+                .items_center()
+                .cursor_ew_resize()
+                .child(
+                    div()
+                        .h(px(12.0))
+                        .text_size(px(11.0))
+                        .line_height(px(12.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(gpui::white())
+                        .child(if end { "B" } else { "A" }),
+                )
+                .child(div().w(px(4.0)).h(px(18.0)).rounded_full().bg(theme::accent()))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        this.slider_held = Some(held.clone());
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+        };
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(
+                canvas(
+                    move |bb, _, _| b1.set(bb),
+                    // Held: followed over the whole window, as a slider is.
+                    move |_, _, window, _| {
+                        let v = view.clone();
+                        let b2 = bounds.clone();
+                        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                            if phase != gpui::DispatchPhase::Bubble {
+                                return;
+                            }
+                            let bb = b2.get();
+                            let f = crate::pane::fraction_at(
+                                f32::from(ev.position.x),
+                                f32::from(bb.origin.x),
+                                f32::from(bb.size.width),
+                            ) as f64;
+                            let _ = v.update(cx, |this, cx| {
+                                let Some(held) = this.slider_held.clone() else { return };
+                                let end = if held == format!("ab-a-{ix}") {
+                                    false
+                                } else if held == format!("ab-b-{ix}") {
+                                    true
+                                } else {
+                                    return;
+                                };
+                                if ev.pressed_button == Some(MouseButton::Left) {
+                                    this.drag_ab(ix, end, f, cx);
+                                } else {
+                                    this.slider_held = None;
+                                    this.ab_dropped(ix, cx);
+                                }
+                                cx.notify();
+                            });
+                        });
+                        let v = view.clone();
+                        window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
+                            if phase == gpui::DispatchPhase::Bubble && ev.button == MouseButton::Left {
+                                let _ = v.update(cx, |this, cx| {
+                                    if this
+                                        .slider_held
+                                        .as_ref()
+                                        .is_some_and(|h| h.starts_with("ab-") && h.ends_with(&format!("-{ix}")))
+                                    {
+                                        this.slider_held = None;
+                                        this.ab_dropped(ix, cx);
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+            .child(mark(false, a))
+            .child(mark(true, b))
             .into_any_element()
     }
 
@@ -764,10 +919,10 @@ impl Rosier {
 /// a video's speed and tracks), and favourite and stars. Prev, play, next,
 /// the position and a video's speaker always stay. Widths: buttons 36 px with
 /// their gap, the interval control 124, the stars at rest 44, the speed 44, a
-/// video's seek bar at least 120 with its times.
+/// video's seek bar at least 120 with its times, and the A-B button 44.
 pub(crate) fn bar_fits(is_video: bool, has_tracks: bool, w: f32) -> (bool, bool) {
     let room = w - 24.0;
-    let core = if is_video { 16.0 + 108.0 + 104.0 + 120.0 + 36.0 } else { 16.0 + 108.0 + 60.0 };
+    let core = if is_video { 16.0 + 108.0 + 104.0 + 120.0 + 36.0 + 44.0 } else { 16.0 + 108.0 + 60.0 };
     let marks = 36.0 + 44.0;
     let slides = if is_video { 72.0 } else { 124.0 + 108.0 };
     let sound = if is_video { 44.0 + if has_tracks { 36.0 } else { 0.0 } } else { 0.0 };
@@ -814,6 +969,9 @@ impl Rosier {
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         this.top_more = false;
                         this.toggle_menu(ev, ix, |r| &mut r.book_menu, cx);
+                        if this.book_menu == Some(ix) {
+                            this.make_bookmark_thumbs(ix, cx);
+                        }
                     }))
                     .into_any_element(),
             );
@@ -833,11 +991,12 @@ mod tests {
         assert_eq!(bar_fits(false, false, 640.0), (true, true));
         assert_eq!(bar_fits(false, false, 400.0), (false, true));
         assert_eq!(bar_fits(false, false, 250.0), (false, false));
-        // A video's bar is longer: at 600 its speed, tracks and slideshow go.
-        assert_eq!(bar_fits(true, true, 600.0), (false, true));
-        assert_eq!(bar_fits(true, true, 640.0), (true, true));
+        // A video's bar is longer (with the A-B button): at 660 its speed,
+        // tracks and slideshow go; at 684 all of it fits.
+        assert_eq!(bar_fits(true, true, 660.0), (false, true));
+        assert_eq!(bar_fits(true, true, 684.0), (true, true));
         assert_eq!(bar_fits(true, false, 900.0), (true, true));
-        assert_eq!(bar_fits(true, false, 420.0), (false, false));
+        assert_eq!(bar_fits(true, false, 464.0), (false, false));
         // The "…" button needs its room too: just wide enough for core and
         // marks without it is not enough with it.
         let core_and_marks = 16.0 + 108.0 + 60.0 + 36.0 + 44.0 + 24.0;

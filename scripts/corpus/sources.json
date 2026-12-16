@@ -1,0 +1,12 @@
+{
+  "_comment": "Public test files rosier is run over, each fetched at a fixed commit into a folder outside the repository (see fetch.py). None of them is copied into rosier: this only names them.",
+  "sources": [
+    {"name": "av1-avif", "repo": "https://github.com/AOMediaCodec/av1-avif", "commit": "bf4c18d1f3971069b75e87d6ee469790589f4f09", "paths": ["testFiles"], "license": "BSD-2-Clause"},
+    {"name": "jxl-conformance", "repo": "https://github.com/libjxl/conformance", "commit": "b1d0f990b03e57bf6d137c365cd5dc8b470b9191", "paths": ["testcases"], "license": "BSD-3-Clause"},
+    {"name": "exif-orientation", "repo": "https://github.com/recurser/exif-orientation-examples", "commit": "219294e144531b0c01247913cb58b6f5531b5081", "paths": ["."], "license": "MIT"},
+    {"name": "pngsuite", "repo": "https://github.com/lunapaint/pngsuite", "commit": "8cd768dd0d0063195174d0d01cacbd5a7d1e5605", "paths": ["png"], "license": "PngSuite (free use with the copyright notice)"},
+    {"name": "image-png", "repo": "https://github.com/image-rs/image-png", "commit": "6f79aaacd121e63c31290917a93052df807c29ac", "paths": ["tests"], "license": "Apache-2.0 OR MIT"},
+    {"name": "jxl-testdata", "repo": "https://github.com/libjxl/testdata", "commit": "73695d303670c90e4d506ea89d9901b081385089", "paths": ["jxl"], "license": "CC-BY-4.0"},
+    {"name": "pdfjs", "repo": "https://github.com/mozilla/pdf.js", "commit": "79cabe3657648676ceaeb76d3677fd1abff73e77", "paths": ["test/pdfs"], "license": "Apache-2.0 (some test PDFs are third-party documents; used locally only)"}
+  ]
+}

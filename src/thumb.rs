@@ -138,7 +138,7 @@ pub struct Decoded {
     /// The picture, or the first frame of an animation.
     pub image: Bgra,
     pub full: (u32, u32),
-    /// Every frame of an animated GIF or WebP and how long it shows; empty
+    /// Every frame of an animated GIF, WebP or PNG and how long it shows; empty
     /// for a still picture.
     pub frames: Vec<(Bgra, std::time::Duration)>,
     /// An animation of which only the first frame was decoded
@@ -183,7 +183,7 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
     decode_with(e, max_long, true)
 }
 
-/// Like `decode_image`, but an animated GIF or WebP gives only its first
+/// Like `decode_image`, but an animated GIF, WebP or PNG gives only its first
 /// frame, with `more` set: a hundred frames take a second to decode, and
 /// the first one can show long before.
 pub fn decode_first(e: &Entry, max_long: u32) -> Result<Decoded> {

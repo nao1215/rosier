@@ -560,6 +560,13 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
     // `Player::rotation`). HEIF plans apply their transforms in `vf`; any
     // other file is turned after rendering.
     opts.push(("video-rotate", "no"));
+    // An animated JPEG XL never opens with the demuxer FFmpeg picks for it
+    // (see crate::jxl); read whole, it gives its first frame.
+    if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("jxl"))
+        && crate::jxl::is_animated(&head_of(path, 64 << 10))
+    {
+        opts.push(("demuxer-lavf-format", "jpegxl_pipe"));
+    }
     if !plan.vf.is_empty() {
         opts.push(("vf", &plan.vf));
     }
@@ -608,6 +615,17 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         p.wait_event(Duration::from_millis(5));
     }
     bail!("timed out waiting for a frame")
+}
+
+/// The first `n` bytes of the file at `path` (fewer if it is shorter, none
+/// if it cannot be read).
+fn head_of(path: &Path, n: u64) -> Vec<u8> {
+    use std::io::Read as _;
+    let mut out = Vec::new();
+    if let Ok(f) = std::fs::File::open(path) {
+        let _ = f.take(n).read_to_end(&mut out);
+    }
+    out
 }
 
 /// Whether the FFmpeg that reports `version` puts a grid together itself:

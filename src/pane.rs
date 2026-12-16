@@ -145,6 +145,9 @@ pub struct Pane {
     pub volume: f64,
     /// Video playback speed (1 = normal); kept for the next video too.
     pub speed: f64,
+    /// The video's A-B loop: its start and end in seconds, while set. Kept
+    /// in memory only, for this video.
+    pub ab: (Option<f64>, Option<f64>),
     /// Bumped whenever the shown item changes, so late results are ignored.
     pub generation: u64,
     /// The generation whose picture is on screen: until it equals
@@ -343,6 +346,7 @@ impl Pane {
             time: (0.0, 0.0),
             volume: preferences.volume,
             speed: preferences.speed,
+            ab: (None, None),
             generation: next_generation(),
             shown_at: Instant::now(),
             shown_gen: 0,
@@ -456,6 +460,7 @@ impl Pane {
         gone.extend(self.motion_frame.take());
         self.error = None;
         self.time = (0.0, 0.0);
+        self.ab = (None, None);
         // A locked view keeps zoom and pan for the next picture; videos
         // always start fitted.
         if !self.lock_view || video_next {
@@ -1160,6 +1165,17 @@ pub fn preview_second(f: f32, dur: f64) -> f64 {
     ((f as f64 * dur / step).round() * step).min(dur - 0.5).max(0.0)
 }
 
+/// The shortest A-B loop the marks can be dragged to, in seconds.
+pub const AB_MIN: f64 = 0.5;
+
+/// End `b` (or start, `b` false) of the A-B loop `ab` of a video `dur` long
+/// dragged to `t` seconds: kept inside the video and `AB_MIN` from the
+/// other end.
+pub fn drag_ab(ab: (f64, f64), b: bool, t: f64, dur: f64) -> (f64, f64) {
+    let (a0, b0) = ab;
+    if b { (a0, t.min(dur).max(a0 + AB_MIN).min(dur)) } else { (t.max(0.0).min(b0 - AB_MIN).max(0.0), b0) }
+}
+
 pub fn clock(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
@@ -1743,6 +1759,47 @@ mod tests {
         let place = (0.0, 0.0, 1200.0, 800.0);
         assert_eq!(visible_part((120, 80), place, 1200.0, 800.0, 2.0, false).unwrap().1, (120, 80));
         assert_eq!(visible_part((120, 80), place, 1200.0, 800.0, 2.0, true).unwrap().1, (2400, 1600));
+    }
+
+    /// Any run of drags, either mark anywhere (past the other, before the
+    /// start, past the end), on videos long and shorter than `AB_MIN`:
+    /// A never passes B.
+    #[test]
+    fn the_ab_marks_never_cross() {
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for dur in [0.2, 0.5, 0.75, 1.0, 37.3, 7200.0] {
+            for _ in 0..2_000 {
+                let mut ab = (0.0, dur);
+                for _ in 0..50 {
+                    let b = next() < 0.5;
+                    // Up to half a video before the start and past the end.
+                    let t = (next() * 2.0 - 0.5) * dur;
+                    ab = drag_ab(ab, b, t, dur);
+                    let (a, bb) = ab;
+                    assert!(a >= 0.0 && bb <= dur && a <= bb, "dur {dur}: {ab:?}");
+                    if dur >= AB_MIN {
+                        assert!(bb - a >= AB_MIN - 1e-9, "dur {dur}: {ab:?} closer than AB_MIN");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_ab_marks_stay_inside_the_video_and_apart() {
+        let ab = (0.0, 60.0);
+        assert_eq!(drag_ab(ab, false, 12.0, 60.0), (12.0, 60.0));
+        assert_eq!(drag_ab(ab, true, 20.0, 60.0), (0.0, 20.0));
+        assert_eq!(drag_ab(ab, false, -3.0, 60.0), (0.0, 60.0), "not before the start");
+        assert_eq!(drag_ab(ab, true, 99.0, 60.0), (0.0, 60.0), "not past the end");
+        assert_eq!(drag_ab((10.0, 20.0), false, 25.0, 60.0), (19.5, 20.0), "A stops short of B");
+        assert_eq!(drag_ab((10.0, 20.0), true, 5.0, 60.0), (10.0, 10.5), "B stops short of A");
     }
 
     #[test]

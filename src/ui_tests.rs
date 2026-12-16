@@ -1464,6 +1464,58 @@ fn shift_b_past_wide_pages_moves_the_next_pair_in_both_panes(cx: &mut TestAppCon
     assert_eq!(h.read(|r| (r.panes[1].page, r.book_view(1).map(|v| v.0.len()))), (3, Some(1)), "pane 1: 3 alone");
 }
 
+/// D bookmarks the page on screen; the list goes back to it and takes it
+/// away, and the bookmark is kept in the database.
+#[gpui::test]
+fn d_bookmarks_a_page_and_the_list_goes_back_to_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(60, 90, image::Rgb([90, 90, 90]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
+        .unwrap();
+    let names: Vec<String> = (1..=6).map(|k| format!("{k:02}.png")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
+    let path = dir.join("vol.cbz");
+    crate::book::tests::zip_of(&path, &files);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    // 0 | 1-2 | 3-4 | 5: bookmark the spread 3-4 (its first page).
+    h.keys("left left");
+    assert_eq!(h.read(|r| r.panes[0].page), 3);
+    assert!(!h.read(|r| r.view_bookmarked(0)));
+    h.keys("d");
+    assert!(h.read(|r| r.view_bookmarked(0)));
+    let marks = |h: &mut Harness| h.read(|r| r.lib.bookmarks.get(&path).map(|m| m.iter().copied().collect::<Vec<_>>()));
+    assert_eq!(marks(&mut h), Some(vec![3]));
+    // Back at the cover, the list goes to it.
+    h.keys("home");
+    assert_eq!(h.read(|r| r.panes[0].page), 0);
+    h.update(|r, cx| r.make_bookmark_thumbs(0, cx));
+    assert!(h.wait_for(|r| r.bookmark_thumb(0, 3).map(|_| ())).is_some(), "the page's picture in the list");
+    h.update(|r, cx| r.go_to_page(0, 3, cx));
+    assert_eq!(h.read(|r| r.panes[0].page), 3);
+    // Kept in the database.
+    let db = h.read(|r| r.db_path.clone());
+    let saved = h.wait_for(|_| {
+        let conn = crate::db::open(&db).ok()?;
+        crate::db::bookmarks(&conn).ok()?.get(&path).filter(|m| m.contains(&3)).map(|_| ())
+    });
+    assert_eq!(saved, Some(()));
+    // D again on the bookmarked spread takes it away.
+    h.keys("d");
+    assert_eq!(marks(&mut h), None);
+    // The list's × takes a bookmark away too.
+    h.keys("d");
+    assert_eq!(marks(&mut h), Some(vec![3]));
+    h.update(|r, cx| r.remove_bookmark(0, 3, cx));
+    assert_eq!(marks(&mut h), None);
+}
+
 /// A page that cannot be read leaves the other page of its spread shown.
 #[gpui::test]
 fn a_broken_page_leaves_the_other_page_of_its_spread(cx: &mut TestAppContext) {
@@ -2312,6 +2364,90 @@ fn picture_in_picture_opens_and_closes(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].current()), h.read(|r| r.selected));
     h.keys("p");
     assert!(h.read(|r| r.pip.is_none()));
+}
+
+/// The A-B button puts a loop over the whole video, with A and B marks on
+/// the seek bar; dragged in, they set the loop's ends (kept apart and
+/// inside the video), and the button again takes the loop away.
+#[gpui::test]
+fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let clips = h._dir.0.join("Pictures/clips");
+    std::fs::create_dir_all(&clips).unwrap();
+    let clips = clips.canonicalize().unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), clips.join("a.webm"))
+        .unwrap();
+    h.update(|r, cx| r.folders_picked(Vec::new(), cx));
+    h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
+    h.keys("enter");
+    let dur = h.wait_for(|r| Some(r.panes[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
+    let note = |h: &mut Harness| h.read(|r| r.position_note(0)).unwrap_or_default();
+    h.update(|r, cx| r.toggle_ab(0, cx));
+    assert_eq!(h.read(|r| r.panes[0].ab), (Some(0.0), Some(dur)), "over the whole video");
+    assert_eq!(note(&mut h), "Drag A and B on the seek bar to set the loop");
+    // A dragged in to a quarter, B to three quarters.
+    h.update(|r, cx| {
+        r.drag_ab(0, false, 0.25, cx);
+        r.drag_ab(0, true, 0.75, cx);
+        r.ab_dropped(0, cx);
+    });
+    let (a, b) = h.read(|r| r.panes[0].ab);
+    assert!((a.unwrap() - dur * 0.25).abs() < 0.01 && (b.unwrap() - dur * 0.75).abs() < 0.01, "{a:?} {b:?}");
+    assert!(note(&mut h).starts_with("Loop 0:00 to "));
+    // B dragged past A stops short of it.
+    h.update(|r, cx| r.drag_ab(0, true, 0.0, cx));
+    let (a, b) = h.read(|r| r.panes[0].ab);
+    assert!((b.unwrap() - a.unwrap() - crate::pane::AB_MIN).abs() < 1e-9 || b.unwrap() >= dur);
+    h.update(|r, cx| r.toggle_ab(0, cx));
+    assert_eq!((h.read(|r| r.panes[0].ab), note(&mut h)), ((None, None), "Loop off".to_string()));
+    // A loop on, then another item: none.
+    h.update(|r, cx| r.toggle_ab(0, cx));
+    h.update(|r, cx| r.load_current(0, cx));
+    assert_eq!(h.read(|r| r.panes[0].ab), (None, None));
+}
+
+#[gpui::test]
+fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let clips = h._dir.0.join("Pictures/clips");
+    std::fs::create_dir_all(&clips).unwrap();
+    let clips = clips.canonicalize().unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), clips.join("a.webm"))
+        .unwrap();
+    h.update(|r, cx| r.folders_picked(Vec::new(), cx));
+    h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
+    h.keys("enter");
+    let dur = h.wait_for(|r| Some(r.panes[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
+    h.update(|r, cx| r.toggle_ab(0, cx));
+    // Paused at 80%, B dragged to half: mpv loops only when playback
+    // crosses B, so from past it the video would play on to its end.
+    let late = dur * 0.8;
+    h.wait_for(|r| {
+        let v = r.panes[0].video.as_ref()?;
+        v.set_paused(true);
+        v.seek_to(late);
+        ((v.status().0 - late).abs() < 0.05).then_some(())
+    })
+    .unwrap();
+    h.update(|r, cx| {
+        r.drag_ab(0, true, 0.5, cx);
+        r.ab_dropped(0, cx);
+    });
+    let (a, b) = h.read(|r| r.panes[0].ab);
+    let (a, b) = (a.unwrap(), b.unwrap());
+    h.wait_for(|r| {
+        let t = r.panes[0].video.as_ref()?.status().0;
+        (t >= a - 0.05 && t <= b + 0.05).then_some(())
+    })
+    .unwrap_or_else(|| panic!("the playhead stays past B ({a}..{b})"));
 }
 
 #[gpui::test]

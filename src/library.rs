@@ -234,6 +234,8 @@ pub struct Library {
     /// entry is shown one item at a time; a book with none, as a spread
     /// read right to left).
     pub layouts: HashMap<PathBuf, crate::book::Layout>,
+    /// Bookmarked pages, by book.
+    pub bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
     /// Pages set alone in a spread, by book.
     pub shifts: HashMap<PathBuf, BookShift>,
     /// Pages of each book, once counted (for the tiles).

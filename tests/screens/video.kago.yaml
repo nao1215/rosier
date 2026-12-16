@@ -81,3 +81,27 @@ scenarios:
       - wait: {delay: 300ms}
       - shot: help
       - key: esc
+  # The A-B button right of the length puts a loop over the whole video,
+  # with A and B marks on the seek bar; dragged in, they set where the loop
+  # starts and ends, shown pink on the bar. Pressed again, the loop goes.
+  - name: ab-loop
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - click: [852, 760]
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: ab-on
+      - drag: [397, 756, 500, 756]
+      - drag: [768, 756, 680, 756]
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: ab-dragged
+      - click: [852, 760]
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - shot: ab-off

@@ -94,3 +94,5 @@ gpui = { version = "0.2.2", features = ["test-support"] }
 # Writing the RAR and 7z books the tests read.
 rars = { version = "0.13.4", default-features = false, features = ["write", "cjk-names"] }
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress", "deflate"] }
+# Writing the animated PNGs the tests read (the image crate reads them only).
+png = "0.18"

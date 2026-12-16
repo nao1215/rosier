@@ -20,6 +20,8 @@ pub const APP_ICON_SMALL: [(u32, &[u8]); 2] =
 fn bytes(path: &str) -> Option<&'static [u8]> {
     Some(match path {
         "icons/book.svg" => include_bytes!("../assets/icons/book.svg"),
+        "icons/ribbon.svg" => include_bytes!("../assets/icons/ribbon.svg"),
+        "icons/ribbon-outline.svg" => include_bytes!("../assets/icons/ribbon-outline.svg"),
         "icons/captions.svg" => include_bytes!("../assets/icons/captions.svg"),
         "icons/check.svg" => include_bytes!("../assets/icons/check.svg"),
         "icons/chevron.svg" => include_bytes!("../assets/icons/chevron.svg"),
@@ -83,6 +85,8 @@ impl AssetSource for Assets {
 #[derive(Clone, Copy)]
 pub enum Icon {
     Book,
+    Ribbon,
+    RibbonOutline,
     Captions,
     Check,
     Chevron,
@@ -146,6 +150,8 @@ impl Icon {
             Icon::Grid => "icons/grid.svg",
             Icon::Eye => "icons/eye.svg",
             Icon::EyeOff => "icons/eye-off.svg",
+            Icon::Ribbon => "icons/ribbon.svg",
+            Icon::RibbonOutline => "icons/ribbon-outline.svg",
             Icon::Heart => "icons/heart.svg",
             Icon::HeartFill => "icons/heart-fill.svg",
             Icon::Help => "icons/help.svg",

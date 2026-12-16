@@ -252,6 +252,8 @@ pub struct Rosier {
     pub(crate) show_info: bool,
     counting_pages: bool,
     /// Pane whose book menu is open.
+    /// Small pictures of bookmarked pages for the book menu, by page path.
+    pub(crate) bookmark_thumbs: HashMap<PathBuf, Option<Arc<RenderImage>>>,
     pub(crate) book_menu: Option<usize>,
     /// Zooming or panning one pane does the same in the others showing a
     /// picture (Y, or the link in the toolbar), to compare them side by side.
@@ -450,6 +452,7 @@ impl Rosier {
             show_info: false,
             counting_pages: false,
             book_menu: None,
+            bookmark_thumbs: HashMap::new(),
             sync_view: false,
             reading_taken: false,
             picking_for: None,
@@ -2268,8 +2271,16 @@ impl Rosier {
     /// moved recently, or the user is dragging.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
         // An open menu keeps its controls up.
-        [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu, self.stars_open, self.vol_open, self.bar_more]
-            .contains(&Some(ix))
+        [
+            self.track_menu,
+            self.speed_menu,
+            self.fit_menu,
+            self.book_menu,
+            self.stars_open,
+            self.vol_open,
+            self.bar_more,
+        ]
+        .contains(&Some(ix))
             || self.top_more
             // The pointer resting on the filmstrip (it may be scrolling it).
             || self.strip_x.is_some() && self.hover_pane == Some(ix)

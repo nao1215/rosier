@@ -93,7 +93,7 @@ pub(crate) fn ext_lower(path: &Path) -> Option<String> {
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 pub(crate) fn open_with_extensions() -> Vec<&'static str> {
     let mut exts = JPEG.to_vec();
-    exts.extend(["png", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "cbz", "cbr", "cb7", "epub", "pdf"]);
+    exts.extend(["png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "cbz", "cbr", "cb7", "epub", "pdf"]);
     exts.extend(MPV_IMAGES);
     exts.extend(crate::formats::RAW);
     exts.extend(VIDEO);
@@ -103,7 +103,7 @@ pub(crate) fn open_with_extensions() -> Vec<&'static str> {
 pub fn kind_of(path: &Path) -> Option<Kind> {
     match ext_lower(path)?.as_str() {
         e if JPEG.contains(&e) => Some(Kind::Image),
-        "png" | "gif" | "webp" | "bmp" | "tif" | "tiff" => Some(Kind::Image),
+        "png" | "apng" | "gif" | "webp" | "bmp" | "tif" | "tiff" => Some(Kind::Image),
         e if MPV_IMAGES.contains(&e) => Some(Kind::Image),
         "svg" | "psd" => Some(Kind::Image),
         e if crate::formats::RAW.contains(&e) => Some(Kind::Image),
@@ -297,6 +297,18 @@ mod tests {
         assert_eq!(sorted.len(), exts.len(), "no extension twice");
     }
 
+    /// The Store package declares its "Open with" types itself: the same.
+    #[test]
+    fn the_store_package_opens_the_same_files() {
+        let manifest = include_str!("../packaging/windows/AppxManifest.xml.in");
+        let mut declared: Vec<String> =
+            manifest.split("<uap:FileType>.").skip(1).map(|rest| rest.split('<').next().unwrap().to_string()).collect();
+        let mut ours: Vec<String> = super::open_with_extensions().iter().map(|e| e.to_string()).collect();
+        declared.sort();
+        ours.sort();
+        assert_eq!(declared, ours);
+    }
+
     use super::natural_cmp;
     use std::cmp::Ordering::*;
     use std::path::Path;
@@ -377,7 +389,7 @@ mod tests {
     #[test]
     fn every_listed_extension_has_its_kind() {
         use super::{Kind, kind_of};
-        for e in ["jpg", "JPEG", "jpe", "jfif", "png", "tiff", "heic", "svg", "cr2"] {
+        for e in ["jpg", "JPEG", "jpe", "jfif", "png", "apng", "APNG", "tiff", "heic", "svg", "cr2"] {
             assert_eq!(kind_of(Path::new(&format!("a.{e}"))), Some(Kind::Image), "{e}");
         }
         for e in ["mp4", "MKV", "m2ts", "mts", "mpg", "mpeg", "3gp", "ogv", "ts"] {
