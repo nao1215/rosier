@@ -76,7 +76,7 @@ scenarios:
       - wait: {delay: 1s}
       - shot: menu
       # Its row goes back to pages 2-3.
-      - click: [690, "${top} + 357"]
+      - click: [690, "${top} + 402"]
       - move: [900, 12]
       - wait: {delay: 6500ms}
       - shot: jumped
