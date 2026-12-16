@@ -550,6 +550,9 @@ impl Rosier {
             .panes
             .iter()
             .map(|p| {
+                if p.opened_private {
+                    return None;
+                }
                 Some(PaneState {
                     source: p.source.clone()?,
                     file: self.current_path(p),
@@ -577,7 +580,8 @@ impl Rosier {
     }
 
     /// Ctrl+Shift+N: private mode on or off. Going in, what was noted so
-    /// far is saved first; coming out, the session is written again.
+    /// far is saved first. Coming out, a pane still showing what it opened
+    /// in private mode stays out of the record (see `Pane::opened_private`).
     pub(crate) fn toggle_private(&mut self, cx: &mut Context<Self>) {
         if !self.private {
             self.note_video_places();
@@ -585,9 +589,6 @@ impl Rosier {
             self.save_session();
         }
         self.private = !self.private;
-        if !self.private {
-            self.save_session();
-        }
         let text = i18n::t(if self.private { "note.private_on" } else { "note.private_off" }).to_string();
         match self.screen {
             Screen::Split => self.note_key(self.focused, text, cx),
@@ -762,6 +763,7 @@ impl Rosier {
                 // a jump (a seek) does not.
                 let last = p.time.0;
                 if !self.private
+                    && !p.opened_private
                     && (0.0..2.0).contains(&(pos - last))
                     && pos > last
                     && let Some(i) = p.current()
@@ -783,6 +785,7 @@ impl Rosier {
                 // point; that must not wipe the point.
                 if pos > 0.5
                     && !self.private
+                    && !p.opened_private
                     && let Some(i) = p.current()
                     && let Some((id, w)) = self.lib.record(i, pos, dur, now)
                 {
@@ -1031,7 +1034,7 @@ impl Rosier {
             return;
         }
         let now = now_secs();
-        for p in &self.panes {
+        for p in self.panes.iter().filter(|p| !p.opened_private) {
             let (Some(v), Some(i)) = (&p.video, p.current()) else { continue };
             let (pos, dur, _) = v.status();
             if pos > 0.5
@@ -1053,7 +1056,7 @@ impl Rosier {
         for ix in 0..self.panes.len() {
             let p = &self.panes[ix];
             let (Some((b, pages)), Some(l)) = (&p.book, p.layout) else { continue };
-            if !p.resumed {
+            if !p.resumed || p.opened_private {
                 continue;
             }
             let (b, n, page) = (*b, pages.len(), p.page);
@@ -2142,6 +2145,7 @@ impl Rosier {
             Msg::Ended => {
                 // Played to the end: next time it starts over.
                 if !self.private
+                    && !pane.opened_private
                     && let Some(i) = pane.current()
                     && let Some(d) = self.lib.duration(i)
                     && let Some((id, w)) = self.lib.record(i, d, d, now_secs())

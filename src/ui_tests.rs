@@ -1802,6 +1802,42 @@ fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     assert!(session.exists());
 }
 
+/// What a pane opened in private mode stays out of the record after the
+/// mode ends: back in the library, turning it off writes no session with
+/// that book, and turning it on again notes no page of it.
+#[gpui::test]
+fn a_pane_opened_in_private_mode_stays_private(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(60, 90, image::Rgb([80, 80, 80]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
+        .unwrap();
+    let names: Vec<String> = (1..=12).map(|k| format!("{k:02}.png")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
+    crate::book::tests::zip_of(&dir.join("secret.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("secret.cbz").canonicalize().ok()?)).unwrap();
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    h.keys("left");
+    h.keys("left");
+    h.keys("escape");
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| {
+        r.tick(cx);
+        r.save_session();
+    });
+    let session = h.read(|r| crate::session::file(&r.db_path));
+    let text = std::fs::read_to_string(&session).unwrap_or_default();
+    assert!(!text.contains("secret.cbz"), "{text}");
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), None);
+}
+
 /// The info panel shows the prompt an AI image generator wrote into a PNG.
 #[gpui::test]
 fn the_info_panel_reads_a_generated_pictures_prompt(cx: &mut TestAppContext) {

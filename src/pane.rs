@@ -243,6 +243,9 @@ pub struct Pane {
     /// Set by a step from one book to another (see `book_step`): whether it
     /// went round the list. Taken by the step's caller.
     pub went_round: Option<bool>,
+    /// The item on screen was opened in private mode: kept out of the
+    /// session and the history until the pane opens another outside it.
+    pub opened_private: bool,
     /// The picture on screen is a motion photo (Pixel, Samsung, iPhone Live).
     pub has_motion: bool,
     /// Its motion playing over the still, and the latest frame of it.
@@ -393,6 +396,7 @@ impl Pane {
             auto_step: false,
             auto_step_next: false,
             went_round: None,
+            opened_private: false,
             book_ready: Vec::new(),
             scroll: 0.0,
             strip: Vec::new(),
