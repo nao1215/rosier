@@ -8,7 +8,9 @@ vars_from: displays.kago-vars.yaml
 suite:
   name: tones
 app:
-  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  # The pictures are indexed where they are, not copied to the scenario's
+  # own folder: its name changes every run, and the info panel shows it.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/tones" > /dev/null && exec "${env:ROSIER_BIN}"'
   shell: true
   size: [1280, 800]
   timeout: 60s
@@ -24,10 +26,6 @@ app:
   fixtures:
     - path: data/session
       content: ''
-    - path: lib/a-sky.png
-      from: tones/sky.png
-    - path: lib/b-hdr.avif
-      from: tones/hdr.avif
   idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
   quit: {file: busy.quit, timeout: 10s}
 settling:
