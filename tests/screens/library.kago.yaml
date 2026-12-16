@@ -88,16 +88,20 @@ scenarios:
       - shot: videos-only
       - click: [158, "${top} + 34"]
       # Sort by size: the largest first, the button marked with a down arrow.
+      # A button grows to the left for its arrow, so the same point hits it
+      # again: the second click sorts the smallest first, the third turns
+      # sorting off (the list's own order, paths A to Z).
       - click: [1076, 772]
       - shot: sorted-by-size
-      # Sort by date taken (the Exif date, else the file time). A button
-      # grows to the left for its arrow, so the same point hits it again: the
-      # second click turns the sort to the oldest first, the third turns it
-      # off (the list's own order, paths A to Z).
+      - click: [1076, 772]
+      - shot: sorted-by-size-up
+      - click: [1076, 772]
+      # Sort by date taken (the Exif date, else the file time). The samples
+      # share one file time, so they stay in path order; the shot shows the
+      # button. Two more clicks turn it off.
       - click: [945, 772]
       - shot: sorted-by-taken
       - click: [945, 772]
-      - shot: sorted-by-taken-up
       - click: [945, 772]
       # The list's own order runs both ways too: the last path first, then
       # off again.
