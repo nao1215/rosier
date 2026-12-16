@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Bookmarks in books. D, or the ribbon at the top right of the pages, bookmarks the pages on screen; the ribbon stays pink while they are bookmarked, and pressing it again takes the bookmark away. The book menu lists the book's bookmarks with a small picture of each page: a click goes there, and × takes the bookmark away. A book with bookmarks shows a small pink bookmark on its tile.
 - In a two-page spread, a wide page (two printed pages scanned as one picture) shows alone, and the pages after it pair from the next one on. rosier reads the page sizes when it opens the book, so the pairs do not change while you read. In vertical scroll a wide page takes the width of both pages.
 - Shift+B, or "Shift pairs by one page" in the book menu, moves the pairs of a spread by one page from the pages on screen, for a book whose pairs come out of step, as after a missing page. rosier keeps this for each book until the file changes.
 - The mouse's back and forward side buttons go to the previous and next file or page.
