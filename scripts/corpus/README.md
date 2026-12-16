@@ -30,3 +30,10 @@ thin, and headers that claim far more pixels than their data holds.
 the slowest files, and the files whose result changed since the run before.
 It runs `rosier decode`, the decode the viewer and the tiles use. It does
 not draw the window.
+
+With the corpus fetched, an ignored test checks how rosier tells animated
+JPEG XL files from stills against what ffprobe reads them as:
+
+```sh
+ROSIER_JXL_PROBE_ROOT=$HOME/rosier-bench/corpus cargo test --release --features devtools -- --ignored jxl::
+```

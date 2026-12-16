@@ -93,7 +93,7 @@ pub(crate) fn ext_lower(path: &Path) -> Option<String> {
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 pub(crate) fn open_with_extensions() -> Vec<&'static str> {
     let mut exts = JPEG.to_vec();
-    exts.extend(["png", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "cbz", "cbr", "cb7", "epub", "pdf"]);
+    exts.extend(["png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "cbz", "cbr", "cb7", "epub", "pdf"]);
     exts.extend(MPV_IMAGES);
     exts.extend(crate::formats::RAW);
     exts.extend(VIDEO);
@@ -103,7 +103,7 @@ pub(crate) fn open_with_extensions() -> Vec<&'static str> {
 pub fn kind_of(path: &Path) -> Option<Kind> {
     match ext_lower(path)?.as_str() {
         e if JPEG.contains(&e) => Some(Kind::Image),
-        "png" | "gif" | "webp" | "bmp" | "tif" | "tiff" => Some(Kind::Image),
+        "png" | "apng" | "gif" | "webp" | "bmp" | "tif" | "tiff" => Some(Kind::Image),
         e if MPV_IMAGES.contains(&e) => Some(Kind::Image),
         "svg" | "psd" => Some(Kind::Image),
         e if crate::formats::RAW.contains(&e) => Some(Kind::Image),
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn every_listed_extension_has_its_kind() {
         use super::{Kind, kind_of};
-        for e in ["jpg", "JPEG", "jpe", "jfif", "png", "tiff", "heic", "svg", "cr2"] {
+        for e in ["jpg", "JPEG", "jpe", "jfif", "png", "apng", "APNG", "tiff", "heic", "svg", "cr2"] {
             assert_eq!(kind_of(Path::new(&format!("a.{e}"))), Some(Kind::Image), "{e}");
         }
         for e in ["mp4", "MKV", "m2ts", "mts", "mpg", "mpeg", "3gp", "ogv", "ts"] {

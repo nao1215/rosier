@@ -1,4 +1,4 @@
-//! Animated GIF and WebP: every frame, fitted to the viewer, with how long
+//! Animated GIF, WebP and PNG: every frame, fitted to the viewer, with how long
 //! each one shows. gpui plays a picture with several frames by itself.
 
 use std::io::Cursor;
@@ -18,21 +18,21 @@ const MAX_FRAMES: usize = 1000;
 /// Smallest long side an animation is shrunk to while fitting the budget.
 const MIN_LONG: u32 = 128;
 
-/// The frames of an animated GIF or WebP, and its full size.
+/// The frames of an animated GIF, WebP or PNG, and its full size.
 pub struct Animation {
     pub frames: Vec<(Bgra, Duration)>,
     pub full: (u32, u32),
 }
 
-/// Decodes every frame of `data` if it is an animated GIF or WebP, fitted
+/// Decodes every frame of `data` if it is an animated GIF, WebP or PNG, fitted
 /// so the longer side is at most `max_long`. None for other formats and for
-/// a GIF or WebP with a single frame.
+/// a file with a single frame.
 pub fn decode(data: &[u8], max_long: u32) -> Result<Option<Animation>> {
     decode_within(data, max_long, BUDGET_BYTES)
 }
 
 /// The first frame of `data`, fitted like `decode`, and the full size, if
-/// it is an animated GIF or WebP: what the viewer shows while the rest is
+/// it is an animated GIF, WebP or PNG: what the viewer shows while the rest is
 /// decoded. Reads one frame past it to tell an animation from a still.
 pub fn first(data: &[u8], max_long: u32) -> Result<Option<(Bgra, (u32, u32))>> {
     let Some(mut frames) = frames_of(data)? else { return Ok(None) };
@@ -46,8 +46,8 @@ pub fn first(data: &[u8], max_long: u32) -> Result<Option<(Bgra, (u32, u32))>> {
     Ok(Some((fit(b, max_long.min(full.0.max(full.1)))?, full)))
 }
 
-/// The frames of an animated GIF or WebP; None for other formats and for a
-/// still WebP.
+/// The frames of an animated GIF, WebP or PNG; None for other formats and
+/// for a still WebP or PNG.
 fn frames_of(data: &[u8]) -> Result<Option<image::Frames<'_>>> {
     let cursor = Cursor::new(data);
     Ok(Some(match image::guess_format(data) {
@@ -58,6 +58,13 @@ fn frames_of(data: &[u8]) -> Result<Option<image::Frames<'_>>> {
                 return Ok(None);
             }
             d.into_frames()
+        }
+        Ok(image::ImageFormat::Png) => {
+            let d = image::codecs::png::PngDecoder::new(cursor)?;
+            if !d.is_apng()? {
+                return Ok(None);
+            }
+            d.apng()?.into_frames()
         }
         _ => return Ok(None),
     }))
@@ -122,6 +129,34 @@ pub(crate) mod tests {
             }
         }
         out
+    }
+
+    /// An animated PNG of `n` frames of `w`x`h`, each `delay_ms` long.
+    pub fn apng(n: u8, w: u32, h: u32, delay_ms: u16) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, w, h);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_animated(n as u32, 0).unwrap();
+            enc.set_frame_delay(delay_ms, 1000).unwrap();
+            let mut wr = enc.write_header().unwrap();
+            for k in 0..n {
+                let px = [k.wrapping_mul(40), 0, 255 - k.wrapping_mul(40), 255];
+                wr.write_image_data(&px.repeat((w * h) as usize)).unwrap();
+            }
+            wr.finish().unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn an_animated_png_plays_and_a_still_png_does_not() {
+        let a = decode(&apng(3, 40, 20, 50), 1000).unwrap().unwrap();
+        assert_eq!((a.full, a.frames.len()), ((40, 20), 3));
+        assert!(a.frames.iter().all(|(_, d)| *d == Duration::from_millis(50)));
+        assert_eq!(&a.frames[0].0.pixels[..4], &[255, 0, 0, 255], "red first");
+        assert!(first(&apng(2, 40, 20, 50), 1000).unwrap().is_some());
+        assert!(first(&apng(1, 40, 20, 50), 1000).unwrap().is_none(), "one frame is a still");
     }
 
     #[test]

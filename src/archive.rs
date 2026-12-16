@@ -67,7 +67,7 @@ impl Archive {
     }
 
     fn from_source(mut src: Box<dyn Source>) -> Result<Self> {
-        let mut head = [0u8; 8];
+        let mut head = [0u8; PDF_HEADER_WITHIN];
         let n = read_head(&mut src, &mut head)?;
         let head = &head[..n];
         src.rewind()?;
@@ -102,9 +102,15 @@ impl Archive {
             let names = shown.into_iter().zip(stored).collect();
             return Ok(Self(Inner::SevenZ { reader: Box::new(reader), names, solid: None }));
         }
-        if head.starts_with(b"%PDF") {
+        // Readers take "%PDF" anywhere in the first 1024 bytes, and count
+        // the file's offsets from it: some writers put a line first. A ZIP
+        // that holds a PDF stored as is has one there too.
+        if !head.starts_with(b"PK")
+            && let Some(at) = head.windows(4).position(|w| w == b"%PDF")
+        {
             let mut data = Vec::new();
             src.read_to_end(&mut data)?;
+            data.drain(..at);
             let pages = hayro::hayro_syntax::Pdf::new(data.clone())
                 .map_err(|e| anyhow::anyhow!("not a readable PDF: {e:?}"))?
                 .pages()
@@ -226,6 +232,9 @@ fn unique(names: impl Iterator<Item = String>) -> Vec<String> {
 
 /// Reads up to `buf.len()` bytes from the start; a file shorter than that
 /// gives what it has.
+/// How far into a file its "%PDF" header may start.
+const PDF_HEADER_WITHIN: usize = 1024;
+
 fn read_head(src: &mut dyn Source, buf: &mut [u8]) -> Result<usize> {
     let mut n = 0;
     while n < buf.len() {

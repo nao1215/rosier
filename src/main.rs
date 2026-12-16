@@ -21,6 +21,7 @@ mod grid;
 mod heif;
 mod i18n;
 mod icc;
+mod jxl;
 mod keys;
 mod library;
 mod media;

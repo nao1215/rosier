@@ -104,7 +104,7 @@ mod imp {
         }
         e += &format!(
             "Exec=\"{}\" %F\nIcon=rosier\nTerminal=false\nCategories=Graphics;Viewer;Photography;\n\
-             MimeType=image/jpeg;image/png;image/webp;image/gif;video/mp4;video/x-matroska;video/webm;\n\
+             MimeType=image/jpeg;image/png;image/apng;image/webp;image/gif;video/mp4;video/x-matroska;video/webm;\n\
              StartupWMClass=rosier\n",
             exe.display()
         );

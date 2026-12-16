@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In a two-page spread, a wide page (two printed pages scanned as one picture) shows alone, and the pages after it pair from the next one on. rosier reads the page sizes when it opens the book, so the pairs do not change while you read. In vertical scroll a wide page takes the width of both pages.
 - Shift+B, or "Shift pairs by one page" in the book menu, moves the pairs of a spread by one page from the pages on screen, for a book whose pairs come out of step, as after a missing page. rosier keeps this for each book until the file changes.
 - The mouse's back and forward side buttons go to the previous and next file or page.
+- A-B loop for videos. The A-B button right of the video's length puts a pink span over the whole seek bar, with an A and a B mark at its ends: drag them in to set the part that repeats. The two marks cannot pass each other. A second click on the button ends the loop.
+- Animated PNG plays like an animated GIF, and files named .apng show in the library.
 
 - rosier reads RAR (CBR) and 7z (CB7) comic archives and PDFs as books, as it reads CBZ. A .cbr that is a ZIP inside, as many are, opens too. An archive that keeps several volumes as CBZ, CBR or CB7 files reads as one book, the volumes in name order. Archives with a password are not read.
 - Sorting runs both ways. Clicking a sort button sorts descending (the newest, largest or last name first), clicking it again sorts ascending, and a third click goes back to the list's own order. The button shows ↓ or ↑, and the direction is kept when rosier restarts.
@@ -25,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An animated JPEG XL opens (its first frame, as with other JPEG XL files). It waited 15 seconds and then showed "Can't read": libjxl, under the demuxer FFmpeg chose for an animation, failed on every packet and never gave up.
+- A PDF with a line or other bytes before its "%PDF" header opens as a book, as other readers open it. rosier looked for the header only at the very start, and tried such a file as a ZIP.
 - A picture opened from the library keeps going through the list the library showed after rosier restarts. rosier saved only the picture's folder, so after a restart the pane went through every file of that folder in name order: with Photos selected, the next file could be a video, and a sort by size or date was lost.
 - When rosier cannot read a video's length, it tries once more a second later. One failed read, for example on a file still being copied in or on a busy PC, left the tile without its length until the file changed again or rosier restarted.
 - A drag on the seek bar keeps following the pointer when it strays off the bar. Before, the knob stopped where the pointer left the bar, so a quick drag past an end stopped short of the start or the end of the video.
