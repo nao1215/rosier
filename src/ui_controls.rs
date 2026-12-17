@@ -55,7 +55,7 @@ const PREVIEW_W: f32 = 168.0;
 /// What sits on the seek bar besides the position: the parts watched most,
 /// as a soft ridge just above it (one column per stretch, its height the
 /// share of the most watched), and a notch where each chapter starts.
-fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: (Option<f64>, Option<f64>)) -> AnyElement {
+fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: Option<(f64, f64)>) -> AnyElement {
     let ridge = profile.map(|p| {
         div()
             .absolute()
@@ -82,7 +82,7 @@ fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: (Option
     // go over the track, see ab_marks).
     let at = |t: f64| if dur > 0.0 { (t / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let span = match ab {
-        (Some(a), Some(b)) if dur > 0.0 => Some(
+        Some((a, b)) if dur > 0.0 => Some(
             div()
                 .absolute()
                 // Wider than the 4 px track it lies under, so it shows past
@@ -240,7 +240,7 @@ impl Rosier {
             );
             // A-B loop, right of the length: on (A and B marks on the seek
             // bar to drag), then off. Lit while on.
-            let on = pane.ab.0.is_some();
+            let on = pane.ab.is_some();
             core.push(
                 div()
                     .id(("ab", ix))
@@ -569,7 +569,7 @@ impl Rosier {
             ))
             .children(preview)
             .children(match pane.ab {
-                (Some(a), Some(b)) if dur > 0.0 => Some(self.ab_marks(ix, (a / dur) as f32, (b / dur) as f32, cx)),
+                Some((a, b)) if dur > 0.0 => Some(self.ab_marks(ix, (a / dur) as f32, (b / dur) as f32, cx)),
                 _ => None,
             })
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {

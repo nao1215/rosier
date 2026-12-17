@@ -2937,7 +2937,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     let dur = h.wait_for(|r| Some(r.panes[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
     let note = |h: &mut Harness| h.read(|r| r.position_note(0)).unwrap_or_default();
     h.update(|r, cx| r.toggle_ab(0, cx));
-    assert_eq!(h.read(|r| r.panes[0].ab), (Some(0.0), Some(dur)), "over the whole video");
+    assert_eq!(h.read(|r| r.panes[0].ab), Some((0.0, dur)), "over the whole video");
     assert_eq!(note(&mut h), "Drag A and B on the seek bar to set the loop");
     // A dragged in to a quarter, B to three quarters.
     h.update(|r, cx| {
@@ -2945,15 +2945,15 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
         r.drag_ab(0, true, 0.75, cx);
         r.ab_dropped(0, cx);
     });
-    let (a, b) = h.read(|r| r.panes[0].ab);
-    assert!((a.unwrap() - dur * 0.25).abs() < 0.01 && (b.unwrap() - dur * 0.75).abs() < 0.01, "{a:?} {b:?}");
+    let (a, b) = h.read(|r| r.panes[0].ab).unwrap();
+    assert!((a - dur * 0.25).abs() < 0.01 && (b - dur * 0.75).abs() < 0.01, "{a:?} {b:?}");
     assert!(note(&mut h).starts_with("Loop 0:00 to "));
     // B dragged past A stops short of it.
     h.update(|r, cx| r.drag_ab(0, true, 0.0, cx));
-    let (a, b) = h.read(|r| r.panes[0].ab);
-    assert!((b.unwrap() - a.unwrap() - crate::pane::AB_MIN).abs() < 1e-9 || b.unwrap() >= dur);
+    let (a, b) = h.read(|r| r.panes[0].ab).unwrap();
+    assert!((b - a - crate::pane::AB_MIN).abs() < 1e-9 || b >= dur);
     h.update(|r, cx| r.toggle_ab(0, cx));
-    assert_eq!((h.read(|r| r.panes[0].ab), note(&mut h)), ((None, None), "Loop off".to_string()));
+    assert_eq!((h.read(|r| r.panes[0].ab), note(&mut h)), (None, "Loop off".to_string()));
     // A seek before A keeps the loop (playback comes to it); one past B,
     // where mpv would play on to the end, ends it.
     h.update(|r, cx| {
@@ -2964,17 +2964,17 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
         r.tick(cx);
     });
     h.update(|r, _| r.seek_pane(0, 0.1));
-    assert!(h.read(|r| r.panes[0].ab.1).is_some(), "kept before A");
+    assert!(h.read(|r| r.panes[0].ab).is_some(), "kept before A");
     h.update(|r, _| r.seek_pane(0, 0.9));
-    assert_eq!(h.read(|r| r.panes[0].ab), (None, None), "ended past B");
+    assert_eq!(h.read(|r| r.panes[0].ab), None, "ended past B");
     h.update(|r, cx| r.toggle_ab(0, cx));
     h.update(|r, _| r.seek_pane_by(0, dur));
-    assert_eq!(h.read(|r| r.panes[0].ab), (Some(0.0), Some(dur)), "the end is not past a B at the end");
+    assert_eq!(h.read(|r| r.panes[0].ab), Some((0.0, dur)), "the end is not past a B at the end");
     h.update(|r, cx| r.toggle_ab(0, cx));
     // A loop on, then another item: none.
     h.update(|r, cx| r.toggle_ab(0, cx));
     h.update(|r, cx| r.load_current(0, cx));
-    assert_eq!(h.read(|r| r.panes[0].ab), (None, None));
+    assert_eq!(h.read(|r| r.panes[0].ab), None);
 }
 
 #[gpui::test]
@@ -3008,8 +3008,7 @@ fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppCon
         r.drag_ab(0, true, 0.5, cx);
         r.ab_dropped(0, cx);
     });
-    let (a, b) = h.read(|r| r.panes[0].ab);
-    let (a, b) = (a.unwrap(), b.unwrap());
+    let (a, b) = h.read(|r| r.panes[0].ab).unwrap();
     h.wait_for(|r| {
         let t = r.panes[0].video.as_ref()?.status().0;
         (t >= a - 0.05 && t <= b + 0.05).then_some(())

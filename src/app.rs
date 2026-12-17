@@ -175,10 +175,6 @@ fn read_and_keep<T>(
 }
 
 /// The file pane `p` shows.
-fn pane_path(p: &Pane, lib: &Library) -> Option<PathBuf> {
-    p.current().and_then(|i| lib.path(i)).map(PathBuf::from)
-}
-
 /// A change to save: stars, a favorite, a file hidden or shown again.
 #[derive(Clone, Debug)]
 pub(crate) enum Mark {
@@ -1851,7 +1847,7 @@ impl Rosier {
                     if on && !keep.contains(&i) {
                         keep.push(i);
                     }
-                    keep.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect()
+                    keep
                 });
                 if self.refresh_pane_items(ix, cur, kept) {
                     self.panes[ix].shown = None;
@@ -2105,38 +2101,14 @@ impl Rosier {
     /// or for a list opened from the library the files of `kept` still
     /// there. The pane stays on `current`; when that is gone, on what took
     /// its place. Returns whether the pane now shows another file.
-    fn refresh_pane_items(&mut self, ix: usize, current: Option<PathBuf>, kept: Option<Vec<PathBuf>>) -> bool {
+    fn refresh_pane_items(&mut self, ix: usize, current: Option<PathBuf>, kept: Option<Vec<usize>>) -> bool {
         let Some(source) = self.panes[ix].source.clone() else { return false };
         let items = match kept {
-            Some(paths) if self.panes[ix].listed => paths.iter().filter_map(|p| self.lib.find(p)).collect(),
+            Some(items) if self.panes[ix].listed => items,
             _ => self.lib.items_for(&source),
         };
         let found = current.as_ref().and_then(|p| items.iter().position(|&k| self.lib.entries[k].path == *p));
-        let pane = &mut self.panes[ix];
-        let pos = found.unwrap_or(pane.pos).min(items.len().saturating_sub(1));
-        if pane.items != items {
-            pane.forget_shuffle_history();
-        }
-        pane.items = items;
-        pane.unshuffled = None;
-        // An open book's entry moved with it, or went.
-        if pane.book.is_some() {
-            match found {
-                Some(_) => pane.book.as_mut().unwrap().0 = pane.items[pos],
-                None => {
-                    pane.book = None;
-                    pane.wide = Arc::default();
-                }
-            }
-        }
-        if found.is_some() {
-            pane.pos = pos;
-            pane.upcoming_reset();
-            false
-        } else {
-            pane.jump(pos);
-            current.is_some()
-        }
+        self.panes[ix].replace_items(items, found, current.is_some())
     }
 
     /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the
@@ -2451,7 +2423,7 @@ impl Rosier {
                 {
                     return false;
                 }
-                let path = pane_path(&self.panes[ix], &self.lib);
+                let path = self.current_path(&self.panes[ix]);
                 self.panes[ix].error = Some(path.map_or_else(
                     || crate::pane::PaneError { reason: "pane.reason_format", name: None },
                     |p| crate::viewer::cannot_open(&p),

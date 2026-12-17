@@ -1169,12 +1169,9 @@ impl Rosier {
         if dur <= 0.0 {
             return;
         }
-        p.ab = match p.ab {
-            (Some(_), Some(_)) => (None, None),
-            _ => (Some(0.0), Some(dur)),
-        };
-        video.set_ab(p.ab.0, p.ab.1);
-        let text = if p.ab.0.is_some() { i18n::t("note.ab_start") } else { i18n::t("note.ab_off") };
+        p.ab = if p.ab.is_some() { None } else { Some((0.0, dur)) };
+        video.set_ab(p.ab);
+        let text = if p.ab.is_some() { i18n::t("note.ab_start") } else { i18n::t("note.ab_off") };
         self.note_key(ix, text.to_string(), cx);
         cx.notify();
     }
@@ -1184,11 +1181,11 @@ impl Rosier {
     /// there.
     pub(crate) fn drag_ab(&mut self, ix: usize, b: bool, f: f64, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        let (Some(a0), Some(b0), Some(video)) = (p.ab.0, p.ab.1, &p.video) else { return };
+        let (Some((a0, b0)), Some(video)) = (p.ab, &p.video) else { return };
         let dur = p.time.1.max(video.status().1);
         let (a, b_) = crate::pane::drag_ab((a0, b0), b, f * dur, dur);
-        p.ab = (Some(a), Some(b_));
-        video.set_ab(p.ab.0, p.ab.1);
+        p.ab = Some((a, b_));
+        video.set_ab(p.ab);
         let shown = if b { b_ } else { a } / dur.max(f64::EPSILON);
         self.hover_seek(ix, Some(shown as f32), cx);
     }
@@ -1198,7 +1195,7 @@ impl Rosier {
     /// playback crosses B, so from past it the video played on to its end.
     pub(crate) fn ab_dropped(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.hover_seek(ix, None, cx);
-        let Some((Some(a), Some(b))) = self.panes.get(ix).map(|p| p.ab) else { return };
+        let Some((a, b)) = self.panes.get(ix).and_then(|p| p.ab) else { return };
         if let Some(video) = &self.panes[ix].video {
             let t = video.status().0;
             if t < a || t > b {
