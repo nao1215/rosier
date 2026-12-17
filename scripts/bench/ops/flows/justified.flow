@@ -1,0 +1,16 @@
+# The justified grid over 200,000 pictures in 16 shapes. Starts justified,
+# so the first frame waits on nothing but the index; the sizes are read in
+# the background while the flow scrolls. The layout buttons sit left of the
+# sort buttons: square at 788, justified at 822.
+library @SHAPES@
+session justified 1
+startup startup.justified
+repeat 3
+  op justified.scroll-wheel wheel 640 400 4
+  op justified.page-down key Next
+  op justified.page-up key Prior
+end
+op justified.end key End
+op justified.home key Home
+op justified.to-square click 788 772
+op justified.to-justified click 822 772

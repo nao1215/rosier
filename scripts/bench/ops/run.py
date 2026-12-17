@@ -191,7 +191,7 @@ class Recording:
 
 def run_flow(binary, flow, library, output, timeout, shaders):
     output.mkdir(parents=True)
-    tokens = {"@LIB@": str(library / "small"), "@LARGE@": str(library / "large")}
+    tokens = {"@LIB@": str(library / "small"), "@LARGE@": str(library / "large"), "@SHAPES@": str(library / "shapes")}
     steps = parse_flow(flow.read_text())
     for row in steps:
         for i, word in enumerate(row):
