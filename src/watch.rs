@@ -110,6 +110,10 @@ fn relevant(e: &notify::Event, own: &[PathBuf]) -> bool {
     match e.kind {
         EventKind::Access(_) | EventKind::Other => false,
         EventKind::Remove(_) | EventKind::Modify(notify::event::ModifyKind::Name(_)) => true,
+        // A new folder: files written into it before its own watch was set
+        // up (an importer making an album and its pictures at once) report
+        // nothing, so the scan finds them.
+        EventKind::Create(notify::event::CreateKind::Folder) => true,
         _ => e.paths.iter().any(|p| crate::media::kind_of(p).is_some()),
     }
 }
@@ -158,6 +162,8 @@ mod tests {
         let ev = |kind, p: &str| notify::Event::new(kind).add_path(PathBuf::from(p));
         assert!(relevant(&ev(EventKind::Create(CreateKind::File), "/a/b.png"), &[]));
         assert!(!relevant(&ev(EventKind::Create(CreateKind::File), "/a/b.txt"), &[]));
+        // A new folder, whose first files may come before its own watch.
+        assert!(relevant(&ev(EventKind::Create(CreateKind::Folder), "/a/Album"), &[]));
         assert!(!relevant(&ev(EventKind::Access(AccessKind::Any), "/a/b.png"), &[]));
         assert!(relevant(&ev(EventKind::Remove(RemoveKind::Folder), "/a/old"), &[]));
     }

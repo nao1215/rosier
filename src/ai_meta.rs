@@ -60,17 +60,10 @@ fn png_text(path: &Path) -> Option<Vec<(String, String)>> {
     let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
     let mut reader = png::Decoder::new(file).read_info().ok()?;
     let wanted = |k: &str| KEYWORDS.contains(&k);
-    // Text chunks may also come after the image data, which `read_info`
-    // stops before: read through to the end when none came first.
-    let before = {
-        let info = reader.info();
-        info.uncompressed_latin1_text.iter().any(|t| wanted(&t.keyword))
-            || info.compressed_latin1_text.iter().any(|t| wanted(&t.keyword))
-            || info.utf8_text.iter().any(|t| wanted(&t.keyword))
-    };
-    if !before {
-        let _ = reader.finish();
-    }
+    // Text chunks may come after the image data too (NovelAI's Comment,
+    // after its Description), which `read_info` stops before: read to the
+    // end, so a prompt split around the image data is read whole.
+    let _ = reader.finish();
     let info = reader.info();
     let mut out: Vec<(String, String)> = info
         .uncompressed_latin1_text
@@ -359,7 +352,17 @@ mod tests {
         let at = png.len() - 12;
         png.splice(at..at, chunk);
         let path = std::env::temp_dir().join(format!("rosier-late-text-{}.png", std::process::id()));
-        std::fs::write(&path, png).unwrap();
+        std::fs::write(&path, &png).unwrap();
+        let g = read(&path);
+        assert_eq!(g.unwrap().prompt, "a fox");
+        // With another text chunk before the image data (right after the
+        // 8-byte signature and the 25-byte IHDR), the one after is read too.
+        let body = b"tEXtSoftware\0some tool".to_vec();
+        let mut chunk = ((body.len() - 4) as u32).to_be_bytes().to_vec();
+        chunk.extend(&body);
+        chunk.extend(crc32(&body).to_be_bytes());
+        png.splice(33..33, chunk);
+        std::fs::write(&path, &png).unwrap();
         let g = read(&path);
         let _ = std::fs::remove_file(&path);
         assert_eq!(g.unwrap().prompt, "a fox");

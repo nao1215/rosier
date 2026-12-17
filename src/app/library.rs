@@ -248,6 +248,9 @@ impl Rosier {
     pub(crate) fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
         self.hover_tile(None, 0, cx);
         let old_current: Vec<Option<PathBuf>> = self.panes.iter().map(|p| self.current_path(p)).collect();
+        // The file each pane is on, as it was, to tell one written over.
+        let old_wanted: Vec<Option<crate::media::Entry>> =
+            self.panes.iter().map(|p| p.current().and_then(|i| self.lib.entries.get(i)).cloned()).collect();
         let old_items: Vec<Option<Vec<PathBuf>>> = self
             .panes
             .iter()
@@ -281,12 +284,21 @@ impl Rosier {
         self.selected = old_selected.and_then(|p| self.lib.find(&p));
         let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
         let showed_something = old_current.iter().any(Option::is_some);
-        for (ix, (current, kept)) in old_current.into_iter().zip(old_items).enumerate() {
+        for (ix, ((current, kept), wanted)) in old_current.into_iter().zip(old_items).zip(old_wanted).enumerate() {
             let shown = self.panes[ix].shown.and_then(|i| old.get(i)).cloned();
             drop_images(self.panes[ix].clear_ready(), cx);
             let kept = kept.map(|paths| paths.iter().filter_map(|p| self.lib.find(p)).collect());
             let moved = self.refresh_pane_items(ix, current, kept);
             let p = &mut self.panes[ix];
+            // Its last file went (the other panes may still show theirs):
+            // the pane is empty, not left on that file's picture.
+            if p.source.is_some() && p.items.is_empty() {
+                let gone = p.take_images();
+                p.video = None;
+                p.source = None;
+                drop_images(gone, cx);
+                continue;
+            }
             p.shown = shown.as_ref().and_then(|e| self.lib.find(&e.path));
             // The info panel's details follow their file to its new place;
             // left at the old one, another file there showed them.
@@ -305,7 +317,13 @@ impl Rosier {
             // The file shown went: show what took its place. Otherwise the
             // pictures decoded ahead were dropped with the old list; the
             // next one is decoded again.
-            if moved || (rewritten && p.shown == p.current()) {
+            // A file that could not be opened (still being copied in, say)
+            // and is complete now: opened again.
+            let repaired = p.error.is_some()
+                && wanted.zip(p.current()).is_some_and(|(was, i)| {
+                    self.lib.entries[i].path == was.path && !self.lib.entries[i].same_version(&was)
+                });
+            if moved || repaired || (rewritten && p.shown == p.current()) {
                 p.shown = None;
                 self.load_current(ix, cx);
             } else if p.shown.is_some() {

@@ -476,12 +476,20 @@ pub fn header_shape(e: &Entry) -> Option<(u32, u32)> {
         return jpeg_shape(&e.path);
     }
     let ext = crate::media::ext_lower(&e.path)?;
-    // Formats whose header gives the size as shown. TIFF and WebP may carry
-    // an Exif orientation this would miss.
+    // Formats whose header gives the size; TIFF and WebP are left to their
+    // thumbnails. A PNG may carry an Exif orientation (eXIf), turned here as
+    // its picture is.
     if !["png", "apng", "gif", "bmp", "pbm", "pgm", "ppm", "pnm", "pam"].contains(&ext.as_str()) {
         return None;
     }
-    image::ImageReader::open(&e.path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()
+    use image::ImageDecoder as _;
+    let mut decoder = image::ImageReader::open(&e.path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    let (w, h) = decoder.dimensions();
+    let turned = decoder.orientation().is_ok_and(|o| {
+        use image::metadata::Orientation::*;
+        matches!(o, Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH)
+    });
+    Some(if turned { (h, w) } else { (w, h) })
 }
 
 /// A JPEG's width and height as shown, going from marker to marker and
@@ -921,6 +929,23 @@ mod orientation_tests {
         let png = dir.join("wide.png");
         image::RgbImage::new(90, 30).save(&png).unwrap();
         assert_eq!(header_shape(&entry(2, png.to_str().unwrap(), Kind::Image, 1, 1)), Some((90, 30)));
+        // A PNG whose eXIf chunk says "turn 90°": read standing.
+        let mut turned = Vec::new();
+        image::RgbImage::new(90, 30).write_to(&mut std::io::Cursor::new(&mut turned), image::ImageFormat::Png).unwrap();
+        let exif = crate::orient::tests::exif_jpeg(6, true);
+        let tiff = &exif[exif.windows(6).position(|w| w == b"Exif\0\0").unwrap() + 6..exif.len() - 6];
+        let mut body = b"eXIf".to_vec();
+        body.extend(tiff);
+        let crc = body.iter().fold(!0u32, |c, &b| {
+            (0..8).fold(c ^ u32::from(b), |c, _| if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 })
+        });
+        let mut chunk = ((body.len() - 4) as u32).to_be_bytes().to_vec();
+        chunk.extend(&body);
+        chunk.extend((!crc).to_be_bytes());
+        turned.splice(33..33, chunk);
+        let turned_png = dir.join("turned.png");
+        std::fs::write(&turned_png, turned).unwrap();
+        assert_eq!(header_shape(&entry(4, turned_png.to_str().unwrap(), Kind::Image, 1, 1)), Some((30, 90)));
         // TIFF may carry its own orientation: left to its thumbnail.
         let tif = dir.join("wide.tif");
         image::RgbImage::new(90, 30).save(&tif).unwrap();

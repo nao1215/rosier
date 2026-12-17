@@ -943,7 +943,7 @@ impl Pane {
     /// when playback crosses B, so from there the video played on to its
     /// end with the marks still showing. Before A is fine: playback comes
     /// to the loop.
-    fn leave_ab_past(&mut self, t: f64) {
+    pub(crate) fn leave_ab_past(&mut self, t: f64) {
         if let Some((_, b)) = self.ab
             && t > b
             && let Some(v) = &self.video

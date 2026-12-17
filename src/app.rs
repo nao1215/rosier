@@ -253,6 +253,10 @@ pub struct Rosier {
     reading_shapes: bool,
     /// Shapes came in since the justified rows were packed.
     reflow: bool,
+    /// When the justified rows were last packed again for shapes, and
+    /// whether a packing is already waiting for its turn.
+    last_reflow: Option<Instant>,
+    reflow_waiting: bool,
     /// The tile the last reflow kept in place.
     flow_anchor: Option<(usize, f32, f32)>,
     pub(crate) list: ListState,
@@ -487,6 +491,8 @@ impl Rosier {
             grid_w: 0.0,
             reading_shapes: false,
             reflow: false,
+            last_reflow: None,
+            reflow_waiting: false,
             flow_anchor: None,
             // Overdraw doubles as prefetch: rows this far past the screen are
             // laid out, so their thumbnails are requested early.
@@ -1301,6 +1307,32 @@ impl Rosier {
         .detach();
     }
 
+    /// Packs the justified rows again for shapes that came in, at most
+    /// twice a second: thumbnails arriving one per frame each packed 200,000
+    /// tiles on the UI thread. One late enough waits for the next turn.
+    fn reflow_soon(&mut self, cx: &mut Context<Self>) {
+        const EVERY: Duration = Duration::from_millis(500);
+        let since = self.last_reflow.map_or(EVERY, |t| t.elapsed());
+        if since >= EVERY {
+            self.rows_dirty = true;
+            self.reflow = true;
+            return;
+        }
+        if std::mem::replace(&mut self.reflow_waiting, true) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(EVERY - since).await;
+            let _ = this.update(cx, |this, cx| {
+                this.reflow_waiting = false;
+                this.rows_dirty = true;
+                this.reflow = true;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Switches the grid between square tiles and justified rows, keeping
     /// the tile at the screen's top left in view.
     pub(crate) fn toggle_justified(&mut self, cx: &mut Context<Self>) {
@@ -1544,14 +1576,23 @@ impl Rosier {
         // The width counts only for justified rows; square ones follow the
         // column count.
         let key = (self.cols, if self.justified { self.grid_w.round() as u32 } else { 0 }, self.justified);
+        let h = self.cell_w.max(1.0);
         if !self.rows_dirty && self.rows_key == key {
+            // The same columns at a new width: the tiles are wider, and
+            // where each lies (for the pointer) follows without packing the
+            // rows again or moving the list.
+            if !self.justified {
+                self.rows.set_pitch(h);
+            }
             return;
         }
-        let h = self.cell_w.max(1.0);
         // Justified rows packed again for shapes read or a new width keep
         // the tile at the screen's top left where it was.
         let reflow = self.justified && self.rows_key.2 && (self.reflow || self.rows_key.1 != key.1);
         self.reflow = false;
+        if reflow {
+            self.last_reflow = Some(Instant::now());
+        }
         if reflow && self.resize_anchor.is_none() && self.scroll_keep.is_none() && !self.rows.rows.is_empty() {
             // The same tile across a run of reflows while the screen stays
             // on its row: the one now at the top left may be an earlier one
@@ -1561,7 +1602,9 @@ impl Rosier {
             let kept = self.flow_anchor.filter(|a| {
                 now.is_some_and(|n| self.rows.row_of(n.0).is_some() && self.rows.row_of(n.0) == self.rows.row_of(a.0))
             });
-            self.resize_anchor = kept.or(now);
+            // That tile, at where the screen is on its row now: the user may
+            // have scrolled a little since the last reflow.
+            self.resize_anchor = kept.zip(now).map(|(k, n)| (k.0, n.1, n.2)).or(now);
             self.flow_anchor = self.resize_anchor;
         }
         self.rows = if self.justified {
@@ -1801,6 +1844,9 @@ impl Rosier {
         // (closed from the system, as on Windows).
         cx.on_app_quit(|this, _| {
             this.save_video_places();
+            // The session too: it is written every second, and a change
+            // made just before quitting (the file shown, the split) was lost.
+            this.save_session();
             async {}
         })
         .detach();
@@ -1971,8 +2017,7 @@ impl Rosier {
             && self.lib.learn_shape(d.i, wh)
             && self.justified
         {
-            self.rows_dirty = true;
-            self.reflow = true;
+            self.reflow_soon(cx);
         }
         // The selected tile's thumbnail is cached now: its backdrop can be made.
         if self.ambient_missing && self.ambient_for == Some(d.i) {
@@ -2367,8 +2412,8 @@ impl Rosier {
             return;
         }
         let Some(e) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image) else { return };
+        let read_from = e.clone();
         let path = e.path.clone();
-        let path_read = path.clone();
         cx.spawn(async move |this, cx| {
             let info = cx
                 .background_executor()
@@ -2379,9 +2424,11 @@ impl Rosier {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                // Read from that file: a rescan meanwhile may have put
-                // another one at the same place.
-                if this.lib.path(i) != Some(path_read.as_path()) {
+                // The file read, where it is now: a rescan meanwhile may
+                // have moved it, or found it written over (its details are
+                // then read again).
+                let Some(i) = this.lib.find(&read_from.path) else { return };
+                if !this.lib.entries[i].same_version(&read_from) {
                     return;
                 }
                 if let Some(p) = this.panes.get_mut(ix).filter(|p| p.current() == Some(i)) {
@@ -2440,10 +2487,16 @@ impl Rosier {
                     return false;
                 }
                 let path = self.current_path(&self.panes[ix]);
-                self.panes[ix].error = Some(path.map_or_else(
+                let p = &mut self.panes[ix];
+                p.error = Some(path.map_or_else(
                     || crate::pane::PaneError { reason: "pane.reason_format", name: None },
                     |p| crate::viewer::cannot_open(&p),
                 ));
+                // The player that failed goes: left in place, it kept a
+                // slideshow waiting on a video that never ends. The error
+                // shows for the slide's time, then the next item follows.
+                p.video = None;
+                p.shown_at = std::time::Instant::now();
                 cx.notify();
                 false
             }
@@ -2743,6 +2796,10 @@ impl Rosier {
             let last = self.panes.get(self.focused).and_then(|p| p.current());
             if let Some(i) = last.filter(|i| self.shown.contains(i)) {
                 self.select(i);
+                // Where the grid was when a rescan came is not where to go
+                // back to: the rebuild reveals the file chosen here.
+                self.resize_anchor = None;
+                self.scroll_keep = None;
             }
         }
         self.screen = Screen::Browse;
@@ -2765,6 +2822,7 @@ impl Rosier {
 impl Drop for Rosier {
     fn drop(&mut self) {
         self.save_video_places();
+        self.save_session();
     }
 }
 
