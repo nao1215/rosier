@@ -888,6 +888,7 @@ impl Pane {
         if let Some(v) = &self.video {
             v.seek(secs);
             self.time.0 = (pos + secs).clamp(0.0, dur.max(0.0));
+            self.leave_ab_past(self.time.0);
         }
     }
 
@@ -898,6 +899,21 @@ impl Pane {
         {
             v.seek_to(f * dur);
             self.time.0 = f * dur;
+            self.leave_ab_past(self.time.0);
+        }
+    }
+
+    /// A seek to `t`, past the A-B loop's B, ends the loop: mpv loops only
+    /// when playback crosses B, so from there the video played on to its
+    /// end with the marks still showing. Before A is fine: playback comes
+    /// to the loop.
+    fn leave_ab_past(&mut self, t: f64) {
+        if let (Some(_), Some(b)) = self.ab
+            && t > b
+            && let Some(v) = &self.video
+        {
+            self.ab = (None, None);
+            v.set_ab(None, None);
         }
     }
 

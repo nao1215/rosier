@@ -348,6 +348,13 @@ impl Rosier {
             let moved = self.refresh_pane_items(ix, current, kept);
             let p = &mut self.panes[ix];
             p.shown = shown.as_ref().and_then(|e| self.lib.find(&e.path));
+            // The info panel's details follow their file to its new place;
+            // left at the old one, another file there showed them.
+            p.info = p.info.take().and_then(|(i, info)| {
+                let was = old.get(i)?;
+                let k = self.lib.find(&was.path)?;
+                self.lib.entries[k].same_version(was).then_some((k, info))
+            });
             // The picture shown was written over (another size or time): the
             // new one shows. Not a video, which a recorder may still be
             // writing to: it would start over at every rescan.

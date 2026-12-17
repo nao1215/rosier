@@ -1572,6 +1572,74 @@ fn an_open_book_follows_its_file_when_the_library_changes(cx: &mut TestAppContex
     assert!(h.read(|r| r.strip_visible(0)).is_some(), "the column still draws");
 }
 
+/// Back in the library after files arrived while the viewer was open, the
+/// file the viewer showed last is the one selected, though every entry
+/// after the new file moved.
+#[gpui::test]
+fn the_library_selects_what_the_viewer_showed_after_a_rescan(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/esc");
+    std::fs::create_dir_all(&dir).unwrap();
+    picture(&dir.join("b.jpg"), 40, 40, 1);
+    picture(&dir.join("c.jpg"), 40, 40, 2);
+    let dir = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let b = h.wait_for(|r| r.lib.find(&dir.join("b.jpg"))).unwrap();
+    h.update(|r, cx| r.set_scope(Scope::Folder(dir.clone()), cx));
+    h.update(|r, cx| r.play_in_pane(0, b, cx));
+    assert!(h.wait_frame(0));
+    h.keys("right");
+    assert!(h.wait_frame(0));
+    let shown = h.read(|r| r.panes[0].current());
+    assert_eq!(h.name(shown), "c.jpg");
+    // A file that sorts first arrives: b and c move up one.
+    picture(&dir.join("a.jpg"), 40, 40, 3);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&dir.join("a.jpg"))).is_some());
+    h.update(|r, cx| r.go_browse(None, cx));
+    assert_eq!(h.selected_name(), "c.jpg");
+}
+
+/// In vertical scroll a last page several screens tall is not read through
+/// when its top reaches the top of the pane, only once the column is
+/// scrolled to its end.
+#[gpui::test]
+fn a_tall_last_page_is_read_through_only_at_its_end(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    let png = |w: u32, ht: u32| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(w, ht, image::Rgb([90, 90, 90]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let (short, tall) = (png(60, 90), png(60, 1200));
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::book::tests::zip_of(&dir.join("t.cbz"), &[("01.png", &short), ("02.png", &short), ("03.png", &tall)]);
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("t.cbz").canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    // Down a little at a time until the tall page's top is at the top.
+    for _ in 0..400 {
+        if h.read(|r| r.panes[0].page) == 2 {
+            break;
+        }
+        h.update(|r, cx| r.scroll_strip(0, 20.0, cx));
+    }
+    assert_eq!(h.read(|r| r.panes[0].page), 2);
+    assert!(!h.read(|r| r.strip_at_end(0)), "most of the page is below");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), Some(2), "not read through yet");
+    // At the end of the column: read through.
+    h.update(|r, cx| r.scroll_strip(0, 1.0e6, cx));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), None, "read through");
+}
+
 /// Another book opens at its cover, not at the page the last one was on.
 #[gpui::test]
 fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
@@ -1890,6 +1958,48 @@ fn the_info_panel_reads_a_generated_pictures_prompt(cx: &mut TestAppContext) {
     assert_eq!((g.tool, g.prompt.as_str()), ("AUTOMATIC1111", "photo of a duck"));
     assert_eq!(g.negative.as_deref(), Some("monochrome"));
     assert_eq!(g.settings.as_deref(), Some("Steps: 15, Sampler: UniPC, Seed: 235284042"));
+}
+
+/// A rescan that moves the files leaves each prompt with its own picture:
+/// the panel kept its details by place in the library, and the picture
+/// that came to that place showed (and copied) another one's prompt.
+#[gpui::test]
+fn prompts_stay_with_their_pictures_across_a_rescan(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/ai");
+    std::fs::create_dir_all(&dir).unwrap();
+    let png = |name: &str, prompt: &str| {
+        let file = std::io::BufWriter::new(std::fs::File::create(dir.join(name)).unwrap());
+        let mut enc = png::Encoder::new(file, 8, 8);
+        enc.set_color(png::ColorType::Rgb);
+        enc.add_text_chunk("parameters".into(), format!("{prompt}\nSteps: 15, Seed: 1")).unwrap();
+        enc.write_header().unwrap().write_image_data(&[90; 8 * 8 * 3]).unwrap();
+    };
+    png("b.png", "a bird");
+    png("c.png", "a cat");
+    let dir = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let c = h.wait_for(|r| r.lib.find(&dir.join("c.png"))).unwrap();
+    h.update(|r, cx| r.set_scope(Scope::Folder(dir.clone()), cx));
+    h.update(|r, cx| r.play_in_pane(0, c, cx));
+    assert!(h.wait_frame(0));
+    h.keys("i");
+    let prompt = |h: &mut Harness| {
+        h.wait_for(|r| {
+            let i = r.panes[0].current()?;
+            let (at, info) = r.panes[0].info.as_ref().filter(|(at, _)| *at == i)?;
+            Some((r.lib.path(*at)?.file_name()?.to_string_lossy().into_owned(), info.generation.clone()?.prompt))
+        })
+    };
+    assert_eq!(prompt(&mut h), Some(("c.png".into(), "a cat".into())));
+    // A picture that sorts first arrives; b takes the place c had.
+    png("a.png", "an ant");
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&dir.join("a.png"))).is_some());
+    assert_eq!(prompt(&mut h), Some(("c.png".into(), "a cat".into())), "still c's");
+    h.keys("left");
+    assert!(h.wait_frame(0));
+    assert_eq!(prompt(&mut h), Some(("b.png".into(), "a bird".into())));
 }
 
 /// Ctrl+R turns the picture on screen a quarter clockwise and keeps it in
@@ -2801,6 +2911,23 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     assert!((b.unwrap() - a.unwrap() - crate::pane::AB_MIN).abs() < 1e-9 || b.unwrap() >= dur);
     h.update(|r, cx| r.toggle_ab(0, cx));
     assert_eq!((h.read(|r| r.panes[0].ab), note(&mut h)), ((None, None), "Loop off".to_string()));
+    // A seek before A keeps the loop (playback comes to it); one past B,
+    // where mpv would play on to the end, ends it.
+    h.update(|r, cx| {
+        r.toggle_ab(0, cx);
+        r.drag_ab(0, false, 0.25, cx);
+        r.drag_ab(0, true, 0.5, cx);
+        r.ab_dropped(0, cx);
+        r.tick(cx);
+    });
+    h.update(|r, _| r.seek_pane(0, 0.1));
+    assert!(h.read(|r| r.panes[0].ab.1).is_some(), "kept before A");
+    h.update(|r, _| r.seek_pane(0, 0.9));
+    assert_eq!(h.read(|r| r.panes[0].ab), (None, None), "ended past B");
+    h.update(|r, cx| r.toggle_ab(0, cx));
+    h.update(|r, _| r.seek_pane_by(0, dur));
+    assert_eq!(h.read(|r| r.panes[0].ab), (Some(0.0), Some(dur)), "the end is not past a B at the end");
+    h.update(|r, cx| r.toggle_ab(0, cx));
     // A loop on, then another item: none.
     h.update(|r, cx| r.toggle_ab(0, cx));
     h.update(|r, cx| r.load_current(0, cx));

@@ -261,11 +261,7 @@ impl Rosier {
             (Screen::Split, "c" | "a") if self.panes[f].video.is_some() => {
                 self.cycle_track(f, if key == "a" { TrackKind::Audio } else { TrackKind::Sub }, cx)
             }
-            (Screen::Split, "]" | "[") => {
-                if let Some(v) = &self.panes[f].video {
-                    v.seek(if key == "]" { 10.0 } else { -10.0 });
-                }
-            }
+            (Screen::Split, "]" | "[") => self.panes[f].seek_by(if key == "]" { 10.0 } else { -10.0 }),
             _ => return,
         }
         cx.notify();
