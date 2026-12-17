@@ -996,7 +996,17 @@ impl Rosier {
                 // picture's color along the tile's edge (and differed from
                 // one Mesa build to the next). The tile clips the overscan.
                 let scale = ((tile_w + 4.0) / w).max((side + 4.0) / h);
-                img(image.clone()).w(px(w * scale)).h(px(h * scale)).flex_none().into_any_element()
+                let (iw, ih) = (w * scale, h * scale);
+                let pic = img(image.clone()).w(px(iw)).h(px(ih)).flex_none();
+                if self.justified {
+                    // Placed by hand in the middle: flex centering put a
+                    // picture taller than its tile at the top, cropping its
+                    // bottom only. (Square tiles overscan 4 px and keep
+                    // that, so their approved shots stay as they are.)
+                    pic.absolute().left(px((tile_w - iw) / 2.0)).top(px((side - ih) / 2.0)).into_any_element()
+                } else {
+                    pic.into_any_element()
+                }
             }
             None if self.thumbs.failed(i) => {
                 div().text_xs().text_color(theme::text_faint()).child(t("grid.unreadable")).into_any_element()
