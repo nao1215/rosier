@@ -602,7 +602,7 @@ impl Rosier {
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
         let b1 = bounds.clone();
         let view = cx.entity().downgrade();
-        let id = |end: bool| SharedString::from(format!("ab-{}-{ix}", if end { "b" } else { "a" }));
+        let id = move |end: bool| SharedString::from(format!("ab-{}-{ix}", if end { "b" } else { "a" }));
         let mark = |end: bool, f: f32| {
             let held = id(end);
             div()
@@ -646,52 +646,26 @@ impl Rosier {
                     move |bb, _, _| b1.set(bb),
                     // Held: followed over the whole window, as a slider is.
                     move |_, _, window, _| {
-                        let v = view.clone();
+                        let held = move |this: &Rosier| {
+                            this.slider_held.as_ref().is_some_and(|h| *h == id(false) || *h == id(true))
+                        };
                         let b2 = bounds.clone();
-                        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
-                            if phase != gpui::DispatchPhase::Bubble {
-                                return;
-                            }
-                            let bb = b2.get();
-                            let f = crate::pane::fraction_at(
-                                f32::from(ev.position.x),
-                                f32::from(bb.origin.x),
-                                f32::from(bb.size.width),
-                            ) as f64;
-                            let _ = v.update(cx, |this, cx| {
-                                let Some(held) = this.slider_held.clone() else { return };
-                                let end = if held == format!("ab-a-{ix}") {
-                                    false
-                                } else if held == format!("ab-b-{ix}") {
-                                    true
-                                } else {
-                                    return;
-                                };
-                                if ev.pressed_button == Some(MouseButton::Left) {
-                                    this.drag_ab(ix, end, f, cx);
-                                } else {
-                                    this.slider_held = None;
-                                    this.ab_dropped(ix, cx);
-                                }
-                                cx.notify();
-                            });
-                        });
-                        let v = view.clone();
-                        window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
-                            if phase == gpui::DispatchPhase::Bubble && ev.button == MouseButton::Left {
-                                let _ = v.update(cx, |this, cx| {
-                                    if this
-                                        .slider_held
-                                        .as_ref()
-                                        .is_some_and(|h| h.starts_with("ab-") && h.ends_with(&format!("-{ix}")))
-                                    {
-                                        this.slider_held = None;
-                                        this.ab_dropped(ix, cx);
-                                        cx.notify();
-                                    }
-                                });
-                            }
-                        });
+                        follow_drag(
+                            window,
+                            view.clone(),
+                            held,
+                            move |this, at, cx| {
+                                let bb = b2.get();
+                                let f = crate::pane::fraction_at(
+                                    f32::from(at.x),
+                                    f32::from(bb.origin.x),
+                                    f32::from(bb.size.width),
+                                ) as f64;
+                                let end = this.slider_held.as_ref() == Some(&id(true));
+                                this.drag_ab(ix, end, f, cx);
+                            },
+                            move |this, cx| this.ab_dropped(ix, cx),
+                        );
                     },
                 )
                 .absolute()
@@ -855,36 +829,16 @@ impl Rosier {
                     // and asking at each move whether this slider is held,
                     // also catches moves that come before the next frame.
                     move |_, _, window, _| {
-                        let v = view.clone();
-                        let up_id = held_id.clone();
-                        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
-                            if phase != gpui::DispatchPhase::Bubble {
-                                return;
-                            }
-                            let f = frac(&bounds, ev.position);
-                            let _ = v.update(cx, |this, cx| {
-                                if this.slider_held.as_ref() != Some(&held_id) {
-                                    return;
-                                }
-                                if ev.pressed_button == Some(MouseButton::Left) {
-                                    on_set(this, f);
-                                } else {
-                                    this.slider_held = None;
-                                }
-                                cx.notify();
-                            });
-                        });
-                        let v = view.clone();
-                        window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
-                            if phase == gpui::DispatchPhase::Bubble && ev.button == MouseButton::Left {
-                                let _ = v.update(cx, |this, cx| {
-                                    if this.slider_held.as_ref() == Some(&up_id) {
-                                        this.slider_held = None;
-                                        cx.notify();
-                                    }
-                                });
-                            }
-                        });
+                        let held_id = held_id.clone();
+                        let bounds = bounds.clone();
+                        let on_set = on_set.clone();
+                        follow_drag(
+                            window,
+                            view.clone(),
+                            move |this| this.slider_held.as_ref() == Some(&held_id),
+                            move |this, at, _| on_set(this, frac(&bounds, at)),
+                            |_, _| {},
+                        );
                     },
                 )
                 .absolute()
@@ -978,6 +932,50 @@ impl Rosier {
         }
         v
     }
+}
+
+/// Follows a drag held on a slider or an A-B mark over the whole window, so
+/// one that strays off it, or past its end, still sets it. Listening on
+/// every frame, and asking at each move whether it is `held`, also catches
+/// moves that come before the next frame. `on_move` gets where the pointer
+/// is while the left button is down; `on_release` runs once when it is let
+/// go (a button up, or a move with no button down).
+fn follow_drag(
+    window: &mut gpui::Window,
+    view: gpui::WeakEntity<Rosier>,
+    held: impl Fn(&Rosier) -> bool + Clone + 'static,
+    on_move: impl Fn(&mut Rosier, gpui::Point<Pixels>, &mut Context<Rosier>) + 'static,
+    on_release: impl Fn(&mut Rosier, &mut Context<Rosier>) + Clone + 'static,
+) {
+    let (v, held_now, release) = (view.clone(), held.clone(), on_release.clone());
+    window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+        if phase != gpui::DispatchPhase::Bubble {
+            return;
+        }
+        let _ = v.update(cx, |this, cx| {
+            if !held_now(this) {
+                return;
+            }
+            if ev.pressed_button == Some(MouseButton::Left) {
+                on_move(this, ev.position, cx);
+            } else {
+                this.slider_held = None;
+                release(this, cx);
+            }
+            cx.notify();
+        });
+    });
+    window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
+        if phase == gpui::DispatchPhase::Bubble && ev.button == MouseButton::Left {
+            let _ = view.update(cx, |this, cx| {
+                if held(this) {
+                    this.slider_held = None;
+                    on_release(this, cx);
+                    cx.notify();
+                }
+            });
+        }
+    });
 }
 
 #[cfg(test)]
