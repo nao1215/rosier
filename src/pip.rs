@@ -1,6 +1,8 @@
 //! Picture in picture: the whole split view (1, 2 or 4 panes) in a small
 //! window with no title bar or controls, kept above other windows.
 //!
+//! On Windows the window is made topmost, and on macOS it floats (both
+//! through the native window, which gpui does not offer for a normal one).
 //! Wayland lets no app put its own window above others. On KDE Plasma the
 //! window is pinned with a tiny KWin script (keep above, all desktops) loaded
 //! over D-Bus with `gdbus`; elsewhere the user can pin it from the window
@@ -305,6 +307,7 @@ pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Option<WindowHandle<PipView
                 // KWin finds this window by it (pin_on_kde): without it, PiP
                 // was not kept above the main window on KDE.
                 window.set_window_title(TITLE);
+                keep_above(window);
                 let view = cx.new(|cx| PipView::new(rosier, cx));
                 window.focus(&view.read(cx).focus);
                 view
@@ -313,6 +316,84 @@ pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Option<WindowHandle<PipView
         .ok()?;
     pin_on_kde();
     Some(handle)
+}
+
+/// Keeps the PiP window above the others on Windows and macOS: opened as a
+/// normal window, it went behind the main window as soon as that was
+/// clicked, such as from its own Library button.
+fn keep_above(window: &Window) {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        use raw_window_handle::RawWindowHandle;
+        let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else { return };
+        match handle.as_raw() {
+            #[cfg(windows)]
+            RawWindowHandle::Win32(h) => native::topmost(h.hwnd.get()),
+            #[cfg(target_os = "macos")]
+            RawWindowHandle::AppKit(h) => native::floating(h.ns_view.as_ptr()),
+            _ => {}
+        }
+    }
+    // Elsewhere: KDE is handled by pin_on_kde, other Wayland desktops let
+    // the user pin it.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = window;
+}
+
+#[cfg(windows)]
+mod native {
+    const HWND_TOPMOST: isize = -1;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    }
+
+    /// Puts the window in the topmost band, where it stays above windows
+    /// that are not, the main one included.
+    pub fn topmost(hwnd: isize) {
+        // SAFETY: hwnd is a live window gpui just made; the call changes
+        // only its place in the z order (no size, no move, no activation).
+        unsafe {
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod native {
+    use std::ffi::{c_char, c_void};
+
+    /// NSFloatingWindowLevel: above normal windows, as palettes and
+    /// picture in picture players are.
+    const FLOATING: isize = 3;
+
+    #[link(name = "objc")]
+    unsafe extern "C" {
+        fn sel_registerName(name: *const c_char) -> *const c_void;
+        fn objc_msgSend();
+    }
+
+    /// Raises the window holding `view` to the floating level.
+    pub fn floating(view: *mut c_void) {
+        // SAFETY: view is the NSView gpui just made for this window;
+        // objc_msgSend is called through the exact type of each message
+        // ([view window] returns an id, [window setLevel:] takes an
+        // NSInteger), as Apple requires.
+        unsafe {
+            let window_of: extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
+                std::mem::transmute(objc_msgSend as *const ());
+            let set_level: extern "C" fn(*mut c_void, *const c_void, isize) =
+                std::mem::transmute(objc_msgSend as *const ());
+            let window = window_of(view, sel_registerName(c"window".as_ptr()));
+            if !window.is_null() {
+                set_level(window, sel_registerName(c"setLevel:".as_ptr()), FLOATING);
+            }
+        }
+    }
 }
 
 /// Asks KWin to keep the PiP window above others and on every desktop.
