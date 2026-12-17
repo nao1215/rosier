@@ -24,7 +24,7 @@ fn is_page(name: &str) -> bool {
     // macOS adds "__MACOSX/._name" shadows to archives it makes.
     !lower.starts_with("__macosx/")
         && !lower.rsplit('/').next().is_some_and(|f| f.starts_with('.'))
-        && lower.rsplit_once('.').is_some_and(|(_, e)| PAGE_EXTS.contains(&e))
+        && lower.rsplit_once('.').is_some_and(|(_, e)| PAGE_EXTS.contains(&e) || crate::media::NETPBM.contains(&e))
 }
 
 use crate::archive::Archive;
@@ -626,6 +626,21 @@ pub(crate) mod tests {
             // BGRA: blue first.
             assert_eq!(dec.image.pixels[0] > 200, blue, "{half}");
         }
+    }
+
+    #[test]
+    fn netpbm_pages_are_pages_of_a_book() {
+        let d = dir();
+        // A 2 x 1 PPM: red, then green.
+        let ppm = b"P6\n2 1\n255\n\xff\x00\x00\x00\xff\x00".to_vec();
+        let book = d.path().join("n.cbz");
+        zip_of(&book, &[("01.ppm", &ppm), ("02.pgm", b"P5\n1 1\n255\n\x80")]);
+        assert_eq!(pages(&book).unwrap(), ["01.ppm", "02.pgm"]);
+        let entry = crate::media::entry(book.clone(), || std::fs::metadata(&book).ok()).unwrap();
+        let dec = crate::thumb::decode_image(&page_entry(&entry, "01.ppm"), 100).unwrap();
+        assert_eq!(dec.full, (2, 1));
+        // BGRA: the first pixel is red.
+        assert_eq!(&dec.image.pixels[..4], &[0, 0, 255, 255]);
     }
 
     #[test]

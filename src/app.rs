@@ -141,15 +141,10 @@ pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
     db_path.with_file_name("lang")
 }
 
-/// The first page of the last view of a book of `n` pages laid out as
-/// `l` (with the pages `alone` says stand alone): its last spread or page,
-/// or in vertical scroll its last row.
+/// The first page of the last spread or page of a book of `n` pages laid
+/// out as `l` (with the pages `alone` says stand alone).
 fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) -> usize {
-    if l.vertical {
-        l.rows_in(n, alone).last().copied().unwrap_or(0)
-    } else {
-        l.view_start_in(n.saturating_sub(1), alone)
-    }
+    l.view_start_in(n.saturating_sub(1), alone)
 }
 
 /// The file pane `p` shows.
@@ -280,6 +275,10 @@ pub struct Rosier {
     /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
     /// and the session is not written. Off at every start.
     pub(crate) private: bool,
+    /// The library list open when private mode came on: the session keeps
+    /// it, not a folder looked at in private mode, until the list is
+    /// changed with private mode off.
+    public_scope: Option<Scope>,
     /// Split pane waiting for the user to pick something in the grid.
     pub(crate) picking_for: Option<usize>,
 
@@ -485,6 +484,7 @@ impl Rosier {
             crop_margins: false,
             split_wide: false,
             private: false,
+            public_scope: None,
             reading_taken: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
@@ -586,7 +586,7 @@ impl Rosier {
             })
             .collect();
         Session {
-            scope: self.scope.clone(),
+            scope: self.public_scope.clone().unwrap_or_else(|| self.scope.clone()),
             kind: self.kind,
             sort: self.sort,
             sort_dir: self.sort_dir,
@@ -613,6 +613,9 @@ impl Rosier {
             self.note_video_places();
             self.save_watch();
             self.save_session();
+            // Kept from an earlier private spell if the list has not been
+            // changed in public since.
+            self.public_scope.get_or_insert_with(|| self.scope.clone());
         }
         self.private = !self.private;
         let text = i18n::t(if self.private { "note.private_on" } else { "note.private_off" }).to_string();
@@ -1090,14 +1093,14 @@ impl Rosier {
                 continue;
             }
             let (b, n, page) = (*b, pages.len(), p.page);
-            // In vertical scroll the column's end can leave a row before the
-            // last at the top: scrolled to the end, it was read through.
-            let last = if l.vertical && self.strip_at_end(ix) { page } else { book_last(l, n, &self.alone(ix)) };
-            // In the book's own page numbers (see Pane::page_orig). Whether
-            // it was read through is decided on the pages shown: on the first
-            // half of a wide last page, the book's last page is not read yet
-            // though it is the page shown.
-            let read = page >= last;
+            // In vertical scroll a book is read through when its column is
+            // scrolled to the end: that can leave a row before the last at
+            // the top, and a last page several screens tall at the top is
+            // not read yet. In the book's own page numbers (see
+            // Pane::page_orig). Otherwise it is decided on the pages shown:
+            // on the first half of a wide last page, the book's last page is
+            // not read yet though it is the page shown.
+            let read = if l.vertical { self.strip_at_end(ix) } else { page >= book_last(l, n, &self.alone(ix)) };
             let (page, n) = (p.orig_page(page), p.orig_count());
             let last = if read { page } else { usize::MAX };
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, now) {
@@ -1518,6 +1521,9 @@ impl Rosier {
     pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         if self.scope != scope {
             self.scope = scope;
+            if !self.private {
+                self.public_scope = None;
+            }
             // Files hidden or shown again on the last list leave it now.
             self.lib.lingering.clear();
             self.recompute_shown();
@@ -2362,6 +2368,7 @@ impl Rosier {
         }
         let Some(e) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image) else { return };
         let path = e.path.clone();
+        let path_read = path.clone();
         cx.spawn(async move |this, cx| {
             let info = cx
                 .background_executor()
@@ -2372,6 +2379,11 @@ impl Rosier {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                // Read from that file: a rescan meanwhile may have put
+                // another one at the same place.
+                if this.lib.path(i) != Some(path_read.as_path()) {
+                    return;
+                }
                 if let Some(p) = this.panes.get_mut(ix).filter(|p| p.current() == Some(i)) {
                     p.info = Some((i, info));
                     cx.notify();
@@ -2721,8 +2733,11 @@ impl Rosier {
             self.leave_player();
             // The selection moves to what the viewer showed last, when the
             // grid has it, so the library picks up where the viewer was.
+            // Asked of the list, not of the grid's rows: a rescan while the
+            // viewer was open moved the entries, and the rows are rebuilt
+            // (revealing the selection) only when the grid draws again.
             let last = self.panes.get(self.focused).and_then(|p| p.current());
-            if let Some(i) = last.filter(|&i| self.rows.row_of(i).is_some()) {
+            if let Some(i) = last.filter(|i| self.shown.contains(i)) {
                 self.select(i);
             }
         }

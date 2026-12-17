@@ -117,6 +117,12 @@ fn cache_path(e: &Entry, side: u32) -> PathBuf {
     let mut h = fnv1a(e.path.as_os_str().as_encoded_bytes(), 0xcbf29ce484222325);
     h = fnv1a(&e.size.to_le_bytes(), h);
     h = fnv1a(&e.mtime.to_le_bytes(), h);
+    // Pictures libmpv decodes (AVIF, HEIC, JPEG XL) are tone-mapped when
+    // HDR now: their thumbnails made before that, blown out, are made again
+    // once under a new name.
+    if e.kind == Kind::Image && e.decoded_by_mpv() {
+        h = fnv1a(b"tone-mapped", h);
+    }
     let name = format!("{h:016x}");
     cache_dir(side).join(&name[..2]).join(format!("{name}.jpg"))
 }
@@ -699,6 +705,22 @@ mod tests {
         assert_eq!((s.width, s.height), (2, 2));
         // The center 4x4 is half black, half white.
         assert!(s.pixels[0] < 128 && s.pixels[4] > 128);
+    }
+
+    #[test]
+    fn pictures_libmpv_decodes_have_thumbnails_apart_from_older_ones() {
+        let at = |p: &str| crate::library::tests::entry(1, p, Kind::Image, 10, 20);
+        let plain = |e: &Entry| {
+            let mut h = fnv1a(e.path.as_os_str().as_encoded_bytes(), 0xcbf29ce484222325);
+            h = fnv1a(&e.size.to_le_bytes(), h);
+            h = fnv1a(&e.mtime.to_le_bytes(), h);
+            format!("{h:016x}.jpg")
+        };
+        let name = |e: &Entry| cache_path(e, SQUARE_PX).file_name().unwrap().to_string_lossy().into_owned();
+        // A JPEG keeps the name its thumbnail always had.
+        assert_eq!(name(&at("/p/a.jpg")), plain(&at("/p/a.jpg")));
+        // An AVIF's, made before HDR was tone-mapped, is not reused.
+        assert_ne!(name(&at("/p/a.avif")), plain(&at("/p/a.avif")));
     }
 
     #[test]
