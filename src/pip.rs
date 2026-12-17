@@ -322,7 +322,9 @@ pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Option<WindowHandle<PipView
 /// normal window, it went behind the main window as soon as that was
 /// clicked, such as from its own Library button.
 fn keep_above(window: &Window) {
-    #[cfg(any(windows, target_os = "macos"))]
+    // gpui's test windows panic on window_handle; the E2E pip scenario
+    // checks this on real windows.
+    #[cfg(all(any(windows, target_os = "macos"), not(test)))]
     {
         use raw_window_handle::RawWindowHandle;
         let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else { return };
@@ -336,11 +338,11 @@ fn keep_above(window: &Window) {
     }
     // Elsewhere: KDE is handled by pin_on_kde, other Wayland desktops let
     // the user pin it.
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(any(not(any(windows, target_os = "macos")), test))]
     let _ = window;
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
 mod native {
     const HWND_TOPMOST: isize = -1;
     const SWP_NOSIZE: u32 = 0x0001;
@@ -363,7 +365,7 @@ mod native {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(test)))]
 mod native {
     use std::ffi::{c_char, c_void};
 
