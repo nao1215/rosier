@@ -620,10 +620,7 @@ impl Rosier {
         }
         self.panes[ix].turning = Some(entry.path.clone());
         let q = crate::turn::turn(&entry.path, quarters);
-        // Written at once, in order, as a bookmark is.
-        if let Ok(conn) = db::open(&self.db_path) {
-            let _ = db::set_turn(&conn, &entry.path, q);
-        }
+        self.save(crate::app::Mark::Turn(entry.path.clone(), q));
         crate::thumb::forget(&entry);
         // A quarter turn swaps its sides in the justified grid.
         self.rows_dirty = true;
@@ -1446,14 +1443,9 @@ impl Rosier {
         if marks.is_empty() {
             self.lib.bookmarks.remove(&path);
         }
-        // Written here and now (a row or two): written off the UI thread, a
-        // bookmark set and taken away in quick succession could land in
-        // the other order and come back after a restart.
-        if let Ok(conn) = db::open(&self.db_path) {
-            for (k, on) in changes {
-                let _ = db::set_bookmark(&conn, &path, k, on);
-            }
-        }
+        // Through the one writer: in order, so a bookmark set and taken
+        // away in quick succession does not come back after a restart.
+        self.save(crate::app::Mark::Bookmarks(path, changes));
         cx.notify();
     }
 
@@ -1467,9 +1459,7 @@ impl Rosier {
                 self.lib.bookmarks.remove(&path);
             }
         }
-        if let Ok(conn) = db::open(&self.db_path) {
-            let _ = db::set_bookmark(&conn, &path, page, false);
-        }
+        self.save(crate::app::Mark::Bookmarks(path, vec![(page, false)]));
         cx.notify();
     }
 
@@ -1612,14 +1602,7 @@ impl Rosier {
                 self.load_current(k, cx);
             }
         }
-        let db_path = self.db_path.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = db::open(&db_path) {
-                    let _ = db::set_shift(&conn, &path, &shift);
-                }
-            })
-            .detach();
+        self.save(crate::app::Mark::Shift(path, shift));
         self.load_current(ix, cx);
     }
 
@@ -1838,14 +1821,7 @@ impl Rosier {
             self.split_book(ix);
         }
         let bits = layout.map(crate::book::Layout::to_bits);
-        let db_path = self.db_path.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = db::open(&db_path) {
-                    let _ = db::set_layout(&conn, &key, bits);
-                }
-            })
-            .detach();
+        self.save(crate::app::Mark::Layout(key, bits));
         self.load_current(ix, cx);
     }
 

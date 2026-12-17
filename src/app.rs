@@ -185,6 +185,14 @@ pub(crate) enum Mark {
     Watch(i64, db::Watch),
     /// Which parts of a video were watched, and for how long.
     Heat(i64, Vec<f32>),
+    /// A picture turned by the user, in quarters (0: as the file has it).
+    Turn(PathBuf, u8),
+    /// Pages of a book bookmarked (true) or not any more, in one change.
+    Bookmarks(PathBuf, Vec<(usize, bool)>),
+    /// The pages of a book set alone in a spread (Shift+B).
+    Shift(PathBuf, crate::library::BookShift),
+    /// The book view of a folder or book (None: one item at a time).
+    Layout(PathBuf, Option<i64>),
 }
 
 pub struct Rosier {
@@ -1733,8 +1741,10 @@ impl Rosier {
         self.mark_ready(ix).then(|| self.panes.get(ix)?.current()).flatten()
     }
 
-    /// Starts the one writer of stars, favorites and hidden files: it saves
-    /// them one after another in the order they were made, so a quick
+    /// Starts the one writer of what the user marks or sets (stars,
+    /// favorites, hidden files, where videos stopped, turns, bookmarks and
+    /// book views): it saves them one after another in the order they were
+    /// made, so a quick
     /// change of mind ends with the last one saved, and a save that fails
     /// says so in the status bar instead of going unnoticed.
     fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<Mark> {
@@ -1757,6 +1767,12 @@ impl Rosier {
                             Mark::Hidden(id, on) => db::set_hidden_item(c, id, on),
                             Mark::Watch(id, w) => db::set_position(c, id, &w),
                             Mark::Heat(id, bins) => db::set_heat(c, id, &bins),
+                            Mark::Turn(path, q) => db::set_turn(c, &path, q),
+                            Mark::Bookmarks(path, changes) => {
+                                changes.into_iter().try_for_each(|(k, on)| db::set_bookmark(c, &path, k, on))
+                            }
+                            Mark::Shift(path, shift) => db::set_shift(c, &path, &shift),
+                            Mark::Layout(path, bits) => db::set_layout(c, &path, bits),
                         }
                     })();
                     if let Err(e) = saved {

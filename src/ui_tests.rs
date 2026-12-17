@@ -2053,26 +2053,28 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     assert!(full(&mut h, (40, 80)), "turned a quarter");
     let db = h.read(|r| r.db_path.clone());
     let kept = || crate::db::turns(&crate::db::open(&db).unwrap()).unwrap().get(&path).copied();
-    assert_eq!(kept(), Some(1));
+    // Written by the one writer of marks, a moment later.
+    let kept_is = |h: &mut Harness, want: Option<u8>| h.wait_for(|_| (kept() == want).then_some(())).is_some();
+    assert!(kept_is(&mut h, Some(1)));
     h.keys("ctrl-r");
     assert!(full(&mut h, (80, 40)), "upside down");
-    assert_eq!(kept(), Some(2));
+    assert!(kept_is(&mut h, Some(2)));
     h.keys("ctrl-shift-r");
     h.keys("ctrl-shift-r");
     assert!(full(&mut h, (80, 40)));
-    assert_eq!(kept(), None, "back as the file has it");
+    assert!(kept_is(&mut h, None), "back as the file has it");
     // Pressed twice before the first turn shows: both count, upside down.
     h.update(|r, cx| {
         r.turn_picture(0, 1, cx);
         r.turn_picture(0, 1, cx);
     });
-    assert_eq!(kept(), Some(2), "the second press is not lost");
+    assert!(kept_is(&mut h, Some(2)), "the second press is not lost");
     assert!(full(&mut h, (80, 40)));
     h.update(|r, cx| {
         r.turn_picture(0, 3, cx);
         r.turn_picture(0, 3, cx);
     });
-    assert_eq!(kept(), None);
+    assert!(kept_is(&mut h, None));
     assert_eq!(std::fs::read(&path).unwrap(), bytes, "the file is never written");
     // Plain R still changes the play order.
     let order = h.read(|r| r.panes[0].mode(false));
