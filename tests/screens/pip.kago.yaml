@@ -70,6 +70,9 @@ scenarios:
       - click: [206, 260]
         window: active
       - wait: {delay: 1000ms}
+      # Library brings the main window forward. Picture in picture must
+      # stay above it: kago draws the application's windows above the
+      # main window into the shot, so the pane shows in library.png.
       - click: [307, 260]
         window: active
       - wait: {delay: 1000ms}

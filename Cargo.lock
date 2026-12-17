@@ -5399,6 +5399,7 @@ dependencies = [
  "notify",
  "png 0.18.1",
  "rars",
+ "raw-window-handle",
  "rayon",
  "resvg 0.50.0",
  "rusqlite",
