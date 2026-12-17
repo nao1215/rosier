@@ -248,6 +248,12 @@ pub struct Pane {
     /// drawing nothing (minimized) kept every frame for seconds, a gigabyte
     /// at 1080p.
     pub frame_drawn: std::cell::Cell<bool>,
+    /// The newest video frame that came while `frame` was not drawn yet,
+    /// put on screen once it is: mpv sends one frame per change, so a
+    /// paused video turned by a drag stayed on the old view when that frame
+    /// was dropped. Kept with the generation it came for, so it never shows
+    /// over another item.
+    pub frame_waiting: Option<(u64, Arc<RenderImage>)>,
     /// What the info panel shows for the item on screen, once read.
     pub info: Option<(usize, crate::exif::Info)>,
     /// Book view: pages one or two at a time (None: one item at a time, as
@@ -351,6 +357,7 @@ impl Pane {
         };
         for image in [
             self.frame.take(),
+            self.frame_waiting.take().map(|w| w.1),
             self.glass.take(),
             self.motion_frame.take(),
             self.tones.take().and_then(|t| t.mask),
@@ -437,6 +444,7 @@ impl Pane {
             sphere_again: false,
             info: None,
             frame_drawn: std::cell::Cell::new(true),
+            frame_waiting: None,
             turning: None,
             layout: None,
             folder_layout: None,

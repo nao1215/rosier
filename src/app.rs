@@ -2451,6 +2451,24 @@ impl Rosier {
         .detach();
     }
 
+    /// Puts the video frame that waited for pane `ix`'s last one to be
+    /// drawn on screen, if the pane still shows the same item.
+    pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Self>) {
+        let Some(ix) = self.pane_of(generation) else { return };
+        let pane = &mut self.panes[ix];
+        if !pane.frame_drawn.get() {
+            return;
+        }
+        let Some((came_for, image)) = pane.frame_waiting.take() else { return };
+        if came_for != generation {
+            clear_image(Some(image), cx);
+            return;
+        }
+        swap_image(&mut pane.frame, image, cx);
+        pane.frame_drawn.set(false);
+        cx.notify();
+    }
+
     /// A message from pane `ix`'s video. Returns whether to keep listening.
     pub(crate) fn on_video(&mut self, ix: usize, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
         // The pane may have moved (1 pane kept from a split): found by generation.
@@ -2464,12 +2482,16 @@ impl Rosier {
                 epoch,
             } => {
                 // The frame before not drawn yet (no window drawing these
-                // panes): this one is let go. The first frame of an item
-                // always comes in.
+                // panes): this one waits for it, in place of any that
+                // waited before. The first frame of an item always comes in.
                 if pane.shown_gen == pane.generation && pane.frame.is_some() && !pane.frame_drawn.get() {
+                    if let Some(image) = to_render_image(b) {
+                        clear_image(pane.frame_waiting.replace((pane.generation, image)).map(|w| w.1), cx);
+                    }
                     return true;
                 }
                 if let Some(image) = to_render_image(b) {
+                    clear_image(pane.frame_waiting.take().map(|w| w.1), cx);
                     swap_image(&mut pane.frame, image, cx);
                     pane.frame_drawn.set(false);
                     pane.shown_gen = pane.generation;
