@@ -30,6 +30,8 @@ tool-sort-recent = Недавние
 tool-sort-taken = Съёмка
 tool-sort-date = Изменён
 tool-sort-size = Размер
+tool-layout-square = Квадратные плитки
+tool-layout-justified = Сохранять пропорции (ряды по ширине)
 tool-view-grid = Обзор
 
 grid-items = { $count ->

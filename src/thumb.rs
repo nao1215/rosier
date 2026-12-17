@@ -18,6 +18,17 @@ use crate::turbo::{self, Bgra};
 /// many pixels wide; larger tiles get 512 or 768 (see `side_for`).
 pub const SQUARE_PX: u32 = 320;
 
+/// Set on a thumbnail size for the whole picture, `px` tall and as wide
+/// as its shape (cropped past 3:1), instead of its middle square: the
+/// justified grid's tiles.
+pub const WHOLE: u32 = 1 << 31;
+
+/// The pixels of a thumbnail size: the square's side, or the whole
+/// picture's height.
+pub fn px(side: u32) -> u32 {
+    side & !WHOLE
+}
+
 /// Rosier's folder in the user's cache (a fresh one per test run).
 pub fn cache_root() -> PathBuf {
     // Tests must not fill the user's own cache.
@@ -46,6 +57,9 @@ fn test_cache_root() -> &'static Path {
 }
 
 fn cache_dir(side: u32) -> PathBuf {
+    if side & WHOLE != 0 {
+        return cache_root().join(format!("whole-{}", px(side)));
+    }
     // "-v2": thumbnails since EXIF orientation is applied. Older ones may
     // be sideways, so they are not reused (see `remove_old_cache`).
     cache_root().join(format!("square-{side}-v2"))
@@ -420,6 +434,7 @@ fn decode_other(e: &Entry, data: &[u8], min_long: u32) -> Option<Result<(Bgra, (
 }
 
 fn generate(e: &Entry, side: u32) -> Result<Bgra> {
+    let (whole, side) = (side & WHOLE != 0, px(side));
     let full = match e.kind {
         Kind::Image => {
             let mut b = decode_for_square(e, side)?;
@@ -440,7 +455,47 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
             decode_for_square(&cover, side)?
         }
     };
-    square(full, side)
+    if whole { whole_picture(full, side) } else { square(full, side) }
+}
+
+/// A picture's width and height as shown (Exif orientation applied, the
+/// user's turn not), read from the start of the file without decoding it.
+/// None for formats whose header this does not read; their whole-picture
+/// thumbnail tells instead.
+pub fn header_shape(e: &Entry) -> Option<(u32, u32)> {
+    use std::io::Read;
+    if e.kind != Kind::Image {
+        return None;
+    }
+    if e.is_jpeg() {
+        // The Exif block (with its own thumbnail) comes before the frame
+        // header and is at most 64 KiB.
+        let mut head = Vec::with_capacity(128 << 10);
+        fs::File::open(&e.path).ok()?.take(128 << 10).read_to_end(&mut head).ok()?;
+        let (w, h) = turbo::dimensions(&head).ok()?;
+        return Some(if orient::jpeg_orientation(&head) >= 5 { (h, w) } else { (w, h) });
+    }
+    let ext = crate::media::ext_lower(&e.path)?;
+    // Formats whose header gives the size as shown. TIFF and others may
+    // carry an orientation this would miss.
+    if !["png", "apng", "webp", "gif", "bmp", "pbm", "pgm", "ppm", "pnm", "pam"].contains(&ext.as_str()) {
+        return None;
+    }
+    image::ImageReader::open(&e.path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()
+}
+
+/// Scales to `height` px tall (never up), cropping the middle of anything
+/// wider than 3:1 or narrower than 1:3, as the justified grid shows it.
+pub fn whole_picture(b: Bgra, height: u32) -> Result<Bgra> {
+    let (w, h) = (b.width.max(1), b.height.max(1));
+    let (cw, ch) = (w.min(h * 3), h.min(w * 3));
+    let k = (height as f64 / ch as f64).min(1.0);
+    if (cw, ch) == (w, h) && k == 1.0 {
+        return Ok(b);
+    }
+    let size = (((cw as f64 * k).round() as u32).max(1), ((ch as f64 * k).round() as u32).max(1));
+    let (l, t) = ((w - cw) as f32 / 2.0 / w as f32, (h - ch) as f32 / 2.0 / h as f32);
+    cut(&b, [l, t, l + cw as f32 / w as f32, t + ch as f32 / h as f32], size, false)
 }
 
 fn write_cache(path: &Path, jpeg: &[u8]) -> Result<()> {
@@ -464,6 +519,7 @@ pub fn cached(e: &Entry, side: u32) -> Option<Bgra> {
 pub fn forget(e: &Entry) {
     for side in [SQUARE_PX, 512, 768] {
         let _ = fs::remove_file(cache_path(e, side));
+        let _ = fs::remove_file(cache_path(e, side | WHOLE));
     }
 }
 
@@ -592,6 +648,23 @@ mod tests {
     fn small_images_are_not_upscaled() {
         let s = square(Bgra { width: 3, height: 5, pixels: vec![9; 3 * 5 * 4] }, 320).unwrap();
         assert_eq!((s.width, s.height), (3, 3));
+    }
+
+    #[test]
+    fn whole_pictures_keep_their_shape_up_to_three_to_one() {
+        let flat = |w: u32, h: u32| Bgra { width: w, height: h, pixels: vec![9; (w * h * 4) as usize] };
+        let size = |b: Bgra| (b.width, b.height);
+        // 2:1, scaled to 100 tall.
+        assert_eq!(size(whole_picture(flat(400, 200), 100).unwrap()), (200, 100));
+        // 4:1 is cropped to 3:1 (900 x 300), then scaled.
+        assert_eq!(size(whole_picture(flat(1200, 300), 100).unwrap()), (300, 100));
+        // 1:5 is cropped to 1:3.
+        assert_eq!(size(whole_picture(flat(100, 500), 150).unwrap()), (50, 150));
+        // Never scaled up.
+        assert_eq!(size(whole_picture(flat(30, 20), 320).unwrap()), (30, 20));
+        // Their cache is apart from the squares'.
+        assert_ne!(cache_dir(320), cache_dir(320 | WHOLE));
+        assert_eq!(px(512 | WHOLE), 512);
     }
 }
 
@@ -761,6 +834,18 @@ mod orientation_tests {
         assert!(d.image.pixels[d.image.pixels.len() - 4] > 190);
         let t = generate(&e, 16).unwrap();
         assert_eq!((t.width, t.height), (16, 16));
+        // The justified grid reads it standing too, from the header alone,
+        // and its whole-picture thumbnail stands.
+        assert_eq!(header_shape(&e), Some((32, 64)));
+        let t = generate(&e, 16 | WHOLE).unwrap();
+        assert_eq!((t.width, t.height), (8, 16));
+        let png = dir.join("wide.png");
+        image::RgbImage::new(90, 30).save(&png).unwrap();
+        assert_eq!(header_shape(&entry(2, png.to_str().unwrap(), Kind::Image, 1, 1)), Some((90, 30)));
+        // TIFF may carry its own orientation: left to its thumbnail.
+        let tif = dir.join("wide.tif");
+        image::RgbImage::new(90, 30).save(&tif).unwrap();
+        assert_eq!(header_shape(&entry(3, tif.to_str().unwrap(), Kind::Image, 1, 1)), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

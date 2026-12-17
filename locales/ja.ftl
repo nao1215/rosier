@@ -30,6 +30,8 @@ tool-sort-recent = 最近見た順
 tool-sort-taken = 撮影日
 tool-sort-date = 更新日
 tool-sort-size = サイズ
+tool-layout-square = 正方形のタイル
+tool-layout-justified = 縦横比のまま並べる（石垣）
 tool-view-grid = 一覧
 
 grid-items = { $n } 件

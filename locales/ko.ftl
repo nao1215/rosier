@@ -30,6 +30,8 @@ tool-sort-recent = 최근 본 순
 tool-sort-taken = 촬영일
 tool-sort-date = 수정일
 tool-sort-size = 크기
+tool-layout-square = 정사각형 타일
+tool-layout-justified = 비율 유지 (양쪽 맞춤 행)
 tool-view-grid = 둘러보기
 
 grid-items = 항목 { $n }개

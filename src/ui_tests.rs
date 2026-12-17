@@ -3085,6 +3085,56 @@ fn sorting_by_date_taken_reads_the_photos_dates(cx: &mut TestAppContext) {
     assert_eq!(names, vec!["a_last.jpg", "c_middle.jpg", "b_first.jpg"], "newest taken first");
 }
 
+/// The status bar's layout buttons switch the grid to pictures kept in
+/// shape: their sizes are read in the background only then, rows fill the
+/// width, and the choice and the sizes stay for the next start.
+#[gpui::test]
+fn justified_rows_keep_each_pictures_shape(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/shapes");
+    std::fs::create_dir_all(&dir).unwrap();
+    // A wide and a tall PNG, read from their headers; a wide TIFF, whose
+    // shape comes from its thumbnail instead.
+    for (name, w, ht) in [("a_wide.png", 300, 100), ("b_tall.png", 100, 300), ("c_wide.tif", 240, 120)] {
+        image::RgbImage::from_pixel(w, ht, image::Rgb([90, 140, 200])).save(dir.join(name)).unwrap();
+    }
+    let dir = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let ix = |r: &Rosier, n: &str| r.lib.find(&dir.join(n));
+    assert!(h.wait_for(|r| ix(r, "c_wide.tif")).is_some());
+    h.update(|r, cx| r.set_scope(Scope::Folder(dir.clone()), cx));
+    // Square tiles: no sizes read, every tile as wide as the next.
+    assert!(h.read(|r| r.lib.shapes.is_empty()), "the square grid reads no sizes");
+    let widths = |h: &mut Harness| {
+        h.read(|r| ["a_wide.png", "b_tall.png", "c_wide.tif"].map(|n| r.rows.span(ix(r, n).unwrap()).1))
+    };
+    let [a, b, c] = widths(&mut h);
+    assert!(a == b && b == c, "square: {a} {b} {c}");
+    // Justified: the 3:1 PNG nine times as wide as the 1:3 one, the 2:1
+    // TIFF six times once its thumbnail is made (less the gaps).
+    h.update(|r, cx| r.toggle_justified(cx));
+    assert!(h.read(|r| r.justified));
+    let shaped = h.wait_for(|r| {
+        let w = ["a_wide.png", "b_tall.png", "c_wide.tif"].map(|n| r.rows.span(ix(r, n).unwrap()).1);
+        (w[0] > 2.0 * w[1] && w[2] > 1.5 * w[1]).then_some(w)
+    });
+    assert!(shaped.is_some(), "tiles follow the pictures: {:?}", widths(&mut h));
+    let id = h.read(|r| r.lib.entries[ix(r, "a_wide.png").unwrap()].id);
+    assert_eq!(h.read(|r| r.lib.shapes.get(&id).copied()), Some((300, 100)));
+    // Kept for the next start: the layout and the sizes read.
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.lib.find(&dir.join("a_wide.png"))).is_some());
+    assert!(h.read(|r| r.justified));
+    assert_eq!(h.read(|r| r.lib.shapes.get(&id).copied()), Some((300, 100)));
+    // Square again from the other button.
+    h.update(|r, cx| r.set_scope(Scope::Folder(dir.clone()), cx));
+    h.update(|r, cx| r.toggle_justified(cx));
+    assert!(!h.read(|r| r.justified));
+    let [a, b, _] = widths(&mut h);
+    assert_eq!(a, b);
+}
+
 #[gpui::test]
 fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

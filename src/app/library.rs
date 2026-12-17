@@ -23,6 +23,7 @@ struct LibrarySnapshot {
     heat: HashMap<i64, Vec<f32>>,
     ratings: HashMap<i64, u8>,
     taken: HashMap<i64, i64>,
+    shapes: HashMap<i64, (u32, u32)>,
     layouts: HashMap<PathBuf, i64>,
     shifts: HashMap<PathBuf, crate::library::BookShift>,
     bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
@@ -62,6 +63,7 @@ impl Rosier {
                 let heat = db::heat(&conn)?;
                 let ratings = db::ratings(&conn)?;
                 let taken = db::taken(&conn)?;
+                let shapes = db::shapes(&conn)?;
                 let layouts = db::layouts(&conn)?;
                 let shifts = db::shifts(&conn)?;
                 let bookmarks = db::bookmarks(&conn)?;
@@ -76,6 +78,7 @@ impl Rosier {
                     heat,
                     ratings,
                     taken,
+                    shapes,
                     layouts,
                     shifts,
                     bookmarks,
@@ -104,6 +107,7 @@ impl Rosier {
                         heat,
                         ratings,
                         taken,
+                        shapes,
                         layouts,
                         shifts,
                         bookmarks,
@@ -125,6 +129,7 @@ impl Rosier {
                                 lib.heat = heat;
                                 lib.ratings = ratings;
                                 lib.taken = taken;
+                                lib.shapes = shapes;
                             },
                             cx,
                         );
@@ -358,6 +363,7 @@ impl Rosier {
         }
         self.probe_durations(cx);
         self.read_taken(cx);
+        self.read_shapes(cx);
         self.count_pages(cx);
         if let Some((i, ix)) = found {
             self.open_when_found = None;

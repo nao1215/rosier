@@ -30,6 +30,8 @@ tool-sort-recent = Recent
 tool-sort-taken = Taken
 tool-sort-date = Modified
 tool-sort-size = Size
+tool-layout-square = Square tiles
+tool-layout-justified = Keep shapes (justified rows)
 tool-view-grid = Browse
 
 grid-items = { $count ->

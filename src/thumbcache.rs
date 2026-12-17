@@ -166,7 +166,11 @@ impl<T> ThumbCache<T> {
 
     /// How many thumbnails of the current size fit the memory budget.
     fn capacity(&self) -> usize {
-        (BUDGET_BYTES / (self.side as usize * self.side as usize * 4)).max(96)
+        let px = thumb::px(self.side) as usize;
+        // Whole pictures (justified tiles) are up to three times as wide;
+        // budget twice the square.
+        let per = if self.side & thumb::WHOLE != 0 { px * px * 8 } else { px * px * 4 };
+        (BUDGET_BYTES / per).max(96)
     }
 
     /// Drops the oldest thumbnails that are off screen once over budget.
