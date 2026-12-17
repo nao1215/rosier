@@ -363,7 +363,7 @@ fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.keys("ctrl-0");
-    assert_eq!(h.read(|r| (r.lib.rating(i), r.split)), (0, 1));
+    assert_eq!(h.read(|r| (r.lib.rating(i), r.split())), (0, 1));
     assert_eq!(h.read(|r| r.shown.len()), 1);
     // Saved: a fresh read of the database has them.
     let db = h.read(|r| r.db_path.clone());
@@ -837,7 +837,7 @@ fn split_layouts_and_picking_panes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("enter");
     h.keys("4");
-    assert_eq!(h.read(|r| (r.split, r.panes.len(), r.focused)), (4, 4, 1), "focus moves to the first empty pane");
+    assert_eq!(h.read(|r| (r.split(), r.panes.len(), r.focused)), (4, 4, 1), "focus moves to the first empty pane");
     h.keys("escape");
     assert_eq!(h.read(|r| r.picking_for), Some(1));
     h.keys("right enter");
@@ -848,11 +848,11 @@ fn split_layouts_and_picking_panes(cx: &mut TestAppContext) {
     h.keys("escape");
     assert_eq!(h.read(|r| (r.screen, r.picking_for)), (Screen::Split, None));
     h.keys("2");
-    assert_eq!(h.read(|r| (r.split, r.split_side)), (2, false));
+    assert_eq!(h.read(|r| (r.split(), r.split_side)), (2, false));
     h.keys("2");
     assert!(h.read(|r| r.split_side), "2 again turns stacked into side by side");
     h.keys("1");
-    assert_eq!(h.read(|r| (r.split, r.panes.len(), r.focused)), (1, 1, 0));
+    assert_eq!(h.read(|r| (r.split(), r.panes.len(), r.focused)), (1, 1, 0));
 }
 
 #[gpui::test]
@@ -3537,7 +3537,7 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
     assert_eq!(h.read(|r| r.screen), Screen::Split, "back in the player");
-    assert_eq!(h.read(|r| (r.split, r.focused, r.sort, r.tile_size)), (2, 1, SortBy::Size, 240.0));
+    assert_eq!(h.read(|r| (r.split(), r.focused, r.sort, r.tile_size)), (2, 1, SortBy::Size, 240.0));
     assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(src.join("pngs")));
     assert_eq!(h.read(|r| r.panes[0].source.clone()), None);
     assert!(h.wait_frame(1));

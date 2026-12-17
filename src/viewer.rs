@@ -111,8 +111,8 @@ impl Rosier {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
-                let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
+                let Some(ix) = this.pane_of(generation) else { return };
+                let p = &mut this.panes[ix];
                 let Some(clip) = clip else { return };
                 p.has_motion = true;
                 let Ok((video, rx)) = Video::start(&clip, true, false, p.volume, 1.0, 0.0) else { return };
@@ -124,10 +124,10 @@ impl Rosier {
                         let keep = this
                             .update(cx, |this, cx| {
                                 // The pane may have moved (1 pane kept from a split): found by generation.
-                                let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                                let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else {
+                                let Some(ix) = this.pane_of(generation) else {
                                     return false;
                                 };
+                                let p = &mut this.panes[ix];
                                 match msg {
                                     crate::video::Msg::Frame { image: b, .. } => {
                                         if let Some(image) = to_render_image(b) {
@@ -202,8 +202,8 @@ impl Rosier {
                 }
                 let _ = this.update(cx, |this, cx| {
                     // The pane may have moved (1 pane kept from a split): found by generation.
-                    let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                    let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
+                    let Some(ix) = this.pane_of(generation) else { return };
+                    let p = &mut this.panes[ix];
                     let Some(entry_ix) = p.current().filter(|&i| this.lib.path(i) == Some(path.as_path())) else {
                         return;
                     };
@@ -262,8 +262,8 @@ impl Rosier {
                         };
                         let _ = this.update(cx, |this, cx| {
                             // The pane may have moved (1 pane kept from a split): found by generation.
-                            let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                            let Some(p) = this.panes.get(ix).filter(|p| p.generation == generation) else { return };
+                            let Some(ix) = this.pane_of(generation) else { return };
+                            let p = &this.panes[ix];
                             let Some(entry) = p.current().filter(|&i| this.lib.path(i) == Some(path.as_path())) else {
                                 return;
                             };
@@ -398,10 +398,7 @@ impl Rosier {
             let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long, crop) }).await;
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
-                let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                if this.panes.get(ix).is_none_or(|p| p.generation != generation) {
-                    return;
-                }
+                let Some(ix) = this.pane_of(generation) else { return };
                 match res {
                     Ok(r) => {
                         this.show_ready(ix, r, cx);
@@ -578,14 +575,13 @@ impl Rosier {
                     this.test_prefetch_completed += 1;
                 }
                 // The pane may have moved (1 pane kept from a split): found by generation.
-                let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                if let (Ok(mut r), Some(pane)) = (res, this.panes.get_mut(ix))
-                    && pane.generation == generation
-                    && pane.current().and_then(|i| this.lib.path(i)) == current.as_deref()
-                    && let Some(next) = pane.items.iter().copied().find(|&i| this.lib.path(i) == Some(path.as_path()))
+                if let (Ok(mut r), Some(ix)) = (res, this.pane_of(generation))
+                    && this.panes[ix].current().and_then(|i| this.lib.path(i)) == current.as_deref()
+                    && let Some(next) =
+                        this.panes[ix].items.iter().copied().find(|&i| this.lib.path(i) == Some(path.as_path()))
                 {
                     r.entry = next;
-                    let evicted = pane.keep(r);
+                    let evicted = this.panes[ix].keep(r);
                     drop_images(evicted, cx);
                 }
             });
@@ -715,7 +711,7 @@ impl Rosier {
             let from = if zoomed(&self.panes[self.focused]) {
                 self.focused
             } else {
-                (0..self.panes.len().min(self.split)).find(|&j| zoomed(&self.panes[j])).unwrap_or(self.focused)
+                (0..self.panes.len()).find(|&j| zoomed(&self.panes[j])).unwrap_or(self.focused)
             };
             self.mirror_view(from, cx);
         }
@@ -727,10 +723,10 @@ impl Rosier {
     /// The zoom and pan pane `ix` should take with the others when they are
     /// in sync: those of another pane showing a picture.
     fn synced_view(&self, ix: usize) -> Option<(f32, (f32, f32))> {
-        if !self.sync_view || self.split < 2 || self.panes.get(ix).is_some_and(|p| p.video.is_some()) {
+        if !self.sync_view || self.split() < 2 || self.panes.get(ix).is_some_and(|p| p.video.is_some()) {
             return None;
         }
-        (0..self.panes.len().min(self.split))
+        (0..self.panes.len())
             .filter(|&j| j != ix)
             .map(|j| &self.panes[j])
             .find(|p| p.video.is_none() && p.frame.is_some())
@@ -738,12 +734,12 @@ impl Rosier {
     }
 
     pub(crate) fn mirror_view(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if !self.sync_view || self.split < 2 {
+        if !self.sync_view || self.split() < 2 {
             return;
         }
         let Some(src) = self.panes.get(ix).filter(|p| p.video.is_none() && p.frame.is_some()) else { return };
         let (zoom, pan) = (src.zoom, src.pan);
-        for j in 0..self.panes.len().min(self.split) {
+        for j in 0..self.panes.len() {
             let p = &mut self.panes[j];
             if j == ix || p.video.is_some() || p.frame.is_none() || (p.zoom, p.pan) == (zoom, pan) {
                 continue;
@@ -794,8 +790,8 @@ impl Rosier {
                                 *this.test_decode_completed.entry("full_res").or_default() += 1;
                             }
                             // The pane may have moved (1 pane kept from a split): found by generation.
-                            let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                            let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
+                            let Some(ix) = this.pane_of(generation) else { return };
+                            let p = &mut this.panes[ix];
                             if p.full_res_loading == Some(entry) {
                                 p.full_res_loading = None;
                                 if let Ok(b) = res
@@ -857,11 +853,11 @@ impl Rosier {
                 }
                 let image = res.ok().and_then(to_render_image);
                 // The pane may have moved (1 pane kept from a split): found by generation.
-                let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else {
+                let Some(ix) = this.pane_of(generation) else {
                     clear_image(image, cx);
                     return;
                 };
+                let p = &mut this.panes[ix];
                 p.detail_busy = false;
                 if p.shown != Some(entry) {
                     clear_image(image, cx);
@@ -973,11 +969,11 @@ impl Rosier {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
-                let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else {
+                let Some(ix) = this.pane_of(generation) else {
                     clear_image(image, cx);
                     return;
                 };
+                let p = &mut this.panes[ix];
                 p.sphere_busy = false;
                 if p.shown != Some(entry) || p.sphere != Some(mode) {
                     clear_image(image, cx);
@@ -1063,8 +1059,8 @@ impl Rosier {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
-                let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                let Some(pane) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
+                let Some(ix) = this.pane_of(generation) else { return };
+                let pane = &mut this.panes[ix];
                 #[cfg(feature = "devtools")]
                 crate::optrace::sharpen_finished(pane, need, res.is_ok());
                 if let Ok(image) = res
@@ -1412,12 +1408,7 @@ impl Rosier {
         let (Some(marks), Some(p)) = (self.book_bookmarks(ix), self.panes.get(ix)) else { return false };
         let (Some((_, pages)), Some(l)) = (&p.book, p.layout) else { return false };
         let alone = self.alone(ix);
-        let shown = if l.vertical {
-            l.row_pages_in(p.page, pages.len(), &alone)
-        } else {
-            l.view_in(p.page, pages.len(), &alone)
-        };
-        shown.iter().any(|&k| marks.contains(&p.orig_page(k)))
+        l.shown_pages(p.page, pages.len(), &alone).iter().any(|&k| marks.contains(&p.orig_page(k)))
     }
 
     /// D or the ribbon: bookmarks the page on screen in pane `ix`'s book, or
@@ -1427,8 +1418,7 @@ impl Rosier {
         let Some((b, pages)) = self.panes[ix].book.clone() else { return };
         let path = self.lib.entries[b].path.clone();
         let shown: Vec<usize> = match self.panes[ix].layout {
-            Some(l) if l.vertical => l.row_pages_in(page, pages.len(), &self.alone(ix)),
-            Some(l) => l.view_in(page, pages.len(), &self.alone(ix)),
+            Some(l) => l.shown_pages(page, pages.len(), &self.alone(ix)),
             None => vec![page],
         };
         // Kept in the book's own page numbers (see Pane::page_orig).
@@ -1578,7 +1568,7 @@ impl Rosier {
         });
         let shown = {
             let alone = self.alone(ix);
-            if layout.vertical { layout.row_pages_in(start, n, &alone) } else { layout.view_in(start, n, &alone) }
+            layout.shown_pages(start, n, &alone)
         };
         // On a page alone (the cover, a wide page) the first pair after it
         // is the one that moves.
@@ -1637,7 +1627,7 @@ impl Rosier {
         };
         let alone = self.alone(ix);
         let shown = pane.layout.map(|l| {
-            let mut v = if l.vertical { l.row_pages_in(start, n, &alone) } else { l.view_in(start, n, &alone) };
+            let mut v = l.shown_pages(start, n, &alone);
             v.sort_unstable();
             v
         });
@@ -1803,10 +1793,8 @@ impl Rosier {
             let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long, crop) }).await;
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
-                let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                if let (Ok(r), Some(p)) = (res, this.panes.get_mut(ix))
-                    && p.generation == generation
-                {
+                if let (Ok(r), Some(ix)) = (res, this.pane_of(generation)) {
+                    let p = &mut this.panes[ix];
                     let evicted = p.keep_book_ready(key, r);
                     drop_images(evicted, cx);
                 }
@@ -2218,13 +2206,13 @@ impl Rosier {
                         *this.test_decode_completed.entry("strip").or_default() += 1;
                     }
                     // The pane may have moved (1 pane kept from a split): found by generation.
-                    let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                    let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else {
+                    let Some(ix) = this.pane_of(generation) else {
                         if let Ok(page) = res {
                             drop_images(vec![page.image], cx);
                         }
                         return;
                     };
+                    let p = &mut this.panes[ix];
                     p.strip_loading.retain(|q| *q != path);
                     let Ok(page) = res else { return };
                     p.aspects.insert(path, page.full.1 as f32 / page.full.0.max(1) as f32);

@@ -75,7 +75,7 @@ impl Render for PipView {
         let vp = window.viewport_size();
         let (w, h) = (f32::from(vp.width), f32::from(vp.height));
         let r = self.rosier.read(cx);
-        let (cols, rows) = pane::layout(r.split, r.split_side);
+        let (cols, rows) = pane::layout(r.split(), r.split_side);
         let (pw, ph) = (w / cols as f32, h / rows as f32);
         let n_panes = r.panes.len();
         let focused = r.focused;

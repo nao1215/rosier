@@ -420,8 +420,9 @@ fn key_label(k: &str) -> String {
     .to_string()
 }
 
-/// The app icon decoded at `size` px square (twice the size it is drawn, for
-/// high-density screens), once per size. gpui takes BGRA.
+/// The app icon at `size` px square (twice the size it is drawn, for
+/// high-density screens), from the copy scaled for it ahead
+/// (`APP_ICON_SMALL`), once per size. gpui takes BGRA.
 pub(crate) fn app_icon(size: u32) -> Option<std::sync::Arc<gpui::RenderImage>> {
     use std::sync::{Arc, Mutex};
     static ICONS: Mutex<Vec<(u32, Option<Arc<gpui::RenderImage>>)>> = Mutex::new(Vec::new());
@@ -429,16 +430,11 @@ pub(crate) fn app_icon(size: u32) -> Option<std::sync::Arc<gpui::RenderImage>> {
     if let Some((_, i)) = icons.iter().find(|(s, _)| *s == size) {
         return i.clone();
     }
-    // The library's first screen draws it: a pre-scaled copy decodes in
-    // microseconds, where shrinking the master took longer than a frame.
-    let small = crate::assets::APP_ICON_SMALL.iter().find(|(s, _)| *s == size).map(|(_, b)| *b);
-    let made = image::load_from_memory(small.unwrap_or(crate::assets::APP_ICON_PNG)).ok().map(|master| {
-        let master = if master.width() == size {
-            master
-        } else {
-            master.resize_exact(size, size, image::imageops::FilterType::Lanczos3)
-        };
-        let mut rgba = master.into_rgba8();
+    // Pre-scaled: it decodes in microseconds, where shrinking the 1024 px
+    // master took longer than a frame on the library's first screen.
+    let png = crate::assets::APP_ICON_SMALL.iter().find(|(s, _)| *s == size).map(|(_, b)| *b)?;
+    let made = image::load_from_memory(png).ok().map(|icon| {
+        let mut rgba = icon.into_rgba8();
         for p in rgba.pixels_mut() {
             p.0.swap(0, 2);
         }

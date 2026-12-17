@@ -512,6 +512,13 @@ impl Layout {
         self.row_pages_in(start, n, &|_| false)
     }
 
+    /// The pages shown from `start` (the first page of a view), in the
+    /// order they are drawn: a row of the column in vertical scroll,
+    /// otherwise a spread or one page.
+    pub fn shown_pages(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
+        if self.vertical { self.row_pages_in(start, n, alone) } else { self.view_in(start, n, alone) }
+    }
+
     /// As `row_pages`, with the pages `alone` says stand alone never paired.
     pub fn row_pages_in(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
         if self.pairs(self.spread, start, n, alone) {

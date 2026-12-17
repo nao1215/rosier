@@ -310,7 +310,7 @@ impl Rosier {
         }
         let vp = window.viewport_size();
         let scale = window.scale_factor();
-        let (cols, rows) = pane::layout(self.split, self.split_side);
+        let (cols, rows) = pane::layout(self.split(), self.split_side);
         // Panes fill the window below rosier's own title bar (if any); the
         // toolbar floats over them.
         let pane_w = f32::from(vp.width) / cols as f32;
@@ -416,7 +416,7 @@ impl Rosier {
         // Narrow, they go into a "…" menu instead of away.
         let (view_settings, more) = if narrow {
             let mut more = self.view_settings(tix, cx);
-            if self.split > 1 {
+            if self.split() > 1 {
                 more.push(sync_btn(cx));
             }
             more.push(pip_btn(cx));
@@ -469,7 +469,7 @@ impl Rosier {
             .child(self.layout_button(cx))
             .when(!narrow, |d| d.child(div().w(px(1.0)).h(px(20.0)).bg(theme::line())))
             .children(view_settings)
-            .when(self.split > 1 && !narrow, |d| d.child(sync_btn(cx)))
+            .when(self.split() > 1 && !narrow, |d| d.child(sync_btn(cx)))
             .child(div().w(px(1.0)).h(px(20.0)).bg(theme::line()))
             .when(!narrow, |d| d.child(pip_btn(cx)))
             .children(more_btn)
@@ -602,7 +602,7 @@ impl Rosier {
         ];
         let now = layouts
             .iter()
-            .find(|(n, side, _, _)| self.split == *n && (*n != 2 || self.split_side == *side))
+            .find(|(n, side, _, _)| self.split() == *n && (*n != 2 || self.split_side == *side))
             .map_or(Icon::Split1, |l| l.2);
         let menu = self.layout_open.then(|| {
             div()
@@ -618,7 +618,7 @@ impl Rosier {
                 .pt(px(12.0))
                 .child(crate::ui::menu_surface().w(px(220.0)).p_1().flex().flex_col().children(
                     layouts.into_iter().enumerate().map(|(k, (n, side, ic, tip))| {
-                        let active = self.split == n && (n != 2 || self.split_side == side);
+                        let active = self.split() == n && (n != 2 || self.split_side == side);
                         div()
                             .id(("layout", k))
                             .flex()
@@ -685,7 +685,7 @@ impl Rosier {
             .when(pane.can_pan(), |d| d.cursor_grab())
             // Idle over playing media: hide the pointer with the controls.
             .when(self.hover_pane == Some(ix) && !self.controls_visible(ix), |d| d.cursor(gpui::CursorStyle::None))
-            .when(self.split > 1, |d| d.border_1().border_color(theme::stage()))
+            .when(self.split() > 1, |d| d.border_1().border_color(theme::stage()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
