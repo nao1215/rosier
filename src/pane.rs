@@ -160,7 +160,7 @@ pub struct Pane {
     pub speed: f64,
     /// The video's A-B loop: its start and end in seconds, while set. Kept
     /// in memory only, for this video.
-    pub ab: (Option<f64>, Option<f64>),
+    pub ab: Option<(f64, f64)>,
     /// Bumped whenever the shown item changes, so late results are ignored.
     pub generation: u64,
     /// The generation whose picture is on screen: until it equals
@@ -239,6 +239,10 @@ pub struct Pane {
     /// A view is being made; `sphere_again` asks for another once it is done.
     pub sphere_busy: bool,
     pub sphere_again: bool,
+    /// The picture last turned (Ctrl+R) here: it may be turned again while
+    /// it loads turned. Kept across loads, so it matches only while that
+    /// picture is the item.
+    pub turning: Option<std::path::PathBuf>,
     /// What the info panel shows for the item on screen, once read.
     pub info: Option<(usize, crate::exif::Info)>,
     /// Book view: pages one or two at a time (None: one item at a time, as
@@ -390,7 +394,7 @@ impl Pane {
             time: (0.0, 0.0),
             volume: preferences.volume,
             speed: preferences.speed,
-            ab: (None, None),
+            ab: None,
             generation: next_generation(),
             shown_at: Instant::now(),
             shown_gen: 0,
@@ -427,6 +431,7 @@ impl Pane {
             sphere_busy: false,
             sphere_again: false,
             info: None,
+            turning: None,
             layout: None,
             folder_layout: None,
             book: None,
@@ -521,7 +526,7 @@ impl Pane {
         gone.extend(self.tones.take().and_then(|t| t.mask));
         self.error = None;
         self.time = (0.0, 0.0);
-        self.ab = (None, None);
+        self.ab = None;
         // A locked view keeps zoom and pan for the next picture; videos
         // always start fitted.
         if !self.lock_view || video_next {
@@ -883,6 +888,37 @@ impl Pane {
             && self.shown_at.elapsed() >= self.interval
     }
 
+    /// Takes `items` (entry indices) as the queue, after the library or
+    /// the favorites changed: `found` is where the item shown is in it, if
+    /// still there. An open book follows its entry, or closes when it went.
+    /// Returns whether the item shown went (`had_current`) and the pane
+    /// moved on to another.
+    pub fn replace_items(&mut self, items: Vec<usize>, found: Option<usize>, had_current: bool) -> bool {
+        let pos = found.unwrap_or(self.pos).min(items.len().saturating_sub(1));
+        if self.items != items {
+            self.forget_shuffle_history();
+        }
+        self.items = items;
+        self.unshuffled = None;
+        if let Some(book) = self.book.as_mut() {
+            match found {
+                Some(_) => book.0 = self.items[pos],
+                None => {
+                    self.book = None;
+                    self.wide = Arc::default();
+                }
+            }
+        }
+        if found.is_some() {
+            self.pos = pos;
+            self.upcoming_reset();
+            false
+        } else {
+            self.jump(pos);
+            had_current
+        }
+    }
+
     pub fn seek_by(&mut self, secs: f64) {
         let (pos, dur) = self.time;
         if let Some(v) = &self.video {
@@ -908,12 +944,12 @@ impl Pane {
     /// end with the marks still showing. Before A is fine: playback comes
     /// to the loop.
     fn leave_ab_past(&mut self, t: f64) {
-        if let (Some(_), Some(b)) = self.ab
+        if let Some((_, b)) = self.ab
             && t > b
             && let Some(v) = &self.video
         {
-            self.ab = (None, None);
-            v.set_ab(None, None);
+            self.ab = None;
+            v.set_ab(None);
         }
     }
 

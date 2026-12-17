@@ -147,11 +147,34 @@ fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) ->
     l.view_start_in(n.saturating_sub(1), alone)
 }
 
-/// The file pane `p` shows.
-fn pane_path(p: &Pane, lib: &Library) -> Option<PathBuf> {
-    p.current().and_then(|i| lib.path(i)).map(PathBuf::from)
+/// Reads a value from each file of `batch` (off the UI thread) and keeps
+/// it in the library database in one transaction, while each item is
+/// still the file read; for the background readers of dates taken and
+/// picture sizes. Returns the files with what was read.
+fn read_and_keep<T>(
+    db_path: &std::path::Path,
+    batch: Vec<Entry>,
+    read: impl Fn(&Entry) -> T,
+    keep: impl Fn(&rusqlite::Connection, &Entry, &T) -> anyhow::Result<bool>,
+) -> Vec<(Entry, T)> {
+    let values: Vec<(Entry, T)> = batch
+        .into_iter()
+        .map(|e| {
+            let v = read(&e);
+            (e, v)
+        })
+        .collect();
+    if let Ok(conn) = db::open(db_path) {
+        let _ = conn.execute_batch("BEGIN");
+        for (e, v) in &values {
+            let _ = keep(&conn, e, v);
+        }
+        let _ = conn.execute_batch("COMMIT");
+    }
+    values
 }
 
+/// The file pane `p` shows.
 /// A change to save: stars, a favorite, a file hidden or shown again.
 #[derive(Clone, Debug)]
 pub(crate) enum Mark {
@@ -162,6 +185,14 @@ pub(crate) enum Mark {
     Watch(i64, db::Watch),
     /// Which parts of a video were watched, and for how long.
     Heat(i64, Vec<f32>),
+    /// A picture turned by the user, in quarters (0: as the file has it).
+    Turn(PathBuf, u8),
+    /// Pages of a book bookmarked (true) or not any more, in one change.
+    Bookmarks(PathBuf, Vec<(usize, bool)>),
+    /// The pages of a book set alone in a spread (Shift+B).
+    Shift(PathBuf, crate::library::BookShift),
+    /// The book view of a folder or book (None: one item at a time).
+    Layout(PathBuf, Option<i64>),
 }
 
 pub struct Rosier {
@@ -341,7 +372,6 @@ pub struct Rosier {
     /// Whether the press of the interval's - or + held now (or last) has
     /// repeated: its click then adds nothing more.
     pub(crate) interval_repeated: bool,
-    pub(crate) split: usize,
     /// Two panes side by side instead of stacked (stacked fits wide video better).
     pub(crate) split_side: bool,
     pub(crate) panes: Vec<Pane>,
@@ -512,7 +542,6 @@ impl Rosier {
             layout_open: false,
             interval_held: None,
             interval_repeated: false,
-            split: 1,
             split_side: false,
             panes: vec![Pane::empty()],
             focused: 0,
@@ -597,7 +626,7 @@ impl Rosier {
             sync_view: self.sync_view,
             crop_margins: self.crop_margins,
             split_wide: self.split_wide,
-            split: self.split,
+            split: self.panes.len(),
             split_side: self.split_side,
             in_player: self.screen == Screen::Split,
             focused: self.focused,
@@ -656,7 +685,6 @@ impl Rosier {
         self.sync_view = s.sync_view;
         self.crop_margins = s.crop_margins;
         self.split_wide = s.split_wide;
-        self.split = s.split;
         self.split_side = s.split_side;
         self.panes = (0..s.split).map(|_| Pane::empty()).collect();
         self.focused = s.focused.min(s.split - 1);
@@ -709,7 +737,6 @@ impl Rosier {
             self.screen = Screen::Split;
             self.load_waiting_panes(cx);
         }
-        self.set_focus(self.focused);
     }
 
     /// Checks, off the main thread, whether any file the last session showed
@@ -878,11 +905,8 @@ impl Rosier {
                 let _ = gate.recv().await;
             }
             let _ = this.update(cx, |this, cx| {
-                let ix = this.pane_of(generation).unwrap_or(usize::MAX);
-                let Some(p) = this.panes.get_mut(ix) else { return };
-                if p.generation != generation {
-                    return;
-                }
+                let Some(ix) = this.pane_of(generation) else { return };
+                let p = &mut this.panes[ix];
                 p.preview_busy = false;
                 if let Some(image) = grabbed.ok().and_then(to_render_image)
                     && let Some((_, old)) = p.preview.replace((key, image))
@@ -1236,21 +1260,12 @@ impl Rosier {
                 let read = cx
                     .background_executor()
                     .spawn(async move {
-                        let dates: Vec<(Entry, i64)> = batch
-                            .into_iter()
-                            .map(|e| {
-                                let at = crate::exif::taken(&e.path).unwrap_or(0);
-                                (e, at)
-                            })
-                            .collect();
-                        if let Ok(conn) = db::open(&path) {
-                            let _ = conn.execute_batch("BEGIN");
-                            for (e, at) in &dates {
-                                let _ = db::set_taken_if_unchanged(&conn, e.id, *at, e.size, e.mtime);
-                            }
-                            let _ = conn.execute_batch("COMMIT");
-                        }
-                        dates
+                        read_and_keep(
+                            &path,
+                            batch,
+                            |e| crate::exif::taken(&e.path).unwrap_or(0),
+                            |conn, e, at| db::set_taken_if_unchanged(conn, e.id, *at, e.size, e.mtime),
+                        )
                     })
                     .await;
                 let alive = this
@@ -1323,21 +1338,12 @@ impl Rosier {
                 let read = cx
                     .background_executor()
                     .spawn(async move {
-                        let shapes: Vec<(Entry, (u32, u32))> = batch
-                            .into_iter()
-                            .map(|e| {
-                                let wh = thumb::header_shape(&e).unwrap_or((0, 0));
-                                (e, wh)
-                            })
-                            .collect();
-                        if let Ok(conn) = db::open(&path) {
-                            let _ = conn.execute_batch("BEGIN");
-                            for (e, wh) in &shapes {
-                                let _ = db::set_shape_if_unchanged(&conn, e.id, *wh, e.size, e.mtime);
-                            }
-                            let _ = conn.execute_batch("COMMIT");
-                        }
-                        shapes
+                        read_and_keep(
+                            &path,
+                            batch,
+                            |e| thumb::header_shape(e).unwrap_or((0, 0)),
+                            |conn, e, wh| db::set_shape_if_unchanged(conn, e.id, *wh, e.size, e.mtime),
+                        )
                     })
                     .await;
                 let go_on = this
@@ -1560,9 +1566,9 @@ impl Rosier {
         }
         self.rows = if self.justified {
             let lib = &self.lib;
-            grid::justify(&lib.entries, &self.shown, |i| lib.shape(i), self.grid_w, h, theme::TILE_GAP)
+            grid::justify(lib.entries.len(), &self.shown, |i| lib.shape(i), self.grid_w, h, theme::TILE_GAP)
         } else {
-            grid::build(&self.lib.entries, &self.shown, self.cols, h)
+            grid::build(self.lib.entries.len(), &self.shown, self.cols, h)
         };
         self.rows_key = key;
         self.rows_dirty = false;
@@ -1735,8 +1741,10 @@ impl Rosier {
         self.mark_ready(ix).then(|| self.panes.get(ix)?.current()).flatten()
     }
 
-    /// Starts the one writer of stars, favorites and hidden files: it saves
-    /// them one after another in the order they were made, so a quick
+    /// Starts the one writer of what the user marks or sets (stars,
+    /// favorites, hidden files, where videos stopped, turns, bookmarks and
+    /// book views): it saves them one after another in the order they were
+    /// made, so a quick
     /// change of mind ends with the last one saved, and a save that fails
     /// says so in the status bar instead of going unnoticed.
     fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<Mark> {
@@ -1759,6 +1767,12 @@ impl Rosier {
                             Mark::Hidden(id, on) => db::set_hidden_item(c, id, on),
                             Mark::Watch(id, w) => db::set_position(c, id, &w),
                             Mark::Heat(id, bins) => db::set_heat(c, id, &bins),
+                            Mark::Turn(path, q) => db::set_turn(c, &path, q),
+                            Mark::Bookmarks(path, changes) => {
+                                changes.into_iter().try_for_each(|(k, on)| db::set_bookmark(c, &path, k, on))
+                            }
+                            Mark::Shift(path, shift) => db::set_shift(c, &path, &shift),
+                            Mark::Layout(path, bits) => db::set_layout(c, &path, bits),
                         }
                     })();
                     if let Err(e) = saved {
@@ -1849,7 +1863,7 @@ impl Rosier {
                     if on && !keep.contains(&i) {
                         keep.push(i);
                     }
-                    keep.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect()
+                    keep
                 });
                 if self.refresh_pane_items(ix, cur, kept) {
                     self.panes[ix].shown = None;
@@ -2103,38 +2117,14 @@ impl Rosier {
     /// or for a list opened from the library the files of `kept` still
     /// there. The pane stays on `current`; when that is gone, on what took
     /// its place. Returns whether the pane now shows another file.
-    fn refresh_pane_items(&mut self, ix: usize, current: Option<PathBuf>, kept: Option<Vec<PathBuf>>) -> bool {
+    fn refresh_pane_items(&mut self, ix: usize, current: Option<PathBuf>, kept: Option<Vec<usize>>) -> bool {
         let Some(source) = self.panes[ix].source.clone() else { return false };
         let items = match kept {
-            Some(paths) if self.panes[ix].listed => paths.iter().filter_map(|p| self.lib.find(p)).collect(),
+            Some(items) if self.panes[ix].listed => items,
             _ => self.lib.items_for(&source),
         };
         let found = current.as_ref().and_then(|p| items.iter().position(|&k| self.lib.entries[k].path == *p));
-        let pane = &mut self.panes[ix];
-        let pos = found.unwrap_or(pane.pos).min(items.len().saturating_sub(1));
-        if pane.items != items {
-            pane.forget_shuffle_history();
-        }
-        pane.items = items;
-        pane.unshuffled = None;
-        // An open book's entry moved with it, or went.
-        if pane.book.is_some() {
-            match found {
-                Some(_) => pane.book.as_mut().unwrap().0 = pane.items[pos],
-                None => {
-                    pane.book = None;
-                    pane.wide = Arc::default();
-                }
-            }
-        }
-        if found.is_some() {
-            pane.pos = pos;
-            pane.upcoming_reset();
-            false
-        } else {
-            pane.jump(pos);
-            current.is_some()
-        }
+        self.panes[ix].replace_items(items, found, current.is_some())
     }
 
     /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the
@@ -2307,7 +2297,10 @@ impl Rosier {
                 continue;
             };
             let same = p.tones.as_ref().is_some_and(|t| std::ptr::eq(t.of.as_ptr(), Arc::as_ptr(&frame)));
-            let need_mask = self.show_clipping && !p.tones.as_ref().is_some_and(|t| same && t.masked);
+            // No overlay on an animation: it would stay on its first frame
+            // while the picture moves on.
+            let still = frame.frame_count() <= 1;
+            let need_mask = self.show_clipping && still && !p.tones.as_ref().is_some_and(|t| same && t.masked);
             if same && (p.tones.as_ref().is_some_and(|t| t.busy) || !need_mask) {
                 continue;
             }
@@ -2338,6 +2331,13 @@ impl Rosier {
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
+                    // Turned off while it was made: the overlay is not kept.
+                    let (mask, need_mask) = if this.show_clipping {
+                        (mask, need_mask)
+                    } else {
+                        crate::render_images::clear_image(mask, cx);
+                        (None, false)
+                    };
                     // By generation: the pane may have moved (a split
                     // collapsed to the focused pane).
                     let p = this.pane_of(generation).and_then(|ix| this.panes.get_mut(ix));
@@ -2439,7 +2439,7 @@ impl Rosier {
                 {
                     return false;
                 }
-                let path = pane_path(&self.panes[ix], &self.lib);
+                let path = self.current_path(&self.panes[ix]);
                 self.panes[ix].error = Some(path.map_or_else(
                     || crate::pane::PaneError { reason: "pane.reason_format", name: None },
                     |p| crate::viewer::cannot_open(&p),
@@ -2448,6 +2448,11 @@ impl Rosier {
                 false
             }
         }
+    }
+
+    /// How many panes the player shows: 1, 2 or 4.
+    pub(crate) fn split(&self) -> usize {
+        self.panes.len()
     }
 
     pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
@@ -2470,7 +2475,6 @@ impl Rosier {
             };
             self.set_focus(0);
         }
-        self.split = n;
         for slot in [
             &mut self.fit_menu,
             &mut self.book_menu,
@@ -2728,7 +2732,7 @@ impl Rosier {
     pub(crate) fn go_browse(&mut self, picking_for: Option<usize>, cx: &mut Context<Self>) {
         // Leaving a split with empty panes: the next pick fills the first one.
         self.picking_for = picking_for
-            .or_else(|| (self.split > 1).then(|| self.panes.iter().position(|p| p.source.is_none())).flatten());
+            .or_else(|| (self.split() > 1).then(|| self.panes.iter().position(|p| p.source.is_none())).flatten());
         if self.screen == Screen::Split {
             self.leave_player();
             // The selection moves to what the viewer showed last, when the

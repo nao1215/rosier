@@ -196,12 +196,11 @@ impl Video {
         let _ = self.player.set("loop-file", if looping { "inf" } else { "no" });
     }
 
-    /// Plays from `a` to `b` (seconds) over and over; None leaves that end
-    /// open, both None ends the loop.
-    pub fn set_ab(&self, a: Option<f64>, b: Option<f64>) {
-        let end = |t: Option<f64>| t.map_or("no".to_string(), |t| format!("{t:.3}"));
-        let _ = self.player.set("ab-loop-a", &end(a));
-        let _ = self.player.set("ab-loop-b", &end(b));
+    /// Plays from A to B (seconds) over and over; None ends the loop.
+    pub fn set_ab(&self, ab: Option<(f64, f64)>) {
+        let (a, b) = ab.map_or(("no".to_string(), "no".to_string()), |(a, b)| (format!("{a:.3}"), format!("{b:.3}")));
+        let _ = self.player.set("ab-loop-a", &a);
+        let _ = self.player.set("ab-loop-b", &b);
     }
 
     /// Shows the video as a sphere looked around in (see `crate::sphere`),

@@ -300,79 +300,34 @@ impl Rosier {
                 })))
                 .into_any_element(),
         );
-        rows.push(
-            item(
-                "side-all".into(),
+        // The library's lists: All, Favorites and Rated always; Continue
+        // once there is something to continue and Hidden once a file is
+        // hidden (each also while it is the list shown).
+        let lib = &self.lib;
+        let count = |entries: Vec<usize>| lib.count_kind(&entries, self.kind);
+        let lists = [
+            (
+                Scope::All,
+                "side-all",
                 Icon::Library,
-                t("side.all").into(),
-                self.lib.source_counts.iter().map(|c| c.of(self.kind)).sum::<usize>(),
-                self.scope == Scope::All,
-                0.0,
-                None,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::All, cx)))
-            .into_any_element(),
-        );
-        let fav_count = self.lib.count_kind(&self.lib.favorite_entries(), self.kind);
-        rows.push(
-            item(
-                "side-fav".into(),
-                Icon::Heart,
-                t("side.favorites").into(),
-                fav_count,
-                self.scope == Scope::Favorites,
-                0.0,
-                None,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Favorites, cx)))
-            .into_any_element(),
-        );
-        let rated_count = self.lib.count_kind(&self.lib.rated_entries(), self.kind);
-        rows.push(
-            item(
-                "side-rated".into(),
-                Icon::Star,
-                t("side.rated").into(),
-                rated_count,
-                self.scope == Scope::Rated,
-                0.0,
-                None,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Rated, cx)))
-            .into_any_element(),
-        );
-        // Shown once there is a video to continue.
-        let cont_count = self.lib.count_kind(&self.lib.continue_entries(), self.kind);
-        if cont_count > 0 || self.scope == Scope::Continue {
+                "side.all",
+                lib.source_counts.iter().map(|c| c.of(self.kind)).sum(),
+                true,
+            ),
+            (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", count(lib.favorite_entries()), true),
+            (Scope::Rated, "side-rated", Icon::Star, "side.rated", count(lib.rated_entries()), true),
+            (Scope::Continue, "side-continue", Icon::Play, "side.continue", count(lib.continue_entries()), false),
+            (Scope::Hidden, "side-hidden-files", Icon::EyeOff, "side.hidden_files", count(lib.hidden_entries()), false),
+        ];
+        for (scope, id, ic, label, n, always) in lists {
+            let on = self.scope == scope;
+            if !(always || n > 0 || on) {
+                continue;
+            }
             rows.push(
-                item(
-                    "side-continue".into(),
-                    Icon::Play,
-                    t("side.continue").into(),
-                    cont_count,
-                    self.scope == Scope::Continue,
-                    0.0,
-                    None,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Continue, cx)))
-                .into_any_element(),
-            );
-        }
-        // Shown once a file is hidden.
-        let hidden_count = self.lib.count_kind(&self.lib.hidden_entries(), self.kind);
-        if hidden_count > 0 || self.scope == Scope::Hidden {
-            rows.push(
-                item(
-                    "side-hidden-files".into(),
-                    Icon::EyeOff,
-                    t("side.hidden_files").into(),
-                    hidden_count,
-                    self.scope == Scope::Hidden,
-                    0.0,
-                    None,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Hidden, cx)))
-                .into_any_element(),
+                item(id.into(), ic, t(label).into(), n, on, 0.0, None)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)))
+                    .into_any_element(),
             );
         }
         rows.push(section(t("side.sources")).into_any_element());

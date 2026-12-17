@@ -201,6 +201,25 @@ fn sidebar(
     (counts, side)
 }
 
+/// A complete read of the library database, made off the UI thread. The
+/// early one for a picture opened from outside carries only sources, its
+/// index, favorites and excluded folders.
+pub struct Snapshot {
+    pub sources: Vec<Source>,
+    pub index: Index,
+    pub favorites: Vec<i64>,
+    pub excluded: Vec<PathBuf>,
+    pub hidden: HashSet<i64>,
+    pub watch: HashMap<i64, Watch>,
+    pub heat: HashMap<i64, Vec<f32>>,
+    pub ratings: HashMap<i64, u8>,
+    pub taken: HashMap<i64, i64>,
+    pub shapes: HashMap<i64, (u32, u32)>,
+    pub layouts: HashMap<PathBuf, i64>,
+    pub shifts: HashMap<PathBuf, BookShift>,
+    pub bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
+}
+
 #[derive(Default)]
 pub struct Library {
     pub sources: Vec<Source>,
@@ -307,6 +326,33 @@ impl SourceIssue {
 impl Library {
     /// Replaces everything with a fresh read of the database. `index` must
     /// have been built for `sources`.
+    /// Takes everything a database read gave.
+    pub fn apply(&mut self, s: Snapshot) {
+        self.shifts = s.shifts;
+        self.bookmarks = s.bookmarks;
+        self.layouts = s.layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
+        // Before the index: it leaves them out of the counts.
+        self.hidden = s.hidden;
+        self.replace(s.sources, s.index, s.favorites, s.excluded);
+        self.watch = s.watch;
+        self.heat = s.heat;
+        self.ratings = s.ratings;
+        self.taken = s.taken;
+        // Shapes learned from thumbnails are kept only here: a reload keeps
+        // them over a header that did not say.
+        let learned = std::mem::replace(&mut self.shapes, s.shapes);
+        for (id, wh) in learned.into_iter().filter(|(_, wh)| wh.0 > 0 && wh.1 > 0) {
+            self.shapes
+                .entry(id)
+                .and_modify(|v| {
+                    if v.0 == 0 || v.1 == 0 {
+                        *v = wh;
+                    }
+                })
+                .or_insert(wh);
+        }
+    }
+
     pub fn replace(&mut self, sources: Vec<Source>, index: Index, favorites: Vec<i64>, excluded: Vec<PathBuf>) {
         self.sources = sources;
         self.favorites = favorites;

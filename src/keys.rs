@@ -149,7 +149,7 @@ impl Rosier {
             (_, "1") => self.set_split(1, cx),
             (_, "2") => {
                 // Pressing 2 again flips stacked / side by side.
-                if self.split == 2 && self.screen == Screen::Split {
+                if self.split() == 2 && self.screen == Screen::Split {
                     self.split_side = !self.split_side;
                 }
                 self.set_split(2, cx);

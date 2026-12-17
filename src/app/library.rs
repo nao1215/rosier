@@ -11,24 +11,6 @@ use crate::media::Kind;
 use crate::render_images::drop_images;
 use crate::{db, i18n, watch};
 
-/// A complete database read, built off the UI thread. The early image
-/// result carries only sources, its index, favorites and excluded folders.
-struct LibrarySnapshot {
-    sources: Vec<db::Source>,
-    index: Index,
-    favorites: Vec<i64>,
-    excluded: Vec<PathBuf>,
-    hidden: std::collections::HashSet<i64>,
-    watch: HashMap<i64, db::Watch>,
-    heat: HashMap<i64, Vec<f32>>,
-    ratings: HashMap<i64, u8>,
-    taken: HashMap<i64, i64>,
-    shapes: HashMap<i64, (u32, u32)>,
-    layouts: HashMap<PathBuf, i64>,
-    shifts: HashMap<PathBuf, crate::library::BookShift>,
-    bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
-}
-
 impl Rosier {
     /// Registers `add` as sources, shows the indexed files right away, then
     /// rescans every source in the background.
@@ -68,7 +50,7 @@ impl Rosier {
                 let shifts = db::shifts(&conn)?;
                 let bookmarks = db::bookmarks(&conn)?;
                 crate::turn::load(db::turns(&conn)?);
-                Ok::<_, anyhow::Error>(LibrarySnapshot {
+                Ok::<_, anyhow::Error>(crate::library::Snapshot {
                     sources,
                     index,
                     favorites: db::favorites(&conn)?,
@@ -97,55 +79,12 @@ impl Rosier {
                 let first = !std::mem::replace(&mut this.loaded, true);
                 this.indexing = false;
                 match read {
-                    Ok(LibrarySnapshot {
-                        sources,
-                        index,
-                        favorites,
-                        excluded,
-                        hidden,
-                        watch,
-                        heat,
-                        ratings,
-                        taken,
-                        shapes,
-                        layouts,
-                        shifts,
-                        bookmarks,
-                    }) => {
-                        this.lib.shifts = shifts;
-                        this.lib.bookmarks = bookmarks;
-                        this.lib.layouts =
-                            layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
-                        if first && sources.is_empty() {
+                    Ok(snapshot) => {
+                        if first && snapshot.sources.is_empty() {
                             this.screen = Screen::Onboarding;
                             this.restore = None;
                         }
-                        this.replace_library(
-                            |lib| {
-                                // Before the index: it leaves them out of the counts.
-                                lib.hidden = hidden;
-                                lib.replace(sources, index, favorites, excluded);
-                                lib.watch = watch;
-                                lib.heat = heat;
-                                lib.ratings = ratings;
-                                lib.taken = taken;
-                                // Shapes learned from thumbnails are kept only
-                                // here: a reload keeps them over a header that
-                                // did not say.
-                                let learned = std::mem::replace(&mut lib.shapes, shapes);
-                                for (id, wh) in learned.into_iter().filter(|(_, wh)| wh.0 > 0 && wh.1 > 0) {
-                                    lib.shapes
-                                        .entry(id)
-                                        .and_modify(|v| {
-                                            if v.0 == 0 || v.1 == 0 {
-                                                *v = wh;
-                                            }
-                                        })
-                                        .or_insert(wh);
-                                }
-                            },
-                            cx,
-                        );
+                        this.replace_library(|lib| lib.apply(snapshot), cx);
                         this.restore_panes(cx);
                         this.watch_sources(cx);
                         this.rescan(cx);
@@ -345,6 +284,7 @@ impl Rosier {
         for (ix, (current, kept)) in old_current.into_iter().zip(old_items).enumerate() {
             let shown = self.panes[ix].shown.and_then(|i| old.get(i)).cloned();
             drop_images(self.panes[ix].clear_ready(), cx);
+            let kept = kept.map(|paths| paths.iter().filter_map(|p| self.lib.find(p)).collect());
             let moved = self.refresh_pane_items(ix, current, kept);
             let p = &mut self.panes[ix];
             p.shown = shown.as_ref().and_then(|e| self.lib.find(&e.path));

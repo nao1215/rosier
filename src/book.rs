@@ -159,21 +159,35 @@ pub fn split_wide(pages: &[String], wide: &[bool], rtl: bool) -> (Vec<String>, V
 /// Which of `pages` (as `pages` lists them) of the book at `path` are wider/// Which of `pages` (as `pages` lists them) of the book at `path` are wider
 /// than tall, turned upright by their EXIF orientation. A spread shows such
 /// a page alone: two printed pages scanned as one.
-pub fn wide_pages(path: &Path, pages: &[String]) -> Vec<bool> {
-    crate::decoder::guard(path, || Ok(wide_pages_inner(path, pages))).unwrap_or_else(|_| vec![false; pages.len()])
+///
+/// Read for about 1.5 s at most, so a large RAR or 7z opens without a
+/// wait: the pages past that are taken as not wide, and the second value
+/// says whether every page was read. `wide_pages_all` reads them all.
+pub fn wide_pages(path: &Path, pages: &[String]) -> (Vec<bool>, bool) {
+    crate::decoder::guard(path, || Ok(wide_pages_inner(path, pages, Some(WIDE_BUDGET))))
+        .unwrap_or_else(|_| (vec![false; pages.len()], true))
 }
 
-fn wide_pages_inner(path: &Path, pages: &[String]) -> Vec<bool> {
+/// `wide_pages` for every page, however long it takes (in the background
+/// once the book shows).
+pub fn wide_pages_all(path: &Path, pages: &[String]) -> Vec<bool> {
+    crate::decoder::guard(path, || Ok(wide_pages_inner(path, pages, None).0))
+        .unwrap_or_else(|_| vec![false; pages.len()])
+}
+
+fn wide_pages_inner(path: &Path, pages: &[String], budget: Option<std::time::Duration>) -> (Vec<bool>, bool) {
     let start = std::time::Instant::now();
-    let Ok(outer) = open(path, None) else { return vec![false; pages.len()] };
+    let Ok(outer) = open(path, None) else { return (vec![false; pages.len()], true) };
     if let Some(sizes) = lock(&outer).ok().and_then(|a| a.pdf_sizes()) {
-        return (0..pages.len()).map(|k| sizes.get(k).is_some_and(|&(w, h)| w > h)).collect();
+        return ((0..pages.len()).map(|k| sizes.get(k).is_some_and(|&(w, h)| w > h)).collect(), true);
     }
+    let mut complete = true;
     // The page sizes of each PDF inside, read once: its pages are not drawn.
     let mut inner_pdfs: std::collections::HashMap<&str, Option<Vec<(f32, f32)>>> = Default::default();
     let mut wide = Vec::with_capacity(pages.len());
     for name in pages {
-        if start.elapsed() > WIDE_BUDGET {
+        if budget.is_some_and(|b| start.elapsed() > b) {
+            complete = false;
             wide.push(false);
             continue;
         }
@@ -210,7 +224,7 @@ fn wide_pages_inner(path: &Path, pages: &[String]) -> Vec<bool> {
         };
         wide.push(size.is_some_and(|(w, h)| w > h));
     }
-    wide
+    (wide, complete)
 }
 
 /// The size of the picture whose first bytes are `data`, turned upright.
@@ -512,6 +526,13 @@ impl Layout {
         self.row_pages_in(start, n, &|_| false)
     }
 
+    /// The pages shown from `start` (the first page of a view), in the
+    /// order they are drawn: a row of the column in vertical scroll,
+    /// otherwise a spread or one page.
+    pub fn shown_pages(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
+        if self.vertical { self.row_pages_in(start, n, alone) } else { self.view_in(start, n, alone) }
+    }
+
     /// As `row_pages`, with the pages `alone` says stand alone never paired.
     pub fn row_pages_in(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
         if self.pairs(self.spread, start, n, alone) {
@@ -687,15 +708,15 @@ pub(crate) mod tests {
         let path = dir.path().join("b.cbz");
         zip_of(&path, &[("1.jpg", &tall), ("2.png", &wide), ("3.jpg", &turned), ("4.jpg", &tall)]);
         let pages = pages(&path).unwrap();
-        assert_eq!(wide_pages(&path, &pages), vec![false, true, false, false]);
+        assert_eq!(wide_pages(&path, &pages), (vec![false, true, false, false], true));
         // A PDF's pages from their boxes, nothing drawn.
         let pdf = dir.path().join("b.pdf");
         pdf_sized(&pdf, 2, (200, 100));
-        assert_eq!(wide_pages(&pdf, &pages_of(&pdf)), vec![true, true]);
+        assert_eq!(wide_pages(&pdf, &pages_of(&pdf)), (vec![true, true], true));
         // Inside a RAR, read whole.
         let rar = dir.path().join("b.cbr");
         rar_of(&rar, &[("1.png", &wide), ("2.jpg", &tall)]);
-        assert_eq!(wide_pages(&rar, &pages_of(&rar)), vec![true, false]);
+        assert_eq!(wide_pages(&rar, &pages_of(&rar)), (vec![true, false], true));
         // A size past the first 256 KiB (big APP segments before it): the
         // whole page is read.
         let mut padded = picture(80, 40, image::ImageFormat::Jpeg);
@@ -711,7 +732,9 @@ pub(crate) mod tests {
         let inner = std::fs::read(&inner).unwrap();
         let mixed = dir.path().join("m.cbz");
         zip_of(&mixed, &[("1.jpg", &padded), ("2.pdf", &inner), ("3.jpg", &tall)]);
-        assert_eq!(wide_pages(&mixed, &pages_of(&mixed)), vec![true, true, false]);
+        assert_eq!(wide_pages(&mixed, &pages_of(&mixed)), (vec![true, true, false], true));
+        // Read through with no time limit, the same.
+        assert_eq!(wide_pages_all(&mixed, &pages_of(&mixed)), vec![true, true, false]);
     }
 
     fn pages_of(path: &Path) -> Vec<String> {

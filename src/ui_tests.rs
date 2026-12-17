@@ -363,7 +363,7 @@ fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.keys("ctrl-0");
-    assert_eq!(h.read(|r| (r.lib.rating(i), r.split)), (0, 1));
+    assert_eq!(h.read(|r| (r.lib.rating(i), r.split())), (0, 1));
     assert_eq!(h.read(|r| r.shown.len()), 1);
     // Saved: a fresh read of the database has them.
     let db = h.read(|r| r.db_path.clone());
@@ -837,7 +837,7 @@ fn split_layouts_and_picking_panes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("enter");
     h.keys("4");
-    assert_eq!(h.read(|r| (r.split, r.panes.len(), r.focused)), (4, 4, 1), "focus moves to the first empty pane");
+    assert_eq!(h.read(|r| (r.split(), r.panes.len(), r.focused)), (4, 4, 1), "focus moves to the first empty pane");
     h.keys("escape");
     assert_eq!(h.read(|r| r.picking_for), Some(1));
     h.keys("right enter");
@@ -848,11 +848,11 @@ fn split_layouts_and_picking_panes(cx: &mut TestAppContext) {
     h.keys("escape");
     assert_eq!(h.read(|r| (r.screen, r.picking_for)), (Screen::Split, None));
     h.keys("2");
-    assert_eq!(h.read(|r| (r.split, r.split_side)), (2, false));
+    assert_eq!(h.read(|r| (r.split(), r.split_side)), (2, false));
     h.keys("2");
     assert!(h.read(|r| r.split_side), "2 again turns stacked into side by side");
     h.keys("1");
-    assert_eq!(h.read(|r| (r.split, r.panes.len(), r.focused)), (1, 1, 0));
+    assert_eq!(h.read(|r| (r.split(), r.panes.len(), r.focused)), (1, 1, 0));
 }
 
 #[gpui::test]
@@ -1466,6 +1466,37 @@ fn shift_b_past_wide_pages_moves_the_next_pair_in_both_panes(cx: &mut TestAppCon
 
 /// D bookmarks the page on screen; the list goes back to it and takes it
 /// away, and the bookmark is kept in the database.
+/// D right after a jump, while the spread before still shows, marks
+/// nothing: the pages jumped to have not been seen.
+#[gpui::test]
+fn d_marks_no_page_before_it_shows(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(60, 90, image::Rgb([90, 90, 90]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
+        .unwrap();
+    let names: Vec<String> = (1..=30).map(|k| format!("{k:02}.png")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
+    let path = dir.join("long.cbz");
+    crate::book::tests::zip_of(&path, &files);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.go_to_page(0, 21, cx);
+        r.toggle_bookmark(0, cx);
+    });
+    assert!(h.read(|r| r.lib.bookmarks.get(&path).is_none_or(|m| m.is_empty())), "nothing marked");
+    // Once it shows, D marks it.
+    assert!(h.wait_frame(0));
+    h.keys("d");
+    assert!(h.read(|r| r.lib.bookmarks.get(&path).is_some_and(|m| !m.is_empty())));
+}
+
 #[gpui::test]
 fn d_bookmarks_a_page_and_the_list_goes_back_to_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -2022,14 +2053,28 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     assert!(full(&mut h, (40, 80)), "turned a quarter");
     let db = h.read(|r| r.db_path.clone());
     let kept = || crate::db::turns(&crate::db::open(&db).unwrap()).unwrap().get(&path).copied();
-    assert_eq!(kept(), Some(1));
+    // Written by the one writer of marks, a moment later.
+    let kept_is = |h: &mut Harness, want: Option<u8>| h.wait_for(|_| (kept() == want).then_some(())).is_some();
+    assert!(kept_is(&mut h, Some(1)));
     h.keys("ctrl-r");
     assert!(full(&mut h, (80, 40)), "upside down");
-    assert_eq!(kept(), Some(2));
+    assert!(kept_is(&mut h, Some(2)));
     h.keys("ctrl-shift-r");
     h.keys("ctrl-shift-r");
     assert!(full(&mut h, (80, 40)));
-    assert_eq!(kept(), None, "back as the file has it");
+    assert!(kept_is(&mut h, None), "back as the file has it");
+    // Pressed twice before the first turn shows: both count, upside down.
+    h.update(|r, cx| {
+        r.turn_picture(0, 1, cx);
+        r.turn_picture(0, 1, cx);
+    });
+    assert!(kept_is(&mut h, Some(2)), "the second press is not lost");
+    assert!(full(&mut h, (80, 40)));
+    h.update(|r, cx| {
+        r.turn_picture(0, 3, cx);
+        r.turn_picture(0, 3, cx);
+    });
+    assert!(kept_is(&mut h, None));
     assert_eq!(std::fs::read(&path).unwrap(), bytes, "the file is never written");
     // Plain R still changes the play order.
     let order = h.read(|r| r.panes[0].mode(false));
@@ -2894,7 +2939,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     let dur = h.wait_for(|r| Some(r.panes[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
     let note = |h: &mut Harness| h.read(|r| r.position_note(0)).unwrap_or_default();
     h.update(|r, cx| r.toggle_ab(0, cx));
-    assert_eq!(h.read(|r| r.panes[0].ab), (Some(0.0), Some(dur)), "over the whole video");
+    assert_eq!(h.read(|r| r.panes[0].ab), Some((0.0, dur)), "over the whole video");
     assert_eq!(note(&mut h), "Drag A and B on the seek bar to set the loop");
     // A dragged in to a quarter, B to three quarters.
     h.update(|r, cx| {
@@ -2902,15 +2947,15 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
         r.drag_ab(0, true, 0.75, cx);
         r.ab_dropped(0, cx);
     });
-    let (a, b) = h.read(|r| r.panes[0].ab);
-    assert!((a.unwrap() - dur * 0.25).abs() < 0.01 && (b.unwrap() - dur * 0.75).abs() < 0.01, "{a:?} {b:?}");
+    let (a, b) = h.read(|r| r.panes[0].ab).unwrap();
+    assert!((a - dur * 0.25).abs() < 0.01 && (b - dur * 0.75).abs() < 0.01, "{a:?} {b:?}");
     assert!(note(&mut h).starts_with("Loop 0:00 to "));
     // B dragged past A stops short of it.
     h.update(|r, cx| r.drag_ab(0, true, 0.0, cx));
-    let (a, b) = h.read(|r| r.panes[0].ab);
-    assert!((b.unwrap() - a.unwrap() - crate::pane::AB_MIN).abs() < 1e-9 || b.unwrap() >= dur);
+    let (a, b) = h.read(|r| r.panes[0].ab).unwrap();
+    assert!((b - a - crate::pane::AB_MIN).abs() < 1e-9 || b >= dur);
     h.update(|r, cx| r.toggle_ab(0, cx));
-    assert_eq!((h.read(|r| r.panes[0].ab), note(&mut h)), ((None, None), "Loop off".to_string()));
+    assert_eq!((h.read(|r| r.panes[0].ab), note(&mut h)), (None, "Loop off".to_string()));
     // A seek before A keeps the loop (playback comes to it); one past B,
     // where mpv would play on to the end, ends it.
     h.update(|r, cx| {
@@ -2921,17 +2966,17 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
         r.tick(cx);
     });
     h.update(|r, _| r.seek_pane(0, 0.1));
-    assert!(h.read(|r| r.panes[0].ab.1).is_some(), "kept before A");
+    assert!(h.read(|r| r.panes[0].ab).is_some(), "kept before A");
     h.update(|r, _| r.seek_pane(0, 0.9));
-    assert_eq!(h.read(|r| r.panes[0].ab), (None, None), "ended past B");
+    assert_eq!(h.read(|r| r.panes[0].ab), None, "ended past B");
     h.update(|r, cx| r.toggle_ab(0, cx));
     h.update(|r, _| r.seek_pane_by(0, dur));
-    assert_eq!(h.read(|r| r.panes[0].ab), (Some(0.0), Some(dur)), "the end is not past a B at the end");
+    assert_eq!(h.read(|r| r.panes[0].ab), Some((0.0, dur)), "the end is not past a B at the end");
     h.update(|r, cx| r.toggle_ab(0, cx));
     // A loop on, then another item: none.
     h.update(|r, cx| r.toggle_ab(0, cx));
     h.update(|r, cx| r.load_current(0, cx));
-    assert_eq!(h.read(|r| r.panes[0].ab), (None, None));
+    assert_eq!(h.read(|r| r.panes[0].ab), None);
 }
 
 #[gpui::test]
@@ -2965,8 +3010,7 @@ fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppCon
         r.drag_ab(0, true, 0.5, cx);
         r.ab_dropped(0, cx);
     });
-    let (a, b) = h.read(|r| r.panes[0].ab);
-    let (a, b) = (a.unwrap(), b.unwrap());
+    let (a, b) = h.read(|r| r.panes[0].ab).unwrap();
     h.wait_for(|r| {
         let t = r.panes[0].video.as_ref()?.status().0;
         (t >= a - 0.05 && t <= b + 0.05).then_some(())
@@ -3451,6 +3495,15 @@ fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext)
     h.keys("o");
     assert!(!h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "and taken away");
     assert!(h.read(|r| r.panes[0].tones.as_ref().is_some_and(|t| t.mask.is_none())), "and let go of");
+    // On and off again before the overlay is made: it is not kept.
+    h.update(|r, _| r.panes[0].tones = None);
+    h.update(|r, cx| {
+        r.toggle_clipping(cx);
+        r.refresh_tones(cx);
+        r.toggle_clipping(cx);
+    });
+    assert!(h.wait_for(|r| r.panes[0].tones.as_ref().filter(|t| !t.busy).map(|_| ())).is_some());
+    assert!(h.read(|r| r.panes[0].tones.as_ref().is_some_and(|t| t.mask.is_none() && !t.masked)), "made off: dropped");
 }
 
 #[gpui::test]
@@ -3537,7 +3590,7 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
     assert_eq!(h.read(|r| r.screen), Screen::Split, "back in the player");
-    assert_eq!(h.read(|r| (r.split, r.focused, r.sort, r.tile_size)), (2, 1, SortBy::Size, 240.0));
+    assert_eq!(h.read(|r| (r.split(), r.focused, r.sort, r.tile_size)), (2, 1, SortBy::Size, 240.0));
     assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(src.join("pngs")));
     assert_eq!(h.read(|r| r.panes[0].source.clone()), None);
     assert!(h.wait_frame(1));
