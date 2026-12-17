@@ -784,8 +784,10 @@ impl Rosier {
             // A long file name gives way (cut with "…"), not the controls.
             .child(div().flex_shrink().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow())
-            .child(sort_ctl)
+            // Left of the sort buttons, so those and the slider keep their
+            // places.
             .child(layout_ctl)
+            .child(sort_ctl)
             .child(size_ctl)
             .into_any_element()
     }

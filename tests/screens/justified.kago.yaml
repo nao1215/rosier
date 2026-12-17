@@ -38,9 +38,9 @@ scenarios:
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: square
-      # The layout buttons sit left of the tile size slider: square, then
+      # The layout buttons sit left of the sort buttons: square, then
       # justified. The pointer leaves so no tooltip shows.
-      - click: [1087, 774]
+      - click: [822, 774]
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: justified
@@ -50,7 +50,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: down
       # Square again.
-      - click: [1053, 774]
+      - click: [788, 774]
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: square-again
