@@ -4268,6 +4268,54 @@ fn regression_recreated_pane_rejects_old_generation(cx: &mut TestAppContext) {
     });
 }
 
+fn video_frame(width: u32) -> crate::video::Msg {
+    crate::video::Msg::Frame {
+        image: crate::turbo::Bgra { width, height: 4, pixels: vec![40; width as usize * 16] },
+        strip: None,
+        #[cfg(feature = "devtools")]
+        epoch: 0,
+    }
+}
+
+#[gpui::test]
+fn regression_frame_before_the_last_was_drawn_shows_once_it_is(cx: &mut TestAppContext) {
+    // A paused VR180 video turned by a drag: mpv sends one frame for the
+    // new view. When it came before the frame before it was drawn, it was
+    // let go and the pane stayed on the old view for good.
+    let mut h = Harness::open(cx, false);
+    h.update(|r, cx| {
+        r.load_current(0, cx);
+        let generation = r.panes[0].generation;
+        r.panes[0].frame_drawn.set(true);
+        assert!(r.on_video(0, generation, video_frame(4), cx));
+        assert!(r.on_video(0, generation, video_frame(6), cx));
+        let shown = |r: &Rosier| r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width));
+        assert_eq!(shown(r), Some(4), "not drawn yet: the first frame stays");
+        r.panes[0].frame_drawn.set(true);
+        r.show_waiting_frame(generation, cx);
+        assert_eq!(shown(r), Some(6), "drawn: the frame that waited goes up");
+        assert!(r.panes[0].frame_waiting.is_none());
+    });
+}
+
+#[gpui::test]
+fn regression_waiting_frame_never_shows_over_another_item(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    h.update(|r, cx| {
+        r.load_current(0, cx);
+        let old = r.panes[0].generation;
+        r.panes[0].frame_drawn.set(true);
+        assert!(r.on_video(0, old, video_frame(4), cx));
+        assert!(r.on_video(0, old, video_frame(6), cx));
+        r.panes[0].invalidate();
+        let now = r.panes[0].generation;
+        r.panes[0].frame_drawn.set(true);
+        r.show_waiting_frame(now, cx);
+        assert_eq!(r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width)), Some(4));
+        assert!(r.panes[0].frame_waiting.is_none(), "let go");
+    });
+}
+
 fn remove_from_library(r: &mut Rosier, path: &Path, cx: &mut gpui::Context<Rosier>) {
     r.replace_library(
         |lib| {

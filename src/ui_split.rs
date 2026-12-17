@@ -806,6 +806,13 @@ impl Rosier {
 
         // Media, fitted and centered; a column of pages for vertical scroll.
         let (layers, column) = self.pane_layers(ix, w, h);
+        // A video frame that waited for this one to be drawn goes up next.
+        if pane.frame_waiting.is_some() && pane.frame_drawn.get() {
+            let (rosier, generation) = (cx.entity().downgrade(), pane.generation);
+            cx.defer(move |cx| {
+                let _ = rosier.update(cx, |this, cx| this.show_waiting_frame(generation, cx));
+            });
+        }
         if column || !layers.is_empty() {
             root = root.children(layers.iter().map(|l| l.element(1.0, (0.0, 0.0))));
             if !column && pane.has_motion {
