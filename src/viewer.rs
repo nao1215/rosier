@@ -191,8 +191,8 @@ impl Rosier {
                     .background_executor()
                     .spawn(async move {
                         crate::book::pages(&work_path).map(|pages| {
-                            let wide = crate::book::wide_pages(&work_path, &pages);
-                            (pages, wide)
+                            let (wide, complete) = crate::book::wide_pages(&work_path, &pages);
+                            (pages, wide, complete)
                         })
                     })
                     .await;
@@ -208,16 +208,19 @@ impl Rosier {
                         return;
                     };
                     match res {
-                        Ok((pages, wide)) => {
+                        Ok((pages, wide, complete)) => {
                             let (pages, wide) = (Arc::new(pages), Arc::new(wide));
                             p.book_orig = Some((pages.clone(), wide.clone()));
-                            p.book = Some((entry_ix, pages));
+                            p.book = Some((entry_ix, pages.clone()));
                             p.wide = wide;
                             p.page_orig = Arc::default();
                             this.split_book(ix);
                             // Same item: keep the generation, show it now.
                             this.open_book(ix, entry_ix);
                             this.show_book(ix, generation, cx);
+                            if !complete {
+                                this.read_wide_pages(ix, path.clone(), pages, cx);
+                            }
                         }
                         Err(_) => p.error = Some(cannot_open(&path)),
                     }
@@ -664,6 +667,43 @@ impl Rosier {
         if !keep_end {
             p.page = p.shown_page(at);
         }
+    }
+
+    /// Reads, in the background, which pages of the book open in pane `ix`
+    /// are wide, all of them: the first read stopped after 1.5 s (a large
+    /// RAR or 7z) and took the rest as not wide, so a two-page scan late in
+    /// the book was paired with the next page. Once read, the pairs and
+    /// halves are made again, the page on screen staying where it is.
+    fn read_wide_pages(&mut self, ix: usize, path: PathBuf, pages: Arc<Vec<String>>, cx: &mut Context<Self>) {
+        let generation = self.panes[ix].generation;
+        cx.spawn(async move |this, cx| {
+            let work = (path.clone(), pages.clone());
+            let wide =
+                cx.background_executor().spawn(async move { crate::book::wide_pages_all(&work.0, &work.1) }).await;
+            let _ = this.update(cx, |this, cx| {
+                // Still that book, and still the list read: another book,
+                // or the same one read again, has its own.
+                let Some(ix) = this.pane_of(generation).or_else(|| {
+                    this.panes.iter().position(|p| p.book_orig.as_ref().is_some_and(|(v, _)| Arc::ptr_eq(v, &pages)))
+                }) else {
+                    return;
+                };
+                let p = &mut this.panes[ix];
+                let Some((_, old)) = p.book_orig.as_ref().filter(|(v, _)| Arc::ptr_eq(v, &pages)) else { return };
+                if **old == wide {
+                    return;
+                }
+                p.book_orig = Some((pages, Arc::new(wide)));
+                this.split_book(ix);
+                let p = &mut this.panes[ix];
+                if p.book.as_ref().is_some_and(|(b, _)| this.lib.path(*b) == Some(path.as_path())) {
+                    p.shown = None;
+                    this.load_current(ix, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// "Split wide pages" in the book menu: wide pages shown as their two
