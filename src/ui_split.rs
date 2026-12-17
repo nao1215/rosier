@@ -1053,6 +1053,7 @@ impl Rosier {
             layers.push(layer(Some(old), at, if covered { 1.0 } else { 1.0 - opacity }));
         }
         layers.push(layer(Some(frame), (ox, oy, dw, dh), opacity));
+        pane.frame_drawn.set(true);
         // Zoomed past the whole view's resolution: the visible part at
         // full detail on top, placed where it sits in the picture now.
         if let Some((detail, n)) = pane.detail.as_ref().filter(|_| pane.wants_detail()) {

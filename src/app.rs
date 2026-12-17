@@ -836,6 +836,10 @@ impl Rosier {
                     self.heat_unsaved.insert(id);
                 }
                 p.time = (pos, dur);
+                // The video's own size, not the picture's before it.
+                if let Some(size) = v.source_size().filter(|&s| s != p.full) {
+                    p.full = size;
+                }
                 let tracks = v.tracks();
                 if tracks != p.tracks {
                     p.tracks = tracks;
@@ -2459,8 +2463,15 @@ impl Rosier {
                 #[cfg(feature = "devtools")]
                 epoch,
             } => {
+                // The frame before not drawn yet (no window drawing these
+                // panes): this one is let go. The first frame of an item
+                // always comes in.
+                if pane.shown_gen == pane.generation && pane.frame.is_some() && !pane.frame_drawn.get() {
+                    return true;
+                }
                 if let Some(image) = to_render_image(b) {
                     swap_image(&mut pane.frame, image, cx);
+                    pane.frame_drawn.set(false);
                     pane.shown_gen = pane.generation;
                     #[cfg(feature = "devtools")]
                     crate::optrace::video_received(pane, epoch);

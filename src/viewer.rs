@@ -312,6 +312,9 @@ impl Rosier {
                 match Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start) {
                     Ok((video, rx)) => {
                         video.set_target(pane.px_size.0, pane.px_size.1);
+                        // Not the size of the picture before: the video's
+                        // own comes on the next tick, once mpv knows it.
+                        pane.full = (0, 0);
                         video.set_paused(pane.paused || hidden);
                         // A VR video named as such opens looked around in.
                         pane.sphere = crate::sphere::detect(&entry.path, true);
