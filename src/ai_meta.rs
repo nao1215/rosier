@@ -58,9 +58,20 @@ pub fn shown(text: &str) -> String {
 /// A PNG's text chunks (tEXt, zTXt and iTXt), keyword and text.
 fn png_text(path: &Path) -> Option<Vec<(String, String)>> {
     let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
-    let reader = png::Decoder::new(file).read_info().ok()?;
-    let info = reader.info();
+    let mut reader = png::Decoder::new(file).read_info().ok()?;
     let wanted = |k: &str| KEYWORDS.contains(&k);
+    // Text chunks may also come after the image data, which `read_info`
+    // stops before: read through to the end when none came first.
+    let before = {
+        let info = reader.info();
+        info.uncompressed_latin1_text.iter().any(|t| wanted(&t.keyword))
+            || info.compressed_latin1_text.iter().any(|t| wanted(&t.keyword))
+            || info.utf8_text.iter().any(|t| wanted(&t.keyword))
+    };
+    if !before {
+        let _ = reader.finish();
+    }
+    let info = reader.info();
     let mut out: Vec<(String, String)> = info
         .uncompressed_latin1_text
         .iter()
@@ -322,6 +333,36 @@ mod tests {
         let g = a1111("a cat\nNegative prompt: blur,\nnoise\nSteps: 20").unwrap();
         assert_eq!(g.negative.as_deref(), Some("blur,\nnoise"));
         assert_eq!(a1111(""), None);
+    }
+
+    /// CRC-32 as PNG chunks carry it.
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut c = !0u32;
+        for &b in bytes {
+            c ^= u32::from(b);
+            for _ in 0..8 {
+                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            }
+        }
+        !c
+    }
+
+    #[test]
+    fn png_text_after_the_image_data_is_read() {
+        let mut png = Vec::new();
+        image::RgbImage::new(2, 2).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        // A tEXt chunk between the image data and IEND (the last 12 bytes).
+        let body = b"tEXtparameters\0a fox\nSteps: 20".to_vec();
+        let mut chunk = ((body.len() - 4) as u32).to_be_bytes().to_vec();
+        chunk.extend(&body);
+        chunk.extend(crc32(&body).to_be_bytes());
+        let at = png.len() - 12;
+        png.splice(at..at, chunk);
+        let path = std::env::temp_dir().join(format!("rosier-late-text-{}.png", std::process::id()));
+        std::fs::write(&path, png).unwrap();
+        let g = read(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(g.unwrap().prompt, "a fox");
     }
 
     #[test]

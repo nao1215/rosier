@@ -239,6 +239,10 @@ pub struct Pane {
     /// A view is being made; `sphere_again` asks for another once it is done.
     pub sphere_busy: bool,
     pub sphere_again: bool,
+    /// The picture last turned (Ctrl+R) here: it may be turned again while
+    /// it loads turned. Kept across loads, so it matches only while that
+    /// picture is the item.
+    pub turning: Option<std::path::PathBuf>,
     /// What the info panel shows for the item on screen, once read.
     pub info: Option<(usize, crate::exif::Info)>,
     /// Book view: pages one or two at a time (None: one item at a time, as
@@ -427,6 +431,7 @@ impl Pane {
             sphere_busy: false,
             sphere_again: false,
             info: None,
+            turning: None,
             layout: None,
             folder_layout: None,
             book: None,

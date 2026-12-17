@@ -609,13 +609,16 @@ impl Rosier {
     /// thumbnail is made again turned.
     pub(crate) fn turn_picture(&mut self, ix: usize, quarters: u8, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get(ix) else { return };
-        // Only the picture on screen: right after a step, the one before
-        // still shows while the next loads.
-        if p.layout.is_some() || p.video.is_some() || !p.on_screen() {
-            return;
-        }
         let Some(i) = p.current() else { return };
         let Some(entry) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image).cloned() else { return };
+        // Only the picture on screen: right after a step, the one before
+        // still shows while the next loads. The picture being turned is on
+        // screen though it loads again: a quick second press turns it on.
+        let turning = p.turning.as_ref() == Some(&entry.path);
+        if p.layout.is_some() || p.video.is_some() || !(p.on_screen() || turning) {
+            return;
+        }
+        self.panes[ix].turning = Some(entry.path.clone());
         let q = crate::turn::turn(&entry.path, quarters);
         // Written at once, in order, as a bookmark is.
         if let Ok(conn) = db::open(&self.db_path) {

@@ -2309,7 +2309,10 @@ impl Rosier {
                 continue;
             };
             let same = p.tones.as_ref().is_some_and(|t| std::ptr::eq(t.of.as_ptr(), Arc::as_ptr(&frame)));
-            let need_mask = self.show_clipping && !p.tones.as_ref().is_some_and(|t| same && t.masked);
+            // No overlay on an animation: it would stay on its first frame
+            // while the picture moves on.
+            let still = frame.frame_count() <= 1;
+            let need_mask = self.show_clipping && still && !p.tones.as_ref().is_some_and(|t| same && t.masked);
             if same && (p.tones.as_ref().is_some_and(|t| t.busy) || !need_mask) {
                 continue;
             }
@@ -2340,6 +2343,13 @@ impl Rosier {
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
+                    // Turned off while it was made: the overlay is not kept.
+                    let (mask, need_mask) = if this.show_clipping {
+                        (mask, need_mask)
+                    } else {
+                        crate::render_images::clear_image(mask, cx);
+                        (None, false)
+                    };
                     // By generation: the pane may have moved (a split
                     // collapsed to the focused pane).
                     let p = this.pane_of(generation).and_then(|ix| this.panes.get_mut(ix));

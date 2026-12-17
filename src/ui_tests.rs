@@ -2030,6 +2030,18 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     h.keys("ctrl-shift-r");
     assert!(full(&mut h, (80, 40)));
     assert_eq!(kept(), None, "back as the file has it");
+    // Pressed twice before the first turn shows: both count, upside down.
+    h.update(|r, cx| {
+        r.turn_picture(0, 1, cx);
+        r.turn_picture(0, 1, cx);
+    });
+    assert_eq!(kept(), Some(2), "the second press is not lost");
+    assert!(full(&mut h, (80, 40)));
+    h.update(|r, cx| {
+        r.turn_picture(0, 3, cx);
+        r.turn_picture(0, 3, cx);
+    });
+    assert_eq!(kept(), None);
     assert_eq!(std::fs::read(&path).unwrap(), bytes, "the file is never written");
     // Plain R still changes the play order.
     let order = h.read(|r| r.panes[0].mode(false));
@@ -3451,6 +3463,15 @@ fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext)
     h.keys("o");
     assert!(!h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "and taken away");
     assert!(h.read(|r| r.panes[0].tones.as_ref().is_some_and(|t| t.mask.is_none())), "and let go of");
+    // On and off again before the overlay is made: it is not kept.
+    h.update(|r, _| r.panes[0].tones = None);
+    h.update(|r, cx| {
+        r.toggle_clipping(cx);
+        r.refresh_tones(cx);
+        r.toggle_clipping(cx);
+    });
+    assert!(h.wait_for(|r| r.panes[0].tones.as_ref().filter(|t| !t.busy).map(|_| ())).is_some());
+    assert!(h.read(|r| r.panes[0].tones.as_ref().is_some_and(|t| t.mask.is_none() && !t.masked)), "made off: dropped");
 }
 
 #[gpui::test]
