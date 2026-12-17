@@ -222,7 +222,7 @@ impl Rosier {
 
     /// Watches the source folders, rescanning when files appear, change or
     /// go away (pictures from an image generator show up as they are saved).
-    fn watch_sources(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn watch_sources(&mut self, cx: &mut Context<Self>) {
         let dirs: Vec<PathBuf> = self.lib.sources.iter().map(|s| s.path.clone()).collect();
         if self.watch.as_ref().is_some_and(|w| w.dirs() == dirs.as_slice()) {
             return;

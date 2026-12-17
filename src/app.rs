@@ -861,6 +861,13 @@ impl Rosier {
         if self.ticks.is_multiple_of(25) {
             self.save_watch();
         }
+        // A source that could not be watched at start (a drive not plugged
+        // in) and is there now: watched from now on, and read.
+        if self.ticks.is_multiple_of(150) && self.watch.as_ref().is_some_and(|w| w.missed_one_is_back()) {
+            self.watch = None;
+            self.watch_sources(cx);
+            self.rescan(cx);
+        }
         // A picture still loading is not skipped: its time starts when it shows.
         let due: Vec<usize> =
             (0..self.panes.len()).filter(|&i| self.panes[i].slide_due() && self.mark_ready(i)).collect();

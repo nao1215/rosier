@@ -4958,4 +4958,16 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
         r.advance(0, 1, cx);
     });
     assert_eq!(h.read(|r| r.panes[0].pos), 0, "round to the first");
+    // The only item of its list (a folder with one video) stops too, not
+    // starting over.
+    h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        p.items.truncate(1);
+        p.jump(0);
+        p.stop_at_end = true;
+        p.paused = false;
+        p.auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert!(h.read(|r| r.panes[0].paused), "a lone item stops at its end");
 }

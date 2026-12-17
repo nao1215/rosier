@@ -121,6 +121,16 @@ impl View {
         self.fov = (self.fov * factor).clamp(FOV_MIN, FOV_MAX);
     }
 
+    /// Keeps a 180° file's camera on what was filmed: turned no further
+    /// than the view's edge reaches the edge of the front half. A video
+    /// showed the filmed edge smeared across the back.
+    pub fn keep_in(&mut self, cover: Cover) {
+        if cover == Cover::Half {
+            let most = (90.0 - self.fov / 2.0).max(0.0);
+            self.yaw = self.yaw.clamp(-most, most);
+        }
+    }
+
     /// The view's height in degrees, for a pane `w` × `h`.
     pub fn v_fov(&self, w: u32, h: u32) -> f32 {
         let t = (self.fov.to_radians() / 2.0).tan() * h.max(1) as f32 / w.max(1) as f32;
@@ -372,6 +382,19 @@ mod tests {
         v.zoom(100.0);
         assert_eq!(v.fov, FOV_MAX);
         assert!((View::default().v_fov(1600, 900) - 58.72).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_half_sphere_camera_stays_on_what_was_filmed() {
+        let mut v = View::default();
+        v.yaw = 170.0;
+        v.keep_in(Cover::Full);
+        assert_eq!(v.yaw, 170.0, "a full sphere turns all the way");
+        v.keep_in(Cover::Half);
+        assert_eq!(v.yaw, 90.0 - v.fov / 2.0);
+        v.yaw = -170.0;
+        v.keep_in(Cover::Half);
+        assert_eq!(v.yaw, -(90.0 - v.fov / 2.0));
     }
 
     #[test]

@@ -301,6 +301,14 @@ const OPEN_COMMAND_KEY: &str = r"Software\Classes\Rosier.Media\shell\open\comman
 /// - Capabilities registered under RegisteredApplications, which lists
 ///   Rosier in Settings > Default apps.
 #[cfg(any(windows, test))]
+/// Whether any "Open with" entry for `exe` is missing, asking `has(key,
+/// name)` of each: true for one registered by a rosier that knew fewer
+/// file types.
+#[cfg(any(windows, test))]
+fn open_with_missing(exe: &std::path::Path, has: impl Fn(&str, &str) -> bool) -> bool {
+    open_with_values(exe, "").iter().any(|(key, name, _)| !has(key, name))
+}
+
 fn open_with_values(exe: &std::path::Path, description: &str) -> Vec<(String, String, String)> {
     let exe_text = exe.display().to_string();
     let command = format!("\"{exe_text}\" \"%1\"");
@@ -428,7 +436,14 @@ mod imp {
     pub fn refresh() {
         let Ok(exe) = std::env::current_exe() else { return };
         match reg::get(super::OPEN_COMMAND_KEY, "").as_deref().and_then(super::command_exe) {
-            Some(named) if named.exists() => {}
+            // Registered and there: an older rosier may have registered
+            // fewer file types (Netpbm came later), so any missing are
+            // added for the program the entries name.
+            Some(named) if named.exists() => {
+                if super::open_with_missing(&named, |k, n| reg::get(k, n).is_some()) {
+                    let _ = register_open_with(&named);
+                }
+            }
             Some(_) => {
                 let _ = write_shortcut(&exe);
                 let _ = register_open_with(&exe);
@@ -550,6 +565,17 @@ mod imp {
 mod open_with_tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn an_older_registration_missing_a_file_type_is_found() {
+        let exe = std::path::Path::new(r"C:\Apps\rosier.exe");
+        let all: Vec<(String, String)> = open_with_values(exe, "").into_iter().map(|(k, n, _)| (k, n)).collect();
+        let has_all = |k: &str, n: &str| all.iter().any(|(a, b)| a == k && b == n);
+        assert!(!open_with_missing(exe, has_all));
+        // One registered before .pam was opened: missing.
+        let older = |k: &str, n: &str| has_all(k, n) && !k.contains(".pam") && !n.contains(".pam");
+        assert!(open_with_missing(exe, older));
+    }
 
     #[test]
     fn open_with_names_the_exe_and_every_extension() {

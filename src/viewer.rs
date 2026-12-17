@@ -1008,6 +1008,9 @@ impl Rosier {
     pub(crate) fn turn_sphere(&mut self, ix: usize, dx: f32, dy: f32, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         p.sphere_view.drag(dx, dy, p.rect.2);
+        if let Some(mode) = p.sphere {
+            p.sphere_view.keep_in(mode.cover);
+        }
         self.sphere_view_changed(ix, cx);
     }
 
@@ -1018,6 +1021,10 @@ impl Rosier {
         match factor {
             Some(f) => p.sphere_view.zoom(f),
             None => p.sphere_view = crate::sphere::View::default(),
+        }
+        // Wider, a 180° view has less room to turn.
+        if let Some(mode) = p.sphere {
+            p.sphere_view.keep_in(mode.cover);
         }
         self.sphere_view_changed(ix, cx);
     }
@@ -1193,9 +1200,11 @@ impl Rosier {
         // volumes go in name order, not the list's.
         let volume_round = self.panes[ix].went_round.take();
         let p = &self.panes[ix];
+        // A step forward that ends where it began went round too: the only
+        // item of its list (a folder with one video) comes back to itself.
         let wrapped = volume_round
             .map(|r| r && delta > 0)
-            .unwrap_or(delta > 0 && (p.pos < before || (p.pos == before && p.page < before_page)));
+            .unwrap_or(delta > 0 && (p.pos < before || (p.pos == before && p.page <= before_page)));
         if !by_hand && wrapped && p.stop_at_end && !p.shuffle && !p.repeat_one {
             let p = &mut self.panes[ix];
             (p.pos, p.page, p.scroll) = (before, before_page, before_scroll);

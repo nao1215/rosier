@@ -24,6 +24,9 @@ pub struct Watch {
     _watcher: Arc<Mutex<Option<notify::RecommendedWatcher>>>,
     /// Closed when every folder is registered (or could not be).
     ready: async_channel::Receiver<()>,
+    /// Folders that could not be watched when it started (a drive not
+    /// plugged in, say).
+    unwatched: Arc<Mutex<Vec<PathBuf>>>,
 }
 
 impl Watch {
@@ -38,10 +41,12 @@ impl Watch {
         let slot = Arc::new(Mutex::new(None));
         let weak = Arc::downgrade(&slot);
         let to_watch = dirs.clone();
+        let unwatched = Arc::new(Mutex::new(Vec::new()));
+        let failed = unwatched.clone();
         std::thread::Builder::new()
             .name("rosier-watch-setup".into())
             .spawn(move || {
-                let watcher = register(ev_tx, &to_watch);
+                let watcher = register(ev_tx, &to_watch, &failed);
                 if let (Some(w), Some(slot)) = (watcher, weak.upgrade()) {
                     *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(w);
                 }
@@ -52,7 +57,14 @@ impl Watch {
             .name("rosier-watch".into())
             .spawn(move || gather(&ev_rx, &tx, QUIET, MAX_WAIT))
             .ok();
-        (Watch { dirs, _watcher: slot, ready }, rx)
+        (Watch { dirs, _watcher: slot, ready, unwatched }, rx)
+    }
+
+    /// Whether a folder that could not be watched when this started is
+    /// there now (a drive plugged in since): then it is time to start
+    /// again.
+    pub fn missed_one_is_back(&self) -> bool {
+        self.unwatched.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|d| d.is_dir())
     }
 
     /// Ends (with an error) once every folder is registered: a scan that
@@ -68,7 +80,11 @@ impl Watch {
 
 /// A watcher on `dirs` and their subfolders whose events go to `events`;
 /// None when the system has none to give.
-fn register(events: mpsc::Sender<()>, dirs: &[PathBuf]) -> Option<notify::RecommendedWatcher> {
+fn register(
+    events: mpsc::Sender<()>,
+    dirs: &[PathBuf],
+    unwatched: &Mutex<Vec<PathBuf>>,
+) -> Option<notify::RecommendedWatcher> {
     let own = crate::media::own_dirs();
     let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if res.is_ok_and(|e| relevant(&e, &own)) {
@@ -87,6 +103,12 @@ fn register(events: mpsc::Sender<()>, dirs: &[PathBuf]) -> Option<notify::Recomm
         // still rescanned at start.
         if let Err(e) = w.watch(d, RecursiveMode::Recursive) {
             eprintln!("not watching {}: {e}", d.display());
+            // Not there (a drive not plugged in): tried again once it is.
+            // One there that cannot be watched (too many watches) is not,
+            // which would rescan every half minute.
+            if !d.is_dir() {
+                unwatched.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(d.clone());
+            }
         }
     }
     Some(w)
@@ -187,6 +209,18 @@ mod tests {
         assert!(relevant(&ev(EventKind::Create(CreateKind::File), "/home/u/Pictures/a.jpg"), &own));
         // A sibling whose name only starts the same is not rosier's.
         assert!(relevant(&ev(EventKind::Create(CreateKind::File), "/home/u/AppData/Local/rosier-old/a.jpg"), &own));
+    }
+
+    #[test]
+    fn a_folder_missing_at_start_is_noticed_when_it_comes() {
+        let dir = std::env::temp_dir().join(format!("rosier-watch-later-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (w, _rx) = Watch::start(vec![dir.clone()]);
+        assert!(w.ready().recv_blocking().is_err());
+        assert!(!w.missed_one_is_back(), "still not there");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(w.missed_one_is_back(), "plugged in: time to watch it");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
