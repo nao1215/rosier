@@ -18,9 +18,17 @@ impl Rosier {
         let main_w = f32::from(vp.width) - side_w - 2.0 * theme::GUTTER;
         let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
         (self.cols, self.cell_w) = grid::columns(avail, self.tile_size, theme::TILE_GAP);
+        self.grid_w = avail + theme::TILE_GAP;
+        if self.justified {
+            // Rows as tall as the slider's tile; their widths follow the
+            // pictures.
+            self.cell_w = (self.tile_size + theme::TILE_GAP).round();
+        }
         self.grid_h = f32::from(vp.height) - self.titlebar_h - 2.0 * theme::GUTTER - theme::STATUS_H - 16.0;
         // Thumbnails at least as sharp as the tiles they fill.
         let side = crate::thumb::side_for(self.cell_w * window.scale_factor());
+        // Justified tiles want the whole picture, not its middle square.
+        let side = if self.justified { side | crate::thumb::WHOLE } else { side };
         self.set_thumb_side(side, cx);
         self.ensure_rows();
         // Rows are laid out after this returns; send their wanted thumbnails
@@ -719,6 +727,24 @@ impl Rosier {
                     cx.notify();
                 }))
         }));
+        // Square tiles or pictures in shape, packed into rows.
+        let layout_ctl = segmented().children(
+            [(false, Icon::Grid, "tool.layout.square"), (true, Icon::Justified, "tool.layout.justified")]
+                .into_iter()
+                .map(|(justified, ic, tip)| {
+                    let on = self.justified == justified;
+                    segment(SharedString::from(if justified { "layout-justified" } else { "layout-square" }), on)
+                        .h(px(20.0))
+                        .px_2()
+                        .tooltip(crate::ui::tip(t(tip)))
+                        .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.justified != justified {
+                                this.toggle_justified(cx);
+                            }
+                        }))
+                }),
+        );
         let range = theme::TILE_MAX - theme::TILE_MIN;
         let size_ctl = div()
             .flex()
@@ -758,6 +784,9 @@ impl Rosier {
             // A long file name gives way (cut with "…"), not the controls.
             .child(div().flex_shrink().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow())
+            // Left of the sort buttons, so those and the slider keep their
+            // places.
+            .child(layout_ctl)
             .child(sort_ctl)
             .child(size_ctl)
             .into_any_element()
@@ -948,11 +977,13 @@ impl Rosier {
         meta
     }
 
-    /// One square tile: the thumbnail cropped to fill it, name and size on
-    /// hover, a ring when selected, a heart when it is a favorite.
+    /// One tile, square or (justified) as wide as its slot: the thumbnail
+    /// cropped to fill it, name and size on hover, a ring when selected, a
+    /// heart when it is a favorite.
     fn tile(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let entry = &self.lib.entries[i];
         let side = self.cell_w - theme::TILE_GAP;
+        let tile_w = if self.justified { (self.rows.span(i).1 - theme::TILE_GAP).max(1.0) } else { side };
         // A video under the resting pointer plays in place of its still.
         let playing = self.tile_play.as_ref().filter(|tp| tp.entry == i).and_then(|tp| tp.frame.as_ref());
         let thumb = match playing.or(self.thumbs.get(i)) {
@@ -966,9 +997,18 @@ impl Rosier {
                 // the texture atlas, which showed as a line of another
                 // picture's color along the tile's edge (and differed from
                 // one Mesa build to the next). The tile clips the overscan.
-                let fill = side + 4.0;
-                let scale = (fill / w).max(fill / h);
-                img(image.clone()).w(px(w * scale)).h(px(h * scale)).flex_none().into_any_element()
+                let scale = ((tile_w + 4.0) / w).max((side + 4.0) / h);
+                let (iw, ih) = (w * scale, h * scale);
+                let pic = img(image.clone()).w(px(iw)).h(px(ih)).flex_none();
+                if self.justified {
+                    // Placed by hand in the middle: flex centering put a
+                    // picture taller than its tile at the top, cropping its
+                    // bottom only. (Square tiles overscan 4 px and keep
+                    // that, so their approved shots stay as they are.)
+                    pic.absolute().left(px((tile_w - iw) / 2.0)).top(px((side - ih) / 2.0)).into_any_element()
+                } else {
+                    pic.into_any_element()
+                }
             }
             None if self.thumbs.failed(i) => {
                 div().text_xs().text_color(theme::text_faint()).child(t("grid.unreadable")).into_any_element()
@@ -1020,7 +1060,7 @@ impl Rosier {
                 .w_full()
                 .h(px(3.0))
                 .bg(gpui::rgba(0xffffff40))
-                .child(div().h_full().w(px(side * f)).bg(theme::accent()))
+                .child(div().h_full().w(px(tile_w * f)).bg(theme::accent()))
         });
         // Heart: always shown for favorites, on hover otherwise; click toggles.
         let is_fav = self.lib.is_favorite(i);
@@ -1093,7 +1133,7 @@ impl Rosier {
             .group("tile")
             .relative()
             .flex_none()
-            .w(px(side))
+            .w(px(tile_w))
             .h(px(side))
             .mr(px(theme::TILE_GAP))
             .flex()

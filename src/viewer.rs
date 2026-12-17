@@ -626,6 +626,8 @@ impl Rosier {
             let _ = db::set_turn(&conn, &entry.path, q);
         }
         crate::thumb::forget(&entry);
+        // A quarter turn swaps its sides in the justified grid.
+        self.rows_dirty = true;
         let gone = self.thumbs.remap(|k| (k != i).then_some(k));
         drop_images(gone, cx);
         // What every pane decoded ahead (another may hold it), and every

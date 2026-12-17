@@ -1,0 +1,56 @@
+# The justified grid: the status bar's layout button turns square tiles
+# into rows of pictures kept in shape, and back. The pictures come from
+# justified/make.py: fourteen shapes from a 4:1 panorama to a 1:4 strip.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: justified
+app:
+  command: '"${env:ROSIER_BIN}" index "${specdir}/justified/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: justified
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: square
+      # The layout buttons sit left of the sort buttons: square, then
+      # justified. The pointer leaves so no tooltip shows.
+      - click: [822, 774]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: justified
+      # Down from the first tile: the tile under its middle in the next row.
+      - key: home
+      - key: down
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: down
+      # Square again.
+      - click: [788, 774]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: square-again

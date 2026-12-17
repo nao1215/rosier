@@ -69,6 +69,13 @@ CREATE TABLE IF NOT EXISTS taken (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
     at      INTEGER NOT NULL
 );
+-- Width and height of each picture as shown (turned by its Exif), read
+-- from its header for the justified grid (0, 0: the header did not say).
+CREATE TABLE IF NOT EXISTS shape (
+    item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
+    w       INTEGER NOT NULL,
+    h       INTEGER NOT NULL
+);
 -- Book view per folder or book (crate::book::Layout as bits). A folder
 -- without a row is shown one item at a time.
 CREATE TABLE IF NOT EXISTS book_layout (
@@ -369,6 +376,7 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
         let mut update =
             tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, mtime_ns = ?5, missing = 0 WHERE id = ?1")?;
         let mut forget_taken = tx.prepare("DELETE FROM taken WHERE item_id = ?1")?;
+        let mut forget_shape = tx.prepare("DELETE FROM shape WHERE item_id = ?1")?;
         let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
         let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
         for e in scanned {
@@ -394,6 +402,7 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
                     // video's length or where the user stopped in it.
                     if edited {
                         forget_taken.execute([id])?;
+                        forget_shape.execute([id])?;
                         forget_watch.execute([id])?;
                         forget_heat.execute([id])?;
                         stats.changed_ids.push(id);
@@ -583,6 +592,26 @@ pub fn set_taken(conn: &Connection, item_id: i64, at: i64) -> Result<()> {
         params![item_id, at],
     )?;
     Ok(())
+}
+
+/// Width and height of the pictures whose header was read (0, 0 where it
+/// did not say), by item id.
+pub fn shapes(conn: &Connection) -> Result<HashMap<i64, (u32, u32)>> {
+    let mut st = conn.prepare("SELECT item_id, w, h FROM shape")?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Keeps a picture's width and height read from the file at `size` and
+/// `mtime`, while the item is still that file (as `set_taken_if_unchanged`).
+pub fn set_shape_if_unchanged(conn: &Connection, item_id: i64, wh: (u32, u32), size: u64, mtime: u64) -> Result<bool> {
+    let n = conn.execute(
+        "INSERT INTO shape (item_id, w, h) SELECT ?1, ?2, ?3 WHERE EXISTS \
+         (SELECT 1 FROM item WHERE id = ?1 AND size = ?4 AND mtime = ?5) \
+         ON CONFLICT(item_id) DO UPDATE SET w = excluded.w, h = excluded.h",
+        params![item_id, wh.0, wh.1, size as i64, mtime as i64],
+    )?;
+    Ok(n > 0)
 }
 
 /// `set_taken` for a date read from the file at `size` and `mtime`: kept
@@ -787,6 +816,27 @@ mod tests {
         std::fs::rename(d.0.join("offline"), &folder).unwrap();
         assert_eq!(sync_source(&mut c, &src).unwrap().changed, 2);
         assert_eq!(ratings(&c).unwrap()[&id], 5);
+    }
+
+    #[test]
+    fn an_edited_file_forgets_its_shape() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let e = present_items(&c).unwrap().remove(0);
+        assert!(set_shape_if_unchanged(&c, e.id, (40, 30), e.size, e.mtime).unwrap());
+        assert_eq!(shapes(&c).unwrap().get(&e.id), Some(&(40, 30)));
+        // Read from another version of the file: not kept.
+        assert!(!set_shape_if_unchanged(&c, e.id, (1, 1), e.size + 1, e.mtime).unwrap());
+        assert_eq!(shapes(&c).unwrap().get(&e.id), Some(&(40, 30)));
+        // Rewritten (another size): read again.
+        std::fs::write(folder.join("photo.jpg"), b"xy").unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![e.id]);
+        assert_eq!(shapes(&c).unwrap().get(&e.id), None);
     }
 
     #[test]

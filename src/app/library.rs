@@ -23,6 +23,7 @@ struct LibrarySnapshot {
     heat: HashMap<i64, Vec<f32>>,
     ratings: HashMap<i64, u8>,
     taken: HashMap<i64, i64>,
+    shapes: HashMap<i64, (u32, u32)>,
     layouts: HashMap<PathBuf, i64>,
     shifts: HashMap<PathBuf, crate::library::BookShift>,
     bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
@@ -62,6 +63,7 @@ impl Rosier {
                 let heat = db::heat(&conn)?;
                 let ratings = db::ratings(&conn)?;
                 let taken = db::taken(&conn)?;
+                let shapes = db::shapes(&conn)?;
                 let layouts = db::layouts(&conn)?;
                 let shifts = db::shifts(&conn)?;
                 let bookmarks = db::bookmarks(&conn)?;
@@ -76,6 +78,7 @@ impl Rosier {
                     heat,
                     ratings,
                     taken,
+                    shapes,
                     layouts,
                     shifts,
                     bookmarks,
@@ -104,6 +107,7 @@ impl Rosier {
                         heat,
                         ratings,
                         taken,
+                        shapes,
                         layouts,
                         shifts,
                         bookmarks,
@@ -125,6 +129,20 @@ impl Rosier {
                                 lib.heat = heat;
                                 lib.ratings = ratings;
                                 lib.taken = taken;
+                                // Shapes learned from thumbnails are kept only
+                                // here: a reload keeps them over a header that
+                                // did not say.
+                                let learned = std::mem::replace(&mut lib.shapes, shapes);
+                                for (id, wh) in learned.into_iter().filter(|(_, wh)| wh.0 > 0 && wh.1 > 0) {
+                                    lib.shapes
+                                        .entry(id)
+                                        .and_modify(|v| {
+                                            if v.0 == 0 || v.1 == 0 {
+                                                *v = wh;
+                                            }
+                                        })
+                                        .or_insert(wh);
+                                }
                             },
                             cx,
                         );
@@ -204,6 +222,7 @@ impl Rosier {
                                 crate::thumb::forget(e);
                             }
                             this.lib.taken.remove(id);
+                            this.lib.shapes.remove(id);
                             this.lib.watch.remove(id);
                             this.lib.heat.remove(id);
                             this.watch_unsaved.remove(id);
@@ -358,6 +377,7 @@ impl Rosier {
         }
         self.probe_durations(cx);
         self.read_taken(cx);
+        self.read_shapes(cx);
         self.count_pages(cx);
         if let Some((i, ix)) = found {
             self.open_when_found = None;

@@ -87,6 +87,23 @@ def generate(root):
         # making initial metadata probing dominate every grid measurement.
         source = videos / "clip.webm" if i % 1000 == 999 else pictures[i % len(pictures)]
         os.link(source, large / f"{i:05d}{source.suffix}")
+    # For the justified grid: 200,000 pictures in 16 shapes, from a 3:1
+    # panorama to a 1:3 strip, as hard links in folders of 1,000. Each is a
+    # real JPEG, so reading its header costs what a photo's does.
+    shapes = root / "shapes"
+    sources = []
+    for k, (w, h) in enumerate([(900, 300), (800, 400), (640, 360), (600, 400), (600, 450), (500, 500),
+                                (450, 600), (400, 600), (360, 640), (300, 900), (720, 480), (480, 720),
+                                (700, 300), (300, 700), (640, 480), (480, 640)]):
+        source = shapes / f"source-{k:02d}.jpg"
+        source.parent.mkdir(exist_ok=True)
+        photo((w, h), 20_000 + k).save(source, "JPEG", quality=80)
+        sources.append(source)
+    for i in range(200_000):
+        folder = shapes / f"dir{i // 1000:03d}"
+        if i % 1000 == 0: folder.mkdir()
+        os.link(sources[(i * 7) % len(sources)], folder / f"{i:06d}.jpg")
+    for source in sources: source.unlink()
     # Stable dates make date/size sort reproducible, including hard links.
     for p in small.rglob("*"):
         if p.is_file(): os.utime(p, (1_600_000_000, 1_600_000_000))

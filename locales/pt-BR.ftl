@@ -30,6 +30,8 @@ tool-sort-recent = Recentes
 tool-sort-taken = Captura
 tool-sort-date = Modificado
 tool-sort-size = Tamanho
+tool-layout-square = Miniaturas quadradas
+tool-layout-justified = Manter proporções (linhas justificadas)
 tool-view-grid = Navegar
 
 grid-items = { $count ->

@@ -216,7 +216,19 @@ pub struct Rosier {
     pub(crate) rows: grid::Layout,
     /// Set when `rows` must be rebuilt (filters, entries or columns changed).
     pub(crate) rows_dirty: bool,
-    rows_cols: usize,
+    /// What `rows` was built for: columns, width and whether justified.
+    rows_key: (usize, u32, bool),
+    /// Pictures kept in shape and packed into rows (the status bar's
+    /// layout button) instead of square tiles.
+    pub(crate) justified: bool,
+    /// Width the grid's rows fill, tiles and the gap after each, in px.
+    pub(crate) grid_w: f32,
+    /// Reading picture shapes for the justified grid in the background.
+    reading_shapes: bool,
+    /// Shapes came in since the justified rows were packed.
+    reflow: bool,
+    /// The tile the last reflow kept in place.
+    flow_anchor: Option<(usize, f32, f32)>,
     pub(crate) list: ListState,
     pub(crate) selected: Option<usize>,
     /// Tile resize keeps this entry under the pointer: (entry, where in the
@@ -441,7 +453,12 @@ impl Rosier {
             shown: Vec::new(),
             rows: grid::Layout::default(),
             rows_dirty: true,
-            rows_cols: 0,
+            rows_key: (0, 0, false),
+            justified: false,
+            grid_w: 0.0,
+            reading_shapes: false,
+            reflow: false,
+            flow_anchor: None,
             // Overdraw doubles as prefetch: rows this far past the screen are
             // laid out, so their thumbnails are requested early.
             list: ListState::new(0, ListAlignment::Top, px(1600.0)),
@@ -574,6 +591,7 @@ impl Rosier {
             sort: self.sort,
             sort_dir: self.sort_dir,
             tile_size: self.tile_size,
+            justified: self.justified,
             sidebar: self.sidebar_visible,
             fade: self.fade,
             sync_view: self.sync_view,
@@ -629,6 +647,7 @@ impl Rosier {
         self.sort = s.sort;
         self.sort_dir = s.sort_dir;
         self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
+        self.justified = s.justified;
         self.sidebar_visible = s.sidebar;
         self.fade = s.fade;
         self.sync_view = s.sync_view;
@@ -967,6 +986,7 @@ impl Rosier {
             (self.indexing, "indexing"),
             (self.probing, "video lengths"),
             (self.reading_taken, "dates taken"),
+            (self.reading_shapes, "picture sizes"),
             (self.counting_pages, "book pages"),
             (self.ambient_loading || backdrop, "backdrop"),
             (self.thumbs.pending > 0, "thumbnails"),
@@ -1263,6 +1283,108 @@ impl Rosier {
         .detach();
     }
 
+    /// Switches the grid between square tiles and justified rows, keeping
+    /// the tile at the screen's top left in view.
+    pub(crate) fn toggle_justified(&mut self, cx: &mut Context<Self>) {
+        self.resize_anchor = self.anchor_at(theme::GRID_PAD, 0.0);
+        self.justified = !self.justified;
+        self.rows_dirty = true;
+        self.read_shapes(cx);
+        cx.notify();
+    }
+
+    /// Reads, in the background, the width and height of the pictures not
+    /// measured yet, a batch at a time, while the grid is justified. Done
+    /// only then, so the square grid's index never waits on it. Each batch
+    /// packs the rows again.
+    pub(crate) fn read_shapes(&mut self, cx: &mut Context<Self>) {
+        if self.reading_shapes || !self.justified {
+            return;
+        }
+        let todo = self.lib.without_shape();
+        if todo.is_empty() {
+            return;
+        }
+        self.reading_shapes = true;
+        let path = self.db_path.clone();
+        cx.spawn(async move |this, cx| {
+            // Packing 200,000 tiles again after every batch kept the UI
+            // thread busy enough to double the time to the first screen:
+            // at most twice a second, and once at the end.
+            let batches = todo.len().div_ceil(512);
+            let mut packed = Instant::now();
+            let mut owed = false;
+            for (n, batch) in todo.chunks(512).map(<[Entry]>::to_vec).enumerate() {
+                let last = n + 1 == batches;
+                let path = path.clone();
+                let read = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let shapes: Vec<(Entry, (u32, u32))> = batch
+                            .into_iter()
+                            .map(|e| {
+                                let wh = thumb::header_shape(&e).unwrap_or((0, 0));
+                                (e, wh)
+                            })
+                            .collect();
+                        if let Ok(conn) = db::open(&path) {
+                            let _ = conn.execute_batch("BEGIN");
+                            for (e, wh) in &shapes {
+                                let _ = db::set_shape_if_unchanged(&conn, e.id, *wh, e.size, e.mtime);
+                            }
+                            let _ = conn.execute_batch("COMMIT");
+                        }
+                        shapes
+                    })
+                    .await;
+                let go_on = this
+                    .update(cx, |this, cx| {
+                        let mut moved = false;
+                        for (e, wh) in read {
+                            let Some(i) = this.lib.find(&e.path) else { continue };
+                            if !this.lib.entries.get(i).is_some_and(|now| now.same_version(&e)) {
+                                continue;
+                            }
+                            let before = this.lib.shape(i);
+                            // A thumbnail may have told it meanwhile.
+                            this.lib
+                                .shapes
+                                .entry(e.id)
+                                .and_modify(|v| {
+                                    if wh.0 > 0 {
+                                        *v = wh;
+                                    }
+                                })
+                                .or_insert(wh);
+                            moved |= (this.lib.shape(i) - before).abs() > 0.01;
+                        }
+                        // Packed again only when a tile changes shape: a
+                        // batch of squares, or of headers that said
+                        // nothing, leaves the rows as they are.
+                        owed |= moved;
+                        if owed && this.justified && (last || packed.elapsed() >= Duration::from_millis(500)) {
+                            this.rows_dirty = true;
+                            this.reflow = true;
+                            owed = false;
+                            packed = Instant::now();
+                            cx.notify();
+                        }
+                        this.justified
+                    })
+                    .unwrap_or(false);
+                if !go_on {
+                    break;
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.reading_shapes = false;
+                // Files that arrived while reading get their turn.
+                this.read_shapes(cx);
+            });
+        })
+        .detach();
+    }
+
     /// Counts the pages of books the tiles do not know yet, in the
     /// background (only each archive's directory is read).
     fn count_pages(&mut self, cx: &mut Context<Self>) {
@@ -1407,18 +1529,42 @@ impl Rosier {
 
     /// Rebuilds grid rows when filters, entries or the column count changed.
     pub(crate) fn ensure_rows(&mut self) {
-        if !self.rows_dirty && self.rows_cols == self.cols {
+        // The width counts only for justified rows; square ones follow the
+        // column count.
+        let key = (self.cols, if self.justified { self.grid_w.round() as u32 } else { 0 }, self.justified);
+        if !self.rows_dirty && self.rows_key == key {
             return;
         }
-        self.rows = grid::build(&self.lib.entries, &self.shown, self.cols);
-        self.rows_cols = self.cols;
+        let h = self.cell_w.max(1.0);
+        // Justified rows packed again for shapes read or a new width keep
+        // the tile at the screen's top left where it was.
+        let reflow = self.justified && self.rows_key.2 && (self.reflow || self.rows_key.1 != key.1);
+        self.reflow = false;
+        if reflow && self.resize_anchor.is_none() && self.scroll_keep.is_none() && !self.rows.rows.is_empty() {
+            // The same tile across a run of reflows while the screen stays
+            // on its row: the one now at the top left may be an earlier one
+            // that the last packing moved up, and anchoring it would walk
+            // the screen back a row at a time.
+            let now = self.anchor_at(theme::GRID_PAD, 0.0);
+            let kept = self.flow_anchor.filter(|a| {
+                now.is_some_and(|n| self.rows.row_of(n.0).is_some() && self.rows.row_of(n.0) == self.rows.row_of(a.0))
+            });
+            self.resize_anchor = kept.or(now);
+            self.flow_anchor = self.resize_anchor;
+        }
+        self.rows = if self.justified {
+            let lib = &self.lib;
+            grid::justify(&lib.entries, &self.shown, |i| lib.shape(i), self.grid_w, h, theme::TILE_GAP)
+        } else {
+            grid::build(&self.lib.entries, &self.shown, self.cols, h)
+        };
+        self.rows_key = key;
         self.rows_dirty = false;
         self.list.reset(self.rows.rows.len());
         match self.selected {
             Some(i) if self.rows.contains(i) => self.reveal(i),
             _ => self.selected = self.rows.order.first().copied(),
         }
-        let h = self.cell_w.max(1.0);
         let keep = self.scroll_keep.take();
         if let Some((entry, frac, py)) = self.resize_anchor.take()
             && let Some(row) = self.rows.row_of(entry)
@@ -1751,10 +1897,16 @@ impl Rosier {
         self.ambient_loading = true;
         self.ambient_missing = false;
         let Some(entry) = self.lib.entries.get(i).cloned() else { return };
+        let side = self.thumbs.side();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
-                .spawn(async move { thumb::cached(&entry, thumb::SQUARE_PX).map(|b| glass::ambient(&b, size)) })
+                .spawn(async move {
+                    // The justified grid makes only whole-picture thumbnails.
+                    thumb::cached(&entry, thumb::SQUARE_PX)
+                        .or_else(|| thumb::cached(&entry, side))
+                        .map(|b| glass::ambient(&b, size))
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.ambient_loading = false;
@@ -1787,10 +1939,21 @@ impl Rosier {
     }
 
     fn on_thumb(&mut self, d: thumbpool::Done, cx: &mut Context<Self>) {
+        let whole = d.image.as_ref().filter(|_| d.side & thumb::WHOLE != 0).map(|b| (b.width, b.height));
         // An image the renderer cannot take counts as unreadable.
         let image = d.image.and_then(to_render_image);
         let (used, evicted) = self.thumbs.finish(d.i, d.side, d.epoch, image);
         drop_images(evicted, cx);
+        // A whole picture says its shape, for files whose header did not;
+        // only one taken for this list (an older one may be another file's).
+        if used
+            && let Some(wh) = whole
+            && self.lib.learn_shape(d.i, wh)
+            && self.justified
+        {
+            self.rows_dirty = true;
+            self.reflow = true;
+        }
         // The selected tile's thumbnail is cached now: its backdrop can be made.
         if self.ambient_missing && self.ambient_for == Some(d.i) {
             self.ambient_missing = false;

@@ -17,6 +17,8 @@ pub struct Session {
     /// Which way `sort` runs; None for the list's own order.
     pub sort_dir: Option<Dir>,
     pub tile_size: f32,
+    /// The grid keeps pictures in shape, packed into rows.
+    pub justified: bool,
     pub sidebar: bool,
     /// Pictures cross-fade into the next one.
     pub fade: bool,
@@ -84,6 +86,9 @@ impl Session {
             put("sort-dir", if dir == Dir::Asc { "asc" } else { "desc" });
         }
         put("tile", &self.tile_size.round().to_string());
+        if self.justified {
+            put("justified", "1");
+        }
         put("sidebar", if self.sidebar { "1" } else { "0" });
         put("fade", if self.fade { "1" } else { "0" });
         if self.sync_view {
@@ -169,6 +174,7 @@ impl Session {
                 ("sort-dir", "desc") => s.sort_dir = Some(Dir::Desc),
                 ("sort-dir", "asc") => s.sort_dir = Some(Dir::Asc),
                 ("tile", v) => s.tile_size = v.parse().unwrap_or(s.tile_size),
+                ("justified", v) => s.justified = v == "1",
                 ("sidebar", v) => s.sidebar = v == "1",
                 ("fade", v) => s.fade = v == "1",
                 ("sync-view", v) => s.sync_view = v == "1",
@@ -277,6 +283,7 @@ mod tests {
             sort: SortBy::Name,
             sort_dir: None,
             tile_size: 180.0,
+            justified: false,
             sidebar: true,
             fade: true,
             sync_view: false,
@@ -330,6 +337,7 @@ mod tests {
             sort: SortBy::Date,
             sort_dir: Some(Dir::Asc),
             tile_size: 240.0,
+            justified: true,
             sidebar: false,
             fade: false,
             sync_view: true,

@@ -30,6 +30,8 @@ tool-sort-recent = Zuletzt
 tool-sort-taken = Aufnahme
 tool-sort-date = Geändert
 tool-sort-size = Größe
+tool-layout-square = Quadratische Kacheln
+tool-layout-justified = Seitenverhältnis behalten (Blocksatz-Reihen)
 tool-view-grid = Übersicht
 
 grid-items = { $count ->

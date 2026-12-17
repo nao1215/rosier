@@ -224,6 +224,10 @@ pub struct Library {
     pub ratings: HashMap<i64, u8>,
     /// When pictures were taken (0: no date in the file), by item id.
     pub taken: HashMap<i64, i64>,
+    /// Width and height of pictures as shown, for the justified grid, by
+    /// item id: read from headers (0, 0: unreadable there) or learned from
+    /// their whole-picture thumbnails.
+    pub shapes: HashMap<i64, (u32, u32)>,
     /// Length and stopping point of videos, and page count and page
     /// reached of books, by item id.
     pub watch: HashMap<i64, Watch>,
@@ -465,6 +469,43 @@ impl Library {
     /// Pictures whose date taken has not been read yet.
     pub fn without_taken(&self) -> Vec<Entry> {
         self.entries.iter().filter(|e| e.kind == Kind::Image && !self.taken.contains_key(&e.id)).cloned().collect()
+    }
+
+    /// Pictures whose header has not been read for their shape yet.
+    pub fn without_shape(&self) -> Vec<Entry> {
+        self.entries.iter().filter(|e| e.kind == Kind::Image && !self.shapes.contains_key(&e.id)).cloned().collect()
+    }
+
+    /// Entry `i`'s width over height in the justified grid: what was read
+    /// or learned, else a video's usual 16:9, a book's page or a square.
+    pub fn shape(&self, i: usize) -> f32 {
+        let Some(e) = self.entries.get(i) else { return 1.0 };
+        match self.shapes.get(&e.id) {
+            Some(&(w, h)) if w > 0 && h > 0 => {
+                // A quarter turn by the user swaps the sides.
+                if crate::turn::of(&e.path) % 2 == 1 { h as f32 / w as f32 } else { w as f32 / h as f32 }
+            }
+            _ => match e.kind {
+                Kind::Video => 16.0 / 9.0,
+                Kind::Book => 1.0 / 1.414,
+                Kind::Image => 1.0,
+            },
+        }
+    }
+
+    /// Takes entry `i`'s shape from its whole-picture thumbnail when no
+    /// header said it. Returns whether that changed its shape.
+    pub fn learn_shape(&mut self, i: usize, wh: (u32, u32)) -> bool {
+        let Some(e) = self.entries.get(i) else { return false };
+        // Kept as the file has it: the thumbnail is turned as the user turned it.
+        let wh = if crate::turn::of(&e.path) % 2 == 1 { (wh.1, wh.0) } else { wh };
+        if e.id == 0 || wh.0 == 0 || wh.1 == 0 || self.shapes.get(&e.id).is_some_and(|&(w, h)| w > 0 && h > 0) {
+            return false;
+        }
+        let before = self.shape(i);
+        let id = e.id;
+        self.shapes.insert(id, wh);
+        (self.shape(i) - before).abs() > 0.01
     }
 
     /// When entry `i` was taken, or else when it was last modified.

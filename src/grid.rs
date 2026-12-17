@@ -1,5 +1,6 @@
-//! Turns the list of shown files into what the grid draws: rows of `cols`
-//! tiles, one continuous wall with no headers.
+//! Turns the list of shown files into what the grid draws: one continuous
+//! wall of rows with no headers, either `cols` square tiles a row or
+//! pictures kept in shape and packed to fill each row (justified).
 
 use std::path::Path;
 
@@ -18,7 +19,16 @@ pub struct Layout {
     pub order: Vec<usize>,
     /// Position of each entry in `order` (usize::MAX when not shown).
     order_pos: Vec<usize>,
+    /// For every entry index: where its slot (tile plus the gap after it)
+    /// starts in its row and how wide it is, in px.
+    spans: Vec<(f32, f32)>,
 }
+
+/// The narrowest and widest a picture's tile gets in the justified grid,
+/// as width over height: a panorama or a long strip is cropped to this
+/// instead of taking a whole row or a sliver of one.
+pub const SHAPE_MIN: f32 = 1.0 / 3.0;
+pub const SHAPE_MAX: f32 = 3.0;
 
 /// How many tiles of about `target` px fit in `avail` px with `gap` between
 /// them, and the resulting pitch (tile plus gap) so the row fills the width.
@@ -87,27 +97,141 @@ pub fn source_name(s: &Source) -> String {
 }
 
 /// Wraps `shown` (entry indices, already in display order) into rows of
-/// `cols` tiles.
-pub fn build(entries: &[Entry], shown: &[usize], cols: usize) -> Layout {
+/// `cols` square tiles, `pitch` px apart.
+pub fn build(entries: &[Entry], shown: &[usize], cols: usize, pitch: f32) -> Layout {
     let cols = cols.max(1);
-    let mut layout = Layout {
-        place: vec![NOT_SHOWN; entries.len()],
-        order_pos: vec![usize::MAX; entries.len()],
-        ..Default::default()
-    };
+    let mut layout = Layout::for_entries(entries.len());
     for chunk in shown.chunks(cols) {
-        let r = layout.rows.len();
-        for (c, &i) in chunk.iter().enumerate() {
-            layout.place[i] = (r, c);
-            layout.order_pos[i] = layout.order.len();
-            layout.order.push(i);
-        }
-        layout.rows.push(chunk.to_vec());
+        let row: Vec<(usize, f32, f32)> =
+            chunk.iter().enumerate().map(|(c, &i)| (i, c as f32 * pitch, pitch)).collect();
+        layout.push_row(&row);
     }
     layout
 }
 
+/// Packs `shown` into rows `pitch` px tall (tile plus gap) across `width`
+/// px (the row's tiles and the gap after each), keeping each picture's
+/// shape: `shape(i)` is entry `i`'s width over height. A row takes
+/// pictures until the next would overflow it, or takes that one too when
+/// squeezing is the smaller change, then every tile in it stretches or
+/// shrinks by the same factor to fill the width. The tile keeps the row's
+/// height and crops the little that no longer fits. The last row is left
+/// at its natural widths.
+pub fn justify(
+    entries: &[Entry],
+    shown: &[usize],
+    shape: impl Fn(usize) -> f32,
+    width: f32,
+    pitch: f32,
+    gap: f32,
+) -> Layout {
+    let mut layout = Layout::for_entries(entries.len());
+    let tile_h = (pitch - gap).max(1.0);
+    // Never wider than the grid, so nothing runs past its right edge.
+    let room = width.max(gap + 1.0);
+    // Natural slot widths of the row being filled.
+    let mut row: Vec<(usize, f32)> = Vec::new();
+    let mut used = 0.0;
+    let natural = |i: usize| {
+        let a = shape(i);
+        let a = if a.is_finite() && a > 0.0 { a.clamp(SHAPE_MIN, SHAPE_MAX) } else { 1.0 };
+        a * tile_h + gap
+    };
+    for &i in shown {
+        let w = natural(i);
+        if !row.is_empty() && used + w > room {
+            // Close the row before `i` (stretch) or after it (squeeze),
+            // whichever changes the tiles less.
+            let stretch = fill_factor(room, used, row.len(), gap);
+            let squeeze = fill_factor(room, used + w, row.len() + 1, gap);
+            if squeeze.ln().abs() < stretch.ln().abs() {
+                row.push((i, w));
+                layout.push_filled(&row, room, gap);
+                row.clear();
+                used = 0.0;
+                continue;
+            }
+            layout.push_filled(&row, room, gap);
+            row.clear();
+            used = 0.0;
+        }
+        row.push((i, w));
+        used += w;
+        if used >= room {
+            layout.push_filled(&row, room, gap);
+            row.clear();
+            used = 0.0;
+        }
+    }
+    if !row.is_empty() {
+        let mut x = 0.0;
+        let last: Vec<(usize, f32, f32)> = row
+            .iter()
+            .map(|&(i, w)| {
+                let w = w.min(room).floor();
+                let span = (i, x, w);
+                x += w;
+                span
+            })
+            .collect();
+        layout.push_row(&last);
+    }
+    layout
+}
+
+/// How much the tiles of `n` slots `used` px wide in all must grow (over
+/// 1) or shrink to fill `room`; the gaps stay as they are.
+fn fill_factor(room: f32, used: f32, n: usize, gap: f32) -> f32 {
+    let gaps = n as f32 * gap;
+    ((room - gaps).max(1.0) / (used - gaps).max(1.0)).max(f32::MIN_POSITIVE)
+}
+
 impl Layout {
+    fn for_entries(n: usize) -> Layout {
+        Layout {
+            place: vec![NOT_SHOWN; n],
+            order_pos: vec![usize::MAX; n],
+            spans: vec![(0.0, 0.0); n],
+            ..Default::default()
+        }
+    }
+
+    /// Adds a row of (entry, x, width) slots.
+    fn push_row(&mut self, row: &[(usize, f32, f32)]) {
+        let r = self.rows.len();
+        for (c, &(i, x, w)) in row.iter().enumerate() {
+            self.place[i] = (r, c);
+            self.order_pos[i] = self.order.len();
+            self.order.push(i);
+            self.spans[i] = (x, w);
+        }
+        self.rows.push(row.iter().map(|s| s.0).collect());
+    }
+
+    /// Adds a row of (entry, natural width) slots, every tile scaled by the
+    /// same factor so the slots fill `room` px to the pixel.
+    fn push_filled(&mut self, row: &[(usize, f32)], room: f32, gap: f32) {
+        let used: f32 = row.iter().map(|s| s.1).sum();
+        let k = fill_factor(room, used, row.len(), gap);
+        // Each edge where the exact widths put it, rounded to the pixel, so
+        // no slot gathers the rounding of the ones before it.
+        let (mut exact, mut x) = (0.0_f32, 0.0_f32);
+        let mut slots = Vec::with_capacity(row.len());
+        for (n, &(i, w)) in row.iter().enumerate() {
+            exact += (w - gap) * k + gap;
+            let end = if n + 1 == row.len() { room.floor() } else { exact.round() };
+            slots.push((i, x, (end - x).max(1.0)));
+            x = end;
+        }
+        self.push_row(&slots);
+    }
+
+    /// Where entry `i`'s slot starts in its row and how wide it is (the
+    /// tile and the gap after it), in px.
+    pub fn span(&self, i: usize) -> (f32, f32) {
+        self.spans.get(i).copied().unwrap_or_default()
+    }
+
     pub fn contains(&self, i: usize) -> bool {
         self.place.get(i).is_some_and(|p| *p != NOT_SHOWN)
     }
@@ -120,25 +244,39 @@ impl Layout {
         self.order_pos.get(i).copied().filter(|&p| p != usize::MAX)
     }
 
-    /// The entry `step` rows away, keeping the column where the row is long
-    /// enough (the last row may be short).
+    /// The entry `step` rows away whose tile is nearest straight above or
+    /// below: the same column in square rows (the last of a short last
+    /// row), the most overlapping tile in justified ones.
     fn vertical(&self, from: usize, step: isize) -> Option<usize> {
-        let (r, c) = *self.place.get(from).filter(|p| **p != NOT_SHOWN)?;
+        let (r, _) = *self.place.get(from).filter(|p| **p != NOT_SHOWN)?;
         let r = r.checked_add_signed(step)?;
         let items = self.rows.get(r)?;
-        items.get(c.min(items.len().checked_sub(1)?)).copied()
+        let (x, w) = self.span(from);
+        let mid = x + w / 2.0;
+        let dist = |i: usize| {
+            let (x, w) = self.span(i);
+            if mid < x {
+                x - mid
+            } else if mid >= x + w {
+                mid - (x + w) + 0.5
+            } else {
+                0.0
+            }
+        };
+        items.iter().copied().min_by(|&a, &b| dist(a).total_cmp(&dist(b)))
     }
 
     /// The entry at (`x`, `y`) in the list's viewport when the list is
-    /// scrolled `top` px down and rows are `row_h` px square tiles, with
-    /// where in its tile the point falls (fraction of the row height).
+    /// scrolled `top` px down and rows are `row_h` px tall, with where in
+    /// its tile the point falls (fraction of the row height). Past the end
+    /// of a short row: its last tile.
     pub fn hit(&self, top: f32, x: f32, y: f32, row_h: f32) -> Option<(usize, f32)> {
         let s = top + y;
         let row = (s / row_h).floor().max(0.0) as usize;
         let frac = (s - row as f32 * row_h) / row_h;
         let items = self.rows.get(row)?;
-        let col = ((x / row_h).floor().max(0.0) as usize).min(items.len().checked_sub(1)?);
-        Some((items[col], frac))
+        let i = items.iter().copied().find(|&i| x < self.span(i).0 + self.span(i).1).or(items.last().copied())?;
+        Some((i, frac))
     }
 
     /// Like `vertical`, but stops at the first or last row instead of
@@ -192,7 +330,7 @@ mod tests {
 
     #[test]
     fn wraps_rows_and_moves_between_them() {
-        let l = build(&entries(5), &[0, 1, 2, 3, 4], 2);
+        let l = build(&entries(5), &[0, 1, 2, 3, 4], 2, 100.0);
         // [0,1], [2,3], [4]
         assert_eq!(l.rows, vec![vec![0, 1], vec![2, 3], vec![4]]);
         assert_eq!(l.row_of(4), Some(2));
@@ -208,7 +346,7 @@ mod tests {
 
     #[test]
     fn hidden_entries_are_not_placed() {
-        let l = build(&entries(2), &[1], 4);
+        let l = build(&entries(2), &[1], 4, 100.0);
         assert!(!l.contains(0));
         assert!(l.contains(1));
         assert_eq!(l.rows.len(), 1);
@@ -231,12 +369,88 @@ mod tests {
 
     #[test]
     fn hit_finds_the_tile_under_a_point() {
-        let l = build(&entries(5), &[0, 1, 2, 3, 4], 2);
+        let l = build(&entries(5), &[0, 1, 2, 3, 4], 2, 100.0);
         // Rows are 100 px; scrolled 150 px down.
         assert_eq!(l.hit(150.0, 120.0, 10.0, 100.0), Some((3, 0.6)));
         // Past the short last row's end: its last tile.
         assert_eq!(l.hit(0.0, 150.0, 250.0, 100.0), Some((4, 0.5)));
         assert_eq!(l.hit(0.0, 0.0, 400.0, 100.0), None);
+    }
+
+    /// The (x, width) slots of each row, for the justified tests.
+    fn slots(l: &Layout) -> Vec<Vec<(f32, f32)>> {
+        l.rows.iter().map(|r| r.iter().map(|&i| l.span(i)).collect()).collect()
+    }
+
+    #[test]
+    fn justified_rows_keep_shapes_and_fill_the_width() {
+        // Rows 110 px apart with 10 px gaps: tiles 100 px tall, in 1000 px.
+        // Four 2.2:1 pictures take 920; a 3:1 (310) would overflow. The
+        // four stretched to 1000 (x1.09) change less than five squeezed
+        // (x0.81), so the 3:1 starts the next row.
+        let shapes = [2.2, 2.2, 2.2, 2.2, 3.0, 1.0];
+        let l = justify(&entries(6), &[0, 1, 2, 3, 4, 5], |i| shapes[i], 1000.0, 110.0, 10.0);
+        assert_eq!(l.rows, vec![vec![0, 1, 2, 3], vec![4, 5]]);
+        assert_eq!(slots(&l)[0], vec![(0.0, 250.0), (250.0, 250.0), (500.0, 250.0), (750.0, 250.0)]);
+        // The last row keeps its natural widths, left aligned.
+        assert_eq!(slots(&l)[1], vec![(0.0, 310.0), (310.0, 110.0)]);
+    }
+
+    #[test]
+    fn justified_rows_squeeze_when_that_changes_less() {
+        // Three 3:1 take 930; a 0.9:1 (100) overflows by 30. Squeezing it in
+        // (x0.97) changes less than stretching the three (x1.08).
+        let shapes = [3.0, 3.0, 3.0, 0.9, 1.0];
+        let l = justify(&entries(5), &[0, 1, 2, 3, 4], |i| shapes[i], 1000.0, 110.0, 10.0);
+        assert_eq!(l.rows, vec![vec![0, 1, 2, 3], vec![4]]);
+        let (x, w) = l.span(3);
+        assert_eq!(x + w, 1000.0, "the row ends at the width");
+        // A fourth 3:1 instead would squeeze to x0.8: the three stretch.
+        let l = justify(&entries(4), &[0, 1, 2, 3], |_| 3.0, 1000.0, 110.0, 10.0);
+        assert_eq!(l.rows, vec![vec![0, 1, 2], vec![3]]);
+        let (x, w) = l.span(2);
+        assert_eq!(x + w, 1000.0);
+    }
+
+    #[test]
+    fn odd_shapes_are_clamped_and_unknown_ones_are_square() {
+        // A 10:1 panorama is as wide as a 3:1; 0 (not read yet) and NaN 1:1.
+        let shapes = [10.0, 0.0, f32::NAN];
+        let l = justify(&entries(3), &[0, 1, 2], |i| shapes[i], 10_000.0, 110.0, 10.0);
+        assert_eq!(slots(&l)[0], vec![(0.0, 310.0), (310.0, 110.0), (420.0, 110.0)]);
+        // A tile wider than the row gets the row to itself.
+        let l = justify(&entries(2), &[0, 1], |_| 3.0, 200.0, 110.0, 10.0);
+        assert_eq!(l.rows, vec![vec![0], vec![1]]);
+        assert_eq!(l.span(0), (0.0, 200.0));
+    }
+
+    #[test]
+    fn justified_rows_round_each_edge_and_stay_in_a_narrow_grid() {
+        // 92 slots of 41.52 px: rounding each from the last rounded edge
+        // left the last one a sliver; from the exact edges they all match.
+        let l = justify(&entries(93), &(0..93).collect::<Vec<_>>(), |_| 1.0 / 3.0, 3820.0, 116.0, 4.0);
+        let row = &slots(&l)[0];
+        assert_eq!(row.last().map(|s| s.0 + s.1), Some(3820.0));
+        let (lo, hi) = row.iter().fold((f32::MAX, 0.0_f32), |(lo, hi), s| (lo.min(s.1), hi.max(s.1)));
+        assert!(hi - lo <= 1.0, "slots from {lo} to {hi} px");
+        // A grid narrower than one tile: the tile shrinks to it.
+        let l = justify(&entries(1), &[0], |_| 1.0, 300.0, 424.0, 4.0);
+        assert_eq!(l.span(0), (0.0, 300.0));
+    }
+
+    #[test]
+    fn moving_between_justified_rows_takes_the_tile_below() {
+        // Row 1: two 500 px slots; row 2: 250 then 750.
+        let mut l = Layout::for_entries(4);
+        l.push_row(&[(0, 0.0, 500.0), (1, 500.0, 500.0)]);
+        l.push_row(&[(2, 0.0, 250.0), (3, 250.0, 750.0)]);
+        // The right tile's middle (750) is over the wide tile.
+        assert_eq!(l.vertical(1, 1), Some(3));
+        assert_eq!(l.vertical(0, 1), Some(3), "250 is where tile 3 starts");
+        assert_eq!(l.vertical(2, -1), Some(0));
+        // Hits follow the slots.
+        assert_eq!(l.hit(0.0, 240.0, 150.0, 100.0), Some((2, 0.5)));
+        assert_eq!(l.hit(0.0, 260.0, 150.0, 100.0), Some((3, 0.5)));
     }
 
     #[test]

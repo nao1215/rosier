@@ -49,6 +49,11 @@ impl<T> ThumbCache<T> {
         }
     }
 
+    /// The thumbnail size asked for now.
+    pub fn side(&self) -> u32 {
+        self.side
+    }
+
     pub fn get(&self, i: usize) -> Option<&T> {
         self.images.get(&i)
     }
@@ -166,7 +171,13 @@ impl<T> ThumbCache<T> {
 
     /// How many thumbnails of the current size fit the memory budget.
     fn capacity(&self) -> usize {
-        (BUDGET_BYTES / (self.side as usize * self.side as usize * 4)).max(96)
+        let px = thumb::px(self.side) as usize;
+        // Whole pictures (justified tiles) are up to three times as wide;
+        // budget twice the square.
+        // Fewer kept at least for them too: 96 of the widest at 768 px
+        // came to 650 MB.
+        let (per, floor) = if self.side & thumb::WHOLE != 0 { (px * px * 8, 48) } else { (px * px * 4, 96) };
+        (BUDGET_BYTES / per).max(floor)
     }
 
     /// Drops the oldest thumbnails that are off screen once over budget.

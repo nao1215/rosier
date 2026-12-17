@@ -30,6 +30,8 @@ tool-sort-recent = 最近观看
 tool-sort-taken = 拍摄
 tool-sort-date = 修改
 tool-sort-size = 大小
+tool-layout-square = 方形缩略图
+tool-layout-justified = 保持比例（两端对齐排列）
 tool-view-grid = 浏览
 
 grid-items = { $n } 项

@@ -30,6 +30,8 @@ tool-sort-recent = 最近觀看
 tool-sort-taken = 拍攝
 tool-sort-date = 修改
 tool-sort-size = 大小
+tool-layout-square = 方形縮圖
+tool-layout-justified = 保持比例（左右對齊排列）
 tool-view-grid = 瀏覽
 
 grid-items = { $n } 個項目

@@ -30,6 +30,8 @@ tool-sort-recent = Récents
 tool-sort-taken = Prise
 tool-sort-date = Modifié
 tool-sort-size = Taille
+tool-layout-square = Vignettes carrées
+tool-layout-justified = Garder les proportions (rangées justifiées)
 tool-view-grid = Parcourir
 
 grid-items = { $count ->
