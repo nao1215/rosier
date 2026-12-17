@@ -127,7 +127,8 @@ pub fn justify(
 ) -> Layout {
     let mut layout = Layout::for_entries(entries.len());
     let tile_h = (pitch - gap).max(1.0);
-    let room = width.max(pitch);
+    // Never wider than the grid, so nothing runs past its right edge.
+    let room = width.max(gap + 1.0);
     // Natural slot widths of the row being filled.
     let mut row: Vec<(usize, f32)> = Vec::new();
     let mut used = 0.0;
@@ -212,11 +213,13 @@ impl Layout {
     fn push_filled(&mut self, row: &[(usize, f32)], room: f32, gap: f32) {
         let used: f32 = row.iter().map(|s| s.1).sum();
         let k = fill_factor(room, used, row.len(), gap);
-        let mut x = 0.0_f32;
+        // Each edge where the exact widths put it, rounded to the pixel, so
+        // no slot gathers the rounding of the ones before it.
+        let (mut exact, mut x) = (0.0_f32, 0.0_f32);
         let mut slots = Vec::with_capacity(row.len());
         for (n, &(i, w)) in row.iter().enumerate() {
-            // Whole pixels, the last slot taking what rounding left over.
-            let end = if n + 1 == row.len() { room.floor() } else { (x + (w - gap) * k + gap).round() };
+            exact += (w - gap) * k + gap;
+            let end = if n + 1 == row.len() { room.floor() } else { exact.round() };
             slots.push((i, x, (end - x).max(1.0)));
             x = end;
         }
@@ -419,6 +422,20 @@ mod tests {
         let l = justify(&entries(2), &[0, 1], |_| 3.0, 200.0, 110.0, 10.0);
         assert_eq!(l.rows, vec![vec![0], vec![1]]);
         assert_eq!(l.span(0), (0.0, 200.0));
+    }
+
+    #[test]
+    fn justified_rows_round_each_edge_and_stay_in_a_narrow_grid() {
+        // 92 slots of 41.52 px: rounding each from the last rounded edge
+        // left the last one a sliver; from the exact edges they all match.
+        let l = justify(&entries(93), &(0..93).collect::<Vec<_>>(), |_| 1.0 / 3.0, 3820.0, 116.0, 4.0);
+        let row = &slots(&l)[0];
+        assert_eq!(row.last().map(|s| s.0 + s.1), Some(3820.0));
+        let (lo, hi) = row.iter().fold((f32::MAX, 0.0_f32), |(lo, hi), s| (lo.min(s.1), hi.max(s.1)));
+        assert!(hi - lo <= 1.0, "slots from {lo} to {hi} px");
+        // A grid narrower than one tile: the tile shrinks to it.
+        let l = justify(&entries(1), &[0], |_| 1.0, 300.0, 424.0, 4.0);
+        assert_eq!(l.span(0), (0.0, 300.0));
     }
 
     #[test]

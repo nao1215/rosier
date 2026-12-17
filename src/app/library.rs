@@ -129,7 +129,20 @@ impl Rosier {
                                 lib.heat = heat;
                                 lib.ratings = ratings;
                                 lib.taken = taken;
-                                lib.shapes = shapes;
+                                // Shapes learned from thumbnails are kept only
+                                // here: a reload keeps them over a header that
+                                // did not say.
+                                let learned = std::mem::replace(&mut lib.shapes, shapes);
+                                for (id, wh) in learned.into_iter().filter(|(_, wh)| wh.0 > 0 && wh.1 > 0) {
+                                    lib.shapes
+                                        .entry(id)
+                                        .and_modify(|v| {
+                                            if v.0 == 0 || v.1 == 0 {
+                                                *v = wh;
+                                            }
+                                        })
+                                        .or_insert(wh);
+                                }
                             },
                             cx,
                         );
@@ -209,6 +222,7 @@ impl Rosier {
                                 crate::thumb::forget(e);
                             }
                             this.lib.taken.remove(id);
+                            this.lib.shapes.remove(id);
                             this.lib.watch.remove(id);
                             this.lib.heat.remove(id);
                             this.watch_unsaved.remove(id);

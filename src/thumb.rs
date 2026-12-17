@@ -463,25 +463,82 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
 /// None for formats whose header this does not read; their whole-picture
 /// thumbnail tells instead.
 pub fn header_shape(e: &Entry) -> Option<(u32, u32)> {
-    use std::io::Read;
     if e.kind != Kind::Image {
         return None;
     }
     if e.is_jpeg() {
-        // The Exif block (with its own thumbnail) comes before the frame
-        // header and is at most 64 KiB.
-        let mut head = Vec::with_capacity(128 << 10);
-        fs::File::open(&e.path).ok()?.take(128 << 10).read_to_end(&mut head).ok()?;
-        let (w, h) = turbo::dimensions(&head).ok()?;
-        return Some(if orient::jpeg_orientation(&head) >= 5 { (h, w) } else { (w, h) });
+        return jpeg_shape(&e.path);
     }
     let ext = crate::media::ext_lower(&e.path)?;
-    // Formats whose header gives the size as shown. TIFF and others may
-    // carry an orientation this would miss.
-    if !["png", "apng", "webp", "gif", "bmp", "pbm", "pgm", "ppm", "pnm", "pam"].contains(&ext.as_str()) {
+    // Formats whose header gives the size as shown. TIFF and WebP may carry
+    // an Exif orientation this would miss.
+    if !["png", "apng", "gif", "bmp", "pbm", "pgm", "ppm", "pnm", "pam"].contains(&ext.as_str()) {
         return None;
     }
     image::ImageReader::open(&e.path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()
+}
+
+/// A JPEG's width and height as shown, going from marker to marker and
+/// reading only the Exif block and the frame header: a few kilobytes,
+/// where decoding the header with libjpeg-turbo wanted everything up to the
+/// first scan (past the Exif thumbnail and any colour profile).
+fn jpeg_shape(path: &Path) -> Option<(u32, u32)> {
+    use std::io::{BufReader, Read};
+    let mut f = BufReader::with_capacity(4096, fs::File::open(path).ok()?);
+    let mut byte = || {
+        let mut b = [0u8; 1];
+        f.read_exact(&mut b).ok().map(|_| b[0])
+    };
+    if (byte()?, byte()?) != (0xFF, 0xD8) {
+        return None;
+    }
+    drop(byte);
+    let mut orientation = 1;
+    loop {
+        let mut b = [0u8; 1];
+        // Fill bytes may run before a marker.
+        f.read_exact(&mut b).ok()?;
+        if b[0] != 0xFF {
+            return None;
+        }
+        let mut marker = 0xFF;
+        while marker == 0xFF {
+            f.read_exact(&mut b).ok()?;
+            marker = b[0];
+        }
+        if marker == 0x01 || (0xD0..=0xD8).contains(&marker) {
+            continue;
+        }
+        if marker == 0xD9 || marker == 0xDA {
+            return None;
+        }
+        let mut len = [0u8; 2];
+        f.read_exact(&mut len).ok()?;
+        let len = u16::from_be_bytes(len) as usize;
+        if len < 2 {
+            return None;
+        }
+        // Start of frame (not DHT, JPG or DAC, which share the range).
+        if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
+            let mut sof = [0u8; 5];
+            f.read_exact(&mut sof).ok()?;
+            let (h, w) = (u16::from_be_bytes([sof[1], sof[2]]) as u32, u16::from_be_bytes([sof[3], sof[4]]) as u32);
+            if w == 0 || h == 0 {
+                return None;
+            }
+            return Some(if orientation >= 5 { (h, w) } else { (w, h) });
+        }
+        if marker == 0xE1 && orientation == 1 {
+            // Exif, read as the start of a JPEG holding only it.
+            let mut seg = vec![0xFF, 0xD8, 0xFF, 0xE1, (len >> 8) as u8, len as u8];
+            let at = seg.len();
+            seg.resize(at + len - 2, 0);
+            f.read_exact(&mut seg[at..]).ok()?;
+            orientation = orient::jpeg_orientation(&seg);
+        } else {
+            f.seek_relative(len as i64 - 2).ok()?;
+        }
+    }
 }
 
 /// Scales to `height` px tall (never up), cropping the middle of anything

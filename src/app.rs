@@ -227,6 +227,8 @@ pub struct Rosier {
     reading_shapes: bool,
     /// Shapes came in since the justified rows were packed.
     reflow: bool,
+    /// The tile the last reflow kept in place.
+    flow_anchor: Option<(usize, f32, f32)>,
     pub(crate) list: ListState,
     pub(crate) selected: Option<usize>,
     /// Tile resize keeps this entry under the pointer: (entry, where in the
@@ -456,6 +458,7 @@ impl Rosier {
             grid_w: 0.0,
             reading_shapes: false,
             reflow: false,
+            flow_anchor: None,
             // Overdraw doubles as prefetch: rows this far past the screen are
             // laid out, so their thumbnails are requested early.
             list: ListState::new(0, ListAlignment::Top, px(1600.0)),
@@ -1329,28 +1332,33 @@ impl Rosier {
                     .await;
                 let go_on = this
                     .update(cx, |this, cx| {
+                        let mut moved = false;
                         for (e, wh) in read {
-                            if this
-                                .lib
-                                .find(&e.path)
-                                .and_then(|i| this.lib.entries.get(i))
-                                .is_some_and(|now| now.same_version(&e))
-                            {
-                                // A thumbnail may have told it meanwhile.
-                                this.lib
-                                    .shapes
-                                    .entry(e.id)
-                                    .and_modify(|v| {
-                                        if wh.0 > 0 {
-                                            *v = wh;
-                                        }
-                                    })
-                                    .or_insert(wh);
+                            let Some(i) = this.lib.find(&e.path) else { continue };
+                            if !this.lib.entries.get(i).is_some_and(|now| now.same_version(&e)) {
+                                continue;
                             }
+                            let before = this.lib.shape(i);
+                            // A thumbnail may have told it meanwhile.
+                            this.lib
+                                .shapes
+                                .entry(e.id)
+                                .and_modify(|v| {
+                                    if wh.0 > 0 {
+                                        *v = wh;
+                                    }
+                                })
+                                .or_insert(wh);
+                            moved |= (this.lib.shape(i) - before).abs() > 0.01;
                         }
-                        this.rows_dirty = true;
-                        this.reflow = true;
-                        cx.notify();
+                        // Packed again only when a tile changes shape: a
+                        // batch of squares, or of headers that said
+                        // nothing, leaves the rows as they are.
+                        if moved && this.justified {
+                            this.rows_dirty = true;
+                            this.reflow = true;
+                            cx.notify();
+                        }
                         this.justified
                     })
                     .unwrap_or(false);
@@ -1511,7 +1519,9 @@ impl Rosier {
 
     /// Rebuilds grid rows when filters, entries or the column count changed.
     pub(crate) fn ensure_rows(&mut self) {
-        let key = (self.cols, self.grid_w.round() as u32, self.justified);
+        // The width counts only for justified rows; square ones follow the
+        // column count.
+        let key = (self.cols, if self.justified { self.grid_w.round() as u32 } else { 0 }, self.justified);
         if !self.rows_dirty && self.rows_key == key {
             return;
         }
@@ -1521,7 +1531,16 @@ impl Rosier {
         let reflow = self.justified && self.rows_key.2 && (self.reflow || self.rows_key.1 != key.1);
         self.reflow = false;
         if reflow && self.resize_anchor.is_none() && self.scroll_keep.is_none() && !self.rows.rows.is_empty() {
-            self.resize_anchor = self.anchor_at(theme::GRID_PAD, 0.0);
+            // The same tile across a run of reflows while the screen stays
+            // on its row: the one now at the top left may be an earlier one
+            // that the last packing moved up, and anchoring it would walk
+            // the screen back a row at a time.
+            let now = self.anchor_at(theme::GRID_PAD, 0.0);
+            let kept = self.flow_anchor.filter(|a| {
+                now.is_some_and(|n| self.rows.row_of(n.0).is_some() && self.rows.row_of(n.0) == self.rows.row_of(a.0))
+            });
+            self.resize_anchor = kept.or(now);
+            self.flow_anchor = self.resize_anchor;
         }
         self.rows = if self.justified {
             let lib = &self.lib;
@@ -1868,10 +1887,16 @@ impl Rosier {
         self.ambient_loading = true;
         self.ambient_missing = false;
         let Some(entry) = self.lib.entries.get(i).cloned() else { return };
+        let side = self.thumbs.side();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
-                .spawn(async move { thumb::cached(&entry, thumb::SQUARE_PX).map(|b| glass::ambient(&b, size)) })
+                .spawn(async move {
+                    // The justified grid makes only whole-picture thumbnails.
+                    thumb::cached(&entry, thumb::SQUARE_PX)
+                        .or_else(|| thumb::cached(&entry, side))
+                        .map(|b| glass::ambient(&b, size))
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.ambient_loading = false;
@@ -1904,19 +1929,21 @@ impl Rosier {
     }
 
     fn on_thumb(&mut self, d: thumbpool::Done, cx: &mut Context<Self>) {
-        // A whole picture says its shape, for files whose header did not.
-        if d.side & thumb::WHOLE != 0
-            && let Some(b) = &d.image
-            && self.lib.learn_shape(d.i, (b.width, b.height))
+        let whole = d.image.as_ref().filter(|_| d.side & thumb::WHOLE != 0).map(|b| (b.width, b.height));
+        // An image the renderer cannot take counts as unreadable.
+        let image = d.image.and_then(to_render_image);
+        let (used, evicted) = self.thumbs.finish(d.i, d.side, d.epoch, image);
+        drop_images(evicted, cx);
+        // A whole picture says its shape, for files whose header did not;
+        // only one taken for this list (an older one may be another file's).
+        if used
+            && let Some(wh) = whole
+            && self.lib.learn_shape(d.i, wh)
             && self.justified
         {
             self.rows_dirty = true;
             self.reflow = true;
         }
-        // An image the renderer cannot take counts as unreadable.
-        let image = d.image.and_then(to_render_image);
-        let (used, evicted) = self.thumbs.finish(d.i, d.side, d.epoch, image);
-        drop_images(evicted, cx);
         // The selected tile's thumbnail is cached now: its backdrop can be made.
         if self.ambient_missing && self.ambient_for == Some(d.i) {
             self.ambient_missing = false;
