@@ -43,12 +43,15 @@ pub struct Mode {
 
 /// What V steps through, after flat: the kinds files come in, most common
 /// first (VR180 videos are nearly always side by side; 360° ones are one
-/// picture, or top and bottom).
-pub const MODES: [Mode; 4] = [
+/// picture, or top and bottom). All six are in the round, so a file opened
+/// in a rarer mode its name gave (`_360_LR`) can come back to it.
+pub const MODES: [Mode; 6] = [
     Mode { cover: Cover::Full, eyes: Eyes::One },
     Mode { cover: Cover::Half, eyes: Eyes::SideBySide },
     Mode { cover: Cover::Full, eyes: Eyes::TopBottom },
     Mode { cover: Cover::Half, eyes: Eyes::One },
+    Mode { cover: Cover::Full, eyes: Eyes::SideBySide },
+    Mode { cover: Cover::Half, eyes: Eyes::TopBottom },
 ];
 
 impl Mode {
@@ -249,11 +252,18 @@ fn from_name(stem: &str) -> Option<Mode> {
     let lower = stem.to_ascii_lowercase();
     let tokens: Vec<&str> = lower.split(['_', '-', '.', ' ']).filter(|t| !t.is_empty()).collect();
     let has = |t: &str| tokens.contains(&t);
+    const EYES: [&str; 6] = ["lr", "sbs", "tb", "ou", "3dh", "3dv"];
+    // A bare 180 or 360 is a mode only where VR players read it: right
+    // before the eyes ("dive 360 TB", "_180_LR"), or as the name's last
+    // part after an underscore ("city_360"). "Episode 180" and "Lesson-360"
+    // are numbers.
+    let marks =
+        |n: &str| tokens.windows(2).any(|w| w[0] == n && EYES.contains(&w[1])) || lower.ends_with(&format!("_{n}"));
     let (mut cover, mut eyes) = (None, None);
-    if has("180") || has("180x180") || has("vr180") {
+    if marks("180") || has("180x180") || has("vr180") {
         cover = Some(Cover::Half);
     }
-    if has("360") || has("vr360") {
+    if marks("360") || has("vr360") {
         cover = Some(Cover::Full);
     }
     if has("lr") || has("sbs") || has("3dh") {
@@ -374,6 +384,10 @@ mod tests {
             seen.push(x);
         }
         assert_eq!(seen, MODES);
+        // Every mode a name can give is in the round, so V comes back to it.
+        for name in ["dive_360_LR", "show_180_TB", "city_360", "stage_180_LR"] {
+            assert!(MODES.contains(&from_name(name).unwrap()), "{name}");
+        }
     }
 
     #[test]
@@ -389,6 +403,12 @@ mod tests {
         assert_eq!(from_name("IMG_1800"), None);
         assert_eq!(from_name("x360review"), None);
         assert_eq!(from_name("holiday"), None);
+        // Nor is a number in a title: episode or lesson numbers.
+        assert_eq!(from_name("Episode 180"), None);
+        assert_eq!(from_name("Lesson-360"), None);
+        assert_eq!(from_name("Top 360 tricks"), None);
+        assert_eq!(from_name("part_180_final"), None);
+        assert_eq!(from_name("trip_180_LR"), half_sbs);
 
         let attr = br#"junk<x:xmpmeta><rdf:Description GPano:ProjectionType="equirectangular" GPano:UsePanoramaViewer="True"/></x:xmpmeta>"#;
         assert_eq!(from_xmp(attr), Some(MODES[0]));

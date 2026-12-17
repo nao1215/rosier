@@ -1802,6 +1802,28 @@ fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     assert!(session.exists());
 }
 
+/// A folder looked at in private mode is not where the next start opens:
+/// the session keeps the list that was open when the mode came on, until
+/// the list is changed with the mode off.
+#[gpui::test]
+fn a_folder_seen_in_private_mode_stays_out_of_the_session(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.set_scope(Scope::Folder(src.join("trip")), cx));
+    h.keys("ctrl-shift-n");
+    assert!(!h.read(|r| r.private));
+    assert_eq!(h.read(|r| r.session().scope), Scope::All, "the list from before");
+    // In and out again without changing list: still not the folder.
+    h.keys("ctrl-shift-n");
+    h.keys("ctrl-shift-n");
+    assert_eq!(h.read(|r| r.session().scope), Scope::All);
+    // Chosen in public, it is kept.
+    h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+    h.update(|r, cx| r.set_scope(Scope::Folder(src.join("trip")), cx));
+    assert_eq!(h.read(|r| r.session().scope), Scope::Folder(src.join("trip")));
+}
+
 /// What a pane opened in private mode stays out of the record after the
 /// mode ends: back in the library, turning it off writes no session with
 /// that book, and turning it on again notes no page of it.
@@ -2070,6 +2092,15 @@ fn crop_margins_shows_pages_without_their_border(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.session().crop_margins), "kept with the session");
     h.update(|r, cx| r.toggle_crop(cx));
     assert!(full(&mut h, (200, 300)), "whole again");
+    // Zoomed far in and locked there, switching again: the pages are put
+    // up anew with the zoom kept, which once asked for the full-size
+    // picture of no file and panicked.
+    h.update(|r, cx| r.zoom_pane(0, 8.0, (0.0, 0.0), cx));
+    h.keys("z");
+    assert!(h.read(|r| r.panes[0].lock_view));
+    h.update(|r, cx| r.toggle_crop(cx));
+    assert!(full(&mut h, (160, 240)), "cropped, zoomed in");
+    assert!(h.read(|r| r.panes[0].zoom) > 7.0);
 }
 
 /// Past the last page of a book, the next volume of its folder by name,

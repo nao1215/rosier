@@ -77,7 +77,7 @@ const MPV_IMAGES: [&str; 5] = ["avif", "heic", "heif", "jxl", "pfm"];
 
 /// Netpbm's pictures, which the image crate reads (it knows them by their
 /// first bytes, P1 to P7).
-const NETPBM: [&str; 5] = ["pbm", "pgm", "ppm", "pnm", "pam"];
+pub(crate) const NETPBM: [&str; 5] = ["pbm", "pgm", "ppm", "pnm", "pam"];
 
 /// A JPEG's extensions: .jfif is what browsers on Windows long saved
 /// downloads as, and .jpe an old short form.

@@ -60,7 +60,10 @@ scenarios:
         mods: [ctrl]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: closer
-      # 180° 3D side by side, 360° 3D top and bottom, 180°, then flat.
+      # 180° 3D side by side, 360° 3D top and bottom, 180°, 360° 3D side
+      # by side, 180° 3D top and bottom, then flat.
+      - key: v
+      - key: v
       - key: v
       - key: v
       - key: v

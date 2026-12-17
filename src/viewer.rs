@@ -770,9 +770,12 @@ impl Rosier {
         match &pane.full_res {
             Some((e, b)) if *e == entry => Some(b.clone()),
             _ => {
+                // A spread of book pages is shown as one picture with no
+                // entry of its own (usize::MAX) for a moment while it is put
+                // up; there is no one file to decode at full size.
+                let e = self.lib.entries.get(entry)?.clone();
                 if pane.full_res_loading != Some(entry) {
                     pane.full_res_loading = Some(entry);
-                    let e = self.lib.entries[entry].clone();
                     let long = crate::pane::full_res_long(pane.full);
                     #[cfg(test)]
                     let gate = self.test_gates.remove("full_res");
@@ -906,6 +909,9 @@ impl Rosier {
         p.reset_view();
         if p.sphere.is_none() {
             clear_image(p.sphere_image.take(), cx);
+            // A view asked for while one was being made is not wanted any
+            // more; left set, it kept the pane busy for good.
+            p.sphere_again = false;
             cx.notify();
             return;
         }
@@ -975,6 +981,7 @@ impl Rosier {
                 p.sphere_busy = false;
                 if p.shown != Some(entry) || p.sphere != Some(mode) {
                     clear_image(image, cx);
+                    p.sphere_again = false;
                     // Turned flat, or another kind, while this one was made.
                     if p.sphere.is_some() {
                         this.update_sphere(ix, cx);

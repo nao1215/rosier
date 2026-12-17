@@ -280,6 +280,10 @@ pub struct Rosier {
     /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
     /// and the session is not written. Off at every start.
     pub(crate) private: bool,
+    /// The library list open when private mode came on: the session keeps
+    /// it, not a folder looked at in private mode, until the list is
+    /// changed with private mode off.
+    public_scope: Option<Scope>,
     /// Split pane waiting for the user to pick something in the grid.
     pub(crate) picking_for: Option<usize>,
 
@@ -485,6 +489,7 @@ impl Rosier {
             crop_margins: false,
             split_wide: false,
             private: false,
+            public_scope: None,
             reading_taken: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
@@ -586,7 +591,7 @@ impl Rosier {
             })
             .collect();
         Session {
-            scope: self.scope.clone(),
+            scope: self.public_scope.clone().unwrap_or_else(|| self.scope.clone()),
             kind: self.kind,
             sort: self.sort,
             sort_dir: self.sort_dir,
@@ -613,6 +618,9 @@ impl Rosier {
             self.note_video_places();
             self.save_watch();
             self.save_session();
+            // Kept from an earlier private spell if the list has not been
+            // changed in public since.
+            self.public_scope.get_or_insert_with(|| self.scope.clone());
         }
         self.private = !self.private;
         let text = i18n::t(if self.private { "note.private_on" } else { "note.private_off" }).to_string();
@@ -1518,6 +1526,9 @@ impl Rosier {
     pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         if self.scope != scope {
             self.scope = scope;
+            if !self.private {
+                self.public_scope = None;
+            }
             // Files hidden or shown again on the last list leave it now.
             self.lib.lingering.clear();
             self.recompute_shown();

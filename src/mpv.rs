@@ -523,7 +523,9 @@ const STILL_TONE_MAP_WAIT: Duration = Duration::from_secs(3);
 /// as the picture's.
 pub fn hdr_still_to_sdr(shrink: Option<u32>) -> String {
     let scale = shrink.map_or(String::new(), |l| {
-        format!("scale=w='min(iw,{l})':h='min(ih,{l})':force_original_aspect_ratio=decrease,")
+        // Even sides: a 4:2:0 picture scaled to an odd height (5760 x 3840
+        // to 640 x 427) made zscale fail on its chroma.
+        format!("scale=w='min(iw,{l})':h='min(ih,{l})':force_original_aspect_ratio=decrease:force_divisible_by=2,")
     });
     format!(
         "lavfi=[{scale}zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=pc,format=gbrp]"
@@ -889,7 +891,9 @@ mod tests {
         // the JPEG XL only once open. Untouched, 9 of 16 steps were white.
         for name in ["hdr_ramp.avif", "hdr_ramp.jxl"] {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
-            for (viewer, long) in [(true, 1024), (false, 1024), (false, 128)] {
+            // 100 makes the 4:1 ramp 25 tall: an odd side, which zscale
+            // could not tone-map in 4:2:0 until the scale kept sides even.
+            for (viewer, long) in [(true, 1024), (false, 1024), (false, 128), (false, 100)] {
                 let (b, full) = grab(&path, "0", long, viewer).unwrap();
                 assert_eq!(full, (1024, 256), "{name} at {long}: the size is the picture's");
                 let (white, row) = white_in_middle(&b);
