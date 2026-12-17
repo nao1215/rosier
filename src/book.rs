@@ -175,10 +175,10 @@ pub fn wide_pages(path: &Path, pages: &[String]) -> (Vec<bool>, Option<usize>) {
 /// once the book shows. `go_on` is asked before each page; None when it
 /// said to stop (the book was closed).
 pub fn wide_pages_rest(path: &Path, pages: &[String], known: &[bool], go_on: &dyn Fn() -> bool) -> Option<Vec<bool>> {
-    // Asking it holds nothing a panic could leave half changed.
-    let go_on = std::panic::AssertUnwindSafe(go_on);
-    let go_on = move |_: usize| (go_on.0)();
-    crate::decoder::guard(path, || Ok(wide_pages_inner(path, pages, None, known, &go_on)))
+    // Asking it holds nothing a panic could leave half changed. Wrapped
+    // whole: a closure reading `.0` would capture the bare field.
+    let go_on = std::panic::AssertUnwindSafe(move |_: usize| go_on());
+    crate::decoder::guard(path, || Ok(wide_pages_inner(path, pages, None, known, &*go_on)))
         .ok()
         .filter(|(_, stopped)| stopped.is_none())
         .map(|(wide, _)| wide)
