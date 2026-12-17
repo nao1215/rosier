@@ -386,8 +386,7 @@ mod tests {
 
     #[test]
     fn a_half_sphere_camera_stays_on_what_was_filmed() {
-        let mut v = View::default();
-        v.yaw = 170.0;
+        let mut v = View { yaw: 170.0, ..View::default() };
         v.keep_in(Cover::Full);
         assert_eq!(v.yaw, 170.0, "a full sphere turns all the way");
         v.keep_in(Cover::Half);
