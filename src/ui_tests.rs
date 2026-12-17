@@ -533,6 +533,31 @@ fn a_session_whose_file_moved_opens_the_library(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
 }
 
+/// A session that names the panes' folders but no file (written by hand,
+/// as the README recordings do) reopens the viewer: with no file listed,
+/// none of them is gone.
+#[gpui::test]
+fn a_session_with_no_file_reopens_the_viewer(cx: &mut TestAppContext) {
+    let dir = TempDir::new("session-no-file");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    picture(&src.join("a.png"), 32, 32, 1);
+    let db_path = dir.0.join("data/rosier.db");
+    std::fs::create_dir_all(dir.0.join("data")).unwrap();
+    {
+        let mut conn = crate::db::open(&db_path).unwrap();
+        crate::db::add_source(&conn, &src).unwrap();
+        for s in crate::db::sources(&conn).unwrap() {
+            crate::db::sync_source(&mut conn, &s).unwrap();
+        }
+    }
+    std::fs::write(crate::session::file(&db_path), format!("player 1\npane-folder {}\n", src.display())).unwrap();
+    let mut h = Harness::open_in(cx, dir, Vec::new());
+    assert!(h.wait_for(|r| (!r.indexing && r.restore.is_none()).then_some(())).is_some());
+    h.settle();
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+}
+
 /// 40 folders of 8 pictures: a grid and a sidebar both longer than the
 /// window.
 fn long_library(root: &Path) -> PathBuf {
