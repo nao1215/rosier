@@ -5409,6 +5409,7 @@ dependencies = [
  "turbojpeg-sys",
  "unic-langid",
  "winresource",
+ "x11rb",
  "zip",
 ]
 

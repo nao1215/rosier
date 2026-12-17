@@ -3,6 +3,7 @@
 //!
 //! On Windows the window is made topmost, and on macOS it floats (both
 //! through the native window, which gpui does not offer for a normal one).
+//! On X11 the window manager is asked through EWMH (x11::keep_above).
 //! Wayland lets no app put its own window above others. On KDE Plasma the
 //! window is pinned with a tiny KWin script (keep above, all desktops) loaded
 //! over D-Bus with `gdbus`; elsewhere the user can pin it from the window
@@ -315,6 +316,10 @@ pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Option<WindowHandle<PipView
         )
         .ok()?;
     pin_on_kde();
+    #[cfg(target_os = "linux")]
+    if cx.compositor_name() == "X11" {
+        x11::keep_above();
+    }
     Some(handle)
 }
 
@@ -336,8 +341,8 @@ fn keep_above(window: &Window) {
             _ => {}
         }
     }
-    // Elsewhere: KDE is handled by pin_on_kde, other Wayland desktops let
-    // the user pin it.
+    // Elsewhere: X11 is handled by x11::keep_above, KDE by pin_on_kde,
+    // and other Wayland desktops let the user pin it.
     #[cfg(any(not(any(windows, target_os = "macos")), test))]
     let _ = window;
 }
@@ -395,6 +400,57 @@ mod native {
                 set_level(window, sel_registerName(c"setLevel:".as_ptr()), FLOATING);
             }
         }
+    }
+}
+
+/// On X11 gpui gives no handle for its windows (it panics), so the PiP
+/// window is found by its title and this process's id, as KWin finds it.
+#[cfg(target_os = "linux")]
+mod x11 {
+    use x11rb::connection::Connection as _;
+    use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, Window};
+
+    /// Asks the window manager (EWMH _NET_WM_STATE_ABOVE) to keep the PiP
+    /// window above the others, once it is mapped.
+    pub fn keep_above() {
+        std::thread::spawn(|| {
+            for _ in 0..20 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if raise().unwrap_or(false) {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Sends the request when the window is listed; false while it is not.
+    fn raise() -> Result<bool, Box<dyn std::error::Error>> {
+        let (conn, screen) = x11rb::connect(None)?;
+        let root = conn.setup().roots[screen].root;
+        let atom = |name: &str| -> Result<u32, Box<dyn std::error::Error>> {
+            Ok(conn.intern_atom(false, name.as_bytes())?.reply()?.atom)
+        };
+        let (list, pid, name, utf8) =
+            (atom("_NET_CLIENT_LIST")?, atom("_NET_WM_PID")?, atom("_NET_WM_NAME")?, atom("UTF8_STRING")?);
+        let clients = conn.get_property(false, root, list, AtomEnum::WINDOW, 0, u32::MAX)?.reply()?;
+        let me = std::process::id();
+        let ours = |w: Window| -> Result<bool, Box<dyn std::error::Error>> {
+            let p = conn.get_property(false, w, pid, AtomEnum::CARDINAL, 0, 1)?.reply()?;
+            if p.value32().and_then(|mut v| v.next()) != Some(me) {
+                return Ok(false);
+            }
+            let t = conn.get_property(false, w, name, utf8, 0, 256)?.reply()?;
+            Ok(t.value == super::TITLE.as_bytes())
+        };
+        let Some(window) = clients.value32().into_iter().flatten().find(|&w| ours(w).unwrap_or(false)) else {
+            return Ok(false);
+        };
+        // _NET_WM_STATE_ADD = 1, from a normal application (source 1).
+        let event =
+            ClientMessageEvent::new(32, window, atom("_NET_WM_STATE")?, [1, atom("_NET_WM_STATE_ABOVE")?, 0, 1, 0]);
+        conn.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, event)?;
+        conn.flush()?;
+        Ok(true)
     }
 }
 

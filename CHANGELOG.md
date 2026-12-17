@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- On Windows and macOS the picture in picture window stays above the main window. It went behind as soon as the main window was clicked, for example from its own Library button, and only KDE kept it above.
+- On Windows, macOS and X11 the picture in picture window stays above the main window. It went behind as soon as the main window was clicked, for example from its own Library button, and only KDE kept it above.
 - A change made just before quitting, such as the file on screen or the number of panes, is in the next session. The session was written every second, and quitting wrote only where videos stopped.
 - A slideshow goes on past a video that cannot be played. It waited for that video to end, which it never did.
 - On Linux, pictures written into a new folder right after it was made show up. They came before the folder's own watch and went unnoticed until something else changed.
