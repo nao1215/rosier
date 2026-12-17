@@ -1308,7 +1308,14 @@ impl Rosier {
         self.reading_shapes = true;
         let path = self.db_path.clone();
         cx.spawn(async move |this, cx| {
-            for batch in todo.chunks(512).map(<[Entry]>::to_vec) {
+            // Packing 200,000 tiles again after every batch kept the UI
+            // thread busy enough to double the time to the first screen:
+            // at most twice a second, and once at the end.
+            let batches = todo.len().div_ceil(512);
+            let mut packed = Instant::now();
+            let mut owed = false;
+            for (n, batch) in todo.chunks(512).map(<[Entry]>::to_vec).enumerate() {
+                let last = n + 1 == batches;
                 let path = path.clone();
                 let read = cx
                     .background_executor()
@@ -1354,9 +1361,12 @@ impl Rosier {
                         // Packed again only when a tile changes shape: a
                         // batch of squares, or of headers that said
                         // nothing, leaves the rows as they are.
-                        if moved && this.justified {
+                        owed |= moved;
+                        if owed && this.justified && (last || packed.elapsed() >= Duration::from_millis(500)) {
                             this.rows_dirty = true;
                             this.reflow = true;
+                            owed = false;
+                            packed = Instant::now();
                             cx.notify();
                         }
                         this.justified
