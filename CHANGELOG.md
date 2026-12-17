@@ -37,6 +37,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A change made just before quitting, such as the file on screen or the number of panes, is in the next session. The session was written every second, and quitting wrote only where videos stopped.
+- A slideshow goes on past a video that cannot be played. It waited for that video to end, which it never did.
+- On Linux, pictures written into a new folder right after it was made show up. They came before the folder's own watch and went unnoticed until something else changed.
+- A pane whose last file went shows nothing, instead of that file's picture, while the other panes keep theirs.
+- A picture that could not be opened while it was still being copied in opens once the copy is complete.
+- On Windows, a rosier registered for "Open with" by an earlier version adds the file types it did not know then, such as Netpbm.
+- Played in order, the only video of a folder stops at its end instead of starting over.
+- In a slideshow that fades, a wide picture before a tall one fades out at its sides too. They stayed until the end of the fade and then vanished at once.
+- A source on a drive that was not plugged in when rosier started is watched and read once the drive is back.
+- A video playing in a window that draws nothing (minimized) no longer keeps its frames waiting, which took around a gigabyte at 1080p.
+- Actual Size shows a video at its own size. It used the size of the picture shown before it.
 - Back in the library from the viewer, the file the viewer showed last is selected even when files arrived or went while it was open. Before, another file could be selected, because the grid's rows were checked before they were rebuilt for the new files.
 - HDR pictures (AVIF, HEIC and JPEG XL in PQ or HLG) are tone-mapped to the screen, as HDR videos already were. Every part brighter than an ordinary white came out white, so skies and lights lost their detail. A 12 MP HDR AVIF takes about 0.15 s longer to show, and an HDR JPEG XL about 0.25 s longer. On macOS with Homebrew's mpv, the tone mapping does not build, and HDR pictures show as before. Thumbnails of AVIF, HEIC and JPEG XL files made by an earlier rosier are made once more, so their tiles are tone-mapped too.
 - An animated JPEG XL opens (its first frame, as with other JPEG XL files). It waited 15 seconds and then showed "Can't read": libjxl, under the demuxer FFmpeg chose for an animation, failed on every packet and never gave up.
