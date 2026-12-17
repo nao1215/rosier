@@ -243,6 +243,11 @@ pub struct Pane {
     /// it loads turned. Kept across loads, so it matches only while that
     /// picture is the item.
     pub turning: Option<std::path::PathBuf>,
+    /// The frame has been drawn (by the player or picture in picture)
+    /// since it came. A video's next frame waits for that: one window
+    /// drawing nothing (minimized) kept every frame for seconds, a gigabyte
+    /// at 1080p.
+    pub frame_drawn: std::cell::Cell<bool>,
     /// What the info panel shows for the item on screen, once read.
     pub info: Option<(usize, crate::exif::Info)>,
     /// Book view: pages one or two at a time (None: one item at a time, as
@@ -431,6 +436,7 @@ impl Pane {
             sphere_busy: false,
             sphere_again: false,
             info: None,
+            frame_drawn: std::cell::Cell::new(true),
             turning: None,
             layout: None,
             folder_layout: None,
@@ -943,7 +949,7 @@ impl Pane {
     /// when playback crosses B, so from there the video played on to its
     /// end with the marks still showing. Before A is fine: playback comes
     /// to the loop.
-    fn leave_ab_past(&mut self, t: f64) {
+    pub(crate) fn leave_ab_past(&mut self, t: f64) {
         if let Some((_, b)) = self.ab
             && t > b
             && let Some(v) = &self.video

@@ -241,6 +241,13 @@ impl Video {
         )
     }
 
+    /// The video's size as shown (turned upright by its rotation tag), once
+    /// mpv knows it: for Actual Size and the fit of a video.
+    pub fn source_size(&self) -> Option<(u32, u32)> {
+        let (w, h) = self.player.video_size()?;
+        Some(if self.player.rotation() % 180 == 90 { (h, w) } else { (w, h) })
+    }
+
     pub fn seek_to(&self, secs: f64) {
         #[cfg(feature = "devtools")]
         self.trace.request();

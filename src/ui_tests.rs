@@ -1858,6 +1858,20 @@ fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut Tes
     assert_eq!(h.read(|r| r.panes[0].page), 5);
 }
 
+/// A change made just before quitting is in the next session: the session
+/// was written only on the timer, every second.
+#[gpui::test]
+fn the_last_change_before_quitting_is_kept(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.set_split(2, cx));
+    // No tick: straight to quitting.
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.loaded.then_some(())).is_some());
+    assert_eq!(h.read(|r| r.split()), 2);
+}
+
 /// Private mode (Ctrl+Shift+N) keeps no history: the page a book is read
 /// to is not noted and the session is not written; out of it, both are
 /// again.
@@ -4944,4 +4958,16 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
         r.advance(0, 1, cx);
     });
     assert_eq!(h.read(|r| r.panes[0].pos), 0, "round to the first");
+    // The only item of its list (a folder with one video) stops too, not
+    // starting over.
+    h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        p.items.truncate(1);
+        p.jump(0);
+        p.stop_at_end = true;
+        p.paused = false;
+        p.auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert!(h.read(|r| r.panes[0].paused), "a lone item stops at its end");
 }

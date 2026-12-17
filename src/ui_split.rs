@@ -1037,15 +1037,23 @@ impl Rosier {
             .as_ref()
             .map(|(old, at)| (old, at.elapsed().as_secs_f32() / crate::app::FADE.as_secs_f32()))
             .filter(|(_, t)| *t < 1.0);
-        if let Some((old, _)) = fade {
-            let sz = old.size(0);
-            layers.push(layer(Some(old), pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32), 1.0));
-        }
         let sz = frame.size(0);
         let fit = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
         let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
         let opacity = fade.map_or(1.0, |(_, t)| t * t * (3.0 - 2.0 * t));
+        if let Some((old, _)) = fade {
+            let sz = old.size(0);
+            let at = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
+            // Under a picture that covers it, the one before stays whole
+            // while the new one comes in over it. Where the new one does not
+            // reach (a wide picture before a tall one), the one before fades
+            // out too: left whole, its sides vanished in one frame at the end.
+            let covered =
+                ox <= at.0 + 1.0 && oy <= at.1 + 1.0 && ox + dw >= at.0 + at.2 - 1.0 && oy + dh >= at.1 + at.3 - 1.0;
+            layers.push(layer(Some(old), at, if covered { 1.0 } else { 1.0 - opacity }));
+        }
         layers.push(layer(Some(frame), (ox, oy, dw, dh), opacity));
+        pane.frame_drawn.set(true);
         // Zoomed past the whole view's resolution: the visible part at
         // full detail on top, placed where it sits in the picture now.
         if let Some((detail, n)) = pane.detail.as_ref().filter(|_| pane.wants_detail()) {

@@ -21,6 +21,8 @@ pub struct Layout {
     /// For every entry index: where its slot (tile plus the gap after it)
     /// starts in its row and how wide it is, in px.
     spans: Vec<(f32, f32)>,
+    /// Square rows: the distance between columns (0 for justified rows).
+    pitch: f32,
 }
 
 /// The narrowest and widest a picture's tile gets in the justified grid,
@@ -100,6 +102,7 @@ pub fn source_name(s: &Source) -> String {
 pub fn build(entry_count: usize, shown: &[usize], cols: usize, pitch: f32) -> Layout {
     let cols = cols.max(1);
     let mut layout = Layout::for_entries(entry_count);
+    layout.pitch = pitch;
     for chunk in shown.chunks(cols) {
         let row: Vec<(usize, f32, f32)> =
             chunk.iter().enumerate().map(|(c, &i)| (i, c as f32 * pitch, pitch)).collect();
@@ -223,6 +226,21 @@ impl Layout {
             x = end;
         }
         self.push_row(&slots);
+    }
+
+    /// Square rows `pitch` px apart from now on: the slots keep their
+    /// columns at the new width. For the window resized with the same
+    /// columns; justified rows are packed again instead.
+    pub fn set_pitch(&mut self, pitch: f32) {
+        if self.pitch == 0.0 || (self.pitch - pitch).abs() < 0.01 {
+            return;
+        }
+        self.pitch = pitch;
+        for row in &self.rows {
+            for (c, &i) in row.iter().enumerate() {
+                self.spans[i] = (c as f32 * pitch, pitch);
+            }
+        }
     }
 
     /// Where entry `i`'s slot starts in its row and how wide it is (the
@@ -425,6 +443,15 @@ mod tests {
         // A grid narrower than one tile: the tile shrinks to it.
         let l = justify(1, &[0], |_| 1.0, 300.0, 424.0, 4.0);
         assert_eq!(l.span(0), (0.0, 300.0));
+    }
+
+    #[test]
+    fn square_rows_follow_a_new_pitch() {
+        let mut l = build(4, &[0, 1, 2, 3], 2, 100.0);
+        l.set_pitch(150.0);
+        assert_eq!(l.span(3), (150.0, 150.0));
+        // A point at 120 px is in the first column now.
+        assert_eq!(l.hit(0.0, 120.0, 10.0, 150.0), Some((0, 10.0 / 150.0)));
     }
 
     #[test]

@@ -60,17 +60,10 @@ fn png_text(path: &Path) -> Option<Vec<(String, String)>> {
     let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
     let mut reader = png::Decoder::new(file).read_info().ok()?;
     let wanted = |k: &str| KEYWORDS.contains(&k);
-    // Text chunks may also come after the image data, which `read_info`
-    // stops before: read through to the end when none came first.
-    let before = {
-        let info = reader.info();
-        info.uncompressed_latin1_text.iter().any(|t| wanted(&t.keyword))
-            || info.compressed_latin1_text.iter().any(|t| wanted(&t.keyword))
-            || info.utf8_text.iter().any(|t| wanted(&t.keyword))
-    };
-    if !before {
-        let _ = reader.finish();
-    }
+    // Text chunks may come after the image data too (NovelAI's Comment,
+    // after its Description), which `read_info` stops before: read to the
+    // end, so a prompt split around the image data is read whole.
+    let _ = reader.finish();
     let info = reader.info();
     let mut out: Vec<(String, String)> = info
         .uncompressed_latin1_text
@@ -216,7 +209,10 @@ fn comfyui(graph: &str) -> Option<Generation> {
             settings.push(format!("{label}: {}", plain(v)));
         }
     }
-    let model = nodes.values().find_map(|n| n["inputs"].get("ckpt_name").filter(|v| v.is_string()).map(plain));
+    // The checkpoint this sampler's model comes from (through LoRA loaders
+    // and the like): a workflow with a base and a refiner has two.
+    let ckpt = |n: &serde_json::Value| n["inputs"].get("ckpt_name").filter(|v| v.is_string()).map(plain);
+    let model = model_of(nodes, sampler, &ckpt).or_else(|| nodes.values().find_map(ckpt));
     settings.extend(model.map(|m| format!("Model: {m}")));
     if prompt.is_empty() && settings.is_empty() {
         return None;
@@ -227,6 +223,25 @@ fn comfyui(graph: &str) -> Option<Generation> {
         negative: (!negative.is_empty()).then_some(negative),
         settings: (!settings.is_empty()).then(|| settings.join(", ")),
     })
+}
+
+/// The first checkpoint found going back from `sampler` along "model"
+/// inputs.
+fn model_of(
+    nodes: &serde_json::Map<String, serde_json::Value>,
+    sampler: &serde_json::Value,
+    ckpt: &dyn Fn(&serde_json::Value) -> Option<String>,
+) -> Option<String> {
+    let mut at = link_id(&sampler["inputs"]["model"])?;
+    // A chain of loaders, never round in circles.
+    for _ in 0..nodes.len() {
+        let node = nodes.get(&at)?;
+        if let Some(name) = ckpt(node) {
+            return Some(name);
+        }
+        at = link_id(&node["inputs"]["model"])?;
+    }
+    None
 }
 
 /// The sampler the saved image came from: back from a SaveImage node
@@ -359,7 +374,17 @@ mod tests {
         let at = png.len() - 12;
         png.splice(at..at, chunk);
         let path = std::env::temp_dir().join(format!("rosier-late-text-{}.png", std::process::id()));
-        std::fs::write(&path, png).unwrap();
+        std::fs::write(&path, &png).unwrap();
+        let g = read(&path);
+        assert_eq!(g.unwrap().prompt, "a fox");
+        // With another text chunk before the image data (right after the
+        // 8-byte signature and the 25-byte IHDR), the one after is read too.
+        let body = b"tEXtSoftware\0some tool".to_vec();
+        let mut chunk = ((body.len() - 4) as u32).to_be_bytes().to_vec();
+        chunk.extend(&body);
+        chunk.extend(crc32(&body).to_be_bytes());
+        png.splice(33..33, chunk);
+        std::fs::write(&path, &png).unwrap();
         let g = read(&path);
         let _ = std::fs::remove_file(&path);
         assert_eq!(g.unwrap().prompt, "a fox");
@@ -460,6 +485,26 @@ mod tests {
         assert_eq!(g.prompt, "a red fox\nin snow");
         assert_eq!(g.negative.as_deref(), Some("blurry"));
         assert!(g.settings.unwrap().starts_with("Steps: 30"), "the sampler of the saved image");
+    }
+
+    #[test]
+    fn comfyui_names_the_checkpoint_of_the_saved_images_sampler() {
+        // A base and a refiner: the saved image from the refiner, whose
+        // model comes through a LoRA loader. The base's checkpoint comes
+        // first in the graph.
+        let graph = r#"{
+            "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "base.safetensors"}},
+            "2": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "refiner.safetensors"}},
+            "3": {"class_type": "LoraLoader", "inputs": {"model": ["2", 0], "lora_name": "detail.safetensors"}},
+            "4": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "seed": 1, "positive": ["8", 0], "negative": ["9", 0]}},
+            "5": {"class_type": "KSampler", "inputs": {"model": ["3", 0], "seed": 2, "positive": ["8", 0], "negative": ["9", 0]}},
+            "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0]}},
+            "7": {"class_type": "SaveImage", "inputs": {"images": ["6", 0]}},
+            "8": {"class_type": "CLIPTextEncode", "inputs": {"text": "a fox"}},
+            "9": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry"}}
+        }"#;
+        let g = comfyui(graph).unwrap();
+        assert!(g.settings.unwrap().ends_with("Model: refiner.safetensors"));
     }
 
     #[test]

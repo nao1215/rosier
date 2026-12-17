@@ -170,6 +170,12 @@ impl Rosier {
         }
         let pane = &mut self.panes[ix];
         pane.opened_private = self.private;
+        // Another item: the picture turned last is no longer the one to
+        // turn again while it loads (see turn_picture).
+        let path = pane.current().and_then(|i| self.lib.path(i));
+        if pane.turning.as_deref() != path {
+            pane.turning = None;
+        }
         let muted = pane.muted;
         let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
         drop_images(pane.begin_item(video_next), cx);
@@ -191,8 +197,8 @@ impl Rosier {
                     .background_executor()
                     .spawn(async move {
                         crate::book::pages(&work_path).map(|pages| {
-                            let (wide, complete) = crate::book::wide_pages(&work_path, &pages);
-                            (pages, wide, complete)
+                            let (wide, unread) = crate::book::wide_pages(&work_path, &pages);
+                            (pages, wide, unread)
                         })
                     })
                     .await;
@@ -208,7 +214,7 @@ impl Rosier {
                         return;
                     };
                     match res {
-                        Ok((pages, wide, complete)) => {
+                        Ok((pages, wide, unread)) => {
                             let (pages, wide) = (Arc::new(pages), Arc::new(wide));
                             p.book_orig = Some((pages.clone(), wide.clone()));
                             p.book = Some((entry_ix, pages.clone()));
@@ -218,8 +224,13 @@ impl Rosier {
                             // Same item: keep the generation, show it now.
                             this.open_book(ix, entry_ix);
                             this.show_book(ix, generation, cx);
-                            if !complete {
-                                this.read_wide_pages(ix, path.clone(), pages, cx);
+                            if let Some(from) = unread {
+                                // As the book has them (not cut in halves).
+                                let known = this.panes[ix]
+                                    .book_orig
+                                    .as_ref()
+                                    .map_or(Vec::new(), |(_, w)| w[..from.min(w.len())].to_vec());
+                                this.read_wide_pages(path.clone(), pages, known, cx);
                             }
                         }
                         Err(_) => p.error = Some(cannot_open(&path)),
@@ -301,6 +312,9 @@ impl Rosier {
                 match Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start) {
                     Ok((video, rx)) => {
                         video.set_target(pane.px_size.0, pane.px_size.1);
+                        // Not the size of the picture before: the video's
+                        // own comes on the next tick, once mpv knows it.
+                        pane.full = (0, 0);
                         video.set_paused(pane.paused || hidden);
                         // A VR video named as such opens looked around in.
                         pane.sphere = crate::sphere::detect(&entry.path, true);
@@ -674,36 +688,68 @@ impl Rosier {
     /// RAR or 7z) and took the rest as not wide, so a two-page scan late in
     /// the book was paired with the next page. Once read, the pairs and
     /// halves are made again, the page on screen staying where it is.
-    fn read_wide_pages(&mut self, ix: usize, path: PathBuf, pages: Arc<Vec<String>>, cx: &mut Context<Self>) {
-        let generation = self.panes[ix].generation;
+    fn read_wide_pages(&mut self, path: PathBuf, pages: Arc<Vec<String>>, known: Vec<bool>, cx: &mut Context<Self>) {
+        // Read while the book is open: once no pane holds its page list,
+        // the rest is not wanted (a large archive read through to the end
+        // for a book left long ago slowed the one being read).
+        let open = Arc::downgrade(&pages);
+        let list = pages.to_vec();
+        drop(pages);
         cx.spawn(async move |this, cx| {
-            let work = (path.clone(), pages.clone());
-            let wide =
-                cx.background_executor().spawn(async move { crate::book::wide_pages_all(&work.0, &work.1) }).await;
+            let work = (path.clone(), open.clone());
+            let wide = cx
+                .background_executor()
+                .spawn(
+                    async move { crate::book::wide_pages_rest(&work.0, &list, &known, &|| work.1.strong_count() > 0) },
+                )
+                .await;
+            let (Some(wide), Some(pages)) = (wide, open.upgrade()) else { return };
             let _ = this.update(cx, |this, cx| {
-                // Still that book, and still the list read: another book,
-                // or the same one read again, has its own.
-                let Some(ix) = this.pane_of(generation).or_else(|| {
+                // The pane with that book's list: another book, or the same
+                // one read again, has its own.
+                let Some(ix) =
                     this.panes.iter().position(|p| p.book_orig.as_ref().is_some_and(|(v, _)| Arc::ptr_eq(v, &pages)))
-                }) else {
+                else {
                     return;
                 };
-                let p = &mut this.panes[ix];
-                let Some((_, old)) = p.book_orig.as_ref().filter(|(v, _)| Arc::ptr_eq(v, &pages)) else { return };
+                let Some((_, old)) = this.panes[ix].book_orig.as_ref() else { return };
                 if **old == wide {
                     return;
                 }
-                p.book_orig = Some((pages, Arc::new(wide)));
+                let before = this.shown_original_pages(ix);
+                this.panes[ix].book_orig = Some((pages, Arc::new(wide)));
                 this.split_book(ix);
-                let p = &mut this.panes[ix];
-                if p.book.as_ref().is_some_and(|(b, _)| this.lib.path(*b) == Some(path.as_path())) {
-                    p.shown = None;
+                // Drawn again only when what is on screen changed: a wide
+                // page found further on leaves the view, its scroll and zoom
+                // as they are. Kept out of the record if it was opened in
+                // private mode, as reading on would keep it.
+                let showing =
+                    this.panes[ix].book.as_ref().is_some_and(|(b, _)| this.lib.path(*b) == Some(path.as_path()));
+                if showing && this.shown_original_pages(ix) != before {
+                    let private = this.panes[ix].opened_private;
+                    this.panes[ix].shown = None;
                     this.load_current(ix, cx);
+                    this.panes[ix].opened_private = private;
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// The book's own page numbers (see Pane::page_orig) on screen in pane
+    /// `ix`, halves of a wide page each counted with their side.
+    fn shown_original_pages(&self, ix: usize) -> Vec<(usize, Option<bool>)> {
+        let p = &self.panes[ix];
+        let Some((_, pages)) = &p.book else { return Vec::new() };
+        let shown = match p.layout {
+            Some(l) => l.shown_pages(p.page.min(pages.len().saturating_sub(1)), pages.len(), &self.alone(ix)),
+            None => vec![p.page],
+        };
+        shown
+            .into_iter()
+            .map(|k| (p.orig_page(k), pages.get(k).and_then(|n| crate::book::half_of(n)).map(|(right, _)| right)))
+            .collect()
     }
 
     /// "Split wide pages" in the book menu: wide pages shown as their two
@@ -958,6 +1004,9 @@ impl Rosier {
     pub(crate) fn turn_sphere(&mut self, ix: usize, dx: f32, dy: f32, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         p.sphere_view.drag(dx, dy, p.rect.2);
+        if let Some(mode) = p.sphere {
+            p.sphere_view.keep_in(mode.cover);
+        }
         self.sphere_view_changed(ix, cx);
     }
 
@@ -968,6 +1017,10 @@ impl Rosier {
         match factor {
             Some(f) => p.sphere_view.zoom(f),
             None => p.sphere_view = crate::sphere::View::default(),
+        }
+        // Wider, a 180° view has less room to turn.
+        if let Some(mode) = p.sphere {
+            p.sphere_view.keep_in(mode.cover);
         }
         self.sphere_view_changed(ix, cx);
     }
@@ -1143,9 +1196,11 @@ impl Rosier {
         // volumes go in name order, not the list's.
         let volume_round = self.panes[ix].went_round.take();
         let p = &self.panes[ix];
+        // A step forward that ends where it began went round too: the only
+        // item of its list (a folder with one video) comes back to itself.
         let wrapped = volume_round
             .map(|r| r && delta > 0)
-            .unwrap_or(delta > 0 && (p.pos < before || (p.pos == before && p.page < before_page)));
+            .unwrap_or(delta > 0 && (p.pos < before || (p.pos == before && p.page <= before_page)));
         if !by_hand && wrapped && p.stop_at_end && !p.shuffle && !p.repeat_one {
             let p = &mut self.panes[ix];
             (p.pos, p.page, p.scroll) = (before, before_page, before_scroll);

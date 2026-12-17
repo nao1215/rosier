@@ -251,6 +251,9 @@ impl Rosier {
                                 "note.chapter",
                                 &[("n", (to + 1).to_string()), ("total", chapters.len().to_string())],
                             );
+                            // A chapter past B leaves the A-B loop, as any
+                            // seek past it does.
+                            self.panes[f].leave_ab_past(chapters[to as usize]);
                             self.note_key(f, text, cx);
                         }
                     }

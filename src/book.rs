@@ -162,32 +162,54 @@ pub fn split_wide(pages: &[String], wide: &[bool], rtl: bool) -> (Vec<String>, V
 ///
 /// Read for about 1.5 s at most, so a large RAR or 7z opens without a
 /// wait: the pages past that are taken as not wide, and the second value
-/// says whether every page was read. `wide_pages_all` reads them all.
-pub fn wide_pages(path: &Path, pages: &[String]) -> (Vec<bool>, bool) {
-    crate::decoder::guard(path, || Ok(wide_pages_inner(path, pages, Some(WIDE_BUDGET))))
-        .unwrap_or_else(|_| (vec![false; pages.len()], true))
+/// is the first of them (None: every page was read). `wide_pages_rest`
+/// reads them.
+pub fn wide_pages(path: &Path, pages: &[String]) -> (Vec<bool>, Option<usize>) {
+    let read = |_: usize| true;
+    crate::decoder::guard(path, || Ok(wide_pages_inner(path, pages, Some(WIDE_BUDGET), &[], &read)))
+        .unwrap_or_else(|_| (vec![false; pages.len()], None))
 }
 
-/// `wide_pages` for every page, however long it takes (in the background
-/// once the book shows).
-pub fn wide_pages_all(path: &Path, pages: &[String]) -> Vec<bool> {
-    crate::decoder::guard(path, || Ok(wide_pages_inner(path, pages, None).0))
-        .unwrap_or_else(|_| vec![false; pages.len()])
+/// The rest of `wide_pages`: `known` the pages read before (the first
+/// `known.len()`), the others read however long it takes, in the background
+/// once the book shows. `go_on` is asked before each page; None when it
+/// said to stop (the book was closed).
+pub fn wide_pages_rest(path: &Path, pages: &[String], known: &[bool], go_on: &dyn Fn() -> bool) -> Option<Vec<bool>> {
+    // Asking it holds nothing a panic could leave half changed. Wrapped
+    // whole: a closure reading `.0` would capture the bare field.
+    let go_on = std::panic::AssertUnwindSafe(move |_: usize| go_on());
+    crate::decoder::guard(path, || Ok(wide_pages_inner(path, pages, None, known, &*go_on)))
+        .ok()
+        .filter(|(_, stopped)| stopped.is_none())
+        .map(|(wide, _)| wide)
 }
 
-fn wide_pages_inner(path: &Path, pages: &[String], budget: Option<std::time::Duration>) -> (Vec<bool>, bool) {
+/// Reads pages from `known.len()` on (the ones before are `known`), until
+/// `budget` runs out or `go_on` says no; the second value is the first page
+/// not read.
+fn wide_pages_inner(
+    path: &Path,
+    pages: &[String],
+    budget: Option<std::time::Duration>,
+    known: &[bool],
+    go_on: &dyn Fn(usize) -> bool,
+) -> (Vec<bool>, Option<usize>) {
     let start = std::time::Instant::now();
-    let Ok(outer) = open(path, None) else { return (vec![false; pages.len()], true) };
+    let Ok(outer) = open(path, None) else { return (vec![false; pages.len()], None) };
     if let Some(sizes) = lock(&outer).ok().and_then(|a| a.pdf_sizes()) {
-        return ((0..pages.len()).map(|k| sizes.get(k).is_some_and(|&(w, h)| w > h)).collect(), true);
+        return ((0..pages.len()).map(|k| sizes.get(k).is_some_and(|&(w, h)| w > h)).collect(), None);
     }
-    let mut complete = true;
+    let mut unread = None;
     // The page sizes of each PDF inside, read once: its pages are not drawn.
     let mut inner_pdfs: std::collections::HashMap<&str, Option<Vec<(f32, f32)>>> = Default::default();
     let mut wide = Vec::with_capacity(pages.len());
-    for name in pages {
-        if budget.is_some_and(|b| start.elapsed() > b) {
-            complete = false;
+    for (k, name) in pages.iter().enumerate() {
+        if let Some(&w) = known.get(k) {
+            wide.push(w);
+            continue;
+        }
+        if unread.is_some() || budget.is_some_and(|b| start.elapsed() > b) || !go_on(k) {
+            unread.get_or_insert(k);
             wide.push(false);
             continue;
         }
@@ -224,7 +246,7 @@ fn wide_pages_inner(path: &Path, pages: &[String], budget: Option<std::time::Dur
         };
         wide.push(size.is_some_and(|(w, h)| w > h));
     }
-    (wide, complete)
+    (wide, unread)
 }
 
 /// The size of the picture whose first bytes are `data`, turned upright.
@@ -708,15 +730,15 @@ pub(crate) mod tests {
         let path = dir.path().join("b.cbz");
         zip_of(&path, &[("1.jpg", &tall), ("2.png", &wide), ("3.jpg", &turned), ("4.jpg", &tall)]);
         let pages = pages(&path).unwrap();
-        assert_eq!(wide_pages(&path, &pages), (vec![false, true, false, false], true));
+        assert_eq!(wide_pages(&path, &pages), (vec![false, true, false, false], None));
         // A PDF's pages from their boxes, nothing drawn.
         let pdf = dir.path().join("b.pdf");
         pdf_sized(&pdf, 2, (200, 100));
-        assert_eq!(wide_pages(&pdf, &pages_of(&pdf)), (vec![true, true], true));
+        assert_eq!(wide_pages(&pdf, &pages_of(&pdf)), (vec![true, true], None));
         // Inside a RAR, read whole.
         let rar = dir.path().join("b.cbr");
         rar_of(&rar, &[("1.png", &wide), ("2.jpg", &tall)]);
-        assert_eq!(wide_pages(&rar, &pages_of(&rar)), (vec![true, false], true));
+        assert_eq!(wide_pages(&rar, &pages_of(&rar)), (vec![true, false], None));
         // A size past the first 256 KiB (big APP segments before it): the
         // whole page is read.
         let mut padded = picture(80, 40, image::ImageFormat::Jpeg);
@@ -732,9 +754,11 @@ pub(crate) mod tests {
         let inner = std::fs::read(&inner).unwrap();
         let mixed = dir.path().join("m.cbz");
         zip_of(&mixed, &[("1.jpg", &padded), ("2.pdf", &inner), ("3.jpg", &tall)]);
-        assert_eq!(wide_pages(&mixed, &pages_of(&mixed)), (vec![true, true, false], true));
-        // Read through with no time limit, the same.
-        assert_eq!(wide_pages_all(&mixed, &pages_of(&mixed)), vec![true, true, false]);
+        assert_eq!(wide_pages(&mixed, &pages_of(&mixed)), (vec![true, true, false], None));
+        // The rest read after the first page: the same; told to stop, none.
+        let pages = pages_of(&mixed);
+        assert_eq!(wide_pages_rest(&mixed, &pages, &[true], &|| true), Some(vec![true, true, false]));
+        assert_eq!(wide_pages_rest(&mixed, &pages, &[true], &|| false), None);
     }
 
     fn pages_of(path: &Path) -> Vec<String> {
