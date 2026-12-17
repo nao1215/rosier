@@ -110,13 +110,21 @@ impl Rosier {
                 .child(div().text_xs().text_color(gpui::rgba(0xffffff90)).child(label))
                 .child(div().text_sm().text_color(gpui::white()).child(value))
         };
+        // Panes along the top keep clear of the top bar.
+        let top = if pane.rect.1 == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
         Some(
             crate::ui::glass(theme::R_PANEL)
+                .id(("info-panel", ix))
                 .absolute()
-                // Panes along the top keep clear of the top bar.
-                .top(px(if pane.rect.1 == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER }))
+                .top(px(top))
                 .right(px(theme::GUTTER))
                 .w(px(260.0f32.min(w - 2.0 * theme::GUTTER).max(120.0)))
+                // In a short pane (four on a laptop) the prompts and the
+                // histogram run past the bottom: the panel scrolls, and the
+                // wheel over it scrolls the panel, not to the next picture.
+                .max_h(px((pane.rect.3 - top - theme::GUTTER).max(80.0)))
+                .overflow_y_scroll()
+                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
                 .p_3()
                 .flex()
                 .flex_col()

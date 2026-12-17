@@ -1417,6 +1417,12 @@ impl Rosier {
     /// D or the ribbon: bookmarks the page on screen in pane `ix`'s book, or
     /// takes away the bookmark of the pages on screen.
     pub(crate) fn toggle_bookmark(&mut self, ix: usize, cx: &mut Context<Self>) {
+        // As stars: only pages on screen. Right after a jump, the spread
+        // before still shows while the one jumped to loads, and D would
+        // mark (or unmark) pages not seen.
+        if !self.mark_ready(ix) {
+            return;
+        }
         let Some(page) = self.bookmark_page(ix) else { return };
         let Some((b, pages)) = self.panes[ix].book.clone() else { return };
         let path = self.lib.entries[b].path.clone();

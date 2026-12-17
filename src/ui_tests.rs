@@ -1466,6 +1466,37 @@ fn shift_b_past_wide_pages_moves_the_next_pair_in_both_panes(cx: &mut TestAppCon
 
 /// D bookmarks the page on screen; the list goes back to it and takes it
 /// away, and the bookmark is kept in the database.
+/// D right after a jump, while the spread before still shows, marks
+/// nothing: the pages jumped to have not been seen.
+#[gpui::test]
+fn d_marks_no_page_before_it_shows(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(60, 90, image::Rgb([90, 90, 90]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
+        .unwrap();
+    let names: Vec<String> = (1..=30).map(|k| format!("{k:02}.png")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
+    let path = dir.join("long.cbz");
+    crate::book::tests::zip_of(&path, &files);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.go_to_page(0, 21, cx);
+        r.toggle_bookmark(0, cx);
+    });
+    assert!(h.read(|r| r.lib.bookmarks.get(&path).is_none_or(|m| m.is_empty())), "nothing marked");
+    // Once it shows, D marks it.
+    assert!(h.wait_frame(0));
+    h.keys("d");
+    assert!(h.read(|r| r.lib.bookmarks.get(&path).is_some_and(|m| !m.is_empty())));
+}
+
 #[gpui::test]
 fn d_bookmarks_a_page_and_the_list_goes_back_to_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
