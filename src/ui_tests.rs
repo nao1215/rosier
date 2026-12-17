@@ -3044,8 +3044,12 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(h.read(|r| r.shown.iter().all(|&i| r.thumbs.get(i).is_some())));
-    h.keys("enter");
-    assert!(h.read(|r| r.panes[0].video.is_some()));
+    // Paused at once: the clip lasts a second, and played to its end it
+    // moves on to the next by itself, which Page Down below then undid
+    // (under coverage on CI it ended before the key came).
+    h.cx.simulate_keystrokes("enter");
+    h.update(|r, _| r.panes[0].play_pause());
+    assert!(h.read(|r| r.panes[0].video.is_some() && r.panes[0].paused));
     // The shortcut sheet adds a video's keys.
     let titles = h.read(|r| r.help_groups().into_iter().map(|(t, _)| t).collect::<Vec<_>>());
     assert_eq!(titles, vec![Some("help.player"), Some("help.video")]);
@@ -4544,6 +4548,10 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
                 r.scope = Scope::Favorites;
             }
             r.play_in_pane(0, 0, cx);
+            // Paused at once: the clip lasts a second, and played to its
+            // end it moves on to b by itself before a goes (under coverage
+            // on CI).
+            r.panes[0].play_pause();
         });
         assert!(h.wait_frame(0));
         h.update(|r, cx| {
