@@ -551,7 +551,9 @@ fn a_session_with_no_file_reopens_the_viewer(cx: &mut TestAppContext) {
             crate::db::sync_source(&mut conn, &s).unwrap();
         }
     }
-    std::fs::write(crate::session::file(&db_path), format!("player 1\npane-folder {}\n", src.display())).unwrap();
+    // As the library keeps it (canonical: /private/var on macOS, \\?\ on Windows).
+    let folder = crate::media::canonical_or_original(&src);
+    std::fs::write(crate::session::file(&db_path), format!("player 1\npane-folder {}\n", folder.display())).unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
     assert!(h.wait_for(|r| (!r.indexing && r.restore.is_none()).then_some(())).is_some());
     h.settle();
