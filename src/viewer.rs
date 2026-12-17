@@ -230,7 +230,7 @@ impl Rosier {
                                     .book_orig
                                     .as_ref()
                                     .map_or(Vec::new(), |(_, w)| w[..from.min(w.len())].to_vec());
-                                this.read_wide_pages(ix, path.clone(), pages, known, cx);
+                                this.read_wide_pages(path.clone(), pages, known, cx);
                             }
                         }
                         Err(_) => p.error = Some(cannot_open(&path)),
@@ -688,14 +688,7 @@ impl Rosier {
     /// RAR or 7z) and took the rest as not wide, so a two-page scan late in
     /// the book was paired with the next page. Once read, the pairs and
     /// halves are made again, the page on screen staying where it is.
-    fn read_wide_pages(
-        &mut self,
-        ix: usize,
-        path: PathBuf,
-        pages: Arc<Vec<String>>,
-        known: Vec<bool>,
-        cx: &mut Context<Self>,
-    ) {
+    fn read_wide_pages(&mut self, path: PathBuf, pages: Arc<Vec<String>>, known: Vec<bool>, cx: &mut Context<Self>) {
         // Read while the book is open: once no pane holds its page list,
         // the rest is not wanted (a large archive read through to the end
         // for a book left long ago slowed the one being read).

@@ -301,14 +301,6 @@ const OPEN_COMMAND_KEY: &str = r"Software\Classes\Rosier.Media\shell\open\comman
 /// - Capabilities registered under RegisteredApplications, which lists
 ///   Rosier in Settings > Default apps.
 #[cfg(any(windows, test))]
-/// Whether any "Open with" entry for `exe` is missing, asking `has(key,
-/// name)` of each: true for one registered by a rosier that knew fewer
-/// file types.
-#[cfg(any(windows, test))]
-fn open_with_missing(exe: &std::path::Path, has: impl Fn(&str, &str) -> bool) -> bool {
-    open_with_values(exe, "").iter().any(|(key, name, _)| !has(key, name))
-}
-
 fn open_with_values(exe: &std::path::Path, description: &str) -> Vec<(String, String, String)> {
     let exe_text = exe.display().to_string();
     let command = format!("\"{exe_text}\" \"%1\"");
@@ -334,6 +326,14 @@ fn open_with_values(exe: &std::path::Path, description: &str) -> Vec<(String, St
         values.push(v(format!(r"{capabilities}\FileAssociations"), &format!(".{ext}"), PROG_ID.into()));
     }
     values
+}
+
+/// Whether any "Open with" entry for `exe` is missing, asking `has(key,
+/// name)` of each: true for one registered by a rosier that knew fewer
+/// file types.
+#[cfg(any(windows, test))]
+fn open_with_missing(exe: &std::path::Path, has: impl Fn(&str, &str) -> bool) -> bool {
+    open_with_values(exe, "").iter().any(|(key, name, _)| !has(key, name))
 }
 
 /// What a Windows install writes besides the shortcut.
