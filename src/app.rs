@@ -753,7 +753,11 @@ impl Rosier {
         let files: Vec<PathBuf> = s.panes.iter().flatten().filter_map(|p| p.file.clone()).collect();
         let check = files.clone();
         cx.spawn(async move |this, cx| {
-            let gone = cx.background_executor().spawn(async move { !check.iter().any(|f| f.exists()) }).await;
+            // With no file listed, none of them is gone.
+            let gone = cx
+                .background_executor()
+                .spawn(async move { !check.is_empty() && !check.iter().any(|f| f.exists()) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 if !gone {
                     return;

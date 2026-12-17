@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A session that names the panes' folders but no file, such as one written by hand, reopens the viewer again. Since 0.7.0 rosier counted every file of such a session as gone and opened the library.
 - On Windows, macOS and X11 the picture in picture window stays above the main window. It went behind as soon as the main window was clicked, for example from its own Library button, and only KDE kept it above.
 - A change made just before quitting, such as the file on screen or the number of panes, is in the next session. The session was written every second, and quitting wrote only where videos stopped.
 - A slideshow goes on past a video that cannot be played. It waited for that video to end, which it never did.

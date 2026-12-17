@@ -184,7 +184,7 @@ for name in missing:
 # Every source link must open now, or the bundle fails here. Mirrors time
 # out now and then (ftpmirror.gnu.org did, failing a build on main), so
 # each link gets 5 tries, 5, 10, 20 and 40 s apart, before it counts.
-import time, urllib.request
+import time, urllib.error, urllib.request
 def open_one(url):
     headers = {"User-Agent": "rosier-release-check"}
     try:
@@ -205,6 +205,7 @@ def opens(url):
             raise
         open_one("https://ftp.gnu.org/gnu/" + url[len(GNU_MIRROR):])
 bad = []
+unreachable = []
 for f in info:
     url = (f.get("urls", {}).get("stable") or {}).get("url")
     if not url or not url.startswith("http"):
@@ -217,11 +218,20 @@ for f in info:
             break
         except Exception as e:
             if attempt == 4:
-                bad.append(f"{f['name']}: {url} ({e})")
+                # An HTTP answer (404, 410...) means the link is broken. No
+                # answer at all for 5 tries means the host is down: gnu.org
+                # and its mirrors timed out for 10 minutes once, failing a
+                # release on main with a link that was good.
+                if isinstance(e, urllib.error.HTTPError):
+                    bad.append(f"{f['name']}: {url} ({e})")
+                else:
+                    unreachable.append(f"{f['name']}: {url} ({e})")
             else:
                 print(f"{f['name']}: {url} did not open ({e}), again in {wait}s", file=sys.stderr)
                 time.sleep(wait)
                 wait *= 2
+for line in unreachable:
+    print(f"::warning::host did not answer, link not checked: {line}")
 if bad:
     sys.exit("source links that do not open:\n" + "\n".join(bad))
 PY
