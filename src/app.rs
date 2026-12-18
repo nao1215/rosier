@@ -433,7 +433,7 @@ pub struct Rosier {
     /// Whether video lengths are being read in the background.
     pub(crate) probing: bool,
     /// Videos whose length could not be read, not tried again this run.
-    probe_failed: HashSet<i64>,
+    pub(crate) probe_failed: HashSet<i64>,
 
     pub(crate) focus: FocusHandle,
 }
@@ -1172,7 +1172,7 @@ impl Rosier {
         self.probing = true;
         let path = self.db_path.clone();
         let queue = Arc::new(std::sync::Mutex::new(todo.into_iter().collect::<std::collections::VecDeque<_>>()));
-        let (one_tx, one_rx) = async_channel::unbounded::<(i64, Option<f64>)>();
+        let (one_tx, one_rx) = async_channel::unbounded::<(Entry, Option<f64>)>();
         // A few at a time: each waits mostly on its helper process. Fewer
         // than the thumbnail workers, which the screen waits for.
         for _ in 0..PROBE_WORKERS {
@@ -1198,7 +1198,7 @@ impl Rosier {
                             },
                             || std::thread::sleep(PROBE_RETRY),
                         );
-                        if one_tx.send((e.id, d)).await.is_err() {
+                        if one_tx.send((e, d)).await.is_err() {
                             return;
                         }
                     }
@@ -1208,7 +1208,7 @@ impl Rosier {
         drop(one_tx);
         // Saved and shown in batches: one transaction and one redraw for
         // what arrived in the last moment, not one per video.
-        let (tx, rx) = async_channel::unbounded::<Vec<(i64, Option<f64>)>>();
+        let (tx, rx) = async_channel::unbounded::<Vec<(Entry, Option<f64>)>>();
         #[cfg(not(test))]
         let timer = cx.background_executor().clone();
         cx.background_executor()
@@ -1224,9 +1224,9 @@ impl Rosier {
                     }
                     if let Some(c) = &conn {
                         let _ = c.execute_batch("BEGIN");
-                        for &(id, d) in &batch {
+                        for (e, d) in &batch {
                             if let Some(d) = d {
-                                let _ = db::set_duration(c, id, d);
+                                let _ = db::set_duration(c, e.id, *d);
                             }
                         }
                         let _ = c.execute_batch("COMMIT");
@@ -1239,17 +1239,7 @@ impl Rosier {
             .detach();
         cx.spawn(async move |this, cx| {
             while let Ok(batch) = rx.recv().await {
-                let alive = this
-                    .update(cx, |this, cx| {
-                        for (id, d) in batch {
-                            match d {
-                                Some(d) => this.lib.set_duration(id, d),
-                                None => _ = this.probe_failed.insert(id),
-                            }
-                        }
-                        cx.notify();
-                    })
-                    .is_ok();
+                let alive = this.update(cx, |this, cx| this.apply_probes(batch, cx)).is_ok();
                 if !alive {
                     return;
                 }
@@ -1264,6 +1254,18 @@ impl Rosier {
             });
         })
         .detach();
+    }
+
+    /// The lengths read for `batch` (each video as it was when its read
+    /// began), or None where reading failed.
+    pub(crate) fn apply_probes(&mut self, batch: Vec<(Entry, Option<f64>)>, cx: &mut Context<Self>) {
+        for (e, d) in batch {
+            match d {
+                Some(d) => self.lib.set_duration(e.id, d),
+                None => _ = self.probe_failed.insert(e.id),
+            }
+        }
+        cx.notify();
     }
 
     /// Reads, in the background, when each picture not seen before was

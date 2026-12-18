@@ -3966,6 +3966,29 @@ fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn regression_a_length_read_from_a_file_since_replaced_is_not_kept(cx: &mut TestAppContext) {
+    // A video copied over another: the watcher heard of the copy half
+    // written, its length could not be read, and that answer came after
+    // the rescan of the whole file had cleared the mark. The new file was
+    // marked as unreadable and its length never shown (macOS E2E,
+    // replaced). An answer for the file as it was is not kept.
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        let mut was = r.lib.entries[0].clone();
+        was.size += 1;
+        let id = was.id;
+        r.apply_probes(vec![(was.clone(), None)], cx);
+        assert!(!r.probe_failed.contains(&id), "the file there now is read again");
+        r.apply_probes(vec![(was, Some(12.0))], cx);
+        assert_ne!(r.lib.duration(0), Some(12.0), "nor the old file's length kept for it");
+        // An answer for the file as it is now is kept.
+        let now = r.lib.entries[0].clone();
+        r.apply_probes(vec![(now, Some(7.0))], cx);
+        assert_eq!(r.lib.duration(0), Some(7.0));
+    });
+}
+
+#[gpui::test]
 fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
