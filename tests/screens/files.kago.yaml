@@ -52,31 +52,34 @@ scenarios:
       - move: [905, 14]
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # Each step shows where the pane is ("9 / 10 · still.heic") for
+      # 1.5 s, and a picture slow to decode (HEIC on macOS) is shot just as
+      # it goes: the band it shows in is left out of these shots.
       # Under Wayland the pointer rests on the top bar. A step to the
       # next file and back, so the first shot shows the bars as every step
       # after it does, not while they fade from the start.
       - key: right
       - key: left
-      - shot: rotated-color-and-alpha
+      - shot: {name: rotated-color-and-alpha, masks: [[240, "${top} + 64", 800, 48]]}
       - key: right
-      - shot: broken-avif
+      - shot: {name: broken-avif, masks: [[240, "${top} + 64", 800, 48]]}
       - key: right
-      - shot: broken-heic
+      - shot: {name: broken-heic, masks: [[240, "${top} + 64", 800, 48]]}
       - key: right
-      - shot: broken-jxl
+      - shot: {name: broken-jxl, masks: [[240, "${top} + 64", 800, 48]]}
       - key: right
-      - shot: clean-aperture-rotated-mirrored
+      - shot: {name: clean-aperture-rotated-mirrored, masks: [[240, "${top} + 64", 800, 48]]}
       - key: right
-      - shot: rotated-unknown-crop
+      - shot: {name: rotated-unknown-crop, masks: [[240, "${top} + 64", 800, 48]]}
       - key: right
       # A color grid that shares a tile with its alpha grid: FFmpeg 9, which
       # macOS's libmpv uses, opens neither its own grid nor the tiles of it,
       # so there the picture says it cannot be opened (#145).
-      - shot: shared-grid-tile
+      - shot: {name: shared-grid-tile, masks: [[240, "${top} + 64", 800, 48]]}
       - key: right
-      - shot: five-strip-grid
+      - shot: {name: five-strip-grid, masks: [[240, "${top} + 64", 800, 48]]}
       - key: right
-      - shot: heic
+      - shot: {name: heic, masks: [[240, "${top} + 64", 800, 48]]}
       # Played in order, the video stops at its end, the last item, instead
       # of going round to the first picture: R once on the HEIC.
       - key: r
