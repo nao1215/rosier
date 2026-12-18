@@ -86,11 +86,44 @@ fn exit(code: i32) -> ! {
     unsafe { libc::_exit(code) }
 }
 
+/// libmpv makes its process a regular app on macOS, so each helper would get
+/// a Dock icon of its own.
+#[cfg(target_os = "macos")]
+fn keep_out_of_dock() {
+    use std::ffi::{c_char, c_void};
+
+    /// NSApplicationActivationPolicyProhibited: no Dock icon and no menu bar.
+    const PROHIBITED: isize = 2;
+
+    #[link(name = "objc")]
+    unsafe extern "C" {
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn sel_registerName(name: *const c_char) -> *const c_void;
+        fn objc_msgSend();
+    }
+
+    // SAFETY: this runs on the helper's main thread before it starts any
+    // other; AppKit is linked through gpui; objc_msgSend is called through the
+    // exact type of each message ([NSApplication sharedApplication] returns
+    // an id, [app setActivationPolicy:] takes an NSInteger and returns a
+    // BOOL), as Apple requires.
+    unsafe {
+        let shared: extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const ());
+        let set_policy: extern "C" fn(*mut c_void, *const c_void, isize) -> bool =
+            std::mem::transmute(objc_msgSend as *const ());
+        let app = shared(objc_getClass(c"NSApplication".as_ptr()), sel_registerName(c"sharedApplication".as_ptr()));
+        set_policy(app, sel_registerName(c"setActivationPolicy:".as_ptr()), PROHIBITED);
+    }
+}
+
 /// Called before logger, optrace, CLI parsing or GUI startup. A separate
 /// reader watches EOF even while a decoder is stuck in native code: closing
 /// the app's pipes terminates the entire helper, including native threads.
 pub(crate) fn run() -> Result<()> {
     crate::trim_memory();
+    #[cfg(target_os = "macos")]
+    keep_out_of_dock();
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::Builder::new().name("mpv-stdin".into()).spawn(move || {
         let mut input = std::io::stdin().lock();
