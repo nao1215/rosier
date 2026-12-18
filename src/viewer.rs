@@ -1271,7 +1271,10 @@ impl Rosier {
     pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let Some(video) = &p.video else { return };
-        let dur = video.status().1;
+        // The longer of the two lengths, as drag_ab takes it: with mpv's
+        // alone, a little under the one seeks clamp to, a seek to the end
+        // went past B and ended the loop.
+        let dur = p.time.1.max(video.status().1);
         if dur <= 0.0 {
             return;
         }
