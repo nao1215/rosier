@@ -23,18 +23,27 @@ impl Rosier {
             |_, _, _| {},
             move |_, _, window, _| {
                 let moved = view.clone();
-                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, app| {
+                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, app| {
                     if phase != gpui::DispatchPhase::Bubble {
                         return;
                     }
-                    let _ = moved.update(app, |this, cx| this.pan_drag_moved(ix, ev, cx));
+                    let size = window.viewport_size();
+                    let size = (f32::from(size.width), f32::from(size.height));
+                    let _ = moved.update(app, |this, cx| this.pan_drag_moved(ix, ev, size, cx));
                 });
                 let released = view.clone();
-                window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, app| {
+                window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
                     if phase != gpui::DispatchPhase::Bubble || ev.button != MouseButton::Left {
                         return;
                     }
-                    let _ = released.update(app, |this, _| {
+                    let size = window.viewport_size();
+                    let size = (f32::from(size.width), f32::from(size.height));
+                    let at = (f32::from(ev.position.x), f32::from(ev.position.y));
+                    let _ = released.update(app, |this, cx| {
+                        // The last moves may not have come before the
+                        // release (two of five on the Windows runner): the
+                        // drag goes on to where the button was let go.
+                        this.drag_to(ix, at, size, cx);
                         if let Some(p) = this.panes.get_mut(ix) {
                             p.drag = None;
                         }
@@ -46,27 +55,47 @@ impl Rosier {
         .size_0()
     }
 
+    /// Pane `ix`'s drag on to `(x, y)` in a window `window` in size: the
+    /// picture, or a 360° or 180° view, follows the pointer from where the
+    /// drag last was. Nothing without a drag.
+    fn drag_to(&mut self, ix: usize, (x, y): (f32, f32), window: (f32, f32), cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some((lx, ly)) = p.drag else { return };
+        if (x, y) == (lx, ly) {
+            return;
+        }
+        // Outside the window: left out, and the drag goes on from the last
+        // point inside, so nothing of a real drag out and back is lost. On
+        // the Windows runner one move of a drag came at the screen's (0, 0)
+        // while the pointer stayed on its path; a turn stopped at its limit
+        // on the way there did not come back, and the view ended turned
+        // sideways.
+        if x < 0.0 || y < 0.0 || x > window.0 || y > window.1 {
+            log::info!("pane {ix}: drag move at ({x:.0}, {y:.0}) outside the window left out");
+            return;
+        }
+        p.drag = Some((x, y));
+        if p.sphere.is_some() {
+            self.turn_sphere(ix, x - lx, y - ly, cx);
+            cx.notify();
+            return;
+        }
+        p.pan.0 += x - lx;
+        p.pan.1 += y - ly;
+        p.keep_in_view();
+        self.update_detail(ix, cx);
+        self.mirror_view(ix, cx);
+        cx.notify();
+    }
+
     /// The pointer moved during a pan drag in pane `ix`: the picture
     /// follows it; a move with the button up (let go outside the window)
     /// ends the drag.
-    fn pan_drag_moved(&mut self, ix: usize, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+    fn pan_drag_moved(&mut self, ix: usize, ev: &MouseMoveEvent, window: (f32, f32), cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         match (p.drag, ev.pressed_button) {
-            (Some((lx, ly)), Some(MouseButton::Left)) => {
-                let (x, y) = (f32::from(ev.position.x), f32::from(ev.position.y));
-                if p.sphere.is_some() {
-                    p.drag = Some((x, y));
-                    self.turn_sphere(ix, x - lx, y - ly, cx);
-                    cx.notify();
-                    return;
-                }
-                p.pan.0 += x - lx;
-                p.pan.1 += y - ly;
-                p.keep_in_view();
-                p.drag = Some((x, y));
-                self.update_detail(ix, cx);
-                self.mirror_view(ix, cx);
-                cx.notify();
+            (Some(_), Some(MouseButton::Left)) => {
+                self.drag_to(ix, (f32::from(ev.position.x), f32::from(ev.position.y)), window, cx);
             }
             (Some((lx, ly)), button) => {
                 // A move without the button ends the drag. Logged so a drag
