@@ -110,6 +110,22 @@ pub fn scrim_light() -> Rgba {
     rgba(0x0000007a)
 }
 
+// ---- Finder tags --------------------------------------------------------
+
+/// A Finder tag's color, as macOS draws it in dark mode.
+pub fn tag(c: crate::finder_tags::TagColor) -> Rgba {
+    use crate::finder_tags::TagColor;
+    rgb(match c {
+        TagColor::Gray => 0x98989d,
+        TagColor::Green => 0x30d158,
+        TagColor::Purple => 0xdb34f2,
+        TagColor::Blue => 0x0091ff,
+        TagColor::Yellow => 0xffd600,
+        TagColor::Red => 0xff4245,
+        TagColor::Orange => 0xff9230,
+    })
+}
+
 // ---- Sizes (logical pixels, 4px grid) ---------------------------------------
 
 /// Gap between floating panels and the window edge.

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- On macOS, folders in the sidebar show the colors of their Finder tags as small dots after their names. A tag changed in Finder shows when you switch back to rosier. A right-click on a folder there opens Finder's seven tag colors. As in Finder's own menu, a color puts its standard tag (Red, Orange and so on, named in the language of macOS) on the folder or takes it off, and the folder's other tags stay, also those of the same color. The status bar says when the tags could not be changed. The folder picker and other system dialogs now also use the language of macOS.
+
 ### Fixed
 
 - On Windows, a 180° picture or video dragged straight up could end up turned sideways. During the drag Windows reported one move at the corner of the screen, and the view stopped at its edge on the way there. While you drag a picture or turn a view, rosier now leaves out moves outside its window, and the drag goes on from the last point inside. A drag also ends where you let go of the button, even when the last moves before it did not arrive.

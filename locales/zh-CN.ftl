@@ -82,6 +82,7 @@ source-unreadable = 有些文件夹或文件无法读取（{ $n } 个）。请�
 status-index-error = 无法读取资料库：{ $error }
 status-rescan-error = 无法重新扫描：{ $error }
 status-save-error = 无法保存：{ $error }
+status-tags-error = 无法更改“{ $name }”的 Finder 标签
 
 help-title = 键盘快捷键
 help-browse = 资料库

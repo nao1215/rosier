@@ -82,6 +82,7 @@ source-unreadable = 読めないフォルダやファイルがあります（{ $
 status-index-error = ライブラリを読めませんでした: { $error }
 status-rescan-error = 再走査できませんでした: { $error }
 status-save-error = 保存できませんでした: { $error }
+status-tags-error = 「{ $name }」の Finder タグを変更できませんでした
 
 help-title = キーボードショートカット
 help-browse = ライブラリ

@@ -17,6 +17,7 @@ mod decoder;
 mod desktop;
 mod dirs;
 mod exif;
+mod finder_tags;
 mod formats;
 mod glass;
 mod grid;
@@ -269,6 +270,13 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 let view = cx.new(|cx| {
                     let mut r = Rosier::new(db_path.clone(), initial.clone(), early.take(), cx);
                     r.main_window = Some(handle);
+                    // Tags set in Finder show when rosier is back in front.
+                    cx.observe_window_activation(window, |this, window, cx| {
+                        if window.is_window_active() {
+                            this.read_folder_tags(cx);
+                        }
+                    })
+                    .detach();
                     r
                 });
                 window.focus(&view.read(cx).focus);

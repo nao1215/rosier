@@ -85,6 +85,7 @@ source-unreadable = Certains dossiers ou fichiers n’ont pas pu être lus ({ $n
 status-index-error = Impossible de lire la bibliothèque : { $error }
 status-rescan-error = Impossible de réanalyser : { $error }
 status-save-error = Enregistrement impossible : { $error }
+status-tags-error = Impossible de modifier les tags Finder de « { $name } »
 
 help-title = Raccourcis clavier
 help-browse = Bibliothèque

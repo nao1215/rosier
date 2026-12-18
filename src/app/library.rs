@@ -246,6 +246,76 @@ impl Rosier {
         .detach();
     }
 
+    /// Reads, in the background, the Finder tags of the folders the sidebar
+    /// lists. A request while a pass runs queues one more.
+    pub(crate) fn read_folder_tags(&mut self, cx: &mut Context<Self>) {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        if self.reading_tags {
+            self.tags_again = true;
+            return;
+        }
+        self.reading_tags = true;
+        let folders: Vec<PathBuf> = self
+            .lib
+            .sources
+            .iter()
+            .map(|s| s.path.clone())
+            .chain(self.lib.side_folders.iter().flatten().map(|f| f.path.clone()))
+            .collect();
+        cx.spawn(async move |this, cx| {
+            let tags = cx.background_executor().spawn(async move { crate::finder_tags::of_folders(&folders) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.reading_tags = false;
+                // The queued pass reads what changed while this one ran.
+                if std::mem::take(&mut this.tags_again) {
+                    this.read_folder_tags(cx);
+                } else {
+                    this.lib.folder_tags = tags;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Opens the tag colors menu for the folder `dir` at `at`.
+    pub(crate) fn open_tag_menu(&mut self, dir: PathBuf, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        self.close_menus();
+        self.tag_menu = Some((dir, at));
+        cx.notify();
+    }
+
+    /// Puts the Finder tag of `color` on the folder `dir`, or takes it off.
+    pub(crate) fn set_folder_tag(
+        &mut self,
+        dir: PathBuf,
+        color: crate::finder_tags::TagColor,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let name = color.standard_name();
+        cx.spawn(async move |this, cx| {
+            let written = cx
+                .background_executor()
+                .spawn({
+                    let dir = dir.clone();
+                    async move { crate::finder_tags::set_tag(&dir, color, &name, on) }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(e) = written {
+                    log::warn!("could not change the Finder tags of {}: {e}", dir.display());
+                    let folder = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();
+                    this.flash_note(i18n::tf("status.tags_error", &[("name", folder)]), cx);
+                }
+                this.read_folder_tags(cx);
+            });
+        })
+        .detach();
+    }
+
     /// Applies `update` to the library. The selection and the panes keep
     /// pointing at the same files.
     pub(crate) fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
@@ -346,6 +416,7 @@ impl Rosier {
         self.read_taken(cx);
         self.read_shapes(cx);
         self.count_pages(cx);
+        self.read_folder_tags(cx);
         if let Some((i, ix)) = found {
             self.open_when_found = None;
             self.play_file(ix.min(self.panes.len() - 1), i, cx);

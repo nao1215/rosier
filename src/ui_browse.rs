@@ -1,9 +1,12 @@
 //! The library browser: sidebar, toolbar, grid of tiles, status bar.
 
+use std::path::Path;
+
 use gpui::{AnyElement, ClickEvent, Context, MouseButton, SharedString, Window, div, img, list, prelude::*, px};
 
 use crate::app::Rosier;
 use crate::assets::Icon;
+use crate::finder_tags::TagColor;
 use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{KindFilter, Scope, SortBy};
 use crate::media::Kind;
@@ -205,12 +208,71 @@ impl Rosier {
             .into_any_element()
     }
 
+    /// The menu a right-click on a sidebar folder opens: Finder's tag
+    /// colors, each on when the folder has that color's own tag.
+    fn render_tag_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (dir, at) = self.tag_menu.clone()?;
+        let dots = TagColor::ALL.map(|color| {
+            let name = color.standard_name();
+            let set = self.lib.has_tag(&dir, &name);
+            let dir = dir.clone();
+            div()
+                .id(("tag-color", color as usize))
+                .debug_selector(|| format!("tag-color-{}", color as usize))
+                .size(px(18.0))
+                .rounded_full()
+                .bg(theme::tag(color))
+                .border_2()
+                .border_color(gpui::transparent_black())
+                .when(set, |d| d.border_color(theme::text()))
+                .when(!set, |d| d.hover(|s| s.border_color(theme::text_dim())))
+                .tooltip(crate::ui::tip(name))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.tag_menu = None;
+                    this.set_folder_tag(dir.clone(), color, !set, cx);
+                    cx.notify();
+                }))
+        });
+        let menu = crate::ui::menu_surface()
+            .id("tag-menu")
+            .occlude()
+            .p_2()
+            .flex()
+            .flex_row()
+            .gap_2()
+            .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
+                this.menu_closed_by(ev);
+                this.tag_menu = None;
+                cx.notify();
+            }))
+            .children(dots);
+        Some(
+            gpui::deferred(gpui::anchored().position(at).snap_to_window_with_margin(px(8.0)).child(menu))
+                .into_any_element(),
+        )
+    }
+
+    /// A right-click on `row`, the sidebar folder `dir`, opens its tag menu
+    /// on macOS.
+    fn with_tag_menu(row: gpui::Stateful<gpui::Div>, dir: &Path, cx: &Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let dir = dir.to_path_buf();
+        row.when(cfg!(target_os = "macos"), |row| {
+            row.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                    this.open_tag_menu(dir.clone(), ev.position, cx)
+                }),
+            )
+        })
+    }
+
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // Rows with a hover action (`group` set) swap their count for the
         // action in the same right-hand spot, so counts stay in one column.
         let item = |id: SharedString,
                     ic: Icon,
                     label: String,
+                    tags: &[TagColor],
                     count: usize,
                     active: bool,
                     indent: f32,
@@ -221,6 +283,7 @@ impl Rosier {
                 None => count_el,
             };
             div()
+                .debug_selector(|| id.to_string())
                 .id(id)
                 .relative()
                 .when_some(group, |d, g| d.group(g))
@@ -246,7 +309,19 @@ impl Rosier {
                         .hover(|s| s.bg(theme::raised()).text_color(theme::text()))
                 })
                 .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_faint() }))
-                .child(div().flex_grow().truncate().child(label))
+                .child(
+                    div()
+                        .flex_grow()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(div().min_w_0().truncate().child(label))
+                        .children(
+                            tags.iter().map(|&c| div().flex_none().size(px(7.0)).rounded_full().bg(theme::tag(c))),
+                        ),
+                )
                 .child(count_el)
         };
         let section = |label: &'static str| {
@@ -325,7 +400,7 @@ impl Rosier {
                 continue;
             }
             rows.push(
-                item(id.into(), ic, t(label).into(), n, on, 0.0, None)
+                item(id.into(), ic, t(label).into(), &[], n, on, 0.0, None)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)))
                     .into_any_element(),
             );
@@ -340,11 +415,13 @@ impl Rosier {
                     format!("side-src-{si}").into(),
                     Icon::Folder,
                     grid::source_name(src),
+                    self.lib.tags_of(&src.path),
                     self.lib.source_counts.get(si).map_or(0, |c| c.of(self.kind)),
                     active,
                     0.0,
                     Some("side-src"),
                 )
+                .map(|row| Self::with_tag_menu(row, &src.path, cx))
                 .child(
                     div()
                         .id(("side-remove", si))
@@ -398,11 +475,13 @@ impl Rosier {
                         format!("side-f-{si}-{fi}").into(),
                         Icon::Folder,
                         f.name.clone(),
+                        self.lib.tags_of(&f.path),
                         f.count.of(self.kind),
                         active,
                         16.0,
                         Some("side-sub"),
                     )
+                    .map(|row| Self::with_tag_menu(row, &f.path, cx))
                     .child(
                         div()
                             .id(SharedString::from(format!("side-hide-{si}-{fi}")))
@@ -539,6 +618,7 @@ impl Rosier {
                             })),
                     ),
             )
+            .children(self.render_tag_menu(cx))
             .children(self.lang_menu.then(|| {
                 let cur = crate::i18n::current();
                 crate::ui::menu_surface()

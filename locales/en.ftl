@@ -85,6 +85,7 @@ source-unreadable = Some folders or files could not be read ({ $n }). Check the 
 status-index-error = Couldn't read the library: { $error }
 status-rescan-error = Couldn't rescan: { $error }
 status-save-error = Couldn't save: { $error }
+status-tags-error = Couldn't change the Finder tags of “{ $name }”
 
 help-title = Keyboard shortcuts
 help-browse = Library

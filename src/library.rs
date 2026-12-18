@@ -268,6 +268,8 @@ pub struct Library {
     pub side_folders: Vec<Vec<SideFolder>>,
     /// Sources the last scan could not read in full, by source id.
     pub source_issues: HashMap<i64, SourceIssue>,
+    /// Finder tags of the sources and their folders.
+    pub folder_tags: crate::finder_tags::FolderTags,
 }
 
 /// Pages of a book the user set alone in a spread: the pairs after each
@@ -400,6 +402,15 @@ impl Library {
         for c in counts {
             if add { c.add(kind) } else { c.remove(kind) }
         }
+    }
+
+    pub fn tags_of(&self, dir: &Path) -> &[crate::finder_tags::TagColor] {
+        self.folder_tags.colors.get(dir).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether the folder `dir` has a Finder tag named `name`.
+    pub fn has_tag(&self, dir: &Path, name: &str) -> bool {
+        self.folder_tags.names.get(dir).is_some_and(|names| names.iter().any(|n| n == name))
     }
 
     pub fn is_hidden(&self, i: usize) -> bool {
@@ -1035,5 +1046,23 @@ pub(crate) mod tests {
         assert_eq!(lib.path(lib.find(Path::new("/p/trip/c.mp4")).unwrap()), Some(Path::new("/p/trip/c.mp4")));
         assert_eq!(lib.find(Path::new("/p/zzz.jpg")), None);
         assert_eq!(lib.path(99), None);
+    }
+
+    #[test]
+    fn a_folder_s_finder_tags_are_looked_up_by_its_path() {
+        use crate::finder_tags::{FolderTags, TagColor};
+        let dir = PathBuf::from("/p/trip");
+        let lib = Library {
+            folder_tags: FolderTags {
+                colors: HashMap::from([(dir.clone(), vec![TagColor::Red, TagColor::Blue])]),
+                names: HashMap::from([(dir.clone(), vec!["Red".to_string(), "Urgent".to_string()])]),
+            },
+            ..Library::default()
+        };
+        assert_eq!(lib.tags_of(&dir), [TagColor::Red, TagColor::Blue]);
+        assert!(lib.tags_of(Path::new("/p")).is_empty());
+        assert!(lib.has_tag(&dir, "Urgent"));
+        assert!(!lib.has_tag(&dir, "Blue"), "a color is not a name");
+        assert!(!lib.has_tag(Path::new("/p"), "Red"));
     }
 }

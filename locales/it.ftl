@@ -85,6 +85,7 @@ source-unreadable = Alcune cartelle o file non sono leggibili ({ $n }). Controll
 status-index-error = Impossibile leggere la libreria: { $error }
 status-rescan-error = Impossibile ripetere la scansione: { $error }
 status-save-error = Impossibile salvare: { $error }
+status-tags-error = Impossibile modificare i tag del Finder di «{ $name }»
 
 help-title = Scorciatoie da tastiera
 help-browse = Libreria

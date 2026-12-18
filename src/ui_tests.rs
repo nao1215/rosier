@@ -5308,3 +5308,38 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
     });
     assert!(h.read(|r| r.panes[0].paused), "a lone item stops at its end");
 }
+
+/// A right-click on a sidebar folder opens Finder's tag colors; a color
+/// picked there puts its tag on the folder, and picked again takes it off.
+/// The shortcut sheet closes the menu.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn a_color_picked_in_the_tag_menu_shows_on_the_folder(cx: &mut TestAppContext) {
+    use crate::finder_tags::TagColor;
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let red = TagColor::Red.standard_name();
+    let open_menu = |h: &mut Harness| {
+        let row = h.cx.debug_bounds("side-src-0").expect("the folder's row").center();
+        h.cx.simulate_mouse_down(row, gpui::MouseButton::Right, Modifiers::none());
+        h.cx.simulate_mouse_up(row, gpui::MouseButton::Right, Modifiers::none());
+        h.settle();
+        assert_eq!(h.read(|r| r.tag_menu.as_ref().map(|(dir, _)| dir.clone())), Some(src.clone()));
+    };
+    let pick_red = |h: &mut Harness| {
+        let dot = h.cx.debug_bounds("tag-color-6").expect("red in the menu").center();
+        h.cx.simulate_click(dot, Modifiers::none());
+        h.settle();
+        assert!(!h.read(|r| r.menu_open()));
+    };
+    open_menu(&mut h);
+    pick_red(&mut h);
+    assert!(h.wait_for(|r| r.lib.has_tag(&src, &red).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.lib.tags_of(&src).to_vec()), [TagColor::Red]);
+    open_menu(&mut h);
+    pick_red(&mut h);
+    assert!(h.wait_for(|r| r.lib.tags_of(&src).is_empty().then_some(())).is_some());
+    open_menu(&mut h);
+    h.keys("?");
+    assert!(h.read(|r| r.show_help && r.tag_menu.is_none()));
+}

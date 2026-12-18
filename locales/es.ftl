@@ -85,6 +85,7 @@ source-unreadable = No se pudieron leer algunas carpetas o archivos ({ $n }). Re
 status-index-error = No se pudo leer la biblioteca: { $error }
 status-rescan-error = No se pudo volver a escanear: { $error }
 status-save-error = No se pudo guardar: { $error }
+status-tags-error = No se pudieron cambiar las etiquetas del Finder de «{ $name }»
 
 help-title = Atajos de teclado
 help-browse = Biblioteca

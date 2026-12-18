@@ -82,6 +82,7 @@ source-unreadable = 有些資料夾或檔案無法讀取（{ $n } 個）。請�
 status-index-error = 無法讀取圖庫：{ $error }
 status-rescan-error = 無法重新掃描：{ $error }
 status-save-error = 無法儲存：{ $error }
+status-tags-error = 無法更改「{ $name }」的 Finder 標籤
 
 help-title = 鍵盤快速鍵
 help-browse = 圖庫

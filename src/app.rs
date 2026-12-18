@@ -327,6 +327,12 @@ pub struct Rosier {
     pub(crate) titlebar_h: f32,
     /// The language list in the sidebar is open.
     pub(crate) lang_menu: bool,
+    /// The sidebar folder whose tag colors menu is open, and where.
+    pub(crate) tag_menu: Option<(PathBuf, gpui::Point<gpui::Pixels>)>,
+    /// Finder tags are being read in the background; `tags_again` asks for
+    /// another pass once it is done.
+    reading_tags: bool,
+    tags_again: bool,
     /// The display language follows the system's (none was chosen).
     pub(crate) lang_system: bool,
     /// The main window, so PiP can bring it forward.
@@ -529,6 +535,9 @@ impl Rosier {
             thumbs: ThumbCache::new(),
             pool,
             lang_menu: false,
+            tag_menu: None,
+            reading_tags: false,
+            tags_again: false,
             lang_system,
             titlebar_h: 0.0,
             register_app: true,
@@ -2317,12 +2326,14 @@ impl Rosier {
     }
 
     /// A menu closed by a press outside it notes where the press went down.
-    /// Whether a menu is open: language, book layout, fit, speed or tracks.
+    /// Whether a menu is open: language, tag colors, book layout, fit, speed
+    /// or tracks.
     pub(crate) fn menu_open(&self) -> bool {
         // The speed and track menus show only over a video: left set after
         // the video ended (the next item a picture), they are not open.
         let over_video = |m: Option<usize>| m.is_some_and(|ix| self.panes.get(ix).is_some_and(|p| p.video.is_some()));
         self.lang_menu
+            || self.tag_menu.is_some()
             || self.layout_open
             || self.book_menu.is_some()
             || self.fit_menu.is_some()
@@ -2336,6 +2347,7 @@ impl Rosier {
     pub(crate) fn close_menus(&mut self) -> bool {
         let open = self.menu_open();
         self.lang_menu = false;
+        self.tag_menu = None;
         self.layout_open = false;
         self.book_menu = None;
         self.fit_menu = None;
@@ -2935,6 +2947,10 @@ impl Render for Rosier {
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
         if self.screen != Screen::Split {
             self.let_go_of_strip();
+        }
+        // The tag menu belongs to the sidebar, which only the library shows.
+        if self.screen != Screen::Browse {
+            self.tag_menu = None;
         }
         if self.screen == Screen::Split {
             self.refresh_tones(cx);
