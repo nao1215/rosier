@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The library, the first screen and the dialogs follow the system's light or dark appearance, and switch when it changes. The light scheme is frosted white glass with dark text over the same wash of the selected picture, which shows around the panels and under the title bar. The viewer, picture-in-picture and the marks drawn over pictures (hearts, ribbons, progress, captions) stay dark. The appearance button in the library's status bar goes from following the system (a monitor) to light (a sun) and dark (a moon), then back. rosier keeps a light or dark choice through restarts and when the system later turns light or dark. On Linux, a desktop that states no preference keeps rosier dark.
 - The sidebar can be made wider or narrower by dragging the gap between it and the tiles. rosier remembers the width. A narrow window takes the extra width back first, so the tiles keep room. Dragged well past its narrowest and let go, the sidebar closes as its button closes it, and it opens again at the width it had. At its narrowest the Add folder label shortens so the two buttons after it stay inside.
+- The sidebar lists folders at every depth, not only those directly in a library folder. A folder with subfolders has an arrow that shows or hides them. When rosier starts on a folder from the last session, or you drop a folder that is already in the library, the folders above it open so that it shows in the sidebar.
+- Each folder name in the status bar opens that folder on a click, so you can go back up from a subfolder.
+- In a folder, a button in the status bar shows only the files directly in it, without those in its subfolders. The choice lasts until you open another folder or list, or quit.
 
 ### Fixed
 

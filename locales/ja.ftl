@@ -32,6 +32,8 @@ tool-sort-date = 更新日
 tool-sort-size = サイズ
 tool-layout-square = 正方形のタイル
 tool-layout-justified = 縦横比のまま並べる（石垣）
+tool-subfolders-off = このフォルダのファイルだけ
+tool-subfolders-on = このフォルダとサブフォルダ
 tool-view-grid = 一覧
 
 grid-items = { $n } 件
@@ -149,6 +151,8 @@ remove-cancel = キャンセル
 remove-confirm = 外す
 tip-remove-folder = ライブラリから外す
 tip-hide-folder = このフォルダを非表示にする（「非表示のフォルダ」から戻せます）
+tip-show-subfolders = サブフォルダを表示する
+tip-hide-subfolders = サブフォルダを非表示にする
 
 key-wheel = ホイール
 key-ctrl = Ctrl

@@ -32,6 +32,8 @@ tool-sort-date = Modifica
 tool-sort-size = Dimensione
 tool-layout-square = Riquadri quadrati
 tool-layout-justified = Mantieni le proporzioni (righe giustificate)
+tool-subfolders-off = Solo i file di questa cartella
+tool-subfolders-on = Questa cartella e le sue sottocartelle
 tool-view-grid = Sfoglia
 
 grid-items = { $count ->
@@ -152,6 +154,8 @@ remove-cancel = Annulla
 remove-confirm = Rimuovi
 tip-remove-folder = Rimuovi dalla libreria
 tip-hide-folder = Nascondi questa cartella (Cartelle nascoste la mostra di nuovo)
+tip-show-subfolders = Mostra le sottocartelle
+tip-hide-subfolders = Nascondi le sottocartelle
 
 key-wheel = Rotella
 key-ctrl = Ctrl
