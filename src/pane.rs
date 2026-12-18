@@ -1451,10 +1451,13 @@ mod volume_tests {
         assert_eq!(step(&desc, 1, true), Some((0, false)));
         assert_eq!(step(&desc, 0, true), Some((2, true)));
         assert_eq!(step(&desc, 2, false), Some((0, true)), "back from the first: the last");
-        // Another folder's book and a picture in the list: after the last
-        // volume, the next of them in list order.
+        // A picture between two volumes in the list is shown on the way, not
+        // skipped: forward from v1 it came only after v2 and B's book went
+        // round to v1 again, so it never showed. After the last volume, the
+        // next item outside the series in list order.
         let mixed = ["/m/A/v1.cbz", "/m/A/pic.jpg", "/m/A/v2.cbz", "/m/B/x.cbz"];
-        assert_eq!(step(&mixed, 0, true), Some((2, false)));
+        assert_eq!(step(&mixed, 0, true), Some((1, false)), "the picture on the way to v2");
+        assert_eq!(step(&mixed, 2, false), Some((1, false)), "and on the way back to v1");
         assert_eq!(step(&mixed, 2, true), Some((3, false)), "B's book, not the picture before");
         assert_eq!(step(&mixed, 0, false), Some((3, true)), "back past v1: round to the end");
         let wrapped = ["/m/B/x.cbz", "/m/A/v1.cbz", "/m/A/v2.cbz"];
