@@ -1357,18 +1357,26 @@ pub fn volume_beside<'a>(
 
 /// A step past either end of the book at `pos` in `items` (each position's
 /// file): the next volume of its folder by name, or the one before with
-/// `fwd` false. Past the last volume, the next item of the list that is
-/// not one of those volumes; with none, the first volume again. Returns
-/// the position and whether the step went round.
+/// `fwd` false. An item that is not one of those volumes and comes first
+/// in the list on the way there is shown first (a picture between two
+/// volumes). Past the last volume, the next item of the list that is not
+/// one of those volumes; with none, the first volume again. Returns the
+/// position and whether the step went round.
 pub fn book_step(pos: usize, items: &[&Path], fwd: bool) -> Option<(usize, bool)> {
     let current = *items.get(pos)?;
     let listed = || items.iter().copied().enumerate();
-    if let Some(next) = volume_beside(current, listed(), fwd) {
-        return Some((next, false));
-    }
     let folder = current.parent();
     let in_series = |p: &Path| p.parent() == folder && crate::media::kind_of(p) == Some(crate::media::Kind::Book);
     let n = items.len();
+    if let Some(next) = volume_beside(current, listed(), fwd) {
+        // Only between the two in list order, without going round: a
+        // series listed out of order still reads volume after volume.
+        let between: Vec<usize> = if fwd { (pos + 1..next).collect() } else { (next + 1..pos).rev().collect() };
+        if let Some(&at) = between.iter().find(|&&k| !in_series(items[k])) {
+            return Some((at, false));
+        }
+        return Some((next, false));
+    }
     for k in 1..n {
         let at = if fwd { (pos + k) % n } else { (pos + n - k) % n };
         if !in_series(items[at]) {

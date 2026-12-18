@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Going on from the end of a book to the next volume now shows a picture or video that the list has between the two volumes. It was skipped, and with the list going round to the first volume again it never showed.
 - A video playing in a minimized window no longer holds up to about a gigabyte of memory. Frames that arrived while nothing drew the player waited 5 seconds before they were freed, though they were never shown.
 - A paused video in picture-in-picture, with the library in the main window, now shows its last frame. It could stay one frame behind.
 - In private mode, a picture dropped from outside the library no longer adds its folder to the library for good: rosier forgets the folder when it quits. A dropped folder that holds folders already in the library stays, with their stars and favorites.
