@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A video playing in a minimized window no longer holds up to about a gigabyte of memory. Frames that arrived while nothing drew the player waited 5 seconds before they were freed, though they were never shown.
+- A paused video in picture-in-picture, with the library in the main window, now shows its last frame. It could stay one frame behind.
+- In private mode, a picture dropped from outside the library no longer adds its folder to the library for good: rosier forgets the folder when it quits. A dropped folder that holds folders already in the library stays, with their stars and favorites.
+- A picture opened in private mode stays out of the session when it is shown again after the mode ends, as when another program saves over it. In vertical scroll, a picture scrolled to in private mode stays out of it too.
+- A 180° picture or video no longer shows a black band when you drag the view up or down to the pole, or to a corner past the edge of what was filmed. The view stops where its edges meet the filmed half.
+- Page Down just before a chapter starts no longer turns off an A-B loop that the next chapter is inside. rosier now asks mpv which chapter is playing instead of guessing it from the time.
+
 ## [0.12.0] - 2026-12-18
 
 ### Added

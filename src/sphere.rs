@@ -121,14 +121,28 @@ impl View {
         self.fov = (self.fov * factor).clamp(FOV_MIN, FOV_MAX);
     }
 
-    /// Keeps a 180° file's camera on what was filmed: turned no further
-    /// than the view's edge reaches the edge of the front half. A video
-    /// showed the filmed edge smeared across the back.
-    pub fn keep_in(&mut self, cover: Cover) {
-        if cover == Cover::Half {
-            let most = (90.0 - self.fov / 2.0).max(0.0);
-            self.yaw = self.yaw.clamp(-most, most);
+    /// Keeps a 180° file's camera on what was filmed, in a pane `w` × `h`:
+    /// no corner of the view reaches past the edge of the front half. A
+    /// video showed the filmed edge smeared across the back, and a view
+    /// tilted up to the pole showed the back past it, black.
+    ///
+    /// A ray through the view at (x, y), the image plane 1 away, points
+    /// into the front half while its depth after the tilt and the turn,
+    /// (cos pitch - y sin pitch) cos yaw - x sin yaw, is not negative. That
+    /// is least at a corner, so the tilt is held where the top (or bottom)
+    /// edge reaches the pole, and the turn where the corners reach the side.
+    pub fn keep_in(&mut self, cover: Cover, w: f32, h: f32) {
+        if cover != Cover::Half {
+            return;
         }
+        let half_w = (self.fov.to_radians() / 2.0).tan();
+        let half_h = half_w * h.max(1.0) / w.max(1.0);
+        let most_pitch = 90.0 - half_h.atan().to_degrees();
+        self.pitch = self.pitch.clamp(-most_pitch, most_pitch);
+        let (sp, cp) = self.pitch.to_radians().sin_cos();
+        let depth = (cp - sp.abs() * half_h).max(0.0);
+        let most_yaw = depth.atan2(half_w).to_degrees();
+        self.yaw = self.yaw.clamp(-most_yaw, most_yaw);
     }
 
     /// The view's height in degrees, for a pane `w` × `h`.
@@ -387,13 +401,14 @@ mod tests {
     #[test]
     fn a_half_sphere_camera_stays_on_what_was_filmed() {
         let mut v = View { yaw: 170.0, ..View::default() };
-        v.keep_in(Cover::Full);
+        v.keep_in(Cover::Full, 1600.0, 900.0);
         assert_eq!(v.yaw, 170.0, "a full sphere turns all the way");
-        v.keep_in(Cover::Half);
-        assert_eq!(v.yaw, 90.0 - v.fov / 2.0);
+        // Level, the view's edge stops at the edge of the front half.
+        v.keep_in(Cover::Half, 1600.0, 900.0);
+        assert!((v.yaw - (90.0 - v.fov / 2.0)).abs() < 1e-3, "{}", v.yaw);
         v.yaw = -170.0;
-        v.keep_in(Cover::Half);
-        assert_eq!(v.yaw, -(90.0 - v.fov / 2.0));
+        v.keep_in(Cover::Half, 1600.0, 900.0);
+        assert!((v.yaw + (90.0 - v.fov / 2.0)).abs() < 1e-3, "{}", v.yaw);
     }
 
     #[test]
@@ -404,13 +419,14 @@ mod tests {
         // stays on the filmed half, in a wide, square and tall pane.
         let half = Mode { cover: Cover::Half, eyes: Eyes::One };
         let src = Bgra { width: 64, height: 64, pixels: [255u8, 255, 255, 255].repeat(64 * 64) };
-        let drags = [(0.0, 5000.0), (0.0, -5000.0), (5000.0, 0.0), (-5000.0, 5000.0), (5000.0, -300.0), (-200.0, 400.0)];
+        let drags =
+            [(0.0, 5000.0), (0.0, -5000.0), (5000.0, 0.0), (-5000.0, 5000.0), (5000.0, -300.0), (-200.0, 400.0)];
         for (w, h) in [(1600.0, 900.0), (1000.0, 1000.0), (600.0, 1200.0)] {
             for fov in [FOV_MIN, 90.0, FOV_MAX] {
                 let mut v = View { fov, ..View::default() };
                 for (dx, dy) in drags {
                     v.drag(dx, dy, w);
-                    v.keep_in(Cover::Half);
+                    v.keep_in(Cover::Half, w, h);
                     let out = project(&src, half, v, (48, (48.0 * h / w) as u32));
                     let black = out.pixels.chunks(4).filter(|p| p[..3] == [0, 0, 0]).count();
                     assert_eq!(black, 0, "{w}x{h} fov {fov} at {v:?}");

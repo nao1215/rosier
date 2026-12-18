@@ -347,6 +347,12 @@ impl Pane {
         self.generation = next_generation();
     }
 
+    /// Drawn, with a video frame waiting for that: the generation to put
+    /// it up for (see `Rosier::show_waiting_frame`).
+    pub fn frame_to_put_up(&self) -> Option<u64> {
+        (self.frame_waiting.is_some() && self.frame_drawn.get()).then_some(self.generation)
+    }
+
     /// Takes every uploaded image, once even when caches share the frame.
     pub fn take_images(&mut self) -> Vec<Arc<RenderImage>> {
         let mut images = Vec::new();

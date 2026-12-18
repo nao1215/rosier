@@ -332,6 +332,11 @@ impl Player {
     }
 
     /// Start times of the file's chapters, in seconds.
+    /// The chapter playing, as mpv counts it: -1 before the first.
+    pub fn chapter(&self) -> Option<i64> {
+        self.get_i64("chapter")
+    }
+
     pub fn chapters(&self) -> Vec<f64> {
         let n = self.get_i64("chapter-list/count").unwrap_or(0);
         (0..n).filter_map(|i| self.get_f64(&format!("chapter-list/{i}/time"))).collect()
