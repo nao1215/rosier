@@ -740,6 +740,34 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.sidebar_scroll.offset().y), before);
 }
 
+/// The sun or moon button switches to the other scheme, and the session
+/// keeps that choice; pressed again, rosier follows the system.
+#[gpui::test]
+fn the_scheme_button_switches_and_the_session_keeps_the_choice(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let system = h.cx.update(|window, _| crate::theme::system_light(window.appearance()));
+    // Its place in the status bar depends on the width of the sort buttons' text.
+    let button = |h: &mut Harness| h.cx.debug_bounds("scheme-toggle").expect("the button is drawn").center();
+    let session = h.read(|r| crate::session::file(&r.db_path));
+    let scheme_line =
+        || std::fs::read_to_string(&session).unwrap().lines().find(|l| l.starts_with("scheme ")).map(str::to_owned);
+    let at = button(&mut h);
+    h.cx.simulate_click(at, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.scheme_choice), Some(!system));
+    h.update(|r, _| r.save_session());
+    let other = if system { "scheme dark" } else { "scheme light" };
+    assert_eq!(scheme_line().as_deref(), Some(other));
+    let mut h = h.restart(cx);
+    assert_eq!(h.read(|r| r.scheme_choice), Some(!system), "kept for the next start");
+    let at = button(&mut h);
+    h.cx.simulate_click(at, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.scheme_choice), None, "back to the system's");
+    h.update(|r, _| r.save_session());
+    assert_eq!(scheme_line(), None);
+}
+
 /// A file hidden from the grid stays (dimmed) until the grid changes list,
 /// then shows only in the hidden list, also after a restart; shown again
 /// from there, it comes back to the library.

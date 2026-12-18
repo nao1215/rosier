@@ -5379,10 +5379,12 @@ name = "rosier"
 version = "0.12.0"
 dependencies = [
  "anyhow",
+ "ashpd 0.11.1",
  "async-channel 2.5.0",
  "env_logger",
  "fast_image_resize",
  "fluent-bundle",
+ "futures-lite 2.6.1",
  "gpui",
  "hayro",
  "image",

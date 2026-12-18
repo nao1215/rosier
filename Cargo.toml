@@ -100,5 +100,11 @@ gpui = { version = "0.2.2", features = ["test-support"] }
 rars = { version = "0.13.4", default-features = false, features = ["write", "cjk-names"] }
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress", "deflate"] }
 
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+# The desktop's light or dark preference, from the XDG desktop portal; the
+# same versions and features gpui uses.
+ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
+futures-lite = "2.6"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.13.2", default-features = false }

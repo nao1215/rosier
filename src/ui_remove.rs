@@ -39,14 +39,14 @@ impl Rosier {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(gpui::rgba(0x000000a8))
+                .bg(theme::modal_dim())
                 .on_click(cx.listener(|this, _, _, cx| this.cancel_remove_source(cx)))
                 .child(
                     glass(theme::R_PANEL)
                         .id("remove-source-dialog")
                         // Clicks inside the dialog do not close it.
                         .on_click(|_, _, cx| cx.stop_propagation())
-                        .bg(gpui::rgba(0x18181cf0))
+                        .bg(theme::card())
                         .w(px(432.0))
                         .p_6()
                         .flex()

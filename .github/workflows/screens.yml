@@ -48,6 +48,8 @@ env:
   CARGO_TERM_COLOR: always
   TURBOJPEG_SOURCE: vendor
   TURBOJPEG_STATIC: "1"
+  # The approved shots are of the dark scheme; runners report light or no preference.
+  ROSIER_APPEARANCE: dark
 
 jobs:
   # Decides whether the code changed. The workflow runs on every pull

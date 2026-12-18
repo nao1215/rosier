@@ -185,7 +185,7 @@ impl Rosier {
             .justify_center()
             .p_4()
             .overflow_hidden()
-            .bg(gpui::rgba(0x000000a8))
+            .bg(theme::modal_dim())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.show_help = false;
                 cx.notify();
@@ -202,7 +202,7 @@ impl Rosier {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .bg(gpui::rgba(0x18181cf0))
+                    .bg(theme::card())
                     .child(glass_sheen(theme::R_PANEL))
                     .child(
                         div()
