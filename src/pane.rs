@@ -1357,26 +1357,18 @@ pub fn volume_beside<'a>(
 
 /// A step past either end of the book at `pos` in `items` (each position's
 /// file): the next volume of its folder by name, or the one before with
-/// `fwd` false. An item that is not one of those volumes and comes first
-/// in the list on the way there is shown first (a picture between two
-/// volumes). Past the last volume, the next item of the list that is not
-/// one of those volumes; with none, the first volume again. Returns the
-/// position and whether the step went round.
+/// `fwd` false. Past the last volume, the next item of the list that is
+/// not one of those volumes; with none, the first volume again. Returns
+/// the position and whether the step went round.
 pub fn book_step(pos: usize, items: &[&Path], fwd: bool) -> Option<(usize, bool)> {
     let current = *items.get(pos)?;
     let listed = || items.iter().copied().enumerate();
+    if let Some(next) = volume_beside(current, listed(), fwd) {
+        return Some((next, false));
+    }
     let folder = current.parent();
     let in_series = |p: &Path| p.parent() == folder && crate::media::kind_of(p) == Some(crate::media::Kind::Book);
     let n = items.len();
-    if let Some(next) = volume_beside(current, listed(), fwd) {
-        // Only between the two in list order, without going round: a
-        // series listed out of order still reads volume after volume.
-        let between: Vec<usize> = if fwd { (pos + 1..next).collect() } else { (next + 1..pos).rev().collect() };
-        if let Some(&at) = between.iter().find(|&&k| !in_series(items[k])) {
-            return Some((at, false));
-        }
-        return Some((next, false));
-    }
     for k in 1..n {
         let at = if fwd { (pos + k) % n } else { (pos + n - k) % n };
         if !in_series(items[at]) {
@@ -1459,13 +1451,10 @@ mod volume_tests {
         assert_eq!(step(&desc, 1, true), Some((0, false)));
         assert_eq!(step(&desc, 0, true), Some((2, true)));
         assert_eq!(step(&desc, 2, false), Some((0, true)), "back from the first: the last");
-        // A picture between two volumes in the list is shown on the way, not
-        // skipped: forward from v1 it came only after v2 and B's book went
-        // round to v1 again, so it never showed. After the last volume, the
-        // next item outside the series in list order.
+        // Another folder's book and a picture in the list: after the last
+        // volume, the next of them in list order.
         let mixed = ["/m/A/v1.cbz", "/m/A/pic.jpg", "/m/A/v2.cbz", "/m/B/x.cbz"];
-        assert_eq!(step(&mixed, 0, true), Some((1, false)), "the picture on the way to v2");
-        assert_eq!(step(&mixed, 2, false), Some((1, false)), "and on the way back to v1");
+        assert_eq!(step(&mixed, 0, true), Some((2, false)));
         assert_eq!(step(&mixed, 2, true), Some((3, false)), "B's book, not the picture before");
         assert_eq!(step(&mixed, 0, false), Some((3, true)), "back past v1: round to the end");
         let wrapped = ["/m/B/x.cbz", "/m/A/v1.cbz", "/m/A/v2.cbz"];
