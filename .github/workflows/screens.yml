@@ -251,8 +251,10 @@ jobs:
           # macOS failed now and then as if a key had come seconds late
           # (2026-12-18: bookresume, overwritten, sphere): every step's
           # timeline is kept, so the next failure shows when each key went
-          # out and when the window changed.
-          if [ "${RUNNER_OS}" = macOS ]; then args+=(--debug-steps); fi
+          # out and when the window changed. Windows too: a drag in the
+          # sphere spec came to rosier with one move at the screen's (0, 0),
+          # and the timeline shows where kago saw the pointer then.
+          if [ "${RUNNER_OS}" = macOS ] || [ "${RUNNER_OS}" = Windows ]; then args+=(--debug-steps); fi
           kago run "${args[@]}" "${specs[@]}"
 
       - name: Approve new images
