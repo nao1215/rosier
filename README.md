@@ -97,13 +97,13 @@ More from the same machine:
 |:--|:--|:--|:--|:--|:--|:--|
 | HEIC / HEIF photos | Yes | Yes (paid) | Yes | Yes | Yes | Yes |
 | HEVC (H.265) videos | Yes | Yes (paid) | Yes | ? | ? | Yes |
-| Comics (CBZ) read as a book | Yes | ? | ? | ? | ? | ? |
-| Comics in one vertical column | Yes | ? | ? | ? | ? | ? |
+| Comics (CBZ) read as a book | Yes | ? | ? | No | ? | No |
+| Comics in one vertical column | Yes | ? | ? | No | ? | No |
 | Pictures side by side | Yes | Yes | ? | Yes | Yes | Yes |
-| Several videos at once | Yes | ? | Yes | ? | ? | ? |
-| Picture in picture | Yes | Yes | Yes | ? | ? | ? |
+| Several videos at once | Yes | ? | Yes | Yes | ? | ? |
+| Picture in picture | Yes | Yes | Yes | No | ? | No |
 | Thumbnail library | Yes | Yes | ? | Yes | Yes | Yes |
-| Private mode | Yes | ? | ? | ? | ? | ? |
+| Private mode | Yes | ? | ? | No | ? | ? |
 | Edit and save | No | Yes | Yes | Yes | Yes | Yes |
 | Batch convert and rename | No | No | Yes | ? | Yes | Yes |
 | Print | No | Yes | Yes | Yes | Yes | Yes |
