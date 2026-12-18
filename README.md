@@ -91,6 +91,25 @@ More from the same machine:
 | Library | Sort by name, date taken, date modified or size, either way (click the button again); square tiles, or pictures kept in shape and packed into rows; favorites, stars (1 to 5), hidden folders and files, new files appear while it runs, drag and drop |
 | Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
 
+## Compared with other viewers
+
+| | rosier | [Photos](https://apps.microsoft.com/detail/9wzdncrfjbh4) | [Preview](https://support.apple.com/guide/preview/welcome/mac) | [Gwenview](https://apps.kde.org/gwenview/) | [IrfanView](https://www.irfanview.com/) | [XnView MP](https://www.xnview.com/en/xnviewmp/) |
+|:--|:--|:--|:--|:--|:--|:--|
+| HEIC / HEIF photos | Yes | Yes (paid) | Yes | Yes | Yes | Yes |
+| HEVC (H.265) videos | Yes | Yes (paid) | Yes | ? | ? | Yes |
+| Comics (CBZ) read as a book | Yes | ? | ? | ? | ? | ? |
+| Comics in one vertical column | Yes | ? | ? | ? | ? | ? |
+| Pictures side by side | Yes | Yes | ? | Yes | Yes | Yes |
+| Several videos at once | Yes | ? | Yes | ? | ? | ? |
+| Picture in picture | Yes | Yes | Yes | ? | ? | ? |
+| Thumbnail library | Yes | Yes | ? | Yes | Yes | Yes |
+| Private mode | Yes | ? | ? | ? | ? | ? |
+| Edit and save | No | Yes | Yes | Yes | Yes | Yes |
+| Batch convert and rename | No | No | Yes | ? | Yes | Yes |
+| Print | No | Yes | Yes | Yes | Yes | Yes |
+
+Checked in December 2026. ? means we found no clear answer. Photos is Windows 11's, with Media Player for videos; Preview is the Mac's, with QuickTime Player for videos. Photos opens HEIC photos and HEVC videos once the HEVC Video Extensions are bought in the Microsoft Store, unless the PC came with them. Gwenview opens HEIC where the distribution builds its image plugins with HEIF, and IrfanView with a free codec added.
+
 ## Install
 
 | OS | Install with | Other ways |
