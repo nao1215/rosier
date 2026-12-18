@@ -2885,6 +2885,43 @@ fn a_pan_drag_follows_the_pointer_over_the_filmstrip(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].drag.is_none()), "let go over the strip");
 }
 
+/// A move that comes in at a point outside the window in the middle of a
+/// drag is left out: on the Windows runner one came at the screen's (0, 0)
+/// while the pointer itself stayed on its path, and the turn or pan
+/// stopped at its limit on the way there did not come back on the way
+/// back. The drag goes on from the last point inside.
+#[gpui::test]
+fn regression_a_drag_leaves_out_a_move_outside_the_window(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    // A 180° view (V steps 360°, 180° 3D, 360° 3D, then 180°), turned
+    // right: a turn further right stops at the filmed half's edge.
+    h.keys("v v v v");
+    assert_eq!(h.read(|r| r.panes[0].sphere.map(|m| m.cover)), Some(crate::sphere::Cover::Half));
+    h.update(|r, cx| {
+        r.panes[0].sphere_view.yaw = 20.0;
+        cx.notify();
+    });
+    h.settle();
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    let (x, y) = (x0 + w / 2.0, y0 + ph / 2.0);
+    let left = Some(gpui::MouseButton::Left);
+    h.cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::none());
+    h.settle();
+    // Straight up, with one move at the window's corner on the way.
+    h.cx.simulate_mouse_down(point(px(x), px(y)), gpui::MouseButton::Left, Modifiers::none());
+    h.cx.simulate_mouse_move(point(px(x), px(y - 30.0)), left, Modifiers::none());
+    h.cx.simulate_mouse_move(point(px(-40.0), px(-40.0)), left, Modifiers::none());
+    h.cx.simulate_mouse_move(point(px(x), px(y - 150.0)), left, Modifiers::none());
+    h.settle();
+    let yaw = h.read(|r| r.panes[0].sphere_view.yaw);
+    assert!((yaw - 20.0).abs() < 1e-3, "a drag straight up does not turn sideways: yaw {yaw}");
+    assert!(h.read(|r| r.panes[0].sphere_view.pitch) < -3.0, "and it tilts");
+    h.cx.simulate_mouse_up(point(px(x), px(y - 150.0)), gpui::MouseButton::Left, Modifiers::none());
+    h.settle();
+}
+
 #[gpui::test]
 fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
