@@ -38,6 +38,7 @@ mod orient;
 mod pane;
 mod pip;
 mod pixels;
+mod pointer;
 mod render_images;
 mod session;
 mod sphere;
@@ -69,7 +70,7 @@ mod watch;
 
 use std::path::PathBuf;
 
-use gpui::{App, Application, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{App, Bounds, CursorHideMode, WindowBounds, WindowOptions, prelude::*, px, size};
 
 use app::Rosier;
 
@@ -248,11 +249,14 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     // The menu entry's program is gone (moved or deleted): point it here.
     std::thread::spawn(desktop::refresh);
     std::thread::spawn(thumb::remove_old_cache);
-    Application::new().with_assets(assets::Assets).run(move |cx: &mut App| {
+    let platform = gpui_platform::current_platform(false);
+    gpui::Application::with_platform(platform.clone()).with_assets(assets::Assets).run(move |cx: &mut App| {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         color_scheme::watch(cx);
+        pointer::init(platform, cx);
+        cx.set_cursor_hide_mode(CursorHideMode::Never);
         let bounds = Bounds::centered(None, size(px(1440.0), px(920.0)), cx);
-        cx.open_window(
+        let opening = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(ui::titlebar_options()),
@@ -265,7 +269,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 },
                 ..Default::default()
             },
-            |window, cx| {
+            move |window, cx| {
                 // gpui's Wayland windows leave out the title given above, so
                 // the task bar showed none.
                 window.set_window_title(i18n::t("app.title"));
@@ -278,15 +282,19 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                     cx.observe_window_appearance(window, |r, _, cx| r.system_scheme_changed(cx)).detach();
                     r
                 });
-                window.focus(&view.read(cx).focus);
+                let focus = view.read(cx).focus.clone();
+                window.focus(&focus, cx);
                 #[cfg(feature = "devtools")]
                 app::report_busy(&view, cx);
                 #[cfg(feature = "devtools")]
                 optrace::attach(cx);
                 view
             },
-        )
-        .expect("open window");
+        );
+        cx.spawn(async move |_| {
+            opening.await.expect("open window");
+        })
+        .detach();
         cx.activate(true);
     });
     Ok(0)

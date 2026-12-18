@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use gpui::{AnyElement, Context, MouseMoveEvent, div, img, prelude::*, px};
+use gpui::{AnyElement, Context, HoverListenerMode, MouseMoveEvent, div, img, prelude::*, px};
 
 use crate::app::Rosier;
 use crate::theme;
@@ -303,6 +303,7 @@ impl Rosier {
                             this.rest_on_strip_edge(edge);
                             cx.notify();
                         }))
+                        .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                         .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                             if !*hovered {
                                 this.strip_x = None;

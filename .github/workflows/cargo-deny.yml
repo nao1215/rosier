@@ -7,8 +7,8 @@ name: cargo-deny
 # schedule catches a newly published advisory against Cargo.lock as it is.
 #
 # Advisories that cannot be fixed from this repository (today: unmaintained
-# crates that only gpui 0.2.2 pulls in) go in deny.toml's [advisories] ignore,
-# one { id, reason } each, with why and when to remove it.
+# crates that gpui, image and rars pull in) go in deny.toml's [advisories]
+# ignore, one { id, reason } each, with why and when to remove it.
 
 on:
   workflow_dispatch:

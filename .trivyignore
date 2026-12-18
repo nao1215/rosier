@@ -1,8 +1,3 @@
-# grid 0.18 comes in through gpui 0.2.2 (taffy). The fix is in grid 1.0, which
-# needs a newer gpui that rosier cannot take yet. Grid::expand_rows is used for
-# CSS grid layout; rosier lays out its UI with flexbox only.
-CVE-2026-42199
-
 # .clusterfuzzlite/Dockerfile only compiles the fuzz targets inside CI and is
 # never run as a service: the OSS-Fuzz builder image expects root, and a
 # health check has nothing to watch.

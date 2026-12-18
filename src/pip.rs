@@ -10,8 +10,8 @@
 //! menu (Alt+F3 on many desktops).
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, MouseButton, ResizeEdge, Window, WindowBounds, WindowDecorations,
-    WindowHandle, WindowOptions, div, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Entity, HoverListenerMode, MouseButton, ResizeEdge, Task, Window, WindowBounds,
+    WindowDecorations, WindowHandle, WindowOptions, div, prelude::*, px, size,
 };
 
 use crate::app::{Rosier, controls_idle};
@@ -134,6 +134,9 @@ impl Render for PipView {
         }
 
         let show_bar = self.hovered && self.moved_at.elapsed() < controls_idle();
+        if self.hovered && !show_bar {
+            crate::pointer::hide(cx);
+        }
         let rosier = self.rosier.clone();
         let act = move |f: fn(&mut Rosier, usize, &mut Context<Rosier>)| {
             let rosier = rosier.clone();
@@ -243,7 +246,8 @@ impl Render for PipView {
                 let key = ev.keystroke.key.clone();
                 this.rosier.update(cx, |r, cx| r.pip_key(&key, cx));
             }))
-            .cursor(if show_bar || !self.hovered { gpui::CursorStyle::Arrow } else { gpui::CursorStyle::None })
+            .cursor(gpui::CursorStyle::Arrow)
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.hovered = *hovered;
                 this.moved_at = std::time::Instant::now();
@@ -290,44 +294,48 @@ impl Render for PipView {
 }
 
 /// Opens the PiP window showing `rosier`'s split view.
-pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Option<WindowHandle<PipView>> {
+pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Task<Option<WindowHandle<PipView>>> {
     let bounds = Bounds::centered(None, size(px(512.0), px(288.0)), cx);
-    let handle = cx
-        .open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                // No title bar: on Linux client-side decorations that we never
-                // draw; on macOS and Windows, which ignore those, a transparent
-                // title bar (macOS keeps its traffic lights over the picture).
-                // The title stays: KWin finds the window by it (pin_on_kde).
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some(TITLE.into()),
-                    appears_transparent: true,
-                    ..Default::default()
-                }),
-                window_decorations: Some(WindowDecorations::Client),
-                app_id: Some("rosier".into()),
-                window_min_size: Some(size(px(192.0), px(108.0))),
+    let opening = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            // No title bar: on Linux client-side decorations that we never
+            // draw; on macOS and Windows, which ignore those, a transparent
+            // title bar (macOS keeps its traffic lights over the picture).
+            // The title stays: KWin finds the window by it (pin_on_kde).
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some(TITLE.into()),
+                appears_transparent: true,
                 ..Default::default()
-            },
-            |window, cx| {
-                // gpui's Wayland windows leave out the title given above, and
-                // KWin finds this window by it (pin_on_kde): without it, PiP
-                // was not kept above the main window on KDE.
-                window.set_window_title(TITLE);
-                keep_above(window);
-                let view = cx.new(|cx| PipView::new(rosier, cx));
-                window.focus(&view.read(cx).focus);
-                view
-            },
-        )
-        .ok()?;
-    pin_on_kde();
-    #[cfg(target_os = "linux")]
-    if cx.compositor_name() == "X11" {
-        x11::keep_above();
-    }
-    Some(handle)
+            }),
+            window_decorations: Some(WindowDecorations::Client),
+            app_id: Some("rosier".into()),
+            window_min_size: Some(size(px(192.0), px(108.0))),
+            ..Default::default()
+        },
+        |window, cx| {
+            // gpui's Wayland windows leave out the title given above, and
+            // KWin finds this window by it (pin_on_kde): without it, PiP
+            // was not kept above the main window on KDE.
+            window.set_window_title(TITLE);
+            keep_above(window);
+            let view = cx.new(|cx| PipView::new(rosier, cx));
+            let focus = view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            view
+        },
+    );
+    cx.spawn(async move |cx| {
+        let handle = opening.await.ok()?;
+        pin_on_kde();
+        #[cfg(target_os = "linux")]
+        if cx.update(|cx| cx.compositor_name()) == "X11" {
+            x11::keep_above();
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = cx;
+        Some(handle)
+    })
 }
 
 /// Keeps the PiP window above the others on Windows and macOS: opened as a
