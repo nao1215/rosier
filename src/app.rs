@@ -1226,7 +1226,7 @@ impl Rosier {
                         let _ = c.execute_batch("BEGIN");
                         for (e, d) in &batch {
                             if let Some(d) = d {
-                                let _ = db::set_duration(c, e.id, *d);
+                                let _ = db::set_duration_if_unchanged(c, e.id, *d, e.size, e.mtime);
                             }
                         }
                         let _ = c.execute_batch("COMMIT");
@@ -1260,6 +1260,12 @@ impl Rosier {
     /// began), or None where reading failed.
     pub(crate) fn apply_probes(&mut self, batch: Vec<(Entry, Option<f64>)>, cx: &mut Context<Self>) {
         for (e, d) in batch {
+            // Replaced while it was read (a copy heard of half written):
+            // the answer is for the old file. The new one is read in turn.
+            let now = self.lib.find_id(e.id).map(|i| &self.lib.entries[i]);
+            if !now.is_some_and(|now| now.same_version(&e)) {
+                continue;
+            }
             match d {
                 Some(d) => self.lib.set_duration(e.id, d),
                 None => _ = self.probe_failed.insert(e.id),

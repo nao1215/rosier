@@ -635,6 +635,7 @@ pub fn watch(conn: &Connection) -> Result<HashMap<i64, Watch>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+#[cfg(test)]
 pub fn set_duration(conn: &Connection, item_id: i64, duration: f64) -> Result<()> {
     conn.execute(
         "INSERT INTO watch (item_id, duration) VALUES (?1, ?2)
@@ -642,6 +643,24 @@ pub fn set_duration(conn: &Connection, item_id: i64, duration: f64) -> Result<()
         params![item_id, duration],
     )?;
     Ok(())
+}
+
+/// `set_duration` for a length read from the file at `size` and `mtime`:
+/// kept only while the item is still that file. Returns whether it was kept.
+pub fn set_duration_if_unchanged(
+    conn: &Connection,
+    item_id: i64,
+    duration: f64,
+    size: u64,
+    mtime: u64,
+) -> Result<bool> {
+    let n = conn.execute(
+        "INSERT INTO watch (item_id, duration) SELECT ?1, ?2 WHERE EXISTS \
+         (SELECT 1 FROM item WHERE id = ?1 AND size = ?3 AND mtime = ?4) \
+         ON CONFLICT(item_id) DO UPDATE SET duration = excluded.duration",
+        params![item_id, duration, size as i64, mtime as i64],
+    )?;
+    Ok(n > 0)
 }
 
 /// Saves where the user is in a video (0 once it was watched to the end).
