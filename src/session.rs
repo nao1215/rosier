@@ -20,6 +20,7 @@ pub struct Session {
     /// The grid keeps pictures in shape, packed into rows.
     pub justified: bool,
     pub sidebar: bool,
+    pub sidebar_w: f32,
     /// Pictures cross-fade into the next one.
     pub fade: bool,
     /// Zooming or panning one pane does the same in the others.
@@ -90,6 +91,7 @@ impl Session {
             put("justified", "1");
         }
         put("sidebar", if self.sidebar { "1" } else { "0" });
+        put("sidebar-width", &self.sidebar_w.round().to_string());
         put("fade", if self.fade { "1" } else { "0" });
         if self.sync_view {
             put("sync-view", "1");
@@ -176,6 +178,7 @@ impl Session {
                 ("tile", v) => s.tile_size = v.parse().unwrap_or(s.tile_size),
                 ("justified", v) => s.justified = v == "1",
                 ("sidebar", v) => s.sidebar = v == "1",
+                ("sidebar-width", v) => s.sidebar_w = v.parse().unwrap_or(s.sidebar_w),
                 ("fade", v) => s.fade = v == "1",
                 ("sync-view", v) => s.sync_view = v == "1",
                 ("crop-margins", v) => s.crop_margins = v == "1",
@@ -285,6 +288,7 @@ mod tests {
             tile_size: 180.0,
             justified: false,
             sidebar: true,
+            sidebar_w: 240.0,
             fade: true,
             sync_view: false,
             crop_margins: false,
@@ -339,6 +343,7 @@ mod tests {
             tile_size: 240.0,
             justified: true,
             sidebar: false,
+            sidebar_w: 320.0,
             fade: false,
             sync_view: true,
             crop_margins: true,

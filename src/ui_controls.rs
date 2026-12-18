@@ -934,13 +934,14 @@ impl Rosier {
     }
 }
 
-/// Follows a drag held on a slider or an A-B mark over the whole window, so
-/// one that strays off it, or past its end, still sets it. Listening on
-/// every frame, and asking at each move whether it is `held`, also catches
-/// moves that come before the next frame. `on_move` gets where the pointer
-/// is while the left button is down; `on_release` runs once when it is let
-/// go (a button up, or a move with no button down).
-fn follow_drag(
+/// Follows a drag held on a slider, an A-B mark or the sidebar's edge over
+/// the whole window, so one that strays off it, or past its end, still sets
+/// it. Listening on every frame, and asking at each move whether it is
+/// `held`, also catches moves that come before the next frame. `on_move`
+/// gets where the pointer is while the left button is down; `on_release`
+/// runs once when it is let go (a button up, or a move with no button
+/// down), after `slider_held` is cleared.
+pub(crate) fn follow_drag(
     window: &mut gpui::Window,
     view: gpui::WeakEntity<Rosier>,
     held: impl Fn(&Rosier) -> bool + Clone + 'static,
