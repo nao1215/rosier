@@ -115,6 +115,18 @@ pub fn scrim_light() -> Rgba {
 /// Gap between floating panels and the window edge.
 pub const GUTTER: f32 = 8.0;
 pub const SIDEBAR_W: f32 = 240.0;
+/// How narrow and how wide the sidebar can be dragged.
+pub const SIDEBAR_MIN: f32 = 200.0;
+pub const SIDEBAR_MAX: f32 = 520.0;
+/// The grid width a narrow window keeps by taking dragged width back from
+/// the sidebar.
+pub const GRID_MIN_W: f32 = 240.0;
+
+/// The sidebar's width in a window `window_w` wide: the width set, less what
+/// the grid needs in a narrow window, but never under the default width.
+pub fn sidebar_fit(set: f32, window_w: f32) -> f32 {
+    set.min((window_w - 3.0 * GUTTER - GRID_MIN_W).max(SIDEBAR_W))
+}
 pub const TOOLBAR_H: f32 = 52.0;
 pub const STATUS_H: f32 = 32.0;
 pub const GRID_PAD: f32 = 12.0;

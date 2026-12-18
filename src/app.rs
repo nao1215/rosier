@@ -285,6 +285,12 @@ pub struct Rosier {
     pub(crate) confirm_remove: Option<i64>,
     /// Whether the library sidebar is shown (Ctrl+B).
     pub(crate) sidebar_visible: bool,
+    pub(crate) sidebar_w: f32,
+    /// The width drawn in the window's current size (`theme::sidebar_fit`).
+    pub(crate) sidebar_shown: f32,
+    /// While the sidebar's edge is dragged: where the pointer went down and
+    /// the width then.
+    pub(crate) sidebar_drag: Option<(f32, f32)>,
     /// Dates taken are being read in the background.
     reading_taken: bool,
     /// Slideshow pictures cross-fade into the next one (a toggle in the
@@ -513,6 +519,9 @@ impl Rosier {
             help_scroll: gpui::ScrollHandle::new(),
             confirm_remove: None,
             sidebar_visible: true,
+            sidebar_w: theme::SIDEBAR_W,
+            sidebar_shown: theme::SIDEBAR_W,
+            sidebar_drag: None,
             fade: true,
             show_info: false,
             show_clipping: false,
@@ -632,6 +641,7 @@ impl Rosier {
             tile_size: self.tile_size,
             justified: self.justified,
             sidebar: self.sidebar_visible,
+            sidebar_w: self.sidebar_w,
             fade: self.fade,
             sync_view: self.sync_view,
             crop_margins: self.crop_margins,
@@ -691,6 +701,7 @@ impl Rosier {
         self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
         self.justified = s.justified;
         self.sidebar_visible = s.sidebar;
+        self.sidebar_w = s.sidebar_w.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
         self.fade = s.fade;
         self.sync_view = s.sync_view;
         self.crop_margins = s.crop_margins;
@@ -1710,6 +1721,14 @@ impl Rosier {
         self.resize_anchor = self.anchor_at(x, y);
         self.tile_size = (self.tile_size * step).clamp(theme::TILE_MIN, theme::TILE_MAX);
         self.rows_dirty = true;
+    }
+
+    /// Keeps the tile at the grid's top left in place when the rows are next
+    /// built again.
+    pub(crate) fn anchor_top_left(&mut self) {
+        if self.resize_anchor.is_none() {
+            self.resize_anchor = self.anchor_at(theme::GRID_PAD, 0.0);
+        }
     }
 
     pub(crate) fn add_folders(&mut self, cx: &mut Context<Self>) {
