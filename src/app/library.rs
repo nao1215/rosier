@@ -152,6 +152,9 @@ impl Rosier {
                         // Edited files: their date taken is read again, and
                         // a video's length too; where the user stopped in
                         // it and its watch profile belonged to the old one.
+                        if !total.changed_ids.is_empty() {
+                            log::info!("rescan: {} file(s) changed", total.changed_ids.len());
+                        }
                         for id in &total.changed_ids {
                             // Its thumbnails too: one rewritten within the
                             // same second at the same size has the same

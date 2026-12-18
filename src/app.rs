@@ -1162,6 +1162,7 @@ impl Rosier {
     /// have one yet, for the tiles.
     fn probe_durations(&mut self, cx: &mut Context<Self>) {
         if self.probing {
+            log::info!("lengths: a read is under way, the rest wait for it");
             return;
         }
         let todo: Vec<Entry> =
@@ -1169,6 +1170,7 @@ impl Rosier {
         if todo.is_empty() {
             return;
         }
+        log::info!("lengths: reading {} video(s)", todo.len());
         self.probing = true;
         let path = self.db_path.clone();
         let queue = Arc::new(std::sync::Mutex::new(todo.into_iter().collect::<std::collections::VecDeque<_>>()));
@@ -1264,8 +1266,10 @@ impl Rosier {
             // the answer is for the old file. The new one is read in turn.
             let now = self.lib.find_id(e.id).map(|i| &self.lib.entries[i]);
             if !now.is_some_and(|now| now.same_version(&e)) {
+                log::info!("lengths: {} changed while read, answer {d:?} left out", e.path.display());
                 continue;
             }
+            log::info!("lengths: {} is {d:?}", e.path.display());
             match d {
                 Some(d) => self.lib.set_duration(e.id, d),
                 None => _ = self.probe_failed.insert(e.id),

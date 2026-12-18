@@ -22,8 +22,9 @@ app:
     ROSIER_CONTROLS_IDLE_MS: '6000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
-    # Why a video's length could not be read, in the log a failure keeps.
-    RUST_LOG: rosier=warn
+    # How the lengths were read (and why one could not be), in the log a
+    # failure keeps: macOS once never showed the new clip's length.
+    RUST_LOG: rosier=info
   fixtures:
     - path: data/session
       content: ''
