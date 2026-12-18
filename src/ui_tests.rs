@@ -3056,8 +3056,11 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     h.keys("enter");
     let dur = h.wait_for(|r| Some(r.panes[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
     let note = |h: &mut Harness| h.read(|r| r.position_note(0)).unwrap_or_default();
+    // The whole video, by the longer of mpv's length and the one last
+    // noted: a seek to the end, clamped to the latter, is not past B.
+    let whole = |r: &Rosier| Some((0.0, r.panes[0].time.1.max(r.panes[0].video.as_ref().unwrap().status().1)));
     h.update(|r, cx| r.toggle_ab(0, cx));
-    assert_eq!(h.read(|r| r.panes[0].ab), Some((0.0, dur)), "over the whole video");
+    assert_eq!(h.read(|r| r.panes[0].ab), h.read(whole), "over the whole video");
     assert_eq!(note(&mut h), "Drag A and B on the seek bar to set the loop");
     // A dragged in to a quarter, B to three quarters.
     h.update(|r, cx| {
@@ -3089,7 +3092,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     assert_eq!(h.read(|r| r.panes[0].ab), None, "ended past B");
     h.update(|r, cx| r.toggle_ab(0, cx));
     h.update(|r, _| r.seek_pane_by(0, dur));
-    assert_eq!(h.read(|r| r.panes[0].ab), Some((0.0, dur)), "the end is not past a B at the end");
+    assert_eq!(h.read(|r| r.panes[0].ab), h.read(whole), "the end is not past a B at the end");
     h.update(|r, cx| r.toggle_ab(0, cx));
     // A loop on, then another item: none.
     h.update(|r, cx| r.toggle_ab(0, cx));
