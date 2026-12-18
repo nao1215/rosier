@@ -113,6 +113,8 @@ impl Harness {
     }
 
     fn open_in(cx: &mut TestAppContext, dir: TempDir, initial: Vec<PathBuf>) -> Self {
+        // rosier's own threads schedule gpui work, which the test scheduler otherwise flags.
+        cx.executor().allow_parking();
         let db_path = dir.0.join("data/rosier.db");
         let window = cx.add_window(|_, cx| {
             let mut r = Rosier::new(db_path, initial, None, cx);
@@ -121,7 +123,10 @@ impl Harness {
         });
         let view = window.root(cx).unwrap();
         let mut vcx = VisualTestContext::from_window(window.into(), cx);
-        vcx.update(|window, cx| window.focus(&view.read(cx).focus));
+        vcx.update(|window, cx| {
+            let focus = view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
         let mut h = Harness { view, cx: vcx, _dir: dir };
         h.settle();
         h
@@ -864,11 +869,12 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
     let at = point(px(80.0), px(300.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     for _ in 0..5 {
-        h.cx.simulate_event(gpui::ScrollWheelEvent {
+        h.cx.simulate_event(gpui::ScrollEvent {
             position: at,
             delta: gpui::ScrollDelta::Lines(point(0.0, -3.0)),
             modifiers: Modifiers::none(),
             touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         });
     }
     h.settle();
@@ -889,7 +895,7 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
 fn the_scheme_button_cycles_and_the_session_keeps_the_choice(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     // Its place in the status bar depends on the width of the sort buttons' text.
-    let button = |h: &mut Harness| h.cx.debug_bounds("scheme-toggle").expect("the button is drawn").center();
+    let button = |h: &mut Harness| h.read(|r| r.test_scheme_button.get()).expect("the button is drawn").center();
     let session = h.read(|r| crate::session::file(&r.db_path));
     let scheme_line =
         || std::fs::read_to_string(&session).unwrap().lines().find(|l| l.starts_with("scheme ")).map(str::to_owned);
@@ -1200,11 +1206,12 @@ fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
     let at = point(px(600.0), px(300.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     for _ in 0..20 {
-        h.cx.simulate_event(gpui::ScrollWheelEvent {
+        h.cx.simulate_event(gpui::ScrollEvent {
             position: at,
             delta: gpui::ScrollDelta::Lines(point(0.0, -3.0)),
             modifiers: Modifiers::none(),
             touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         });
         h.settle();
     }
@@ -1221,11 +1228,12 @@ fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
     // from the last tile selected at the top.
     h.keys("home");
     for _ in 0..20 {
-        h.cx.simulate_event(gpui::ScrollWheelEvent {
+        h.cx.simulate_event(gpui::ScrollEvent {
             position: at,
             delta: gpui::ScrollDelta::Lines(point(0.0, -3.0)),
             modifiers: Modifiers::none(),
             touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         });
         h.settle();
     }
@@ -1497,11 +1505,12 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
     let first = h.read(|r| r.panes[0].current());
     let at = point(px(200.0), px(200.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
-    let wheel = |y: f32, modifiers| gpui::ScrollWheelEvent {
+    let wheel = |y: f32, modifiers| gpui::ScrollEvent {
         position: at,
         delta: gpui::ScrollDelta::Lines(point(0.0, y)),
         modifiers,
         touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
     };
     // Down: the next item; up: back again.
     h.cx.simulate_event(wheel(-1.0, Modifiers::none()));
@@ -1523,7 +1532,7 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
     let ((x, y, w, hgt), titlebar) = h.read(|r| (r.panes[0].rect, r.titlebar_h));
     let center = point(px(x + w / 2.0), px(titlebar + y + hgt / 2.0));
     h.cx.simulate_mouse_move(center, None, Modifiers::none());
-    h.cx.simulate_event(gpui::ScrollWheelEvent { position: center, ..wheel(1.0, Modifiers::control()) });
+    h.cx.simulate_event(gpui::ScrollEvent { position: center, ..wheel(1.0, Modifiers::control()) });
     h.settle();
     assert_eq!(h.read(|r| r.panes[0].pan), (0.0, 0.0));
 }
@@ -1543,11 +1552,12 @@ fn the_wheel_focuses_the_pane_it_moves(cx: &mut TestAppContext) {
     let at = point(px(x + w / 2.0), px(y + hgt / 2.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     let before = h.read(|r| (r.panes[0].current(), r.panes[1].current()));
-    h.cx.simulate_event(gpui::ScrollWheelEvent {
+    h.cx.simulate_event(gpui::ScrollEvent {
         position: at,
         delta: gpui::ScrollDelta::Lines(point(0.0, -1.0)),
         modifiers: Modifiers::none(),
         touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
     });
     h.settle();
     assert_eq!(h.read(|r| r.focused), 1);
@@ -2948,6 +2958,22 @@ fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
     h.cx.simulate_click(point(px(200.0), px(200.0)), Modifiers::none());
     h.settle();
     assert_eq!(h.read(|r| r.focused), 0);
+}
+
+/// A key pressed with the pointer resting over the picture leaves the
+/// controls up: the pointer is still over the pane.
+#[gpui::test]
+fn a_key_leaves_the_controls_under_the_pointer(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    h.cx.simulate_mouse_move(point(px(x0 + w / 4.0), px(y0 + ph / 2.0)), None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.controls_visible(0)));
+    h.keys("i");
+    assert_eq!(h.read(|r| r.hover_pane), Some(0));
+    assert!(h.read(|r| r.controls_visible(0)));
 }
 
 /// The volume over the speaker keeps the controls up while it is open, and

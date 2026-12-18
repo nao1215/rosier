@@ -59,6 +59,7 @@ pub fn glass(radius: f32) -> Div {
             offset: gpui::point(px(0.0), px(8.0)),
             blur_radius: px(24.0),
             spread_radius: px(0.0),
+            inset: false,
         }],
     )
 }
@@ -101,6 +102,7 @@ pub fn media_glass(blur: Option<std::sync::Arc<gpui::RenderImage>>, shape: Glass
             offset: gpui::point(px(0.0), px(8.0)),
             blur_radius: px(24.0),
             spread_radius: px(0.0),
+            inset: false,
         }])
         // Fill the whole surface; contain would leave a band in the middle.
         .children(blur.map(|g| {
@@ -302,7 +304,7 @@ pub fn titlebar(
         .child(div().w(px(SIDE_W)))
         .child(
             div()
-                .flex_grow()
+                .flex_grow_1()
                 .flex()
                 .justify_center()
                 .text_sm()
