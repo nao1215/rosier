@@ -100,7 +100,7 @@ fn group(title: Option<&'static str>, rows: Rows) -> gpui::Div {
                 .child(
                     div().w(px(128.0)).flex_none().flex().flex_row().gap_1().children(keys.iter().map(|k| keycap(k))),
                 )
-                .child(div().flex_grow().min_w_0().text_sm().text_color(theme::text_dim()).child(t(label)))
+                .child(div().flex_grow_1().min_w_0().text_sm().text_color(theme::text_dim()).child(t(label)))
         }))
 }
 
@@ -156,7 +156,7 @@ impl Rosier {
     /// Returns whether `key` is one of them.
     pub(crate) fn scroll_help(&mut self, key: &str) -> bool {
         let handle = &self.help_scroll;
-        let max = f32::from(handle.max_offset().height);
+        let max = f32::from(handle.max_offset().y);
         let page = (f32::from(handle.bounds().size.height) * 0.85).max(LINE);
         let y = -f32::from(handle.offset().y);
         let to = match key {

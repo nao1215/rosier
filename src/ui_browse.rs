@@ -1,8 +1,8 @@
 //! The library browser: sidebar, toolbar, grid of tiles, status bar.
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, MouseButton, SharedString, Transformation, Window, div, img, list,
-    percentage, prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, HoverListenerMode, MouseButton, SharedString, Transformation, Window, div,
+    img, list, percentage, prelude::*, px,
 };
 
 use crate::app::Rosier;
@@ -77,7 +77,7 @@ impl Rosier {
         let view = cx.entity();
         let grid: AnyElement = if self.loaded && self.shown.is_empty() && !self.indexing {
             div()
-                .flex_grow()
+                .flex_grow_1()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -88,7 +88,7 @@ impl Rosier {
             let zoom_view = cx.entity().downgrade();
             div()
                 .relative()
-                .flex_grow()
+                .flex_grow_1()
                 .flex()
                 .flex_col()
                 // Inset from the panel's rounded corners: gpui clips to the
@@ -99,7 +99,7 @@ impl Rosier {
                     list(self.list.clone(), move |ix, _window, app| {
                         view.update(app, |this, cx| this.render_row(ix, cx))
                     })
-                    .flex_grow(),
+                    .flex_grow_1(),
                 )
                 .children(self.scrollbar(cx))
                 // Ctrl + wheel resizes tiles. Caught in the capture phase so
@@ -108,7 +108,7 @@ impl Rosier {
                     gpui::canvas(
                         |_, _, _| {},
                         move |bounds, _, window, _| {
-                            window.on_mouse_event(move |ev: &gpui::ScrollWheelEvent, phase, _window, app| {
+                            window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, _window, app| {
                                 if phase != gpui::DispatchPhase::Capture
                                     || !ev.modifiers.control
                                     || !bounds.contains(&ev.position)
@@ -153,7 +153,7 @@ impl Rosier {
                 .border_color(theme::line())
                 .text_sm()
                 .child(icon(Icon::Pip, 16.0, theme::accent()))
-                .child(div().flex_grow().child(t("grid.pip_banner")))
+                .child(div().flex_grow_1().child(t("grid.pip_banner")))
                 .child(segmented().children((0..self.panes.len()).map(|k| {
                     segment(("pip-target", k), self.focused == k).h(px(22.0)).child((k + 1).to_string()).on_click(
                         cx.listener(move |this, _, _, cx| {
@@ -175,7 +175,7 @@ impl Rosier {
                 .bg(theme::accent_soft())
                 .text_sm()
                 .child(icon(Icon::Split4, 16.0, theme::accent()))
-                .child(div().flex_grow().child(tf("grid.pick_banner", &[("n", (ix + 1).to_string())])))
+                .child(div().flex_grow_1().child(tf("grid.pick_banner", &[("n", (ix + 1).to_string())])))
                 .child(
                     button("pick-cancel")
                         .child(t("grid.pick_cancel"))
@@ -184,7 +184,7 @@ impl Rosier {
         });
 
         let grid_panel = div()
-            .flex_grow()
+            .flex_grow_1()
             .min_h_0()
             .flex()
             .flex_col()
@@ -210,7 +210,7 @@ impl Rosier {
                     .gap(px(theme::GUTTER))
                     .p(px(theme::GUTTER))
                     .when(self.sidebar_visible, |d| d.child(self.render_sidebar(cx)))
-                    .child(div().flex_grow().min_w_0().h_full().flex().flex_col().child(grid_panel))
+                    .child(div().flex_grow_1().min_w_0().h_full().flex().flex_col().child(grid_panel))
                     .when(self.sidebar_visible, |d| d.child(self.render_sidebar_edge(cx))),
             )
             .into_any_element()
@@ -326,12 +326,12 @@ impl Rosier {
                 .child(match path {
                     Some(path) => div()
                         .id("name")
-                        .flex_grow()
+                        .flex_grow_1()
                         .truncate()
                         .tooltip(crate::ui::tip(path))
                         .child(label)
                         .into_any_element(),
-                    None => div().flex_grow().truncate().child(label).into_any_element(),
+                    None => div().flex_grow_1().truncate().child(label).into_any_element(),
                 })
                 .child(count_el)
         };
@@ -461,7 +461,7 @@ impl Rosier {
                         .text_xs()
                         .text_color(theme::danger())
                         .child(div().flex_none().pt(px(1.0)).child(icon(Icon::Info, 12.0, theme::danger())))
-                        .child(div().flex_grow().min_w_0().child(issue.text()))
+                        .child(div().flex_grow_1().min_w_0().child(issue.text()))
                         .into_any_element(),
                 );
             }
@@ -572,7 +572,7 @@ impl Rosier {
                         .text_xs()
                         .text_color(theme::text_faint())
                         .child(icon(Icon::Folder, 14.0, theme::text_faint()))
-                        .child(div().flex_grow().truncate().line_through().child(name))
+                        .child(div().flex_grow_1().truncate().line_through().child(name))
                         .child(
                             div()
                                 .id(("side-show", k))
@@ -609,7 +609,7 @@ impl Rosier {
             .child(
                 div()
                     .id("sidebar-scroll")
-                    .flex_grow()
+                    .flex_grow_1()
                     .overflow_y_scroll()
                     .track_scroll(&self.sidebar_scroll)
                     .pb_2()
@@ -627,8 +627,8 @@ impl Rosier {
                         // It gives up its width first in a narrow sidebar (its
                         // label shortens), so the buttons after it stay inside.
                         button("side-add")
-                            .flex_grow()
-                            .flex_shrink()
+                            .flex_grow_1()
+                            .flex_shrink_1()
                             .min_w_0()
                             .justify_start()
                             .child(icon(Icon::Plus, 16.0, theme::text_dim()))
@@ -711,7 +711,7 @@ impl Rosier {
                             )
                             .child(
                                 div()
-                                    .flex_grow()
+                                    .flex_grow_1()
                                     .min_w_0()
                                     .truncate()
                                     .text_color(if on { theme::text() } else { theme::text_dim() })
@@ -742,7 +742,7 @@ impl Rosier {
                             )
                             .child(
                                 div()
-                                    .flex_grow()
+                                    .flex_grow_1()
                                     .text_color(if i_on { theme::text() } else { theme::text_dim() })
                                     .child(*name),
                             )
@@ -872,7 +872,6 @@ impl Rosier {
             Some(false) => (Icon::Moon, "tip.scheme.dark"),
         };
         let scheme = button("scheme-toggle")
-            .debug_selector(|| "scheme-toggle".into())
             .tooltip(crate::ui::tip(t(scheme_tip)))
             .h(px(24.0))
             .px_2()
@@ -881,6 +880,13 @@ impl Rosier {
                 this.scheme_choice = theme::next_scheme(this.scheme_choice);
                 cx.notify();
             }));
+        #[cfg(test)]
+        let scheme = {
+            let drawn = self.test_scheme_button.clone();
+            scheme.relative().child(
+                gpui::canvas(move |bounds, _, _| drawn.set(Some(bounds)), |_, _, _, _| {}).absolute().size_full(),
+            )
+        };
         let range = theme::TILE_MAX - theme::TILE_MIN;
         let size_ctl = div()
             .flex()
@@ -918,8 +924,8 @@ impl Rosier {
             .child(toggle)
             .child(title)
             // A long file name gives way (cut with "…"), not the controls.
-            .child(div().flex_shrink().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
-            .child(div().flex_grow())
+            .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
+            .child(div().flex_grow_1())
             // Left of the sort buttons, so those and the slider keep their
             // places.
             .children(subfolders_ctl)
@@ -1301,14 +1307,16 @@ impl Rosier {
                     .child(div().size_full().border_1().border_color(gpui::rgba(0x00000080)))
             }))
             .when(entry.kind == Kind::Video, |d| {
-                d.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    let side_px = (side * 2.0).min(640.0) as u32;
-                    if *hovered {
-                        this.hover_tile(Some(i), side_px, cx);
-                    } else if this.tile_hovered == Some(i) {
-                        this.hover_tile(None, 0, cx);
-                    }
-                }))
+                d.hover_listener_mode(HoverListenerMode::InputModalityIndependent).on_hover(cx.listener(
+                    move |this, hovered: &bool, _, cx| {
+                        let side_px = (side * 2.0).min(640.0) as u32;
+                        if *hovered {
+                            this.hover_tile(Some(i), side_px, cx);
+                        } else if this.tile_hovered == Some(i) {
+                            this.hover_tile(None, 0, cx);
+                        }
+                    },
+                ))
             })
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 // Click plays the file in the pane being picked for, or else

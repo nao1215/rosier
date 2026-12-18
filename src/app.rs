@@ -95,7 +95,7 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
             if quit.exists() {
-                let _ = cx.update(|cx| cx.quit());
+                cx.update(|cx| cx.quit());
                 return;
             }
             // The note of where a step landed counts too: a screenshot is
@@ -218,6 +218,9 @@ pub struct Rosier {
     pub(crate) test_seek_requests: usize,
     #[cfg(test)]
     pub(crate) test_gates: HashMap<&'static str, async_channel::Receiver<()>>,
+    /// Where the appearance button was last drawn.
+    #[cfg(test)]
+    pub(crate) test_scheme_button: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     pub(crate) db_path: PathBuf,
     /// Stars, favorites and hidden files to save, in the order given.
     marks: async_channel::Sender<Mark>,
@@ -369,6 +372,8 @@ pub struct Rosier {
     pub(crate) main_window: Option<gpui::AnyWindowHandle>,
     /// The picture-in-picture window, if one is open.
     pub(crate) pip: Option<gpui::WindowHandle<pip::PipView>>,
+    /// A PiP window is being opened.
+    pip_opening: bool,
     /// Folders a drop added to the library in private mode, forgotten when
     /// rosier quits.
     private_sources: Vec<PathBuf>,
@@ -505,6 +510,8 @@ impl Rosier {
             test_seek_requests: 0,
             #[cfg(test)]
             test_gates: HashMap::new(),
+            #[cfg(test)]
+            test_scheme_button: Default::default(),
             db_path,
             marks,
             save_error: None,
@@ -580,6 +587,7 @@ impl Rosier {
             register_app: true,
             main_window: None,
             pip: None,
+            pip_opening: false,
             private_sources: Vec::new(),
             hover_pane: None,
             wheel_rest: 0.0,
@@ -2831,6 +2839,9 @@ impl Rosier {
     /// Opens (or closes) picture in picture: the split view in a small,
     /// chrome-less window kept above others.
     pub(crate) fn toggle_pip(&mut self, cx: &mut Context<Self>) {
+        if self.pip_opening {
+            return;
+        }
         // Opening or closing a window from inside this update would make the
         // PiP view read Rosier while it is still borrowed (gpui panics), so
         // both happen after the current update finishes.
@@ -2844,15 +2855,22 @@ impl Rosier {
         if self.panes.iter().all(|p| p.source.is_none()) {
             return;
         }
+        self.pip_opening = true;
         let me = cx.entity();
         cx.defer(move |app| {
-            if let Some(handle) = pip::open(me.clone(), app) {
-                me.update(app, |this, cx| {
-                    this.pip = Some(handle);
-                    this.resume_videos();
-                    cx.notify();
+            let opening = pip::open(me.clone(), app);
+            app.spawn(async move |cx| {
+                let opened = opening.await;
+                me.update(cx, |this, cx| {
+                    this.pip_opening = false;
+                    if let Some(handle) = opened {
+                        this.pip = Some(handle);
+                        this.resume_videos();
+                        cx.notify();
+                    }
                 });
-            }
+            })
+            .detach();
         });
     }
 
@@ -3098,7 +3116,7 @@ impl Render for Rosier {
             .child(
                 div()
                     .relative()
-                    .flex_grow()
+                    .flex_grow_1()
                     .min_h_0()
                     .child(body)
                     .children(alert)

@@ -77,7 +77,10 @@ pub fn attach(cx: &mut gpui::App) {
     if !enabled() {
         return;
     }
-    cx.intercept_keystrokes(|ev, window, _| input(format!("key:{}", ev.keystroke), window)).detach();
+    cx.intercept_keystrokes(|ev, window, cx| {
+        input(format!("key:{}", ev.keystroke.display(cx.platform_info().os)), window)
+    })
+    .detach();
 }
 
 /// Painted before the body: capture listeners see even consumed input.
@@ -108,7 +111,7 @@ pub fn input_layer() -> gpui::AnyElement {
                     window.refresh();
                 }
             });
-            window.on_mouse_event(|ev: &gpui::ScrollWheelEvent, phase, window, _| {
+            window.on_mouse_event(|ev: &gpui::ScrollEvent, phase, window, _| {
                 if phase == DispatchPhase::Capture {
                     input(format!("wheel:{:?}", ev.delta), window);
                 }

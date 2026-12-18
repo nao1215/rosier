@@ -6,8 +6,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AnimationExt, AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, SharedString,
-    canvas, div, img, prelude::*, px,
+    AnimationExt, AnyElement, Bounds, Context, HoverListenerMode, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+    SharedString, canvas, div, img, prelude::*, px,
 };
 
 use crate::app::Rosier;
@@ -124,6 +124,7 @@ impl Rosier {
             .items_center()
             .px_1()
             .h(px(24.0))
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             // Opens under the pointer; moving on to anything else over the
             // pane closes it (see pointer_moved).
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -168,6 +169,7 @@ impl Rosier {
                     15.0,
                     if lit { theme::star() } else { gpui::rgba(0xffffffa0) },
                 ))
+                .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                     if *hovered {
                         this.star_hover = Some(n);
@@ -433,6 +435,7 @@ impl Rosier {
                     // Moving over it is not moving over the pane, which would
                     // close the volume (see pointer_moved).
                     .occlude()
+                    .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         // Not under an open menu of the bar, which would cover it.
                         let menu = [this.track_menu, this.speed_menu, this.bar_more].contains(&Some(ix));
@@ -441,7 +444,7 @@ impl Rosier {
                             cx.notify();
                         }
                     }))
-                    .on_scroll_wheel(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
+                    .on_scroll(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
                     .child(
                         toggle_btn(
                             format!("mute-{ix}").into(),
@@ -508,6 +511,7 @@ impl Rosier {
             // Clicks on the bar stay on it: two quick clicks on a button were
             // a double click on the pane under it, which goes full screen.
             .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered {
                     this.bar_hover = Some(ix);
@@ -566,7 +570,7 @@ impl Rosier {
         div()
             .id(("seek-wrap", ix))
             .relative()
-            .flex_grow()
+            .flex_grow_1()
             .min_w(px(40.0))
             .mx_1()
             .child(canvas(move |b, _, _| b1.set(b), |_, _, _, _| {}).absolute().size_full())
@@ -589,13 +593,14 @@ impl Rosier {
                 }
                 this.hover_seek(ix, Some(at(ev.position.x)), cx);
             }))
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if !*hovered {
                     this.hover_seek(ix, None, cx);
                 }
             }))
             // Wheel over the seek bar: 5 s forward (up) or back (down).
-            .on_scroll_wheel(cx.listener(move |this, ev: &gpui::ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
                 cx.stop_propagation();
                 let n = notches(&mut this.wheel_rest, &ev.delta);
                 if n != 0 {
@@ -742,7 +747,7 @@ impl Rosier {
             .py(px(12.0))
             .flex()
             .justify_center()
-            .on_scroll_wheel(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
+            .on_scroll(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
             .child(self.slider_along(
                 format!("vol-{ix}").into(),
                 self.panes[ix].volume / MAX_VOLUME,
@@ -756,7 +761,7 @@ impl Rosier {
     }
 
     /// The wheel over the speaker or its volume: louder (up) or quieter by 5.
-    fn wheel_volume(&mut self, ix: usize, ev: &gpui::ScrollWheelEvent, cx: &mut Context<Self>) {
+    fn wheel_volume(&mut self, ix: usize, ev: &gpui::ScrollEvent, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let n = notches(&mut self.wheel_rest, &ev.delta);
         if n != 0 {

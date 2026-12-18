@@ -27,7 +27,8 @@ async-channel = "2.5.0"
 env_logger = "0.11.12"
 fast_image_resize = "6.2.0"
 fluent-bundle = "0.16.0"
-gpui = "0.2.2"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 image = "0.25.10"
 jwalk = "0.9.0"
 libloading = "0.9.1"
@@ -43,11 +44,7 @@ sys-locale = "0.3.2"
 # shipped binaries need no libturbojpeg on the user's system.
 turbojpeg-sys = { version = "1.2.0", default-features = false, features = ["cmake", "pkg-config"], optional = true }
 unic-langid = "0.9.6"
-# gpui 0.2.2 does not build with libc 0.2.190 or newer (or the mio that
-# needs it). `cargo install` ignores Cargo.lock unless given --locked, so the
-# versions are pinned here too.
-libc = "=0.2.189"
-mio = "=1.2.4"
+libc = "0.2.189"
 notify = "9"
 resvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts"] }
 libwebp-sys = "0.14"
@@ -95,7 +92,7 @@ devtools = []
 winresource = "0.1.34"
 
 [dev-dependencies]
-gpui = { version = "0.2.2", features = ["test-support"] }
+gpui = { version = "0.3.0", features = ["test-support"] }
 # Writing the RAR and 7z books the tests read.
 rars = { version = "0.13.4", default-features = false, features = ["write", "cjk-names"] }
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress", "deflate"] }
@@ -103,7 +100,7 @@ sevenz-rust2 = { version = "0.28", default-features = false, features = ["compre
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 # The desktop's light or dark preference, from the XDG desktop portal; the
 # same versions and features gpui uses.
-ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
 futures-lite = "2.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
