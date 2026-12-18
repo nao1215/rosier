@@ -248,11 +248,11 @@ jobs:
           read -ra specs <<< "${SPECS}"
           args=(--parallel 1 --artifacts-dir screens)
           if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
-          # macOS failed now and then as if a key had come seconds late
-          # (2026-12-18: bookresume, overwritten, sphere): every step's
-          # timeline is kept, so the next failure shows when each key went
-          # out and when the window changed.
-          if [ "${RUNNER_OS}" = macOS ]; then args+=(--debug-steps); fi
+          # Every step's timeline is kept, so a failure shows when each key
+          # went out and when the window changed: macOS failed now and then
+          # as if a key had come seconds late (2026-12-18). It costs a minute
+          # or two a job.
+          args+=(--debug-steps)
           kago run "${args[@]}" "${specs[@]}"
 
       - name: Approve new images
