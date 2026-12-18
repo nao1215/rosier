@@ -32,6 +32,8 @@ tool-sort-date = Geändert
 tool-sort-size = Größe
 tool-layout-square = Quadratische Kacheln
 tool-layout-justified = Seitenverhältnis behalten (Blocksatz-Reihen)
+tool-subfolders-off = Nur die Dateien in diesem Ordner
+tool-subfolders-on = Dieser Ordner mit seinen Unterordnern
 tool-view-grid = Übersicht
 
 grid-items = { $count ->
@@ -152,6 +154,8 @@ remove-cancel = Abbrechen
 remove-confirm = Entfernen
 tip-remove-folder = Aus der Mediathek entfernen
 tip-hide-folder = Diesen Ordner ausblenden (unter „Ausgeblendete Ordner“ wieder einblenden)
+tip-show-subfolders = Unterordner anzeigen
+tip-hide-subfolders = Unterordner ausblenden
 
 key-wheel = Mausrad
 key-ctrl = Strg

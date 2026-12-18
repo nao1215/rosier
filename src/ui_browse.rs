@@ -1,11 +1,14 @@
 //! The library browser: sidebar, toolbar, grid of tiles, status bar.
 
-use gpui::{AnyElement, ClickEvent, Context, MouseButton, SharedString, Window, div, img, list, prelude::*, px};
+use gpui::{
+    AnyElement, ClickEvent, Context, MouseButton, SharedString, Transformation, Window, div, img, list, percentage,
+    prelude::*, px,
+};
 
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{human_size, t, tf, thousands};
-use crate::library::{KindFilter, Scope, SortBy};
+use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::media::Kind;
 use crate::pane::clock;
 use crate::ui::{button, glass, glass_sheen, icon, segment, segmented};
@@ -389,10 +392,18 @@ impl Rosier {
                         .into_any_element(),
                 );
             }
-            for (fi, f) in self.lib.side_folders.get(si).map(|v| v.as_slice()).unwrap_or(&[]).iter().enumerate() {
+            for (fi, f) in self.lib.listed_folders(si, &self.open_folders) {
+                let open = self.open_folders.contains(&f.path);
                 let p = f.path.clone();
                 let active = self.scope == Scope::Folder(p.clone());
                 let hide_path = p.clone();
+                let open_path = p.clone();
+                // Deeper folders line up with the sixth level, so their names keep room.
+                let indent = 16.0 * f.depth.min(6) as f32;
+                let chevron = icon(Icon::Chevron, 12.0, theme::text_faint());
+                let chevron =
+                    if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
+                let chevron_tip = if open { "tip.hide-subfolders" } else { "tip.show-subfolders" };
                 rows.push(
                     item(
                         format!("side-f-{si}-{fi}").into(),
@@ -400,9 +411,34 @@ impl Rosier {
                         f.name.clone(),
                         f.count.of(self.kind),
                         active,
-                        16.0,
+                        indent,
                         Some("side-sub"),
                     )
+                    .when(f.has_subfolders, |row| {
+                        row.child(
+                            div()
+                                .id(SharedString::from(format!("side-open-{si}-{fi}")))
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .left(px(indent - 8.0))
+                                .w(px(14.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(theme::R_BADGE))
+                                .hover(|s| s.bg(theme::raised_hover()))
+                                .child(chevron)
+                                .tooltip(crate::ui::tip(t(chevron_tip)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if !this.open_folders.remove(&open_path) {
+                                        this.open_folders.insert(open_path.clone());
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                    })
                     .child(
                         div()
                             .id(SharedString::from(format!("side-hide-{si}-{fi}")))
@@ -625,28 +661,37 @@ impl Rosier {
     /// and tile size on the right.
     fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // Where we are, as a quiet breadcrumb: source / folder / subfolder.
-        let crumbs: Vec<String> = match &self.scope {
-            Scope::All => vec![t("side.all").into()],
-            Scope::Favorites => vec![t("side.favorites").into()],
-            Scope::Rated => vec![t("side.rated").into()],
-            Scope::Continue => vec![t("side.continue").into()],
-            Scope::Hidden => vec![t("side.hidden_files").into()],
-            Scope::Folder(p) => grid::folder_title(p, &self.lib.sources).split(" / ").map(String::from).collect(),
+        // A folder above the one shown opens on a click.
+        let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match &self.scope {
+            Scope::All => vec![(t("side.all").into(), None)],
+            Scope::Favorites => vec![(t("side.favorites").into(), None)],
+            Scope::Rated => vec![(t("side.rated").into(), None)],
+            Scope::Continue => vec![(t("side.continue").into(), None)],
+            Scope::Hidden => vec![(t("side.hidden_files").into(), None)],
+            Scope::Folder(p) => {
+                grid::folder_crumbs(p, &self.lib.sources).into_iter().map(|(name, path)| (name, Some(path))).collect()
+            }
         };
         let last = crumbs.len().saturating_sub(1);
         // The list's name keeps its room (up to 40% of the bar); the words
         // after it give way first.
         let mut title =
             div().flex().flex_row().items_center().gap_1().flex_none().max_w(gpui::relative(0.4)).overflow_hidden();
-        for (k, c) in crumbs.into_iter().enumerate() {
+        for (k, (c, path)) in crumbs.into_iter().enumerate() {
             if k > 0 {
                 title = title.child(icon(Icon::Chevron, 12.0, theme::text_faint()));
             }
             title = title.child(
                 div()
+                    .id(("crumb", k))
                     .truncate()
                     .when(k == last, |d| d.text_color(theme::text()))
                     .when(k != last, |d| d.text_color(theme::text_faint()))
+                    .when_some(path.filter(|_| k != last), |d, path| {
+                        d.cursor_pointer().hover(|s| s.text_color(theme::text())).on_click(
+                            cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(path.clone()), cx)),
+                        )
+                    })
                     .child(c),
             );
         }
@@ -682,6 +727,31 @@ impl Rosier {
                     cx.notify();
                 }))
         }));
+        // In a folder: its own files only, or its subfolders' files too.
+        let subfolders_ctl = matches!(self.scope, Scope::Folder(_)).then(|| {
+            segmented().children(
+                [
+                    (Subfolders::Excluded, Icon::Folder, "tool.subfolders.off"),
+                    (Subfolders::Included, Icon::FolderTree, "tool.subfolders.on"),
+                ]
+                .into_iter()
+                .map(|(choice, ic, tip)| {
+                    let on = self.subfolders == choice;
+                    segment(SharedString::from(format!("subfolders-{choice:?}")), on)
+                        .h(px(20.0))
+                        .px_2()
+                        .tooltip(crate::ui::tip(t(tip)))
+                        .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.subfolders != choice {
+                                this.subfolders = choice;
+                                this.recompute_shown();
+                                cx.notify();
+                            }
+                        }))
+                }),
+            )
+        });
         // Square tiles or pictures in shape, packed into rows.
         let layout_ctl = segmented().children(
             [(false, Icon::Grid, "tool.layout.square"), (true, Icon::Justified, "tool.layout.justified")]
@@ -741,6 +811,7 @@ impl Rosier {
             .child(div().flex_grow())
             // Left of the sort buttons, so those and the slider keep their
             // places.
+            .children(subfolders_ctl)
             .child(layout_ctl)
             .child(sort_ctl)
             .child(size_ctl)

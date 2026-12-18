@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The sidebar lists folders at every depth, not only those directly in a library folder. A folder with subfolders has an arrow that shows or hides them. When rosier starts on a folder from the last session, or you drop a folder that is already in the library, the folders above it open so that it shows in the sidebar.
+- Each folder name in the status bar opens that folder on a click, so you can go back up from a subfolder.
+- In a folder, a button in the status bar shows only the files directly in it, without those in its subfolders. The choice lasts until you open another folder or list, or quit.
+
 ### Fixed
 
 - On Windows, a 180° picture or video dragged straight up could end up turned sideways. During the drag Windows reported one move at the corner of the screen, and the view stopped at its edge on the way there. While you drag a picture or turn a view, rosier now leaves out moves outside its window, and the drag goes on from the last point inside. A drag also ends where you let go of the button, even when the last moves before it did not arrive.

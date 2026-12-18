@@ -61,6 +61,7 @@ icons! {
     Film => "film",
     Fit => "fit",
     Folder => "folder",
+    FolderTree => "folder-tree",
     Fullscreen => "fullscreen",
     Grid => "grid",
     Justified => "justified",

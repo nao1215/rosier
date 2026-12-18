@@ -32,6 +32,8 @@ tool-sort-date = Modificado
 tool-sort-size = Tamanho
 tool-layout-square = Miniaturas quadradas
 tool-layout-justified = Manter proporções (linhas justificadas)
+tool-subfolders-off = Só os arquivos desta pasta
+tool-subfolders-on = Esta pasta e suas subpastas
 tool-view-grid = Navegar
 
 grid-items = { $count ->
@@ -152,6 +154,8 @@ remove-cancel = Cancelar
 remove-confirm = Remover
 tip-remove-folder = Remover da biblioteca
 tip-hide-folder = Ocultar esta pasta (Pastas ocultas a mostra de novo)
+tip-show-subfolders = Mostrar subpastas
+tip-hide-subfolders = Ocultar subpastas
 
 key-wheel = Roda
 key-ctrl = Ctrl

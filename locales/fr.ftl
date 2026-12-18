@@ -32,6 +32,8 @@ tool-sort-date = Modifié
 tool-sort-size = Taille
 tool-layout-square = Vignettes carrées
 tool-layout-justified = Garder les proportions (rangées justifiées)
+tool-subfolders-off = Seulement les fichiers de ce dossier
+tool-subfolders-on = Ce dossier et ses sous-dossiers
 tool-view-grid = Parcourir
 
 grid-items = { $count ->
@@ -152,6 +154,8 @@ remove-cancel = Annuler
 remove-confirm = Retirer
 tip-remove-folder = Retirer de la bibliothèque
 tip-hide-folder = Masquer ce dossier (Dossiers masqués l’affiche à nouveau)
+tip-show-subfolders = Afficher les sous-dossiers
+tip-hide-subfolders = Masquer les sous-dossiers
 
 key-wheel = Molette
 key-ctrl = Ctrl

@@ -32,6 +32,8 @@ tool-sort-date = Modified
 tool-sort-size = Size
 tool-layout-square = Square tiles
 tool-layout-justified = Keep shapes (justified rows)
+tool-subfolders-off = Only the files in this folder
+tool-subfolders-on = This folder and its subfolders
 tool-view-grid = Browse
 
 grid-items = { $count ->
@@ -152,6 +154,8 @@ remove-cancel = Cancel
 remove-confirm = Remove
 tip-remove-folder = Remove from library
 tip-hide-folder = Hide this folder (Hidden folders shows it again)
+tip-show-subfolders = Show subfolders
+tip-hide-subfolders = Hide subfolders
 
 key-wheel = Wheel
 key-ctrl = Ctrl

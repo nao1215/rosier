@@ -32,6 +32,8 @@ tool-sort-date = Изменён
 tool-sort-size = Размер
 tool-layout-square = Квадратные плитки
 tool-layout-justified = Сохранять пропорции (ряды по ширине)
+tool-subfolders-off = Только файлы этой папки
+tool-subfolders-on = Эта папка и вложенные папки
 tool-view-grid = Обзор
 
 grid-items = { $count ->
@@ -153,6 +155,8 @@ remove-cancel = Отмена
 remove-confirm = Убрать
 tip-remove-folder = Убрать из библиотеки
 tip-hide-folder = Скрыть эту папку (вернуть можно в «Скрытых папках»)
+tip-show-subfolders = Показать вложенные папки
+tip-hide-subfolders = Скрыть вложенные папки
 
 key-wheel = Колесо
 key-ctrl = Ctrl
