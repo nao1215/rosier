@@ -22,6 +22,9 @@ app:
     ROSIER_CONTROLS_IDLE_MS: '6000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
+    # The drag logs (pane N: drag from, drag ended by a move, move with
+    # the button down and no drag) go to kago's application.log.
+    RUST_LOG: rosier=info
   fixtures:
     - path: data/session
       content: ''

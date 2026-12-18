@@ -68,7 +68,24 @@ impl Rosier {
                 self.mirror_view(ix, cx);
                 cx.notify();
             }
-            (Some(_), _) => p.drag = None,
+            (Some((lx, ly)), button) => {
+                // A move without the button ends the drag. Logged so a drag
+                // that turned or panned less than it should shows whether a
+                // move came before the press was seen (Windows CI, sphere).
+                log::warn!(
+                    "pane {ix}: drag ended by a move at ({:.0}, {:.0}) with {button:?}, last at ({lx:.0}, {ly:.0})",
+                    f32::from(ev.position.x),
+                    f32::from(ev.position.y)
+                );
+                p.drag = None;
+            }
+            (None, Some(MouseButton::Left)) => {
+                log::info!(
+                    "pane {ix}: move at ({:.0}, {:.0}) with the button down and no drag",
+                    f32::from(ev.position.x),
+                    f32::from(ev.position.y)
+                );
+            }
             _ => {}
         }
     }
@@ -761,6 +778,11 @@ impl Rosier {
                     let p = &mut this.panes[ix];
                     if p.can_pan() {
                         p.drag = Some((f32::from(ev.position.x), f32::from(ev.position.y)));
+                        log::info!(
+                            "pane {ix}: drag from ({:.0}, {:.0})",
+                            f32::from(ev.position.x),
+                            f32::from(ev.position.y)
+                        );
                     }
                 }),
             )
