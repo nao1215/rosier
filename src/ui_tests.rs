@@ -438,6 +438,54 @@ fn a_picture_written_over_while_it_shows_is_shown_again(cx: &mut TestAppContext)
     assert_eq!(h.read(|r| r.panes[0].current()), h.read(|r| r.lib.find(&path)), "the same file");
 }
 
+/// A picture opened in private mode and written over after the mode ended:
+/// shown again, it is still the one opened in private and stays out of the
+/// session. The reload took the mode as it was then.
+#[gpui::test]
+fn regression_picture_reloaded_after_private_mode_stays_out_of_the_session(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let path = root.join("trip/img_2.jpg");
+    let first = h.read(|r| r.lib.find(&path).unwrap());
+    h.keys("ctrl-shift-n");
+    h.update(|r, _| r.select(first));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    h.keys("ctrl-shift-n");
+    assert!(!h.read(|r| r.private));
+    picture(&path, 77, 55, 200);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.panes[0].full == (77, 55) && r.panes[0].frame.is_some()).then_some(())).is_some());
+    assert!(h.read(|r| r.session().panes[0].is_none()), "the picture opened in private is not recorded");
+}
+
+/// A folder read in vertical scroll, opened in public, scrolled to another
+/// picture in private mode: that picture stays out of the session once the
+/// mode ends. Scrolling moved the pane on without noting the mode.
+#[gpui::test]
+fn regression_picture_scrolled_to_in_private_mode_stays_out_of_the_session(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    h.update(|r, cx| r.set_scope(Scope::Folder(root.join("trip")), cx));
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    assert!(h.wait_for(|r| r.strip_at(0).map(|_| ())).is_some(), "a column of pictures");
+    let start = h.read(|r| r.panes[0].current());
+    h.keys("ctrl-shift-n");
+    for _ in 0..400 {
+        if h.read(|r| r.panes[0].current()) != start {
+            break;
+        }
+        h.update(|r, cx| r.scroll_strip(0, 20.0, cx));
+    }
+    assert_ne!(h.read(|r| r.panes[0].current()), start, "scrolled to another picture");
+    h.keys("ctrl-shift-n");
+    assert!(!h.read(|r| r.private));
+    assert!(h.read(|r| r.session().panes[0].is_none()), "the picture reached in private is not recorded");
+}
+
 /// A picture opened from a file manager adds its folder; when that folder
 /// empties while it shows, the library comes back instead of a pane left
 /// on "Loading" with nothing to load.
@@ -2959,6 +3007,35 @@ fn picture_in_picture_opens_and_closes(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.pip.is_none()));
 }
 
+#[gpui::test]
+fn regression_frame_waiting_while_only_pip_draws_goes_up(cx: &mut TestAppContext) {
+    // The library in the main window and the video in PiP: only PiP draws
+    // the pane. A frame that waited for the one before to be drawn went up
+    // only from the main window's drawing, so a paused video in PiP stayed
+    // a frame behind for good.
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.keys("p");
+    let pip = h.read(|r| r.pip.unwrap());
+    h.update(|r, cx| r.show_library_for_pip(cx));
+    h.settle();
+    h.update(|r, cx| {
+        let generation = r.panes[0].generation;
+        r.panes[0].shown_gen = generation;
+        r.panes[0].frame_drawn.set(false);
+        assert!(r.on_video(0, generation, video_frame(4), cx));
+        assert!(r.panes[0].frame_waiting.is_some(), "the frame before is not drawn: this one waits");
+    });
+    for _ in 0..3 {
+        h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.refresh()).unwrap());
+        h.settle();
+    }
+    assert!(h.read(|r| r.panes[0].frame_drawn.get() || r.panes[0].frame_waiting.is_none()), "PiP drew the pane");
+    assert!(h.read(|r| r.panes[0].frame_waiting.is_none()), "the frame that waited went up");
+    assert_eq!(h.read(|r| r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width))), Some(4));
+}
+
 /// The A-B button puts a loop over the whole video, with A and B marks on
 /// the seek bar; dragged in, they set the loop's ends (kept apart and
 /// inside the video), and the button again takes the loop away.
@@ -3726,6 +3803,27 @@ fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn regression_folder_of_a_picture_dropped_in_private_mode_is_forgotten(cx: &mut TestAppContext) {
+    // Private mode keeps no history, but a picture dropped from outside the
+    // library put its folder in the library for good: the next start
+    // listed it, with everything else in it.
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| r.toggle_private(cx));
+    let elsewhere = h._dir.0.join("Downloads/new.png");
+    picture(&elsewhere, 20, 20, 1);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&elsewhere), None, cx));
+    let played = h.wait_for(|r| {
+        let cur = r.panes[r.focused].current();
+        cur.and_then(|i| r.lib.path(i)).filter(|p| p.ends_with("new.png")).map(|_| ())
+    });
+    assert!(played.is_some(), "the dropped picture plays");
+    assert_eq!(h.read(|r| r.lib.sources.len()), 2, "its folder is in while rosier runs");
+    let mut h = h.restart(cx);
+    h.settle();
+    assert_eq!(h.read(|r| r.lib.sources.len()), 1, "and gone after a restart");
+}
+
+#[gpui::test]
 fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/anim/loop.gif");
@@ -3819,6 +3917,49 @@ fn a_replaced_video_forgets_the_old_ones_length_and_place(cx: &mut TestAppContex
         "and nothing old is saved"
     );
     assert!(h.read(|r| r.lib.continue_entries().is_empty()), "nothing to continue");
+}
+
+#[gpui::test]
+fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) {
+    // Chapters at 0, 10 and 20 s, a loop to 15 s, paused at 9.75 s: Page
+    // Down goes to the chapter at 10 s, inside the loop. rosier guessed
+    // the chapter playing from the time plus half a second, took the jump
+    // for one to 20 s, and turned the loop off.
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let films = h._dir.0.join("Pictures/films");
+    std::fs::create_dir_all(&films).unwrap();
+    let movie = films.canonicalize().unwrap().join("movie.mkv");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv"), &movie).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some())).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.tick(cx));
+    h.update(|r, _| r.panes[0].video.as_ref().unwrap().set_paused(true));
+    let duration = h.read(|r| r.panes[0].time.1);
+    assert!((duration - 30.0).abs() < 1.0, "{duration}");
+    h.update(|r, _| r.seek_pane(0, 9.75 / duration));
+    let mut pos = 0.0;
+    for _ in 0..200 {
+        h.update(|r, cx| r.tick(cx));
+        pos = h.read(|r| r.panes[0].time.0);
+        if (pos - 9.75).abs() < 0.1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!((pos - 9.75).abs() < 0.1, "paused at {pos}");
+    h.update(|r, _| {
+        let p = &mut r.panes[0];
+        p.ab = Some((0.0, 15.0));
+        p.video.as_ref().unwrap().set_ab(p.ab);
+    });
+    h.keys("pagedown");
+    assert_eq!(h.read(|r| r.panes[0].ab), Some((0.0, 15.0)), "the loop stays");
 }
 
 #[gpui::test]
@@ -4322,6 +4463,31 @@ fn regression_frame_before_the_last_was_drawn_shows_once_it_is(cx: &mut TestAppC
         r.show_waiting_frame(generation, cx);
         assert_eq!(shown(r), Some(6), "drawn: the frame that waited goes up");
         assert!(r.panes[0].frame_waiting.is_none());
+    });
+}
+
+#[gpui::test]
+fn regression_replaced_waiting_frame_is_freed_at_once(cx: &mut TestAppContext) {
+    // A minimized player: nothing draws the pane, and every new frame
+    // replaces the one that waited. That one never reached the renderer,
+    // so it is freed at once, not held for the 5 s an uploaded image waits
+    // (30 1080p frames a second held that long came to about 1 GiB).
+    let mut h = Harness::open(cx, false);
+    h.update(|r, cx| {
+        r.load_current(0, cx);
+        let generation = r.panes[0].generation;
+        r.panes[0].frame_drawn.set(true);
+        assert!(r.on_video(0, generation, video_frame(4), cx));
+        assert!(r.on_video(0, generation, video_frame(6), cx));
+        let replaced = std::sync::Arc::downgrade(&r.panes[0].frame_waiting.as_ref().unwrap().1);
+        assert!(r.on_video(0, generation, video_frame(8), cx));
+        assert!(replaced.upgrade().is_none(), "a frame that only waited is not kept");
+        let stale = std::sync::Arc::downgrade(&r.panes[0].frame_waiting.as_ref().unwrap().1);
+        r.panes[0].invalidate();
+        let now = r.panes[0].generation;
+        r.panes[0].frame_drawn.set(true);
+        r.show_waiting_frame(now, cx);
+        assert!(stale.upgrade().is_none(), "nor one for an item no longer shown");
     });
 }
 

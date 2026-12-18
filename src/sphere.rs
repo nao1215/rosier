@@ -397,6 +397,29 @@ mod tests {
     }
 
     #[test]
+    fn regression_a_half_sphere_view_never_shows_what_was_not_filmed() {
+        // Dragged up to the pole (or turned to the side and then up), the
+        // top of a 180° view looked past the zenith at the back, which was
+        // never filmed: a black band. Every view a drag or zoom reaches
+        // stays on the filmed half, in a wide, square and tall pane.
+        let half = Mode { cover: Cover::Half, eyes: Eyes::One };
+        let src = Bgra { width: 64, height: 64, pixels: [255u8, 255, 255, 255].repeat(64 * 64) };
+        let drags = [(0.0, 5000.0), (0.0, -5000.0), (5000.0, 0.0), (-5000.0, 5000.0), (5000.0, -300.0), (-200.0, 400.0)];
+        for (w, h) in [(1600.0, 900.0), (1000.0, 1000.0), (600.0, 1200.0)] {
+            for fov in [FOV_MIN, 90.0, FOV_MAX] {
+                let mut v = View { fov, ..View::default() };
+                for (dx, dy) in drags {
+                    v.drag(dx, dy, w);
+                    v.keep_in(Cover::Half);
+                    let out = project(&src, half, v, (48, (48.0 * h / w) as u32));
+                    let black = out.pixels.chunks(4).filter(|p| p[..3] == [0, 0, 0]).count();
+                    assert_eq!(black, 0, "{w}x{h} fov {fov} at {v:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn modes_go_round_back_to_flat() {
         let mut m = None;
         let mut seen = Vec::new();
