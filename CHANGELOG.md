@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-18
+
 ### Added
 
 - The library can show pictures in their own shape instead of square tiles: a button beside the sort buttons packs them into rows that fill the width, as photo sites do. A panorama or a long strip is cropped to 3:1. rosier reads each picture's size from the start of the file in the background the first time you switch, keeps it in its library database, and leaves the square grid as fast as before. Formats whose header it does not read (TIFF, AVIF, HEIC, JPEG XL, RAW and videos) take their shape from their thumbnail once it is made. The choice is kept when rosier restarts.
@@ -433,7 +435,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/nao1215/rosier/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/nao1215/rosier/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/nao1215/rosier/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/nao1215/rosier/compare/v0.10.0...v0.10.1
