@@ -1010,6 +1010,13 @@ impl Rosier {
     /// A drag of (dx, dy) logical pixels over pane `ix` turns its camera.
     pub(crate) fn turn_sphere(&mut self, ix: usize, dx: f32, dy: f32, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
+        // Every move of a drag, for the E2E shot that on Windows comes out
+        // turned sideways after a straight up drag.
+        log::info!(
+            "pane {ix}: turn by ({dx:.1}, {dy:.1}) from yaw {:.1} pitch {:.1}",
+            p.sphere_view.yaw,
+            p.sphere_view.pitch
+        );
         p.sphere_view.drag(dx, dy, p.rect.2);
         if let Some(mode) = p.sphere {
             p.sphere_view.keep_in(mode.cover, p.rect.2, p.rect.3);
