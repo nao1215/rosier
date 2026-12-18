@@ -3,7 +3,7 @@
 //! library shows live in `library`, and pane behavior in `pane`.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,7 @@ use gpui::{
 
 mod library;
 
-use crate::library::{KindFilter, Library, Scope, SortBy};
+use crate::library::{KindFilter, Library, Scope, SortBy, Subfolders};
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneSource, Rng};
 use crate::render_images::{clear_image, drop_images, swap_image, to_render_image};
@@ -259,6 +259,9 @@ pub struct Rosier {
     /// Pictures kept in shape and packed into rows (the status bar's
     /// layout button) instead of square tiles.
     pub(crate) justified: bool,
+    /// Whether the folder shown includes its subfolders' files (the status
+    /// bar's subfolder button). Each folder opens with them included.
+    pub(crate) subfolders: Subfolders,
     /// Width the grid's rows fill, tiles and the gap after each, in px.
     pub(crate) grid_w: f32,
     /// Reading picture shapes for the justified grid in the background.
@@ -309,6 +312,8 @@ pub struct Rosier {
     /// While the edge is dragged: the width the pointer asks for, before
     /// the limits (under SIDEBAR_CLOSE, letting go closes the sidebar).
     pub(crate) sidebar_pull: f32,
+    /// Sidebar folders whose subfolders are listed under them.
+    pub(crate) open_folders: HashSet<PathBuf>,
     /// Dates taken are being read in the background.
     reading_taken: bool,
     /// Slideshow pictures cross-fade into the next one (a toggle in the
@@ -517,6 +522,7 @@ impl Rosier {
             rows_dirty: true,
             rows_key: (0, 0, false),
             justified: false,
+            subfolders: Subfolders::Included,
             grid_w: 0.0,
             reading_shapes: false,
             reflow: false,
@@ -544,6 +550,7 @@ impl Rosier {
             sidebar_shown: theme::SIDEBAR_W,
             sidebar_drag: None,
             sidebar_pull: theme::SIDEBAR_W,
+            open_folders: HashSet::new(),
             fade: true,
             show_info: false,
             show_clipping: false,
@@ -751,6 +758,9 @@ impl Rosier {
         {
             self.scope = Scope::All;
             self.recompute_shown();
+        }
+        if let Scope::Folder(dir) = self.scope.clone() {
+            self.reveal_folder(&dir);
         }
         // Back in the viewer only if a file it showed is still there: one
         // moved or deleted meanwhile (often a picture opened from a file
@@ -1656,13 +1666,17 @@ impl Rosier {
 
     /// Recomputes which files the grid shows from scope, kind and sort.
     pub(crate) fn recompute_shown(&mut self) {
-        self.shown = self.lib.shown(&self.scope, self.kind, self.sort, self.sort_dir);
+        self.shown = self.lib.shown(&self.scope, self.subfolders, self.kind, self.sort, self.sort_dir);
         self.rows_dirty = true;
     }
 
     pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         if self.scope != scope {
+            if let Scope::Folder(dir) = &scope {
+                self.reveal_folder(dir);
+            }
             self.scope = scope;
+            self.subfolders = Subfolders::Included;
             if !self.private {
                 self.public_scope = None;
             }
@@ -1673,6 +1687,16 @@ impl Rosier {
             self.selected = None;
         }
         cx.notify();
+    }
+
+    /// Opens the sidebar folders between `dir` and its source, so `dir` is
+    /// listed.
+    fn reveal_folder(&mut self, dir: &Path) {
+        let Some(src) = self.lib.sources.iter().find(|s| dir.starts_with(&s.path)) else {
+            return;
+        };
+        let above = dir.ancestors().skip(1).take_while(|d| *d != src.path);
+        self.open_folders.extend(above.map(Path::to_path_buf));
     }
 
     /// Rebuilds grid rows when filters, entries or the column count changed.

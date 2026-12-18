@@ -32,6 +32,8 @@ tool-sort-date = 修改
 tool-sort-size = 大小
 tool-layout-square = 方形缩略图
 tool-layout-justified = 保持比例（两端对齐排列）
+tool-subfolders-off = 仅此文件夹中的文件
+tool-subfolders-on = 此文件夹及其子文件夹
 tool-view-grid = 浏览
 
 grid-items = { $n } 项
@@ -149,6 +151,8 @@ remove-cancel = 取消
 remove-confirm = 移除
 tip-remove-folder = 从资料库移除
 tip-hide-folder = 隐藏此文件夹（可在“隐藏的文件夹”中恢复）
+tip-show-subfolders = 显示子文件夹
+tip-hide-subfolders = 隐藏子文件夹
 
 key-wheel = 滚轮
 key-ctrl = Ctrl

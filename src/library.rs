@@ -24,8 +24,15 @@ pub enum Scope {
     Continue,
     /// Files hidden one by one from the rest of the library.
     Hidden,
-    /// A source or a folder inside one (includes subfolders).
+    /// A source or a folder inside one.
     Folder(PathBuf),
+}
+
+/// Whether a folder's grid shows the files in its subfolders too.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Subfolders {
+    Included,
+    Excluded,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -119,11 +126,24 @@ impl Counts {
     }
 }
 
-/// Sidebar entry for a folder directly under a source.
+impl std::ops::AddAssign for Counts {
+    fn add_assign(&mut self, other: Counts) {
+        self.all += other.all;
+        self.photos += other.photos;
+        self.videos += other.videos;
+    }
+}
+
+/// Sidebar entry for a folder under a source, at any depth.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SideFolder {
     pub name: String,
     pub path: PathBuf,
+    /// 1 for a folder directly under its source.
+    pub depth: usize,
+    /// Whether the rows right after this one are its subfolders.
+    pub has_subfolders: bool,
+    /// Files in the folder and in its subfolders.
     pub count: Counts,
 }
 
@@ -136,6 +156,7 @@ pub struct Index {
     /// Files directly in each folder, in natural order.
     dirs: HashMap<PathBuf, Vec<usize>>,
     source_counts: Vec<Counts>,
+    /// Folders under each source, each followed by its subfolders.
     side_folders: Vec<Vec<SideFolder>>,
 }
 
@@ -166,39 +187,71 @@ impl Index {
     }
 }
 
-/// Files per source, and the folders right under each with their counts.
+/// Files per source, and every folder under each with the files it and its
+/// subfolders hold. A folder that holds only folders gets a row too.
 fn sidebar(
     sources: &[Source],
     dirs: &HashMap<PathBuf, Vec<usize>>,
     items: &[Entry],
 ) -> (Vec<Counts>, Vec<Vec<SideFolder>>) {
     let mut counts = vec![Counts::default(); sources.len()];
-    let mut folders: Vec<HashMap<String, Counts>> = vec![HashMap::new(); sources.len()];
+    let mut folders: Vec<HashMap<PathBuf, Counts>> = vec![HashMap::new(); sources.len()];
     for (dir, files) in dirs {
         let Some((si, rel)) =
             sources.iter().enumerate().find_map(|(si, s)| Some((si, dir.strip_prefix(&s.path).ok()?)))
         else {
             continue;
         };
-        let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned());
+        let mut held = Counts::default();
         for &f in files {
-            counts[si].add(items[f].kind);
-            if let Some(first) = &first {
-                folders[si].entry(first.clone()).or_default().add(items[f].kind);
-            }
+            held.add(items[f].kind);
+        }
+        counts[si] += held;
+        let mut folder = sources[si].path.clone();
+        for part in rel.components() {
+            folder.push(part);
+            *folders[si].entry(folder.clone()).or_default() += held;
         }
     }
-    let side = folders
+    let side = folders.into_iter().zip(sources).map(|(m, src)| folder_tree(&src.path, m)).collect();
+    (counts, side)
+}
+
+/// The folders under `source` in tree order: each folder before its
+/// subfolders, siblings in natural order.
+fn folder_tree(source: &Path, folders: HashMap<PathBuf, Counts>) -> Vec<SideFolder> {
+    let mut tree: Vec<SideFolder> = folders
         .into_iter()
-        .zip(sources)
-        .map(|(m, src)| {
-            let mut v: Vec<SideFolder> =
-                m.into_iter().map(|(name, count)| SideFolder { path: src.path.join(&name), name, count }).collect();
-            v.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
-            v
+        .map(|(path, count)| SideFolder {
+            name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            depth: path.strip_prefix(source).map_or(0, |rel| rel.components().count()),
+            has_subfolders: false,
+            path,
+            count,
         })
         .collect();
-    (counts, side)
+    tree.sort_by(|a, b| tree_cmp(&a.path, &b.path));
+    for k in 1..tree.len() {
+        if tree[k].depth > tree[k - 1].depth {
+            tree[k - 1].has_subfolders = true;
+        }
+    }
+    tree
+}
+
+/// Natural order compared one folder name at a time, so that a folder's
+/// subfolders come right after it ("a", "a/b", "a b"; not "a", "a b", "a/b").
+fn tree_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
+    let (mut a, mut b) = (a.components(), b.components());
+    loop {
+        match (a.next(), b.next()) {
+            (Some(x), Some(y)) => match media::natural_cmp(Path::new(x.as_os_str()), Path::new(y.as_os_str())) {
+                std::cmp::Ordering::Equal => continue,
+                order => return order,
+            },
+            (x, y) => return x.is_some().cmp(&y.is_some()),
+        }
+    }
 }
 
 /// A complete read of the library database, made off the UI thread. The
@@ -263,7 +316,8 @@ pub struct Library {
     pub shifts: HashMap<PathBuf, BookShift>,
     /// Pages of each book, once counted (for the tiles).
     pub book_pages: HashMap<PathBuf, usize>,
-    /// Files per source, and the folders right under each, for the sidebar.
+    /// Files per source, and the folders under each at every depth, for the
+    /// sidebar.
     pub source_counts: Vec<Counts>,
     pub side_folders: Vec<Vec<SideFolder>>,
     /// Sources the last scan could not read in full, by source id.
@@ -379,27 +433,39 @@ impl Library {
     /// Adds entry `i` to the sidebar counts, or takes it off.
     fn count(&mut self, i: usize, add: bool) {
         let e = &self.entries[i];
-        let Some((si, rel)) =
-            self.sources.iter().enumerate().find_map(|(si, s)| Some((si, e.path.strip_prefix(&s.path).ok()?)))
-        else {
+        let Some(si) = self.sources.iter().position(|s| e.path.starts_with(&s.path)) else {
             return;
         };
-        let kind = e.kind;
-        // A folder right under the source, unless the file is at its top.
-        let folder =
-            rel.parent().and_then(|p| p.components().next()).map(|c| c.as_os_str().to_string_lossy().into_owned());
-        let mut counts: Vec<&mut Counts> = Vec::new();
+        let update = |c: &mut Counts| if add { c.add(e.kind) } else { c.remove(e.kind) };
         if let Some(c) = self.source_counts.get_mut(si) {
-            counts.push(c);
+            update(c);
         }
-        if let Some(name) = folder
-            && let Some(f) = self.side_folders.get_mut(si).and_then(|v| v.iter_mut().find(|f| f.name == name))
-        {
-            counts.push(&mut f.count);
+        let source = self.sources[si].path.as_path();
+        if let Some(folders) = self.side_folders.get_mut(si) {
+            for dir in e.path.ancestors().skip(1).take_while(|d| *d != source) {
+                if let Ok(k) = folders.binary_search_by(|f| tree_cmp(&f.path, dir)) {
+                    update(&mut folders[k].count);
+                }
+            }
         }
-        for c in counts {
-            if add { c.add(kind) } else { c.remove(kind) }
-        }
+    }
+
+    /// The folders of source `si` the sidebar lists, each with its place in
+    /// `side_folders[si]`: the subfolders of a folder not in `open` stay out.
+    pub fn listed_folders(&self, si: usize, open: &HashSet<PathBuf>) -> Vec<(usize, &SideFolder)> {
+        let mut closed_depth: Option<usize> = None;
+        let folders = self.side_folders.get(si).map_or(&[][..], Vec::as_slice);
+        folders
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| {
+                if closed_depth.is_some_and(|d| f.depth > d) {
+                    return false;
+                }
+                closed_depth = (f.has_subfolders && !open.contains(&f.path)).then_some(f.depth);
+                true
+            })
+            .collect()
     }
 
     pub fn is_hidden(&self, i: usize) -> bool {
@@ -690,21 +756,30 @@ impl Library {
     }
 
     /// Which files the grid shows for `scope` and `kind`, in `sort` order,
-    /// run in `dir` (None: the way each sort runs by default).
-    pub fn shown(&self, scope: &Scope, kind: KindFilter, sort: SortBy, dir: Option<Dir>) -> Vec<usize> {
+    /// run in `dir` (None: the way each sort runs by default). A folder
+    /// shows its subfolders' files too unless `subfolders` excludes them.
+    pub fn shown(
+        &self,
+        scope: &Scope,
+        subfolders: Subfolders,
+        kind: KindFilter,
+        sort: SortBy,
+        dir: Option<Dir>,
+    ) -> Vec<usize> {
         let e = &self.entries;
         let mut shown: Vec<usize> = match scope {
             Scope::All => (0..e.len()).filter(|&i| self.listed(i)).collect(),
             Scope::Favorites => self.favorite_entries(),
             Scope::Rated => self.rated_entries(),
             Scope::Continue => self.continue_entries(),
-            Scope::Folder(p) => self
+            Scope::Folder(p) if subfolders == Subfolders::Included => self
                 .dirs
                 .iter()
                 .filter(|(d, _)| d.starts_with(p))
                 .flat_map(|(_, files)| files.iter().copied())
                 .filter(|&i| self.listed(i))
                 .collect(),
+            Scope::Folder(p) => self.own_files(p),
             // Shown again from here: it stays in the list until it changes.
             Scope::Hidden => {
                 let mut v: Vec<usize> =
@@ -748,10 +823,13 @@ impl Library {
     pub fn items_for(&self, source: &PaneSource) -> Vec<usize> {
         match source {
             PaneSource::Favorites => self.favorite_entries(),
-            PaneSource::Folder(dir) => {
-                self.dirs.get(dir).map(|v| v.iter().copied().filter(|&i| self.listed(i)).collect()).unwrap_or_default()
-            }
+            PaneSource::Folder(dir) => self.own_files(dir),
         }
+    }
+
+    /// Files directly in `dir`, not in its subfolders, in natural order.
+    fn own_files(&self, dir: &Path) -> Vec<usize> {
+        self.dirs.get(dir).map(|v| v.iter().copied().filter(|&i| self.listed(i)).collect()).unwrap_or_default()
     }
 }
 
@@ -809,7 +887,10 @@ pub(crate) mod tests {
         assert_eq!(lib.resume_at(clip), Some(120.0));
         assert_eq!(lib.progress(clip), Some(0.2));
         lib.record(c, 50.0, 100.0, 3);
-        assert_eq!(ids(&lib, &lib.shown(&Scope::Continue, KindFilter::All, SortBy::Name, None)), vec![3, 5]);
+        assert_eq!(
+            ids(&lib, &lib.shown(&Scope::Continue, Subfolders::Included, KindFilter::All, SortBy::Name, None)),
+            vec![3, 5]
+        );
         // Watched to the end: starts over, and leaves the list.
         let (_, w) = lib.record(clip, 595.0, 600.0, 4).unwrap();
         assert_eq!(w.position, 0.0);
@@ -880,24 +961,32 @@ pub(crate) mod tests {
     #[test]
     fn scope_kind_and_sort_pick_the_grid() {
         let lib = sample();
-        let all = lib.shown(&Scope::All, KindFilter::All, SortBy::Name, None);
+        let all = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Name, None);
         assert_eq!(ids(&lib, &all), vec![1, 2, 3, 4, 5]);
-        let trip = lib.shown(&Scope::Folder("/p/trip".into()), KindFilter::All, SortBy::Name, None);
+        let trip =
+            lib.shown(&Scope::Folder("/p/trip".into()), Subfolders::Included, KindFilter::All, SortBy::Name, None);
         assert_eq!(ids(&lib, &trip), vec![2, 3, 4], "a folder includes its subfolders");
-        let videos = lib.shown(&Scope::All, KindFilter::Videos, SortBy::Name, None);
+        let trip_only =
+            lib.shown(&Scope::Folder("/p/trip".into()), Subfolders::Excluded, KindFilter::All, SortBy::Name, None);
+        assert_eq!(ids(&lib, &trip_only), vec![2, 3], "or only its own files");
+        let all_anyway = lib.shown(&Scope::All, Subfolders::Excluded, KindFilter::All, SortBy::Name, None);
+        assert_eq!(ids(&lib, &all_anyway), vec![1, 2, 3, 4, 5], "the switch is for folders only");
+        let videos = lib.shown(&Scope::All, Subfolders::Included, KindFilter::Videos, SortBy::Name, None);
         assert_eq!(ids(&lib, &videos), vec![3, 5]);
-        let photos = lib.shown(&Scope::All, KindFilter::Photos, SortBy::Size, None);
+        let photos = lib.shown(&Scope::All, Subfolders::Included, KindFilter::Photos, SortBy::Size, None);
         assert_eq!(ids(&lib, &photos), vec![2, 1, 4], "largest first");
-        let newest = lib.shown(&Scope::All, KindFilter::All, SortBy::Date, None);
+        let newest = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Date, None);
         assert_eq!(ids(&lib, &newest), vec![4, 5, 1, 3, 2], "newest first");
-        let favs = lib.shown(&Scope::Favorites, KindFilter::All, SortBy::Name, None);
+        let favs = lib.shown(&Scope::Favorites, Subfolders::Included, KindFilter::All, SortBy::Name, None);
         assert_eq!(ids(&lib, &favs), vec![5, 2], "favorites keep the order they were added");
     }
 
     #[test]
     fn each_sort_runs_both_ways() {
         let mut lib = sample();
-        let shown = |lib: &Library, scope: &Scope, sort, dir| ids(lib, &lib.shown(scope, KindFilter::All, sort, dir));
+        let shown = |lib: &Library, scope: &Scope, sort, dir| {
+            ids(lib, &lib.shown(scope, Subfolders::Included, KindFilter::All, sort, dir))
+        };
         let (desc, asc) = (Some(Dir::Desc), Some(Dir::Asc));
         // mtimes: a 3, b 1, c.mp4 2, d 5, clip 4.
         assert_eq!(shown(&lib, &Scope::All, SortBy::Date, desc), vec![4, 5, 1, 3, 2]);
@@ -907,7 +996,8 @@ pub(crate) mod tests {
         assert_eq!(shown(&lib, &Scope::Favorites, SortBy::Name, desc), vec![2, 5], "the last added first");
         assert_eq!(shown(&lib, &Scope::Favorites, SortBy::Name, asc), vec![5, 2]);
         lib.taken = HashMap::from([(1, 7), (2, 7), (4, 7)]);
-        let photos = |dir| ids(&lib, &lib.shown(&Scope::All, KindFilter::Photos, SortBy::Taken, dir));
+        let photos =
+            |dir| ids(&lib, &lib.shown(&Scope::All, Subfolders::Included, KindFilter::Photos, SortBy::Taken, dir));
         assert_eq!(photos(desc), vec![1, 2, 4], "the same date stays in path order");
         assert_eq!(photos(asc), vec![1, 2, 4]);
         let (a, b) = (lib.find(Path::new("/p/a.jpg")).unwrap(), lib.find(Path::new("/p/trip/b.jpg")).unwrap());
@@ -953,9 +1043,12 @@ pub(crate) mod tests {
         lib.set_rating(d, 2);
         lib.set_rating(clip, 9);
         assert_eq!((lib.rating(a), lib.rating(d), lib.rating(clip)), (3, 2, 5), "capped at 5");
-        let rated = lib.shown(&Scope::Rated, KindFilter::All, SortBy::Name, None);
+        let rated = lib.shown(&Scope::Rated, Subfolders::Included, KindFilter::All, SortBy::Name, None);
         assert_eq!(ids(&lib, &rated), vec![2, 5, 1], "2 stars are left out; 5 before 3, path order within");
-        assert_eq!(ids(&lib, &lib.shown(&Scope::Rated, KindFilter::Photos, SortBy::Name, None)), vec![2, 1]);
+        assert_eq!(
+            ids(&lib, &lib.shown(&Scope::Rated, Subfolders::Included, KindFilter::Photos, SortBy::Name, None)),
+            vec![2, 1]
+        );
         assert_eq!(lib.set_rating(b, 0), Some((2, 0)));
         assert_eq!(lib.rating(b), 0);
         assert_eq!(ids(&lib, &lib.rated_entries()), vec![1, 5]);
@@ -968,9 +1061,12 @@ pub(crate) mod tests {
         // mtimes: a 3, b 1, c.mp4 2, d 5, clip 4. b was taken last, d has
         // no date (0) and sorts by its mtime.
         lib.taken = HashMap::from([(1, 100), (2, 900), (4, 0)]);
-        let order = lib.shown(&Scope::All, KindFilter::All, SortBy::Taken, None);
+        let order = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Taken, None);
         assert_eq!(ids(&lib, &order), vec![2, 1, 4, 5, 3]);
-        assert_eq!(ids(&lib, &lib.shown(&Scope::All, KindFilter::Photos, SortBy::Taken, None)), vec![2, 1, 4]);
+        assert_eq!(
+            ids(&lib, &lib.shown(&Scope::All, Subfolders::Included, KindFilter::Photos, SortBy::Taken, None)),
+            vec![2, 1, 4]
+        );
         // Pictures not read yet; videos are never read.
         lib.taken.remove(&4);
         let todo: Vec<i64> = lib.without_taken().iter().map(|e| e.id).collect();
@@ -996,18 +1092,100 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn sidebar_counts_files_per_source_and_top_folder() {
+    fn sidebar_counts_files_per_source_and_folder() {
         let lib = sample();
         assert_eq!(
             lib.source_counts,
             vec![Counts { all: 4, photos: 3, videos: 1 }, Counts { all: 1, photos: 0, videos: 1 }]
         );
         let trip = Counts { all: 3, photos: 2, videos: 1 };
-        assert_eq!(lib.side_folders[0], vec![SideFolder { name: "trip".into(), path: "/p/trip".into(), count: trip }]);
+        let day2 = Counts { all: 1, photos: 1, videos: 0 };
+        assert_eq!(
+            lib.side_folders[0],
+            vec![
+                SideFolder { name: "trip".into(), path: "/p/trip".into(), depth: 1, has_subfolders: true, count: trip },
+                SideFolder {
+                    name: "day2".into(),
+                    path: "/p/trip/day2".into(),
+                    depth: 2,
+                    has_subfolders: false,
+                    count: day2
+                },
+            ]
+        );
         assert_eq!((trip.of(KindFilter::Photos), trip.of(KindFilter::Videos), trip.of(KindFilter::All)), (2, 1, 3));
         let all: Vec<usize> = (0..lib.entries.len()).collect();
         assert_eq!(lib.count_kind(&all, KindFilter::Videos), 2);
         assert!(lib.side_folders[1].is_empty(), "files at a source's root make no folder row");
+    }
+
+    #[test]
+    fn sidebar_folders_form_a_tree_at_any_depth() {
+        let mut items = vec![
+            entry(1, "/s/a/x/1.jpg", Kind::Image, 1, 1),
+            entry(2, "/s/a b/2.jpg", Kind::Image, 1, 1),
+            entry(3, "/s/a/y/z/3.mp4", Kind::Video, 1, 1),
+            entry(4, "/s/b10/4.jpg", Kind::Image, 1, 1),
+            entry(5, "/s/b9/5.jpg", Kind::Image, 1, 1),
+        ];
+        items.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
+        let sources = vec![Source { id: 1, path: "/s".into() }];
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
+        let rows: Vec<(&str, usize, bool, usize)> = lib.side_folders[0]
+            .iter()
+            .map(|f| (f.path.strip_prefix("/s").unwrap().to_str().unwrap(), f.depth, f.has_subfolders, f.count.all))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("a", 1, true, 2),
+                ("a/x", 2, false, 1),
+                ("a/y", 2, true, 1),
+                ("a/y/z", 3, false, 1),
+                ("a b", 1, false, 1),
+                ("b9", 1, false, 1),
+                ("b10", 1, false, 1),
+            ],
+            "each folder before its subfolders; a folder holding only folders still has a row"
+        );
+    }
+
+    #[test]
+    fn a_closed_folder_hides_every_folder_below_it() {
+        let items = vec![
+            entry(1, "/s/a/b/c/1.jpg", Kind::Image, 1, 1),
+            entry(2, "/s/a/d/2.jpg", Kind::Image, 1, 1),
+            entry(3, "/s/e/3.jpg", Kind::Image, 1, 1),
+        ];
+        let sources = vec![Source { id: 1, path: "/s".into() }];
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
+        let open = |dirs: &[&str]| dirs.iter().map(|d| Path::new("/s").join(d)).collect::<HashSet<_>>();
+        let listed = |dirs: &[&str]| {
+            lib.listed_folders(0, &open(dirs))
+                .into_iter()
+                .map(|(_, f)| f.path.strip_prefix("/s").unwrap().to_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(listed(&["a/b"]), ["a", "e"], "a closed folder hides every row below it, open or not");
+        assert_eq!(listed(&["a"]), ["a", "a/b", "a/d", "e"], "an open folder lists its subfolders, not theirs");
+        assert_eq!(listed(&["a", "a/b"]), ["a", "a/b", "a/b/c", "a/d", "e"]);
+        let places: Vec<usize> = lib.listed_folders(0, &open(&["a"])).into_iter().map(|(k, _)| k).collect();
+        assert_eq!(places, [0, 1, 3, 4], "each row keeps its place in the whole list");
+    }
+
+    #[test]
+    fn hiding_a_file_takes_it_off_every_folder_above_it() {
+        let mut lib = sample();
+        let d = lib.find(Path::new("/p/trip/day2/d.jpg")).unwrap();
+        let alls = |lib: &Library| lib.side_folders[0].iter().map(|f| f.count.all).collect::<Vec<_>>();
+        assert_eq!(alls(&lib), vec![3, 1]);
+        lib.toggle_hidden(d);
+        assert_eq!(alls(&lib), vec![2, 0]);
+        assert_eq!(lib.source_counts[0].all, 3);
+        lib.toggle_hidden(d);
+        assert_eq!(alls(&lib), vec![3, 1]);
     }
 
     #[test]

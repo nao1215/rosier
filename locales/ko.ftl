@@ -32,6 +32,8 @@ tool-sort-date = 수정일
 tool-sort-size = 크기
 tool-layout-square = 정사각형 타일
 tool-layout-justified = 비율 유지 (양쪽 맞춤 행)
+tool-subfolders-off = 이 폴더의 파일만
+tool-subfolders-on = 이 폴더와 하위 폴더
 tool-view-grid = 둘러보기
 
 grid-items = 항목 { $n }개
@@ -149,6 +151,8 @@ remove-cancel = 취소
 remove-confirm = 제거
 tip-remove-folder = 보관함에서 제거
 tip-hide-folder = 이 폴더 숨기기 (숨긴 폴더에서 다시 표시)
+tip-show-subfolders = 하위 폴더 표시
+tip-hide-subfolders = 하위 폴더 숨기기
 
 key-wheel = 휠
 key-ctrl = Ctrl

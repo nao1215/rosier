@@ -1,13 +1,14 @@
 //! Drives the real view in gpui's test harness: a library of generated
 //! pictures on disk, keys and clicks in, state and drawn frames checked.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui::{Entity, ListOffset, Modifiers, TestAppContext, VisualTestContext, point, px};
 
 use crate::app::{Rosier, Screen};
-use crate::library::{KindFilter, Scope, SortBy};
+use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::mpv::TrackKind;
 
 #[gpui::test]
@@ -343,9 +344,41 @@ fn filters_and_sort_change_what_the_grid_shows(cx: &mut TestAppContext) {
         r.sort = SortBy::Date;
         r.recompute_shown();
     });
-    // The sidebar lists the source's top folders with their counts.
+    // The sidebar lists the source's folders, each before its subfolders,
+    // with their counts.
     let folders = h.read(|r| r.lib.side_folders[0].iter().map(|f| (f.name.clone(), f.count.all)).collect::<Vec<_>>());
-    assert_eq!(folders, vec![("pngs".to_string(), 3), ("trip".to_string(), 7)]);
+    assert_eq!(folders, vec![("pngs".to_string(), 3), ("trip".to_string(), 7), ("day2".to_string(), 1)]);
+}
+
+#[gpui::test]
+fn a_deep_folder_opens_the_sidebar_folders_above_it_and_can_show_only_its_own_files(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let day2 = trip.join("day2");
+    assert!(h.read(|r| r.open_folders.is_empty()), "subfolders start closed");
+    h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
+    assert_eq!(
+        h.read(|r| r.open_folders.clone()),
+        HashSet::from([trip.clone()]),
+        "only the folders between it and its source open"
+    );
+    h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
+    assert_eq!(h.read(|r| r.shown.len()), 7);
+    h.update(|r, _| {
+        r.subfolders = Subfolders::Excluded;
+        r.recompute_shown();
+    });
+    assert_eq!(h.read(|r| r.shown.len()), 6, "day2's picture is left out");
+    h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
+    assert_eq!(h.read(|r| r.subfolders), Subfolders::Included, "the choice lasts until the next folder");
+    // The folder a restart opens on is listed too, with its subfolders.
+    h.update(|r, _| {
+        r.subfolders = Subfolders::Excluded;
+        r.save_session();
+    });
+    let mut h = h.restart(cx);
+    assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(day2));
+    assert_eq!(h.read(|r| (r.open_folders.clone(), r.subfolders)), (HashSet::from([trip]), Subfolders::Included));
 }
 
 #[gpui::test]
