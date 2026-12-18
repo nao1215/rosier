@@ -9,12 +9,31 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+use notify::event::{MetadataKind, ModifyKind};
 use notify::{EventKind, RecursiveMode, Watcher as _};
 
 /// How long the folders must be quiet before a rescan.
 const QUIET: Duration = Duration::from_millis(400);
 /// A rescan happens at least this often during a long burst.
 const MAX_WAIT: Duration = Duration::from_secs(2);
+
+/// What one watched change asks for.
+#[derive(Debug)]
+enum Change {
+    /// Files came, changed or went: a rescan.
+    Files,
+    /// Extended attributes or Finder info changed. Finder keeps a folder's
+    /// tags in the first and its label in the second.
+    Attributes(Changed),
+}
+
+/// Where extended attributes changed.
+#[derive(Debug, PartialEq)]
+pub enum Changed {
+    Paths(Vec<PathBuf>),
+    /// The system lost track of the changes: anywhere in the folders.
+    Unknown,
+}
 
 pub struct Watch {
     dirs: Vec<PathBuf>,
@@ -30,13 +49,16 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// Starts watching `dirs` and their subfolders. The receiver gets one
-    /// message per burst of changes. Registering walks every subfolder
-    /// (a tenth of a second for a large library), so it runs on its own
-    /// thread: the window does not wait for it. `ready` says when it ends.
-    pub fn start(dirs: Vec<PathBuf>) -> (Watch, async_channel::Receiver<()>) {
+    /// Starts watching `dirs` and their subfolders. The first receiver gets
+    /// one message per burst of changes to the files, the second where
+    /// extended attributes changed in a burst. Registering walks
+    /// every subfolder (a tenth of a second for a large library), so it
+    /// runs on its own thread: the window does not wait for it. `ready`
+    /// says when it ends.
+    pub fn start(dirs: Vec<PathBuf>) -> (Watch, async_channel::Receiver<()>, async_channel::Receiver<Changed>) {
         let (tx, rx) = async_channel::bounded(1);
-        let (ev_tx, ev_rx) = mpsc::channel::<()>();
+        let (attributes_tx, attributes_rx) = async_channel::unbounded();
+        let (ev_tx, ev_rx) = mpsc::channel::<Change>();
         let (ready_tx, ready) = async_channel::bounded::<()>(1);
         let slot = Arc::new(Mutex::new(None));
         let weak = Arc::downgrade(&slot);
@@ -55,9 +77,9 @@ impl Watch {
             .ok();
         std::thread::Builder::new()
             .name("rosier-watch".into())
-            .spawn(move || gather(&ev_rx, &tx, QUIET, MAX_WAIT))
+            .spawn(move || gather(&ev_rx, &tx, &attributes_tx, QUIET, MAX_WAIT))
             .ok();
-        (Watch { dirs, _watcher: slot, ready, unwatched }, rx)
+        (Watch { dirs, _watcher: slot, ready, unwatched }, rx, attributes_rx)
     }
 
     /// Whether a folder that could not be watched when this started is
@@ -81,14 +103,18 @@ impl Watch {
 /// A watcher on `dirs` and their subfolders whose events go to `events`;
 /// None when the system has none to give.
 fn register(
-    events: mpsc::Sender<()>,
+    events: mpsc::Sender<Change>,
     dirs: &[PathBuf],
     unwatched: &Mutex<Vec<PathBuf>>,
 ) -> Option<notify::RecommendedWatcher> {
     let own = crate::media::own_dirs();
     let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if res.is_ok_and(|e| relevant(&e, &own)) {
-            let _ = events.send(());
+        let Ok(e) = res else { return };
+        if relevant(&e, &own) {
+            let _ = events.send(Change::Files);
+        }
+        if let Some(changed) = attributes_changed(&e) {
+            let _ = events.send(Change::Attributes(changed));
         }
     });
     let mut w = match watcher {
@@ -140,20 +166,65 @@ fn relevant(e: &notify::Event, own: &[PathBuf]) -> bool {
     }
 }
 
-/// Turns bursts of events into single messages until either side closes.
-fn gather(events: &mpsc::Receiver<()>, out: &async_channel::Sender<()>, quiet: Duration, max_wait: Duration) {
-    while events.recv().is_ok() {
+/// Where an event says a folder's tags or label changed, if it says so.
+fn attributes_changed(e: &notify::Event) -> Option<Changed> {
+    if e.need_rescan() {
+        return Some(Changed::Unknown);
+    }
+    match e.kind {
+        // `Other` is a change to the Finder info.
+        EventKind::Modify(ModifyKind::Metadata(MetadataKind::Extended | MetadataKind::Other)) => {
+            Some(Changed::Paths(e.paths.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// Turns bursts of events into single messages until either side closes:
+/// one rescan request, and one of where attributes changed, each path once.
+fn gather(
+    events: &mpsc::Receiver<Change>,
+    files: &async_channel::Sender<()>,
+    attributes: &async_channel::Sender<Changed>,
+    quiet: Duration,
+    max_wait: Duration,
+) {
+    while let Ok(first) = events.recv() {
+        let mut rescan = false;
+        let mut changed = std::collections::BTreeSet::new();
+        let mut changed_unknown = false;
+        let mut take = |change| match change {
+            Change::Files => rescan = true,
+            Change::Attributes(Changed::Paths(paths)) => changed.extend(paths),
+            Change::Attributes(Changed::Unknown) => changed_unknown = true,
+        };
+        take(first);
         let start = Instant::now();
         loop {
             let left = max_wait.saturating_sub(start.elapsed());
             match events.recv_timeout(quiet.min(left)) {
-                Ok(()) if !left.is_zero() => continue,
+                Ok(change) => {
+                    take(change);
+                    if left.is_zero() {
+                        break;
+                    }
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                _ => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
             }
         }
         // A full channel already holds a rescan request.
-        if out.try_send(()).is_err() && out.is_closed() {
+        if rescan && files.try_send(()).is_err() && files.is_closed() {
+            return;
+        }
+        let changed = match (changed_unknown, changed.is_empty()) {
+            (true, _) => Some(Changed::Unknown),
+            (false, false) => Some(Changed::Paths(changed.into_iter().collect())),
+            (false, true) => None,
+        };
+        if let Some(changed) = changed
+            && attributes.try_send(changed).is_err()
+        {
             return;
         }
     }
@@ -167,15 +238,63 @@ mod tests {
     fn a_burst_of_events_asks_for_one_rescan() {
         let (ev_tx, ev_rx) = mpsc::channel();
         let (tx, rx) = async_channel::bounded(1);
-        let t = std::thread::spawn(move || gather(&ev_rx, &tx, Duration::from_millis(50), Duration::from_secs(5)));
+        let (tags_tx, tags_rx) = async_channel::unbounded();
+        let t = std::thread::spawn(move || {
+            gather(&ev_rx, &tx, &tags_tx, Duration::from_millis(50), Duration::from_secs(5))
+        });
         for _ in 0..20 {
-            ev_tx.send(()).unwrap();
+            ev_tx.send(Change::Files).unwrap();
         }
         std::thread::sleep(Duration::from_millis(200));
         assert!(rx.try_recv().is_ok());
         assert!(rx.try_recv().is_err(), "one message for the whole burst");
+        assert!(tags_rx.try_recv().is_err());
         drop(ev_tx);
         t.join().unwrap();
+    }
+
+    /// Finder writes a folder's tags and its Finder info as two events, and
+    /// tags several folders at once: one list, each folder once, and no
+    /// rescan for it.
+    #[test]
+    fn a_burst_of_attribute_changes_names_each_folder_once() {
+        let (ev_tx, ev_rx) = mpsc::channel();
+        let (tx, rx) = async_channel::bounded(1);
+        let (tags_tx, tags_rx) = async_channel::unbounded();
+        let t = std::thread::spawn(move || {
+            gather(&ev_rx, &tx, &tags_tx, Duration::from_millis(50), Duration::from_secs(5))
+        });
+        let (a, b) = (PathBuf::from("/m/Series A"), PathBuf::from("/m/Series B"));
+        for paths in [vec![a.clone()], vec![a.clone()], vec![b.clone(), a.clone()]] {
+            ev_tx.send(Change::Attributes(Changed::Paths(paths))).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(tags_rx.try_recv().unwrap(), Changed::Paths(vec![a.clone(), b]));
+        assert!(tags_rx.try_recv().is_err(), "one list for the whole burst");
+        assert!(rx.try_recv().is_err(), "tags alone ask for no rescan");
+        // Changes the system lost track of may be anywhere.
+        ev_tx.send(Change::Attributes(Changed::Paths(vec![a]))).unwrap();
+        ev_tx.send(Change::Attributes(Changed::Unknown)).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(tags_rx.try_recv().unwrap(), Changed::Unknown);
+        drop(ev_tx);
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn a_change_to_extended_attributes_names_its_paths() {
+        use notify::event::{CreateKind, MetadataKind, ModifyKind};
+        let ev = |kind, p: &str| notify::Event::new(kind).add_path(PathBuf::from(p));
+        let tags = ev(EventKind::Modify(ModifyKind::Metadata(MetadataKind::Extended)), "/m/Series A");
+        assert_eq!(attributes_changed(&tags), Some(Changed::Paths(vec![PathBuf::from("/m/Series A")])));
+        assert!(!relevant(&tags, &[]), "a folder's tags do not change the library");
+        let label = ev(EventKind::Modify(ModifyKind::Metadata(MetadataKind::Other)), "/m/Series A");
+        assert_eq!(attributes_changed(&label), Some(Changed::Paths(vec![PathBuf::from("/m/Series A")])));
+        let owner = ev(EventKind::Modify(ModifyKind::Metadata(MetadataKind::Ownership)), "/m/Series A");
+        assert_eq!(attributes_changed(&owner), None);
+        assert_eq!(attributes_changed(&ev(EventKind::Create(CreateKind::File), "/m/a.jpg")), None);
+        let lost = notify::Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        assert_eq!(attributes_changed(&lost), Some(Changed::Unknown));
     }
 
     #[test]
@@ -215,11 +334,33 @@ mod tests {
     fn a_folder_missing_at_start_is_noticed_when_it_comes() {
         let dir = std::env::temp_dir().join(format!("rosier-watch-later-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let (w, _rx) = Watch::start(vec![dir.clone()]);
+        let (w, _rx, _tagged) = Watch::start(vec![dir.clone()]);
         assert!(w.ready().recv_blocking().is_err());
         assert!(!w.missed_one_is_back(), "still not there");
         std::fs::create_dir_all(&dir).unwrap();
         assert!(w.missed_one_is_back(), "plugged in: time to watch it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_new_finder_tag_on_a_folder_is_reported() {
+        let dir = std::env::temp_dir().join(format!("rosier-watch-tags-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Series")).unwrap();
+        let (w, _rx, tagged) = Watch::start(vec![dir.clone()]);
+        assert!(w.ready().recv_blocking().is_err());
+        use crate::folder_colors::{Change, Color, change};
+        change(&dir.join("t.db"), &dir.join("Series"), Change::Put(Color::Red))().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let paths = loop {
+            if let Ok(Changed::Paths(paths)) = tagged.try_recv() {
+                break paths;
+            }
+            assert!(Instant::now() < deadline, "no tag change reported");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(paths.contains(&dir.join("Series")), "{paths:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -228,7 +369,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rosier-watch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (w, rx) = Watch::start(vec![dir.clone()]);
+        let (w, rx, _tagged) = Watch::start(vec![dir.clone()]);
         assert!(w.ready().recv_blocking().is_err(), "ready closes once registered");
         std::fs::write(dir.join("new.jpg"), b"x").unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);

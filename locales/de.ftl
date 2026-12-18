@@ -23,6 +23,15 @@ side-hidden-files = Ausgeblendete Dateien
 side-show = Wieder einblenden
 side-add = Ordner hinzufügen…
 
+color-red = Rot
+color-orange = Orange
+color-yellow = Gelb
+color-green = Grün
+color-blue = Blau
+color-purple = Violett
+color-gray = Grau
+color-remove-all = Alle entfernen
+
 tool-sort-path = Pfad
 tool-sort-added = Hinzugefügt
 tool-sort-stars = Meiste Sterne
@@ -87,6 +96,7 @@ source-unreadable = Einige Ordner oder Dateien konnten nicht gelesen werden ({ $
 status-index-error = Mediathek konnte nicht gelesen werden: { $error }
 status-rescan-error = Erneutes Einlesen fehlgeschlagen: { $error }
 status-save-error = Speichern fehlgeschlagen: { $error }
+status-colors-error = Speichern der Farben von „{ $name }“ fehlgeschlagen
 
 help-title = Tastenkürzel
 help-browse = Mediathek

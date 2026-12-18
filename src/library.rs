@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::db::{Source, Watch};
+use crate::folder_colors::Color;
 use crate::media::{self, Entry, Kind};
 use crate::pane::PaneSource;
 
@@ -352,6 +353,9 @@ pub struct Library {
     pub side_folders: Vec<Vec<SideFolder>>,
     /// Sources the last scan could not read in full, by source id.
     pub source_issues: HashMap<i64, SourceIssue>,
+    /// The colors of each folder the sidebar lists, once they are read:
+    /// none for a folder without colors.
+    pub folder_colors: HashMap<PathBuf, Vec<Color>>,
 }
 
 /// Pages of a book the user set alone in a spread: the pairs after each
@@ -496,6 +500,10 @@ impl Library {
                 true
             })
             .collect()
+    }
+
+    pub fn colors_of(&self, dir: &Path) -> &[Color] {
+        self.folder_colors.get(dir).map_or(&[], Vec::as_slice)
     }
 
     pub fn is_hidden(&self, i: usize) -> bool {

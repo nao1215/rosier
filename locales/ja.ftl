@@ -23,6 +23,15 @@ side-hidden-files = 非表示のファイル
 side-show = 再表示
 side-add = フォルダを追加…
 
+color-red = レッド
+color-orange = オレンジ
+color-yellow = イエロー
+color-green = グリーン
+color-blue = ブルー
+color-purple = パープル
+color-gray = グレイ
+color-remove-all = すべて外す
+
 tool-sort-path = パス順
 tool-sort-added = 追加順
 tool-sort-stars = 星の多い順
@@ -84,6 +93,7 @@ source-unreadable = 読めないフォルダやファイルがあります（{ $
 status-index-error = ライブラリを読めませんでした: { $error }
 status-rescan-error = 再走査できませんでした: { $error }
 status-save-error = 保存できませんでした: { $error }
+status-colors-error = 「{ $name }」の色を保存できませんでした
 
 help-title = キーボードショートカット
 help-browse = ライブラリ

@@ -23,6 +23,15 @@ side-hidden-files = Скрытые файлы
 side-show = Показать снова
 side-add = Добавить папку…
 
+color-red = Красный
+color-orange = Оранжевый
+color-yellow = Жёлтый
+color-green = Зелёный
+color-blue = Синий
+color-purple = Фиолетовый
+color-gray = Серый
+color-remove-all = Убрать все
+
 tool-sort-path = По пути
 tool-sort-added = По добавлению
 tool-sort-stars = Больше звёзд
@@ -88,6 +97,7 @@ source-unreadable = Некоторые папки или файлы не уда�
 status-index-error = Не удалось прочитать медиатеку: { $error }
 status-rescan-error = Не удалось пересканировать: { $error }
 status-save-error = Не удалось сохранить: { $error }
+status-colors-error = Не удалось сохранить цвета папки «{ $name }»
 
 help-title = Сочетания клавиш
 help-browse = Библиотека

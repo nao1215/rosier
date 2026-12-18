@@ -23,6 +23,15 @@ side-hidden-files = 숨긴 파일
 side-show = 다시 표시
 side-add = 폴더 추가…
 
+color-red = 빨간색
+color-orange = 주황색
+color-yellow = 노란색
+color-green = 초록색
+color-blue = 파란색
+color-purple = 보라색
+color-gray = 회색
+color-remove-all = 모두 제거
+
 tool-sort-path = 경로순
 tool-sort-added = 추가순
 tool-sort-stars = 별 많은 순
@@ -84,6 +93,7 @@ source-unreadable = 읽을 수 없는 폴더나 파일이 있습니다({ $n }개
 status-index-error = 보관함을 읽을 수 없습니다: { $error }
 status-rescan-error = 다시 검색할 수 없습니다: { $error }
 status-save-error = 저장하지 못했습니다: { $error }
+status-colors-error = “{ $name }”의 색상을 저장하지 못했습니다
 
 help-title = 키보드 단축키
 help-browse = 보관함

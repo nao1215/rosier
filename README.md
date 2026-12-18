@@ -88,7 +88,7 @@ More from the same machine:
 | Video | MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters; volume up to 150% for quiet videos |
 | 360° and VR180 | 360° and 180° pictures and videos, looked around in on a flat screen: drag to turn, Ctrl + wheel to see closer. 3D files (side by side, top and bottom) show one eye. Photo Sphere pictures and videos named for VR players (`_180_LR`, `_360_TB`) open this way; V switches |
 | Picks up where you left off | Panes, library view, where you stopped in each video, and the page you reached in each book (Continue watching; near the start or the end, it starts over) |
-| Library | Sort by name, date taken, date modified or size, either way (click the button again); square tiles, or pictures kept in shape and packed into rows; a folder tree in the sidebar; favorites, stars (1 to 5), hidden folders and files, new files appear while it runs, drag and drop; drag the sidebar's edge to make it wider or narrower |
+| Library | Sort by name, date taken, date modified or size, either way (click the button again); square tiles, or pictures kept in shape and packed into rows; a folder tree in the sidebar, with colors on its folders (red to gray, several to a folder; on macOS they are the Finder tags, read and written); favorites, stars (1 to 5), hidden folders and files, new files appear while it runs, drag and drop; drag the sidebar's edge to make it wider or narrower |
 | Light and dark | Following the system, or light or dark picked with the appearance button in the status bar; the viewer stays dark |
 | Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
 
@@ -320,7 +320,7 @@ Press `?` in rosier for the keys that work on the screen you are on.
 | PgUp, PgDn | Page up, down, the view with the selection | Previous, next (a screen in vertical scroll); chapters for a video that has them |
 | Home, End | First, last | First, last (top, end in vertical scroll) |
 | Enter | Open (on the first screen: add a folder, then open) | |
-| Tab | Keys to the sidebar or back to the tiles; in the sidebar ↑ ↓ move, → opens, ← closes, Enter shows the folder | |
+| Tab | Keys to the sidebar or back to the tiles; in the sidebar ↑ ↓ move, → opens, ← closes, Enter shows the folder, C opens its colors | |
 | Space | | Play, pause, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the speaker ±5 volume |
 | Ctrl + wheel | Tile size | Zoom; column width in vertical scroll (also Ctrl + −, +) |

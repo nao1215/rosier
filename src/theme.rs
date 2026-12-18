@@ -209,6 +209,23 @@ pub fn scrollbar_drag() -> Rgba {
     pick(rgba(0xffffffa0), rgba(0x00000070))
 }
 
+// ---- Folder colors ------------------------------------------------------
+
+/// A folder color, as macOS draws that tag color in the scheme shown.
+pub fn folder_color(c: crate::folder_colors::Color) -> Rgba {
+    use crate::folder_colors::Color;
+    let (dark, light) = match c {
+        Color::Gray => (0x98989d, 0x8e8e93),
+        Color::Green => (0x30d158, 0x34c759),
+        Color::Purple => (0xdb34f2, 0xcb30e0),
+        Color::Blue => (0x0091ff, 0x0088ff),
+        Color::Yellow => (0xffd600, 0xffcc00),
+        Color::Red => (0xff4245, 0xff383c),
+        Color::Orange => (0xff9230, 0xff8d28),
+    };
+    pick(rgb(dark), rgb(light))
+}
+
 // ---- Sizes (logical pixels, 4px grid) ---------------------------------------
 
 /// Gap between floating panels and the window edge.

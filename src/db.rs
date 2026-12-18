@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use rayon::slice::ParallelSliceMut as _;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension as _, params};
 
 use crate::media::{self, Entry, Kind};
 
@@ -103,6 +103,13 @@ CREATE TABLE IF NOT EXISTS book_shift (
     mtime    INTEGER NOT NULL,
     mtime_ns INTEGER NOT NULL,
     pages    TEXT NOT NULL
+);
+-- Colors the user gave folders on Windows and Linux, in the order they
+-- were put on (on macOS they are the folders' Finder tags).
+CREATE TABLE IF NOT EXISTS folder_color (
+    path  BLOB NOT NULL,
+    color INTEGER NOT NULL CHECK (color BETWEEN 1 AND 7),
+    PRIMARY KEY (path, color)
 );
 CREATE TABLE IF NOT EXISTS playlist (
     id      INTEGER PRIMARY KEY,
@@ -207,7 +214,7 @@ fn now() -> i64 {
 
 /// Paths are stored as the platform's own encoding of the OS string, so any
 /// file name round-trips (not only valid UTF-8).
-fn path_blob(p: &Path) -> &[u8] {
+pub(crate) fn path_blob(p: &Path) -> &[u8] {
     p.as_os_str().as_encoded_bytes()
 }
 
@@ -746,18 +753,42 @@ pub fn set_excluded(conn: &Connection, path: &Path, hidden: bool) -> Result<()> 
     Ok(())
 }
 
-/// Forgets a source and its files (and their playlist entries). The folder
-/// on disk is untouched.
+/// Forgets a source, its files (and their playlist entries) and the colors
+/// of its folders. The folder on disk is untouched.
 pub fn remove_source(conn: &Connection, id: i64) -> Result<()> {
-    conn.execute("DELETE FROM source WHERE id = ?1", [id])?;
-    Ok(())
+    let path = conn.query_row("SELECT path FROM source WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+    match path {
+        Some(path) => forget_source(conn, &blob_path(path)),
+        None => Ok(()),
+    }
 }
 
 /// Forgets the source at `path` (as `add_source` stores it), if there is one.
 pub fn remove_source_at(conn: &Connection, path: &Path) -> Result<()> {
-    let path = crate::media::canonical_or_original(path);
-    conn.execute("DELETE FROM source WHERE path = ?1", [path_blob(&path)])?;
-    Ok(())
+    forget_source(conn, &crate::media::canonical_or_original(path))
+}
+
+/// Forgets the source stored as `path`, if there is one.
+fn forget_source(conn: &Connection, path: &Path) -> Result<()> {
+    let forget = || -> Result<()> {
+        if conn.execute("DELETE FROM source WHERE path = ?1", [path_blob(path)])? > 0 {
+            // The folders in it: their paths go on after its own and a separator.
+            let inside = path.join("");
+            conn.execute(
+                "DELETE FROM folder_color WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
+                params![path_blob(path), path_blob(&inside)],
+            )?;
+        }
+        Ok(())
+    };
+    // Both or neither. A savepoint also works inside a caller's transaction.
+    conn.execute_batch("SAVEPOINT forget_source")?;
+    let forgotten = forget();
+    if forgotten.is_err() {
+        conn.execute_batch("ROLLBACK TO forget_source")?;
+    }
+    conn.execute_batch("RELEASE forget_source")?;
+    forgotten
 }
 
 #[cfg(test)]

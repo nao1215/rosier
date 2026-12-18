@@ -74,9 +74,14 @@ impl Rosier {
             return;
         }
         // A menu open: Esc closes it, and only it; the other keys stay with
-        // it rather than moving or opening what is behind it.
+        // it rather than moving or opening what is behind it. In the colors
+        // menu they also move through its rows and pick one.
         if key == "escape" && self.close_menus() {
             cx.notify();
+            return;
+        }
+        if self.color_menu.is_some() {
+            self.color_menu_key(key, cx);
             return;
         }
         if self.menu_open() {

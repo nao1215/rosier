@@ -23,6 +23,15 @@ side-hidden-files = Archivos ocultos
 side-show = Mostrar de nuevo
 side-add = Añadir carpeta…
 
+color-red = Rojo
+color-orange = Naranja
+color-yellow = Amarillo
+color-green = Verde
+color-blue = Azul
+color-purple = Morado
+color-gray = Gris
+color-remove-all = Quitar todos
+
 tool-sort-path = Ruta
 tool-sort-added = Añadidos
 tool-sort-stars = Más estrellas
@@ -87,6 +96,7 @@ source-unreadable = No se pudieron leer algunas carpetas o archivos ({ $n }). Re
 status-index-error = No se pudo leer la biblioteca: { $error }
 status-rescan-error = No se pudo volver a escanear: { $error }
 status-save-error = No se pudo guardar: { $error }
+status-colors-error = No se pudieron guardar los colores de «{ $name }»
 
 help-title = Atajos de teclado
 help-browse = Biblioteca

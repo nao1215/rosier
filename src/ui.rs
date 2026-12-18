@@ -14,6 +14,41 @@ pub fn icon(i: Icon, size: f32, color: impl Into<gpui::Hsla>) -> Svg {
     svg().path(i.path()).size(px(size)).flex_none().text_color(color)
 }
 
+/// Names an element for the UI tests, which find where it was last drawn
+/// with `drawn_bounds`. Outside tests it does nothing.
+pub trait DrawnAs: ParentElement + Styled + Sized {
+    fn drawn_as(self, name: impl FnOnce() -> String) -> Self;
+}
+
+#[cfg(test)]
+thread_local! {
+    static DRAWN: std::cell::RefCell<std::collections::HashMap<String, gpui::Bounds<gpui::Pixels>>> =
+        Default::default();
+}
+
+impl<E: ParentElement + Styled + Sized> DrawnAs for E {
+    #[cfg(test)]
+    fn drawn_as(self, name: impl FnOnce() -> String) -> Self {
+        let name = name();
+        self.relative().child(
+            gpui::canvas(move |bounds, _, _| DRAWN.with_borrow_mut(|d| d.insert(name, bounds)), |_, _, _, _| {})
+                .absolute()
+                .size_full(),
+        )
+    }
+
+    #[cfg(not(test))]
+    fn drawn_as(self, _: impl FnOnce() -> String) -> Self {
+        self
+    }
+}
+
+/// Where the element named `name` with `drawn_as` was last drawn.
+#[cfg(test)]
+pub fn drawn_bounds(name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
+    DRAWN.with_borrow(|d| d.get(name).copied())
+}
+
 /// A floating glass panel: translucent fill, a bright rim, a sheen that
 /// fades down from the top edge, and a soft shadow underneath. Children go
 /// after `glass_sheen`, which the caller adds first so it sits behind them.

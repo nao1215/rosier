@@ -1,18 +1,30 @@
 //! The library browser: sidebar, toolbar, grid of tiles, status bar.
 
+use std::path::Path;
+
 use gpui::{
     AnyElement, ClickEvent, Context, Div, HoverListenerMode, MouseButton, SharedString, Transformation, Window, div,
     img, list, percentage, prelude::*, px,
 };
 
-use crate::app::Rosier;
+use crate::app::{ColorMenu, Rosier};
 use crate::assets::Icon;
+use crate::folder_colors::Color;
 use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::media::Kind;
 use crate::pane::clock;
-use crate::ui::{button, glass, glass_sheen, icon, segment, segmented};
+use crate::ui::{DrawnAs, button, glass, glass_sheen, icon, segment, segmented};
 use crate::{grid, theme};
+
+/// A folder's colors after its name, as dots: the ones the sidebar shows,
+/// each over the edge of the one before, as Finder draws them.
+fn color_dots(colors: &[Color]) -> Div {
+    let dots = crate::folder_colors::shown(colors).iter().enumerate().map(|(k, &color)| {
+        div().size(px(8.0)).rounded_full().bg(theme::folder_color(color)).when(k > 0, |dot| dot.ml(px(-3.0)))
+    });
+    div().flex_none().flex().flex_row().children(dots)
+}
 
 impl Rosier {
     /// The library's ambient backdrop: the stage, and on it the selection
@@ -279,12 +291,77 @@ impl Rosier {
             .into_any_element()
     }
 
+    /// The colors menu of the sidebar folder `dir`, if it is open: the seven
+    /// colors, those the folder has checked, and "Remove all". It shows
+    /// where the right-click was, or below the folder's row, its parent,
+    /// when a key opened it.
+    fn render_color_menu(&self, dir: &Path, cx: &Context<Self>) -> Option<Div> {
+        let menu = self.color_menu.as_ref().filter(|menu| menu.dir == dir)?;
+        let colors = self.lib.colors_of(dir);
+        let row = |k: usize, label: &'static str, on: bool| {
+            crate::ui_menus::menu_row(format!("color-menu-{k}").into(), t(label).to_string(), on)
+                .drawn_as(|| format!("color-menu-{k}"))
+                .when(menu.cursor == Some(k), |row| row.bg(theme::raised_hover()))
+                .on_click(cx.listener(move |this, _, _, cx| this.pick_color_menu_row(k, cx)))
+        };
+        let color_rows = Color::ALL.into_iter().enumerate().map(|(k, color)| {
+            row(k, color.label(), colors.contains(&color))
+                .child(div().flex_none().size(px(10.0)).rounded_full().bg(theme::folder_color(color)))
+        });
+        let remove_all = div().mt_1().pt_1().border_t_1().border_color(theme::line()).child(row(
+            ColorMenu::REMOVE_ALL,
+            "color.remove_all",
+            false,
+        ));
+        let panel = crate::ui::menu_surface()
+            .id("color-menu")
+            .occlude()
+            .w(px(168.0))
+            .p_1()
+            .flex()
+            .flex_col()
+            .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
+                this.menu_closed_by(ev);
+                this.color_menu = None;
+                cx.notify();
+            }))
+            .children(color_rows)
+            .child(remove_all);
+        let placed = gpui::anchored().snap_to_window_with_margin(px(8.0));
+        let placed = match menu.at {
+            Some(at) => placed.position(at),
+            None => placed,
+        };
+        Some(div().absolute().left(px(24.0)).top(px(theme::ROW_H)).child(gpui::deferred(placed.child(panel))))
+    }
+
+    /// `row`, the sidebar folder `dir`, with its colors menu: a right-click
+    /// opens it there.
+    fn with_color_menu(&self, row: gpui::Stateful<Div>, dir: &Path, cx: &Context<Self>) -> gpui::Stateful<Div> {
+        let clicked = dir.to_path_buf();
+        row.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                this.open_color_menu(clicked.clone(), Some(ev.position), cx)
+            }),
+        )
+        .children(self.render_color_menu(dir, cx))
+    }
+
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        // A folder that left the sidebar takes its colors menu with it.
+        if let Some(menu) = &self.color_menu
+            && !self.side_rows().iter().any(|row| matches!(&row.scope, Scope::Folder(dir) if *dir == menu.dir))
+        {
+            self.color_menu = None;
+        }
+        let color_menu_open = self.color_menu.is_some();
         // Rows with a hover action (`group` set) swap their count for the
         // action in the same right-hand spot, so counts stay in one column.
         let item = |id: SharedString,
                     ic: Icon,
                     label: String,
+                    colors: &[Color],
                     count: usize,
                     active: bool,
                     indent: f32,
@@ -296,6 +373,7 @@ impl Rosier {
                 None => count_el,
             };
             div()
+                .drawn_as(|| id.to_string())
                 .id(id)
                 .relative()
                 .when_some(group, |d, g| d.group(g))
@@ -321,18 +399,32 @@ impl Rosier {
                         .hover(|s| s.bg(theme::raised()).text_color(theme::text()))
                 })
                 .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_faint() }))
-                // A folder's whole path shows over its name, not over the
-                // row, so the buttons at its end keep their own tooltips.
-                .child(match path {
-                    Some(path) => div()
-                        .id("name")
+                .child(
+                    div()
                         .flex_grow_1()
-                        .truncate()
-                        .tooltip(crate::ui::tip(path))
-                        .child(label)
-                        .into_any_element(),
-                    None => div().flex_grow_1().truncate().child(label).into_any_element(),
-                })
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        // A folder's whole path shows over its name, not over
+                        // the row, so the buttons at its end keep their own
+                        // tooltips.
+                        .child(match path {
+                            Some(path) => div()
+                                .id("name")
+                                .min_w_0()
+                                .truncate()
+                                // Not while the colors menu is open: the pointer
+                                // is still on the name, and the tooltip would
+                                // show over the menu.
+                                .when(!color_menu_open, |name| name.tooltip(crate::ui::tip(path)))
+                                .child(label)
+                                .into_any_element(),
+                            None => div().min_w_0().truncate().child(label).into_any_element(),
+                        })
+                        .children((!colors.is_empty()).then(|| color_dots(colors))),
+                )
                 .child(count_el)
         };
         let section = |label: &'static str| {
@@ -394,7 +486,7 @@ impl Rosier {
                 cursor_row = Some(rows.len());
             }
             rows.push(
-                item(id.into(), ic, t(label).into(), n, on, 0.0, None, None)
+                item(id.into(), ic, t(label).into(), &[], n, on, 0.0, None, None)
                     .when(cursor, |d| d.border_color(theme::accent()))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)))
                     .into_any_element(),
@@ -414,6 +506,7 @@ impl Rosier {
                     format!("side-src-{si}").into(),
                     Icon::Folder,
                     grid::source_name(src),
+                    self.lib.colors_of(&src.path),
                     self.lib.source_counts.get(si).map_or(0, |c| c.of(self.kind)),
                     active,
                     0.0,
@@ -421,6 +514,7 @@ impl Rosier {
                     Some(crate::media::shown(&src.path)),
                 )
                 .when(cursor, |d| d.border_color(theme::accent()))
+                .map(|row| self.with_color_menu(row, &src.path, cx))
                 .child(
                     div()
                         .id(("side-remove", si))
@@ -490,6 +584,7 @@ impl Rosier {
                         format!("side-f-{si}-{fi}").into(),
                         Icon::Folder,
                         f.name.clone(),
+                        self.lib.colors_of(&f.path),
                         f.count.of(self.kind),
                         active,
                         indent,
@@ -523,6 +618,7 @@ impl Rosier {
                                 })),
                         )
                     })
+                    .map(|row| self.with_color_menu(row, &f.path, cx))
                     .child(
                         div()
                             .id(SharedString::from(format!("side-hide-{si}-{fi}")))

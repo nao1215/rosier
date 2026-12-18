@@ -248,11 +248,19 @@ impl Rosier {
         if dirs.is_empty() {
             return;
         }
-        let (watch, changed) = watch::Watch::start(dirs);
+        let (watch, changed, attributes) = watch::Watch::start(dirs);
         self.watch = Some(watch);
         cx.spawn(async move |this, cx| {
             while changed.recv().await.is_ok() {
                 if this.update(cx, |this, cx| this.rescan(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            while let Ok(changed) = attributes.recv().await {
+                if this.update(cx, |this, cx| this.attributes_changed(changed, cx)).is_err() {
                     break;
                 }
             }
@@ -373,6 +381,7 @@ impl Rosier {
         self.read_taken(cx);
         self.read_shapes(cx);
         self.count_pages(cx);
+        self.read_new_folder_colors(cx);
         if let Some((i, ix)) = found {
             self.open_when_found = None;
             self.play_file(ix.min(self.panes.len() - 1), i, cx);

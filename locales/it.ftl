@@ -23,6 +23,15 @@ side-hidden-files = File nascosti
 side-show = Mostra di nuovo
 side-add = Aggiungi cartella…
 
+color-red = Rosso
+color-orange = Arancione
+color-yellow = Giallo
+color-green = Verde
+color-blue = Blu
+color-purple = Viola
+color-gray = Grigio
+color-remove-all = Rimuovi tutti
+
 tool-sort-path = Percorso
 tool-sort-added = Aggiunti
 tool-sort-stars = Più stelle
@@ -87,6 +96,7 @@ source-unreadable = Alcune cartelle o file non sono leggibili ({ $n }). Controll
 status-index-error = Impossibile leggere la libreria: { $error }
 status-rescan-error = Impossibile ripetere la scansione: { $error }
 status-save-error = Impossibile salvare: { $error }
+status-colors-error = Impossibile salvare i colori di «{ $name }»
 
 help-title = Scorciatoie da tastiera
 help-browse = Libreria
