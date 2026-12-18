@@ -23,6 +23,15 @@ side-hidden-files = 隐藏的文件
 side-show = 重新显示
 side-add = 添加文件夹…
 
+color-red = 红色
+color-orange = 橙色
+color-yellow = 黄色
+color-green = 绿色
+color-blue = 蓝色
+color-purple = 紫色
+color-gray = 灰色
+color-remove-all = 全部移除
+
 tool-sort-path = 按路径
 tool-sort-added = 按添加
 tool-sort-stars = 星级最多
@@ -84,6 +93,7 @@ source-unreadable = 有些文件夹或文件无法读取（{ $n } 个）。请�
 status-index-error = 无法读取资料库：{ $error }
 status-rescan-error = 无法重新扫描：{ $error }
 status-save-error = 无法保存：{ $error }
+status-colors-error = 无法保存“{ $name }”的颜色
 
 help-title = 键盘快捷键
 help-browse = 资料库

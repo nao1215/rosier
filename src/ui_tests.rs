@@ -5759,3 +5759,177 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
     let id = h.read(|r| r.lib.entries[0].id);
     assert!(h.read(|r| !r.lib.heat.contains_key(&id)), "nothing recorded for the new file");
 }
+
+/// A tag put on a folder from outside, as Finder does, shows without
+/// rosier coming to the front again.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn a_tag_set_outside_rosier_shows_on_the_folder(cx: &mut TestAppContext) {
+    use crate::folder_colors::{Change, Color, change};
+    let mut h = Harness::open(cx, true);
+    let (src, db) = h.read(|r| (r.lib.sources[0].path.clone(), r.db_path.clone()));
+    // Only changes after every folder is registered are reported.
+    let ready = h.read(|r| r.watch.as_ref().map(crate::watch::Watch::ready)).expect("the sources are watched");
+    assert!(ready.recv_blocking().is_err());
+    change(&db, &src, Change::Put(Color::Green))().unwrap();
+    assert!(h.wait_for(|r| (r.lib.colors_of(&src) == [Color::Green]).then_some(())).is_some());
+}
+
+/// A right-click on the sidebar folder opens its colors menu.
+fn open_color_menu(h: &mut Harness) {
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let row = crate::ui::drawn_bounds("side-src-0").expect("the folder's row").center();
+    h.cx.simulate_mouse_down(row, gpui::MouseButton::Right, Modifiers::none());
+    h.cx.simulate_mouse_up(row, gpui::MouseButton::Right, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.color_menu.clone()).map(|menu| (menu.dir, menu.cursor)), Some((src, None)));
+}
+
+/// A color picked in a folder's menu goes on the folder, and picked again
+/// comes off; "Remove all" takes the rest. The shortcut sheet closes the
+/// menu.
+#[gpui::test]
+fn a_color_picked_in_the_menu_shows_on_the_folder(cx: &mut TestAppContext) {
+    use crate::folder_colors::Color;
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let shown = h.read(|r| r.scope.clone());
+    let pick = |h: &mut Harness, row: usize, colors: &[Color]| {
+        open_color_menu(h);
+        let at = crate::ui::drawn_bounds(&format!("color-menu-{row}")).expect("the menu's row").center();
+        h.cx.simulate_click(at, Modifiers::none());
+        h.settle();
+        assert!(!h.read(|r| r.menu_open()));
+        assert_eq!(h.read(|r| r.scope.clone()), shown, "the click was the menu's, not the folder's");
+        assert!(h.wait_for(|r| (r.lib.colors_of(&src) == colors).then_some(())).is_some(), "row {row}: {colors:?}");
+    };
+    let (red, orange, gray) = (0, 1, 6);
+    pick(&mut h, red, &[Color::Red]);
+    pick(&mut h, gray, &[Color::Red, Color::Gray]);
+    pick(&mut h, orange, &[Color::Red, Color::Gray, Color::Orange]);
+    pick(&mut h, gray, &[Color::Red, Color::Orange]);
+    pick(&mut h, crate::app::ColorMenu::REMOVE_ALL, &[]);
+    open_color_menu(&mut h);
+    h.keys("?");
+    assert!(h.read(|r| r.show_help && r.color_menu.is_none()));
+}
+
+/// C opens the colors menu of the folder the sidebar's keys are on, below
+/// its row. Up and Down move through the menu, Enter picks, and Esc closes
+/// only the menu.
+#[gpui::test]
+fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
+    use crate::app::ColorMenu;
+    use crate::folder_colors::Color;
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let cursor = |h: &mut Harness| h.read(|r| r.color_menu.as_ref().map(|menu| menu.cursor));
+    h.keys("tab c");
+    assert_eq!(cursor(&mut h), None, "a list has no colors");
+    for _ in 0..10 {
+        if h.read(|r| r.side_cursor == Some(Scope::Folder(src.clone()))) {
+            break;
+        }
+        h.keys("down");
+    }
+    h.keys("c");
+    assert_eq!(h.read(|r| r.color_menu.clone()), Some(ColorMenu { dir: src.clone(), at: None, cursor: Some(0) }));
+    let row = crate::ui::drawn_bounds("side-src-0").expect("the folder's row");
+    let first = crate::ui::drawn_bounds("color-menu-0").expect("the menu's first row");
+    assert!(first.top() >= row.bottom() && first.left() > row.left(), "{first:?} is below {row:?}");
+
+    h.keys("up");
+    assert_eq!(cursor(&mut h), Some(Some(0)), "Up stops at the first row");
+    h.keys("down down");
+    assert_eq!(cursor(&mut h), Some(Some(2)));
+    h.keys("enter");
+    assert_eq!(cursor(&mut h), None, "Enter closed the menu");
+    assert!(h.wait_for(|r| (r.lib.colors_of(&src) == [Color::Yellow]).then_some(())).is_some());
+
+    h.keys("c escape");
+    assert_eq!(cursor(&mut h), None);
+    assert_eq!(h.read(|r| (r.screen, r.side_cursor.clone())), (Screen::Browse, Some(Scope::Folder(src.clone()))));
+    h.keys("c down down down down down down down down down");
+    assert_eq!(cursor(&mut h), Some(Some(ColorMenu::REMOVE_ALL)), "Down stops at the last row");
+    h.keys("enter");
+    assert!(h.wait_for(|r| r.lib.colors_of(&src).is_empty().then_some(())).is_some());
+}
+
+/// Changes asked for one after another are made in that order.
+#[gpui::test]
+fn color_changes_are_made_in_the_order_asked(cx: &mut TestAppContext) {
+    use crate::folder_colors::{Change, Color};
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    h.update(|r, cx| {
+        for change in [Change::Put(Color::Red), Change::Put(Color::Blue), Change::Take(Color::Red)] {
+            r.change_folder_colors(src.clone(), change, cx);
+        }
+    });
+    assert!(h.wait_for(|r| (r.lib.colors_of(&src) == [Color::Blue]).then_some(())).is_some());
+    h.update(|r, cx| {
+        for change in [Change::TakeAll, Change::Put(Color::Gray), Change::Put(Color::Green)] {
+            r.change_folder_colors(src.clone(), change, cx);
+        }
+    });
+    assert!(h.wait_for(|r| (r.lib.colors_of(&src) == [Color::Gray, Color::Green]).then_some(())).is_some());
+}
+
+/// A folder that comes into the library later shows the colors it has.
+#[gpui::test]
+fn a_folder_new_to_the_library_shows_its_colors(cx: &mut TestAppContext) {
+    use crate::folder_colors::{Change, Color, change};
+    let mut h = Harness::open(cx, true);
+    let (src, db) = h.read(|r| (r.lib.sources[0].path.clone(), r.db_path.clone()));
+    let later = src.join("later");
+    picture(&later.join("p.jpg"), 32, 32, 1);
+    change(&db, &later, Change::Put(Color::Purple))().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.lib.colors_of(&later) == [Color::Purple]).then_some(())).is_some());
+}
+
+/// In a sidebar scrolled down, the menu C opens still hangs below the row
+/// of its folder.
+#[gpui::test]
+fn the_colors_menu_follows_its_folder_in_a_scrolled_sidebar(cx: &mut TestAppContext) {
+    let dir = TempDir::new("app");
+    let src = library(&dir.0);
+    for n in 0..60u8 {
+        picture(&src.join(format!("zz_{n:02}/p.jpg")), 32, 32, n);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.keys("tab end up up up up up up up up up up up up");
+    h.settle();
+    assert!(h.read(|r| r.sidebar_scroll.offset().y) < px(0.0), "the sidebar is scrolled");
+    let (folder, at) = h.read(|r| {
+        let Some(Scope::Folder(folder)) = r.side_cursor.clone() else { panic!("the keys are on a folder") };
+        let at = r.lib.side_folders[0].iter().position(|f| f.path == folder).expect("a folder of the library");
+        (folder, at)
+    });
+    h.keys("c");
+    assert_eq!(h.read(|r| r.color_menu.clone()).map(|menu| menu.dir), Some(folder));
+    let row = crate::ui::drawn_bounds(&format!("side-f-0-{at}")).expect("the folder's row");
+    let first = crate::ui::drawn_bounds("color-menu-0").expect("the menu's first row");
+    assert!(first.top() >= row.bottom() && first.top() - row.bottom() < px(16.0), "{first:?} hangs below {row:?}");
+}
+
+/// A folder that cannot be written keeps its colors, and the status bar
+/// says they were not saved.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn colors_that_cannot_be_saved_are_said_so(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+
+    use crate::folder_colors::{Change, Color};
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    h.update(|r, cx| r.change_folder_colors(src.clone(), Change::Put(Color::Red), cx));
+    assert!(h.wait_for(|r| (r.lib.colors_of(&src) == [Color::Red]).then_some(())).is_some());
+    std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o555)).unwrap();
+    h.update(|r, cx| r.change_folder_colors(src.clone(), Change::Put(Color::Blue), cx));
+    let name = src.file_name().unwrap().to_string_lossy().into_owned();
+    let said = crate::i18n::tf("status.colors_error", &[("name", name)]);
+    assert!(h.wait_for(|r| (r.sync_note.as_ref() == Some(&said)).then_some(())).is_some());
+    std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(h.read(|r| r.lib.colors_of(&src).to_vec()), [Color::Red]);
+}

@@ -1,7 +1,7 @@
 //! The library sidebar's rows, and moving through them with the keys as in
 //! VS Code's Explorer. Tab goes between the sidebar and the tiles, Up and
 //! Down move, Right opens a folder or goes into it, Left closes it or goes
-//! up to the folder above, and Enter shows the folder.
+//! up to the folder above, Enter shows the folder and C opens its colors.
 
 use std::path::Path;
 
@@ -150,6 +150,13 @@ impl Rosier {
             "enter" => {
                 let scope = row.scope.clone();
                 self.set_scope(scope, cx);
+                return true;
+            }
+            "c" => {
+                let Scope::Folder(dir) = &row.scope else { return false };
+                self.side_cursor = Some(row.scope.clone());
+                self.open_color_menu(dir.clone(), None, cx);
+                self.side_cursor_moved = true;
                 return true;
             }
             _ => return false,

@@ -23,6 +23,15 @@ side-hidden-files = 隱藏的檔案
 side-show = 重新顯示
 side-add = 加入資料夾…
 
+color-red = 紅色
+color-orange = 橙色
+color-yellow = 黃色
+color-green = 綠色
+color-blue = 藍色
+color-purple = 紫色
+color-gray = 灰色
+color-remove-all = 全部移除
+
 tool-sort-path = 依路徑
 tool-sort-added = 依加入
 tool-sort-stars = 星級最多
@@ -84,6 +93,7 @@ source-unreadable = 有些資料夾或檔案無法讀取（{ $n } 個）。請�
 status-index-error = 無法讀取圖庫：{ $error }
 status-rescan-error = 無法重新掃描：{ $error }
 status-save-error = 無法儲存：{ $error }
+status-colors-error = 無法儲存「{ $name }」的顏色
 
 help-title = 鍵盤快速鍵
 help-browse = 圖庫

@@ -19,6 +19,7 @@ mod decoder;
 mod desktop;
 mod dirs;
 mod exif;
+mod folder_colors;
 mod formats;
 mod glass;
 mod grid;

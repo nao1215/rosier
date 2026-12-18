@@ -5449,6 +5449,7 @@ dependencies = [
  "anyhow",
  "ashpd 0.14.3",
  "async-channel",
+ "core-foundation",
  "env_logger",
  "fast_image_resize",
  "fluent-bundle",

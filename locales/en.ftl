@@ -23,6 +23,15 @@ side-hidden-files = Hidden files
 side-show = Show again
 side-add = Add folder…
 
+color-red = Red
+color-orange = Orange
+color-yellow = Yellow
+color-green = Green
+color-blue = Blue
+color-purple = Purple
+color-gray = Gray
+color-remove-all = Remove all
+
 tool-sort-path = Path
 tool-sort-added = Added
 tool-sort-stars = Most stars
@@ -87,6 +96,7 @@ source-unreadable = Some folders or files could not be read ({ $n }). Check the 
 status-index-error = Couldn't read the library: { $error }
 status-rescan-error = Couldn't rescan: { $error }
 status-save-error = Couldn't save: { $error }
+status-colors-error = Couldn't save the colors of “{ $name }”
 
 help-title = Keyboard shortcuts
 help-browse = Library

@@ -12,8 +12,11 @@ use gpui::{
     RenderImage, Window, div, prelude::*, px,
 };
 
+mod folder_colors;
 mod library;
 mod sidebar;
+
+pub(crate) use folder_colors::ColorMenu;
 
 use crate::library::{KindFilter, Library, Scope, SortBy, Subfolders};
 use crate::media::{Entry, Kind};
@@ -239,7 +242,7 @@ pub struct Rosier {
     /// nothing new on disk.
     index_stale: bool,
     /// Watches the sources for changes on disk.
-    watch: Option<watch::Watch>,
+    pub(crate) watch: Option<watch::Watch>,
     /// Folders picked during onboarding, not yet added.
     pub(crate) pending_sources: Vec<PathBuf>,
     pub(crate) sync_note: Option<String>,
@@ -366,6 +369,15 @@ pub struct Rosier {
     pub(crate) titlebar_h: f32,
     /// The language list in the sidebar is open.
     pub(crate) lang_menu: bool,
+    /// The colors menu of a sidebar folder, while it is open.
+    pub(crate) color_menu: Option<folder_colors::ColorMenu>,
+    /// The folders whose colors are being read in the background, and
+    /// those to read once that is done.
+    reading_colors: Option<HashSet<PathBuf>>,
+    colors_queued: HashSet<PathBuf>,
+    /// The save of folder colors asked for last. The next one waits for it:
+    /// they are made in the order asked.
+    saving_colors: Option<gpui::Task<()>>,
     /// The display language follows the system's (none was chosen).
     pub(crate) lang_system: bool,
     /// The main window, so PiP can bring it forward.
@@ -582,6 +594,10 @@ impl Rosier {
             thumbs_asked: Vec::new(),
             pool,
             lang_menu: false,
+            color_menu: None,
+            reading_colors: None,
+            colors_queued: HashSet::new(),
+            saving_colors: None,
             lang_system,
             titlebar_h: 0.0,
             register_app: true,
@@ -1113,6 +1129,7 @@ impl Rosier {
             (self.reading_taken, "dates taken"),
             (self.reading_shapes, "picture sizes"),
             (self.counting_pages, "book pages"),
+            (self.reading_colors.is_some(), "folder colors"),
             (self.ambient_loading || backdrop, "backdrop"),
             (self.thumbs.pending > 0, "thumbnails"),
             (waiting_pane, "pane picture"),
@@ -2429,12 +2446,14 @@ impl Rosier {
     }
 
     /// A menu closed by a press outside it notes where the press went down.
-    /// Whether a menu is open: language, book layout, fit, speed or tracks.
+    /// Whether a menu is open: language, folder colors, book layout, fit,
+    /// speed or tracks.
     pub(crate) fn menu_open(&self) -> bool {
         // The speed and track menus show only over a video: left set after
         // the video ended (the next item a picture), they are not open.
         let over_video = |m: Option<usize>| m.is_some_and(|ix| self.panes.get(ix).is_some_and(|p| p.video.is_some()));
         self.lang_menu
+            || self.color_menu.is_some()
             || self.layout_open
             || self.book_menu.is_some()
             || self.fit_menu.is_some()
@@ -2448,6 +2467,7 @@ impl Rosier {
     pub(crate) fn close_menus(&mut self) -> bool {
         let open = self.menu_open();
         self.lang_menu = false;
+        self.color_menu = None;
         self.layout_open = false;
         self.book_menu = None;
         self.fit_menu = None;
@@ -3061,6 +3081,10 @@ impl Render for Rosier {
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
         if self.screen != Screen::Split {
             self.let_go_of_strip();
+        }
+        // The colors menu belongs to the sidebar, which only the library shows.
+        if self.screen != Screen::Browse {
+            self.color_menu = None;
         }
         if self.screen == Screen::Split {
             self.refresh_tones(cx);
