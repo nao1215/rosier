@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A video copied over another while rosier is open shows its length on its tile. When the copy was noticed half written, reading the length failed, and that failure was kept for the finished file, so the length never showed. A new loop over the whole video with the A-B button also no longer ends when you seek to the very end.
 - A video playing in a minimized window no longer holds up to about a gigabyte of memory. Frames that arrived while nothing drew the player waited 5 seconds before they were freed, though they were never shown.
 - A paused video in picture-in-picture, with the library in the main window, now shows its last frame. It could stay one frame behind.
 - In private mode, a picture dropped from outside the library no longer adds its folder to the library for good: rosier forgets the folder when it quits. A dropped folder that holds folders already in the library stays, with their stars and favorites.

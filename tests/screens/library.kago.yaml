@@ -25,6 +25,9 @@ app:
     ROSIER_CONTROLS_IDLE_MS: '6000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
+    # Every key and the menus that could hold it go to kago's
+    # application.log (macOS once ignored the keys after a sidebar click).
+    RUST_LOG: rosier=info
   fixtures:
     # The session rosier starts from, next to its database.
     - path: data/session

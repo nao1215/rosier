@@ -3056,8 +3056,11 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     h.keys("enter");
     let dur = h.wait_for(|r| Some(r.panes[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
     let note = |h: &mut Harness| h.read(|r| r.position_note(0)).unwrap_or_default();
+    // The whole video, by the longer of mpv's length and the one last
+    // noted: a seek to the end, clamped to the latter, is not past B.
+    let whole = |r: &Rosier| Some((0.0, r.panes[0].time.1.max(r.panes[0].video.as_ref().unwrap().status().1)));
     h.update(|r, cx| r.toggle_ab(0, cx));
-    assert_eq!(h.read(|r| r.panes[0].ab), Some((0.0, dur)), "over the whole video");
+    assert_eq!(h.read(|r| r.panes[0].ab), h.read(whole), "over the whole video");
     assert_eq!(note(&mut h), "Drag A and B on the seek bar to set the loop");
     // A dragged in to a quarter, B to three quarters.
     h.update(|r, cx| {
@@ -3089,7 +3092,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     assert_eq!(h.read(|r| r.panes[0].ab), None, "ended past B");
     h.update(|r, cx| r.toggle_ab(0, cx));
     h.update(|r, _| r.seek_pane_by(0, dur));
-    assert_eq!(h.read(|r| r.panes[0].ab), Some((0.0, dur)), "the end is not past a B at the end");
+    assert_eq!(h.read(|r| r.panes[0].ab), h.read(whole), "the end is not past a B at the end");
     h.update(|r, cx| r.toggle_ab(0, cx));
     // A loop on, then another item: none.
     h.update(|r, cx| r.toggle_ab(0, cx));
@@ -3960,6 +3963,29 @@ fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) 
     });
     h.keys("pagedown");
     assert_eq!(h.read(|r| r.panes[0].ab), Some((0.0, 15.0)), "the loop stays");
+}
+
+#[gpui::test]
+fn regression_a_length_read_from_a_file_since_replaced_is_not_kept(cx: &mut TestAppContext) {
+    // A video copied over another: the watcher heard of the copy half
+    // written, its length could not be read, and that answer came after
+    // the rescan of the whole file had cleared the mark. The new file was
+    // marked as unreadable and its length never shown (macOS E2E,
+    // replaced). An answer for the file as it was is not kept.
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        let mut was = r.lib.entries[0].clone();
+        was.size += 1;
+        let id = was.id;
+        r.apply_probes(vec![(was.clone(), None)], cx);
+        assert!(!r.probe_failed.contains(&id), "the file there now is read again");
+        r.apply_probes(vec![(was, Some(12.0))], cx);
+        assert_ne!(r.lib.duration(0), Some(12.0), "nor the old file's length kept for it");
+        // An answer for the file as it is now is kept.
+        let now = r.lib.entries[0].clone();
+        r.apply_probes(vec![(now, Some(7.0))], cx);
+        assert_eq!(r.lib.duration(0), Some(7.0));
+    });
 }
 
 #[gpui::test]

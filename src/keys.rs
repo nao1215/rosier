@@ -21,6 +21,23 @@ impl Rosier {
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
         let mods = &ev.keystroke.modifiers;
+        // For the E2E shots where keys came in and changed nothing (macOS,
+        // the library after a sidebar click): what could have held them.
+        log::info!(
+            "key {key} on {:?}: help {} sponsor {} remove {} menus lang {} layout {} book {:?} fit {:?} speed {:?} track {:?} bar {:?} top {}",
+            self.screen,
+            self.show_help,
+            self.show_sponsor,
+            self.confirm_remove.is_some(),
+            self.lang_menu,
+            self.layout_open,
+            self.book_menu,
+            self.fit_menu,
+            self.speed_menu,
+            self.track_menu,
+            self.bar_more,
+            self.top_more
+        );
         // The remove dialog takes the keys while it is open: Enter removes,
         // Esc keeps the folder, the rest do nothing behind it.
         if self.confirm_remove.is_some() {

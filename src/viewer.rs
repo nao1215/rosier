@@ -1010,6 +1010,13 @@ impl Rosier {
     /// A drag of (dx, dy) logical pixels over pane `ix` turns its camera.
     pub(crate) fn turn_sphere(&mut self, ix: usize, dx: f32, dy: f32, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
+        // Every move of a drag, for the E2E shot that on Windows comes out
+        // turned sideways after a straight up drag.
+        log::info!(
+            "pane {ix}: turn by ({dx:.1}, {dy:.1}) from yaw {:.1} pitch {:.1}",
+            p.sphere_view.yaw,
+            p.sphere_view.pitch
+        );
         p.sphere_view.drag(dx, dy, p.rect.2);
         if let Some(mode) = p.sphere {
             p.sphere_view.keep_in(mode.cover, p.rect.2, p.rect.3);
@@ -1264,7 +1271,10 @@ impl Rosier {
     pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let Some(video) = &p.video else { return };
-        let dur = video.status().1;
+        // The longer of the two lengths, as drag_ab takes it: with mpv's
+        // alone, a little under the one seeks clamp to, a seek to the end
+        // went past B and ended the loop.
+        let dur = p.time.1.max(video.status().1);
         if dur <= 0.0 {
             return;
         }
