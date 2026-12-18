@@ -157,6 +157,16 @@ impl Rosier {
         .detach();
     }
 
+    /// Shows pane `ix`'s item again, by itself (written over, or its
+    /// book's pages grouped anew): opened in private mode or not as it was
+    /// before, whatever the mode is now.
+    pub(crate) fn reload_current(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let private = self.panes[ix].opened_private;
+        self.panes[ix].shown = None;
+        self.load_current(ix, cx);
+        self.panes[ix].opened_private = private;
+    }
+
     /// Shows `panes[ix].items[pos]`: decodes an image, or starts a video.
     pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
         // Moved on from where a step went round: that is no longer news.
@@ -726,10 +736,7 @@ impl Rosier {
                 let showing =
                     this.panes[ix].book.as_ref().is_some_and(|(b, _)| this.lib.path(*b) == Some(path.as_path()));
                 if showing && this.shown_original_pages(ix) != before {
-                    let private = this.panes[ix].opened_private;
-                    this.panes[ix].shown = None;
-                    this.load_current(ix, cx);
-                    this.panes[ix].opened_private = private;
+                    this.reload_current(ix, cx);
                 }
                 cx.notify();
             });
@@ -1005,7 +1012,7 @@ impl Rosier {
         let Some(p) = self.panes.get_mut(ix) else { return };
         p.sphere_view.drag(dx, dy, p.rect.2);
         if let Some(mode) = p.sphere {
-            p.sphere_view.keep_in(mode.cover);
+            p.sphere_view.keep_in(mode.cover, p.rect.2, p.rect.3);
         }
         self.sphere_view_changed(ix, cx);
     }
@@ -1020,7 +1027,7 @@ impl Rosier {
         }
         // Wider, a 180° view has less room to turn.
         if let Some(mode) = p.sphere {
-            p.sphere_view.keep_in(mode.cover);
+            p.sphere_view.keep_in(mode.cover, p.rect.2, p.rect.3);
         }
         self.sphere_view_changed(ix, cx);
     }
@@ -2126,6 +2133,11 @@ impl Rosier {
             p.pos = top;
         }
         p.scroll = pos.offset;
+        // Another picture at the top is one the user went to now: kept out
+        // of the record if that was in private mode (see `load_current`).
+        if p.current() != before {
+            p.opened_private = self.private;
+        }
         // A video or a book among a folder's pictures: shown as itself.
         if self.strip_at(ix).is_none() {
             self.load_current(ix, cx);

@@ -712,6 +712,13 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Forgets the source at `path` (as `add_source` stores it), if there is one.
+pub fn remove_source_at(conn: &Connection, path: &Path) -> Result<()> {
+    let path = crate::media::canonical_or_original(path);
+    conn.execute("DELETE FROM source WHERE path = ?1", [path_blob(&path)])?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

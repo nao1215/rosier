@@ -242,10 +242,12 @@ impl Rosier {
                 match &p.video {
                     Some(v) if !v.chapters().is_empty() => {
                         let chapters = v.chapters();
+                        // The chapter it goes to: from the one mpv plays now.
+                        // Guessed from the time shown, a step just before a
+                        // chapter was taken for one a chapter further.
+                        let now = v.chapter().unwrap_or(0) as isize;
                         v.step_chapter(delta as i32);
-                        // The chapter it goes to: from the one playing now.
-                        let now = chapters.partition_point(|&c| c <= p.time.0 + 0.5).max(1) - 1;
-                        let to = now as isize + delta;
+                        let to = now + delta;
                         if (0..chapters.len() as isize).contains(&to) {
                             let text = i18n::tf(
                                 "note.chapter",

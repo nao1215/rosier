@@ -125,6 +125,12 @@ impl Render for PipView {
             }
             grid_rows.push(div().flex().flex_row().children(cells));
         }
+        // With the library in the main window, only PiP draws the panes: a
+        // video frame that waited for one to be drawn goes up from here.
+        let waiting: Vec<u64> = r.panes.iter().filter_map(pane::Pane::frame_to_put_up).collect();
+        for generation in waiting {
+            Rosier::show_waiting_frame_later(self.rosier.downgrade(), generation, cx);
+        }
 
         let show_bar = self.hovered && self.moved_at.elapsed() < controls_idle();
         let rosier = self.rosier.clone();

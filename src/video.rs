@@ -169,6 +169,11 @@ impl Video {
         self.player.chapters()
     }
 
+    /// The chapter playing (see `mpv::Player::chapter`).
+    pub fn chapter(&self) -> Option<i64> {
+        self.player.chapter()
+    }
+
     /// Jumps to the next chapter (`dir` 1) or back one (-1); mpv goes to the
     /// start of the current chapter first when it is a few seconds in.
     pub fn step_chapter(&self, dir: i32) {

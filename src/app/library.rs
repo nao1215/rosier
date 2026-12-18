@@ -324,8 +324,7 @@ impl Rosier {
                     self.lib.entries[i].path == was.path && !self.lib.entries[i].same_version(&was)
                 });
             if moved || repaired || (rewritten && p.shown == p.current()) {
-                p.shown = None;
-                self.load_current(ix, cx);
+                self.reload_current(ix, cx);
             } else if p.shown.is_some() {
                 self.prefetch(ix, cx);
             }

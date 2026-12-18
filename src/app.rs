@@ -333,6 +333,9 @@ pub struct Rosier {
     pub(crate) main_window: Option<gpui::AnyWindowHandle>,
     /// The picture-in-picture window, if one is open.
     pub(crate) pip: Option<gpui::WindowHandle<pip::PipView>>,
+    /// Folders a drop added to the library in private mode, forgotten when
+    /// rosier quits.
+    private_sources: Vec<PathBuf>,
     /// Pane under the pointer and when the pointer last moved; controls
     /// and the cursor hide after CONTROLS_IDLE without movement.
     pub(crate) hover_pane: Option<usize>,
@@ -531,6 +534,7 @@ impl Rosier {
             register_app: true,
             main_window: None,
             pip: None,
+            private_sources: Vec::new(),
             hover_pane: None,
             wheel_rest: 0.0,
             menu_closed_at: None,
@@ -1555,10 +1559,35 @@ impl Rosier {
             self.picking_for = pane;
             self.set_scope(Scope::Folder(dir.clone()), cx);
         }
+        // In private mode a drop leaves no trace: what it added to the
+        // library is forgotten when rosier quits. Not a folder that holds a
+        // source already, which takes that source's files over with their
+        // stars and favourites.
+        if self.private {
+            let holds_source = |d: &std::path::Path| {
+                self.lib.sources.iter().any(|s| s.path.starts_with(crate::media::canonical_or_original(d)))
+            };
+            let temporary: Vec<PathBuf> = add.iter().filter(|d| !holds_source(d)).cloned().collect();
+            self.private_sources.extend(temporary);
+        }
         if !add.is_empty() {
             self.load_library(add, cx);
         }
         cx.notify();
+    }
+
+    /// Forgets the folders a drop added in private mode (see `dropped`).
+    /// Run as rosier quits.
+    fn forget_private_sources(&mut self) {
+        let dirs = std::mem::take(&mut self.private_sources);
+        if dirs.is_empty() {
+            return;
+        }
+        if let Ok(conn) = db::open(&self.db_path) {
+            for d in &dirs {
+                let _ = db::remove_source_at(&conn, d);
+            }
+        }
     }
 
     fn current_path(&self, p: &Pane) -> Option<PathBuf> {
@@ -1862,6 +1891,7 @@ impl Rosier {
             // The session too: it is written every second, and a change
             // made just before quitting (the file shown, the split) was lost.
             this.save_session();
+            this.forget_private_sources();
             async {}
         })
         .detach();
@@ -2455,6 +2485,15 @@ impl Rosier {
         .detach();
     }
 
+    /// Calls `show_waiting_frame` once the drawing under way is done. Both
+    /// windows that draw panes ask for it: the main one, and PiP while the
+    /// main one shows the library.
+    pub(crate) fn show_waiting_frame_later(rosier: gpui::WeakEntity<Rosier>, generation: u64, cx: &mut gpui::App) {
+        cx.defer(move |cx| {
+            let _ = rosier.update(cx, |this, cx| this.show_waiting_frame(generation, cx));
+        });
+    }
+
     /// Puts the video frame that waited for pane `ix`'s last one to be
     /// drawn on screen, if the pane still shows the same item.
     pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Self>) {
@@ -2464,8 +2503,9 @@ impl Rosier {
             return;
         }
         let Some((came_for, image)) = pane.frame_waiting.take() else { return };
+        // A waiting frame was never drawn, so the renderer holds nothing
+        // of it: dropped here, not queued like an uploaded image.
         if came_for != generation {
-            clear_image(Some(image), cx);
             return;
         }
         swap_image(&mut pane.frame, image, cx);
@@ -2488,14 +2528,17 @@ impl Rosier {
                 // The frame before not drawn yet (no window drawing these
                 // panes): this one waits for it, in place of any that
                 // waited before. The first frame of an item always comes in.
+                // The frame it replaces was never drawn: dropped at once. Put
+                // in the release queue it was held 5 s, and a minimized
+                // player at 30 frames a second held about 1 GiB at 1080p.
                 if pane.shown_gen == pane.generation && pane.frame.is_some() && !pane.frame_drawn.get() {
                     if let Some(image) = to_render_image(b) {
-                        clear_image(pane.frame_waiting.replace((pane.generation, image)).map(|w| w.1), cx);
+                        pane.frame_waiting = Some((pane.generation, image));
                     }
                     return true;
                 }
                 if let Some(image) = to_render_image(b) {
-                    clear_image(pane.frame_waiting.take().map(|w| w.1), cx);
+                    pane.frame_waiting = None;
                     swap_image(&mut pane.frame, image, cx);
                     pane.frame_drawn.set(false);
                     pane.shown_gen = pane.generation;
@@ -2867,6 +2910,7 @@ impl Drop for Rosier {
     fn drop(&mut self) {
         self.save_video_places();
         self.save_session();
+        self.forget_private_sources();
     }
 }
 
