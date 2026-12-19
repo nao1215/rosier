@@ -1,0 +1,71 @@
+# The appearance button in the status bar goes from following the system
+# (a monitor) to light (a sun), to dark (a moon) and back; the library and
+# its dialogs follow it.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: scheme
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    # The controls stay 6 s after the pointer moves (2.5 s in use), so
+    # a shot of them is not lost to a slow runner; see controls_idle.
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+    # The approved shots elsewhere pin rosier dark; this spec follows the
+    # system (no stated preference on the runners: dark) and the button.
+    ROSIER_APPEARANCE: ''
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: scheme
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - move: [700, 400]
+      - wait: {delay: 300ms}
+      # Following the system, with the monitor on the button: dark on the
+      # Linux runners (no preference stated), light on the macOS and Windows
+      # runners.
+      - shot: system
+      - click: [832, 773]
+      - move: [700, 400]
+      - wait: {delay: 300ms}
+      - shot: light
+      # A dialog in the light scheme: removing a folder asks first.
+      - move: [120, "${top} + 229"]
+      - wait: {delay: 300ms}
+      - click: [222, "${top} + 229"]
+      - wait: {delay: 300ms}
+      - shot: light-dialog
+      - key: esc
+      - click: [832, 773]
+      - move: [700, 400]
+      - wait: {delay: 300ms}
+      - shot: dark
+      - click: [832, 773]
+      - move: [700, 400]
+      - wait: {delay: 300ms}
+      - shot: system-again

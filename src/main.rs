@@ -9,6 +9,8 @@ mod assets;
 mod bench;
 mod book;
 mod cli;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod color_scheme;
 #[cfg(test)]
 mod corrupt_tests;
 mod crop;
@@ -247,6 +249,8 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     std::thread::spawn(desktop::refresh);
     std::thread::spawn(thumb::remove_old_cache);
     Application::new().with_assets(assets::Assets).run(move |cx: &mut App| {
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        color_scheme::watch(cx);
         let bounds = Bounds::centered(None, size(px(1440.0), px(920.0)), cx);
         cx.open_window(
             WindowOptions {
@@ -269,6 +273,9 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 let view = cx.new(|cx| {
                     let mut r = Rosier::new(db_path.clone(), initial.clone(), early.take(), cx);
                     r.main_window = Some(handle);
+                    // On Linux and FreeBSD, color_scheme reports the desktop's changes.
+                    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+                    cx.observe_window_appearance(window, |r, _, cx| r.system_scheme_changed(cx)).detach();
                     r
                 });
                 window.focus(&view.read(cx).focus);

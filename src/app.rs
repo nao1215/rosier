@@ -297,6 +297,9 @@ pub struct Rosier {
     pub(crate) confirm_remove: Option<i64>,
     /// Whether the library sidebar is shown (Ctrl+B).
     pub(crate) sidebar_visible: bool,
+    /// Light or dark as chosen with the status bar button; None follows the
+    /// system.
+    pub(crate) scheme_choice: Option<bool>,
     pub(crate) sidebar_w: f32,
     /// The width drawn in the window's current size (`theme::sidebar_fit`).
     pub(crate) sidebar_shown: f32,
@@ -534,6 +537,7 @@ impl Rosier {
             help_scroll: gpui::ScrollHandle::new(),
             confirm_remove: None,
             sidebar_visible: true,
+            scheme_choice: None,
             sidebar_w: theme::SIDEBAR_W,
             sidebar_shown: theme::SIDEBAR_W,
             sidebar_drag: None,
@@ -657,6 +661,7 @@ impl Rosier {
             tile_size: self.tile_size,
             justified: self.justified,
             sidebar: self.sidebar_visible,
+            light: self.scheme_choice,
             sidebar_w: self.sidebar_w,
             fade: self.fade,
             sync_view: self.sync_view,
@@ -691,6 +696,12 @@ impl Rosier {
         cx.notify();
     }
 
+    /// The system turned light or dark: without a choice from the button,
+    /// rosier follows it; a choice from the button stays.
+    pub(crate) fn system_scheme_changed(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+    }
+
     /// Writes the session when it changed since the last write.
     pub(crate) fn save_session(&mut self) {
         if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() || self.private {
@@ -717,6 +728,7 @@ impl Rosier {
         self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
         self.justified = s.justified;
         self.sidebar_visible = s.sidebar;
+        self.scheme_choice = s.light;
         self.sidebar_w = s.sidebar_w.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
         self.fade = s.fade;
         self.sync_view = s.sync_view;
@@ -2970,6 +2982,9 @@ impl Drop for Rosier {
 
 impl Render for Rosier {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let light =
+            theme::pinned_light().or(self.scheme_choice).unwrap_or_else(|| theme::system_light(window.appearance()));
+        theme::set_light(self.screen != Screen::Split && light);
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);
         // rosier draws its own title bar (see ui::decorations).

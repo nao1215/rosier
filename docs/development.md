@@ -14,17 +14,27 @@ go install github.com/nao1215/kago/cmd/kago@v0.5.0
 sudo apt-get install labwc xwayland wlr-randr mesa-vulkan-drivers fonts-noto-cjk
 ```
 
-Build with devtools and point `ROSIER_BIN` at the binary. Run one spec, or the whole directory:
+Build with devtools and point `ROSIER_BIN` at the binary. The approved images are of the dark scheme, so `ROSIER_APPEARANCE=dark` keeps rosier dark on a light desktop. Run one spec, or the whole directory:
 
 ```sh
 cargo build --release --locked --features devtools
 ```
 
 ```sh
-ROSIER_BIN=$PWD/target/release/rosier kago run tests/screens/player.kago.yaml
+ROSIER_BIN=$PWD/target/release/rosier ROSIER_APPEARANCE=dark kago run tests/screens/player.kago.yaml
 ```
 
 Each scenario indexes `tests/screens/library` into its own database and starts from an empty or a written session. A failing shot leaves its actual, approved and diff images under `.kago/`.
+
+The scenarios that show the library, the first screen or a dialog also run in the light scheme. `tests/screens/light.txt` names them, and `scripts/screens/light-specs.sh` writes a `<spec>.light.kago.yaml` copy of each spec with only those scenarios, renamed `<scenario>-light`, and `ROSIER_APPEARANCE=light`. The CI runs the copies with the specs. To run one locally:
+
+```sh
+bash scripts/screens/light-specs.sh tests/screens/library.kago.yaml
+```
+
+```sh
+ROSIER_BIN=$PWD/target/release/rosier kago run tests/screens/library.light.kago.yaml
+```
 
 Fonts and rendering differ between machines, so approve new images on the CI runner, not locally:
 

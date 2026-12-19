@@ -75,6 +75,7 @@ impl PipView {
 
 impl Render for PipView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::theme::set_light(false);
         let vp = window.viewport_size();
         let (w, h) = (f32::from(vp.width), f32::from(vp.height));
         let r = self.rosier.read(cx);

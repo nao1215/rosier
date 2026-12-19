@@ -773,6 +773,22 @@ impl Rosier {
                         }))
                 }),
         );
+        // The icon shows the appearance in use: the system's, light or dark.
+        let (scheme_icon, scheme_tip) = match self.scheme_choice {
+            None => (Icon::Monitor, "tip.scheme.system"),
+            Some(true) => (Icon::Sun, "tip.scheme.light"),
+            Some(false) => (Icon::Moon, "tip.scheme.dark"),
+        };
+        let scheme = button("scheme-toggle")
+            .debug_selector(|| "scheme-toggle".into())
+            .tooltip(crate::ui::tip(t(scheme_tip)))
+            .h(px(24.0))
+            .px_2()
+            .child(icon(scheme_icon, 16.0, theme::text_faint()))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.scheme_choice = theme::next_scheme(this.scheme_choice);
+                cx.notify();
+            }));
         let range = theme::TILE_MAX - theme::TILE_MIN;
         let size_ctl = div()
             .flex()
@@ -815,6 +831,7 @@ impl Rosier {
             // Left of the sort buttons, so those and the slider keep their
             // places.
             .child(layout_ctl)
+            .child(scheme)
             .child(sort_ctl)
             .child(size_ctl)
             .into_any_element()
@@ -858,7 +875,7 @@ impl Rosier {
                                 gpui::point(bounds.origin.x + px(3.0), bounds.origin.y + px(thumb_y)),
                                 gpui::size(px(4.0), px(thumb_h)),
                             );
-                            let color = if dragging { gpui::rgba(0xffffffa0) } else { gpui::rgba(0xffffff50) };
+                            let color = if dragging { theme::scrollbar_drag() } else { theme::scrollbar() };
                             window.paint_quad(gpui::fill(thumb, color).corner_radii(px(2.0)));
 
                             // Scroll so the thumb's top sits at `y` minus `grab`.
@@ -1075,7 +1092,7 @@ impl Rosier {
                     self.lib.book_pages.get(&entry.path).filter(|&&n| n > 0).map(|&n| crate::i18n::thousands(n)),
                 )
                 .when(self.lib.bookmarks.contains_key(&entry.path), |d| {
-                    d.child(icon(Icon::Ribbon, 12.0, theme::accent()).w(px(7.5)).h(px(12.0)))
+                    d.child(icon(Icon::Ribbon, 12.0, theme::media_accent()).w(px(7.5)).h(px(12.0)))
                 }),
             ),
             Kind::Image => None,
@@ -1088,7 +1105,7 @@ impl Rosier {
                 .w_full()
                 .h(px(3.0))
                 .bg(gpui::rgba(0xffffff40))
-                .child(div().h_full().w(px(tile_w * f)).bg(theme::accent()))
+                .child(div().h_full().w(px(tile_w * f)).bg(theme::media_accent()))
         });
         // Heart: always shown for favorites, on hover otherwise; click toggles.
         let is_fav = self.lib.is_favorite(i);
@@ -1106,7 +1123,7 @@ impl Rosier {
             .child(icon(
                 if is_fav { Icon::HeartFill } else { Icon::Heart },
                 14.0,
-                if is_fav { theme::accent_hover() } else { gpui::rgba(0xffffffe0) },
+                if is_fav { theme::media_accent_hover() } else { gpui::rgba(0xffffffe0) },
             ))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1187,7 +1204,7 @@ impl Rosier {
                     .size_full()
                     .rounded(px(theme::R_TILE))
                     .border_3()
-                    .border_color(theme::accent())
+                    .border_color(theme::media_accent())
                     .child(div().size_full().border_1().border_color(gpui::rgba(0x00000080)))
             }))
             .when(entry.kind == Kind::Video, |d| {

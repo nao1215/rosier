@@ -20,6 +20,9 @@ pub struct Session {
     /// The grid keeps pictures in shape, packed into rows.
     pub justified: bool,
     pub sidebar: bool,
+    /// Light or dark as chosen with the status bar button; None follows the
+    /// system.
+    pub light: Option<bool>,
     pub sidebar_w: f32,
     /// Pictures cross-fade into the next one.
     pub fade: bool,
@@ -91,6 +94,9 @@ impl Session {
             put("justified", "1");
         }
         put("sidebar", if self.sidebar { "1" } else { "0" });
+        if let Some(light) = self.light {
+            put("scheme", if light { "light" } else { "dark" });
+        }
         put("sidebar-width", &self.sidebar_w.round().to_string());
         put("fade", if self.fade { "1" } else { "0" });
         if self.sync_view {
@@ -178,6 +184,8 @@ impl Session {
                 ("tile", v) => s.tile_size = v.parse().unwrap_or(s.tile_size),
                 ("justified", v) => s.justified = v == "1",
                 ("sidebar", v) => s.sidebar = v == "1",
+                ("scheme", "light") => s.light = Some(true),
+                ("scheme", "dark") => s.light = Some(false),
                 ("sidebar-width", v) => s.sidebar_w = v.parse().unwrap_or(s.sidebar_w),
                 ("fade", v) => s.fade = v == "1",
                 ("sync-view", v) => s.sync_view = v == "1",
@@ -288,6 +296,7 @@ mod tests {
             tile_size: 180.0,
             justified: false,
             sidebar: true,
+            light: None,
             sidebar_w: 240.0,
             fade: true,
             sync_view: false,
@@ -343,6 +352,7 @@ mod tests {
             tile_size: 240.0,
             justified: true,
             sidebar: false,
+            light: Some(true),
             sidebar_w: 320.0,
             fade: false,
             sync_view: true,

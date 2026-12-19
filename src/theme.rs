@@ -4,14 +4,66 @@
 //! whatever is selected, so the color on screen comes from the media. One
 //! rose accent (after the name) marks selection and favorites, nothing else.
 //! Spacing sits on a 4px grid.
+//!
+//! The library, the first screen and the dialogs follow the system's light or
+//! dark appearance; the viewer and everything drawn over pictures stay dark.
 
-use gpui::{Rgba, rgb, rgba};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gpui::{Rgba, WindowAppearance, rgb, rgba};
+
+static LIGHT: AtomicBool = AtomicBool::new(false);
+
+/// Sets the scheme the colors below return until the next call. Each
+/// window sets it as it starts to draw.
+pub fn set_light(light: bool) {
+    LIGHT.store(light, Ordering::Relaxed);
+}
+
+/// The scheme `ROSIER_APPEARANCE` (`light` or `dark`) pins over the button
+/// and the system, for the screenshot tests.
+pub fn pinned_light() -> Option<bool> {
+    static PINNED: OnceLock<Option<bool>> = OnceLock::new();
+    *PINNED.get_or_init(|| match std::env::var("ROSIER_APPEARANCE").as_deref() {
+        Ok("light") => Some(true),
+        Ok("dark") => Some(false),
+        _ => None,
+    })
+}
+
+/// Whether the system asks for light windows: on Linux and FreeBSD, the
+/// desktop's own preference, which leaves rosier dark when it states none.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub fn system_light(_: WindowAppearance) -> bool {
+    crate::color_scheme::prefers_light()
+}
+
+/// Whether the system asks for light windows.
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+pub fn system_light(appearance: WindowAppearance) -> bool {
+    matches!(appearance, WindowAppearance::Light | WindowAppearance::VibrantLight)
+}
+
+/// The appearance after the status bar button is pressed: following the
+/// system (`None`), then light, then dark, then the system again. A light
+/// or dark choice stays when the system later turns light or dark.
+pub fn next_scheme(choice: Option<bool>) -> Option<bool> {
+    match choice {
+        None => Some(true),
+        Some(true) => Some(false),
+        Some(false) => None,
+    }
+}
+
+fn pick(dark: Rgba, light: Rgba) -> Rgba {
+    if LIGHT.load(Ordering::Relaxed) { light } else { dark }
+}
 
 /// Whether the desktop blurs what is behind the window (KDE Plasma on
 /// Wayland, through the KWin blur protocol). Elsewhere the window stays
 /// opaque and the glass floats over rosier's own blurred backdrop.
 pub fn glass_window() -> bool {
-    use std::sync::OnceLock;
     static G: OnceLock<bool> = OnceLock::new();
     *G.get_or_init(|| {
         std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE"))
@@ -23,91 +75,133 @@ pub fn glass_window() -> bool {
 
 /// The window behind everything.
 pub fn stage() -> Rgba {
-    if glass_window() { rgba(0x0f0f10a8) } else { rgb(0x0f0f10) }
+    if glass_window() { pick(rgba(0x0f0f10a8), rgba(0xf2f2f4a8)) } else { pick(rgb(0x0f0f10), rgb(0xf2f2f4)) }
 }
-/// Darkening laid over the blurred backdrop so glass and text stay legible.
+/// Laid over the blurred backdrop, darkening it (or lightening it in the
+/// light scheme), so glass and text stay legible.
 pub fn backdrop_scrim() -> Rgba {
-    rgba(0x0c0c0e78)
+    pick(rgba(0x0c0c0e78), rgba(0xf4f4f6c8))
 }
 pub fn text() -> Rgba {
-    rgb(0xededed)
+    pick(rgb(0xededed), rgb(0x1d1d1f))
 }
 pub fn text_dim() -> Rgba {
-    rgb(0xa1a1a6)
+    pick(rgb(0xa1a1a6), rgb(0x48484e))
 }
 pub fn text_faint() -> Rgba {
-    rgb(0x85858b)
+    pick(rgb(0x85858b), rgb(0x5f5f66))
 }
 /// Hairlines: primary text at ~8%.
 pub fn line() -> Rgba {
-    rgba(0xededed14)
+    pick(rgba(0xededed14), rgba(0x1d1d1f1a))
 }
 
 // ---- Glass ---------------------------------------------------------------
 
 /// Fill of a floating glass panel (sidebar, toolbar).
 pub fn glass_fill() -> Rgba {
-    rgba(0x1c1c216b)
+    pick(rgba(0x1c1c216b), rgba(0xffffff8c))
 }
-/// The pane holding the grid: darker glass, so tiles sit on calm ground.
+/// The pane holding the grid: denser glass, so tiles sit on calm ground.
 pub fn glass_deep() -> Rgba {
-    rgba(0x111113a6)
+    pick(rgba(0x111113a6), rgba(0xfafafbb8))
 }
-/// Edge of glass: a bright hairline, like light caught on a rim.
+/// Edge of glass: a bright hairline, like light caught on a rim (a dark one
+/// on light glass).
 pub fn glass_edge() -> Rgba {
-    rgba(0xffffff1f)
+    pick(rgba(0xffffff1f), rgba(0x0000001f))
 }
 /// Top-down sheen inside glass.
 pub fn glass_sheen() -> Rgba {
-    rgba(0xffffff17)
+    pick(rgba(0xffffff17), rgba(0xffffff59))
 }
 /// Controls on glass: buttons, segments, rows.
 pub fn raised() -> Rgba {
-    rgba(0xffffff0d)
+    pick(rgba(0xffffff0d), rgba(0x0000000a))
 }
 pub fn raised_hover() -> Rgba {
-    rgba(0xffffff1a)
+    pick(rgba(0xffffff1a), rgba(0x00000012))
 }
 /// The selected segment or row: brighter glass.
 pub fn raised_active() -> Rgba {
-    rgba(0xffffff24)
+    pick(rgba(0xffffff24), rgba(0xffffffd9))
+}
+/// A slider's knob on chrome, and the rim that sets it off light glass.
+pub fn knob() -> Rgba {
+    pick(rgba(0xf4f4f8ff), rgba(0xffffffff))
+}
+pub fn knob_rim() -> Rgba {
+    pick(rgba(0x00000000), rgba(0x00000073))
 }
 
 // ---- Accent and overlays ---------------------------------------------------
 
 /// The one accent: rose, after the app's name. Selection and favorites.
 pub fn accent() -> Rgba {
-    rgb(0xe8678f)
+    pick(media_accent(), rgb(0xc2335f))
 }
 pub fn accent_hover() -> Rgba {
+    pick(media_accent_hover(), rgb(0xa82a52))
+}
+/// The accent of marks drawn over pictures: the dark scheme's in both.
+pub fn media_accent() -> Rgba {
+    rgb(0xe8678f)
+}
+pub fn media_accent_hover() -> Rgba {
     rgb(0xf283a6)
 }
-/// Stars of a rating: warm gold, apart from the rose of favorites.
+/// Stars of a rating: warm gold, apart from the rose of favorites. Drawn
+/// over pictures, so the same in both schemes.
 pub fn star() -> Rgba {
     rgb(0xf5c451)
 }
 pub fn accent_soft() -> Rgba {
-    rgba(0xe8678f2e)
+    pick(rgba(0xe8678f2e), rgba(0xc2335f24))
 }
-/// Primary button on dark glass: off-white with dark text.
+/// Primary button: off-white with dark text on dark glass, the reverse on
+/// light glass.
 pub fn primary() -> Rgba {
-    rgb(0xededed)
+    pick(rgb(0xededed), rgb(0x1d1d1f))
 }
 pub fn primary_hover() -> Rgba {
-    rgb(0xffffff)
+    pick(rgb(0xffffff), rgb(0x3a3a3c))
 }
 pub fn on_primary() -> Rgba {
-    rgb(0x141415)
+    pick(rgb(0x141415), rgb(0xffffff))
 }
 pub fn danger() -> Rgba {
-    rgb(0xe5484d)
+    pick(rgb(0xe5484d), rgb(0xc42b30))
 }
-/// Scrim under text drawn over media.
+/// Scrim under text drawn over media, the same in both schemes.
 pub fn scrim() -> Rgba {
     rgba(0x000000b8)
 }
 pub fn scrim_light() -> Rgba {
     rgba(0x0000007a)
+}
+
+// ---- Surfaces that open over the screen --------------------------------------
+
+/// Dialogs and tooltips.
+pub fn card() -> Rgba {
+    pick(rgba(0x18181cf0), rgba(0xfafafcf0))
+}
+pub fn menu_fill() -> Rgba {
+    pick(rgba(0x1c1c21f2), rgba(0xf7f7f9f2))
+}
+/// Laid over the screen behind a dialog.
+pub fn modal_dim() -> Rgba {
+    pick(rgba(0x000000a8), rgba(0x00000052))
+}
+/// Shadow under floating glass.
+pub fn panel_shadow() -> Rgba {
+    pick(rgba(0x00000059), rgba(0x00000024))
+}
+pub fn scrollbar() -> Rgba {
+    pick(rgba(0xffffff50), rgba(0x00000038))
+}
+pub fn scrollbar_drag() -> Rgba {
+    pick(rgba(0xffffffa0), rgba(0x00000070))
 }
 
 // ---- Sizes (logical pixels, 4px grid) ---------------------------------------
@@ -150,3 +244,15 @@ pub const ROW_H: f32 = 32.0;
 pub const TILE_MIN: f32 = 110.0;
 pub const TILE_MAX: f32 = 420.0;
 pub const TILE_DEFAULT: f32 = 210.0;
+
+#[cfg(test)]
+mod tests {
+    use super::next_scheme;
+
+    #[test]
+    fn the_button_goes_from_the_system_to_light_to_dark_and_back() {
+        assert_eq!(next_scheme(None), Some(true));
+        assert_eq!(next_scheme(Some(true)), Some(false));
+        assert_eq!(next_scheme(Some(false)), None);
+    }
+}

@@ -55,7 +55,7 @@ pub fn media_fit(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32, fill
 pub fn glass(radius: f32) -> Div {
     div().relative().rounded(px(radius)).bg(theme::glass_fill()).border_1().border_color(theme::glass_edge()).shadow(
         vec![gpui::BoxShadow {
-            color: gpui::rgba(0x00000059).into(),
+            color: theme::panel_shadow().into(),
             offset: gpui::point(px(0.0), px(8.0)),
             blur_radius: px(24.0),
             spread_radius: px(0.0),
@@ -117,10 +117,11 @@ pub fn media_glass(blur: Option<std::sync::Arc<gpui::RenderImage>>, shape: Glass
 
 /// The menu face; callers supply layout, positioning and input handlers.
 pub fn menu_surface() -> Div {
-    div().rounded(px(theme::R_MENU)).bg(gpui::rgba(0x1c1c21f2)).border_1().border_color(theme::glass_edge()).shadow_lg()
+    div().rounded(px(theme::R_MENU)).bg(theme::menu_fill()).border_1().border_color(theme::glass_edge()).shadow_lg()
 }
 
-/// The one filled button on a screen: off-white with dark text.
+/// The one filled button on a screen: off-white with dark text, the reverse
+/// in the light scheme.
 pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)
@@ -367,7 +368,7 @@ impl gpui::Render for Tip {
             .px_2()
             .py_1()
             .rounded(gpui::px(theme::R_SMALL))
-            .bg(gpui::rgba(0x18181cf0))
+            .bg(theme::card())
             .border_1()
             .border_color(theme::glass_edge())
             .text_xs()

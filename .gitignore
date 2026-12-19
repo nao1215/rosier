@@ -3,3 +3,4 @@
 __pycache__/
 THIRD_PARTY_LICENSES.html
 /.kago
+tests/screens/*.light.kago.yaml

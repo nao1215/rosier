@@ -27,16 +27,27 @@ pub(crate) struct SliderStyle {
     pub track: gpui::Rgba,
     pub fill: gpui::Rgba,
     pub knob: gpui::Rgba,
+    pub knob_rim: gpui::Rgba,
 }
 
 impl SliderStyle {
     /// White on glass, for the player controls.
     pub fn on_glass() -> Self {
-        SliderStyle { track: gpui::rgba(0xffffff40), fill: gpui::rgba(0xffffffff), knob: gpui::rgba(0xffffffff) }
+        SliderStyle {
+            track: gpui::rgba(0xffffff40),
+            fill: gpui::rgba(0xffffffff),
+            knob: gpui::rgba(0xffffffff),
+            knob_rim: gpui::rgba(0x00000000),
+        }
     }
     /// Accent on chrome, for toolbars.
     pub fn on_chrome() -> Self {
-        SliderStyle { track: theme::raised_hover(), fill: theme::accent(), knob: gpui::rgba(0xf4f4f8ff) }
+        SliderStyle {
+            track: theme::raised_hover(),
+            fill: theme::accent(),
+            knob: theme::knob(),
+            knob_rim: theme::knob_rim(),
+        }
     }
 }
 
@@ -800,7 +811,14 @@ impl Rosier {
         };
         let track = div().relative().rounded_full().bg(style.track);
         let fill = div().absolute().left_0().rounded_full().bg(style.fill);
-        let knob = div().absolute().size(px(12.0)).rounded_full().bg(style.knob).shadow_sm();
+        let knob = div()
+            .absolute()
+            .size(px(12.0))
+            .rounded_full()
+            .bg(style.knob)
+            .border_1()
+            .border_color(style.knob_rim)
+            .shadow_sm();
         let (frame, track, knob) = if vertical {
             (
                 div().w(px(24.0)).h_full().justify_center(),
