@@ -60,6 +60,9 @@ scenarios:
       - wheel: [640, 400, -1]
         mods: [ctrl]
       - wait: {delay: 1500ms}
+      # Then until the thumbnails of the new size are made. On a macOS runner the shot
+      # came while rosier still said "Making thumbnails (15)".
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: tiles-larger
       - wheel: [640, 400, 1]
         mods: [ctrl]
@@ -74,6 +77,9 @@ scenarios:
       - wheel: [640, 400, 1]
         mods: [ctrl]
       - wait: {delay: 1500ms}
+      # Then until the thumbnails of the new size are made. On a macOS runner the shot
+      # came while rosier still said "Making thumbnails (15)".
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: tiles-smaller
       - wheel: [640, 400, -1]
         mods: [ctrl]
