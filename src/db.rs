@@ -845,6 +845,53 @@ mod tests {
     }
 
     #[test]
+    fn regression_a_new_file_under_a_deleted_files_name_starts_without_its_marks() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("ComfyUI_00001_.png"), b"first").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_favorite(&c, id, true).unwrap();
+        set_rating(&c, id, 5).unwrap();
+        // Deleted while its folder is there, then another picture is saved
+        // under the same name (an image generator counting from 1 again).
+        std::fs::remove_file(folder.join("ComfyUI_00001_.png")).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().missing, 1);
+        std::fs::write(folder.join("ComfyUI_00001_.png"), b"another picture").unwrap();
+        sync_source(&mut c, &src).unwrap();
+        assert_eq!(present_items(&c).unwrap().len(), 1);
+        assert!(favorites(&c).unwrap().is_empty(), "the new picture is not a favorite");
+        assert!(ratings(&c).unwrap().is_empty(), "the new picture has no stars");
+    }
+
+    #[test]
+    fn a_file_edited_while_its_disk_was_out_keeps_its_marks() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_favorite(&c, id, true).unwrap();
+        set_rating(&c, id, 4).unwrap();
+        // The disk is taken out, the photo edited on another computer, and
+        // the disk put back.
+        std::fs::rename(&folder, d.0.join("offline")).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().missing, 1);
+        std::fs::write(d.0.join("offline/photo.jpg"), b"edited elsewhere").unwrap();
+        std::fs::rename(d.0.join("offline"), &folder).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        assert_eq!(present_items(&c).unwrap()[0].id, id);
+        assert_eq!(favorites(&c).unwrap(), vec![id]);
+        assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    #[test]
     fn an_edited_file_forgets_its_shape() {
         let (d, mut c) = tmpdb();
         let folder = d.0.join("media");

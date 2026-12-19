@@ -648,6 +648,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn regression_pages_stored_with_backslashes_read() {
+        let d = dir();
+        // Some Windows packers store the folder in a name with `\`.
+        let book = d.path().join("old.cbz");
+        zip_of(&book, &[("chapter\\01.pgm", b"P5\n1 1\n255\n\x80"), ("chapter\\02.pgm", b"P5\n1 1\n255\n\x40")]);
+        let pages = pages(&book).unwrap();
+        assert_eq!(pages.len(), 2);
+        for page in &pages {
+            assert!(read(&book.join(page)).is_ok(), "{page} reads");
+        }
+    }
+
+    #[test]
     fn a_half_page_reads_and_decodes_as_its_half() {
         let d = dir();
         // 200 x 100: red on the left, blue on the right.
