@@ -288,7 +288,8 @@ impl Rosier {
                     count: usize,
                     active: bool,
                     indent: f32,
-                    group: Option<&'static str>| {
+                    group: Option<&'static str>,
+                    path: Option<String>| {
             let count_el = div().flex_none().text_xs().text_color(theme::text_faint()).child(thousands(count));
             let count_el = match group {
                 Some(g) => count_el.group_hover(g, |s| s.opacity(0.0)),
@@ -320,7 +321,18 @@ impl Rosier {
                         .hover(|s| s.bg(theme::raised()).text_color(theme::text()))
                 })
                 .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_faint() }))
-                .child(div().flex_grow().truncate().child(label))
+                // A folder's whole path shows over its name, not over the
+                // row, so the buttons at its end keep their own tooltips.
+                .child(match path {
+                    Some(path) => div()
+                        .id("name")
+                        .flex_grow()
+                        .truncate()
+                        .tooltip(crate::ui::tip(path))
+                        .child(label)
+                        .into_any_element(),
+                    None => div().flex_grow().truncate().child(label).into_any_element(),
+                })
                 .child(count_el)
         };
         let section = |label: &'static str| {
@@ -382,7 +394,7 @@ impl Rosier {
                 cursor_row = Some(rows.len());
             }
             rows.push(
-                item(id.into(), ic, t(label).into(), n, on, 0.0, None)
+                item(id.into(), ic, t(label).into(), n, on, 0.0, None, None)
                     .when(cursor, |d| d.border_color(theme::accent()))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)))
                     .into_any_element(),
@@ -406,8 +418,8 @@ impl Rosier {
                     active,
                     0.0,
                     Some("side-src"),
+                    Some(src.path.display().to_string()),
                 )
-                .tooltip(crate::ui::tip(src.path.display().to_string()))
                 .when(cursor, |d| d.border_color(theme::accent()))
                 .child(
                     div()
@@ -484,11 +496,11 @@ impl Rosier {
                         active,
                         indent,
                         Some("side-sub"),
+                        Some(full_path),
                     )
                     .children(guides.into_iter().map(|x| {
                         div().absolute().top_0().bottom(px(-2.0)).left(px(x - 1.0)).w(px(1.0)).bg(theme::line())
                     }))
-                    .tooltip(crate::ui::tip(full_path))
                     .when(cursor, |d| d.border_color(theme::accent()))
                     .when(f.has_subfolders, |row| {
                         row.child(
