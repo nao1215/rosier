@@ -26,8 +26,10 @@ app:
     ROSIER_CONTROLS_IDLE_MS: '6000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
-    # Why a video's length could not be read, in the log a failure keeps.
-    RUST_LOG: rosier=warn
+    # The thumbnails' work goes to the log a failure keeps. On a macOS
+    # runner the tile written over stayed empty for 30 s while rosier said
+    # it was idle.
+    RUST_LOG: rosier=info
   fixtures:
     - path: data/session
       content: ''

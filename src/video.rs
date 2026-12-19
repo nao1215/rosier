@@ -51,7 +51,12 @@ struct Filters {
 impl Filters {
     fn apply(&self, player: &Player) {
         let chain: Vec<&str> = self.hdr.into_iter().chain(self.sphere.as_deref()).collect();
-        let _ = player.set("vf", &chain.join(","));
+        // Logged either way. On a macOS runner a VR180 video once stayed
+        // flat after its filter was set.
+        match player.set("vf", &chain.join(",")) {
+            Ok(()) => log::info!("video filters: {:?}", chain),
+            Err(e) => log::warn!("video filters {:?} not set: {e:#}", chain),
+        }
     }
 }
 
