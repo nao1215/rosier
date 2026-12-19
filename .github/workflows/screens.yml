@@ -255,7 +255,13 @@ jobs:
           # sphere spec came to rosier with one move at the screen's (0, 0),
           # and the timeline shows where kago saw the pointer then.
           if [ "${RUNNER_OS}" = macOS ] || [ "${RUNNER_OS}" = Windows ]; then args+=(--debug-steps); fi
-          kago run "${args[@]}" "${specs[@]}"
+          kago run --report json "${args[@]}" "${specs[@]}" > "${RUNNER_TEMP}/report.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: timing-${{ matrix.display }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/report.json
 
       - name: Approve new images
         if: ${{ inputs.approve }}
