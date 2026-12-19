@@ -475,10 +475,11 @@ impl Rosier {
                 }
                 let hide_path = p.clone();
                 let open_path = p.clone();
-                let indent = theme::tree_indent(f.depth);
+                let deepest = theme::tree_indent_max(self.sidebar_shown);
+                let indent = theme::tree_indent(f.depth).min(deepest);
                 // A line down from each open folder above, under its arrow,
                 // as in VS Code.
-                let guides: Vec<f32> = (1..f.depth).map(theme::tree_indent).collect();
+                let guides: Vec<f32> = (1..f.depth).map(theme::tree_indent).filter(|&x| x < indent).collect();
                 let full_path = crate::media::shown(&f.path);
                 let chevron = icon(Icon::Chevron, 12.0, theme::text_faint());
                 let chevron =

@@ -1683,6 +1683,11 @@ impl Rosier {
         if let Scope::Folder(dir) = &scope {
             self.reveal_folder(dir);
         }
+        // A row clicked while the sidebar has the keys takes the cursor.
+        if self.side_cursor.is_some() {
+            self.side_cursor = Some(scope.clone());
+            self.settle_side_cursor();
+        }
         if self.scope != scope {
             self.scope = scope;
             self.subfolders = Subfolders::Included;

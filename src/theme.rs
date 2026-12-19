@@ -240,6 +240,15 @@ pub const TREE_STEP: f32 = 8.0;
 pub fn tree_indent(depth: usize) -> f32 {
     TREE_INDENT + TREE_STEP * depth.saturating_sub(1) as f32
 }
+
+/// The deepest indent a sidebar `sidebar_w` wide draws. Past it (19 levels
+/// in a 240 px sidebar) a row's arrow, icon and count would leave the panel,
+/// so they stay inside with no room left for the name.
+pub fn tree_indent_max(sidebar_w: f32) -> f32 {
+    // Margins (16), padding (16), icon (16), two gaps (16) and the count
+    // (about 20).
+    sidebar_w - 84.0
+}
 pub const TOOLBAR_H: f32 = 52.0;
 pub const STATUS_H: f32 = 32.0;
 pub const GRID_PAD: f32 = 12.0;
@@ -271,6 +280,7 @@ mod tests {
         let at = (1..=12).map(tree_indent).collect::<Vec<_>>();
         assert_eq!(&at[..3], [16.0, 24.0, 32.0]);
         assert_eq!(at[11], 104.0, "the twelfth level is still a step right of the eleventh");
+        assert_eq!(super::tree_indent_max(240.0), 156.0, "the 19th level of a 240 px sidebar is the last inside");
     }
 
     #[test]
