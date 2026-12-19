@@ -80,10 +80,11 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # The instrumented build shares nothing with the other jobs and
-          # took over 1 GB of the repository's 10 GB; it rebuilds in a few
-          # minutes instead.
-          save-if: false
+          # The instrumented build shares nothing with the other jobs. Saved
+          # from main only (about 1 GB of the repository's 10 GB): without
+          # it, every run built rosier and its dependencies again, 11 of the
+          # job's 24 minutes.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The screenshot specs run the instrumented rosier too, so what only a
       # real window reaches (start-up, the title bar, the player) is counted.
