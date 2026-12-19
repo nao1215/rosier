@@ -28,8 +28,9 @@ put "$(printf 'zero\342\200\213width no\302\240break')"
 put "ＦＵＬＬＷＩＤＴＨ　全角　ﾊﾝｶｸ"
 put "ภาษาไทย हिन्दी 한국어"
 open="$lib/$deep"
-# rosier on Windows keeps the path as Windows writes it, with long names
-# (the runner's temp folder has a short 8.3 name in it).
-if command -v cygpath > /dev/null; then open=$(cygpath -wl "$open"); fi
+# rosier on Windows keeps a library folder in the verbatim form that
+# canonicalize gives, with long names (\\?\C:\Users\...), while the
+# runner's temp folder has a short 8.3 name in it.
+if command -v cygpath > /dev/null; then open='\\?\'$(cygpath -wl "$open"); fi
 printf 'scope-folder %s\n' "$open" > "$session"
 "$rosier" index "$lib" > /dev/null
