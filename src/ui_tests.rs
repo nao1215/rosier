@@ -420,6 +420,31 @@ fn the_keys_walk_the_sidebar_tree_as_in_vs_code(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_sidebar_cursor_and_tree_stay_right_after_the_mouse(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let (trip, day2) = (src.join("trip"), src.join("trip").join("day2"));
+    // With the cursor on day2, closing trip with its arrow moves the cursor
+    // up to trip, which is still listed.
+    h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
+    h.keys("tab");
+    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Folder(day2.clone())));
+    h.update(|r, _| r.toggle_open_folder(&trip));
+    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Folder(trip.clone())));
+    // day2 shown again (a drop of the same folder) opens trip again.
+    h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
+    assert!(h.read(|r| r.open_folders.contains(&trip)), "the folders above it open again");
+    // Hidden with the mouse, the sidebar gives the arrows back to the tiles.
+    h.update(|r, _| r.sidebar_visible = false);
+    h.keys("right");
+    assert_eq!(
+        h.read(|r| (r.side_cursor.clone(), r.selected.is_some())),
+        (Some(Scope::Folder(trip)), true),
+        "Right selects a tile and leaves the hidden sidebar's cursor alone"
+    );
+}
+
+#[gpui::test]
 fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right ctrl-4");

@@ -3,6 +3,8 @@
 //! Down move, Right opens a folder or goes into it, Left closes it or goes
 //! up to the folder above, and Enter shows the folder.
 
+use std::path::Path;
+
 use gpui::Context;
 
 use super::Rosier;
@@ -72,6 +74,21 @@ impl Rosier {
             }));
         }
         rows
+    }
+
+    /// Opens or closes a sidebar folder with its arrow. Closed, it takes the
+    /// keys' cursor from a row inside it, which is no longer listed.
+    pub(crate) fn toggle_open_folder(&mut self, dir: &Path) {
+        if self.open_folders.remove(dir) {
+            if let Some(Scope::Folder(at)) = &self.side_cursor
+                && at != dir
+                && at.starts_with(dir)
+            {
+                self.side_cursor = Some(Scope::Folder(dir.to_path_buf()));
+            }
+        } else {
+            self.open_folders.insert(dir.to_path_buf());
+        }
     }
 
     /// Tab in the library gives the keys to the sidebar, starting on the

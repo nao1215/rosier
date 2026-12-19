@@ -1678,10 +1678,12 @@ impl Rosier {
     }
 
     pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        // Also when it is shown already, so a folder dropped again opens the
+        // sidebar folders above it if they were closed since.
+        if let Scope::Folder(dir) = &scope {
+            self.reveal_folder(dir);
+        }
         if self.scope != scope {
-            if let Scope::Folder(dir) = &scope {
-                self.reveal_folder(dir);
-            }
             self.scope = scope;
             self.subfolders = Subfolders::Included;
             if !self.private {

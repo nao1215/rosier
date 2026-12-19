@@ -520,9 +520,7 @@ impl Rosier {
                                 .tooltip(crate::ui::tip(t(chevron_tip)))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
-                                    if !this.open_folders.remove(&open_path) {
-                                        this.open_folders.insert(open_path.clone());
-                                    }
+                                    this.toggle_open_folder(&open_path);
                                     cx.notify();
                                 })),
                         )
