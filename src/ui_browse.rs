@@ -418,7 +418,7 @@ impl Rosier {
                     active,
                     0.0,
                     Some("side-src"),
-                    Some(src.path.display().to_string()),
+                    Some(crate::media::shown(&src.path)),
                 )
                 .when(cursor, |d| d.border_color(theme::accent()))
                 .child(
@@ -482,7 +482,7 @@ impl Rosier {
                 let mut guides: Vec<f32> = (1..f.depth).map(|d| theme::tree_indent(d, self.sidebar_shown)).collect();
                 guides.dedup();
                 guides.retain(|&x| x < indent);
-                let full_path = f.path.display().to_string();
+                let full_path = crate::media::shown(&f.path);
                 let chevron = icon(Icon::Chevron, 12.0, theme::text_faint());
                 let chevron =
                     if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
