@@ -1,6 +1,6 @@
 [![rosier | AlternativeTo](https://alternativeto.net/static/badges/badge-compact-color.svg)](https://alternativeto.net/software/rosier/about/?utm_source=badge&utm_medium=referral)
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
-[![All Contributors](https://img.shields.io/badge/all_contributors-2-orange.svg?style=flat-square)](#contributors-)
+[![All Contributors](https://img.shields.io/badge/all_contributors-3-orange.svg?style=flat-square)](#contributors-)
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 [![CI](https://github.com/nao1215/rosier/actions/workflows/rust.yml/badge.svg)](https://github.com/nao1215/rosier/actions/workflows/rust.yml)
 ![Coverage](https://raw.githubusercontent.com/nao1215/octocovs-central-repo/main/badges/nao1215/rosier/coverage.svg)
@@ -353,6 +353,7 @@ Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/d
     <tr>
       <td align="center" valign="top" width="14.28%"><a href="https://debimate.jp/"><img src="https://avatars.githubusercontent.com/u/22737008?v=4?s=64" width="64px;" alt="CHIKAMATSU Naohiro"/><br /><sub><b>CHIKAMATSU Naohiro</b></sub></a><br /><a href="https://github.com/nao1215/rosier/commits?author=nao1215" title="Code">💻</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/moneymonkey11"><img src="https://avatars.githubusercontent.com/u/188824102?v=4?s=64" width="64px;" alt="Wu Keyu"/><br /><sub><b>Wu Keyu</b></sub></a><br /><a href="https://github.com/nao1215/rosier/issues?q=author%3Amoneymonkey11" title="Bug reports">🐛</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/s10"><img src="https://avatars.githubusercontent.com/u/540697?v=4?s=64" width="64px;" alt="Vladislav Gusev"/><br /><sub><b>Vladislav Gusev</b></sub></a><br /><a href="https://github.com/nao1215/rosier/commits?author=s10" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>
