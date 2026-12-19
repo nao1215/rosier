@@ -78,7 +78,7 @@ jobs:
         run: |
           if [ "${EVENT}" != pull_request ]; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
-          elif git diff --name-only "${BASE}" "${HEAD}" | grep -qE '^(src/|assets/|locales/|Cargo\.(toml|lock)|tests/screens/|scripts/screens/light-specs\.sh|\.github/workflows/screens\.yml)'; then
+          elif git diff --name-only "${BASE}" "${HEAD}" | grep -qE '^(src/|assets/|locales/|Cargo\.(toml|lock)|tests/screens/|scripts/screens/(light-specs|kago-retry)\.sh|\.github/workflows/screens\.yml)'; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
           else
             echo "code=false" >> "${GITHUB_OUTPUT}"
@@ -259,7 +259,7 @@ jobs:
           DISPLAY_KIND: ${{ matrix.display }}
         run: |
           read -ra specs <<< "${SPECS}"
-          args=(--parallel 1 --artifacts-dir screens)
+          args=(--parallel 1)
           if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
           # macOS failed now and then as if a key had come seconds late
           # (2026-12-18: bookresume, overwritten, sphere): every step's
@@ -268,7 +268,8 @@ jobs:
           # sphere spec came to rosier with one move at the screen's (0, 0),
           # and the timeline shows where kago saw the pointer then.
           if [ "${RUNNER_OS}" = macOS ] || [ "${RUNNER_OS}" = Windows ]; then args+=(--debug-steps); fi
-          kago run "${args[@]}" "${specs[@]}"
+          # A spec stopped by a runner fault runs once more; see the script.
+          bash scripts/screens/kago-retry.sh screens run "${args[@]}" -- "${specs[@]}"
 
       - name: Approve new images
         if: ${{ inputs.approve }}
@@ -277,9 +278,9 @@ jobs:
           DISPLAY_KIND: ${{ matrix.display }}
         run: |
           read -ra specs <<< "${SPECS}"
-          args=(--parallel 1 --artifacts-dir screens)
+          args=(--parallel 1)
           if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
-          kago snapshot update "${args[@]}" "${specs[@]}"
+          bash scripts/screens/kago-retry.sh screens snapshot update "${args[@]}" -- "${specs[@]}"
 
       # The images the approval added, changed or dropped, laid out as in the
       # repository.
