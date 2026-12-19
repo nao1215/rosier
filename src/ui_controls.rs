@@ -515,6 +515,10 @@ impl Rosier {
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered {
                     this.bar_hover = Some(ix);
+                    // The bar can come up under a resting pointer, which then
+                    // leaves the pane with no move over the bar to say where
+                    // it is (gpui 0.3).
+                    this.hover_pane = Some(ix);
                 } else if this.bar_hover == Some(ix) {
                     this.bar_hover = None;
                 }
