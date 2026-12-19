@@ -1077,11 +1077,12 @@ mod tests {
         let src = sources(&c).unwrap().remove(0);
         assert_eq!(sync_source(&mut c, &src).unwrap(), SyncStats { added: 2, ..SyncStats::default() });
         assert!(sync_source(&mut c, &src).unwrap().is_empty());
-        std::fs::remove_file(media.join("a.jpg")).unwrap();
+        // Moved out (to the trash, say) and back: the same row comes back
+        // instead of a new one.
+        std::fs::rename(media.join("a.jpg"), d.0.join("a.jpg")).unwrap();
         assert_eq!(sync_source(&mut c, &src).unwrap().missing, 1);
         assert_eq!(present_items(&c).unwrap().len(), 1);
-        // Back again: the same row comes back instead of a new one.
-        std::fs::write(media.join("a.jpg"), b"x").unwrap();
+        std::fs::rename(d.0.join("a.jpg"), media.join("a.jpg")).unwrap();
         let s = sync_source(&mut c, &src).unwrap();
         assert_eq!((s.added, s.changed), (0, 1));
     }

@@ -333,7 +333,6 @@ impl Rosier {
                             video.set_sphere(Some(&crate::sphere::video_filter(mode, pane.sphere_view, w, h)));
                         }
                         pane.video = Some(video);
-                        pane.video_of = Some(entry.clone());
                         pane.tracks.clear();
                         pane.chapters.clear();
                         clear_image(pane.preview.take().map(|v| v.1), cx);
