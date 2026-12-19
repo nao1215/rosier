@@ -23,8 +23,10 @@ app:
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
     # How the lengths were read (and why one could not be), in the log a
-    # failure keeps: macOS once never showed the new clip's length.
-    RUST_LOG: rosier=info
+    # failure keeps: macOS once never showed the new clip's length. gpui's
+    # warnings too: macOS once drew nothing more after the rescan (no
+    # thumbnail, no length) while rosier kept working.
+    RUST_LOG: rosier=info,gpui=warn
   fixtures:
     - path: data/session
       content: ''
