@@ -152,6 +152,10 @@ pub struct Pane {
     /// Latest blurred bottom strip of `frame` (small, CPU side).
     pub glass_src: Option<crate::turbo::Bgra>,
     pub video: Option<Video>,
+    /// The file `video` plays, as it was when opened. Written over since (a
+    /// new export under its name), it plays on, but where it is in it is
+    /// not the new file's.
+    pub video_of: Option<crate::media::Entry>,
     /// Playback position and duration in seconds, polled from mpv.
     pub time: (f64, f64),
     /// 0..=100.
@@ -409,6 +413,7 @@ impl Pane {
             glass: None,
             glass_src: None,
             video: None,
+            video_of: None,
             time: (0.0, 0.0),
             volume: preferences.volume,
             speed: preferences.speed,
