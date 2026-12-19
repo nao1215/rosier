@@ -22,6 +22,9 @@ app:
     ROSIER_CONTROLS_IDLE_MS: '6000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
+    # Every key goes to the log a failure keeps. On a macOS runner the
+    # book stayed on its pair of pages after Shift+B.
+    RUST_LOG: rosier=info
   fixtures:
     - path: data/session
       content: ''
