@@ -43,8 +43,9 @@ scenarios:
       - move: [700, 400]
       - wait: {delay: 1500ms}
       - shot: tree
-      # The rest of the sidebar.
-      - wheel: [120, 500, 5]
+      # The rest of the sidebar, scrolled to its end. A wheel notch scrolls
+      # a different distance on Windows, so it turns past the end.
+      - wheel: [120, 500, 30]
       - move: [700, 400]
       - wait: {delay: 600ms}
       - shot: tree-bottom
