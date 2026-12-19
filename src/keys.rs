@@ -90,7 +90,7 @@ impl Rosier {
                 cx.notify();
                 return;
             }
-            if self.side_cursor.is_some() && self.side_key(key, cx) {
+            if self.side_cursor.is_some() && self.sidebar_visible && self.side_key(key, cx) {
                 cx.notify();
                 return;
             }
