@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A picture opened in private mode stays out of the session when it is shown again after the mode ends, as when another program saves over it. In vertical scroll, a picture scrolled to in private mode stays out of it too.
 - A 180° picture or video no longer shows a black band when you drag the view up or down to the pole, or to a corner past the edge of what was filmed. The view stops where its edges meet the filmed half.
 - Page Down just before a chapter starts no longer turns off an A-B loop that the next chapter is inside. rosier now asks mpv which chapter is playing instead of guessing it from the time.
+- A folder scanned while pictures decoded on every core no longer comes out empty. The folder walk shared its threads with the decoding, gave up when none was free within a second, and reported the whole folder as unreadable, so new files were not added. Folders are now walked on threads of their own.
 
 ## [0.12.0] - 2026-12-18
 
