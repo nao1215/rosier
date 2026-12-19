@@ -1,0 +1,30 @@
+name: Bug report
+description: Something in rosier doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what rosier did instead. A screenshot helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: rosier version
+      placeholder: "0.12.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      placeholder: "Windows 11, macOS 15, Ubuntu 24.04 (Wayland)"
+    validations:
+      required: true
+  - type: input
+    id: install
+    attributes:
+      label: How you installed rosier
+      placeholder: "Microsoft Store, Scoop, AppImage, cargo install"

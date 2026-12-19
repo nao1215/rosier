@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Roadmap
+    url: https://github.com/nao1215/rosier/issues/272
+    about: Planned features and what rosier won't add.
