@@ -5,8 +5,9 @@ vars_from: displays.kago-vars.yaml
 suite:
   name: oddnames
 app:
-  # A library of hard folder names (oddnames.sh), opened on its deepest folder.
-  command: 'bash "${specdir}/oddnames.sh" "${workdir}/odd" "${specdir}/library/pic_00.jpg" "${workdir}/data/session" && "${env:ROSIER_BIN}" index "${workdir}/odd" > /dev/null && exec "${env:ROSIER_BIN}"'
+  # A library of hard folder names (oddnames.sh indexes it), opened on its
+  # deepest folder.
+  command: 'bash "${specdir}/oddnames.sh" "${workdir}/odd" "${specdir}/library/pic_00.jpg" "${workdir}/data/session" "${env:ROSIER_BIN}" && exec "${env:ROSIER_BIN}"'
   shell: true
   size: [1280, 800]
   timeout: 60s
@@ -47,3 +48,16 @@ scenarios:
       - move: [700, 400]
       - wait: {delay: 600ms}
       - shot: tree-bottom
+  # Tab gives the keys to the sidebar, on the deepest folder. Left goes up
+  # to level-11, Left again closes it, and Up moves to level-10.
+  - name: oddnames-keys
+    steps:
+      - click: [900, 12]
+      - move: [700, 400]
+      - wait: {delay: 1500ms}
+      - key: tab
+      - key: left
+      - key: left
+      - key: up
+      - wait: {delay: 600ms}
+      - shot: keys

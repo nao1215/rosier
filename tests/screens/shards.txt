@@ -21,6 +21,7 @@ menukeys 1
 narrow 3
 netpbm 2
 nextvolume 3
+oddnames 1
 offscreen 2
 onboarding 2
 overlays 3
