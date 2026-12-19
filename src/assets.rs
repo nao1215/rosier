@@ -77,6 +77,7 @@ icons! {
     Link => "link",
     Copy => "copy",
     Minus => "minus",
+    Monitor => "monitor",
     Moon => "moon",
     Mute => "mute",
     Next => "next",

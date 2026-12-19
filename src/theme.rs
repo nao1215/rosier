@@ -21,10 +21,6 @@ pub fn set_light(light: bool) {
     LIGHT.store(light, Ordering::Relaxed);
 }
 
-pub fn is_light() -> bool {
-    LIGHT.load(Ordering::Relaxed)
-}
-
 /// The scheme `ROSIER_APPEARANCE` (`light` or `dark`) pins over the button
 /// and the system, for the screenshot tests.
 pub fn pinned_light() -> Option<bool> {
@@ -49,11 +45,15 @@ pub fn system_light(appearance: WindowAppearance) -> bool {
     matches!(appearance, WindowAppearance::Light | WindowAppearance::VibrantLight)
 }
 
-/// The light-or-dark choice after the button is pressed: the other scheme
-/// from the one on screen. A choice made with the button is kept, also when
-/// the system later turns light or dark.
-pub fn toggled(choice: Option<bool>, system_light: bool) -> Option<bool> {
-    Some(!choice.unwrap_or(system_light))
+/// The appearance after the status bar button is pressed: following the
+/// system (`None`), then light, then dark, then the system again. A light
+/// or dark choice stays when the system later turns light or dark.
+pub fn next_scheme(choice: Option<bool>) -> Option<bool> {
+    match choice {
+        None => Some(true),
+        Some(true) => Some(false),
+        Some(false) => None,
+    }
 }
 
 fn pick(dark: Rgba, light: Rgba) -> Rgba {
@@ -247,14 +247,12 @@ pub const TILE_DEFAULT: f32 = 210.0;
 
 #[cfg(test)]
 mod tests {
-    use super::toggled;
+    use super::next_scheme;
 
     #[test]
-    fn the_button_switches_to_the_other_scheme_and_keeps_it() {
-        assert_eq!(toggled(None, false), Some(true));
-        assert_eq!(toggled(None, true), Some(false));
-        assert_eq!(toggled(Some(true), false), Some(false));
-        assert_eq!(toggled(Some(false), true), Some(true));
-        assert_eq!(toggled(Some(true), true), Some(false));
+    fn the_button_goes_from_the_system_to_light_to_dark_and_back() {
+        assert_eq!(next_scheme(None), Some(true));
+        assert_eq!(next_scheme(Some(true)), Some(false));
+        assert_eq!(next_scheme(Some(false)), None);
     }
 }

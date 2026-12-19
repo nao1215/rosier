@@ -773,15 +773,20 @@ impl Rosier {
                         }))
                 }),
         );
-        let light = theme::is_light();
+        // The icon shows the appearance in use: the system's, light or dark.
+        let (scheme_icon, scheme_tip) = match self.scheme_choice {
+            None => (Icon::Monitor, "tip.scheme.system"),
+            Some(true) => (Icon::Sun, "tip.scheme.light"),
+            Some(false) => (Icon::Moon, "tip.scheme.dark"),
+        };
         let scheme = button("scheme-toggle")
             .debug_selector(|| "scheme-toggle".into())
-            .tooltip(crate::ui::tip(t(if light { "tip.scheme.dark" } else { "tip.scheme.light" })))
+            .tooltip(crate::ui::tip(t(scheme_tip)))
             .h(px(24.0))
             .px_2()
-            .child(icon(if light { Icon::Moon } else { Icon::Sun }, 16.0, theme::text_faint()))
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.scheme_choice = theme::toggled(this.scheme_choice, theme::system_light(window.appearance()));
+            .child(icon(scheme_icon, 16.0, theme::text_faint()))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.scheme_choice = theme::next_scheme(this.scheme_choice);
                 cx.notify();
             }));
         let range = theme::TILE_MAX - theme::TILE_MIN;

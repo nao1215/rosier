@@ -740,13 +740,12 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.sidebar_scroll.offset().y), before);
 }
 
-/// The sun or moon button switches to the other scheme, and the session
-/// keeps that choice. Once picked, it stays when the system turns light or
-/// dark, and the button goes on switching between the two.
+/// The appearance button goes from following the system to light, to
+/// dark and back, and the session keeps the choice. A light or dark choice
+/// stays when the system turns light or dark.
 #[gpui::test]
-fn the_scheme_button_switches_and_the_session_keeps_the_choice(cx: &mut TestAppContext) {
+fn the_scheme_button_cycles_and_the_session_keeps_the_choice(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let system = h.cx.update(|window, _| crate::theme::system_light(window.appearance()));
     // Its place in the status bar depends on the width of the sort buttons' text.
     let button = |h: &mut Harness| h.cx.debug_bounds("scheme-toggle").expect("the button is drawn").center();
     let session = h.read(|r| crate::session::file(&r.db_path));
@@ -756,25 +755,26 @@ fn the_scheme_button_switches_and_the_session_keeps_the_choice(cx: &mut TestAppC
     let at = button(&mut h);
     h.cx.simulate_click(at, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.scheme_choice), Some(!system));
+    assert_eq!(h.read(|r| r.scheme_choice), Some(true), "light");
     h.update(|r, _| r.save_session());
-    let other = if system { "scheme dark" } else { "scheme light" };
-    assert_eq!(scheme_line().as_deref(), Some(other));
+    assert_eq!(scheme_line().as_deref(), Some("scheme light"));
     let mut h = h.restart(cx);
-    assert_eq!(h.read(|r| r.scheme_choice), Some(!system), "kept for the next start");
+    assert_eq!(h.read(|r| r.scheme_choice), Some(true), "kept for the next start");
     h.update(|r, cx| r.system_scheme_changed(cx));
     h.settle();
-    assert_eq!(h.read(|r| r.scheme_choice), Some(!system), "kept when the system turns to it");
-    h.update(|r, cx| r.system_scheme_changed(cx));
-    h.settle();
-    assert_eq!(h.read(|r| r.scheme_choice), Some(!system), "kept when the system turns away again");
+    assert_eq!(h.read(|r| r.scheme_choice), Some(true), "kept when the system turns light or dark");
     let at = button(&mut h);
     h.cx.simulate_click(at, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.scheme_choice), Some(system), "the button picks the other one");
+    assert_eq!(h.read(|r| r.scheme_choice), Some(false), "dark");
     h.update(|r, _| r.save_session());
-    let same = if system { "scheme light" } else { "scheme dark" };
-    assert_eq!(scheme_line().as_deref(), Some(same));
+    assert_eq!(scheme_line().as_deref(), Some("scheme dark"));
+    let at = button(&mut h);
+    h.cx.simulate_click(at, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.scheme_choice), None, "back to the system's");
+    h.update(|r, _| r.save_session());
+    assert_eq!(scheme_line(), None);
 }
 
 /// A file hidden from the grid stays (dimmed) until the grid changes list,
