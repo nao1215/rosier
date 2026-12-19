@@ -45,19 +45,22 @@ scenarios:
       - key: home
       - key: enter
       # Read right to left: Left turns to the next page. Pages 2-3, then
-      # the wide page 4 alone.
+      # the wide page 4 alone. Each turn shows where the book is ("5-6 / 7 ·
+      # wide.cbz") for 1.5 s, and a key that reaches rosier late on macOS
+      # leaves it up at the shot: the pages are what these shots check, so
+      # the band it shows in is left out, as in files.kago.yaml.
       - key: left
       - key: left
       - wait: {delay: 6500ms}
-      - shot: wide-alone
+      - shot: {name: wide-alone, masks: [[240, "${top} + 64", 800, 48]]}
       # Then 5-6, not 5 alone.
       - key: left
       - wait: {delay: 6500ms}
-      - shot: after-wide
+      - shot: {name: after-wide, masks: [[240, "${top} + 64", 800, 48]]}
       # Shift+B: page 5 alone, the pairs after it moved by a page.
       - key: shift-b
       - wait: {delay: 6500ms}
-      - shot: shifted
+      - shot: {name: shifted, masks: [[240, "${top} + 64", 800, 48]]}
       # The book menu on the top bar shows the shift on.
       - move: [640, 400]
       - wait: {delay: 400ms}
