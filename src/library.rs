@@ -1162,12 +1162,10 @@ pub(crate) mod tests {
         let sources = vec![Source { id: 1, path: "/s".into() }];
         let mut lib = Library::default();
         lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
-        let rows: Vec<(&str, usize, bool, usize)> = lib.side_folders[0]
-            .iter()
-            .map(|f| (f.path.strip_prefix("/s").unwrap().to_str().unwrap(), f.depth, f.has_subfolders, f.count.all))
-            .collect();
+        let rows: Vec<(String, usize, bool, usize)> =
+            lib.side_folders[0].iter().map(|f| (under_s(&f.path), f.depth, f.has_subfolders, f.count.all)).collect();
         assert_eq!(
-            rows,
+            rows.iter().map(|(p, d, h, c)| (p.as_str(), *d, *h, *c)).collect::<Vec<_>>(),
             vec![
                 ("a", 1, true, 2),
                 ("a/x", 2, false, 1),
@@ -1182,6 +1180,12 @@ pub(crate) mod tests {
         assert_eq!(names, ["a", "x", "y/z", "a b", "b9", "b10"], "y has no files and one subfolder: one row");
     }
 
+    /// A folder's path under the test source "/s", with "/" between names
+    /// on every OS (Windows writes "\\").
+    fn under_s(path: &Path) -> String {
+        path.strip_prefix("/s").unwrap().to_string_lossy().replace('\\', "/")
+    }
+
     #[test]
     fn a_chain_of_single_folders_takes_one_row() {
         let items = vec![
@@ -1193,12 +1197,12 @@ pub(crate) mod tests {
         let sources = vec![Source { id: 1, path: "/s".into() }];
         let mut lib = Library::default();
         lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
-        let rows: Vec<(&str, &str, usize, bool)> = lib.side_folders[0]
+        let rows: Vec<(&str, String, usize, bool)> = lib.side_folders[0]
             .iter()
-            .map(|f| (f.name.as_str(), f.path.strip_prefix("/s").unwrap().to_str().unwrap(), f.depth, f.has_subfolders))
+            .map(|f| (f.name.as_str(), under_s(&f.path), f.depth, f.has_subfolders))
             .collect();
         assert_eq!(
-            rows,
+            rows.iter().map(|(n, p, d, h)| (*n, p.as_str(), *d, *h)).collect::<Vec<_>>(),
             vec![
                 ("2024/trip", "2024/trip", 1, true),
                 ("day1", "2024/trip/day1", 2, false),
@@ -1222,10 +1226,7 @@ pub(crate) mod tests {
         lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
         let open = |dirs: &[&str]| dirs.iter().map(|d| Path::new("/s").join(d)).collect::<HashSet<_>>();
         let listed = |lib: &Library, dirs: &[&str]| {
-            lib.listed_folders(0, &open(dirs))
-                .into_iter()
-                .map(|(_, f)| f.path.strip_prefix("/s").unwrap().to_str().unwrap().to_owned())
-                .collect::<Vec<_>>()
+            lib.listed_folders(0, &open(dirs)).into_iter().map(|(_, f)| under_s(&f.path)).collect::<Vec<_>>()
         };
         assert_eq!(listed(&lib, &["a/d"]), ["a", "e"], "a closed folder hides every row below it, open or not");
         // b holds only c, so they share a row.
