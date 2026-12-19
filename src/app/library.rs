@@ -69,7 +69,10 @@ impl Rosier {
             // Closed without a message when there is no such picture.
             if let Ok((sources, index, favs, excluded)) = first_rx.recv().await {
                 let _ = this.update(cx, |this, cx| {
-                    if this.open_when_found.is_some() {
+                    // Not while a pane shows something (a picture dropped on
+                    // the second pane): with only the picture in the
+                    // library, the other panes would lose what they show.
+                    if this.open_when_found.is_some() && this.panes.iter().all(|p| p.source.is_none()) {
                         this.replace_library(|lib| lib.replace(sources, index, favs, excluded), cx);
                     }
                 });
@@ -114,6 +117,7 @@ impl Rosier {
         // The status bar says folders are being checked (it may be a while).
         cx.notify();
         let (db_path, sources, stale) = (self.db_path.clone(), self.lib.sources.clone(), self.index_stale);
+        let scanned: Vec<(i64, PathBuf)> = sources.iter().map(|s| (s.id, s.path.clone())).collect();
         let watch_ready = self.watch.as_ref().map(watch::Watch::ready);
         cx.spawn(async move |this, cx| {
             // A change made while the folders were still being registered
@@ -201,10 +205,20 @@ impl Rosier {
                             );
                             this.flash_note(note, cx);
                         }
-                        // The sources may have changed while this ran; the
-                        // queued rescan then reads them again.
+                        // The sources changed while this ran (a folder added
+                        // or taken out): the queued rescan reads them again.
+                        // Otherwise what this one found shows now, even with
+                        // another queued: in a library files keep coming
+                        // into, every scan has the next one queued.
+                        let same_sources = this.lib.sources.len() == scanned.len()
+                            && this
+                                .lib
+                                .sources
+                                .iter()
+                                .zip(&scanned)
+                                .all(|(s, (id, path))| s.id == *id && s.path == *path);
                         if let Some(index) = index {
-                            if this.rescan_again {
+                            if this.rescan_again && !same_sources {
                                 this.index_stale = true;
                             } else {
                                 this.index_stale = false;
@@ -259,6 +273,15 @@ impl Rosier {
             .iter()
             .map(|p| p.listed.then(|| p.items.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect()))
             .collect();
+        // A shuffled list's own order, to go back to with shuffle off.
+        let mut old_unshuffled: Vec<Option<Vec<PathBuf>>> = self
+            .panes
+            .iter()
+            .map(|p| {
+                let order = p.unshuffled.as_ref().filter(|_| p.listed)?;
+                Some(order.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect())
+            })
+            .collect();
         let old_selected = self.selected.and_then(|i| self.lib.path(i)).map(PathBuf::from);
         // The tile at the top of the grid, so a rescan landing mid-scroll
         // (Page Down through a folder still being read) leaves the view
@@ -292,6 +315,11 @@ impl Rosier {
             drop_images(self.panes[ix].clear_ready(), cx);
             let kept = kept.map(|paths| paths.iter().filter_map(|p| self.lib.find(p)).collect());
             let moved = self.refresh_pane_items(ix, current, kept);
+            if let Some(order) = old_unshuffled[ix].take() {
+                let items: std::collections::HashSet<usize> = self.panes[ix].items.iter().copied().collect();
+                let order = order.iter().filter_map(|p| self.lib.find(p)).filter(|k| items.contains(k)).collect();
+                self.panes[ix].unshuffled = Some(order);
+            }
             let p = &mut self.panes[ix];
             // Its last file went (the other panes may still show theirs):
             // the pane is empty, not left on that file's picture.

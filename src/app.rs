@@ -128,6 +128,17 @@ pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
+/// Whether the video pane `p` plays is still the file entry `i` lists, so
+/// where it is in it can be kept for that file. Written over since (a new
+/// export under its name), the old one plays on and its place is not the
+/// new file's.
+fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane, i: usize) -> bool {
+    match (&p.video_of, lib.entries.get(i)) {
+        (Some(was), Some(now)) => was.path == now.path && was.same_version(now),
+        _ => true,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
     /// First run: pick the folders.
@@ -219,8 +230,9 @@ pub struct Rosier {
     /// Another rescan was asked for while one ran.
     pub(crate) rescan_again: bool,
     /// A rescan wrote changes to the database but left the library as it
-    /// was, because another rescan was queued: that one must rebuild the
-    /// library even when it finds nothing new on disk.
+    /// was, because the sources changed while it ran and another rescan
+    /// was queued: that one must rebuild the library even when it finds
+    /// nothing new on disk.
     index_stale: bool,
     /// Watches the sources for changes on disk.
     watch: Option<watch::Watch>,
@@ -808,6 +820,14 @@ impl Rosier {
         if self.ticks.is_multiple_of(5) {
             self.save_session();
         }
+        // A source that could not be watched at start (a drive not plugged
+        // in) and is there now: watched from now on, and read. In the
+        // library too, where the user waits for its files.
+        if self.ticks.is_multiple_of(150) && self.watch.as_ref().is_some_and(|w| w.missed_one_is_back()) {
+            self.watch = None;
+            self.watch_sources(cx);
+            self.rescan(cx);
+        }
         if self.screen != Screen::Split && self.pip.is_none() {
             return;
         }
@@ -826,6 +846,9 @@ impl Rosier {
         }
         let now = now_secs();
         for p in &mut self.panes {
+            // The file the video was opened from is still the one listed
+            // (not written over by a new export since).
+            let plays_listed = p.current().is_some_and(|i| plays_listed(&self.lib, p, i));
             if let Some(v) = &p.video {
                 if !p.paused {
                     v.keep_playing();
@@ -836,6 +859,7 @@ impl Rosier {
                 let last = p.time.0;
                 if !self.private
                     && !p.opened_private
+                    && plays_listed
                     && (0.0..2.0).contains(&(pos - last))
                     && pos > last
                     && let Some(i) = p.current()
@@ -862,6 +886,7 @@ impl Rosier {
                 if pos > 0.5
                     && !self.private
                     && !p.opened_private
+                    && plays_listed
                     && let Some(i) = p.current()
                     && let Some((id, w)) = self.lib.record(i, pos, dur, now)
                 {
@@ -872,13 +897,6 @@ impl Rosier {
         self.note_book_pages(now);
         if self.ticks.is_multiple_of(25) {
             self.save_watch();
-        }
-        // A source that could not be watched at start (a drive not plugged
-        // in) and is there now: watched from now on, and read.
-        if self.ticks.is_multiple_of(150) && self.watch.as_ref().is_some_and(|w| w.missed_one_is_back()) {
-            self.watch = None;
-            self.watch_sources(cx);
-            self.rescan(cx);
         }
         // A picture still loading is not skipped: its time starts when it shows.
         let due: Vec<usize> =
@@ -2569,6 +2587,7 @@ impl Rosier {
                 if !self.private
                     && !pane.opened_private
                     && let Some(i) = pane.current()
+                    && plays_listed(&self.lib, pane, i)
                     && let Some(d) = self.lib.duration(i)
                     && let Some((id, w)) = self.lib.record(i, d, d, now_secs())
                 {

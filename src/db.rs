@@ -27,8 +27,9 @@ CREATE TABLE IF NOT EXISTS item (
     kind      INTEGER NOT NULL,
     size      INTEGER NOT NULL,
     mtime     INTEGER NOT NULL,
-    -- 1 when the last scan did not find the file. Kept so playlists can
-    -- show it as missing instead of silently losing it.
+    -- Not 0 when the last scan did not find the file: 1 when its source
+    -- folder was there (deleted), 2 when it was not (a drive taken out).
+    -- Kept so playlists can show it as missing instead of losing it.
     missing   INTEGER NOT NULL DEFAULT 0,
     -- The nanoseconds of mtime (see Entry::mtime_ns); added after 0.10.2, so
     -- 0 in rows indexed before it until the next scan reads them.
@@ -352,16 +353,24 @@ pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// `item.missing` of a file deleted while its source folder was there.
+const GONE: i64 = 1;
+/// `item.missing` of a file whose source folder was not there (a drive
+/// taken out).
+const OUT: i64 = 2;
+
 /// Rescans one source and reconciles the index with what is on disk.
 pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
     let scan = media::scan(&src.path);
     let scanned = &scan.entries;
-    let mut known: HashMap<Vec<u8>, (i64, Entry, bool)> = HashMap::new();
+    // Not there at all (a drive taken out): its files keep their marks
+    // for when it is back, edited elsewhere or not.
+    let source_there = src.path.is_dir();
+    let mut known: HashMap<Vec<u8>, (i64, Entry, i64)> = HashMap::new();
     {
         let mut st =
             conn.prepare("SELECT id, path, kind, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
-        let rows =
-            st.query_map([src.id], |r| Ok((r.get::<_, Vec<u8>>(1)?, (entry_row(r)?, r.get::<_, i64>(6)? != 0))))?;
+        let rows = st.query_map([src.id], |r| Ok((r.get::<_, Vec<u8>>(1)?, (entry_row(r)?, r.get::<_, i64>(6)?))))?;
         for row in rows {
             let (path, (e, missing)) = row?;
             known.insert(path, (e.id, e, missing));
@@ -379,15 +388,27 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
         let mut forget_shape = tx.prepare("DELETE FROM shape WHERE item_id = ?1")?;
         let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
         let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
+        let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
             let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
-            match known.remove(path_blob(&e.path)) {
+            let mut found = known.remove(path_blob(&e.path));
+            // Deleted while its folder was there, and another file under
+            // its name now (an image generator counting from 1 again): a new
+            // file, without the old one's favourite, stars or place.
+            if let Some((id, was, GONE)) = &found
+                && !was.same_version(e)
+            {
+                forget_item.execute([id])?;
+                found = None;
+            }
+            match found {
                 None => {
                     insert.execute(params![src.id, path_blob(&e.path), kind, size, mtime, ns])?;
                     stats.added += 1;
                 }
                 Some((id, was, missing)) => {
+                    let missing = missing != 0;
                     let edited = !was.same_version(e);
                     if edited || missing {
                         update.execute(params![id, kind, size, mtime, ns])?;
@@ -411,11 +432,12 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
             }
         }
         // Whatever is left in `known` was not found on disk this time.
-        let mut gone = tx.prepare("UPDATE item SET missing = 1 WHERE id = ?1")?;
+        let mut gone = tx.prepare("UPDATE item SET missing = ?2 WHERE id = ?1")?;
+        let how = if source_there { GONE } else { OUT };
         for (path, (id, _, missing)) in known {
             // Not read this time (no permission, an I/O error) is not gone.
-            if !missing && !scan.unseen(&blob_path(path)) {
-                gone.execute([id])?;
+            if missing == 0 && !scan.unseen(&blob_path(path)) {
+                gone.execute([id, how])?;
                 stats.missing += 1;
             }
         }
