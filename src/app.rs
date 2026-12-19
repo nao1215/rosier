@@ -217,7 +217,7 @@ pub struct Rosier {
     /// True while the database is read or sources are rescanned.
     pub(crate) indexing: bool,
     /// Another rescan was asked for while one ran.
-    rescan_again: bool,
+    pub(crate) rescan_again: bool,
     /// A rescan wrote changes to the database but left the library as it
     /// was, because another rescan was queued: that one must rebuild the
     /// library even when it finds nothing new on disk.

@@ -5308,3 +5308,142 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
     });
     assert!(h.read(|r| r.panes[0].paused), "a lone item stops at its end");
 }
+
+/// Shuffled pages of a list opened from the library stay in the order
+/// made for them when the library changes, and shuffle off brings the
+/// list's own order back.
+#[gpui::test]
+fn regression_a_rescan_keeps_a_shuffled_lists_order(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let img = h.read(|r| r.lib.find(&src.join("trip/img_3.jpg")).unwrap());
+    h.update(|r, cx| r.open(img, cx));
+    assert!(h.read(|r| r.panes[0].listed));
+    let order = h.read(|r| r.panes[0].items.clone());
+    let mut shuffled = order.clone();
+    shuffled.reverse();
+    h.update(|r, _| {
+        let p = &mut r.panes[0];
+        p.shuffle = true;
+        p.unshuffled = Some(p.items.clone());
+        p.items = shuffled.clone();
+    });
+    // Something changes elsewhere in the library.
+    h.update(|r, cx| {
+        r.replace_library(
+            |lib| {
+                let items = lib.entries.clone();
+                lib.set_index(crate::library::Index::build(&lib.sources, items));
+            },
+            cx,
+        );
+    });
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), shuffled, "the order made stays");
+    assert!(!h.read(|r| r.panes[0].steps_at_random()), "steps go through it, not at random");
+    assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), Some(order), "shuffle off goes back to the list");
+}
+
+/// A drive not plugged in at start and plugged in while the library is on
+/// screen is read: its files show without opening anything.
+#[gpui::test]
+fn regression_a_drive_plugged_in_while_browsing_is_read(cx: &mut TestAppContext) {
+    let h = Harness::open(cx, true);
+    let src = h._dir.0.join("Pictures");
+    let away = h._dir.0.join("Unplugged");
+    std::fs::rename(&src, &away).unwrap();
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.entries.is_empty()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    std::fs::rename(&away, &src).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while h.read(|r| r.lib.entries.is_empty()) && Instant::now() < deadline {
+        h.update(|r, cx| {
+            r.ticks = 149;
+            r.tick(cx);
+        });
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(h.read(|r| r.lib.entries.len()), 11, "the drive's files show");
+}
+
+/// A scan that ends while another is queued (files still being copied in)
+/// shows what it found: a library that keeps changing still updates.
+#[gpui::test]
+fn regression_a_scan_with_another_queued_still_shows_its_files(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    picture(&src.join("trip/new.jpg"), 32, 32, 7);
+    h.update(|r, cx| {
+        r.rescan(cx);
+        // A change arrives during the scan; the scan it queues has not
+        // run yet when this one ends.
+        r.rescan(cx);
+        assert!(r.rescan_again);
+        r.hold_rescans = true;
+    });
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert!(h.read(|r| r.lib.find(&src.join("trip/new.jpg")).is_some()), "the new file shows");
+}
+
+/// A picture from another folder dropped on pane 2 opens there; what pane 1
+/// shows stays.
+#[gpui::test]
+fn regression_a_picture_dropped_on_one_pane_leaves_the_other(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let first = src.join("trip/img_2.jpg");
+    let img = h.read(|r| r.lib.find(&first).unwrap());
+    h.update(|r, cx| r.open(img, cx));
+    assert!(h.wait_frame(0));
+    h.keys("2");
+    assert_eq!(h.read(|r| r.panes.len()), 2);
+    let other = h._dir.0.join("Elsewhere/new.jpg");
+    picture(&other, 32, 32, 3);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&other), Some(1), cx));
+    assert!(h.wait_frame(1));
+    let shown = |r: &Rosier, ix: usize| r.panes[ix].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
+    assert_eq!(h.read(|r| shown(r, 0)), Some(first), "pane 1 still shows its picture");
+    assert_eq!(h.read(|r| shown(r, 1)), Some(other.canonicalize().unwrap()));
+}
+
+/// A video written over while it plays (a new export under the same name)
+/// keeps playing the old one; where it is in that one is not recorded as
+/// the new file's.
+#[gpui::test]
+fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_file(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let dir = TempDir::new("rewritten-video");
+    let src = dir.0.join("clips");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), src.join("a.webm")).unwrap();
+    let src = src.canonicalize().unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    h.update(|r, cx| {
+        r.play_in_pane(0, 0, cx);
+        r.panes[0].play_pause();
+    });
+    assert!(h.wait_frame(0));
+    // The file on disk is another one now (another size).
+    h.update(|r, cx| {
+        r.replace_library(
+            |lib| {
+                let mut items = lib.entries.clone();
+                items[0].size += 1;
+                lib.set_index(crate::library::Index::build(&lib.sources, items));
+            },
+            cx,
+        );
+        assert!(r.panes[0].video.is_some(), "the old one plays on");
+        r.panes[0].video.as_ref().unwrap().seek_to(0.8);
+    });
+    assert!(
+        h.wait_for(|r| r.panes[0].video.as_ref().is_some_and(|v| v.status().0 > 0.5).then_some(())).is_some(),
+        "seeked"
+    );
+    h.update(|r, cx| r.tick(cx));
+    let id = h.read(|r| r.lib.entries[0].id);
+    assert!(h.read(|r| !r.lib.watch.contains_key(&id)), "nothing recorded for the new file");
+}
