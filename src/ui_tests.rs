@@ -5437,13 +5437,17 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
             cx,
         );
         assert!(r.panes[0].video.is_some(), "the old one plays on");
-        r.panes[0].video.as_ref().unwrap().seek_to(0.8);
+        r.lib.heat.clear();
+        r.panes[0].play_pause();
     });
-    assert!(
-        h.wait_for(|r| r.panes[0].video.as_ref().is_some_and(|v| v.status().0 > 0.5).then_some(())).is_some(),
-        "seeked"
-    );
-    h.update(|r, cx| r.tick(cx));
+    // The clip lasts a second: what is played of it counts toward a watch
+    // profile, which is the one record a clip this short gets.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while h.read(|r| r.panes[0].time.0 < 0.5 && r.panes[0].video.is_some()) && Instant::now() < deadline {
+        h.update(|r, cx| r.tick(cx));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(h.read(|r| r.panes[0].time.0 > 0.0), "it played");
     let id = h.read(|r| r.lib.entries[0].id);
-    assert!(h.read(|r| !r.lib.watch.contains_key(&id)), "nothing recorded for the new file");
+    assert!(h.read(|r| !r.lib.heat.contains_key(&id)), "nothing recorded for the new file");
 }
