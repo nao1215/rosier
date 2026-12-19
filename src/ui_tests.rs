@@ -434,6 +434,10 @@ fn the_sidebar_cursor_and_tree_stay_right_after_the_mouse(cx: &mut TestAppContex
     // day2 shown again (a drop of the same folder) opens trip again.
     h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
     assert!(h.read(|r| r.open_folders.contains(&trip)), "the folders above it open again");
+    // A row clicked while the sidebar has the keys takes the cursor.
+    h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Favorites));
+    h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
     // Hidden with the mouse, the sidebar gives the arrows back to the tiles.
     h.update(|r, _| r.sidebar_visible = false);
     h.keys("right");
@@ -442,6 +446,30 @@ fn the_sidebar_cursor_and_tree_stay_right_after_the_mouse(cx: &mut TestAppContex
         (Some(Scope::Folder(trip)), true),
         "Right selects a tile and leaves the hidden sidebar's cursor alone"
     );
+}
+
+#[gpui::test]
+fn a_folder_sharing_a_row_puts_the_sidebar_cursor_on_that_row(cx: &mut TestAppContext) {
+    use crate::db::Source;
+    use crate::library::Index;
+    use crate::library::tests::entry;
+    use crate::media::Kind;
+    let mut h = Harness::open(cx, true);
+    let (s, year, trip) = (PathBuf::from("/s"), PathBuf::from("/s/2024"), PathBuf::from("/s/2024/trip"));
+    h.update(|r, _| {
+        let items = vec![
+            entry(1, "/s/2024/trip/day1/1.jpg", Kind::Image, 1, 1),
+            entry(2, "/s/2024/trip/day2/2.jpg", Kind::Image, 1, 1),
+        ];
+        let sources = vec![Source { id: 1, path: s.clone() }];
+        r.lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
+        r.recompute_shown();
+    });
+    // 2024 holds only trip, so the row "2024/trip" stands for both. 2024
+    // opened from the status bar puts the cursor there, not on the source.
+    h.update(|r, cx| r.set_scope(Scope::Folder(year.clone()), cx));
+    h.keys("tab");
+    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Folder(trip)));
 }
 
 #[gpui::test]

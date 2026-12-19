@@ -99,7 +99,21 @@ impl Rosier {
             None if self.sidebar_visible => Some(self.scope.clone()),
             None => None,
         };
+        self.settle_side_cursor();
         self.side_cursor_moved = true;
+    }
+
+    /// Puts the cursor on the row that shows its folder. A folder sharing a
+    /// row with its subfolder (opened from the status bar) or inside a
+    /// closed one has no row of its own.
+    pub(crate) fn settle_side_cursor(&mut self) {
+        if self.side_cursor.is_some() {
+            let rows = self.side_rows();
+            if !rows.is_empty() {
+                let at = self.side_cursor_at(&rows);
+                self.side_cursor = Some(rows[at].scope.clone());
+            }
+        }
     }
 
     /// A key while the sidebar has the keys; false if it is not one of its
@@ -145,15 +159,24 @@ impl Rosier {
         true
     }
 
-    /// Where the cursor is among `rows`. A folder no longer listed (one
-    /// above it was closed with the mouse) moves it to the nearest folder
-    /// above it that is.
+    /// Where the cursor is among `rows`. A folder sharing its subfolder's
+    /// row is on that row; a folder no longer listed (one above it was
+    /// closed) on the nearest folder above it that is.
     fn side_cursor_at(&self, rows: &[SideRow]) -> usize {
         let Some(cursor) = &self.side_cursor else { return 0 };
         if let Some(k) = rows.iter().position(|r| r.scope == *cursor) {
             return k;
         }
         let Scope::Folder(p) = cursor else { return 0 };
+        // A folder that is neither a library folder nor in the tree shares
+        // the first row inside it.
+        let shared = rows.iter().position(|r| matches!(&r.scope, Scope::Folder(d) if d.starts_with(p) && d != p));
+        if let Some(k) = shared
+            && !self.lib.sources.iter().any(|s| s.path == *p)
+            && !self.lib.side_folders.iter().flatten().any(|f| f.path == *p)
+        {
+            return k;
+        }
         rows.iter()
             .enumerate()
             .filter(|(_, r)| matches!(&r.scope, Scope::Folder(d) if p.starts_with(d)))
