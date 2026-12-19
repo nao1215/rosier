@@ -1,0 +1,47 @@
+# The screenshot job (1 to 3) each spec runs in, chosen so the three jobs of
+# a display take about the same time (kago --report json durations of run
+# 50430652774, summed over the four displays). A spec not listed here runs
+# in the job its place in name order picks, as before.
+book 2
+bookmarks 1
+bookresume 2
+controls 3
+crop 3
+favqueue 2
+files 1
+fillpan 3
+filmstrip 2
+formats 1
+hide 1
+justified 2
+keys 1
+lastfav 1
+library 3
+menukeys 1
+narrow 3
+netpbm 2
+nextvolume 3
+offscreen 2
+onboarding 2
+overlays 3
+overwritten 1
+ownthumbs 3
+panes 2
+pip 1
+player 3
+private 1
+prompt 1
+remove 3
+replaced 1
+samesecond 2
+scroll 3
+session 3
+sphere 2
+splitwide 2
+spread 2
+stars 2
+titlebar 1
+tones 2
+turn 3
+video 1
+videopage 3

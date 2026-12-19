@@ -219,13 +219,18 @@ jobs:
           ONLY: ${{ inputs.spec }}
           DISPLAY_KIND: ${{ matrix.display }}
           SHARD: ${{ matrix.shard }}
-        # Every third spec, by name, goes to the same shard.
+        # tests/screens/shards.txt names each spec's shard; a spec it does
+        # not list goes by its place in name order, every third to a shard.
         run: |
           if [ -z "${ONLY}" ]; then
             skip=titlebar.kago.yaml
             if [ "${DISPLAY_KIND}" = x11 ]; then skip=none; fi
             paths=$(find tests/screens -maxdepth 1 -name '*.kago.yaml' ! -name "${skip}" | sort |
-              awk -v s="${SHARD}" '(NR - 1) % 3 == s - 1' | tr '\n' ' ')
+              awk -v s="${SHARD}" '
+                FNR == NR { if ($0 !~ /^#/ && NF == 2) shard[$1] = $2; next }
+                { name = $0; sub(/.*\//, "", name); sub(/\.kago\.yaml$/, "", name)
+                  n = (name in shard) ? shard[name] : (FNR - 1) % 3 + 1
+                  if (n == s) print }' tests/screens/shards.txt - | tr '\n' ' ')
             echo "paths=${paths}" >> "${GITHUB_OUTPUT}"
           elif [ "${ONLY}" = titlebar ] && [ "${DISPLAY_KIND}" != x11 ]; then
             echo "::error::the titlebar spec runs on X11 only"
