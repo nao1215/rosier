@@ -304,8 +304,15 @@ impl Rosier {
                             cx.notify();
                         }))
                         .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
-                        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                            if !*hovered {
+                        .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                            // The strip can come up under a resting pointer,
+                            // which then leaves the pane with no move over the
+                            // strip to say where it is (gpui 0.3).
+                            if *hovered {
+                                this.strip_x = Some(f32::from(window.mouse_position().x) - origin_x);
+                                this.hover_pane = Some(ix);
+                                cx.notify();
+                            } else {
                                 this.strip_x = None;
                                 this.rest_on_strip_edge(0);
                                 // Left alone, the strip centres on the picture again.
