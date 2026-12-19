@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A drive plugged in while the library is on screen is now read. If the drive was out when rosier started, its files showed only after you opened something in the player.
+- In a library that keeps getting new files, such as a folder you copy a card into, the grid now shows them as they arrive. Each scan saved what it found, but showed nothing when the next scan was already queued, so the grid could stay as it was until the copy ended.
+- Pages shuffled from the library keep their order when files change elsewhere in the library, and turning shuffle off puts them back in the list's order. rosier used to go on at random from then on, and the list's order was lost.
+- CBZ files from Windows packers that store folders with `\` in their names now open. rosier listed their pages but could not read them.
+- A picture from another folder dropped on the second pane no longer empties the first one, where a playing video stopped and the pane went blank.
+- A new file saved under the name of one you deleted, as when an image generator counts from 1 again, starts without the old file's favorite, stars or place in a video. A file on a drive that was taken out keeps them when the drive comes back, even if it was edited on another computer.
+- A video written over while it plays, such as a new export under the same name, no longer leaves its place for the new file, which starts from the beginning.
 - On Windows, a 180° picture or video dragged straight up could end up turned sideways. During the drag Windows reported one move at the corner of the screen, and the view stopped at its edge on the way there. While you drag a picture or turn a view, rosier now leaves out moves outside its window, and the drag goes on from the last point inside. A drag also ends where you let go of the button, even when the last moves before it did not arrive.
 - On macOS, rosier has a single icon in the Dock. Each helper that decodes HEIC, AVIF and video thumbnails got an icon of its own once libmpv started in it, and the last helper used kept its icon for as long as rosier ran.
 - A video copied over another while rosier is open shows its length on its tile. When the copy was noticed half written, reading the length failed, and that failure was kept for the finished file, so the length never showed. A new loop over the whole video with the A-B button also no longer ends when you seek to the very end.
@@ -22,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A picture opened in private mode stays out of the session when it is shown again after the mode ends, as when another program saves over it. In vertical scroll, a picture scrolled to in private mode stays out of it too.
 - A 180° picture or video no longer shows a black band when you drag the view up or down to the pole, or to a corner past the edge of what was filmed. The view stops where its edges meet the filmed half.
 - Page Down just before a chapter starts no longer turns off an A-B loop that the next chapter is inside. rosier now asks mpv which chapter is playing instead of guessing it from the time.
+- A folder scanned while pictures decoded on every core no longer comes out empty. The folder walk shared its threads with the decoding, gave up when none was free within a second, and reported the whole folder as unreadable, so new files were not added. Folders are now walked on threads of their own.
 
 ## [0.12.0] - 2026-12-18
 

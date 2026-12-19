@@ -27,8 +27,9 @@ CREATE TABLE IF NOT EXISTS item (
     kind      INTEGER NOT NULL,
     size      INTEGER NOT NULL,
     mtime     INTEGER NOT NULL,
-    -- 1 when the last scan did not find the file. Kept so playlists can
-    -- show it as missing instead of silently losing it.
+    -- Not 0 when the last scan did not find the file: 1 when its source
+    -- folder was there (deleted), 2 when it was not (a drive taken out).
+    -- Kept so playlists can show it as missing instead of losing it.
     missing   INTEGER NOT NULL DEFAULT 0,
     -- The nanoseconds of mtime (see Entry::mtime_ns); added after 0.10.2, so
     -- 0 in rows indexed before it until the next scan reads them.
@@ -352,16 +353,24 @@ pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// `item.missing` of a file deleted while its source folder was there.
+const GONE: i64 = 1;
+/// `item.missing` of a file whose source folder was not there (a drive
+/// taken out).
+const OUT: i64 = 2;
+
 /// Rescans one source and reconciles the index with what is on disk.
 pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
     let scan = media::scan(&src.path);
     let scanned = &scan.entries;
-    let mut known: HashMap<Vec<u8>, (i64, Entry, bool)> = HashMap::new();
+    // Not there at all (a drive taken out): its files keep their marks
+    // for when it is back, edited elsewhere or not.
+    let source_there = src.path.is_dir();
+    let mut known: HashMap<Vec<u8>, (i64, Entry, i64)> = HashMap::new();
     {
         let mut st =
             conn.prepare("SELECT id, path, kind, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
-        let rows =
-            st.query_map([src.id], |r| Ok((r.get::<_, Vec<u8>>(1)?, (entry_row(r)?, r.get::<_, i64>(6)? != 0))))?;
+        let rows = st.query_map([src.id], |r| Ok((r.get::<_, Vec<u8>>(1)?, (entry_row(r)?, r.get::<_, i64>(6)?))))?;
         for row in rows {
             let (path, (e, missing)) = row?;
             known.insert(path, (e.id, e, missing));
@@ -379,15 +388,27 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
         let mut forget_shape = tx.prepare("DELETE FROM shape WHERE item_id = ?1")?;
         let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
         let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
+        let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
             let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
-            match known.remove(path_blob(&e.path)) {
+            let mut found = known.remove(path_blob(&e.path));
+            // Deleted while its folder was there, and another file under
+            // its name now (an image generator counting from 1 again): a new
+            // file, without the old one's favourite, stars or place.
+            if let Some((id, was, GONE)) = &found
+                && !was.same_version(e)
+            {
+                forget_item.execute([id])?;
+                found = None;
+            }
+            match found {
                 None => {
                     insert.execute(params![src.id, path_blob(&e.path), kind, size, mtime, ns])?;
                     stats.added += 1;
                 }
                 Some((id, was, missing)) => {
+                    let missing = missing != 0;
                     let edited = !was.same_version(e);
                     if edited || missing {
                         update.execute(params![id, kind, size, mtime, ns])?;
@@ -411,11 +432,12 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
             }
         }
         // Whatever is left in `known` was not found on disk this time.
-        let mut gone = tx.prepare("UPDATE item SET missing = 1 WHERE id = ?1")?;
+        let mut gone = tx.prepare("UPDATE item SET missing = ?2 WHERE id = ?1")?;
+        let how = if source_there { GONE } else { OUT };
         for (path, (id, _, missing)) in known {
             // Not read this time (no permission, an I/O error) is not gone.
-            if !missing && !scan.unseen(&blob_path(path)) {
-                gone.execute([id])?;
+            if missing == 0 && !scan.unseen(&blob_path(path)) {
+                gone.execute([id, how])?;
                 stats.missing += 1;
             }
         }
@@ -845,6 +867,53 @@ mod tests {
     }
 
     #[test]
+    fn regression_a_new_file_under_a_deleted_files_name_starts_without_its_marks() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("ComfyUI_00001_.png"), b"first").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_favorite(&c, id, true).unwrap();
+        set_rating(&c, id, 5).unwrap();
+        // Deleted while its folder is there, then another picture is saved
+        // under the same name (an image generator counting from 1 again).
+        std::fs::remove_file(folder.join("ComfyUI_00001_.png")).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().missing, 1);
+        std::fs::write(folder.join("ComfyUI_00001_.png"), b"another picture").unwrap();
+        sync_source(&mut c, &src).unwrap();
+        assert_eq!(present_items(&c).unwrap().len(), 1);
+        assert!(favorites(&c).unwrap().is_empty(), "the new picture is not a favorite");
+        assert!(ratings(&c).unwrap().is_empty(), "the new picture has no stars");
+    }
+
+    #[test]
+    fn a_file_edited_while_its_disk_was_out_keeps_its_marks() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_favorite(&c, id, true).unwrap();
+        set_rating(&c, id, 4).unwrap();
+        // The disk is taken out, the photo edited on another computer, and
+        // the disk put back.
+        std::fs::rename(&folder, d.0.join("offline")).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().missing, 1);
+        std::fs::write(d.0.join("offline/photo.jpg"), b"edited elsewhere").unwrap();
+        std::fs::rename(d.0.join("offline"), &folder).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        assert_eq!(present_items(&c).unwrap()[0].id, id);
+        assert_eq!(favorites(&c).unwrap(), vec![id]);
+        assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    #[test]
     fn an_edited_file_forgets_its_shape() {
         let (d, mut c) = tmpdb();
         let folder = d.0.join("media");
@@ -1008,11 +1077,12 @@ mod tests {
         let src = sources(&c).unwrap().remove(0);
         assert_eq!(sync_source(&mut c, &src).unwrap(), SyncStats { added: 2, ..SyncStats::default() });
         assert!(sync_source(&mut c, &src).unwrap().is_empty());
-        std::fs::remove_file(media.join("a.jpg")).unwrap();
+        // Moved out (to the trash, say) and back: the same row comes back
+        // instead of a new one.
+        std::fs::rename(media.join("a.jpg"), d.0.join("a.jpg")).unwrap();
         assert_eq!(sync_source(&mut c, &src).unwrap().missing, 1);
         assert_eq!(present_items(&c).unwrap().len(), 1);
-        // Back again: the same row comes back instead of a new one.
-        std::fs::write(media.join("a.jpg"), b"x").unwrap();
+        std::fs::rename(d.0.join("a.jpg"), media.join("a.jpg")).unwrap();
         let s = sync_source(&mut c, &src).unwrap();
         assert_eq!((s.added, s.changed), (0, 1));
     }

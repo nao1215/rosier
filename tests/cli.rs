@@ -299,7 +299,10 @@ fn source_replaced_by_a_regular_file_still_marks_items_missing() {
     std::fs::write(&source, b"not a directory").unwrap();
     let json = s.text(&["scan".as_ref(), "--json".as_ref()], 0);
     assert!(json.contains("\"missing\":1,\"unreadable\":0"), "{json}");
-    assert_eq!(s.conn().query_row("SELECT COUNT(*) FROM item WHERE missing=1", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    assert_eq!(
+        s.conn().query_row("SELECT COUNT(*) FROM item WHERE missing!=0", [], |r| r.get::<_, i64>(0)).unwrap(),
+        1
+    );
 }
 
 #[test]

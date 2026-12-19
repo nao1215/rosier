@@ -861,21 +861,25 @@ mod tests {
         let (video, rx) = crate::video::Video::start(&clip, true, true, 0.0, 1.0, 0.0).unwrap();
         video.set_target(256, 16);
         // The filter goes in once mpv has read the transfer, a few frames
-        // in; the fewest white pixels any frame had is what counts.
-        let mut fewest = (usize::MAX, Vec::new());
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline {
+        // in, and where libplacebo cannot start (no GPU) the CPU filter
+        // follows GPU_TONE_MAP_WAIT later: about 2 s in here, but on a
+        // 4-core runner under coverage no frame was tone-mapped within 5 s.
+        // The first tone-mapped frame ends the wait.
+        let tone_mapped = |white: usize, len: usize| len > 0 && white * 100 < len * 35;
+        let mut fewest = (0, Vec::new());
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline && !tone_mapped(fewest.0, fewest.1.len()) {
             if let Ok(crate::video::Msg::Frame { image: b, .. }) = rx.recv_blocking() {
                 let row: Vec<u8> = (0..b.width).map(|x| b.pixels[(8 * b.width + x) as usize * 4 + 1]).collect();
                 let white = row.iter().filter(|&&v| v >= 250).count();
-                if white < fewest.0 {
+                if fewest.1.is_empty() || white < fewest.0 {
                     fewest = (white, row);
                 }
             }
         }
         drop(video);
         let (white, row) = fewest;
-        assert!(white * 100 < row.len() * 35, "{white} of {} white: {row:?}", row.len());
+        assert!(tone_mapped(white, row.len()), "{white} of {} white: {row:?}", row.len());
     }
 
     /// The middle row's green values of `b` and how many are white.

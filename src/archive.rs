@@ -124,9 +124,13 @@ impl Archive {
     /// are named by their number.
     pub(crate) fn names(&self) -> Vec<String> {
         match &self.0 {
-            Inner::Zip(z) => {
-                z.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).filter(|n| !n.ends_with('/')).collect()
-            }
+            // Some Windows packers separate folders with `\`: listed with
+            // `/`, as a page's path inside the book is written.
+            Inner::Zip(z) => z
+                .file_names()
+                .filter_map(|n| n.ok().map(|n| n.replace('\\', "/")))
+                .filter(|n| !n.ends_with('/'))
+                .collect(),
             Inner::Rar { names, .. } => names.iter().filter(|n| !n.is_empty()).cloned().collect(),
             Inner::SevenZ { names, .. } => names.iter().map(|(shown, _)| shown.clone()).collect(),
             Inner::Pdf { pages, .. } => (1..=*pages).map(pdf_page_name).collect(),
@@ -139,7 +143,7 @@ impl Archive {
     pub(crate) fn head(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
         if let Inner::Zip(z) = &mut self.0 {
             let mut data = Vec::new();
-            z.by_name(name)?.take(HEAD_MAX).read_to_end(&mut data)?;
+            z.by_index(zip_index(z, name)?)?.take(HEAD_MAX).read_to_end(&mut data)?;
             return Ok(data);
         }
         self.read(name, max)
@@ -157,7 +161,7 @@ impl Archive {
     pub(crate) fn read(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
         match &mut self.0 {
             Inner::Zip(z) => {
-                let mut f = z.by_name(name)?;
+                let mut f = z.by_index(zip_index(z, name)?)?;
                 if f.size() > max {
                     bail!("{name} is too large");
                 }
@@ -210,6 +214,14 @@ impl Archive {
             }
         }
     }
+}
+
+/// Where file `name` (as `names` lists it) is in a ZIP: stored as listed,
+/// or with `\` between its folders.
+fn zip_index(z: &zip::ZipArchive<Box<dyn Source>>, name: &str) -> Result<usize> {
+    z.index_for_name(name)
+        .or_else(|| z.index_for_name(&name.replace('/', "\\")))
+        .with_context(|| format!("no {name} in the archive"))
 }
 
 /// `names` with each one met before given its place in the archive before
