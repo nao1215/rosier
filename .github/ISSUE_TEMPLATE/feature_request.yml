@@ -1,0 +1,11 @@
+name: Feature request
+description: An idea for viewing pictures, videos or books.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+      description: What you want to do and why. If another app already does it, name the app.
+    validations:
+      required: true
