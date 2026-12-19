@@ -190,8 +190,8 @@ fn broken_pictures_are_refused_without_a_panic_or_a_hang() {
         }
     }
     // Hung decoders deliberately occupy these workers until the helper
-    // deadline. Keep them off Rayon's global pool: concurrent library/UI
-    // tests use jwalk, which reports a busy global pool as a scan error.
+    // deadline. Keep them off Rayon's global pool, where the pictures of
+    // concurrent viewer tests decode.
     let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
     let failures: Vec<String> = pool.install(|| {
         files

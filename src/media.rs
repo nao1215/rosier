@@ -176,6 +176,27 @@ pub fn scan_skipping(root: &Path, skip: &[PathBuf]) -> Scan {
     scan_with_metadata(root, skip, &|p| std::fs::metadata(p))
 }
 
+/// Where folders are walked: threads of their own. On rayon's global pool
+/// jwalk gives up when the pool has not started the walk within a second
+/// (pictures decoding on every core, a 360 video being projected), with an
+/// error of no path that read as the whole folder unreadable: the library
+/// came out empty and new files were not taken in. Nothing on these
+/// threads waits for a walk, so the walk need not be given up on.
+fn walk_parallelism() -> jwalk::Parallelism {
+    static POOL: std::sync::OnceLock<Option<std::sync::Arc<rayon::ThreadPool>>> = std::sync::OnceLock::new();
+    let pool = POOL.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .thread_name(|i| format!("rosier-walk-{i}"))
+            .build()
+            .ok()
+            .map(std::sync::Arc::new)
+    });
+    match pool {
+        Some(pool) => jwalk::Parallelism::RayonExistingPool { pool: pool.clone(), busy_timeout: None },
+        None => jwalk::Parallelism::Serial,
+    }
+}
+
 fn scan_with_metadata(
     root: &Path,
     skip: &[PathBuf],
@@ -191,13 +212,15 @@ fn scan_with_metadata(
         Err(_) => return Scan { entries: Vec::new(), unreadable: vec![root.to_path_buf()] },
     }
     let skip = skip.to_vec();
-    let walk = jwalk::WalkDir::new(root).skip_hidden(true).process_read_dir(move |depth, _, _, children| {
-        // No depth: the call that hands over the root itself, kept.
-        if depth.is_none() {
-            return;
-        }
-        children.retain(|c| c.as_ref().map_or(true, |e| !(e.file_type().is_dir() && skip.contains(&e.path()))));
-    });
+    let walk = jwalk::WalkDir::new(root).skip_hidden(true).parallelism(walk_parallelism()).process_read_dir(
+        move |depth, _, _, children| {
+            // No depth: the call that hands over the root itself, kept.
+            if depth.is_none() {
+                return;
+            }
+            children.retain(|c| c.as_ref().map_or(true, |e| !(e.file_type().is_dir() && skip.contains(&e.path()))));
+        },
+    );
     for entry in walk {
         let e = match entry {
             Ok(e) => e,
@@ -361,6 +384,34 @@ mod tests {
         assert_eq!(scan.unreadable, [root.join("a.jpg")]);
         assert!(scan.unseen(&root.join("a.jpg")) && !scan.unseen(&root.join("b.jpg")));
         assert!(super::scan(&root.join("not-there")).entries.is_empty(), "a missing folder lists nothing");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Pictures decoding on every thread of rayon's global pool for over a
+    /// second made jwalk give up on the walk with an error of no path: the
+    /// whole folder read as unreadable and the library came out empty.
+    #[test]
+    fn a_scan_finds_the_files_while_the_global_pool_is_busy() {
+        let root = super::canonical_or_original(&std::env::temp_dir())
+            .join(format!("rosier-busy-pool-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("a.jpg"), b"x").unwrap();
+        std::fs::write(root.join("sub/b.png"), b"x").unwrap();
+        let threads = rayon::current_num_threads();
+        let started = std::sync::Arc::new(std::sync::Barrier::new(threads + 1));
+        for _ in 0..threads {
+            let started = started.clone();
+            rayon::spawn(move || {
+                started.wait();
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+            });
+        }
+        // Every worker is now asleep.
+        started.wait();
+        let scan = super::scan_skipping(&root, &[]);
+        let names: Vec<_> = scan.entries.iter().map(|e| e.path.clone()).collect();
+        assert_eq!(names, [root.join("a.jpg"), root.join("sub/b.png")]);
+        assert!(scan.unreadable.is_empty(), "{:?}", scan.unreadable);
         std::fs::remove_dir_all(root).unwrap();
     }
 
