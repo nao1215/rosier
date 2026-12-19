@@ -224,11 +224,21 @@ impl Rosier {
                     |this| this.sidebar_drag.is_some(),
                     |this, at, _| {
                         if let Some((from_x, from_w)) = this.sidebar_drag {
-                            this.sidebar_w =
-                                (from_w + f32::from(at.x) - from_x).clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
+                            this.sidebar_pull = from_w + f32::from(at.x) - from_x;
+                            this.sidebar_w = this.sidebar_pull.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
                         }
                     },
-                    |this, _| this.sidebar_drag = None,
+                    |this, _| {
+                        // Pulled well past the narrowest width: the sidebar
+                        // closes, as its button closes it, and opens again
+                        // at the width it had before the drag.
+                        if let Some((_, from_w)) = this.sidebar_drag.take()
+                            && this.sidebar_pull < theme::SIDEBAR_CLOSE
+                        {
+                            this.sidebar_w = from_w;
+                            this.sidebar_visible = false;
+                        }
+                    },
                 );
             },
         );
@@ -256,6 +266,7 @@ impl Rosier {
                 MouseButton::Left,
                 cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
                     this.sidebar_drag = Some((f32::from(ev.position.x), this.sidebar_shown));
+                    this.sidebar_pull = this.sidebar_shown;
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -555,11 +566,15 @@ impl Rosier {
                     .flex_row()
                     .gap_1()
                     .child(
+                        // It gives up its width first in a narrow sidebar (its
+                        // label shortens), so the buttons after it stay inside.
                         button("side-add")
                             .flex_grow()
+                            .flex_shrink()
+                            .min_w_0()
                             .justify_start()
                             .child(icon(Icon::Plus, 16.0, theme::text_dim()))
-                            .child(t("side.add"))
+                            .child(div().min_w_0().truncate().child(t("side.add")))
                             .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
                     )
                     .child(

@@ -118,6 +118,8 @@ pub const SIDEBAR_W: f32 = 240.0;
 /// How narrow and how wide the sidebar can be dragged.
 pub const SIDEBAR_MIN: f32 = 200.0;
 pub const SIDEBAR_MAX: f32 = 520.0;
+/// A sidebar dragged narrower than this (past SIDEBAR_MIN) closes when let go.
+pub const SIDEBAR_CLOSE: f32 = 120.0;
 /// The grid width a narrow window keeps by taking dragged width back from
 /// the sidebar.
 pub const GRID_MIN_W: f32 = 240.0;

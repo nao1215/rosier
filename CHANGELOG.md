@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The sidebar can be made wider or narrower by dragging the gap between it and the tiles. rosier remembers the width. A narrow window takes the extra width back first, so the tiles keep room.
+- The sidebar can be made wider or narrower by dragging the gap between it and the tiles. rosier remembers the width. A narrow window takes the extra width back first, so the tiles keep room. Dragged well past its narrowest and let go, the sidebar closes as its button closes it, and it opens again at the width it had. At its narrowest the Add folder label shortens so the two buttons after it stay inside.
 
 ### Fixed
 
