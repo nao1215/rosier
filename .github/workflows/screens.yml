@@ -268,8 +268,10 @@ jobs:
           # sphere spec came to rosier with one move at the screen's (0, 0),
           # and the timeline shows where kago saw the pointer then.
           if [ "${RUNNER_OS}" = macOS ] || [ "${RUNNER_OS}" = Windows ]; then args+=(--debug-steps); fi
-          # A spec stopped by a runner fault runs once more; see the script.
-          bash scripts/screens/kago-retry.sh screens run "${args[@]}" -- "${specs[@]}"
+          # A spec stopped by a runner fault runs once more (see the script).
+          status=0
+          kago run "${args[@]}" --artifacts-dir screens "${specs[@]}" || status=$?
+          bash scripts/screens/kago-retry.sh screens "${status}" run "${args[@]}" -- "${specs[@]}"
 
       - name: Approve new images
         if: ${{ inputs.approve }}
@@ -280,7 +282,9 @@ jobs:
           read -ra specs <<< "${SPECS}"
           args=(--parallel 1)
           if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
-          bash scripts/screens/kago-retry.sh screens snapshot update "${args[@]}" -- "${specs[@]}"
+          status=0
+          kago snapshot update "${args[@]}" --artifacts-dir screens "${specs[@]}" || status=$?
+          bash scripts/screens/kago-retry.sh screens "${status}" snapshot update "${args[@]}" -- "${specs[@]}"
 
       # The images the approval added, changed or dropped, laid out as in the
       # repository.

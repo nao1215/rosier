@@ -114,8 +114,11 @@ jobs:
           cargo llvm-cov clean --workspace
           cargo test --release --locked --features vendored-turbojpeg
           cargo build --release --locked --features devtools,vendored-turbojpeg
-          ROSIER_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/rosier")" \
-            bash scripts/screens/kago-retry.sh screens snapshot update -- tests/screens
+          ROSIER_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/rosier")"
+          export ROSIER_BIN
+          status=0
+          kago snapshot update --artifacts-dir screens tests/screens || status=$?
+          bash scripts/screens/kago-retry.sh screens "${status}" snapshot update -- tests/screens
           # bench.rs is the devtools measuring command, not part of rosier.
           ignore='src/bench\.rs$'
           cargo llvm-cov report --release --ignore-filename-regex "${ignore}" --lcov --output-path lcov.info
