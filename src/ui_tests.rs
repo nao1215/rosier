@@ -5095,6 +5095,9 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
     std::fs::create_dir_all(&src).unwrap();
     std::fs::write(src.join("tall.gif"), crate::anim::tests::gif(60, 600, 1800, 10)).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
+    // The library read and the first rescans end before the strip is
+    // filled: one landing in between refreshes the pane and its strip.
+    assert!(h.wait_for(|r| (r.loaded && !r.indexing && !r.lib.entries.is_empty()).then_some(())).is_some());
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
         r.screen = Screen::Browse;
