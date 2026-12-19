@@ -48,7 +48,9 @@ env:
   CARGO_TERM_COLOR: always
   TURBOJPEG_SOURCE: vendor
   TURBOJPEG_STATIC: "1"
-  # The approved shots are of the dark scheme; runners report light or no preference.
+  # The approved shots are of the dark scheme; runners report light or no
+  # preference. The light copies of the specs (tests/screens/light.txt) set
+  # ROSIER_APPEARANCE=light in their own app env.
   ROSIER_APPEARANCE: dark
 
 jobs:
@@ -76,7 +78,7 @@ jobs:
         run: |
           if [ "${EVENT}" != pull_request ]; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
-          elif git diff --name-only "${BASE}" "${HEAD}" | grep -qE '^(src/|assets/|locales/|Cargo\.(toml|lock)|tests/screens/|\.github/workflows/screens\.yml)'; then
+          elif git diff --name-only "${BASE}" "${HEAD}" | grep -qE '^(src/|assets/|locales/|Cargo\.(toml|lock)|tests/screens/|scripts/screens/light-specs\.sh|\.github/workflows/screens\.yml)'; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
           else
             echo "code=false" >> "${GITHUB_OUTPUT}"
@@ -233,12 +235,16 @@ jobs:
                 { name = $0; sub(/.*\//, "", name); sub(/\.kago\.yaml$/, "", name)
                   n = (name in shard) ? shard[name] : (FNR - 1) % 3 + 1
                   if (n == s) print }' tests/screens/shards.txt - | tr '\n' ' ')
-            echo "paths=${paths}" >> "${GITHUB_OUTPUT}"
+            # The light-scheme copies of this shard's specs (tests/screens/light.txt).
+            # shellcheck disable=SC2086
+            light=$(bash scripts/screens/light-specs.sh ${paths})
+            echo "paths=${paths} ${light}" >> "${GITHUB_OUTPUT}"
           elif [ "${ONLY}" = titlebar ] && [ "${DISPLAY_KIND}" != x11 ]; then
             echo "::error::the titlebar spec runs on X11 only"
             exit 1
           elif [ -f "tests/screens/${ONLY}.kago.yaml" ]; then
-            echo "paths=tests/screens/${ONLY}.kago.yaml" >> "${GITHUB_OUTPUT}"
+            light=$(bash scripts/screens/light-specs.sh "tests/screens/${ONLY}.kago.yaml")
+            echo "paths=tests/screens/${ONLY}.kago.yaml ${light}" >> "${GITHUB_OUTPUT}"
           else
             echo "::error::no spec named ${ONLY}"
             exit 1

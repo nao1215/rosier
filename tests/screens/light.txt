@@ -1,0 +1,36 @@
+# The scenarios that also run in the light scheme: those whose shots show
+# the library, the first screen or a dialog (the viewer, picture-in-picture
+# and the marks over pictures stay dark). scripts/screens/light-specs.sh
+# writes <spec>.light.kago.yaml next to each spec named here, with only these
+# scenarios, renamed <scenario>-light, and ROSIER_APPEARANCE=light; their
+# images go under __screens__/<display>/<scenario>-light.
+book book
+bookmarks bookmarks
+bookresume book-resume book-resume-read-through book-resume-vertical-end
+controls volume
+favqueue favqueue
+formats formats
+hide hide
+justified justified
+keys library-keys library-escape help-holds-keys
+lastfav lastfav
+library library
+menukeys menukeys
+narrow narrow
+netpbm netpbm
+nextvolume next-volume
+offscreen offscreen
+onboarding onboarding
+overlays overlays
+ownthumbs ownthumbs
+pip pip
+player player
+private private
+remove remove
+replaced replaced
+samesecond samesecond
+scroll scroll
+session resume-library
+titlebar titlebar
+turn turn
+video video

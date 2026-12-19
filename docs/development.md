@@ -26,6 +26,16 @@ ROSIER_BIN=$PWD/target/release/rosier ROSIER_APPEARANCE=dark kago run tests/scre
 
 Each scenario indexes `tests/screens/library` into its own database and starts from an empty or a written session. A failing shot leaves its actual, approved and diff images under `.kago/`.
 
+The scenarios that show the library, the first screen or a dialog also run in the light scheme. `tests/screens/light.txt` names them, and `scripts/screens/light-specs.sh` writes a `<spec>.light.kago.yaml` copy of each spec with only those scenarios, renamed `<scenario>-light`, and `ROSIER_APPEARANCE=light`. The CI runs the copies with the specs. To run one locally:
+
+```sh
+bash scripts/screens/light-specs.sh tests/screens/library.kago.yaml
+```
+
+```sh
+ROSIER_BIN=$PWD/target/release/rosier kago run tests/screens/library.light.kago.yaml
+```
+
 Fonts and rendering differ between machines, so approve new images on the CI runner, not locally:
 
 ```sh
