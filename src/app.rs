@@ -2996,6 +2996,7 @@ impl Render for Rosier {
         if self.screen == Screen::Split {
             self.refresh_tones(cx);
         }
+        let browse = self.screen == Screen::Browse;
         let body = match self.screen {
             Screen::Onboarding => self.render_onboarding(cx),
             Screen::Browse => self.render_browse(window, cx),
@@ -3039,7 +3040,9 @@ impl Render for Rosier {
             .flex()
             .flex_col()
             .text_color(theme::text())
-            .children(csd.then(|| ui::titlebar(window, cx.listener(|this, _, _, cx| this.toggle_help(cx)))))
+            // The library's backdrop reaches under the title bar.
+            .when(browse, |d| d.child(self.browse_backdrop()))
+            .children(csd.then(|| ui::titlebar(window, browse, cx.listener(|this, _, _, cx| this.toggle_help(cx)))))
             // The overlays cover the body only: the title bar stays usable.
             .child(
                 div()

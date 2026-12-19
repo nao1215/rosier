@@ -258,6 +258,7 @@ const SIDE_W: f32 = 116.0;
 /// and rosier draws no buttons of its own.
 pub fn titlebar(
     window: &Window,
+    over_backdrop: bool,
     on_help: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     use gpui::WindowControlArea as Area;
@@ -286,7 +287,7 @@ pub fn titlebar(
         .flex_row()
         .items_center()
         .px_2()
-        .bg(theme::stage())
+        .bg(if over_backdrop { theme::titlebar_glass() } else { theme::stage() })
         .border_b_1()
         .border_color(theme::line())
         .on_mouse_down(MouseButton::Left, |ev, window, _| {
