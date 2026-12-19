@@ -5415,7 +5415,7 @@ fn a_narrow_window_takes_dragged_width_back_from_the_sidebar(cx: &mut TestAppCon
 fn regression_a_rescan_keeps_a_shuffled_lists_order(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());
-    let img = h.read(|r| r.lib.find(&src.join("trip/img_3.jpg")).unwrap());
+    let img = h.wait_for(|r| r.lib.find(&src.join("trip/img_3.jpg")).filter(|_| !r.indexing)).unwrap();
     h.update(|r, cx| r.open(img, cx));
     assert!(h.read(|r| r.panes[0].listed));
     let order = h.read(|r| r.panes[0].items.clone());
@@ -5471,6 +5471,7 @@ fn regression_a_drive_plugged_in_while_browsing_is_read(cx: &mut TestAppContext)
 fn regression_a_scan_with_another_queued_still_shows_its_files(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());
+    assert!(h.wait_for(|r| (!r.indexing && !r.lib.entries.is_empty()).then_some(())).is_some(), "loaded");
     picture(&src.join("trip/new.jpg"), 32, 32, 7);
     h.update(|r, cx| {
         r.rescan(cx);
@@ -5491,7 +5492,7 @@ fn regression_a_picture_dropped_on_one_pane_leaves_the_other(cx: &mut TestAppCon
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());
     let first = src.join("trip/img_2.jpg");
-    let img = h.read(|r| r.lib.find(&first).unwrap());
+    let img = h.wait_for(|r| r.lib.find(&first).filter(|_| !r.indexing)).unwrap();
     h.update(|r, cx| r.open(img, cx));
     assert!(h.wait_frame(0));
     h.keys("2");
