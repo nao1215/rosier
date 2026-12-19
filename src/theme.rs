@@ -232,21 +232,13 @@ pub fn sidebar_fit(set: f32, window_w: f32) -> f32 {
 /// each level deeper adds (8 px, as in VS Code's Explorer).
 pub const TREE_INDENT: f32 = 16.0;
 pub const TREE_STEP: f32 = 8.0;
-/// Width a folder row's name keeps however deep the folder is.
-pub const TREE_NAME_MIN: f32 = 100.0;
-/// What a folder row takes besides its indent and name, which is margins
-/// (16), padding (16), icon (16), two gaps (16) and the count (about 20).
-const TREE_ROW_REST: f32 = 84.0;
 
-/// Indent of a folder row `depth` levels down (1 right under the source) in
-/// a sidebar `sidebar_w` wide. Deeper rows stop where the name would get less
-/// than TREE_NAME_MIN, so a wider sidebar shows more levels.
-pub fn tree_indent(depth: usize, sidebar_w: f32) -> f32 {
-    let wanted = TREE_INDENT + TREE_STEP * depth.saturating_sub(1) as f32;
-    let room = sidebar_w - TREE_ROW_REST - TREE_NAME_MIN;
-    // Whole steps only, so rows that stop line up with a level above.
-    let steps = ((room - TREE_INDENT) / TREE_STEP).floor().max(0.0);
-    wanted.min(TREE_INDENT + TREE_STEP * steps)
+/// Indent of a folder row `depth` levels down (1 right under the source).
+/// Every level steps, however deep, as in VS Code, so the depth always
+/// shows. A deep name gets shorter instead, and a wider sidebar or the
+/// name's tooltip shows the rest.
+pub fn tree_indent(depth: usize) -> f32 {
+    TREE_INDENT + TREE_STEP * depth.saturating_sub(1) as f32
 }
 pub const TOOLBAR_H: f32 = 52.0;
 pub const STATUS_H: f32 = 32.0;
@@ -275,12 +267,10 @@ mod tests {
     use super::{next_scheme, tree_indent};
 
     #[test]
-    fn deep_folders_stop_where_the_name_keeps_its_room() {
-        // A 240 px sidebar leaves 56 px for the indent, room for six levels.
-        let at = |w| (1..=8).map(|d| tree_indent(d, w)).collect::<Vec<_>>();
-        assert_eq!(at(240.0), [16.0, 24.0, 32.0, 40.0, 48.0, 56.0, 56.0, 56.0]);
-        assert_eq!(at(320.0), [16.0, 24.0, 32.0, 40.0, 48.0, 56.0, 64.0, 72.0], "a wider sidebar shows more levels");
-        assert_eq!(at(200.0), [16.0; 8], "the first level keeps its indent");
+    fn every_level_steps_however_deep() {
+        let at = (1..=12).map(tree_indent).collect::<Vec<_>>();
+        assert_eq!(&at[..3], [16.0, 24.0, 32.0]);
+        assert_eq!(at[11], 104.0, "the twelfth level is still a step right of the eleventh");
     }
 
     #[test]

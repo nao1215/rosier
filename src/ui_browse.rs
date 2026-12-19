@@ -475,13 +475,10 @@ impl Rosier {
                 }
                 let hide_path = p.clone();
                 let open_path = p.clone();
-                let indent = theme::tree_indent(f.depth, self.sidebar_shown);
+                let indent = theme::tree_indent(f.depth);
                 // A line down from each open folder above, under its arrow,
-                // as in VS Code. Levels that stopped at the same indent
-                // share one.
-                let mut guides: Vec<f32> = (1..f.depth).map(|d| theme::tree_indent(d, self.sidebar_shown)).collect();
-                guides.dedup();
-                guides.retain(|&x| x < indent);
+                // as in VS Code.
+                let guides: Vec<f32> = (1..f.depth).map(theme::tree_indent).collect();
                 let full_path = crate::media::shown(&f.path);
                 let chevron = icon(Icon::Chevron, 12.0, theme::text_faint());
                 let chevron =
