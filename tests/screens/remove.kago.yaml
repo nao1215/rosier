@@ -40,16 +40,17 @@ scenarios:
       - click: [900, 12]
       - move: [905, 14]
       - move: [900, 12]
-      - move: [120, "${top} + 229"]
+      # Over the folder icon, since over the name its path shows in a tooltip.
+      - move: [36, "${top} + 229"]
       - wait: {delay: 300ms}
       - shot: x-on-hover
       - click: [222, "${top} + 229"]
       - wait: {delay: 300ms}
       - shot: dialog
       - key: esc
-      # Onto the row's name, off the ×: left on it, whether its tooltip shows
-      # once the dialog closes depends on the OS.
-      - move: [120, "${top} + 229"]
+      # Onto the folder icon, off the ×. Left on the ×, whether its tooltip
+      # shows once the dialog closes depends on the OS.
+      - move: [36, "${top} + 229"]
       - wait: {delay: 300ms}
       - shot: kept
       # A subfolder's button is an eye: it hides the folder (Hidden folders shows
