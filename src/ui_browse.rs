@@ -1,6 +1,6 @@
 //! The library browser: sidebar, toolbar, grid of tiles, status bar.
 
-use gpui::{AnyElement, ClickEvent, Context, MouseButton, SharedString, Window, div, img, list, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, MouseButton, SharedString, Window, div, img, list, prelude::*, px};
 
 use crate::app::Rosier;
 use crate::assets::Icon;
@@ -12,6 +12,24 @@ use crate::ui::{button, glass, glass_sheen, icon, segment, segmented};
 use crate::{grid, theme};
 
 impl Rosier {
+    /// The library's ambient backdrop: the stage, and on it the selection
+    /// blurred to a wash of its colors under a scrim. It fills the window,
+    /// title bar included, and the glass panels float over it.
+    pub(crate) fn browse_backdrop(&self) -> Div {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .bg(theme::stage())
+            .children(
+                self.ambient
+                    .clone()
+                    .map(|a| img(a).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill)),
+            )
+            .child(div().absolute().top_0().left_0().size_full().bg(theme::backdrop_scrim()))
+    }
+
     pub(crate) fn render_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let vp = window.viewport_size();
         self.sidebar_shown = theme::sidebar_fit(self.sidebar_w, f32::from(vp.width));
@@ -40,7 +58,7 @@ impl Rosier {
         // to the workers once the frame is done.
         let scale = window.scale_factor();
         let ambient_size = crate::glass::target_size(
-            // The library sits under the title bar; the backdrop covers only it.
+            // Sized to the library under the title bar; stretched over both.
             (f32::from(vp.width) * scale, (f32::from(vp.height) - self.titlebar_h).max(1.0) * scale),
             (4096, 4096),
         );
@@ -162,20 +180,6 @@ impl Rosier {
                 )
         });
 
-        // Ambient backdrop: the selection, blurred to a wash of its colors,
-        // under a scrim. The glass panels float over it.
-        let backdrop = div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .children(
-                self.ambient
-                    .clone()
-                    .map(|a| img(a).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill)),
-            )
-            .child(div().absolute().top_0().left_0().size_full().bg(theme::backdrop_scrim()));
-
         let grid_panel = div()
             .flex_grow()
             .min_h_0()
@@ -194,8 +198,6 @@ impl Rosier {
         div()
             .relative()
             .size_full()
-            .bg(theme::stage())
-            .child(backdrop)
             .child(
                 div()
                     .relative()

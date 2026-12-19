@@ -80,7 +80,7 @@ pub fn stage() -> Rgba {
 /// Laid over the blurred backdrop, darkening it (or lightening it in the
 /// light scheme), so glass and text stay legible.
 pub fn backdrop_scrim() -> Rgba {
-    pick(rgba(0x0c0c0e78), rgba(0xf4f4f6c8))
+    pick(rgba(0x0c0c0e78), rgba(0xf8f8fa88))
 }
 pub fn text() -> Rgba {
     pick(rgb(0xededed), rgb(0x1d1d1f))
@@ -100,20 +100,20 @@ pub fn line() -> Rgba {
 
 /// Fill of a floating glass panel (sidebar, toolbar).
 pub fn glass_fill() -> Rgba {
-    pick(rgba(0x1c1c216b), rgba(0xffffff8c))
+    pick(rgba(0x1c1c216b), rgba(0xffffffa6))
 }
 /// The pane holding the grid: denser glass, so tiles sit on calm ground.
 pub fn glass_deep() -> Rgba {
-    pick(rgba(0x111113a6), rgba(0xfafafbb8))
+    pick(rgba(0x111113a6), rgba(0xfbfbfc9e))
 }
-/// Edge of glass: a bright hairline, like light caught on a rim (a dark one
-/// on light glass).
+/// Edge of glass: a bright hairline, like light caught on a rim. Light
+/// glass catches more of it.
 pub fn glass_edge() -> Rgba {
-    pick(rgba(0xffffff1f), rgba(0x0000001f))
+    pick(rgba(0xffffff1f), rgba(0xffffffcc))
 }
 /// Top-down sheen inside glass.
 pub fn glass_sheen() -> Rgba {
-    pick(rgba(0xffffff17), rgba(0xffffff59))
+    pick(rgba(0xffffff17), rgba(0xffffff8c))
 }
 /// Controls on glass: buttons, segments, rows.
 pub fn raised() -> Rgba {
@@ -125,6 +125,11 @@ pub fn raised_hover() -> Rgba {
 /// The selected segment or row: brighter glass.
 pub fn raised_active() -> Rgba {
     pick(rgba(0xffffff24), rgba(0xffffffd9))
+}
+/// The title bar over the library's backdrop: the stage on dark, frosted
+/// glass on light.
+pub fn titlebar_glass() -> Rgba {
+    pick(stage(), rgba(0xffffff59))
 }
 /// A slider's knob on chrome, and the rim that sets it off light glass.
 pub fn knob() -> Rgba {
