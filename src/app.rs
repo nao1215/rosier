@@ -291,6 +291,9 @@ pub struct Rosier {
     /// While the sidebar's edge is dragged: where the pointer went down and
     /// the width then.
     pub(crate) sidebar_drag: Option<(f32, f32)>,
+    /// While the edge is dragged: the width the pointer asks for, before
+    /// the limits (under SIDEBAR_CLOSE, letting go closes the sidebar).
+    pub(crate) sidebar_pull: f32,
     /// Dates taken are being read in the background.
     reading_taken: bool,
     /// Slideshow pictures cross-fade into the next one (a toggle in the
@@ -522,6 +525,7 @@ impl Rosier {
             sidebar_w: theme::SIDEBAR_W,
             sidebar_shown: theme::SIDEBAR_W,
             sidebar_drag: None,
+            sidebar_pull: theme::SIDEBAR_W,
             fade: true,
             show_info: false,
             show_clipping: false,
