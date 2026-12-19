@@ -194,7 +194,7 @@ impl Rosier {
                         .bg(theme::raised_hover())
                         .children(thumb.map(|img| gpui::img(img).size_full())),
                 )
-                .child(div().flex_grow().child(tf("bookmarks.page", &[("n", (page + 1).to_string())])))
+                .child(div().flex_grow_1().child(tf("bookmarks.page", &[("n", (page + 1).to_string())])))
                 .child(
                     crate::ui::button(SharedString::from(format!("bookmark-remove-{ix}-{page}")))
                         .tooltip(crate::ui::tip(t("bookmarks.remove")))
@@ -298,7 +298,7 @@ fn menu_row(id: SharedString, label: String, on: bool) -> gpui::Stateful<gpui::D
         .child(div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))))
         .child(
             div()
-                .flex_grow()
+                .flex_grow_1()
                 .min_w_0()
                 .truncate()
                 .text_color(if on { theme::text() } else { theme::text_dim() })

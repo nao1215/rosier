@@ -3,7 +3,8 @@
 //! top bar holds the layout and how the chosen pane shows pictures.
 
 use gpui::{
-    AnyElement, Context, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window, div, img, prelude::*, px,
+    AnyElement, Context, HoverListenerMode, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window, div,
+    img, prelude::*, px,
 };
 
 use crate::app::Rosier;
@@ -170,7 +171,7 @@ impl Rosier {
                 // wheel over it scrolls the panel, not to the next picture.
                 .max_h(px((pane.rect.3 - top - theme::GUTTER).max(80.0)))
                 .overflow_y_scroll()
-                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .p_3()
                 .flex()
                 .flex_col()
@@ -184,7 +185,7 @@ impl Rosier {
                         .flex_row()
                         .items_start()
                         .gap_2()
-                        .child(div().flex_grow().min_w_0().text_sm().text_color(gpui::white()).child(name))
+                        .child(div().flex_grow_1().min_w_0().text_sm().text_color(gpui::white()).child(name))
                         .child(
                             div()
                                 .id(("info-close", ix))
@@ -701,6 +702,7 @@ impl Rosier {
             .id("layout-wrap")
             .relative()
             .occlude()
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             // Opens under the pointer; moving on over a pane closes it.
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if *hovered && !this.layout_open {
@@ -718,6 +720,10 @@ impl Rosier {
     }
 
     fn render_pane(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
+        // Idle over playing media: hide the pointer with the controls.
+        if self.hover_pane == Some(ix) && !self.controls_visible(ix) {
+            crate::pointer::hide(cx);
+        }
         let pane = &self.panes[ix];
         let group: SharedString = format!("pane-{ix}").into();
         let focused = ix == self.focused && self.panes.len() > 1;
@@ -737,8 +743,6 @@ impl Rosier {
             .overflow_hidden()
             .bg(gpui::black())
             .when(pane.can_pan(), |d| d.cursor_grab())
-            // Idle over playing media: hide the pointer with the controls.
-            .when(self.hover_pane == Some(ix) && !self.controls_visible(ix), |d| d.cursor(gpui::CursorStyle::None))
             .when(self.split() > 1, |d| d.border_1().border_color(theme::stage()))
             .on_mouse_down(
                 MouseButton::Left,
@@ -760,7 +764,7 @@ impl Rosier {
             // picture around the pointer. Drag pans while zoomed in. The
             // pane under the wheel becomes the focused one, as with a click,
             // so the keys pressed next act on the pane just moved.
-            .on_scroll_wheel(cx.listener(move |this, ev: &gpui::ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
                 if this.focused != ix {
                     this.set_focus(ix);
                     cx.notify();
@@ -815,6 +819,7 @@ impl Rosier {
                     }
                 }),
             )
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 // Onto the filmstrip over it is not off the pane.
                 if !*hovered && this.hover_pane == Some(ix) && this.strip_x.is_none() {

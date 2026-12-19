@@ -12,10 +12,6 @@ updates:
         applies-to: version-updates
         patterns:
           - "*"
-    ignore:
-      # gpui 0.2.2 does not build with newer ones (see Cargo.toml).
-      - dependency-name: libc
-      - dependency-name: mio
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

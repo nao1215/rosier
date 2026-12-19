@@ -49,13 +49,12 @@ pub(crate) fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
     // gpui also draws without presenting (before dispatching a key, and
     // while flushing effects), and an atlas texture such a draw creates is
     // uploaded only by the next present. Freeing every image in it before
-    // then makes that present panic (blade_atlas.rs:229, "called
-    // `Option::unwrap()` on a `None` value"; paging fast through a big
-    // grid did it). So the images are let go only once a frame has been
-    // presented after they were released: at the start of the frame after
-    // next. No frame is forced for it (that changed when clicks landed);
-    // a timer lets go anyway if no frame comes (a hidden window draws
-    // nothing).
+    // then made that present panic on Linux ("called `Option::unwrap()` on
+    // a `None` value"; paging fast through a big grid did it). So the
+    // images are let go only once a frame has been presented after they
+    // were released: at the start of the frame after next. No frame is
+    // forced for it (that changed when clicks landed); a timer lets go
+    // anyway if no frame comes (a hidden window draws nothing).
     let pending = Rc::new(RefCell::new(Some(images)));
     // During an event the active window is outside App's window map. Wait
     // until it is back, so it can be updated and its atlas freed too.
@@ -77,7 +76,7 @@ pub(crate) fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
     });
     cx.spawn(async move |cx| {
         cx.background_executor().timer(RELEASE_ANYWAY).await;
-        let _ = cx.update(|cx| release(&pending, None, cx));
+        cx.update(|cx| release(&pending, None, cx));
     })
     .detach();
 }
