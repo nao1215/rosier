@@ -299,14 +299,13 @@ impl Rosier {
         // Thumbnails follow their files to their new places; a file that
         // changed on disk gets a new one.
         let lib = &self.lib;
-        drop_images(
-            self.thumbs.remap(|i| {
-                let e = &old[i];
-                let k = lib.find(&e.path)?;
-                lib.entries[k].same_version(e).then_some(k)
-            }),
-            cx,
-        );
+        let gone = self.thumbs.remap(|i| {
+            let e = &old[i];
+            let k = lib.find(&e.path)?;
+            lib.entries[k].same_version(e).then_some(k)
+        });
+        log::info!("thumbnails: rescan let {} go", gone.len());
+        drop_images(gone, cx);
         self.selected = old_selected.and_then(|p| self.lib.find(&p));
         let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
         let showed_something = old_current.iter().any(Option::is_some);

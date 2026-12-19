@@ -342,6 +342,8 @@ pub struct Rosier {
     pub(crate) picking_for: Option<usize>,
 
     pub(crate) thumbs: ThumbCache<Arc<RenderImage>>,
+    /// The tiles last asked of the workers, so the log says each change once.
+    thumbs_asked: Vec<usize>,
     pool: thumbpool::Pool,
 
     /// Onboarding: add rosier to the app menu when done.
@@ -556,6 +558,7 @@ impl Rosier {
             reading_taken: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
+            thumbs_asked: Vec::new(),
             pool,
             lang_menu: false,
             lang_system,
@@ -2111,7 +2114,16 @@ impl Rosier {
 
     /// Hands this frame's wanted tiles to the workers, replacing older work.
     pub(crate) fn flush_wanted(&mut self) {
-        self.pool.set_wanted(self.thumbs.jobs(&self.lib.entries));
+        let jobs = self.thumbs.jobs(&self.lib.entries);
+        // Each change of what is asked for goes to the log. On a macOS
+        // runner a tile written over stayed empty while rosier said it was
+        // idle.
+        let asked: Vec<usize> = jobs.iter().map(|j| j.i).collect();
+        if asked != self.thumbs_asked {
+            log::info!("thumbnails: asking for {asked:?}");
+            self.thumbs_asked = asked;
+        }
+        self.pool.set_wanted(jobs);
     }
 
     fn on_thumb(&mut self, d: thumbpool::Done, cx: &mut Context<Self>) {
@@ -2119,6 +2131,7 @@ impl Rosier {
         // An image the renderer cannot take counts as unreadable.
         let image = d.image.and_then(to_render_image);
         let (used, evicted) = self.thumbs.finish(d.i, d.side, d.epoch, image);
+        log::info!("thumbnails: tile {} made, {}", d.i, if used { "shown" } else { "not used" });
         drop_images(evicted, cx);
         // A whole picture says its shape, for files whose header did not;
         // only one taken for this list (an older one may be another file's).
