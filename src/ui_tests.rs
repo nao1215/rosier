@@ -5332,7 +5332,7 @@ fn regression_a_rescan_keeps_a_shuffled_lists_order(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.replace_library(
             |lib| {
-                let items = lib.entries.clone();
+                let items = lib.entries.to_vec();
                 lib.set_index(crate::library::Index::build(&lib.sources, items));
             },
             cx,
@@ -5430,7 +5430,7 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
     h.update(|r, cx| {
         r.replace_library(
             |lib| {
-                let mut items = lib.entries.clone();
+                let mut items = lib.entries.to_vec();
                 items[0].size += 1;
                 lib.set_index(crate::library::Index::build(&lib.sources, items));
             },
