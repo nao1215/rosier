@@ -24,6 +24,15 @@
       "contributions": [
         "bug"
       ]
+    },
+    {
+      "login": "s10",
+      "name": "Vladislav Gusev",
+      "avatar_url": "https://avatars.githubusercontent.com/u/540697?v=4",
+      "profile": "https://github.com/s10",
+      "contributions": [
+        "code"
+      ]
     }
   ],
   "contributorsPerLine": 7,

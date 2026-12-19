@@ -80,10 +80,11 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # The instrumented build shares nothing with the other jobs and
-          # took over 1 GB of the repository's 10 GB; it rebuilds in a few
-          # minutes instead.
-          save-if: false
+          # The instrumented build shares nothing with the other jobs. Saved
+          # from main only (about 1 GB of the repository's 10 GB): without
+          # it, every run built rosier and its dependencies again, 11 of the
+          # job's 24 minutes.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The screenshot specs run the instrumented rosier too, so what only a
       # real window reaches (start-up, the title bar, the player) is counted.
@@ -102,7 +103,9 @@ jobs:
       # the screenshot specs (a debug build is too slow for them); each
       # process writes its counts when it exits, and the report merges them.
       # The specs run under kago snapshot update, which plays every step and
-      # compares nothing: screens.yml checks the images.
+      # compares nothing: screens.yml checks the images. With nothing timed
+      # to compare, they run several at a time (kago's default, half the
+      # runner's CPUs); one at a time they took 20 of the job's 36 minutes.
       - name: Measure unit test and screenshot coverage
         run: |
           source <(cargo llvm-cov show-env --export-prefix)
@@ -110,7 +113,7 @@ jobs:
           cargo test --release --locked --features vendored-turbojpeg
           cargo build --release --locked --features devtools,vendored-turbojpeg
           ROSIER_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/rosier")" \
-            kago snapshot update --parallel 1 --artifacts-dir screens tests/screens
+            kago snapshot update --artifacts-dir screens tests/screens
           # bench.rs is the devtools measuring command, not part of rosier.
           ignore='src/bench\.rs$'
           cargo llvm-cov report --release --ignore-filename-regex "${ignore}" --lcov --output-path lcov.info

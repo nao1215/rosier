@@ -5336,3 +5336,102 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
     });
     assert!(h.read(|r| r.panes[0].paused), "a lone item stops at its end");
 }
+
+/// Dragging the gap between the sidebar and the tiles sets the sidebar's
+/// width, within its limits, and the next start keeps it.
+#[gpui::test]
+fn dragging_the_sidebar_edge_sets_its_width(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let none = Modifiers::none();
+    // A little right of the gap's middle: the drag goes by how far the
+    // pointer moves, not by where it was pressed.
+    let (x, y) = (crate::theme::GUTTER + crate::theme::SIDEBAR_W + 6.0, 300.0);
+    h.cx.simulate_mouse_move(point(px(x), px(y)), None, none);
+    h.settle();
+    h.cx.simulate_mouse_down(point(px(x), px(y)), gpui::MouseButton::Left, none);
+    h.settle();
+    h.cx.simulate_mouse_move(point(px(x + 60.0), px(y)), Some(gpui::MouseButton::Left), none);
+    h.settle();
+    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_W + 60.0);
+    h.cx.simulate_mouse_move(point(px(x + 900.0), px(y)), Some(gpui::MouseButton::Left), none);
+    h.settle();
+    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_MAX);
+    h.cx.simulate_mouse_move(point(px(x - 900.0), px(y)), Some(gpui::MouseButton::Left), none);
+    h.settle();
+    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_MIN);
+    h.cx.simulate_mouse_move(point(px(x - 30.0), px(y)), Some(gpui::MouseButton::Left), none);
+    h.settle();
+    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_W - 30.0);
+    h.cx.simulate_mouse_up(point(px(x - 30.0), px(y)), gpui::MouseButton::Left, none);
+    h.settle();
+    assert!(h.read(|r| r.sidebar_drag.is_none()));
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_W - 30.0);
+}
+
+/// Dragged well past its narrowest width and let go, the sidebar closes as
+/// its button closes it; opened again, it has the width it had before.
+#[gpui::test]
+fn dragging_the_sidebar_edge_far_left_closes_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let none = Modifiers::none();
+    let (x, y) = (crate::theme::GUTTER + crate::theme::SIDEBAR_W + 4.0, 300.0);
+    h.cx.simulate_mouse_move(point(px(x), px(y)), None, none);
+    h.settle();
+    h.cx.simulate_mouse_down(point(px(x), px(y)), gpui::MouseButton::Left, none);
+    h.settle();
+    // Just past the narrowest width: it stays open, at that width.
+    h.cx.simulate_mouse_move(point(px(x - 60.0), px(y)), Some(gpui::MouseButton::Left), none);
+    h.settle();
+    assert_eq!(h.read(|r| (r.sidebar_visible, r.sidebar_w)), (true, crate::theme::SIDEBAR_MIN));
+    h.cx.simulate_mouse_move(point(px(x - 200.0), px(y)), Some(gpui::MouseButton::Left), none);
+    h.settle();
+    assert!(h.read(|r| r.sidebar_visible), "it closes when let go, not while dragged");
+    h.cx.simulate_mouse_up(point(px(x - 200.0), px(y)), gpui::MouseButton::Left, none);
+    h.settle();
+    assert!(h.read(|r| !r.sidebar_visible && r.sidebar_drag.is_none()));
+    h.update(|r, cx| {
+        r.sidebar_visible = true;
+        cx.notify();
+    });
+    assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_W, "back at the width before the drag");
+}
+
+/// Let go short of the closing point, the sidebar stays at its narrowest.
+#[gpui::test]
+fn a_sidebar_let_go_just_past_its_narrowest_stays_open(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let none = Modifiers::none();
+    let (x, y) = (crate::theme::GUTTER + crate::theme::SIDEBAR_W + 4.0, 300.0);
+    h.cx.simulate_mouse_move(point(px(x), px(y)), None, none);
+    h.settle();
+    h.cx.simulate_mouse_down(point(px(x), px(y)), gpui::MouseButton::Left, none);
+    h.settle();
+    h.cx.simulate_mouse_move(point(px(x - 100.0), px(y)), Some(gpui::MouseButton::Left), none);
+    h.settle();
+    h.cx.simulate_mouse_up(point(px(x - 100.0), px(y)), gpui::MouseButton::Left, none);
+    h.settle();
+    assert_eq!(h.read(|r| (r.sidebar_visible, r.sidebar_w)), (true, crate::theme::SIDEBAR_MIN));
+}
+
+/// A narrow window takes the dragged width back from the sidebar, down to
+/// its default width, and gives it back when it widens again.
+#[gpui::test]
+fn a_narrow_window_takes_dragged_width_back_from_the_sidebar(cx: &mut TestAppContext) {
+    use crate::theme::{GRID_MIN_W, GUTTER, SIDEBAR_MAX, SIDEBAR_W};
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        r.sidebar_w = SIDEBAR_MAX;
+        cx.notify();
+    });
+    h.cx.simulate_resize(gpui::size(px(640.0), px(600.0)));
+    h.settle();
+    assert_eq!(h.read(|r| r.sidebar_shown), 640.0 - 3.0 * GUTTER - GRID_MIN_W);
+    h.cx.simulate_resize(gpui::size(px(400.0), px(600.0)));
+    h.settle();
+    assert_eq!(h.read(|r| r.sidebar_shown), SIDEBAR_W);
+    h.cx.simulate_resize(gpui::size(px(1400.0), px(900.0)));
+    h.settle();
+    assert_eq!(h.read(|r| (r.sidebar_w, r.sidebar_shown)), (SIDEBAR_MAX, SIDEBAR_MAX));
+}

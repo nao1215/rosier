@@ -23,6 +23,7 @@ pub struct Session {
     /// Light or dark as chosen with the status bar button; None follows the
     /// system.
     pub light: Option<bool>,
+    pub sidebar_w: f32,
     /// Pictures cross-fade into the next one.
     pub fade: bool,
     /// Zooming or panning one pane does the same in the others.
@@ -96,6 +97,7 @@ impl Session {
         if let Some(light) = self.light {
             put("scheme", if light { "light" } else { "dark" });
         }
+        put("sidebar-width", &self.sidebar_w.round().to_string());
         put("fade", if self.fade { "1" } else { "0" });
         if self.sync_view {
             put("sync-view", "1");
@@ -184,6 +186,7 @@ impl Session {
                 ("sidebar", v) => s.sidebar = v == "1",
                 ("scheme", "light") => s.light = Some(true),
                 ("scheme", "dark") => s.light = Some(false),
+                ("sidebar-width", v) => s.sidebar_w = v.parse().unwrap_or(s.sidebar_w),
                 ("fade", v) => s.fade = v == "1",
                 ("sync-view", v) => s.sync_view = v == "1",
                 ("crop-margins", v) => s.crop_margins = v == "1",
@@ -294,6 +297,7 @@ mod tests {
             justified: false,
             sidebar: true,
             light: None,
+            sidebar_w: 240.0,
             fade: true,
             sync_view: false,
             crop_margins: false,
@@ -349,6 +353,7 @@ mod tests {
             justified: true,
             sidebar: false,
             light: Some(true),
+            sidebar_w: 320.0,
             fade: false,
             sync_view: true,
             crop_margins: true,

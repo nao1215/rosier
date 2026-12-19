@@ -14,10 +14,15 @@ use crate::{grid, theme};
 impl Rosier {
     pub(crate) fn render_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let vp = window.viewport_size();
-        let side_w = if self.sidebar_visible { theme::SIDEBAR_W + theme::GUTTER } else { 0.0 };
+        self.sidebar_shown = theme::sidebar_fit(self.sidebar_w, f32::from(vp.width));
+        let side_w = if self.sidebar_visible { self.sidebar_shown + theme::GUTTER } else { 0.0 };
         let main_w = f32::from(vp.width) - side_w - 2.0 * theme::GUTTER;
         let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
-        (self.cols, self.cell_w) = grid::columns(avail, self.tile_size, theme::TILE_GAP);
+        let (cols, cell_w) = grid::columns(avail, self.tile_size, theme::TILE_GAP);
+        if self.sidebar_drag.is_some() && !self.justified && cols != self.cols {
+            self.anchor_top_left();
+        }
+        (self.cols, self.cell_w) = (cols, cell_w);
         self.grid_w = avail + theme::TILE_GAP;
         if self.justified {
             // Rows as tall as the slider's tile; their widths follow the
@@ -200,7 +205,71 @@ impl Rosier {
                     .gap(px(theme::GUTTER))
                     .p(px(theme::GUTTER))
                     .when(self.sidebar_visible, |d| d.child(self.render_sidebar(cx)))
-                    .child(div().flex_grow().min_w_0().h_full().flex().flex_col().child(grid_panel)),
+                    .child(div().flex_grow().min_w_0().h_full().flex().flex_col().child(grid_panel))
+                    .when(self.sidebar_visible, |d| d.child(self.render_sidebar_edge(cx))),
+            )
+            .into_any_element()
+    }
+
+    /// The strip between the sidebar and the grid: dragged, it sets the
+    /// sidebar's width.
+    fn render_sidebar_edge(&self, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity().downgrade();
+        let follow = gpui::canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                crate::ui_controls::follow_drag(
+                    window,
+                    view.clone(),
+                    |this| this.sidebar_drag.is_some(),
+                    |this, at, _| {
+                        if let Some((from_x, from_w)) = this.sidebar_drag {
+                            this.sidebar_pull = from_w + f32::from(at.x) - from_x;
+                            this.sidebar_w = this.sidebar_pull.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
+                        }
+                    },
+                    |this, _| {
+                        // Pulled well past the narrowest width: the sidebar
+                        // closes, as its button closes it, and opens again
+                        // at the width it had before the drag.
+                        if let Some((_, from_w)) = this.sidebar_drag.take()
+                            && this.sidebar_pull < theme::SIDEBAR_CLOSE
+                        {
+                            this.sidebar_w = from_w;
+                            this.sidebar_visible = false;
+                        }
+                    },
+                );
+            },
+        );
+        div()
+            .id("side-edge")
+            .group("side-edge")
+            .absolute()
+            .top(px(theme::GUTTER))
+            .bottom(px(theme::GUTTER))
+            .left(px(theme::GUTTER + self.sidebar_shown))
+            .w(px(theme::GUTTER))
+            .flex()
+            .justify_center()
+            .cursor(gpui::CursorStyle::ResizeColumn)
+            .child(follow.absolute().size_full())
+            .child(
+                div()
+                    .w(px(2.0))
+                    .h_full()
+                    .rounded_full()
+                    .bg(theme::text_faint())
+                    .when(self.sidebar_drag.is_none(), |d| d.opacity(0.0).group_hover("side-edge", |s| s.opacity(1.0))),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                    this.sidebar_drag = Some((f32::from(ev.position.x), this.sidebar_shown));
+                    this.sidebar_pull = this.sidebar_shown;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
             )
             .into_any_element()
     }
@@ -472,7 +541,7 @@ impl Rosier {
         }
 
         glass(theme::R_PANEL)
-            .w(px(theme::SIDEBAR_W))
+            .w(px(self.sidebar_shown))
             .flex_none()
             .h_full()
             .flex()
@@ -497,11 +566,15 @@ impl Rosier {
                     .flex_row()
                     .gap_1()
                     .child(
+                        // It gives up its width first in a narrow sidebar (its
+                        // label shortens), so the buttons after it stay inside.
                         button("side-add")
                             .flex_grow()
+                            .flex_shrink()
+                            .min_w_0()
                             .justify_start()
                             .child(icon(Icon::Plus, 16.0, theme::text_dim()))
-                            .child(t("side.add"))
+                            .child(div().min_w_0().truncate().child(t("side.add")))
                             .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
                     )
                     .child(
@@ -548,7 +621,7 @@ impl Rosier {
                     .absolute()
                     .right(px(8.0))
                     .bottom(px(52.0))
-                    .w(px(208.0))
+                    .w(px(208.0_f32.min(self.sidebar_shown - 16.0)))
                     .p_1()
                     .flex()
                     .flex_col()

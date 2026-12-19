@@ -9,10 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The library, the first screen and the dialogs follow the system's light or dark appearance, and switch when it changes. The light scheme is frosted white glass over the same wash of the selected picture, with dark text. The viewer, picture-in-picture and the marks drawn over pictures (hearts, ribbons, progress, captions) stay dark. The sun or moon button in the library's status bar switches to the other scheme, and rosier remembers it; once your choice matches the system again, rosier follows the system. On Linux, a desktop that states no preference keeps rosier dark.
+- The sidebar can be made wider or narrower by dragging the gap between it and the tiles. rosier remembers the width. A narrow window takes the extra width back first, so the tiles keep room. Dragged well past its narrowest and let go, the sidebar closes as its button closes it, and it opens again at the width it had. At its narrowest the Add folder label shortens so the two buttons after it stay inside.
 
 ### Fixed
 
 - On Windows, a 180° picture or video dragged straight up could end up turned sideways. During the drag Windows reported one move at the corner of the screen, and the view stopped at its edge on the way there. While you drag a picture or turn a view, rosier now leaves out moves outside its window, and the drag goes on from the last point inside. A drag also ends where you let go of the button, even when the last moves before it did not arrive.
+- On macOS, rosier has a single icon in the Dock. Each helper that decodes HEIC, AVIF and video thumbnails got an icon of its own once libmpv started in it, and the last helper used kept its icon for as long as rosier ran.
 - A video copied over another while rosier is open shows its length on its tile. When the copy was noticed half written, reading the length failed, and that failure was kept for the finished file, so the length never showed. A new loop over the whole video with the A-B button also no longer ends when you seek to the very end.
 - A video playing in a minimized window no longer holds up to about a gigabyte of memory. Frames that arrived while nothing drew the player waited 5 seconds before they were freed, though they were never shown.
 - A paused video in picture-in-picture, with the library in the main window, now shows its last frame. It could stay one frame behind.
