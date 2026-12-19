@@ -438,6 +438,24 @@ fn a_picture_written_over_while_it_shows_is_shown_again(cx: &mut TestAppContext)
     assert_eq!(h.read(|r| r.panes[0].current()), h.read(|r| r.lib.find(&path)), "the same file");
 }
 
+/// A file in the grid written over by another under the same name: its tile
+/// gets the new file's thumbnail after the rescan, not an empty tile.
+#[gpui::test]
+fn a_tile_written_over_gets_the_new_thumbnail(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let path = root.join("pngs/shot_0.png");
+    let i = h.read(|r| r.lib.find(&path).unwrap());
+    assert!(h.wait_for(|r| r.thumbs.get(i).map(|t| t.id)).is_some(), "the old thumbnail");
+    let old = h.read(|r| r.thumbs.get(i).map(|t| t.id));
+    picture(&path, 90, 30, 200);
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.read(|r| r.lib.find(&path).unwrap());
+    let new = h.wait_for(|r| r.thumbs.get(i).map(|t| t.id).filter(|s| Some(*s) != old));
+    assert!(new.is_some(), "the tile shows the new file's thumbnail");
+    assert_eq!(h.read(|r| r.thumbs.pending), 0);
+}
+
 /// A picture opened in private mode and written over after the mode ended:
 /// shown again, it is still the one opened in private and stays out of the
 /// session. The reload took the mode as it was then.
