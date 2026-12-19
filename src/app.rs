@@ -684,10 +684,9 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The system turned light or dark: a scheme choice it now matches is
-    /// dropped, so rosier follows the system again.
-    pub(crate) fn system_scheme_changed(&mut self, system_light: bool, cx: &mut Context<Self>) {
-        self.scheme_choice = theme::after_system_change(self.scheme_choice, system_light);
+    /// The system turned light or dark: without a choice from the button,
+    /// rosier follows it; a choice from the button stays.
+    pub(crate) fn system_scheme_changed(&mut self, cx: &mut Context<Self>) {
         cx.notify();
     }
 

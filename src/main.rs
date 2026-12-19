@@ -275,10 +275,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                     r.main_window = Some(handle);
                     // On Linux and FreeBSD, color_scheme reports the desktop's changes.
                     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-                    cx.observe_window_appearance(window, |r, window, cx| {
-                        r.system_scheme_changed(theme::system_light(window.appearance()), cx)
-                    })
-                    .detach();
+                    cx.observe_window_appearance(window, |r, _, cx| r.system_scheme_changed(cx)).detach();
                     r
                 });
                 window.focus(&view.read(cx).focus);

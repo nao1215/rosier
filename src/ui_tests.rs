@@ -741,7 +741,8 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
 }
 
 /// The sun or moon button switches to the other scheme, and the session
-/// keeps that choice; pressed again, rosier follows the system.
+/// keeps that choice. Once picked, it stays when the system turns light or
+/// dark, and the button goes on switching between the two.
 #[gpui::test]
 fn the_scheme_button_switches_and_the_session_keeps_the_choice(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -751,6 +752,7 @@ fn the_scheme_button_switches_and_the_session_keeps_the_choice(cx: &mut TestAppC
     let session = h.read(|r| crate::session::file(&r.db_path));
     let scheme_line =
         || std::fs::read_to_string(&session).unwrap().lines().find(|l| l.starts_with("scheme ")).map(str::to_owned);
+    assert_eq!(h.read(|r| r.scheme_choice), None, "the system's until the button is pressed");
     let at = button(&mut h);
     h.cx.simulate_click(at, Modifiers::none());
     h.settle();
@@ -760,12 +762,19 @@ fn the_scheme_button_switches_and_the_session_keeps_the_choice(cx: &mut TestAppC
     assert_eq!(scheme_line().as_deref(), Some(other));
     let mut h = h.restart(cx);
     assert_eq!(h.read(|r| r.scheme_choice), Some(!system), "kept for the next start");
+    h.update(|r, cx| r.system_scheme_changed(cx));
+    h.settle();
+    assert_eq!(h.read(|r| r.scheme_choice), Some(!system), "kept when the system turns to it");
+    h.update(|r, cx| r.system_scheme_changed(cx));
+    h.settle();
+    assert_eq!(h.read(|r| r.scheme_choice), Some(!system), "kept when the system turns away again");
     let at = button(&mut h);
     h.cx.simulate_click(at, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.scheme_choice), None, "back to the system's");
+    assert_eq!(h.read(|r| r.scheme_choice), Some(system), "the button picks the other one");
     h.update(|r, _| r.save_session());
-    assert_eq!(scheme_line(), None);
+    let same = if system { "scheme light" } else { "scheme dark" };
+    assert_eq!(scheme_line().as_deref(), Some(same));
 }
 
 /// A file hidden from the grid stays (dimmed) until the grid changes list,

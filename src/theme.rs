@@ -49,17 +49,11 @@ pub fn system_light(appearance: WindowAppearance) -> bool {
     matches!(appearance, WindowAppearance::Light | WindowAppearance::VibrantLight)
 }
 
-/// The light-or-dark choice after the button is pressed: the other scheme,
-/// or `None` (follow the system) when the other scheme is the system's.
+/// The light-or-dark choice after the button is pressed: the other scheme
+/// from the one on screen. A choice made with the button is kept, also when
+/// the system later turns light or dark.
 pub fn toggled(choice: Option<bool>, system_light: bool) -> Option<bool> {
-    let light = !choice.unwrap_or(system_light);
-    (light != system_light).then_some(light)
-}
-
-/// The light-or-dark choice once the system turns light or dark: `None`
-/// (follow the system) when the system now matches it.
-pub fn after_system_change(choice: Option<bool>, system_light: bool) -> Option<bool> {
-    choice.filter(|&light| light != system_light)
+    Some(!choice.unwrap_or(system_light))
 }
 
 fn pick(dark: Rgba, light: Rgba) -> Rgba {
@@ -253,22 +247,14 @@ pub const TILE_DEFAULT: f32 = 210.0;
 
 #[cfg(test)]
 mod tests {
-    use super::{after_system_change, toggled};
+    use super::toggled;
 
     #[test]
-    fn the_button_switches_scheme_and_a_choice_that_matches_the_system_follows_it() {
+    fn the_button_switches_to_the_other_scheme_and_keeps_it() {
         assert_eq!(toggled(None, false), Some(true));
-        assert_eq!(toggled(Some(true), false), None);
         assert_eq!(toggled(None, true), Some(false));
-        assert_eq!(toggled(Some(false), true), None);
-    }
-
-    #[test]
-    fn a_choice_the_system_turns_to_is_dropped() {
-        assert_eq!(after_system_change(Some(true), true), None);
-        assert_eq!(after_system_change(Some(false), false), None);
-        assert_eq!(after_system_change(Some(true), false), Some(true));
-        assert_eq!(after_system_change(Some(false), true), Some(false));
-        assert_eq!(after_system_change(None, true), None);
+        assert_eq!(toggled(Some(true), false), Some(false));
+        assert_eq!(toggled(Some(false), true), Some(true));
+        assert_eq!(toggled(Some(true), true), Some(false));
     }
 }

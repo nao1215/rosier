@@ -42,7 +42,7 @@ fn show(scheme: ColorScheme, cx: &mut AsyncApp) {
     let _ = cx.update(|cx| {
         for window in cx.windows() {
             if let Some(rosier) = window.downcast::<Rosier>() {
-                let _ = rosier.update(cx, |r, _, cx| r.system_scheme_changed(light, cx));
+                let _ = rosier.update(cx, |r, _, cx| r.system_scheme_changed(cx));
             }
         }
     });
