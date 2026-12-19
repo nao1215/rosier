@@ -99,6 +99,7 @@ help-fav = Favorit
 help-rate = Sterne vergeben; Strg+0 entfernt sie
 help-tiles = Kachelgröße
 help-sidebar = Seitenleiste ein- oder ausblenden
+help-sidebarfocus = Seitenleiste oder Kacheln (Pfeiltasten öffnen und schließen Ordner)
 help-split = 1, 2 oder 4 Bereiche
 help-play = Wiedergabe, Pause, Diashow
 help-prevnext = Zurück oder weiter

@@ -228,6 +228,26 @@ pub const GRID_MIN_W: f32 = 240.0;
 pub fn sidebar_fit(set: f32, window_w: f32) -> f32 {
     set.min((window_w - 3.0 * GUTTER - GRID_MIN_W).max(SIDEBAR_W))
 }
+/// Indent of a sidebar folder row: the first level under a source, then a
+/// step a level.
+pub const TREE_INDENT: f32 = 16.0;
+pub const TREE_STEP: f32 = 12.0;
+/// Width a folder row's name keeps however deep the folder is.
+pub const TREE_NAME_MIN: f32 = 100.0;
+/// What a folder row takes besides its indent and name: margins, padding,
+/// icon, gaps and the count.
+const TREE_ROW_REST: f32 = 96.0;
+
+/// Indent of a folder row `depth` levels down (1 right under the source) in
+/// a sidebar `sidebar_w` wide. Deeper rows stop where the name would get less
+/// than TREE_NAME_MIN, so a wider sidebar shows more levels.
+pub fn tree_indent(depth: usize, sidebar_w: f32) -> f32 {
+    let wanted = TREE_INDENT + TREE_STEP * depth.saturating_sub(1) as f32;
+    let room = sidebar_w - TREE_ROW_REST - TREE_NAME_MIN;
+    // Whole steps only, so rows that stop line up with a level above.
+    let steps = ((room - TREE_INDENT) / TREE_STEP).floor().max(0.0);
+    wanted.min(TREE_INDENT + TREE_STEP * steps)
+}
 pub const TOOLBAR_H: f32 = 52.0;
 pub const STATUS_H: f32 = 32.0;
 pub const GRID_PAD: f32 = 12.0;
@@ -252,7 +272,16 @@ pub const TILE_DEFAULT: f32 = 210.0;
 
 #[cfg(test)]
 mod tests {
-    use super::next_scheme;
+    use super::{next_scheme, tree_indent};
+
+    #[test]
+    fn deep_folders_stop_where_the_name_keeps_its_room() {
+        // 240 px: 44 px are left for the indent, room for three levels.
+        let at = |w| (1..=6).map(|d| tree_indent(d, w)).collect::<Vec<_>>();
+        assert_eq!(at(240.0), [16.0, 28.0, 40.0, 40.0, 40.0, 40.0]);
+        assert_eq!(at(320.0), [16.0, 28.0, 40.0, 52.0, 64.0, 76.0], "a wider sidebar shows more levels");
+        assert_eq!(at(200.0), [16.0; 6], "the first level keeps its indent");
+    }
 
     #[test]
     fn the_button_goes_from_the_system_to_light_to_dark_and_back() {

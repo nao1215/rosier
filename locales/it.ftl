@@ -99,6 +99,7 @@ help-fav = Preferito
 help-rate = Stelle; Ctrl+0 le toglie
 help-tiles = Dimensione miniature
 help-sidebar = Mostra o nascondi barra laterale
+help-sidebarfocus = Barra laterale o miniature (le frecce aprono e chiudono le cartelle)
 help-split = 1, 2 o 4 riquadri
 help-play = Riproduci, pausa, avvia presentazione
 help-prevnext = Precedente o successivo

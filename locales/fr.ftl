@@ -99,6 +99,7 @@ help-fav = Favori
 help-rate = Étoiles ; Ctrl+0 les retire
 help-tiles = Taille des miniatures
 help-sidebar = Afficher ou masquer la barre latérale
+help-sidebarfocus = Barre latérale ou vignettes (les flèches ouvrent et ferment les dossiers)
 help-split = 1, 2 ou 4 volets
 help-play = Lecture, pause, diaporama
 help-prevnext = Précédent ou suivant

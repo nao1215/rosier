@@ -96,6 +96,7 @@ help-fav = 我的最愛
 help-rate = 評星（Ctrl+0 清除）
 help-tiles = 縮圖大小
 help-sidebar = 顯示或隱藏側邊欄
+help-sidebarfocus = 在側邊欄與縮圖之間切換（方向鍵展開或收合資料夾）
 help-split = 1、2 或 4 個窗格
 help-play = 播放、暫停、開始幻燈片秀
 help-prevnext = 上一個或下一個
