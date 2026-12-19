@@ -16,8 +16,13 @@ put "とても長い日本語のフォルダ名がサイドバーの幅を超え
 put "Averylongsinglewordwithnospacesthatcannotbreakanywhereatallinthesidebar"
 put "👨‍👩‍👧‍👦 family 🇯🇵 🏳️‍🌈 👍🏽"
 put "مرحبا hello שלום world"
-put $'Cafe\u0301 Z̷̢͙a̴̘l̸̙g̵̱o̶̖ n\u0303'
-put $'zero\u200bwidth no\u00a0break'
+# Combining marks, zero width space and no-break space as bytes: the bash
+# of macOS (3.2) does not read \u in $'...'.
+put "$(printf 'Cafe\314\201 Z̷̢͙a̴̘l̸̙g̵̱o̶̖ n\314\203')"
+put "$(printf 'zero\342\200\213width no\302\240break')"
 put "ＦＵＬＬＷＩＤＴＨ　全角　ﾊﾝｶｸ"
 put "ภาษาไทย हिन्दी 한국어"
-printf 'scope-folder %s\n' "$lib/$deep" > "$session"
+open="$lib/$deep"
+# rosier on Windows keeps the path as Windows writes it.
+if command -v cygpath > /dev/null; then open=$(cygpath -w "$open"); fi
+printf 'scope-folder %s\n' "$open" > "$session"
