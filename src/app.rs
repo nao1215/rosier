@@ -13,6 +13,7 @@ use gpui::{
 };
 
 mod library;
+mod sidebar;
 
 use crate::library::{KindFilter, Library, Scope, SortBy, Subfolders};
 use crate::media::{Entry, Kind};
@@ -314,6 +315,10 @@ pub struct Rosier {
     pub(crate) sidebar_pull: f32,
     /// Sidebar folders whose subfolders are listed under them.
     pub(crate) open_folders: HashSet<PathBuf>,
+    /// While the sidebar has the keys (Tab), the row they are on.
+    pub(crate) side_cursor: Option<Scope>,
+    /// The keys moved the sidebar's cursor: it scrolls into view.
+    pub(crate) side_cursor_moved: bool,
     /// Dates taken are being read in the background.
     reading_taken: bool,
     /// Slideshow pictures cross-fade into the next one (a toggle in the
@@ -551,6 +556,8 @@ impl Rosier {
             sidebar_drag: None,
             sidebar_pull: theme::SIDEBAR_W,
             open_folders: HashSet::new(),
+            side_cursor: None,
+            side_cursor_moved: false,
             fade: true,
             show_info: false,
             show_clipping: false,

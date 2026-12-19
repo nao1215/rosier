@@ -137,9 +137,10 @@ impl std::ops::AddAssign for Counts {
 /// Sidebar entry for a folder under a source, at any depth.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SideFolder {
+    /// The folder's name, after the names of the folders sharing its row.
     pub name: String,
     pub path: PathBuf,
-    /// 1 for a folder directly under its source.
+    /// The row's level in the tree: 1 right under the source.
     pub depth: usize,
     /// Whether the rows right after this one are its subfolders.
     pub has_subfolders: bool,
@@ -213,30 +214,59 @@ fn sidebar(
             *folders[si].entry(folder.clone()).or_default() += held;
         }
     }
-    let side = folders.into_iter().zip(sources).map(|(m, src)| folder_tree(&src.path, m)).collect();
+    let holds_files = |d: &Path| dirs.get(d).is_some_and(|v| !v.is_empty());
+    let side = folders.into_iter().map(|m| folder_tree(m, &holds_files)).collect();
     (counts, side)
 }
 
-/// The folders under `source` in tree order: each folder before its
-/// subfolders, siblings in natural order.
-fn folder_tree(source: &Path, folders: HashMap<PathBuf, Counts>) -> Vec<SideFolder> {
+/// The folders of one source in tree order: each folder before its
+/// subfolders, siblings in natural order. A folder with no files of its own
+/// and a single subfolder shares that subfolder's row ("2024/Trip"), as
+/// VS Code's Explorer compacts folders, so a deep chain takes one row.
+fn folder_tree(folders: HashMap<PathBuf, Counts>, holds_files: &dyn Fn(&Path) -> bool) -> Vec<SideFolder> {
     let mut tree: Vec<SideFolder> = folders
         .into_iter()
         .map(|(path, count)| SideFolder {
             name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-            depth: path.strip_prefix(source).map_or(0, |rel| rel.components().count()),
+            depth: 0,
             has_subfolders: false,
             path,
             count,
         })
         .collect();
     tree.sort_by(|a, b| tree_cmp(&a.path, &b.path));
-    for k in 1..tree.len() {
-        if tree[k].depth > tree[k - 1].depth {
-            tree[k - 1].has_subfolders = true;
+    let mut subfolders: HashMap<PathBuf, usize> = HashMap::new();
+    for f in &tree {
+        if let Some(parent) = f.path.parent() {
+            *subfolders.entry(parent.to_path_buf()).or_default() += 1;
         }
     }
-    tree
+    // A folder passed on to its subfolder's row: that row's depth, and the
+    // name so far. The depth of each row by its folder.
+    let mut passed: HashMap<PathBuf, (usize, String)> = HashMap::new();
+    let mut depths: HashMap<PathBuf, usize> = HashMap::new();
+    let mut rows = Vec::with_capacity(tree.len());
+    for mut f in tree {
+        let parent = f.path.parent();
+        let (depth, name) = match parent.and_then(|p| passed.get(p)) {
+            Some((depth, above)) => (*depth, format!("{above}/{}", f.name)),
+            None => (parent.and_then(|p| depths.get(p)).map_or(1, |d| d + 1), std::mem::take(&mut f.name)),
+        };
+        if !holds_files(&f.path) && subfolders.get(&f.path) == Some(&1) {
+            passed.insert(f.path, (depth, name));
+            continue;
+        }
+        depths.insert(f.path.clone(), depth);
+        f.depth = depth;
+        f.name = name;
+        rows.push(f);
+    }
+    for k in 1..rows.len() {
+        if rows[k].depth > rows[k - 1].depth {
+            rows[k - 1].has_subfolders = true;
+        }
+    }
+    rows
 }
 
 /// Natural order compared one folder name at a time, so that a folder's
@@ -1141,13 +1171,42 @@ pub(crate) mod tests {
             vec![
                 ("a", 1, true, 2),
                 ("a/x", 2, false, 1),
-                ("a/y", 2, true, 1),
-                ("a/y/z", 3, false, 1),
+                ("a/y/z", 2, false, 1),
                 ("a b", 1, false, 1),
                 ("b9", 1, false, 1),
                 ("b10", 1, false, 1),
             ],
             "each folder before its subfolders; a folder holding only folders still has a row"
+        );
+        let names: Vec<&str> = lib.side_folders[0].iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["a", "x", "y/z", "a b", "b9", "b10"], "y has no files and one subfolder: one row");
+    }
+
+    #[test]
+    fn a_chain_of_single_folders_takes_one_row() {
+        let items = vec![
+            entry(1, "/s/2024/trip/day1/1.jpg", Kind::Image, 1, 1),
+            entry(2, "/s/2024/trip/day2/2.jpg", Kind::Image, 1, 1),
+            entry(3, "/s/old/scans/3.jpg", Kind::Image, 1, 1),
+            entry(4, "/s/old/4.jpg", Kind::Image, 1, 1),
+        ];
+        let sources = vec![Source { id: 1, path: "/s".into() }];
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
+        let rows: Vec<(&str, &str, usize, bool)> = lib.side_folders[0]
+            .iter()
+            .map(|f| (f.name.as_str(), f.path.strip_prefix("/s").unwrap().to_str().unwrap(), f.depth, f.has_subfolders))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("2024/trip", "2024/trip", 1, true),
+                ("day1", "2024/trip/day1", 2, false),
+                ("day2", "2024/trip/day2", 2, false),
+                ("old", "old", 1, true),
+                ("scans", "old/scans", 2, false),
+            ],
+            "the row opens the deepest folder of the chain; a folder with its own files keeps its row"
         );
     }
 
@@ -1162,17 +1221,25 @@ pub(crate) mod tests {
         let mut lib = Library::default();
         lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
         let open = |dirs: &[&str]| dirs.iter().map(|d| Path::new("/s").join(d)).collect::<HashSet<_>>();
-        let listed = |dirs: &[&str]| {
+        let listed = |lib: &Library, dirs: &[&str]| {
             lib.listed_folders(0, &open(dirs))
                 .into_iter()
                 .map(|(_, f)| f.path.strip_prefix("/s").unwrap().to_str().unwrap().to_owned())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(listed(&["a/b"]), ["a", "e"], "a closed folder hides every row below it, open or not");
-        assert_eq!(listed(&["a"]), ["a", "a/b", "a/d", "e"], "an open folder lists its subfolders, not theirs");
-        assert_eq!(listed(&["a", "a/b"]), ["a", "a/b", "a/b/c", "a/d", "e"]);
+        assert_eq!(listed(&lib, &["a/d"]), ["a", "e"], "a closed folder hides every row below it, open or not");
+        // b holds only c, so they share a row.
+        assert_eq!(listed(&lib, &["a"]), ["a", "a/b/c", "a/d", "e"], "an open folder lists its subfolders");
+        let items = vec![
+            entry(1, "/s/a/b/1.jpg", Kind::Image, 1, 1),
+            entry(2, "/s/a/b/c/2.jpg", Kind::Image, 1, 1),
+            entry(3, "/s/a/d/3.jpg", Kind::Image, 1, 1),
+        ];
+        lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
+        assert_eq!(listed(&lib, &["a"]), ["a", "a/b", "a/d"], "not theirs");
+        assert_eq!(listed(&lib, &["a", "a/b"]), ["a", "a/b", "a/b/c", "a/d"]);
         let places: Vec<usize> = lib.listed_folders(0, &open(&["a"])).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(places, [0, 1, 3, 4], "each row keeps its place in the whole list");
+        assert_eq!(places, [0, 1, 3], "each row keeps its place in the whole list");
     }
 
     #[test]

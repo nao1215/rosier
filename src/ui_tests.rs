@@ -382,6 +382,44 @@ fn a_deep_folder_opens_the_sidebar_folders_above_it_and_can_show_only_its_own_fi
 }
 
 #[gpui::test]
+fn the_keys_walk_the_sidebar_tree_as_in_vs_code(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let (pngs, trip, day2) = (src.join("pngs"), src.join("trip"), src.join("trip").join("day2"));
+    let start = h.read(|r| r.scope.clone());
+    let at = |h: &mut Harness| h.read(|r| r.side_cursor.clone());
+    h.keys("tab");
+    assert_eq!(at(&mut h), Some(start.clone()), "Tab starts on the list shown");
+    h.keys("end");
+    assert_eq!(at(&mut h), Some(Scope::Folder(trip.clone())));
+    h.keys("right");
+    assert!(h.read(|r| r.open_folders.contains(&trip)), "Right opens a closed folder");
+    assert_eq!(at(&mut h), Some(Scope::Folder(trip.clone())), "and stays on it");
+    h.keys("right");
+    assert_eq!(at(&mut h), Some(Scope::Folder(day2.clone())), "then goes to its first subfolder");
+    h.keys("left");
+    assert_eq!(at(&mut h), Some(Scope::Folder(trip.clone())), "Left goes up from a folder with none");
+    h.keys("left");
+    assert!(h.read(|r| !r.open_folders.contains(&trip)), "then closes the open folder");
+    h.keys("left");
+    assert_eq!(at(&mut h), Some(Scope::Folder(src.clone())), "and goes up to the library folder");
+    h.keys("down");
+    assert_eq!(at(&mut h), Some(Scope::Folder(pngs.clone())));
+    assert_eq!(h.read(|r| r.scope.clone()), start, "moving does not change the grid");
+    h.keys("enter");
+    assert_eq!(
+        h.read(|r| (r.scope.clone(), r.side_cursor.clone())),
+        (Scope::Folder(pngs.clone()), Some(Scope::Folder(pngs)))
+    );
+    // Back to the tiles: the arrows select tiles again.
+    h.keys("tab right");
+    assert_eq!(h.read(|r| (r.side_cursor.clone(), r.selected.is_some())), (None, true));
+    // Ctrl+B hides the sidebar, and Tab leaves the keys with the tiles.
+    h.keys("ctrl-b tab");
+    assert_eq!(at(&mut h), None);
+}
+
+#[gpui::test]
 fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right ctrl-4");

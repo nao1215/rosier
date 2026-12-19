@@ -1,0 +1,146 @@
+//! The library sidebar's rows, and moving through them with the keys as in
+//! VS Code's Explorer. Tab goes between the sidebar and the tiles, Up and
+//! Down move, Right opens a folder or goes into it, Left closes it or goes
+//! up to the folder above, and Enter shows the folder.
+
+use gpui::Context;
+
+use super::Rosier;
+use crate::assets::Icon;
+use crate::library::Scope;
+
+/// A row of the sidebar the keys can move to.
+#[derive(Debug, PartialEq)]
+pub(crate) struct SideRow {
+    pub scope: Scope,
+    /// 0 for the lists and the library folders, then a level per row.
+    pub depth: usize,
+    /// Rows below it one level down, shown while it is open.
+    pub has_subfolders: bool,
+    pub open: bool,
+}
+
+impl Rosier {
+    /// The lists at the top of the sidebar, with the id, icon, label and
+    /// count of each. All, Favorites and Rated are always there. Continue
+    /// shows once there is something to continue and Hidden once a file is
+    /// hidden, and each also while it is the list shown.
+    pub(crate) fn side_lists(&self) -> Vec<(Scope, &'static str, Icon, &'static str, usize)> {
+        let lib = &self.lib;
+        let count = |entries: Vec<usize>| lib.count_kind(&entries, self.kind);
+        let lists = [
+            (
+                Scope::All,
+                "side-all",
+                Icon::Library,
+                "side.all",
+                lib.source_counts.iter().map(|c| c.of(self.kind)).sum(),
+                true,
+            ),
+            (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", count(lib.favorite_entries()), true),
+            (Scope::Rated, "side-rated", Icon::Star, "side.rated", count(lib.rated_entries()), true),
+            (Scope::Continue, "side-continue", Icon::Play, "side.continue", count(lib.continue_entries()), false),
+            (Scope::Hidden, "side-hidden-files", Icon::EyeOff, "side.hidden_files", count(lib.hidden_entries()), false),
+        ];
+        lists
+            .into_iter()
+            .filter(|(scope, _, _, _, n, always)| *always || *n > 0 || self.scope == *scope)
+            .map(|(scope, id, ic, label, n, _)| (scope, id, ic, label, n))
+            .collect()
+    }
+
+    /// The rows the sidebar shows, top to bottom.
+    pub(crate) fn side_rows(&self) -> Vec<SideRow> {
+        let mut rows: Vec<SideRow> = self
+            .side_lists()
+            .into_iter()
+            .map(|(scope, ..)| SideRow { scope, depth: 0, has_subfolders: false, open: false })
+            .collect();
+        for (si, src) in self.lib.sources.iter().enumerate() {
+            let folders = self.lib.listed_folders(si, &self.open_folders);
+            rows.push(SideRow {
+                scope: Scope::Folder(src.path.clone()),
+                depth: 0,
+                has_subfolders: !folders.is_empty(),
+                open: true,
+            });
+            rows.extend(folders.into_iter().map(|(_, f)| SideRow {
+                scope: Scope::Folder(f.path.clone()),
+                depth: f.depth,
+                has_subfolders: f.has_subfolders,
+                open: self.open_folders.contains(&f.path),
+            }));
+        }
+        rows
+    }
+
+    /// Tab in the library gives the keys to the sidebar, starting on the
+    /// list or folder shown, or back to the tiles.
+    pub(crate) fn toggle_side_focus(&mut self) {
+        self.side_cursor = match self.side_cursor {
+            Some(_) => None,
+            None if self.sidebar_visible => Some(self.scope.clone()),
+            None => None,
+        };
+        self.side_cursor_moved = true;
+    }
+
+    /// A key while the sidebar has the keys; false if it is not one of its
+    /// keys, so the key does what it does elsewhere.
+    pub(crate) fn side_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let rows = self.side_rows();
+        if rows.is_empty() {
+            return false;
+        }
+        let at = self.side_cursor_at(&rows);
+        let row = &rows[at];
+        let to = match key {
+            "up" => at.saturating_sub(1),
+            "down" => (at + 1).min(rows.len() - 1),
+            "home" => 0,
+            "end" => rows.len() - 1,
+            "right" if row.has_subfolders && !row.open => {
+                if let Scope::Folder(p) = &row.scope {
+                    self.open_folders.insert(p.clone());
+                }
+                at
+            }
+            "right" if row.has_subfolders => at + 1,
+            "right" => at,
+            "left" if row.depth > 0 && row.has_subfolders && row.open => {
+                if let Scope::Folder(p) = &row.scope {
+                    self.open_folders.remove(p);
+                }
+                at
+            }
+            // Up to the folder above: the nearest row before it a level up.
+            "left" if row.depth > 0 => rows[..at].iter().rposition(|r| r.depth < row.depth).unwrap_or(at),
+            "left" => at,
+            "enter" => {
+                let scope = row.scope.clone();
+                self.set_scope(scope, cx);
+                return true;
+            }
+            _ => return false,
+        };
+        self.side_cursor = Some(rows[to].scope.clone());
+        self.side_cursor_moved = true;
+        true
+    }
+
+    /// Where the cursor is among `rows`. A folder no longer listed (one
+    /// above it was closed with the mouse) moves it to the nearest folder
+    /// above it that is.
+    fn side_cursor_at(&self, rows: &[SideRow]) -> usize {
+        let Some(cursor) = &self.side_cursor else { return 0 };
+        if let Some(k) = rows.iter().position(|r| r.scope == *cursor) {
+            return k;
+        }
+        let Scope::Folder(p) = cursor else { return 0 };
+        rows.iter()
+            .enumerate()
+            .filter(|(_, r)| matches!(&r.scope, Scope::Folder(d) if p.starts_with(d)))
+            .max_by_key(|(_, r)| r.depth)
+            .map_or(0, |(k, _)| k)
+    }
+}

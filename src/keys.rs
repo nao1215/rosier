@@ -82,6 +82,19 @@ impl Rosier {
         if self.menu_open() {
             return;
         }
+        // Tab gives the keys to the sidebar. There the arrows, Home, End and
+        // Enter move through its rows, and the rest act as on the tiles.
+        if self.screen == Screen::Browse && !mods.modified() {
+            if key == "tab" {
+                self.toggle_side_focus();
+                cx.notify();
+                return;
+            }
+            if self.side_cursor.is_some() && self.side_key(key, cx) {
+                cx.notify();
+                return;
+            }
+        }
         // The library scrolled away from the selection: the first F, Enter
         // or Ctrl+digit selects a tile in view (as the arrows do), so it
         // never acts on a file off screen.
@@ -123,6 +136,7 @@ impl Rosier {
         }
         if key == "b" && mods.control {
             self.sidebar_visible = !self.sidebar_visible;
+            self.side_cursor = None;
             cx.notify();
             return;
         }

@@ -1,8 +1,8 @@
 //! The library browser: sidebar, toolbar, grid of tiles, status bar.
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, MouseButton, SharedString, Transformation, Window, div, img, list, percentage,
-    prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, MouseButton, SharedString, Transformation, Window, div, img, list,
+    percentage, prelude::*, px,
 };
 
 use crate::app::Rosier;
@@ -374,32 +374,16 @@ impl Rosier {
                 })))
                 .into_any_element(),
         );
-        // The library's lists: All, Favorites and Rated always; Continue
-        // once there is something to continue and Hidden once a file is
-        // hidden (each also while it is the list shown).
-        let lib = &self.lib;
-        let count = |entries: Vec<usize>| lib.count_kind(&entries, self.kind);
-        let lists = [
-            (
-                Scope::All,
-                "side-all",
-                Icon::Library,
-                "side.all",
-                lib.source_counts.iter().map(|c| c.of(self.kind)).sum(),
-                true,
-            ),
-            (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", count(lib.favorite_entries()), true),
-            (Scope::Rated, "side-rated", Icon::Star, "side.rated", count(lib.rated_entries()), true),
-            (Scope::Continue, "side-continue", Icon::Play, "side.continue", count(lib.continue_entries()), false),
-            (Scope::Hidden, "side-hidden-files", Icon::EyeOff, "side.hidden_files", count(lib.hidden_entries()), false),
-        ];
-        for (scope, id, ic, label, n, always) in lists {
+        let mut cursor_row = None;
+        for (scope, id, ic, label, n) in self.side_lists() {
             let on = self.scope == scope;
-            if !(always || n > 0 || on) {
-                continue;
+            let cursor = self.side_cursor.as_ref() == Some(&scope);
+            if cursor {
+                cursor_row = Some(rows.len());
             }
             rows.push(
                 item(id.into(), ic, t(label).into(), n, on, 0.0, None)
+                    .when(cursor, |d| d.border_color(theme::accent()))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)))
                     .into_any_element(),
             );
@@ -408,6 +392,10 @@ impl Rosier {
         for (si, src) in self.lib.sources.iter().enumerate() {
             let path = src.path.clone();
             let active = self.scope == Scope::Folder(path.clone());
+            let cursor = self.side_cursor == Some(Scope::Folder(path.clone()));
+            if cursor {
+                cursor_row = Some(rows.len());
+            }
             let id = src.id;
             rows.push(
                 item(
@@ -419,6 +407,8 @@ impl Rosier {
                     0.0,
                     Some("side-src"),
                 )
+                .tooltip(crate::ui::tip(src.path.display().to_string()))
+                .when(cursor, |d| d.border_color(theme::accent()))
                 .child(
                     div()
                         .id(("side-remove", si))
@@ -467,10 +457,20 @@ impl Rosier {
                 let open = self.open_folders.contains(&f.path);
                 let p = f.path.clone();
                 let active = self.scope == Scope::Folder(p.clone());
+                let cursor = self.side_cursor == Some(Scope::Folder(p.clone()));
+                if cursor {
+                    cursor_row = Some(rows.len());
+                }
                 let hide_path = p.clone();
                 let open_path = p.clone();
-                // Deeper folders line up with the sixth level, so their names keep room.
-                let indent = 16.0 * f.depth.min(6) as f32;
+                let indent = theme::tree_indent(f.depth, self.sidebar_shown);
+                // A line down from each open folder above, under its arrow,
+                // as in VS Code. Levels that stopped at the same indent
+                // share one.
+                let mut guides: Vec<f32> = (1..f.depth).map(|d| theme::tree_indent(d, self.sidebar_shown)).collect();
+                guides.dedup();
+                guides.retain(|&x| x < indent);
+                let full_path = f.path.display().to_string();
                 let chevron = icon(Icon::Chevron, 12.0, theme::text_faint());
                 let chevron =
                     if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
@@ -485,6 +485,11 @@ impl Rosier {
                         indent,
                         Some("side-sub"),
                     )
+                    .children(guides.into_iter().map(|x| {
+                        div().absolute().top_0().bottom(px(-2.0)).left(px(x - 1.0)).w(px(1.0)).bg(theme::line())
+                    }))
+                    .tooltip(crate::ui::tip(full_path))
+                    .when(cursor, |d| d.border_color(theme::accent()))
                     .when(f.has_subfolders, |row| {
                         row.child(
                             div()
@@ -576,6 +581,13 @@ impl Rosier {
                         .into_any_element(),
                 );
             }
+        }
+
+        // The row the keys moved to stays in view.
+        if let Some(k) = cursor_row
+            && std::mem::take(&mut self.side_cursor_moved)
+        {
+            self.sidebar_scroll.scroll_to_item(k);
         }
 
         glass(theme::R_PANEL)
@@ -1294,6 +1306,7 @@ impl Rosier {
                 // Click plays the file in the pane being picked for, or else
                 // in the focused pane.
                 this.selected = Some(i);
+                this.side_cursor = None;
                 this.open(i, cx);
                 cx.notify();
             }))
