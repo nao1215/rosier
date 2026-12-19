@@ -46,8 +46,9 @@ scenarios:
       - move: [900, 12]
       - move: [700, 400]
       - wait: {delay: 300ms}
-      # Following the system, which states no preference on the runners:
-      # dark, with the monitor on the button.
+      # Following the system, with the monitor on the button: dark on the
+      # Linux runners (no preference stated), light on the macOS and Windows
+      # runners.
       - shot: system
       - click: [832, 773]
       - move: [700, 400]
