@@ -10,6 +10,7 @@
 #[cfg(test)]
 use std::fs::File;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 
@@ -34,16 +35,37 @@ use crate::archive::{Archive, Picture};
 /// memory whole.
 const INNER_MAX: u64 = 512 << 20;
 
-/// Archives opened lately, newest last, so turning a page does not read the
-/// archive's directory again. Keyed by path, size and modification time (a
-/// book changed on disk is opened afresh), and the name of the book inside
-/// it, empty for the file itself.
+/// Archives opened lately, newest last, with when each was last read, so
+/// turning a page does not read the archive's directory again. Keyed by
+/// path, size and modification time (a book changed on disk is opened
+/// afresh), and the name of the book inside it, empty for the file itself.
 type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>, String);
 type Shared = std::sync::Arc<std::sync::Mutex<Archive>>;
-static OPEN: std::sync::Mutex<Vec<(Key, Shared)>> = std::sync::Mutex::new(Vec::new());
+type Opened = (Key, Shared, Instant);
+static OPEN: std::sync::Mutex<Vec<Opened>> = std::sync::Mutex::new(Vec::new());
 
 /// How many archives stay open.
 const OPEN_MAX: usize = 4;
+
+/// How long an archive stays open after it was last read.
+const KEEP_OPEN: Duration = Duration::from_secs(15);
+
+/// Closes the archives not read in the `KEEP_OPEN` before `now`, except
+/// those of the books in `shown`.
+pub fn close_unused(now: Instant, shown: &[std::path::PathBuf]) {
+    let unused = take_unused(&mut OPEN.lock().unwrap_or_else(|e| e.into_inner()), now, shown);
+    // Closed with the lock let go: a slow drive does not hold up page reads.
+    drop(unused);
+}
+
+/// Takes out of `open` what `close_unused` closes.
+fn take_unused(open: &mut Vec<Opened>, now: Instant, shown: &[std::path::PathBuf]) -> Vec<Opened> {
+    let (kept, unused) = std::mem::take(open)
+        .into_iter()
+        .partition(|(k, _, read)| shown.contains(&k.0) || now.saturating_duration_since(*read) < KEEP_OPEN);
+    *open = kept;
+    unused
+}
 
 /// The book at `path`, or with `inner` the book of that name inside it.
 fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
@@ -51,10 +73,9 @@ fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
     let key: Key = (path.to_path_buf(), md.len(), md.modified().ok(), inner.unwrap_or_default().to_owned());
     {
         let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(k) = open.iter().position(|(k, a)| *k == key && !a.is_poisoned()) {
-            let hit = open.remove(k);
-            let a = hit.1.clone();
-            open.push(hit);
+        if let Some(k) = open.iter().position(|(k, a, _)| *k == key && !a.is_poisoned()) {
+            let (key, a, _) = open.remove(k);
+            open.push((key, a.clone(), Instant::now()));
             return Ok(a);
         }
     }
@@ -70,8 +91,8 @@ fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
     };
     let a = std::sync::Arc::new(std::sync::Mutex::new(archive));
     let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    open.retain(|(k, _)| (&k.0, &k.3) != (&key.0, &key.3));
-    open.push((key, a.clone()));
+    open.retain(|(k, _, _)| (&k.0, &k.3) != (&key.0, &key.3));
+    open.push((key, a.clone(), Instant::now()));
     if open.len() > OPEN_MAX {
         open.remove(0);
     }
@@ -651,6 +672,49 @@ pub(crate) mod tests {
         // Nothing wide: the list as it was.
         let (same, w, orig) = split_wide(&pages, &[false; 3], true);
         assert_eq!((same, w, orig), (pages.clone(), vec![false; 3], vec![0, 1, 2]));
+    }
+
+    /// Whether this process has `path` open.
+    #[cfg(unix)]
+    fn held_open(path: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let md = std::fs::metadata(path).unwrap();
+        std::fs::read_dir("/dev/fd").unwrap().flatten().any(|fd| {
+            // macOS reports another device for a stat of the entry itself.
+            std::fs::File::open(fd.path())
+                .and_then(|f| f.metadata())
+                .is_ok_and(|m| (m.dev(), m.ino()) == (md.dev(), md.ino()))
+        })
+    }
+
+    /// The one-page book `name` in `d`, opened now, as the cache holds it.
+    fn opened_now(d: &Path, name: &str) -> (std::path::PathBuf, Vec<Opened>) {
+        let book = d.join(name);
+        zip_of(&book, &[("01.pgm", b"P5\n1 1\n255\n\x80")]);
+        let archive = std::sync::Arc::new(std::sync::Mutex::new(Archive::open(&book).unwrap()));
+        let key = (book.clone(), 0, None, String::new());
+        (book, vec![(key, archive, Instant::now())])
+    }
+
+    /// A drive with a book open on it cannot be ejected.
+    #[cfg(unix)]
+    #[test]
+    fn a_book_not_read_for_a_while_is_closed() {
+        let d = dir();
+        let (book, mut open) = opened_now(d.path(), "idle.cbz");
+        assert!(held_open(&book));
+        drop(take_unused(&mut open, Instant::now() + KEEP_OPEN + Duration::from_secs(1), &[]));
+        assert!(!held_open(&book));
+    }
+
+    /// Its next pages are read while it is on screen.
+    #[cfg(unix)]
+    #[test]
+    fn a_book_on_screen_stays_open() {
+        let d = dir();
+        let (book, mut open) = opened_now(d.path(), "shown.cbz");
+        drop(take_unused(&mut open, Instant::now() + KEEP_OPEN + Duration::from_secs(1), std::slice::from_ref(&book)));
+        assert!(held_open(&book));
     }
 
     #[test]
