@@ -1350,6 +1350,29 @@ impl Rosier {
                 cx.stop_propagation();
                 this.toggle_hidden(i, cx);
             }));
+        // ×, left of the eye, in Continue watching only, on hover. A click
+        // takes the file off the list.
+        let drop = (self.scope == Scope::Continue).then(|| {
+            div()
+                .id(("tile-drop", i))
+                .absolute()
+                .top_2()
+                .right(px(64.0))
+                .p_1()
+                .rounded_full()
+                .bg(theme::scrim_light())
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::scrim()))
+                .opacity(0.0)
+                .group_hover("tile", |s| s.opacity(1.0))
+                .tooltip(crate::ui::tip(t("tip.drop-continue")))
+                .child(icon(Icon::Close, 14.0, gpui::rgba(0xffffffe0)))
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.drop_from_continue(i, cx);
+                }))
+        });
         // A hidden file shows dimmed while it is still in the grid.
         let veil = is_hidden.then(|| div().absolute().top_0().left_0().size_full().bg(gpui::rgba(0x000000a0)));
         // Stars, bottom right, for rated files.
@@ -1391,6 +1414,7 @@ impl Rosier {
             .children(rating)
             .child(hide)
             .child(fav)
+            .children(drop)
             .child(info)
             .children(selected.then(|| {
                 div()

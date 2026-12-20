@@ -165,6 +165,7 @@ remove-cancel = Cancelar
 remove-confirm = Remover
 tip-remove-folder = Remover da biblioteca
 tip-hide-folder = Ocultar esta pasta (Pastas ocultas a mostra de novo)
+tip-drop-continue = Remover de Continuar assistindo
 tip-show-subfolders = Mostrar subpastas
 tip-hide-subfolders = Ocultar subpastas
 

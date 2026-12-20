@@ -162,6 +162,7 @@ remove-cancel = キャンセル
 remove-confirm = 外す
 tip-remove-folder = ライブラリから外す
 tip-hide-folder = このフォルダを非表示にする（「非表示のフォルダ」から戻せます）
+tip-drop-continue = 「続きを見る」から外す
 tip-show-subfolders = サブフォルダを表示する
 tip-hide-subfolders = サブフォルダを非表示にする
 

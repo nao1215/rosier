@@ -162,6 +162,7 @@ remove-cancel = 取消
 remove-confirm = 移除
 tip-remove-folder = 從圖庫移除
 tip-hide-folder = 隱藏此資料夾（可在「隱藏的資料夾」中恢復）
+tip-drop-continue = 從「繼續觀看」中移除
 tip-show-subfolders = 顯示子資料夾
 tip-hide-subfolders = 隱藏子資料夾
 

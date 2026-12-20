@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Folders in the sidebar can have colors: the seven Finder colors, several to a folder, shown as dots after the folder's name (the last three when it has more). A right-click on a folder, or C while the keys are in the sidebar, opens its colors: a color picked there goes on the folder or comes off, and "Remove all" takes them all. On macOS the colors are the folder's Finder tags. A tag changed in Finder shows in rosier right away, a color put on in rosier is the tag macOS has for that color, and tags without a color are left alone. On Windows and Linux rosier keeps the colors in its database, by folder path. The status bar says when the colors could not be saved. On macOS, the folder picker and other system dialogs now also use the language of macOS.
+- In Continue watching, a × on a tile takes the video or book off the list (#250). It shows on hover, left of the eye and the heart. rosier forgets only where the file stopped, and keeps its length and the parts already watched.
 - rosier shows TGA, ICO, QOI and DDS pictures. A DDS file shows when it holds DXT1, DXT3 or DXT5 (BC1 to BC3) data.
 
 ### Fixed

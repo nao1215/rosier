@@ -703,6 +703,17 @@ impl Library {
         Some((id, *w))
     }
 
+    /// Takes entry `i` off Continue watching by forgetting where it stopped,
+    /// as when it is watched or read to its end. Its length and its watched
+    /// parts stay. Returns the item id and what to save, or None when it had
+    /// no place to forget.
+    pub fn forget_place(&mut self, i: usize) -> Option<(i64, Watch)> {
+        let id = self.entries.get(i)?.id;
+        let w = self.watch.get_mut(&id).filter(|w| w.position > 0.0)?;
+        w.position = 0.0;
+        Some((id, *w))
+    }
+
     /// The page to open book entry `i` at: where reading stopped, unless
     /// that was the first page or the book was read to its end.
     pub fn resume_page(&self, i: usize) -> Option<usize> {
@@ -964,6 +975,20 @@ pub(crate) mod tests {
         assert_eq!(lib.resume_page(book), None);
         assert!(lib.continue_entries().is_empty());
         assert_eq!(lib.record_page(book, 3, 0, 0, 5), None, "a book with no pages is not kept");
+    }
+
+    #[test]
+    fn a_file_taken_off_continue_keeps_its_length() {
+        let mut lib = sample();
+        let clip = lib.find(Path::new("/v/clip.mkv")).unwrap();
+        let (id, _) = lib.record(clip, 120.0, 600.0, 5).unwrap();
+        assert_eq!(lib.continue_entries(), vec![clip]);
+        let (got, w) = lib.forget_place(clip).unwrap();
+        assert_eq!((got, w.position, w.duration, w.at), (id, 0.0, Some(600.0), 5), "only the place goes");
+        assert!(lib.continue_entries().is_empty());
+        assert_eq!(lib.forget_place(clip), None, "nothing more to forget");
+        let other = lib.find(Path::new("/p/a.jpg")).unwrap();
+        assert_eq!(lib.forget_place(other), None, "a file never played");
     }
 
     #[test]

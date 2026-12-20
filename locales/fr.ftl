@@ -165,6 +165,7 @@ remove-cancel = Annuler
 remove-confirm = Retirer
 tip-remove-folder = Retirer de la bibliothèque
 tip-hide-folder = Masquer ce dossier (Dossiers masqués l’affiche à nouveau)
+tip-drop-continue = Retirer de Reprendre
 tip-show-subfolders = Afficher les sous-dossiers
 tip-hide-subfolders = Masquer les sous-dossiers
 
