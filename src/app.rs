@@ -387,9 +387,11 @@ pub struct Rosier {
     /// those to read once that is done.
     reading_colors: Option<HashSet<PathBuf>>,
     colors_queued: HashSet<PathBuf>,
-    /// The save of folder colors asked for last. The next one waits for it:
-    /// they are made in the order asked.
-    saving_colors: Option<gpui::Task<()>>,
+    /// The one writer of folder colors, which makes them in the order asked
+    /// and finishes them when the window closes first.
+    color_writer: async_channel::Sender<folder_colors::ColorSave>,
+    /// Color changes given to it whose folders are not read back yet.
+    colors_saving: usize,
     /// The display language follows the system's (none was chosen).
     pub(crate) lang_system: bool,
     /// The main window, so PiP can bring it forward.
@@ -522,6 +524,7 @@ impl Rosier {
         })
         .detach();
         let marks = Self::start_marks(db_path.clone(), cx);
+        let color_writer = Self::start_color_writer(cx);
         let lang_system = !crate::dirs::lang_file(&db_path).exists();
         let mut this = Self {
             #[cfg(test)]
@@ -538,6 +541,8 @@ impl Rosier {
             test_scheme_button: Default::default(),
             db_path,
             marks,
+            color_writer,
+            colors_saving: 0,
             save_error: None,
             lib: Library::default(),
             loaded: false,
@@ -610,7 +615,6 @@ impl Rosier {
             color_menu: None,
             reading_colors: None,
             colors_queued: HashSet::new(),
-            saving_colors: None,
             lang_system,
             titlebar_h: 0.0,
             register_app: true,
@@ -1158,7 +1162,7 @@ impl Rosier {
             (self.reading_taken, "dates taken"),
             (self.reading_shapes, "picture sizes"),
             (self.counting_pages, "book pages"),
-            (self.reading_colors.is_some(), "folder colors"),
+            (self.colors_busy(), "folder colors"),
             (self.ambient_loading || backdrop, "backdrop"),
             (self.thumbs.pending > 0, "thumbnails"),
             (waiting_pane, "pane picture"),

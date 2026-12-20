@@ -11,6 +11,9 @@ use crate::folder_colors::{self, Change, Color};
 use crate::i18n;
 use crate::watch::{self, Changed};
 
+/// A folder and what saves the change to its colors, for the color writer.
+pub(crate) type ColorSave = (PathBuf, Box<dyn FnOnce() -> anyhow::Result<()> + Send>);
+
 /// The colors menu of a sidebar folder: a row for each color, then
 /// "Remove all".
 #[derive(Clone, Debug, PartialEq)]
@@ -26,14 +29,10 @@ pub(crate) struct ColorMenu {
 impl ColorMenu {
     pub const REMOVE_ALL: usize = Color::ALL.len();
 
-    /// What picking `row` does to a folder that has `colors`: a color it
-    /// has comes off, another goes on.
-    fn picked(row: usize, colors: &[Color]) -> Change {
-        match Color::ALL.get(row) {
-            Some(color) if colors.contains(color) => Change::Take(*color),
-            Some(color) => Change::Put(*color),
-            None => Change::TakeAll,
-        }
+    /// Picking `row` puts its color on the folder, or takes it off if the
+    /// folder has it then.
+    fn picked(row: usize) -> Change {
+        Color::ALL.get(row).map_or(Change::TakeAll, |color| Change::Toggle(*color))
     }
 }
 
@@ -42,6 +41,13 @@ impl Rosier {
     /// in them.
     fn sidebar_folders(&self) -> impl Iterator<Item = &PathBuf> {
         self.lib.sources.iter().map(|s| &s.path).chain(self.lib.side_folders.iter().flatten().map(|f| &f.path))
+    }
+
+    /// Whether folder colors are being saved or read, so the sidebar may
+    /// not show them yet.
+    #[cfg(any(test, feature = "devtools"))]
+    pub(crate) fn colors_busy(&self) -> bool {
+        self.reading_colors.is_some() || self.colors_saving > 0
     }
 
     /// Reads the colors of every folder the sidebar lists.
@@ -129,26 +135,68 @@ impl Rosier {
         .detach();
     }
 
+    /// Starts the one writer of folder colors. It runs apart from the view,
+    /// so a change given to it is made even when the window closes first,
+    /// and quitting waits for it as for the marks (a few seconds at most).
+    pub(crate) fn start_color_writer(cx: &mut Context<Self>) -> async_channel::Sender<ColorSave> {
+        let (tx, rx) = async_channel::unbounded::<ColorSave>();
+        let (saved_tx, saved_rx) = async_channel::unbounded::<(PathBuf, anyhow::Result<()>)>();
+        let (stopped_tx, stopped_rx) = std::sync::mpsc::channel::<()>();
+        cx.background_executor()
+            .spawn(async move {
+                let _stopped = stopped_tx;
+                while let Ok((dir, save)) = rx.recv().await {
+                    let _ = saved_tx.send((dir, save())).await;
+                }
+            })
+            .detach();
+        cx.spawn(async move |this, cx| {
+            while let Ok((dir, saved)) = saved_rx.recv().await {
+                if this.update(cx, |this, cx| this.colors_saved(dir, saved, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        // (Not in tests: their background tasks only run between steps.)
+        #[cfg(not(test))]
+        {
+            let writer = tx.clone();
+            let app: &mut gpui::App = cx;
+            app.on_app_quit(move |_| {
+                writer.close();
+                let _ = stopped_rx.recv_timeout(std::time::Duration::from_secs(5));
+                async {}
+            })
+            .detach();
+        }
+        #[cfg(test)]
+        let _ = stopped_rx;
+        tx
+    }
+
     /// Makes `change` to the colors of the folder `dir`, after the changes
     /// asked for before it, and says so when it could not be saved: the
     /// folder then keeps the colors it had.
     pub(crate) fn change_folder_colors(&mut self, dir: PathBuf, change: Change, cx: &mut Context<Self>) {
         let save = folder_colors::change(&self.db_path, &dir, change);
-        let earlier = self.saving_colors.take();
-        self.saving_colors = Some(cx.spawn(async move |this, cx| {
-            if let Some(earlier) = earlier {
-                earlier.await;
-            }
-            let saved = cx.background_executor().spawn(async move { save() }).await;
-            let _ = this.update(cx, |this, cx| {
-                if let Err(e) = saved {
-                    log::warn!("could not save the colors of {}: {e:#}", dir.display());
-                    let name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();
-                    this.save_failed(i18n::tf("status.colors_error", &[("name", name)]), cx);
-                }
-                this.reread_folder_colors(vec![dir], cx);
-            });
-        }));
+        if self.color_writer.try_send((dir, Box::new(save))).is_ok() {
+            self.colors_saving += 1;
+            cx.notify();
+        }
+    }
+
+    /// The writer made a change to the colors of `dir`. They are read back,
+    /// and a save that failed is said in the status bar.
+    fn colors_saved(&mut self, dir: PathBuf, saved: anyhow::Result<()>, cx: &mut Context<Self>) {
+        self.colors_saving = self.colors_saving.saturating_sub(1);
+        if let Err(e) = saved {
+            log::warn!("could not save the colors of {}: {e:#}", dir.display());
+            let name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();
+            self.save_failed(i18n::tf("status.colors_error", &[("name", name)]), cx);
+        }
+        self.reread_folder_colors(vec![dir], cx);
+        cx.notify();
     }
 
     /// Opens the colors menu of the folder `dir`: at `at`, where a
@@ -176,7 +224,7 @@ impl Rosier {
     /// Closes the colors menu and does to its folder what `row` says.
     pub(crate) fn pick_color_menu_row(&mut self, row: usize, cx: &mut Context<Self>) {
         let Some(menu) = self.color_menu.take() else { return };
-        let change = ColorMenu::picked(row, self.lib.colors_of(&menu.dir));
+        let change = ColorMenu::picked(row);
         self.change_folder_colors(menu.dir, change, cx);
         cx.notify();
     }
@@ -187,11 +235,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_menu_row_puts_its_color_on_or_takes_it_off() {
-        let has = [Color::Orange, Color::Gray];
+    fn a_menu_row_toggles_its_color() {
         assert_eq!(Color::ALL[..2], [Color::Red, Color::Orange]);
-        assert_eq!(ColorMenu::picked(0, &has), Change::Put(Color::Red));
-        assert_eq!(ColorMenu::picked(1, &has), Change::Take(Color::Orange));
-        assert_eq!(ColorMenu::picked(ColorMenu::REMOVE_ALL, &has), Change::TakeAll);
+        assert_eq!(ColorMenu::picked(0), Change::Toggle(Color::Red));
+        assert_eq!(ColorMenu::picked(1), Change::Toggle(Color::Orange));
+        assert_eq!(ColorMenu::picked(ColorMenu::REMOVE_ALL), Change::TakeAll);
     }
 }

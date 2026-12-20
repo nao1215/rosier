@@ -54,6 +54,9 @@ impl Color {
 pub enum Change {
     Put(Color),
     Take(Color),
+    /// Off if the folder has the color when the change is made, on if not.
+    /// Picked twice before the first is saved, it ends where it started.
+    Toggle(Color),
     TakeAll,
 }
 

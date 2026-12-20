@@ -30,6 +30,10 @@ pub fn changed(mut tags: Vec<String>, change: Change, standard_name: impl FnOnce
         Change::Put(color) if tags.iter().any(|t| color_of(t) == Some(color)) => {}
         Change::Put(color) => tags.push(format!("{}\n{}", standard_name(color), color as u8)),
         Change::Take(color) => tags.retain(|t| color_of(t) != Some(color)),
+        Change::Toggle(color) if tags.iter().any(|t| color_of(t) == Some(color)) => {
+            return changed(tags, Change::Take(color), standard_name);
+        }
+        Change::Toggle(color) => return changed(tags, Change::Put(color), standard_name),
         Change::TakeAll => tags.retain(|t| color_of(t).is_none()),
     }
     tags
@@ -95,6 +99,13 @@ mod tests {
         assert_eq!(changed(all.clone(), Change::Take(Color::Red), grey), ["Work", "Blue\n4", "Later\n0"]);
         assert_eq!(changed(all.clone(), Change::Take(Color::Gray), grey), all, "already off");
         assert_eq!(changed(all, Change::TakeAll, grey), ["Work", "Later\n0"], "tags without a color stay");
+    }
+
+    #[test]
+    fn a_toggle_takes_a_color_the_tags_have_and_puts_one_they_lack() {
+        let all = tags(&["Urgent\n6", "Work"]);
+        assert_eq!(changed(all.clone(), Change::Toggle(Color::Red), grey), ["Work"]);
+        assert_eq!(changed(all, Change::Toggle(Color::Gray), grey), ["Urgent\n6", "Work", "Grey\n1"]);
     }
 
     #[test]
