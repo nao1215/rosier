@@ -4,18 +4,20 @@
 //! gpui's surface test, but on a bare X server (Xvfb, as AppImageHub's
 //! check uses) the window stays black. llvmpipe's GL draws it. gpui has no
 //! setting for the backend, so the Vulkan loader is pointed at no driver
-//! and wgpu falls back to GL.
+//! and wgpu falls back to GL. wgpu's GL goes through EGL, so Vulkan stays
+//! when libEGL is missing. Hiding it then would leave no backend, and the
+//! window would not open.
 
 use std::path::Path;
 
 /// Environment variables the Vulkan loader reads for its driver list.
 const LOADER_VARS: [&str; 2] = ["VK_ICD_FILENAMES", "VK_DRIVER_FILES"];
 
-/// Hides Vulkan when the machine has no GPU render node and the user has not
-/// chosen drivers. Call before any thread starts.
+/// Hides Vulkan when the machine has no GPU render node, libEGL loads and
+/// the user has not chosen drivers. Call before any thread starts.
 pub fn prefer_gl_without_gpu() {
     let chosen = LOADER_VARS.iter().any(|v| std::env::var_os(v).is_some());
-    if !should_hide_vulkan(chosen, has_render_node(Path::new("/dev/dri"))) {
+    if !should_hide_vulkan(chosen, has_render_node(Path::new("/dev/dri")), egl_loads) {
         return;
     }
     log::info!("no GPU render node: using GL instead of software Vulkan");
@@ -25,8 +27,16 @@ pub fn prefer_gl_without_gpu() {
     }
 }
 
-fn should_hide_vulkan(drivers_chosen: bool, render_node: bool) -> bool {
-    !drivers_chosen && !render_node
+/// `egl` is asked last, since it opens a library.
+fn should_hide_vulkan(drivers_chosen: bool, render_node: bool, egl: impl FnOnce() -> bool) -> bool {
+    !drivers_chosen && !render_node && egl()
+}
+
+/// True when libEGL, which wgpu's GL backend opens, can be loaded.
+fn egl_loads() -> bool {
+    // SAFETY: loading runs libEGL's initializers, which touch no state of
+    // rosier's. The handle closes here, and wgpu opens libEGL again itself.
+    unsafe { libloading::Library::new("libEGL.so.1") }.is_ok()
 }
 
 /// True when `dir` holds a DRM render node (renderD128 and up). A GPU driver
@@ -41,11 +51,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hides_vulkan_only_without_a_gpu_or_a_user_choice() {
-        assert!(should_hide_vulkan(false, false));
-        assert!(!should_hide_vulkan(false, true));
-        assert!(!should_hide_vulkan(true, false));
-        assert!(!should_hide_vulkan(true, true));
+    fn hides_vulkan_only_without_a_gpu_or_a_user_choice_and_with_egl() {
+        assert!(should_hide_vulkan(false, false, || true));
+        assert!(!should_hide_vulkan(false, false, || false));
+        assert!(!should_hide_vulkan(false, true, || true));
+        assert!(!should_hide_vulkan(true, false, || true));
+        assert!(!should_hide_vulkan(true, true, || true));
+    }
+
+    #[test]
+    fn opens_egl_only_when_the_rest_would_hide_vulkan() {
+        let never = || -> bool { panic!("libEGL opened") };
+        assert!(!should_hide_vulkan(true, false, never));
+        assert!(!should_hide_vulkan(false, true, never));
     }
 
     #[test]

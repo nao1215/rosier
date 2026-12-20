@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- On Linux with no GPU (no render node in `/dev/dri`), rosier draws with GL instead of Mesa's software Vulkan. Under software Vulkan the window stayed black on a bare X server such as Xvfb. Setting `VK_ICD_FILENAMES` or `VK_DRIVER_FILES` keeps Vulkan.
+- On Linux with no GPU (no render node in `/dev/dri`) and with libEGL installed, rosier draws with GL instead of Mesa's software Vulkan. Under software Vulkan the window stayed black on a bare X server such as Xvfb. Setting `VK_ICD_FILENAMES` or `VK_DRIVER_FILES` keeps Vulkan.
 
 ## [0.13.0] - 2026-12-20
 
