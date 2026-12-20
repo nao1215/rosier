@@ -227,12 +227,7 @@ fn picture_ready(p: &Pane) -> bool {
     let need = need.min(p.full.0.max(p.full.1));
     // Detail is the viewer's full-resolution crop path. Never use
     // decoded_long here: it is advanced when a decode is *requested*.
-    p.trace.long.min(image_long(p.frame.as_ref().unwrap())) >= need || detail_ready(p)
-}
-
-fn image_long(image: &gpui::RenderImage) -> u32 {
-    let size = image.size(0);
-    i32::from(size.width).max(i32::from(size.height)).max(0) as u32
+    p.trace.long.min(crate::render_images::image_long(p.frame.as_ref().unwrap())) >= need || detail_ready(p)
 }
 
 fn detail_ready(p: &Pane) -> bool {
@@ -298,7 +293,7 @@ pub fn settled(r: &Rosier) -> bool {
                         return false;
                     };
                     let scale = p.px_size.0 as f32 / p.rect.2.max(1.0);
-                    image_long(image) >= (w.max(*h) * scale).ceil().min(source.full.0.max(source.full.1) as f32) as u32
+                    crate::render_images::image_long(image) >= (w.max(*h) * scale).ceil().min(source.full.0.max(source.full.1) as f32) as u32
                 });
         }
         if let Some((pages, rtl)) = r.book_view(ix) {
