@@ -2,8 +2,8 @@
 //! files, favorites, hidden folders, the sidebar counts, and the filters
 //! that pick and order the files for the grid and the panes.
 //!
-//! Nothing here touches the UI or the disk, so the rules are tested here
-//! directly.
+//! It draws nothing and reads no files, apart from checking whether a
+//! source folder is still there, so the rules are tested here directly.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -337,8 +337,8 @@ pub struct Library {
     /// When pictures were taken (0: no date in the file), by item id.
     pub taken: HashMap<i64, i64>,
     /// Width and height of pictures as shown, for the justified grid, by
-    /// item id: read from headers (0, 0: unreadable there) or learned from
-    /// their whole-picture thumbnails.
+    /// item id. They come from the headers, (0, 0) when a header could not
+    /// be read, or from the whole-picture thumbnails.
     pub shapes: HashMap<i64, (u32, u32)>,
     /// Length and stopping point of videos, and page count and page
     /// reached of books, by item id.

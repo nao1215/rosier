@@ -1,5 +1,5 @@
-//! Decoded pictures as gpui draws them: BGRA pixels, and the small helpers
-//! every decoder shares. Free of the C libraries, so the fuzz targets
+//! Decoded pictures as BGRA pixels, the order gpui draws, and the small
+//! helpers every decoder shares. Free of the C libraries, so the fuzz targets
 //! (fuzz/) build it as it is.
 
 /// A decoded image in BGRA order (what gpui uploads as a texture).

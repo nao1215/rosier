@@ -1,6 +1,6 @@
-//! Thumbnails: generate once (JPEG fast path, image crate fallback, libmpv for
-//! video, AVIF, HEIC and JPEG XL), keep them in a disk cache, and hand BGRA
-//! pixels to the UI.
+//! Thumbnails. Each is made once (libjpeg-turbo for JPEG, the image crate
+//! for most other pictures, libmpv for video, AVIF, HEIC, JPEG XL and PFM),
+//! kept in a disk cache and handed to the UI as BGRA pixels.
 
 use std::fs;
 use std::io::Write as _;

@@ -1,6 +1,8 @@
-//! The library index: which folders are sources, what files they hold, and
-//! playlists that group those files. Media files themselves are never
-//! written; everything lives in one SQLite file under the user's data dir.
+//! The library index, in one SQLite file under the user's data dir. It holds
+//! which folders are sources and what files they hold, and what rosier
+//! learned or was told about each file (favorites, stars, hidden files,
+//! where a video or book was left, dates taken, shapes, turns, bookmarks
+//! and page layouts). rosier never writes the media files themselves.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

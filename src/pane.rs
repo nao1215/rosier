@@ -260,8 +260,9 @@ pub struct Pane {
     pub frame_waiting: Option<(u64, Arc<RenderImage>)>,
     /// What the info panel shows for the item on screen, once read.
     pub info: Option<(usize, crate::exif::Info)>,
-    /// Book view: pages one or two at a time (None: one item at a time, as
-    /// usual). Always on for a book; for a folder, the user turns it on.
+    /// The book view, with pages one or two at a time. None shows one item
+    /// at a time, as usual. It is always on for a book, and the user turns
+    /// it on for a folder.
     pub layout: Option<crate::book::Layout>,
     /// The book view this pane reads folders of pictures in, kept while it
     /// steps on across folders (None: the folder's own, if it has one).

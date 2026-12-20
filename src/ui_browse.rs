@@ -849,8 +849,8 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// Bottom bar: sidebar toggle and where we are on the left; sort order
-    /// and tile size on the right.
+    /// The bottom bar. The sidebar toggle and where we are sit on the left,
+    /// and the sort order and tile size on the right.
     fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // Where we are, as a quiet breadcrumb: source / folder / subfolder.
         // A folder above the one shown opens on a click.

@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 
-/// Pictures a page can be. Formats libmpv decodes (AVIF, HEIC, JPEG XL)
-/// are left out: it reads files, not bytes held in memory.
+/// Pictures a page can be, besides the NETPBM formats `is_page` also takes.
+/// Formats libmpv decodes (AVIF, HEIC, JPEG XL) are left out, because it
+/// reads files and not bytes held in memory.
 const PAGE_EXTS: [&str; 8] = ["jpg", "jpeg", "png", "apng", "gif", "webp", "bmp", "tif"];
 
 /// Pages larger than this are skipped rather than read into memory.
