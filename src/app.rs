@@ -191,7 +191,6 @@ fn read_and_keep<T>(
     values
 }
 
-/// The file pane `p` shows.
 /// A change to save: stars, a favorite, a file hidden or shown again.
 #[derive(Clone, Debug)]
 pub(crate) enum Mark {

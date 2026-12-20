@@ -646,8 +646,8 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The layout button of the top bar: the current layout's icon; under
-    /// the pointer the four layouts open below it.
+    /// The layout button of the top bar. It shows the current layout's icon,
+    /// and under the pointer the four layouts open below it.
     fn layout_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let layouts = [
             (1usize, false, Icon::Split1, "tip.split1"),

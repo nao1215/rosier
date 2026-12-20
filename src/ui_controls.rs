@@ -898,8 +898,8 @@ impl Rosier {
 
 /// Which parts of the player bar fit a pane `w` wide: the slideshow's (and
 /// a video's speed and tracks), and favourite and stars. Prev, play, next,
-/// the position and a video's speaker always stay. Widths: buttons 36 px with
-/// their gap, the interval control 124, the stars at rest 44, the speed 44, a
+/// the position and a video's speaker always stay. A button takes 36 px with
+/// its gap, the interval control 124, the stars at rest 44, the speed 44, a
 /// video's seek bar at least 120 with its times, and the A-B button 44.
 pub(crate) fn bar_fits(is_video: bool, has_tracks: bool, w: f32) -> (bool, bool) {
     let room = w - 24.0;

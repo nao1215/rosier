@@ -1,4 +1,5 @@
-//! Finding media files under a root directory.
+//! Media files: which extensions are pictures and videos, finding them
+//! under a folder, ordering paths naturally and showing them to the user.
 
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -64,7 +65,7 @@ impl Entry {
     }
 
     /// Pictures that libmpv decodes (through FFmpeg) rather than the image
-    /// crate: AVIF, HEIC/HEIF and JPEG XL. rosier links no decoder of its
+    /// crate, namely AVIF, HEIC/HEIF, JPEG XL and PFM. rosier links no decoder of its
     /// own for them, so no other library or license comes with them.
     pub fn decoded_by_mpv(&self) -> bool {
         self.kind == Kind::Image && ext_lower(&self.path).is_some_and(|e| MPV_IMAGES.contains(&e.as_str()))
