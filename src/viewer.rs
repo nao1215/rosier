@@ -1312,7 +1312,7 @@ impl Rosier {
                 video.seek_to(a);
             }
         }
-        let text = i18n::tf("note.ab_loop", &[("a", crate::pane::clock(a)), ("b", crate::pane::clock(b))]);
+        let text = i18n::tf("note.ab_loop", &[("a", i18n::clock(a)), ("b", i18n::clock(b))]);
         self.note_key(ix, text, cx);
     }
 

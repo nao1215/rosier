@@ -196,6 +196,13 @@ fn thousands_in(lang: usize, n: usize) -> String {
     out
 }
 
+/// A play position or length as m:ss, or h:mm:ss from an hour on.
+pub fn clock(secs: f64) -> String {
+    let s = secs.max(0.0) as u64;
+    let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+}
+
 /// File size with the reader's decimal mark: 1.5 MB / 1,5 MB.
 pub fn human_size(bytes: u64) -> String {
     human_size_in(current(), bytes)
@@ -243,6 +250,14 @@ pub fn tn(key: &'static str, count: usize, args: &[(&str, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clock_formats() {
+        assert_eq!(clock(0.0), "0:00");
+        assert_eq!(clock(65.4), "1:05");
+        assert_eq!(clock(3725.0), "1:02:05");
+        assert_eq!(clock(-3.0), "0:00");
+    }
 
     #[test]
     fn the_environment_picks_the_language_as_gettext_does() {

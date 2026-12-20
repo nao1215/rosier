@@ -1399,12 +1399,6 @@ pub fn drag_ab(ab: (f64, f64), b: bool, t: f64, dur: f64) -> (f64, f64) {
     if b { (a0, t.min(dur).max(a0 + AB_MIN).min(dur)) } else { (t.max(0.0).min(b0 - AB_MIN).max(0.0), b0) }
 }
 
-pub fn clock(secs: f64) -> String {
-    let s = secs.max(0.0) as u64;
-    let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
-}
-
 #[cfg(test)]
 mod volume_tests {
     use super::volume_beside;
@@ -2081,13 +2075,5 @@ mod tests {
         assert_eq!(drag_ab(ab, true, 99.0, 60.0), (0.0, 60.0), "not past the end");
         assert_eq!(drag_ab((10.0, 20.0), false, 25.0, 60.0), (19.5, 20.0), "A stops short of B");
         assert_eq!(drag_ab((10.0, 20.0), true, 5.0, 60.0), (10.0, 10.5), "B stops short of A");
-    }
-
-    #[test]
-    fn clock_formats() {
-        assert_eq!(clock(0.0), "0:00");
-        assert_eq!(clock(65.4), "1:05");
-        assert_eq!(clock(3725.0), "1:02:05");
-        assert_eq!(clock(-3.0), "0:00");
     }
 }

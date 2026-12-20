@@ -10,10 +10,10 @@ use gpui::{
 use crate::app::{ColorMenu, Rosier};
 use crate::assets::Icon;
 use crate::folder_colors::Color;
+use crate::i18n::clock;
 use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::media::Kind;
-use crate::pane::clock;
 use crate::ui::{DrawnAs, button, glass, glass_sheen, icon, segment, segmented};
 use crate::{grid, theme};
 
