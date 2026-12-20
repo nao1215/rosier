@@ -321,6 +321,56 @@ mod tests {
         }
     }
 
+    /// The keys the code passes as string literals to `t`, `tf`, `tn` and
+    /// `t_in`, with the file each is in.
+    fn keys_in_code() -> Vec<(String, String)> {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let mut keys = Vec::new();
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            for call in ["t(", "tf(", "tn(", "t_in("] {
+                for (at, _) in text.match_indices(call) {
+                    // Only the function itself, not a name that ends in it.
+                    if text[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                        continue;
+                    }
+                    let rest = &text[at + call.len()..];
+                    // t_in takes the language first.
+                    let rest = if call == "t_in(" { rest.split_once(", ").map_or("", |(_, r)| r) } else { rest };
+                    if let Some(lit) = rest.strip_prefix('"')
+                        && let Some((key, _)) = lit.split_once('"')
+                        && key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
+                    {
+                        keys.push((key.to_string(), f.display().to_string()));
+                    }
+                }
+            }
+        }
+        keys
+    }
+
+    #[test]
+    fn every_key_the_code_uses_is_in_the_english_catalog() {
+        let en = messages(LANGS[0].2);
+        let keys = keys_in_code();
+        assert!(keys.len() > 100, "the scan finds the calls ({} found)", keys.len());
+        let mut missing: Vec<_> = keys.iter().filter(|(k, _)| !en.contains_key(&id(k))).collect();
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "not in en.ftl: {missing:?}");
+    }
+
     #[test]
     fn every_message_formats_without_errors() {
         for (i, (code, _, src)) in LANGS.iter().enumerate() {
