@@ -8,6 +8,8 @@ still library-light.png library-light-library canvas 1440 900
 # frames of the README's comic recordings.
 still comics-spread.png comics-read.frames/000006 canvas 1440 900
 still comics-vertical.png comics-vertical-scroll.frames/000002 canvas 1440 900
+# Four slideshows in the picture-in-picture pane over the library.
+still pip.png slideshow-pip.frames/000008 canvas 1440 900
 still compare.png compare-compare canvas 1440 900
 still info.png info-info canvas 1440 900
 still picture-4k.png picture-4k-whole canvas 1440 900
