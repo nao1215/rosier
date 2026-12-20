@@ -27,7 +27,7 @@ fn is_page(name: &str) -> bool {
         && lower.rsplit_once('.').is_some_and(|(_, e)| PAGE_EXTS.contains(&e) || crate::media::NETPBM.contains(&e))
 }
 
-use crate::archive::Archive;
+use crate::archive::{Archive, Picture};
 
 /// A book inside a book larger than this is left out: it is read into
 /// memory whole.
@@ -282,7 +282,7 @@ fn is_book(path: &Path) -> bool {
 }
 
 /// A page as a picture entry: its path is the book's path with the page's
-/// name inside it, which `read` understands.
+/// name inside it, which `read_picture` understands.
 pub fn page_entry(book: &crate::media::Entry, name: &str) -> crate::media::Entry {
     crate::media::Entry {
         id: 0,
@@ -295,9 +295,9 @@ pub fn page_entry(book: &crate::media::Entry, name: &str) -> crate::media::Entry
 }
 
 /// Reads a file, or a page of a book given as `<book path>/<page name>`.
-pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_picture(path: &Path) -> std::io::Result<Picture> {
     let err = match std::fs::read(path) {
-        Ok(d) => return Ok(d),
+        Ok(d) => return Ok(Picture::Encoded(d)),
         Err(e) => e,
     };
     // A page inside a book: the nearest parent that is a book file.
@@ -313,22 +313,27 @@ pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     Err(err)
 }
 
-/// The bytes of page `name` of the book at `path`.
-fn read_page(path: &Path, name: &str) -> Result<Vec<u8>> {
+#[cfg(test)]
+pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    read_picture(path).map(Picture::into_bytes)
+}
+
+/// The picture on page `name` of the book at `path`.
+fn read_page(path: &Path, name: &str) -> Result<Picture> {
     crate::decoder::guard(&path.join(name), || read_page_inner(path, name))
 }
 
-fn read_page_inner(path: &Path, name: &str) -> Result<Vec<u8>> {
+fn read_page_inner(path: &Path, name: &str) -> Result<Picture> {
     // A page of a book inside this one: "<inner book>/<page>".
     for (k, _) in name.match_indices('/') {
         let (inner, page) = (&name[..k], &name[k + 1..]);
         if is_book(Path::new(inner))
             && let Ok(a) = open(path, Some(inner))
         {
-            return lock(&a)?.read(page, PAGE_MAX);
+            return lock(&a)?.picture(page, PAGE_MAX);
         }
     }
-    lock(&open(path, None)?)?.read(name, PAGE_MAX)
+    lock(&open(path, None)?)?.picture(name, PAGE_MAX)
 }
 
 /// The text of member `name`, if it is there and small.
@@ -922,6 +927,30 @@ pub(crate) mod tests {
         assert!(read(&pdf.join("0004.bmp")).is_err());
     }
 
+    #[test]
+    fn pdf_viewer_and_cover_match_the_bmp_without_writing_it() {
+        use crate::{archive::BMP_WRITES, media::Kind, thumb};
+        let dir = dir();
+        let pdf = dir.path().join("comic.pdf");
+        pdf_of(&pdf, 2);
+        let book = crate::library::tests::entry(1, pdf.to_str().unwrap(), Kind::Book, 0, 0);
+        let page = page_entry(&book, "0002.bmp");
+        let bmp = dir.path().join("reference.bmp");
+        std::fs::write(&bmp, read(&page.path).unwrap()).unwrap();
+        let reference = crate::library::tests::entry(2, bmp.to_str().unwrap(), Kind::Image, 0, 0);
+        let expected = thumb::decode_first(&reference, 317).unwrap();
+        let tile = thumb::make(&reference, 129).unwrap();
+        let writes = BMP_WRITES.get();
+        let actual = thumb::decode_first(&page, 317).unwrap();
+        let cover = thumb::make(&book, 129).unwrap();
+        assert_eq!(actual.full, expected.full);
+        for (actual, expected) in [(actual.image, expected.image), (cover, tile)] {
+            assert_eq!((actual.width, actual.height), (expected.width, expected.height));
+            assert!(actual.pixels == expected.pixels);
+        }
+        assert_eq!(BMP_WRITES.get() - writes, 0);
+    }
+
     /// Archives as other tools write them: page names in Shift JIS from an
     /// old RAR, "\" between folders and Deflate in a 7z.
     #[test]
@@ -1086,7 +1115,7 @@ pub(crate) mod tests {
         assert!(result.is_err());
         assert!(archive.is_poisoned());
         assert_eq!(pages(&path).unwrap(), ["page.jpg"]);
-        assert_eq!(read_page(&path, "page.jpg").unwrap(), b"page");
+        assert_eq!(read_page(&path, "page.jpg").unwrap().into_bytes(), b"page");
         assert!(!open(&path, None).unwrap().is_poisoned());
     }
 
@@ -1105,13 +1134,13 @@ pub(crate) mod tests {
             ],
         );
         assert_eq!(pages(&p).unwrap(), ["p2.jpg", "p10.jpg", "sub/p1.PNG"]);
-        assert_eq!(read_page(&p, "p2.jpg").unwrap(), b"y");
+        assert_eq!(read_page(&p, "p2.jpg").unwrap().into_bytes(), b"y");
         assert_eq!(read(&p.join("sub/p1.PNG")).unwrap(), b"v", "a page read through its virtual path");
         assert!(read(&p.join("missing.jpg")).is_err());
         // The archive changed on disk: its new directory is read.
         zip_of(&p, &[("only.jpg", b"new one")]);
         assert_eq!(pages(&p).unwrap(), ["only.jpg"]);
-        assert_eq!(read_page(&p, "only.jpg").unwrap(), b"new one");
+        assert_eq!(read_page(&p, "only.jpg").unwrap().into_bytes(), b"new one");
         let empty = d.path().join("text.zip");
         zip_of(&empty, &[("a.txt", b"z")]);
         assert!(pages(&empty).is_err());
