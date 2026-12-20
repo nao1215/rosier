@@ -31,6 +31,10 @@ color-blue = 파란색
 color-purple = 보라색
 color-gray = 회색
 color-remove-all = 모두 제거
+folder-color = 색상
+folder-open-finder = Finder에서 열기
+folder-open-explorer = 파일 탐색기에서 열기
+folder-open-files = 파일 관리자에서 열기
 
 tool-sort-path = 경로순
 tool-sort-added = 추가순

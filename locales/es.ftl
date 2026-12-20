@@ -31,6 +31,10 @@ color-blue = Azul
 color-purple = Morado
 color-gray = Gris
 color-remove-all = Quitar todos
+folder-color = Color
+folder-open-finder = Abrir en Finder
+folder-open-explorer = Abrir en el Explorador de archivos
+folder-open-files = Abrir en el gestor de archivos
 
 tool-sort-path = Ruta
 tool-sort-added = Añadidos

@@ -31,6 +31,10 @@ color-blue = Синий
 color-purple = Фиолетовый
 color-gray = Серый
 color-remove-all = Убрать все
+folder-color = Цвет
+folder-open-finder = Открыть в Finder
+folder-open-explorer = Открыть в Проводнике
+folder-open-files = Открыть в файловом менеджере
 
 tool-sort-path = По пути
 tool-sort-added = По добавлению

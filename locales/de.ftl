@@ -31,6 +31,10 @@ color-blue = Blau
 color-purple = Violett
 color-gray = Grau
 color-remove-all = Alle entfernen
+folder-color = Farbe
+folder-open-finder = Im Finder öffnen
+folder-open-explorer = Im Explorer öffnen
+folder-open-files = Im Dateimanager öffnen
 
 tool-sort-path = Pfad
 tool-sort-added = Hinzugefügt

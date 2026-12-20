@@ -1,0 +1,63 @@
+# A sidebar folder's menu and arrow. A right-click opens "Open in" and
+# "Color ▸", the pointer on "Color ▸" shows the colors beside it, and the
+# arrow left of a library folder closes and opens the folders in it.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: foldermenu
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: foldermenu
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The library folder's row, right of its name.
+      - click: [150, "${top} + 229"]
+        button: right
+      - wait: {delay: 300ms}
+      - shot: menu
+      # Onto "Color ▸", the second row of the menu.
+      - move: [230, "${top} + 281"]
+      - wait: {delay: 300ms}
+      - shot: colors-beside
+      - key: esc
+      # On the row, its arrow shows in the margin left of the folder icon.
+      - move: [36, "${top} + 229"]
+      - wait: {delay: 300ms}
+      - shot: arrow-on-hover
+      - click: [15, "${top} + 229"]
+      - move: [640, 500]
+      - wait: {delay: 300ms}
+      - shot: closed
+      - click: [15, "${top} + 229"]
+      - move: [640, 500]
+      - wait: {delay: 300ms}
+      - shot: open-again

@@ -5864,14 +5864,23 @@ fn a_tag_set_outside_rosier_shows_on_the_folder(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.lib.colors_of(&src) == [Color::Green]).then_some(())).is_some());
 }
 
-/// A right-click on the sidebar folder opens its colors menu.
+/// A right-click on the sidebar folder opens its menu, and the pointer on
+/// "Color ▸" shows its colors.
 fn open_color_menu(h: &mut Harness) {
     let src = h.read(|r| r.lib.sources[0].path.clone());
     let row = crate::ui::drawn_bounds("side-src-0").expect("the folder's row").center();
     h.cx.simulate_mouse_down(row, gpui::MouseButton::Right, Modifiers::none());
     h.cx.simulate_mouse_up(row, gpui::MouseButton::Right, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.color_menu.clone()).map(|menu| (menu.dir, menu.cursor)), Some((src, None)));
+    let menu = |h: &mut Harness| h.read(|r| r.folder_menu.clone()).map(|menu| (menu.dir, menu.top, menu.colors));
+    assert_eq!(menu(h), Some((src.clone(), true, false)));
+    let color = crate::ui::drawn_bounds("folder-menu-color").expect("the Color row").center();
+    h.cx.simulate_mouse_move(color, None, Modifiers::none());
+    h.settle();
+    assert_eq!(menu(h), Some((src, true, true)));
+    let color = crate::ui::drawn_bounds("folder-menu-color").expect("the Color row");
+    let first = crate::ui::drawn_bounds("color-menu-0").expect("the first color");
+    assert!(first.left() >= color.right(), "{first:?} is right of {color:?}");
 }
 
 /// A color picked in a folder's menu goes on the folder, and picked again
@@ -5897,10 +5906,10 @@ fn a_color_picked_in_the_menu_shows_on_the_folder(cx: &mut TestAppContext) {
     pick(&mut h, gray, &[Color::Red, Color::Gray]);
     pick(&mut h, orange, &[Color::Red, Color::Gray, Color::Orange]);
     pick(&mut h, gray, &[Color::Red, Color::Orange]);
-    pick(&mut h, crate::app::ColorMenu::REMOVE_ALL, &[]);
+    pick(&mut h, crate::app::FolderMenu::REMOVE_ALL, &[]);
     open_color_menu(&mut h);
     h.keys("?");
-    assert!(h.read(|r| r.show_help && r.color_menu.is_none()));
+    assert!(h.read(|r| r.show_help && r.folder_menu.is_none()));
 }
 
 /// C opens the colors menu of the folder the sidebar's keys are on, below
@@ -5908,11 +5917,11 @@ fn a_color_picked_in_the_menu_shows_on_the_folder(cx: &mut TestAppContext) {
 /// only the menu.
 #[gpui::test]
 fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
-    use crate::app::ColorMenu;
+    use crate::app::FolderMenu;
     use crate::folder_colors::Color;
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());
-    let cursor = |h: &mut Harness| h.read(|r| r.color_menu.as_ref().map(|menu| menu.cursor));
+    let cursor = |h: &mut Harness| h.read(|r| r.folder_menu.as_ref().map(|menu| menu.cursor));
     h.keys("tab c");
     assert_eq!(cursor(&mut h), None, "a list has no colors");
     for _ in 0..10 {
@@ -5922,7 +5931,10 @@ fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
         h.keys("down");
     }
     h.keys("c");
-    assert_eq!(h.read(|r| r.color_menu.clone()), Some(ColorMenu { dir: src.clone(), at: None, cursor: Some(0) }));
+    assert_eq!(
+        h.read(|r| r.folder_menu.clone()),
+        Some(FolderMenu { dir: src.clone(), at: None, top: false, colors: true, cursor: Some(0) })
+    );
     let row = crate::ui::drawn_bounds("side-src-0").expect("the folder's row");
     let first = crate::ui::drawn_bounds("color-menu-0").expect("the menu's first row");
     assert!(first.top() >= row.bottom() && first.left() > row.left(), "{first:?} is below {row:?}");
@@ -5939,7 +5951,7 @@ fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
     assert_eq!(cursor(&mut h), None);
     assert_eq!(h.read(|r| (r.screen, r.side_cursor.clone())), (Screen::Browse, Some(Scope::Folder(src.clone()))));
     h.keys("c down down down down down down down down down");
-    assert_eq!(cursor(&mut h), Some(Some(ColorMenu::REMOVE_ALL)), "Down stops at the last row");
+    assert_eq!(cursor(&mut h), Some(Some(FolderMenu::REMOVE_ALL)), "Down stops at the last row");
     h.keys("enter");
     assert!(h.wait_for(|r| r.lib.colors_of(&src).is_empty().then_some(())).is_some());
 }
@@ -5973,7 +5985,7 @@ fn a_color_picked_twice_quickly_ends_where_it_started(cx: &mut TestAppContext) {
     let src = h.read(|r| r.lib.sources[0].path.clone());
     h.update(|r, cx| {
         for _ in 0..2 {
-            r.open_color_menu(src.clone(), None, cx);
+            r.open_color_menu(src.clone(), cx);
             r.pick_color_menu_row(0, cx);
         }
         assert!(r.colors_busy(), "busy until the folder is read back");
@@ -6048,10 +6060,86 @@ fn the_colors_menu_follows_its_folder_in_a_scrolled_sidebar(cx: &mut TestAppCont
         (folder, at)
     });
     h.keys("c");
-    assert_eq!(h.read(|r| r.color_menu.clone()).map(|menu| menu.dir), Some(folder));
+    assert_eq!(h.read(|r| r.folder_menu.clone()).map(|menu| menu.dir), Some(folder));
     let row = crate::ui::drawn_bounds(&format!("side-f-0-{at}")).expect("the folder's row");
     let first = crate::ui::drawn_bounds("color-menu-0").expect("the menu's first row");
     assert!(first.top() >= row.bottom() && first.top() - row.bottom() < px(16.0), "{first:?} hangs below {row:?}");
+}
+
+/// The folder menu's first row opens the folder in the file manager, by
+/// click or with the keys.
+#[gpui::test]
+fn the_folder_menu_opens_the_folder_in_the_file_manager(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let right_click = |h: &mut Harness| {
+        let row = crate::ui::drawn_bounds("side-src-0").expect("the folder's row").center();
+        h.cx.simulate_mouse_down(row, gpui::MouseButton::Right, Modifiers::none());
+        h.cx.simulate_mouse_up(row, gpui::MouseButton::Right, Modifiers::none());
+        h.settle();
+    };
+    right_click(&mut h);
+    let open = crate::ui::drawn_bounds("folder-menu-open").expect("the Open row").center();
+    h.cx.simulate_click(open, Modifiers::none());
+    h.settle();
+    assert_eq!(h.cx.opened_path(), Some(src.clone()));
+    assert!(h.read(|r| r.folder_menu.is_none()));
+
+    // Down, Down and Right go into the colors, Left back out, Up and Enter
+    // open the folder.
+    right_click(&mut h);
+    h.keys("down down right");
+    let menu = |h: &mut Harness| h.read(|r| r.folder_menu.as_ref().map(|m| (m.colors, m.cursor)));
+    assert_eq!(menu(&mut h), Some((true, Some(0))));
+    h.keys("left");
+    assert_eq!(menu(&mut h), Some((false, Some(crate::app::FolderMenu::COLOR))));
+    h.keys("up enter");
+    assert!(h.read(|r| r.folder_menu.is_none()));
+    assert_eq!(h.cx.opened_path(), Some(src));
+}
+
+/// A library folder closes and opens like the folders in it, by its arrow
+/// or with Left and Right while the sidebar has the keys. Showing a folder
+/// inside it opens it again.
+#[gpui::test]
+fn a_library_folder_closes_and_opens(cx: &mut TestAppContext) {
+    let dir = TempDir::new("app");
+    let src = library(&dir.0);
+    picture(&src.join("a/p.jpg"), 32, 32, 1);
+    picture(&src.join("b/p.jpg"), 32, 32, 2);
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    let folders = |h: &mut Harness| h.read(|r| r.side_rows().iter().filter(|row| row.depth > 0).count());
+    let all = folders(&mut h);
+    assert!(all >= 2);
+    let arrow = crate::ui::drawn_bounds("side-src-open-0").expect("the library folder's arrow").center();
+    h.cx.simulate_click(arrow, Modifiers::none());
+    h.settle();
+    assert_eq!(folders(&mut h), 0, "closed");
+    assert_eq!(h.read(|r| r.scope.clone()), Scope::All, "the arrow does not show the folder");
+    let arrow = crate::ui::drawn_bounds("side-src-open-0").expect("the arrow stays while closed").center();
+    h.cx.simulate_click(arrow, Modifiers::none());
+    h.settle();
+    assert_eq!(folders(&mut h), all, "open again");
+
+    h.keys("tab");
+    for _ in 0..10 {
+        if h.read(|r| r.side_cursor == Some(Scope::Folder(src.join("a")))) {
+            break;
+        }
+        h.keys("down");
+    }
+    h.keys("left");
+    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Folder(src.clone())), "Left goes up to it");
+    assert_eq!(folders(&mut h), all);
+    h.keys("left");
+    assert_eq!(folders(&mut h), 0, "Left closes it");
+    h.keys("right");
+    assert_eq!(folders(&mut h), all, "Right opens it");
+
+    h.keys("left");
+    h.update(|r, cx| r.set_scope(Scope::Folder(src.join("b")), cx));
+    h.settle();
+    assert_eq!(folders(&mut h), all, "showing a folder in it opens it");
 }
 
 /// A folder that cannot be written keeps its colors, and the status bar

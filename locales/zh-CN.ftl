@@ -31,6 +31,10 @@ color-blue = 蓝色
 color-purple = 紫色
 color-gray = 灰色
 color-remove-all = 全部移除
+folder-color = 颜色
+folder-open-finder = 在访达中打开
+folder-open-explorer = 在文件资源管理器中打开
+folder-open-files = 在文件管理器中打开
 
 tool-sort-path = 按路径
 tool-sort-added = 按添加
