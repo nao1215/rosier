@@ -1,0 +1,7 @@
+# library-light.jpg: the library of library.flow in the light scheme.
+session scheme light
+session sort date
+idle
+move 900 12
+wait 300
+shot library

@@ -2,6 +2,7 @@
 # flows here (see README.md). Times are seconds into each recording.
 
 still library.jpg library-library
+still library-light.jpg library-light-library
 still owls.jpg library-owls crop 0 0 1280 560
 still compare.jpg compare-compare
 still info.jpg info-info
