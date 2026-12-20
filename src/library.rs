@@ -394,24 +394,6 @@ impl SourceIssue {
             _ => None,
         }
     }
-
-    /// The line under the folder in the sidebar.
-    pub fn text(self) -> String {
-        match self {
-            SourceIssue::Missing => crate::i18n::t("source.missing").to_string(),
-            SourceIssue::Unreadable(n) => crate::i18n::tf("source.unreadable", &[("n", n.to_string())]),
-        }
-    }
-
-    /// The note shown when it first happens, naming the folder.
-    pub fn note(self, name: String) -> String {
-        match self {
-            SourceIssue::Missing => crate::i18n::tf("status.source_missing", &[("name", name)]),
-            SourceIssue::Unreadable(n) => {
-                crate::i18n::tf("status.source_unreadable", &[("name", name), ("n", n.to_string())])
-            }
-        }
-    }
 }
 
 impl Library {

@@ -1458,6 +1458,26 @@ fn own_order(scope: &Scope) -> &'static str {
     }
 }
 
+/// What the sidebar and the notes say about a source's issue. It is here,
+/// beside the sidebar, so that `library` keeps no UI strings.
+impl crate::library::SourceIssue {
+    /// The line under the folder in the sidebar.
+    pub fn text(self) -> String {
+        match self {
+            Self::Missing => t("source.missing").to_string(),
+            Self::Unreadable(n) => tf("source.unreadable", &[("n", n.to_string())]),
+        }
+    }
+
+    /// The note shown when it first happens, naming the folder.
+    pub fn note(self, name: String) -> String {
+        match self {
+            Self::Missing => tf("status.source_missing", &[("name", name)]),
+            Self::Unreadable(n) => tf("status.source_unreadable", &[("name", name), ("n", n.to_string())]),
+        }
+    }
+}
+
 #[cfg(test)]
 mod own_order_tests {
     use super::*;

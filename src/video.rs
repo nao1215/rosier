@@ -70,7 +70,7 @@ impl Video {
         start: f64,
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
         let (volume, speed, start_at) = (format!("{volume:.0}"), format!("{speed}"), format!("{start:.1}"));
-        let volume_max = format!("{:.0}", crate::pane::MAX_VOLUME);
+        let volume_max = format!("{:.0}", crate::prefs::MAX_VOLUME);
         let mut opts = vec![
             ("hwdec", crate::mpv::HWDEC_COPY),
             ("mute", if muted { "yes" } else { "no" }),
@@ -229,7 +229,7 @@ impl Video {
     }
 
     pub fn set_volume(&self, volume: f64) {
-        let _ = self.player.set("volume", &format!("{:.0}", volume.clamp(0.0, crate::pane::MAX_VOLUME)));
+        let _ = self.player.set("volume", &format!("{:.0}", volume.clamp(0.0, crate::prefs::MAX_VOLUME)));
     }
 
     /// Playback speed, 1 being normal. The pitch stays as it is.

@@ -40,6 +40,7 @@ mod pane;
 mod pip;
 mod pixels;
 mod pointer;
+mod prefs;
 mod render_images;
 mod session;
 #[cfg(target_os = "linux")]
