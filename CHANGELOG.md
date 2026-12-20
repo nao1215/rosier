@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - rosier closes a comic archive about 15 seconds after it last read from it, unless the viewer shows that comic, so the drive it is on can be ejected. Before, rosier kept the last four archives it opened open until it quit, and the system refused to eject their drive.
+- rosier keeps the page counts of comics in its library and counts only the comics on screen. Before, it read every comic in the library again after each start, which on a large library on a USB drive took about an hour and kept that drive from being ejected.
 
 ## [0.14.0] - 2026-12-20
 

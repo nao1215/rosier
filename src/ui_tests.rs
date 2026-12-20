@@ -1619,7 +1619,67 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
     assert_eq!(h.read(|r| r.panes[0].page), 2);
     assert_eq!(h.read(|r| r.lib.layouts.get(&path).map(|l| l.spread)), Some(false));
     // The tile knows how many pages the book has.
-    assert_eq!(h.wait_for(|r| r.lib.book_pages.get(&path).copied()), Some(5));
+    assert_eq!(h.wait_for(|r| r.lib.find(&path).and_then(|i| r.lib.duration(i))), Some(5.0));
+}
+
+/// A one-pixel page.
+const PAGE: &[u8] = b"P5\n1 1\n255\n\x80";
+
+/// Counted once and kept: each start does not open every book again, which
+/// kept their drives from being ejected.
+#[gpui::test]
+fn a_book_page_count_is_kept_in_the_library(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("kept.cbz");
+    crate::book::tests::zip_of(&path, &[("01.pgm", PAGE), ("02.pgm", PAGE), ("03.pgm", PAGE)]);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert_eq!(h.wait_for(|r| r.lib.find(&path).and_then(|i| r.lib.duration(i))), Some(3.0));
+    let (db_path, id) = h.read(|r| (r.db_path.clone(), r.lib.find(&path).map(|i| r.lib.entries[i].id).unwrap()));
+    let kept = crate::db::watch(&crate::db::open(&db_path).unwrap()).unwrap();
+    assert_eq!(kept.get(&id).and_then(|w| w.duration), Some(3.0));
+}
+
+/// In private mode the tile shows the count, but the library keeps no
+/// record of the books looked at.
+#[gpui::test]
+fn a_book_counted_in_private_mode_is_not_kept(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| r.toggle_private(cx));
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("private.cbz");
+    crate::book::tests::zip_of(&path, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert_eq!(h.wait_for(|r| r.lib.find(&path).and_then(|i| r.lib.duration(i))), Some(2.0));
+    let (db_path, id) = h.read(|r| (r.db_path.clone(), r.lib.find(&path).map(|i| r.lib.entries[i].id).unwrap()));
+    let kept = crate::db::watch(&crate::db::open(&db_path).unwrap()).unwrap();
+    assert_eq!(kept.get(&id).and_then(|w| w.duration), None);
+}
+
+/// Page counts are read for the books on screen, not the whole library.
+#[gpui::test]
+fn only_books_on_screen_are_counted(cx: &mut TestAppContext) {
+    let dir = TempDir::new("books");
+    let src = dir.0.join("Books");
+    std::fs::create_dir_all(&src).unwrap();
+    for k in 0..150 {
+        crate::book::tests::zip_of(&src.join(format!("b{k:03}.cbz")), &[("01.pgm", PAGE)]);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let counted =
+        |r: &Rosier| -> Vec<usize> { (0..r.lib.entries.len()).filter(|&i| r.lib.duration(i).is_some()).collect() };
+    let shown = h.wait_for(|r| {
+        let shown: Vec<usize> = r.thumbs.visible.iter().copied().collect();
+        (!shown.is_empty() && shown.iter().all(|&i| r.lib.duration(i).is_some())).then_some(shown)
+    });
+    let shown = shown.expect("the books on screen get their page count");
+    let counted = h.read(counted);
+    assert!(counted.len() < 150, "{} of 150 counted", counted.len());
+    assert!(counted.iter().all(|i| shown.contains(i)), "only books on screen are counted");
 }
 
 /// A wide page (a spread scanned as one) stands alone, the pages after it
