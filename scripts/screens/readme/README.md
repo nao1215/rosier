@@ -49,7 +49,7 @@ export TMPDIR=~/rosier-bench/readme-out/tmp
 Every flow but library-23k runs over /tmp/Pictures (`setsid -w` keeps the shell waiting for it):
 
 ```sh
-ROSIER_SCREENS_FRAMES=1 ROSIER_SCREENS_LIB=/tmp/Pictures ROSIER_SCREENS_FLOWS=scripts/screens/readme setsid -w scripts/screens/capture.sh target/release/rosier ~/rosier-bench/readme-out/capture library compare info picture-4k tour-library tour-owls video comics comics-vertical slideshow pip library-video motion-photo filmstrip
+ROSIER_SCREENS_FRAMES=1 ROSIER_SCREENS_LIB=/tmp/Pictures ROSIER_SCREENS_FLOWS=scripts/screens/readme setsid -w scripts/screens/capture.sh target/release/rosier ~/rosier-bench/readme-out/capture library library-light compare info picture-4k tour-library tour-owls video comics comics-vertical slideshow pip library-video motion-photo filmstrip
 ```
 
 ```sh
@@ -65,3 +65,11 @@ python3 scripts/screens/readme/cut.py scripts/screens/readme/media.txt ~/rosier-
 ```
 
 Look at every frame before committing: a wrong click, an empty pane or a thumbnail still loading means a flow needs another wait or another unrecorded pass.
+
+## 5. Make the Microsoft Store's files
+
+The same capture makes the Store listing's screenshots (1440x900) and trailer (1920x1080, MP4 through ffmpeg) from [store.txt](store.txt). They are uploaded in Partner Center by hand, so keep them outside the repository:
+
+```sh
+python3 scripts/screens/readme/cut.py scripts/screens/readme/store.txt ~/rosier-bench/readme-out/capture ~/rosier-bench/readme-out/store
+```
