@@ -280,7 +280,7 @@ fn upright_size(data: &[u8]) -> Option<(u32, u32)> {
         image::ImageFormat::WebP => crate::orient::webp_orientation(data),
         _ => 1,
     };
-    Some(if o >= 5 { (h, w) } else { (w, h) })
+    Some(crate::orient::upright_size((w, h), o))
 }
 
 /// The file names of a book, and its pages in spine order if it is an EPUB.
