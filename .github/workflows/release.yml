@@ -311,8 +311,8 @@ jobs:
             app "Rosier.app"
 
             # Not notarized: without this, macOS refuses to open it.
-            postflight do
-              system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{appdir}/Rosier.app"]
+            postflight_steps do
+              run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Rosier.app"]
             end
 
             zap trash: [
