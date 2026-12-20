@@ -240,7 +240,7 @@ cargo install rosier
 <details>
 <summary>Verifying a release</summary>
 
-From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.12.0`):
+From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.13.0`):
 
 ```sh
 sha256sum --ignore-missing --check checksums.txt
@@ -294,7 +294,7 @@ rosier info
 
 ```text
 FIELD            VALUE
-version          0.12.0
+version          0.13.0
 os               linux
 architecture     x86_64
 database         /home/you/.local/share/rosier/rosier.db
@@ -320,6 +320,7 @@ Press `?` in rosier for the keys that work on the screen you are on.
 | PgUp, PgDn | Page up, down, the view with the selection | Previous, next (a screen in vertical scroll); chapters for a video that has them |
 | Home, End | First, last | First, last (top, end in vertical scroll) |
 | Enter | Open (on the first screen: add a folder, then open) | |
+| Tab | Keys to the sidebar or back to the tiles; in the sidebar ↑ ↓ move, → opens, ← closes, Enter shows the folder | |
 | Space | | Play, pause, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the speaker ±5 volume |
 | Ctrl + wheel | Tile size | Zoom; column width in vertical scroll (also Ctrl + −, +) |
