@@ -86,7 +86,8 @@ pub(crate) const JPEG: [&str; 4] = ["jpg", "jpeg", "jpe", "jfif"];
 
 /// The other pictures, which the image crate reads, or rosier itself (SVG
 /// and PSD).
-const STILL: [&str; 9] = ["png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd"];
+const STILL: [&str; 13] =
+    ["png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "tga", "ico", "qoi", "dds"];
 
 /// Books that are never plain archives.
 const BOOK: [&str; 5] = ["cbz", "cbr", "cb7", "cbt", "epub"];

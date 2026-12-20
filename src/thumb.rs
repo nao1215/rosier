@@ -129,10 +129,19 @@ fn resize(src: &impl fast_image_resize::IntoImageView, w: u32, h: u32) -> Result
     Ok(Bgra { width: w, height: h, pixels: dst.into_vec() })
 }
 
-fn decode_generic(data: &[u8]) -> Result<Bgra> {
+/// Decodes a picture the image crate reads. The bytes decide the format,
+/// because files named .jpg are sometimes PNGs and the other way round.
+/// `ext` is the file's extension, used only when the bytes name no format,
+/// as with TGA, which has no signature.
+fn decode_generic(data: &[u8], ext: Option<&str>) -> Result<Bgra> {
     use image::ImageDecoder as _;
-    // Sniff the bytes: files named .jpg are sometimes PNGs and vice versa.
-    let mut decoder = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format()?.into_decoder()?;
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format()?;
+    if reader.format().is_none()
+        && let Some(f) = ext.and_then(image::ImageFormat::from_extension)
+    {
+        reader.set_format(f);
+    }
+    let mut decoder = reader.into_decoder()?;
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut img = image::DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
@@ -355,7 +364,8 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
             return Ok(Decoded { image: a.frames[0].0.clone(), full: a.full, frames: a.frames, more: false });
         }
     }
-    let b = decode_generic(data)?;
+    let ext = crate::media::ext_lower(&e.path);
+    let b = decode_generic(data, ext.as_deref())?;
     let full = (b.width, b.height);
     purpose.still(b, full)
 }
@@ -478,7 +488,7 @@ pub fn header_shape(e: &Entry) -> Option<(u32, u32)> {
     // Formats whose header gives the size; TIFF and WebP are left to their
     // thumbnails. A PNG may carry an Exif orientation (eXIf), turned here as
     // its picture is.
-    if !["png", "apng", "gif", "bmp", "pbm", "pgm", "ppm", "pnm", "pam"].contains(&ext.as_str()) {
+    if !["png", "apng", "gif", "bmp", "pbm", "pgm", "ppm", "pnm", "pam", "qoi", "ico", "dds"].contains(&ext.as_str()) {
         return None;
     }
     use image::ImageDecoder as _;
@@ -788,7 +798,7 @@ mod orientation_tests {
             let path = dir.join(format!("{bits}.tif"));
             fs::write(&path, &data).unwrap();
             // The generated fixture exercises the actual upstream assertion.
-            let error = crate::decoder::guard(&path, || decode_generic(&data)).err().unwrap();
+            let error = crate::decoder::guard(&path, || decode_generic(&data, None)).err().unwrap();
             assert!(error.is::<crate::decoder::DecoderPanic>(), "{error}");
             let e = entry(1, path.to_str().unwrap(), Kind::Image, data.len() as u64, 1);
             for decode in [decode_image, decode_first] {
@@ -849,7 +859,7 @@ mod orientation_tests {
         let next = 4 + u16::from_be_bytes([data[4], data[5]]) as usize;
         data.splice(next..next, [0x12, 0x34]);
         assert!(turbo::dimensions(&data).is_err());
-        let expected = decode_generic(&data).unwrap();
+        let expected = decode_generic(&data, None).unwrap();
         fs::write(&path, &data).unwrap();
         let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
         let b = decode_for_square(&e, 17).unwrap();
@@ -1026,6 +1036,65 @@ mod orientation_tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// A 4x4 DDS of one DXT1 block, every pixel the 5:6:5 colour `c`.
+    fn dxt1_dds(c: u16) -> Vec<u8> {
+        let mut h = Vec::new();
+        h.extend(b"DDS ");
+        // DDS_HEADER, 124 bytes. Flags CAPS, HEIGHT, WIDTH, PIXELFORMAT and
+        // LINEARSIZE. The linear size is 8 bytes, the one block.
+        for v in [124u32, 0x1007 | 0x80000, 4, 4, 8, 0, 0] {
+            h.extend(v.to_le_bytes());
+        }
+        h.extend([0u8; 44]);
+        // DDS_PIXELFORMAT is 32 bytes, with FOURCC, "DXT1" and no masks.
+        h.extend(32u32.to_le_bytes());
+        h.extend(4u32.to_le_bytes());
+        h.extend(b"DXT1");
+        h.extend([0u8; 20]);
+        // Caps TEXTURE, then caps 2 to 4 and the reserved word.
+        h.extend(0x1000u32.to_le_bytes());
+        h.extend([0u8; 16]);
+        // The block has both ends `c` and every index 0.
+        h.extend(c.to_le_bytes());
+        h.extend(c.to_le_bytes());
+        h.extend([0u8; 4]);
+        h
+    }
+
+    #[test]
+    fn tga_ico_qoi_and_dds_pictures_decode() {
+        use image::{ImageFormat, Rgba, RgbaImage};
+        let dir = std::env::temp_dir().join(format!("rosier-more-formats-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // Red then blue, 2 x 1. BGRA comes back, so the first pixel is [0, 0, 255].
+        let mut two = RgbaImage::new(2, 1);
+        two.put_pixel(0, 0, Rgba([255, 0, 0, 255]));
+        two.put_pixel(1, 0, Rgba([0, 0, 255, 255]));
+        let encoded = |f: ImageFormat| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            two.write_to(&mut out, f).unwrap();
+            out.into_inner()
+        };
+        let files = [
+            // TGA has no signature, so only its name says what it is.
+            ("red.tga", encoded(ImageFormat::Tga), (2, 1)),
+            ("red.ico", encoded(ImageFormat::Ico), (2, 1)),
+            ("red.qoi", encoded(ImageFormat::Qoi), (2, 1)),
+            ("red.dds", dxt1_dds(0xF800), (4, 4)),
+        ];
+        for (name, bytes, size) in files {
+            let path = dir.join(name);
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(crate::media::kind_of(&path), Some(Kind::Image), "{name}");
+            let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+            assert!(!e.decoded_by_mpv(), "{name}");
+            let d = decode_image(&e, 100).unwrap();
+            assert_eq!(d.full, size, "{name}");
+            assert_eq!(d.image.pixels[..3], [0, 0, 255], "{name}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn pfm_pictures_decode_through_libmpv() {
         if !crate::mpv::can_load() {
@@ -1052,7 +1121,7 @@ mod orientation_tests {
     /// as the mean difference per channel (0 to 255).
     fn off_reference(b: &Bgra) -> f64 {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let want = decode_generic(&std::fs::read(fixtures.join("still.png")).unwrap()).unwrap();
+        let want = decode_generic(&std::fs::read(fixtures.join("still.png")).unwrap(), None).unwrap();
         assert_eq!((b.width, b.height), (want.width, want.height));
         let sum: u64 = b
             .pixels
@@ -1072,7 +1141,7 @@ mod orientation_tests {
         // the raw file's orientation tag (as cameras record portraits).
         let dir = std::env::temp_dir().join(format!("rosier-formats-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let reference = decode_generic(&std::fs::read(fixtures.join("still.png")).unwrap()).unwrap();
+        let reference = decode_generic(&std::fs::read(fixtures.join("still.png")).unwrap(), None).unwrap();
         let turned = orient::apply(reference, 8);
         let jpeg = turbo::encode(&turned, 95).unwrap();
         let raw = crate::formats::tests::tiff(
