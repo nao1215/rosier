@@ -44,18 +44,34 @@ pub fn change(dir: &Path, change: Change, names: &[String]) -> io::Result<()> {
     // One change at a time: each reads the folder's tags before it writes.
     static CHANGING: Mutex<()> = Mutex::new(());
     let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
-    let tags = match attribute(dir, TAGS)? {
-        Some(data) => tag_list(&data).ok_or_else(|| io::Error::other("its Finder tags are not a list of names"))?,
+    let original = attribute(dir, TAGS)?;
+    let tags = match &original {
+        Some(data) => tag_list(data).ok_or_else(|| io::Error::other("its Finder tags are not a list of names"))?,
         None => match label(dir)? {
             0 => Vec::new(),
             label => vec![format!("{}\n{label}", names[usize::from(label)])],
         },
     };
     let new = tag_list::changed(tags.clone(), change, |color| names[color as usize].clone());
-    if new != tags {
+    let wrote = new != tags;
+    if wrote {
         write_tags(dir, &new)?;
     }
-    set_label(dir, tag_list::label_of(&new))
+    if let Err(e) = set_label(dir, tag_list::label_of(&new)) {
+        // The tags go back as they were, so a save that failed halfway
+        // leaves the folder's colors as they were before it.
+        if wrote {
+            let undone = match &original {
+                Some(data) => set_attribute(dir, TAGS, data),
+                None => remove_attribute(dir, TAGS),
+            };
+            if let Err(undo) = undone {
+                log::warn!("could not put back the Finder tags of {}: {undo}", dir.display());
+            }
+        }
+        return Err(e);
+    }
+    Ok(())
 }
 
 fn c_path(path: &Path) -> io::Result<CString> {

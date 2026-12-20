@@ -76,6 +76,14 @@ impl Rosier {
         rows
     }
 
+    /// Whether the sidebar has a row for the folder `dir`, as side_rows
+    /// lists them, without counting the lists above them.
+    pub(crate) fn side_lists_folder(&self, dir: &Path) -> bool {
+        self.lib.sources.iter().enumerate().any(|(si, src)| {
+            src.path == dir || self.lib.listed_folders(si, &self.open_folders).iter().any(|(_, f)| f.path == dir)
+        })
+    }
+
     /// Opens or closes a sidebar folder with its arrow. Closed, it takes the
     /// keys' cursor from a row inside it, which is no longer listed.
     pub(crate) fn toggle_open_folder(&mut self, dir: &Path) {

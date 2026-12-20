@@ -5953,6 +5953,58 @@ fn color_changes_are_made_in_the_order_asked(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.lib.colors_of(&src) == [Color::Gray, Color::Green]).then_some(())).is_some());
 }
 
+/// A color picked twice before the first pick is read back comes off
+/// again, and rosier counts as busy until the folder is read back.
+#[gpui::test]
+fn a_color_picked_twice_quickly_ends_where_it_started(cx: &mut TestAppContext) {
+    use crate::folder_colors::Color;
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    h.update(|r, cx| {
+        for _ in 0..2 {
+            r.open_color_menu(src.clone(), None, cx);
+            r.pick_color_menu_row(0, cx);
+        }
+        assert!(r.colors_busy(), "busy until the folder is read back");
+    });
+    assert!(h.wait_for(|r| (!r.colors_busy()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.lib.colors_of(&src).to_vec()), Vec::<Color>::new());
+}
+
+/// side_lists_folder says yes to the folders of the sidebar's rows, and no
+/// to a folder in a closed one.
+#[gpui::test]
+fn the_sidebar_lists_the_folders_of_its_rows(cx: &mut TestAppContext) {
+    let dir = TempDir::new("app");
+    let src = library(&dir.0);
+    picture(&src.join("outer/inner/p.jpg"), 32, 32, 1);
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    h.settle();
+    let (src, outer, inner) = h.read(|r| {
+        let src = r.lib.sources[0].path.clone();
+        (src.clone(), src.join("outer"), src.join("outer/inner"))
+    });
+    let rows = |h: &mut Harness| {
+        h.read(|r| {
+            r.side_rows()
+                .into_iter()
+                .filter_map(|row| match row.scope {
+                    Scope::Folder(dir) => Some(dir),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    for folder in rows(&mut h) {
+        assert!(h.read(|r| r.side_lists_folder(&folder)), "{}", folder.display());
+    }
+    assert!(h.read(|r| r.side_lists_folder(&src)));
+    let listed = rows(&mut h);
+    assert_eq!(h.read(|r| r.side_lists_folder(&inner)), listed.contains(&inner));
+    assert_eq!(h.read(|r| r.side_lists_folder(&outer)), listed.contains(&outer));
+    assert!(!h.read(|r| r.side_lists_folder(&src.join("nowhere"))));
+}
+
 /// A folder that comes into the library later shows the colors it has.
 #[gpui::test]
 fn a_folder_new_to_the_library_shows_its_colors(cx: &mut TestAppContext) {

@@ -352,7 +352,7 @@ impl Rosier {
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // A folder that left the sidebar takes its colors menu with it.
         if let Some(menu) = &self.color_menu
-            && !self.side_rows().iter().any(|row| matches!(&row.scope, Scope::Folder(dir) if *dir == menu.dir))
+            && !self.side_lists_folder(&menu.dir)
         {
             self.color_menu = None;
         }
