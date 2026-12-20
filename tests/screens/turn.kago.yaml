@@ -46,7 +46,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: ctrl-r
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: turned
       # The library: a.jpg's tile turned, b.jpg's not.
@@ -62,6 +62,6 @@ scenarios:
       - key: home
       - key: enter
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: after-restart

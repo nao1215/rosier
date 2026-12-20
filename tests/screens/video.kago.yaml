@@ -76,7 +76,7 @@ scenarios:
       - key: esc
       - move: [640, 400]
       - move: [900, 12]
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: question
       - wait: {delay: 300ms}

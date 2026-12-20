@@ -71,7 +71,7 @@ scenarios:
       - move: [905, 14]
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: after-restart
 
@@ -94,7 +94,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: home-after-file-added
 
@@ -151,7 +151,7 @@ scenarios:
       - key: end
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # busy.rest has the pointer rest at once, so the bars go before the shot.
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vertical-end
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

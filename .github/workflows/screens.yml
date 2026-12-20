@@ -78,7 +78,7 @@ jobs:
         run: |
           if [ "${EVENT}" != pull_request ]; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
-          elif git diff --name-only "${BASE}" "${HEAD}" | grep -qE '^(src/|assets/|locales/|Cargo\.(toml|lock)|tests/screens/|scripts/screens/(light-specs|kago-retry)\.sh|\.github/workflows/screens\.yml)'; then
+          elif git diff --name-only "${BASE}" "${HEAD}" | grep -qE '^(src/|assets/|locales/|build\.rs|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|packaging/windows/fetch-libmpv\.sh|tests/screens/|scripts/screens/(light-specs|kago-retry)\.sh|\.github/workflows/screens\.yml)'; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
           else
             echo "code=false" >> "${GITHUB_OUTPUT}"
@@ -146,7 +146,7 @@ jobs:
       # repository's caches may take.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: release-test
+          shared-key: release-test-2
           save-if: false
 
       # The build runs in the background while kago, mpv and the display
@@ -155,7 +155,7 @@ jobs:
       - name: Start the build
         run: |
           # shellcheck disable=SC2016 # the inner bash expands them
-          nohup bash -c 'cargo build --release --locked --features devtools,vendored-turbojpeg > "${RUNNER_TEMP}/build.log" 2>&1; echo $? > "${RUNNER_TEMP}/build.status"' > /dev/null 2>&1 &
+          nohup bash -c 'cargo build --release --locked --features devtools,vendored-turbojpeg > "${RUNNER_TEMP}/build.log" 2>&1; echo $? > "${RUNNER_TEMP}/build.status.tmp"; mv "${RUNNER_TEMP}/build.status.tmp" "${RUNNER_TEMP}/build.status"' > /dev/null 2>&1 &
           echo $! > "${RUNNER_TEMP}/build.pid"
 
       # kago and its headless compositor (labwc, Xwayland, lavapipe). Noto CJK:
@@ -357,6 +357,16 @@ jobs:
         with:
           name: screens-${{ matrix.display }}-${{ matrix.shard }}
           path: screens
+          if-no-files-found: ignore
+
+      # Each scenario's and step's time, kept after a pass too, so the specs
+      # can be split over the shards by what they take on each system.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.approve && !cancelled() }}
+        with:
+          name: screens-times-${{ matrix.display }}-${{ matrix.shard }}
+          path: screens/report.json
+          retention-days: 14
           if-no-files-found: ignore
 
   # The check the branch rule requires (see rust.yml).
