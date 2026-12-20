@@ -14,6 +14,15 @@ use crate::thumbpool::Job;
 /// Memory budget for decoded thumbnails held for the grid.
 const BUDGET_BYTES: usize = 320 << 20;
 
+/// The tiles a frame asks thumbnails for, nearest first, and the size and
+/// epoch they are for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ask {
+    pub tiles: Vec<usize>,
+    pub side: u32,
+    pub epoch: u64,
+}
+
 pub struct ThumbCache<T> {
     images: HashMap<usize, T>,
     /// Insertion order, oldest first, for eviction.
@@ -137,13 +146,19 @@ impl<T> ThumbCache<T> {
         gone
     }
 
-    /// The work for this frame's wanted tiles, nearest first.
-    pub fn jobs(&mut self, entries: &[Entry]) -> Vec<Job> {
-        let jobs: Vec<Job> = self
-            .wanted
+    /// What this frame asks the workers for: the wanted tiles that still
+    /// need a thumbnail, nearest first, with the size and epoch they are
+    /// for. Two frames with the same ask need no new jobs.
+    pub fn ask(&self) -> Ask {
+        Ask { tiles: self.wanted.iter().copied().filter(|&i| self.needs(i)).collect(), side: self.side, epoch: self.epoch }
+    }
+
+    /// The work for `ask`, nearest first.
+    pub fn jobs(&mut self, ask: &Ask, entries: &[Entry]) -> Vec<Job> {
+        let jobs: Vec<Job> = ask
+            .tiles
             .iter()
-            .filter(|&&i| self.needs(i))
-            .filter_map(|&i| Some(Job { i, entry: entries.get(i)?.clone(), side: self.side, epoch: self.epoch }))
+            .filter_map(|&i| Some(Job { i, entry: entries.get(i)?.clone(), side: ask.side, epoch: ask.epoch }))
             .collect();
         self.pending = jobs.len();
         jobs
@@ -208,6 +223,30 @@ mod tests {
         (0..n).map(|i| entry(i as i64, &format!("/x/{i}.jpg"), Kind::Image, 1, 1)).collect()
     }
 
+    fn make_jobs(c: &mut ThumbCache<u32>, e: &[Entry]) -> Vec<Job> {
+        let ask = c.ask();
+        c.jobs(&ask, e)
+    }
+
+    #[test]
+    fn the_same_ask_twice_is_equal_and_a_finished_tile_changes_it() {
+        let mut c: ThumbCache<u32> = ThumbCache::new();
+        let e = entries(3);
+        c.saw(1);
+        c.saw(2);
+        let first = c.ask();
+        c.begin_frame();
+        c.saw(1);
+        c.saw(2);
+        assert_eq!(c.ask(), first, "an unchanged frame asks for the same");
+        let job = make_jobs(&mut c, &e).remove(0);
+        c.finish(job.i, job.side, job.epoch, Some(1));
+        assert_eq!(c.ask().tiles, vec![2], "a made tile drops out");
+        c.clear();
+        c.saw(2);
+        assert_ne!(c.ask().epoch, first.epoch, "emptying the cache makes a new ask");
+    }
+
     #[test]
     fn wanted_tiles_become_jobs_until_done_or_failed() {
         let mut c: ThumbCache<u32> = ThumbCache::new();
@@ -215,7 +254,7 @@ mod tests {
         for i in [2, 0, 3] {
             c.saw(i);
         }
-        let jobs = c.jobs(&e);
+        let jobs = make_jobs(&mut c, &e);
         assert_eq!(jobs.iter().map(|j| j.i).collect::<Vec<_>>(), vec![2, 0, 3]);
         assert_eq!(c.pending, 3);
         assert_eq!(c.finish(2, jobs[0].side, jobs[0].epoch, Some(7)), (true, vec![]));
@@ -228,19 +267,19 @@ mod tests {
         for i in [2, 0, 3] {
             c.saw(i);
         }
-        assert_eq!(c.jobs(&e).iter().map(|j| j.i).collect::<Vec<_>>(), vec![3]);
+        assert_eq!(make_jobs(&mut c, &e).iter().map(|j| j.i).collect::<Vec<_>>(), vec![3]);
     }
 
     #[test]
     fn late_results_from_an_old_size_or_list_are_dropped() {
         let mut c: ThumbCache<u32> = ThumbCache::new();
         c.saw(0);
-        let job = c.jobs(&entries(1)).remove(0);
+        let job = make_jobs(&mut c, &entries(1)).remove(0);
         assert!(c.set_side(512).is_empty());
         assert_eq!(c.finish(0, job.side, job.epoch, Some(1)), (false, vec![]));
         let job = {
             c.saw(0);
-            c.jobs(&entries(1)).remove(0)
+            make_jobs(&mut c, &entries(1)).remove(0)
         };
         assert_eq!(job.side, 512);
         assert!(c.finish(0, job.side, job.epoch, Some(1)).0);
@@ -257,7 +296,7 @@ mod tests {
         let e = entries(2);
         c.saw(0);
         c.saw(1);
-        for j in c.jobs(&e) {
+        for j in make_jobs(&mut c, &e) {
             c.finish(j.i, j.side, j.epoch, Some(j.i as u32));
         }
         // Only tile 0 is on screen when the size changes.
@@ -267,13 +306,13 @@ mod tests {
         assert_eq!(c.get(0), Some(&0), "on screen: kept meanwhile");
         c.begin_frame();
         c.saw(0);
-        let job = c.jobs(&e).remove(0);
+        let job = make_jobs(&mut c, &e).remove(0);
         assert_eq!((job.i, job.side), (0, 768), "and asked for again at the new size");
         assert_eq!(c.finish(0, job.side, job.epoch, Some(9)), (true, vec![0]), "the old one is handed back");
         assert_eq!(c.get(0), Some(&9));
         c.begin_frame();
         c.saw(0);
-        assert!(c.jobs(&e).is_empty());
+        assert!(make_jobs(&mut c, &e).is_empty());
     }
 
     #[test]
@@ -283,7 +322,7 @@ mod tests {
         for i in 0..3 {
             c.saw(i);
         }
-        let jobs = c.jobs(&e);
+        let jobs = make_jobs(&mut c, &e);
         c.finish(0, jobs[0].side, jobs[0].epoch, Some(10));
         c.finish(1, jobs[1].side, jobs[1].epoch, Some(11));
         c.finish(2, jobs[2].side, jobs[2].epoch, None);
