@@ -65,7 +65,7 @@ More from the same machine:
 | 23,112 photos, in real time | Your whole library, transparency shown |
 |:--|:--|
 | ![rosier scrolling through 23,112 photos, jumping to the end, resizing the tiles and zooming into a photo](docs/images/library-23k.webp) | ![The library sorted by date modified: flowers with transparent backgrounds over a checkerboard, portraits, owls, turtles and the sea](docs/images/library.jpg) |
-| Comics: CBZ, CBR, CB7, PDF and picture EPUB, two pages side by side (a wide page alone, or split in two), bookmarks, on to the next volume, margins cropped | Two photos compared, zoomed and panned together |
+| Comics: CBZ, CBR, CB7, CBT, PDF and picture EPUB, two pages side by side (a wide page alone, or split in two), bookmarks, on to the next volume, margins cropped | Two photos compared, zoomed and panned together |
 | ![A shelf of Pepper&Carrot episodes with their page counts; one opens at its cover, then turns two pages at a time](docs/images/comics.webp) | ![Two owls side by side in two panes](docs/images/compare.jpg) |
 | A 4K picture | Zoomed in, pixels stay crisp |
 | ![A 4K illustration of a woman on a street of old Japanese houses under cherry blossoms](docs/images/picture-4k.jpg) | ![The same picture zoomed into her face](docs/images/picture-4k-zoomed.jpg) |
@@ -84,7 +84,7 @@ More from the same machine:
 |:--|:--|
 | Panes | 1, 2 or 4, each with its own folder, slideshow, shuffle, sound and mute; fit, fill, stretch or actual size; zoom and pan in sync on request |
 | Pictures | JPEG (also .jfif, .jpe), PNG (also .apng), GIF and WebP, animated or not; BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, Netpbm (PBM, PGM, PPM, PNM, PAM, PFM), camera RAW (CR2, NEF, ARW, DNG: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant. AVIF, HEIC and JPEG XL are read through libmpv, as videos are. HDR pictures (PQ, HLG) are tone-mapped. The info panel shows the histogram and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI); O marks clipped highlights and shadows |
-| Books | Comic archives (ZIP, CBZ, RAR, CBR, 7z, CB7, also volumes kept in one archive), picture EPUBs and PDFs, with JPEG, PNG, GIF, WebP, BMP or TIFF (.tif) pages: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too |
+| Books | Comic archives (ZIP, CBZ, RAR, CBR, 7z, CB7, TAR, CBT, also volumes kept in one archive), picture EPUBs and PDFs, with JPEG, PNG, GIF, WebP, BMP or TIFF (.tif) pages: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too |
 | Video | MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters; volume up to 150% for quiet videos |
 | 360° and VR180 | 360° and 180° pictures and videos, looked around in on a flat screen: drag to turn, Ctrl + wheel to see closer. 3D files (side by side, top and bottom) show one eye. Photo Sphere pictures and videos named for VR players (`_180_LR`, `_360_TB`) open this way; V switches |
 | Picks up where you left off | Panes, library view, where you stopped in each video, and the page you reached in each book (Continue watching; near the start or the end, it starts over) |
@@ -240,7 +240,7 @@ cargo install rosier
 <details>
 <summary>Verifying a release</summary>
 
-From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.12.0`):
+From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.13.0`):
 
 ```sh
 sha256sum --ignore-missing --check checksums.txt
@@ -294,7 +294,7 @@ rosier info
 
 ```text
 FIELD            VALUE
-version          0.12.0
+version          0.13.0
 os               linux
 architecture     x86_64
 database         /home/you/.local/share/rosier/rosier.db
@@ -320,6 +320,7 @@ Press `?` in rosier for the keys that work on the screen you are on.
 | PgUp, PgDn | Page up, down, the view with the selection | Previous, next (a screen in vertical scroll); chapters for a video that has them |
 | Home, End | First, last | First, last (top, end in vertical scroll) |
 | Enter | Open (on the first screen: add a folder, then open) | |
+| Tab | Keys to the sidebar or back to the tiles; in the sidebar ↑ ↓ move, → opens, ← closes, Enter shows the folder | |
 | Space | | Play, pause, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the speaker ±5 volume |
 | Ctrl + wheel | Tile size | Zoom; column width in vertical scroll (also Ctrl + −, +) |

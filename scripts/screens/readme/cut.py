@@ -5,23 +5,28 @@ Usage: cut.py <spec> <capture out dir> <dest dir> [name...]
 The spec (media.txt here) lists each picture, one step per line ('#' starts
 a comment):
 
-  still <file> <shot> [crop x y w h] [quality q]
-      <capture out>/<shot>.png, cropped, saved as <file> (.jpg or .webp)
-  anim <file> [width w] [crop x y w h] [quality q]
-      starts an animation; the cut lines after it make it, in order
+  still <file> <shot> [crop x y w h] [width w] [canvas w h] [quality q]
+      <capture out>/<shot>.png, cropped, saved as <file> (.jpg, .png or .webp)
+  anim <file> [width w] [crop x y w h] [canvas w h] [quality q]
+      starts an animation (.webp, or .mp4 through ffmpeg); the cut lines
+      after it make it, in order
   cut <recording> <from s> <to s|end> [caption...]
       the part of <capture out>/<recording>.frames (capture.sh with
       ROSIER_SCREENS_FRAMES=1) between the two times, each frame shown for
       as long as it was on screen; the caption, if any, is drawn in the
       bottom-left corner
 
+canvas centers the picture on a dark background of that size, as the
+Microsoft Store wants its screenshots (store.txt).
+
 Only whole frames are cut and nothing is sped up: an animation plays at the
 speed it was recorded. With names, only those files are made.
 """
-import os, sys
+import os, subprocess, sys, tempfile
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 FONT = "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
+BACKGROUND = (16, 16, 18)
 
 
 def frames_of(rec):
@@ -42,13 +47,39 @@ def caption(im, text):
     d.text((left + pad - x0, top + pad - y0), text, font=font, fill=(255, 255, 255, 255))
 
 
-def shape(im, crop, width):
+def shape(im, crop, width, canvas=None):
     if crop:
         x, y, w, h = crop
         im = im.crop((x, y, x + w, y + h))
     if width and im.width != width:
         im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
+    if canvas:
+        cw, ch = canvas
+        if im.width > cw or im.height > ch:
+            sys.exit(f"{im.width}x{im.height} does not fit a {cw}x{ch} canvas")
+        back = Image.new("RGB", canvas, BACKGROUND)
+        back.paste(im, ((cw - im.width) // 2, (ch - im.height) // 2))
+        im = back
     return im
+
+
+def save_mp4(dest, frames, durs):
+    """Frames shown for durs ms each, as H.264 that the Store and players take."""
+    with tempfile.TemporaryDirectory() as tmp:
+        lines = []
+        for i, (im, d) in enumerate(zip(frames, durs)):
+            # Names relative to the listing, so no quote in TMPDIR reaches it.
+            name = f"{i:06d}.png"
+            im.save(os.path.join(tmp, name))
+            lines += [f"file '{name}'", f"duration {d / 1000:.3f}"]
+        # The concat demuxer drops the last duration without the file again.
+        lines.append(f"file '{name}'")
+        listing = os.path.join(tmp, "list.txt")
+        with open(listing, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing,
+                        "-t", f"{sum(durs) / 1000:.3f}", "-vf", "fps=30,pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
+                        "-movflags", "+faststart", dest], check=True)
 
 
 def make_anim(dest, opts, cuts, src):
@@ -64,13 +95,17 @@ def make_anim(dest, opts, cuts, src):
             im = shape(Image.open(path).convert("RGB"), opts.get("crop"), opts.get("width"))
             if text:
                 caption(im, text)
+            im = shape(im, None, None, opts.get("canvas"))
             if frames and ImageChops.difference(frames[-1], im).getbbox() is None:
                 durs[-1] += hi - lo
                 continue
             frames.append(im)
             durs.append(hi - lo)
-    frames[0].save(dest, save_all=True, append_images=frames[1:], duration=[round(d) for d in durs], loop=0,
-                   quality=opts.get("quality", 70), method=6)
+    if dest.endswith(".mp4"):
+        save_mp4(dest, frames, durs)
+    else:
+        frames[0].save(dest, save_all=True, append_images=frames[1:], duration=[round(d) for d in durs], loop=0,
+                       quality=opts.get("quality", 70), method=6)
     return f"{frames[0].width}x{frames[0].height}, {len(frames)} frames, {sum(durs) / 1000:.1f} s"
 
 
@@ -80,6 +115,9 @@ def opts_of(words):
         if words[i] == "crop":
             o["crop"] = tuple(int(v) for v in words[i + 1:i + 5])
             i += 5
+        elif words[i] == "canvas":
+            o["canvas"] = (int(words[i + 1]), int(words[i + 2]))
+            i += 3
         else:
             o[words[i]] = int(words[i + 1])
             i += 2
@@ -109,9 +147,12 @@ def main():
             continue
         dest = os.path.join(out, name)
         if kind == "still":
-            im = shape(Image.open(os.path.join(src, shot + ".png")).convert("RGB"), opts.get("crop"), opts.get("width"))
+            im = shape(Image.open(os.path.join(src, shot + ".png")).convert("RGB"), opts.get("crop"), opts.get("width"),
+                       opts.get("canvas"))
             if name.endswith(".jpg"):
                 im.save(dest, quality=opts.get("quality", 88), optimize=True, progressive=True)
+            elif name.endswith(".png"):
+                im.save(dest, optimize=True)
             else:
                 im.save(dest, quality=opts.get("quality", 80), method=6)
             print(f"{name}: {im.width}x{im.height}", flush=True)

@@ -1,0 +1,23 @@
+# The Microsoft Store listing's screenshots and trailer, made by cut.py from
+# the same capture as media.txt (see README.md). Screenshots are 1440x900 and
+# the trailer 1920x1080, with the window centered on a dark background.
+
+still library.png library-library canvas 1440 900
+still library-light.png library-light-library canvas 1440 900
+# Comics two pages at a time and as one scrolling column, taken from
+# frames of the README's comic recordings.
+still comics-spread.png comics-read.frames/000006 canvas 1440 900
+still comics-vertical.png comics-vertical-scroll.frames/000002 canvas 1440 900
+# Four slideshows in the picture-in-picture pane over the library.
+still pip.png slideshow-pip.frames/000008 canvas 1440 900
+still compare.png compare-compare canvas 1440 900
+still info.png info-info canvas 1440 900
+still picture-4k.png picture-4k-whole canvas 1440 900
+
+anim trailer.mp4 width 1600 canvas 1920 1080
+cut tour-library-browse 0.5 7.0 Browse the library
+cut tour-owls-steps 0.8 9.8 Step through photos, zoom in
+cut video-play 0.3 6.8 Play videos
+cut comics-read 1.0 7.6 Read comics, two pages at a time
+cut slideshow-four 2.0 10.5 Four slideshows at once
+cut slideshow-pip 0 7.5 Picture in picture over the library

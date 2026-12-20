@@ -252,8 +252,14 @@ jobs:
 
       # One scenario at a time, as on a desktop: the timed steps (tooltips,
       # the controls fading) do not share the CPU with another rosier.
+      # On macOS since gpui 0.3, input sometimes changes nothing and a
+      # different scenario fails each run (#284), so a macOS failure only
+      # warns and uploads its images. Make it count again once a gpui
+      # release has the Metal drawable fix (zed-industries/gpui#728).
       - name: Compare with the approved images
+        id: compare
         if: ${{ !inputs.approve }}
+        continue-on-error: ${{ matrix.display == 'macos' }}
         env:
           SPECS: ${{ steps.specs.outputs.paths }}
           DISPLAY_KIND: ${{ matrix.display }}
@@ -272,6 +278,12 @@ jobs:
           status=0
           kago run "${args[@]}" --artifacts-dir screens "${specs[@]}" || status=$?
           bash scripts/screens/kago-retry.sh screens "${status}" run "${args[@]}" -- "${specs[@]}"
+
+      - name: Report the macOS failure (#284)
+        if: ${{ steps.compare.outcome == 'failure' }}
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: echo "::warning::macOS screenshots differ (#284); see the screens-macos-${SHARD} artifact"
 
       - name: Approve new images
         if: ${{ inputs.approve }}
@@ -314,7 +326,7 @@ jobs:
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ failure() }}
+        if: ${{ failure() || steps.compare.outcome == 'failure' }}
         with:
           name: screens-${{ matrix.display }}-${{ matrix.shard }}
           path: screens

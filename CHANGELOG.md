@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- rosier reads TAR (CBT) comic archives as books, as it reads CBZ, CBR and CB7.
+
+### Fixed
+
+- On Linux with no GPU (no render node in `/dev/dri`) and with libEGL installed, rosier draws with GL instead of Mesa's software Vulkan. Under software Vulkan the window stayed black on a bare X server such as Xvfb. Setting `VK_ICD_FILENAMES` or `VK_DRIVER_FILES` keeps Vulkan.
+
+## [0.13.0] - 2026-12-20
+
+### Added
+
 - The library, the first screen and the dialogs follow the system's light or dark appearance, and switch when it changes. The light scheme is frosted white glass with dark text over the same wash of the selected picture, which shows around the panels and under the title bar. The viewer, picture-in-picture and the marks drawn over pictures (hearts, ribbons, progress, captions) stay dark. The appearance button in the library's status bar goes from following the system (a monitor) to light (a sun) and dark (a moon), then back. rosier keeps a light or dark choice through restarts and when the system later turns light or dark. On Linux, a desktop that states no preference keeps rosier dark.
 - The sidebar can be made wider or narrower by dragging the gap between it and the tiles. rosier remembers the width. A narrow window takes the extra width back first, so the tiles keep room. Dragged well past its narrowest and let go, the sidebar closes as its button closes it, and it opens again at the width it had. At its narrowest the Add folder label shortens so the two buttons after it stay inside.
 - The sidebar lists folders at every depth, not only those directly in a library folder. A folder with subfolders has an arrow that shows or hides them. When rosier starts on a folder from the last session, or you drop a folder that is already in the library, the folders above it open so that it shows in the sidebar.
@@ -15,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab moves the keys from the tiles to the sidebar and back. There Up and Down move, Right opens a folder or goes into it, Left closes it or goes up to the folder above, and Enter shows the folder.
 - Each folder name in the status bar opens that folder on a click, so you can go back up from a subfolder.
 - In a folder, a button in the status bar shows only the files directly in it, without those in its subfolders. The choice lasts until you open another folder or list, or quit.
+
+### Changed
+
+- Large libraries load faster, and turning the pages of a PDF takes about a third of the time it did. Sorting 24,000 paths took 17 ms instead of 56 ms, and the next PDF page at 1920 px took 9 ms instead of 29 ms. Square thumbnails no longer copy the middle of the picture before shrinking it.
 
 ### Fixed
 
@@ -466,7 +480,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/nao1215/rosier/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/nao1215/rosier/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/nao1215/rosier/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/nao1215/rosier/compare/v0.10.1...v0.10.2

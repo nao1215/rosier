@@ -15,6 +15,7 @@
 #
 # A flow is one step per line ('#' starts a comment):
 #   session <line>      a line of the session file rosier starts from
+#                       ("session scheme light" draws the light scheme)
 #   onboarding          start with no folders (the first screen)
 #   key <keys>          xdotool key names, e.g. Right, Return, ctrl+b, question
 #   click <x> <y>       a left click at window pixels (x, y)
@@ -119,6 +120,9 @@ for flow in "${flows[@]}"; do
   mkdir -p "$home/data" "$home/cache"
   busy="$home/busy"
   grep -E '^session ' "$file" | sed -e 's/^session //' -e "s|@LIB@|$lib|g" > "$home/data/session" || true
+  # Dark unless the flow picks the light scheme, whatever the desktop says.
+  appearance=dark
+  if grep -qx 'session scheme light' "$file"; then appearance=light; fi
   if ! grep -qx onboarding "$file"; then
     ROSIER_DB="$home/data/rosier.db" "$bin" index "$lib" > /dev/null
   fi
@@ -126,7 +130,7 @@ for flow in "${flows[@]}"; do
     LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 LANGUAGE=en \
     HOME="$home" XDG_DATA_HOME="$home/share" XDG_CONFIG_HOME="$home/config" \
     XDG_CACHE_HOME="$home/cache" ROSIER_DB="$home/data/rosier.db" ROSIER_BUSY_FILE="$busy" \
-    ROSIER_SERIAL_THUMBS=1 ROSIER_NO_BACKDROP=1 ROSIER_APPEARANCE=dark \
+    ROSIER_SERIAL_THUMBS=1 ROSIER_NO_BACKDROP=1 ROSIER_APPEARANCE="$appearance" \
     "$bin" > "$home/rosier.log" 2>&1 &
   pid=$!
   # The window takes input once it has been clicked; the title bar is safe.

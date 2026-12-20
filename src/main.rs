@@ -41,6 +41,8 @@ mod pixels;
 mod pointer;
 mod render_images;
 mod session;
+#[cfg(target_os = "linux")]
+mod software_gl;
 mod sphere;
 mod strip;
 #[cfg(test)]
@@ -202,6 +204,8 @@ fn main() -> std::process::ExitCode {
         };
     }
     env_logger::init();
+    #[cfg(target_os = "linux")]
+    software_gl::prefer_gl_without_gpu();
     // Argument errors in JSON mode still produce one JSON value.
     let json = matches!(args.first().and_then(|s| s.to_str()), Some("list" | "scan" | "info"))
         && args.iter().skip(1).take_while(|s| *s != "--").any(|s| s == "--json");

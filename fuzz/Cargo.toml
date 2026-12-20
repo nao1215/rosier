@@ -13,9 +13,9 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 anyhow = "1.0.105"
 image = "0.25.10"
-resvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts"] }
+resvg = { version = "0.51.0", default-features = false, features = ["text", "system-fonts"] }
 libwebp-sys = "0.14"
-moxcms = "0.8"
+moxcms = "0.9"
 
 [lib]
 path = "src/lib.rs"

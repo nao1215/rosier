@@ -26,7 +26,7 @@ ROSIER_BIN=$PWD/target/release/rosier ROSIER_APPEARANCE=dark kago run tests/scre
 
 Each scenario indexes `tests/screens/library` into its own database and starts from an empty or a written session. A failing shot leaves its actual, approved and diff images under `.kago/`.
 
-On the CI, when kago fails, `scripts/screens/kago-retry.sh` reads its report. When every scenario that went wrong stopped on a runner fault (KGO4005, the window never took its size, or KGO4002 with Windows' "assumed buffer larger than it is" error), it runs their specs once more, with the traces under `screens/retry/`. Any other error, or a shot that differs, fails the run.
+On the CI, when kago fails, `scripts/screens/kago-retry.sh` reads its report. When every scenario that went wrong stopped on a runner fault (KGO4005, the window never took its size, or KGO4002 with Windows' "assumed buffer larger than it is" error), it runs their specs once more, with the traces under `screens/retry/`. Any other error, or a shot that differs, fails the run. On macOS it only warns and uploads the images, until gpui has the fix for #284.
 
 The scenarios that show the library, the first screen or a dialog also run in the light scheme. `tests/screens/light.txt` names them, and `scripts/screens/light-specs.sh` writes a `<spec>.light.kago.yaml` copy of each spec with only those scenarios, renamed `<scenario>-light`, and `ROSIER_APPEARANCE=light`. The CI runs the copies with the specs. To run one locally:
 
