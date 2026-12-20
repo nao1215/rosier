@@ -1115,6 +1115,17 @@ fn split_layouts_and_picking_panes(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.split(), r.panes.len(), r.focused)), (1, 1, 0));
 }
 
+#[cfg(feature = "devtools")]
+#[gpui::test]
+fn sharpening_an_empty_pane_leaves_it_settled(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("enter");
+    h.keys("4");
+    assert!(h.read(|r| r.panes[1].source.is_none()));
+    h.update(|r, cx| r.sharpen(1, 4000, cx));
+    assert!(!h.read(|r| crate::optrace::sharpening(&r.panes[1])), "no picture, so nothing to wait for");
+}
+
 #[gpui::test]
 fn help_sidebar_and_language(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

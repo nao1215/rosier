@@ -1145,11 +1145,11 @@ impl Rosier {
     }
 
     pub(crate) fn sharpen(&mut self, ix: usize, need: u32, cx: &mut Context<Self>) {
-        #[cfg(feature = "devtools")]
-        crate::optrace::sharpen_started(&mut self.panes[ix]);
         let p = &self.panes[ix];
         let Some(i) = p.current() else { return };
         let generation = p.generation;
+        #[cfg(feature = "devtools")]
+        crate::optrace::sharpen_started(&mut self.panes[ix]);
         let entry = self.lib.entries[i].clone();
         // In book view the pages on screen are decoded again, side by side.
         let pages = self.book_view(ix);
