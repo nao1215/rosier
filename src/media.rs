@@ -262,8 +262,35 @@ fn scan_with_metadata(
 
 /// Compares paths the way people count: "clip_2" before "clip_10".
 pub fn natural_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
     let (a, b) = (a.as_os_str().as_encoded_bytes(), b.as_os_str().as_encoded_bytes());
+    let skip = natural_prefix(a, b);
+    natural_bytes(&a[skip..], &b[skip..])
+}
+
+/// Skip equal bytes a word at a time, keeping a whole number for comparison.
+fn natural_prefix(a: &[u8], b: &[u8]) -> usize {
+    let mut n = 0;
+    for (left, right) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0) {
+        if left != right {
+            break;
+        }
+        n += 8;
+    }
+    if a.get(n).is_some_and(u8::is_ascii_digit) || b.get(n).is_some_and(u8::is_ascii_digit) {
+        while n > 0 && a[n - 1].is_ascii_digit() {
+            n -= 1;
+        }
+    }
+    n
+}
+
+#[cfg(test)]
+std::thread_local! { static COMPARED_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+fn natural_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
+    #[cfg(test)]
+    COMPARED_BYTES.set(a.len());
+    use std::cmp::Ordering;
     let (mut i, mut j) = (0, 0);
     while i < a.len() && j < b.len() {
         if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
@@ -430,6 +457,30 @@ mod tests {
         // The user can still add the folder itself.
         assert_eq!(super::scan_skipping(&cache, std::slice::from_ref(&cache)).entries.len(), 1);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn shared_prefix_preserves_natural_order() {
+        let tails = ["", "2", "02", "0002", "10", "20", "2a", "2A", "x", "X", "/0", ".jpg"];
+        for padding in 0..32 {
+            for digits in ["", "0", "009", "12345678901234567890"] {
+                let prefix = format!("photos/{}{}", "p".repeat(padding), digits);
+                for left in tails {
+                    for right in tails {
+                        let a = format!("{prefix}{left}");
+                        let b = format!("{prefix}{right}");
+                        assert_eq!(
+                            natural_cmp(Path::new(&a), Path::new(&b)),
+                            super::natural_bytes(a.as_bytes(), b.as_bytes()),
+                            "{a} and {b}"
+                        );
+                    }
+                }
+            }
+        }
+        let left = Path::new("Pictures/Album 12/a.jpg");
+        assert_eq!(natural_cmp(left, Path::new("Pictures/Album 12/b.jpg")), Less);
+        assert!(super::COMPARED_BYTES.get() <= left.as_os_str().len() - 8);
     }
 
     #[test]
