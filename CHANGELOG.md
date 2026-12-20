@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-20
+
 ### Added
 
 - The library, the first screen and the dialogs follow the system's light or dark appearance, and switch when it changes. The light scheme is frosted white glass with dark text over the same wash of the selected picture, which shows around the panels and under the title bar. The viewer, picture-in-picture and the marks drawn over pictures (hearts, ribbons, progress, captions) stay dark. The appearance button in the library's status bar goes from following the system (a monitor) to light (a sun) and dark (a moon), then back. rosier keeps a light or dark choice through restarts and when the system later turns light or dark. On Linux, a desktop that states no preference keeps rosier dark.
@@ -470,7 +472,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/nao1215/rosier/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/nao1215/rosier/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/nao1215/rosier/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/nao1215/rosier/compare/v0.10.1...v0.10.2
