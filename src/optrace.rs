@@ -199,6 +199,11 @@ pub fn decoded(r: &mut Rosier, ix: usize, ready: &Ready) {
     p.trace.complete = ready.complete;
     p.trace.long = ready.long;
 }
+/// Whether pane `p` is decoding its picture again at a larger size.
+pub fn sharpening(p: &Pane) -> bool {
+    p.trace.sharpening != 0
+}
+
 pub fn sharpen_started(p: &mut Pane) {
     p.trace.sharpening += 1;
 }
