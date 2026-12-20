@@ -216,9 +216,13 @@ jobs:
           docker run --rm -e TAG -e ARCH -e "APK_SIGNING_KEY_FILE=${sign}" -v "${keydir}:/key:ro" \
             -e CARGO_PROFILE_RELEASE_LTO -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS \
             -v "${PWD}:/src" -w /src "${IMAGE}" sh -euc '
-            apk add -q rust cargo build-base cmake nasm pkgconf perl binutils git \
+            apk add -q rustup build-base cmake nasm pkgconf perl binutils git \
               libxkbcommon-dev wayland-dev vulkan-loader-dev fontconfig-dev freetype-dev \
               libx11-dev libxcb-dev alsa-lib-dev zstd-dev linux-headers
+            # Alpine'"'"'s own rust is older than gpui 0.3 needs. rustup builds
+            # with rust-toolchain.toml'"'"'s version, as the other jobs do.
+            rustup-init -y -q --profile minimal --default-toolchain none
+            . "$HOME/.cargo/env"
             RUSTFLAGS="-C target-feature=-crt-static" TURBOJPEG_SOURCE=vendor TURBOJPEG_STATIC=1 \
               cargo build --release --locked --features vendored-turbojpeg
             packaging/third-party-licenses.sh
