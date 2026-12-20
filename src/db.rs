@@ -588,13 +588,25 @@ pub fn set_bookmark(conn: &Connection, path: &Path, page: usize, on: bool) -> Re
     Ok(())
 }
 
+/// Pages of a book the user set alone in a spread. The pairs after each one
+/// move by a page, for a book whose pairs came out of step, as after a
+/// missing or doubled page. They hold only for the file of this size and
+/// modification time, because another file under that name has other pages.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BookShift {
+    pub size: u64,
+    pub mtime: u64,
+    pub mtime_ns: u32,
+    pub pages: std::collections::BTreeSet<usize>,
+}
+
 /// The pages each book has set alone, with the size and modification time
 /// of the file they were set for.
-pub fn shifts(conn: &Connection) -> Result<HashMap<PathBuf, crate::library::BookShift>> {
+pub fn shifts(conn: &Connection) -> Result<HashMap<PathBuf, BookShift>> {
     let mut st = conn.prepare("SELECT path, size, mtime, mtime_ns, pages FROM book_shift")?;
     let rows = st.query_map([], |r| {
         let pages: String = r.get(4)?;
-        let shift = crate::library::BookShift {
+        let shift = BookShift {
             size: r.get::<_, i64>(1)? as u64,
             mtime: r.get::<_, i64>(2)? as u64,
             mtime_ns: r.get::<_, i64>(3)? as u32,
@@ -606,7 +618,7 @@ pub fn shifts(conn: &Connection) -> Result<HashMap<PathBuf, crate::library::Book
 }
 
 /// Remembers the pages of the book at `path` set alone; none forgets them.
-pub fn set_shift(conn: &Connection, path: &Path, shift: &crate::library::BookShift) -> Result<()> {
+pub fn set_shift(conn: &Connection, path: &Path, shift: &BookShift) -> Result<()> {
     if shift.pages.is_empty() {
         conn.execute("DELETE FROM book_shift WHERE path = ?1", [path_blob(path)])?;
         return Ok(());

@@ -153,11 +153,6 @@ pub enum Screen {
     Split,
 }
 
-/// Where the chosen display language is kept: beside the library database.
-pub fn lang_file(db_path: &std::path::Path) -> PathBuf {
-    db_path.with_file_name("lang")
-}
-
 /// The first page of the last spread or page of a book of `n` pages laid
 /// out as `l` (with the pages `alone` says stand alone).
 fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) -> usize {
@@ -514,7 +509,7 @@ impl Rosier {
         })
         .detach();
         let marks = Self::start_marks(db_path.clone(), cx);
-        let lang_system = !lang_file(&db_path).exists();
+        let lang_system = !crate::dirs::lang_file(&db_path).exists();
         let mut this = Self {
             #[cfg(test)]
             test_prefetch_completed: 0,
@@ -3057,7 +3052,7 @@ impl Rosier {
     pub(crate) fn set_language(&mut self, lang: usize, cx: &mut Context<Self>) {
         i18n::set(lang);
         self.lang_menu = false;
-        let path = lang_file(&self.db_path);
+        let path = crate::dirs::lang_file(&self.db_path);
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -3071,7 +3066,7 @@ impl Rosier {
     pub(crate) fn follow_system_language(&mut self, cx: &mut Context<Self>) {
         i18n::set(i18n::system_language());
         self.lang_menu = false;
-        let _ = std::fs::remove_file(lang_file(&self.db_path));
+        let _ = std::fs::remove_file(crate::dirs::lang_file(&self.db_path));
         self.lang_system = true;
         cx.notify();
     }

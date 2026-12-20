@@ -398,7 +398,7 @@ fn info(path: &Path) -> Result<Output> {
     put("architecture", std::env::consts::ARCH.into());
     put("database", path_value(path));
     put("session", path_value(&crate::session::file(path)));
-    put("language", path_value(&crate::app::lang_file(path)));
+    put("language", path_value(&crate::dirs::lang_file(path)));
     let cache = crate::thumb::cache_root();
     put("cache", path_value(&cache));
     if path.try_exists()? {
