@@ -93,12 +93,7 @@ pub struct Ready {
     pub partial: bool,
 }
 
-/// Where a pane takes its items from.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum PaneSource {
-    Folder(PathBuf),
-    Favorites,
-}
+pub use crate::library::PaneSource;
 
 /// What `crate::tones` worked out for the picture `of`: its histogram, and
 /// its clipping overlay once asked for (`None` inside when nothing is

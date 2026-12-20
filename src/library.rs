@@ -12,7 +12,6 @@ use std::sync::Arc;
 use crate::db::{Source, Watch};
 use crate::folder_colors::Color;
 use crate::media::{self, Entry, Kind};
-use crate::pane::PaneSource;
 
 /// What part of the library the grid shows.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -365,16 +364,13 @@ pub struct Library {
     pub folder_colors: HashMap<PathBuf, Vec<Color>>,
 }
 
-/// Pages of a book the user set alone in a spread: the pairs after each
-/// one move by a page (a book whose pairs came out of step, as after a
-/// missing or doubled page). They hold for the file of this size and
-/// modification time only: another file under that name has other pages.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct BookShift {
-    pub size: u64,
-    pub mtime: u64,
-    pub mtime_ns: u32,
-    pub pages: std::collections::BTreeSet<usize>,
+pub use crate::db::BookShift;
+
+/// Where a pane takes its items from.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum PaneSource {
+    Folder(PathBuf),
+    Favorites,
 }
 
 /// Why a source's files may be out of date.

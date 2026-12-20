@@ -22,6 +22,12 @@ pub fn rosier_data() -> PathBuf {
     rosier_data_in(&|k| std::env::var_os(k), cfg!(windows))
 }
 
+/// The file that keeps the chosen display language, beside the library
+/// database at `db_path`.
+pub fn lang_file(db_path: &Path) -> PathBuf {
+    db_path.with_file_name("lang")
+}
+
 /// Rosier's cache folder: thumbnails and decoded pages.
 pub fn rosier_cache() -> PathBuf {
     rosier_cache_in(&|k| std::env::var_os(k), cfg!(windows))
