@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each folder name in the status bar opens that folder on a click, so you can go back up from a subfolder.
 - In a folder, a button in the status bar shows only the files directly in it, without those in its subfolders. The choice lasts until you open another folder or list, or quit.
 
+### Changed
+
+- Large libraries load faster, and turning the pages of a PDF takes about a third of the time it did. Sorting 24,000 paths took 17 ms instead of 56 ms, and the next PDF page at 1920 px took 9 ms instead of 29 ms. Square thumbnails no longer copy the middle of the picture before shrinking it.
+
 ### Fixed
 
 - On Linux with no GPU, where Mesa draws in software (a headless X server such as Xvfb, as AppImageHub tests AppImages), rosier's window stayed black. It draws now, after the move to gpui 0.3.

@@ -2,8 +2,7 @@
 //! PDF, read without extracting anything to disk. Which one a file is comes
 //! from its first bytes, not its name: many a .cbr is a ZIP.
 //!
-//! A PDF's pages are drawn here and handed on as uncompressed BMPs, so the
-//! rest of rosier reads them as it reads any other page.
+//! PDF pages go to the viewer as rendered pixels. Byte-oriented readers get a BMP.
 
 use std::io::{Cursor, Read, Seek};
 use std::path::Path;
@@ -16,6 +15,20 @@ pub(crate) trait Source: Read + Seek + Send {}
 impl<T: Read + Seek + Send> Source for T {}
 
 pub(crate) struct Archive(Inner);
+
+pub(crate) enum Picture {
+    Encoded(Vec<u8>),
+    Rendered(hayro::vello_cpu::Pixmap),
+}
+
+impl Picture {
+    pub(crate) fn into_bytes(self) -> Vec<u8> {
+        match self {
+            Self::Encoded(bytes) => bytes,
+            Self::Rendered(px) => bmp(px.width().into(), px.height().into(), px.data_as_u8_slice()),
+        }
+    }
+}
 
 enum Inner {
     Zip(zip::ZipArchive<Box<dyn Source>>),
@@ -159,7 +172,11 @@ impl Archive {
 
     /// The bytes of file `name`, if it is no larger than `max` bytes.
     pub(crate) fn read(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
-        match &mut self.0 {
+        Ok(self.picture(name, max)?.into_bytes())
+    }
+
+    pub(crate) fn picture(&mut self, name: &str, max: u64) -> Result<Picture> {
+        let data = match &mut self.0 {
             Inner::Zip(z) => {
                 let mut f = z.by_index(zip_index(z, name)?)?;
                 if f.size() > max {
@@ -167,7 +184,7 @@ impl Archive {
                 }
                 let mut data = Vec::with_capacity(f.size() as usize);
                 f.read_to_end(&mut data)?;
-                Ok(data)
+                data
             }
             Inner::Rar { archive, names } => {
                 let i = names.iter().position(|n| n == name).with_context(|| format!("no {name} in the archive"))?;
@@ -175,7 +192,7 @@ impl Archive {
                 if size > max {
                     bail!("{name} is too large");
                 }
-                archive.read_member_at(i, None)?.with_context(|| format!("{name} holds no data"))
+                archive.read_member_at(i, None)?.with_context(|| format!("{name} holds no data"))?
             }
             Inner::SevenZ { reader, names, solid } => {
                 let Some((_, name)) = names.iter().find(|(shown, _)| shown == name) else {
@@ -200,8 +217,8 @@ impl Archive {
                     *solid = Some(all);
                 }
                 match solid.as_ref().and_then(|all| all.get(name.as_str())) {
-                    Some(data) => Ok(data.clone()),
-                    None => Ok(reader.read_file(name)?),
+                    Some(data) => data.clone(),
+                    None => reader.read_file(name)?,
                 }
             }
             Inner::Pdf { data, pages } => {
@@ -210,9 +227,10 @@ impl Archive {
                     .and_then(|n| n.parse::<usize>().ok())
                     .filter(|k| (1..=*pages).contains(k))
                     .with_context(|| format!("no page {name} in the PDF"))?;
-                pdf_page(data, k - 1)
+                return pdf_page(data, k - 1).map(Picture::Rendered);
             }
-        }
+        };
+        Ok(Picture::Encoded(data))
     }
 }
 
@@ -263,9 +281,8 @@ fn pdf_page_name(k: usize) -> String {
     format!("{k:04}.bmp")
 }
 
-/// Page `k` (from 0) of the PDF in `data`, drawn on white and stored as a
-/// 24-bit BMP.
-fn pdf_page(data: &[u8], k: usize) -> Result<Vec<u8>> {
+/// Page `k` (from 0) of the PDF in `data`, drawn on white.
+fn pdf_page(data: &[u8], k: usize) -> Result<hayro::vello_cpu::Pixmap> {
     use hayro::{PixmapSettings, RenderCache, RenderSettings};
     let pdf = hayro::hayro_syntax::Pdf::new(data.to_vec()).map_err(|e| anyhow::anyhow!("not a readable PDF: {e:?}"))?;
     let pages = pdf.pages();
@@ -285,11 +302,16 @@ fn pdf_page(data: &[u8], k: usize) -> Result<Vec<u8>> {
         &RenderSettings::default(),
         &PixmapSettings { x_scale: scale, y_scale: scale, bg_color: hayro::vello_cpu::color::palette::css::WHITE },
     );
-    Ok(bmp(px.width().into(), px.height().into(), px.data_as_u8_slice()))
+    Ok(px)
 }
+
+#[cfg(test)]
+std::thread_local! { pub(crate) static BMP_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 /// A 24-bit BMP of `rgba` (`w` x `h`, opaque).
 fn bmp(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
+    #[cfg(test)]
+    BMP_WRITES.set(BMP_WRITES.get() + 1);
     let row = (w * 3).div_ceil(4) * 4;
     let size = 54 + row * h;
     let mut out = Vec::with_capacity(size);
