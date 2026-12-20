@@ -37,7 +37,7 @@ mimalloc = "0.1.52"
 libmimalloc-sys = { version = "0.1.49", features = ["extended"] }
 raw-window-handle = "0.6.2"
 rayon = "1.12.0"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 sys-locale = "0.3.2"
 # Only with the `vendored-turbojpeg` feature: CI and the release build
 # libjpeg-turbo from source (cmake + nasm) and link it statically, so the
@@ -46,10 +46,10 @@ turbojpeg-sys = { version = "1.2.0", default-features = false, features = ["cmak
 unic-langid = "0.9.6"
 libc = "0.2.189"
 notify = "9"
-resvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts"] }
+resvg = { version = "0.51.0", default-features = false, features = ["text", "system-fonts"] }
 libwebp-sys = "0.14"
 kamadak-exif = "0.6"
-moxcms = "0.8"
+moxcms = "0.9"
 # Comic archives and picture EPUBs: reading only, deflate only.
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Comic archives and PDFs read as books: RAR (CBR), 7z (CB7) and PDF.
@@ -100,8 +100,8 @@ sevenz-rust2 = { version = "0.28", default-features = false, features = ["compre
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 # The desktop's light or dark preference, from the XDG desktop portal; the
 # same versions and features gpui uses.
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "settings"] }
 futures-lite = "2.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb = { version = "0.13.2", default-features = false }
+x11rb = { version = "0.14.0", default-features = false }

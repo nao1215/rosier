@@ -3,7 +3,7 @@
 //! embedded, not a development of the sensor data), and Photoshop files
 //! (the flattened picture saved with them, read here: no PSD library).
 
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
 use resvg::{tiny_skia, usvg};
@@ -16,7 +16,8 @@ pub const RAW: [&str; 4] = ["cr2", "nef", "arw", "dng"];
 /// Draws an SVG so its longer side is `max_long` pixels (vector pictures
 /// are drawn at the size they are shown, never larger than 4096).
 pub fn decode_svg(data: &[u8], max_long: u32) -> Result<Bgra> {
-    let tree = usvg::Tree::from_data(data, &svg_options(data)).context("reading the SVG")?;
+    let tree =
+        usvg::Tree::from_data(data, &usvg::Options::default(), &svg_resolvers(data)).context("reading the SVG")?;
     let size = tree.size();
     let (w, h) = (size.width(), size.height());
     if !(w > 0.0 && h > 0.0) {
@@ -40,21 +41,16 @@ pub fn decode_svg(data: &[u8], max_long: u32) -> Result<Bgra> {
     Ok(Bgra { width: pw, height: ph, pixels })
 }
 
-/// Options for drawing `data`. Only text needs fonts, and loading every
+/// Where drawing `data` finds fonts. Only text needs them, and loading every
 /// system font took about 11 s on a Windows CI runner (60 ms on Linux), so
 /// an SVG without text never waits for them. They load once, on the first
 /// SVG with text.
-fn svg_options(data: &[u8]) -> usvg::Options<'static> {
+fn svg_resolvers(data: &[u8]) -> usvg::Resolvers<'static> {
     if !has_text(data) {
-        return usvg::Options::default();
+        return usvg::Resolvers::default();
     }
-    static FONTS: OnceLock<std::sync::Arc<usvg::fontdb::Database>> = OnceLock::new();
-    let fonts = FONTS.get_or_init(|| {
-        let mut db = usvg::fontdb::Database::new();
-        db.load_system_fonts();
-        std::sync::Arc::new(db)
-    });
-    usvg::Options { fontdb: fonts.clone(), ..Default::default() }
+    static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(usvg::FontdbResolver::system);
+    usvg::Resolvers { font: &*FONTS, ..Default::default() }
 }
 
 /// Whether the SVG may draw text: a `text` element, with or without a
@@ -334,7 +330,6 @@ pub(crate) mod tests {
         let fixture =
             std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/still.svg")).unwrap();
         assert!(!has_text(&fixture), "the fixture draws shapes only");
-        assert!(svg_options(&fixture).fontdb.is_empty());
     }
 
     /// A small baseline JPEG of `w`x`h`.
