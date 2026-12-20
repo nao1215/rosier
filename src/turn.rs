@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-use crate::turbo::Bgra;
+use crate::pixels::Bgra;
 
 static TURNS: RwLock<Option<HashMap<PathBuf, u8>>> = RwLock::new(None);
 

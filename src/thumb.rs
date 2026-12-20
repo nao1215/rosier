@@ -12,7 +12,8 @@ use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer
 
 use crate::media::{Entry, Kind};
 use crate::orient;
-use crate::turbo::{self, Bgra};
+use crate::pixels::Bgra;
+use crate::turbo;
 
 /// Smallest side of the square grid thumbnails, used for tiles up to this
 /// many pixels wide; larger tiles get 512 or 768 (see `side_for`).

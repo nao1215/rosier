@@ -4799,7 +4799,7 @@ fn regression_recreated_pane_rejects_old_generation(cx: &mut TestAppContext) {
 
 fn video_frame(width: u32) -> crate::video::Msg {
     crate::video::Msg::Frame {
-        image: crate::turbo::Bgra { width, height: 4, pixels: vec![40; width as usize * 16] },
+        image: crate::pixels::Bgra { width, height: 4, pixels: vec![40; width as usize * 16] },
         strip: None,
         #[cfg(feature = "devtools")]
         epoch: 0,
@@ -4881,7 +4881,7 @@ fn remove_from_library(r: &mut Rosier, path: &Path, cx: &mut gpui::Context<Rosie
 }
 
 fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
-    let b = crate::turbo::Bgra { width: 8, height: 8, pixels: [value, value, value, 255].repeat(64) };
+    let b = crate::pixels::Bgra { width: 8, height: 8, pixels: [value, value, value, 255].repeat(64) };
     crate::pane::Ready {
         entry,
         long: 1280,
@@ -5263,8 +5263,10 @@ fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
         r.test_gates.insert("detail", rx);
         let p = &mut r.panes[1];
         prepare_detail(p, 0);
-        p.full_res =
-            Some((0, std::sync::Arc::new(crate::turbo::Bgra { width: 64, height: 64, pixels: vec![20; 64 * 64 * 4] })));
+        p.full_res = Some((
+            0,
+            std::sync::Arc::new(crate::pixels::Bgra { width: 64, height: 64, pixels: vec![20; 64 * 64 * 4] }),
+        ));
         r.update_detail(1, cx);
         assert!(r.panes[1].detail_busy);
         let generation = r.panes[1].generation;

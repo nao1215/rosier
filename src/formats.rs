@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, bail};
 use resvg::{tiny_skia, usvg};
 
-use crate::turbo::Bgra;
+use crate::pixels::Bgra;
 
 /// Raw formats laid out as TIFF, which carry a JPEG preview.
 pub const RAW: [&str; 4] = ["cr2", "nef", "arw", "dng"];

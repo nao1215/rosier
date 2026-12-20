@@ -15,8 +15,8 @@ use rayon::prelude::*;
 
 use crate::library::tests::entry;
 use crate::media::Kind;
+use crate::pixels::Bgra;
 use crate::thumb;
-use crate::turbo::Bgra;
 
 /// Slower than this for one broken file means a decoder loops or reads a
 /// made-up size; a good file of the same kind decodes in milliseconds.

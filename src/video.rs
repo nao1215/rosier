@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use crate::mpv::{Event, Player, Track, TrackKind};
-use crate::turbo::Bgra;
+use crate::pixels::Bgra;
 
 pub enum Msg {
     /// A frame, and the blurred strip for the glass controls over it while

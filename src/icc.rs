@@ -10,7 +10,7 @@
 
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 
-use crate::turbo::Bgra;
+use crate::pixels::Bgra;
 
 /// The ICC profile embedded in an encoded picture, if any.
 pub fn embedded(data: &[u8]) -> Option<Vec<u8>> {

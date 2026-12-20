@@ -2,7 +2,7 @@
 //! pixels plus a tag saying how to turn it. Every picture rosier shows is
 //! turned upright with that tag first.
 
-use crate::turbo::Bgra;
+use crate::pixels::Bgra;
 
 /// The EXIF orientation (1 to 8) of a WebP (its EXIF chunk), or 1.
 pub fn webp_orientation(data: &[u8]) -> u8 {

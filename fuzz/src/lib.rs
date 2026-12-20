@@ -6,12 +6,6 @@ pub mod meta;
 #[path = "../../src/pixels.rs"]
 pub mod pixels;
 
-/// Stand-in for `crate::turbo` (which links libjpeg-turbo): only the pixel
-/// buffer type the parsers return.
-pub mod turbo {
-    pub use crate::pixels::Bgra;
-}
-
 #[path = "../../src/formats.rs"]
 pub mod formats;
 
