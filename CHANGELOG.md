@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-20
+
 ### Added
 
 - rosier reads TAR (CBT) comic archives as books, as it reads CBZ, CBR and CB7.
