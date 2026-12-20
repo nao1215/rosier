@@ -84,6 +84,17 @@ pub(crate) const NETPBM: [&str; 5] = ["pbm", "pgm", "ppm", "pnm", "pam"];
 /// downloads as, and .jpe an old short form.
 pub(crate) const JPEG: [&str; 4] = ["jpg", "jpeg", "jpe", "jfif"];
 
+/// The other pictures, which the image crate reads, or rosier itself (SVG
+/// and PSD).
+const STILL: [&str; 9] = ["png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd"];
+
+/// Books that are never plain archives.
+const BOOK: [&str; 5] = ["cbz", "cbr", "cb7", "cbt", "epub"];
+
+/// Archives rosier shows as books but does not offer to open from the file
+/// manager, because they are far more often archives than books.
+const ARCHIVE: [&str; 4] = ["zip", "rar", "7z", "tar"];
+
 /// Video extensions. libmpv plays many more containers; these are the ones
 /// found in photo and video folders: phones (.3gp), camcorders (.mts and
 /// .m2ts, AVCHD), DVD-era MPEG and Ogg Theora among them.
@@ -95,14 +106,13 @@ pub(crate) fn ext_lower(path: &Path) -> Option<String> {
 }
 
 /// The extensions rosier offers to open from the file manager ("Open with"
-/// on Windows): every one it shows but .zip, .rar, .7z and .tar, which are
-/// far more often archives than books.
+/// on Windows). They are every one it shows except `ARCHIVE`.
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 pub(crate) fn open_with_extensions() -> Vec<&'static str> {
     let mut exts = JPEG.to_vec();
-    exts.extend([
-        "png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "cbz", "cbr", "cb7", "cbt", "epub", "pdf",
-    ]);
+    exts.extend(STILL);
+    exts.extend(BOOK);
+    exts.push("pdf");
     exts.extend(MPV_IMAGES);
     exts.extend(NETPBM);
     exts.extend(crate::formats::RAW);
@@ -112,12 +122,11 @@ pub(crate) fn open_with_extensions() -> Vec<&'static str> {
 
 pub fn kind_of(path: &Path) -> Option<Kind> {
     match ext_lower(path)?.as_str() {
-        e if JPEG.contains(&e) => Some(Kind::Image),
-        "png" | "apng" | "gif" | "webp" | "bmp" | "tif" | "tiff" => Some(Kind::Image),
-        e if MPV_IMAGES.contains(&e) || NETPBM.contains(&e) => Some(Kind::Image),
-        "svg" | "psd" => Some(Kind::Image),
+        e if JPEG.contains(&e) || STILL.contains(&e) || MPV_IMAGES.contains(&e) || NETPBM.contains(&e) => {
+            Some(Kind::Image)
+        }
         e if crate::formats::RAW.contains(&e) => Some(Kind::Image),
-        "zip" | "cbz" | "epub" | "rar" | "cbr" | "7z" | "cb7" | "tar" | "cbt" | "pdf" => Some(Kind::Book),
+        e if BOOK.contains(&e) || ARCHIVE.contains(&e) || e == "pdf" => Some(Kind::Book),
         e if VIDEO.contains(&e) => Some(Kind::Video),
         _ => None,
     }
