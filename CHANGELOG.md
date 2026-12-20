@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- rosier reads TAR (CBT) comic archives as books, as it reads CBZ, CBR and CB7.
+
 ### Fixed
 
 - On Linux with no GPU (no render node in `/dev/dri`) and with libEGL installed, rosier draws with GL instead of Mesa's software Vulkan. Under software Vulkan the window stayed black on a bare X server such as Xvfb. Setting `VK_ICD_FILENAMES` or `VK_DRIVER_FILES` keeps Vulkan.

@@ -1,10 +1,10 @@
-//! The files a book is made of: ZIP (CBZ, EPUB), RAR (CBR), 7z (CB7) and
-//! PDF, read without extracting anything to disk. Which one a file is comes
-//! from its first bytes, not its name: many a .cbr is a ZIP.
+//! The files a book is made of: ZIP (CBZ, EPUB), RAR (CBR), 7z (CB7), TAR
+//! (CBT) and PDF, read without extracting anything to disk. Which one a file
+//! is comes from its first bytes, not its name: many a .cbr is a ZIP.
 //!
 //! PDF pages go to the viewer as rendered pixels. Byte-oriented readers get a BMP.
 
-use std::io::{Cursor, Read, Seek};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
@@ -44,14 +44,26 @@ enum Inner {
         /// A solid 7z's files, decoded together on the first read.
         solid: Option<std::collections::HashMap<String, Vec<u8>>>,
     },
+    Tar {
+        src: Box<dyn Source>,
+        files: Vec<TarFile>,
+    },
     Pdf {
         data: Vec<u8>,
         pages: usize,
     },
 }
 
-/// How much of a page `head` reads from a ZIP: a picture's size is in its
-/// first bytes, past an EXIF block (with its thumbnail) at most.
+/// A file in a TAR, which stores its files whole, one after another: its
+/// name, where its bytes start and how many there are.
+struct TarFile {
+    name: String,
+    at: u64,
+    size: u64,
+}
+
+/// How much of a page `head` reads from a ZIP or a TAR: a picture's size is
+/// in its first bytes, past an EXIF block (with its thumbnail) at most.
 pub(crate) const HEAD_MAX: u64 = 256 << 10;
 
 /// The tallest a PDF page is drawn, in pixels: a full screen's height with
@@ -115,6 +127,28 @@ impl Archive {
             let names = shown.into_iter().zip(stored).collect();
             return Ok(Self(Inner::SevenZ { reader: Box::new(reader), names, solid: None }));
         }
+        // A TAR's mark is in its first header, at byte 257: "ustar\0"
+        // (POSIX) or "ustar  \0" (GNU). Checked before the PDF: a TAR whose
+        // first file is a PDF has "%PDF" at byte 512. A ZIP's first file,
+        // stored as is, can hold the same bytes there.
+        let tar_mark = head.get(257..).is_some_and(|h| h.starts_with(b"ustar\0") || h.starts_with(b"ustar  \0"));
+        if tar_mark && !head.starts_with(b"PK\x03\x04") {
+            let mut tar = tar::Archive::new(src);
+            let mut files = Vec::new();
+            for e in tar.entries_with_seek()? {
+                let e = e?;
+                if !matches!(e.header().entry_type(), tar::EntryType::Regular | tar::EntryType::Continuous) {
+                    continue;
+                }
+                let Some(name) = tar_name(&e.path_bytes()) else { continue };
+                files.push(TarFile { name, at: e.raw_file_position(), size: e.size() });
+            }
+            let shown = unique(files.iter().map(|f| f.name.clone()));
+            for (f, name) in files.iter_mut().zip(shown) {
+                f.name = name;
+            }
+            return Ok(Self(Inner::Tar { src: tar.into_inner(), files }));
+        }
         // Readers take "%PDF" anywhere in the first 1024 bytes, and count
         // the file's offsets from it: some writers put a line first. A ZIP
         // that holds a PDF stored as is has one there too.
@@ -146,20 +180,24 @@ impl Archive {
                 .collect(),
             Inner::Rar { names, .. } => names.iter().filter(|n| !n.is_empty()).cloned().collect(),
             Inner::SevenZ { names, .. } => names.iter().map(|(shown, _)| shown.clone()).collect(),
+            Inner::Tar { files, .. } => files.iter().map(|f| f.name.clone()).collect(),
             Inner::Pdf { pages, .. } => (1..=*pages).map(pdf_page_name).collect(),
         }
     }
 
     /// The start of file `name`, enough to read a picture's size: of a ZIP
-    /// its first bytes, of the others the whole file (if no larger than
-    /// `max`), as they decode a file whole.
+    /// or a TAR its first bytes, of the others the whole file (if no larger
+    /// than `max`), as they decode a file whole.
     pub(crate) fn head(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
-        if let Inner::Zip(z) = &mut self.0 {
-            let mut data = Vec::new();
-            z.by_index(zip_index(z, name)?)?.take(HEAD_MAX).read_to_end(&mut data)?;
-            return Ok(data);
+        match &mut self.0 {
+            Inner::Zip(z) => {
+                let mut data = Vec::new();
+                z.by_index(zip_index(z, name)?)?.take(HEAD_MAX).read_to_end(&mut data)?;
+                Ok(data)
+            }
+            Inner::Tar { src, files } => tar_file(src, files, name, u64::MAX, HEAD_MAX),
+            _ => self.read(name, max),
         }
-        self.read(name, max)
     }
 
     /// A PDF's page sizes in points, its pages turned as shown; None for
@@ -221,6 +259,7 @@ impl Archive {
                     None => reader.read_file(name)?,
                 }
             }
+            Inner::Tar { src, files } => tar_file(src, files, name, max, u64::MAX)?,
             Inner::Pdf { data, pages } => {
                 let k = name
                     .strip_suffix(".bmp")
@@ -242,20 +281,80 @@ fn zip_index(z: &zip::ZipArchive<Box<dyn Source>>, name: &str) -> Result<usize> 
         .with_context(|| format!("no {name} in the archive"))
 }
 
+/// A TAR member's name as a page's name: "/" between folders, without the
+/// "./", "/" and drives ("C:") a packer may put first, so that the book's
+/// path joined with it stays inside the book. None for a name with "..",
+/// which points out of the book.
+fn tar_name(raw: &[u8]) -> Option<String> {
+    let name = String::from_utf8_lossy(raw).replace('\\', "/");
+    let mut parts = Vec::new();
+    for part in name.split('/') {
+        let part = if parts.is_empty() { without_drives(part) } else { part };
+        match part {
+            ".." => return None,
+            "" | "." => {}
+            part => parts.push(part),
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// `part` without the drives ("C:") in front of it.
+fn without_drives(mut part: &str) -> &str {
+    while let [letter, b':', ..] = part.as_bytes()
+        && letter.is_ascii_alphabetic()
+    {
+        part = &part[2..];
+    }
+    part
+}
+
+/// Up to `limit` bytes of file `name` in a TAR, if the file is no larger
+/// than `max` bytes: one seek and one read, as the TAR stores it whole.
+fn tar_file(src: &mut dyn Source, files: &[TarFile], name: &str, max: u64, limit: u64) -> Result<Vec<u8>> {
+    let f = files.iter().find(|f| f.name == name).with_context(|| format!("no {name} in the archive"))?;
+    if f.size > max {
+        bail!("{name} is too large");
+    }
+    let len = f.size.min(limit);
+    src.seek(SeekFrom::Start(f.at))?;
+    // No room set aside from the header's size: a damaged header can claim
+    // far more bytes than the file holds.
+    let mut data = Vec::new();
+    src.take(len).read_to_end(&mut data)?;
+    if data.len() as u64 != len {
+        bail!("{name} is cut short");
+    }
+    Ok(data)
+}
+
 /// `names` with each one met before given its place in the archive before
-/// its extension ("p~3.jpg"), so every name reads one file.
+/// its extension ("p~3.jpg"), or a higher number when another file already
+/// has that name, so every name reads one file.
 fn unique(names: impl Iterator<Item = String>) -> Vec<String> {
+    let names: Vec<String> = names.collect();
+    let mut taken: std::collections::HashSet<String> = names.iter().cloned().collect();
     let mut seen = std::collections::HashSet::new();
+    // Per name, the next number to try: each number is tried once.
+    let mut next: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     names
+        .into_iter()
         .enumerate()
         .map(|(k, n)| {
             if n.is_empty() || seen.insert(n.clone()) {
                 return n;
             }
-            match n.rsplit_once('.') {
-                Some((stem, ext)) => format!("{stem}~{k}.{ext}"),
-                None => format!("{n}~{k}"),
-            }
+            let (stem, ext) = match n.rsplit_once('.') {
+                Some((stem, ext)) => (stem, format!(".{ext}")),
+                None => (n.as_str(), String::new()),
+            };
+            let first = next.get(&n).map_or(k, |&j| j.max(k));
+            let (j, name) = (first..)
+                .map(|j| (j, format!("{stem}~{j}{ext}")))
+                .find(|(_, c)| taken.insert(c.clone()))
+                .expect("a free number");
+            next.insert(n, j + 1);
+            name
         })
         .collect()
 }
@@ -349,5 +448,81 @@ mod tests {
         let img = image::load_from_memory(&b).unwrap().to_rgb8();
         assert_eq!(img.get_pixel(0, 0).0, [255, 0, 0]);
         assert_eq!(img.get_pixel(0, 1).0, [0, 0, 255]);
+    }
+
+    /// A TAR stores a page as it is, so its head is only its first bytes,
+    /// as of a ZIP.
+    #[test]
+    fn the_head_of_a_tar_page_is_its_first_bytes() {
+        let page: Vec<u8> = (0..HEAD_MAX as usize + 1000).map(|k| (k % 251) as u8).collect();
+        let mut b = tar::Builder::new(Vec::new());
+        for name in ["p0.jpg", "p1.jpg"] {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(page.len() as u64);
+            b.append_data(&mut h, name, page.as_slice()).unwrap();
+        }
+        let mut a = Archive::from_bytes(b.into_inner().unwrap()).unwrap();
+        assert_eq!(a.head("p1.jpg", u64::MAX).unwrap(), page[..HEAD_MAX as usize]);
+        assert_eq!(a.read("p1.jpg", u64::MAX).unwrap(), page);
+    }
+
+    /// A TAR cut short inside its last page: that page is an error, not a
+    /// shorter picture.
+    #[test]
+    fn a_tar_page_cut_short_is_an_error() {
+        let mut b = tar::Builder::new(Vec::new());
+        for (name, len) in [("p1.jpg", 600), ("p2.jpg", 3000)] {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(len as u64);
+            b.append_data(&mut h, name, vec![1u8; len].as_slice()).unwrap();
+        }
+        let mut data = b.into_inner().unwrap();
+        // p1's header, its 600 bytes padded to 1024, p2's header, then 1000
+        // of p2's 3000 bytes.
+        data.truncate(512 + 1024 + 512 + 1000);
+        let mut a = Archive::from_bytes(data).unwrap();
+        assert_eq!(a.read("p1.jpg", u64::MAX).unwrap().len(), 600);
+        assert!(a.read("p2.jpg", u64::MAX).is_err());
+        assert!(a.head("p2.jpg", u64::MAX).is_err());
+    }
+
+    /// A ZIP whose first file, stored as is, has a TAR's mark at byte 257
+    /// is still read as a ZIP.
+    #[test]
+    fn a_zip_with_a_tar_mark_at_byte_257_stays_a_zip() {
+        let zip_with = |notes: &[u8]| {
+            let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            for (name, data) in [("notes.txt", notes), ("p.jpg", b"jpg")] {
+                w.start_file(name, opts).unwrap();
+                std::io::Write::write_all(&mut w, data).unwrap();
+            }
+            w.finish().unwrap().into_inner()
+        };
+        let at = zip_with(b"MARK").windows(4).position(|w| w == b"MARK").unwrap();
+        let mut notes = vec![b' '; 257 - at];
+        notes.extend_from_slice(b"ustar\0");
+        let data = zip_with(&notes);
+        assert_eq!(&data[257..263], b"ustar\0");
+        let a = Archive::from_bytes(data).unwrap();
+        assert_eq!(a.names(), ["notes.txt", "p.jpg"]);
+    }
+
+    /// Two files of one name, and a third named as the second is renamed:
+    /// each gets a name of its own, and each name reads its own file.
+    #[test]
+    fn a_renamed_duplicate_takes_a_name_no_file_has() {
+        let mut b = tar::Builder::new(Vec::new());
+        for (name, data) in [("p.jpg", b"A"), ("p.jpg", b"B"), ("p~1.jpg", b"C")] {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(1);
+            b.append_data(&mut h, name, data.as_slice()).unwrap();
+        }
+        let mut a = Archive::from_bytes(b.into_inner().unwrap()).unwrap();
+        let names = a.names();
+        assert_eq!(names, ["p.jpg", "p~2.jpg", "p~1.jpg"]);
+        for (name, data) in names.iter().zip([b"A", b"B", b"C"]) {
+            assert_eq!(a.read(name, u64::MAX).unwrap(), data, "{name}");
+        }
     }
 }
