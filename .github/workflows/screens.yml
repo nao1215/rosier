@@ -268,6 +268,14 @@ jobs:
           # sphere spec came to rosier with one move at the screen's (0, 0),
           # and the timeline shows where kago saw the pointer then.
           if [ "${RUNNER_OS}" = macOS ] || [ "${RUNNER_OS}" = Windows ]; then args+=(--debug-steps); fi
+          # macOS leaves out the scenarios tests/screens/macos-known.txt names
+          # (#284), so --run gets every other scenario name of these specs.
+          if [ "${RUNNER_OS}" = macOS ]; then
+            keep=$(grep -h '^  - name: ' "${specs[@]}" | sed 's/^  - name: //' |
+              awk 'FNR == NR { if ($0 !~ /^#/ && NF) known[$1] = 1; next } !($0 in known)' \
+                tests/screens/macos-known.txt - | paste -sd '|' -)
+            args+=(--run "^(${keep})\$")
+          fi
           # A spec stopped by a runner fault runs once more (see the script).
           status=0
           kago run "${args[@]}" --artifacts-dir screens "${specs[@]}" || status=$?
