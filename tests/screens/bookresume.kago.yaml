@@ -71,7 +71,8 @@ scenarios:
       - move: [905, 14]
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - wait: {delay: 6500ms}
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: after-restart
 
   # A file added in front of the book while it is read moves the book along
@@ -93,7 +94,8 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - wait: {delay: 6500ms}
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: home-after-file-added
 
   # End, and at once on past the book: it was read to its end, so it is
@@ -148,9 +150,9 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: end
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # The bars fade out 6 s after the pointer last moved
-      # (ROSIER_CONTROLS_IDLE_MS), so the shot waits until they are gone.
-      - wait: {delay: 7000ms}
+      # busy.rest has the pointer rest at once, so the bars go before the shot.
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vertical-end
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [900, 12]

@@ -148,18 +148,21 @@ scenarios:
       - wait: {delay: 500ms}
       - click: [680, "${top} + 177"]
       - move: [900, 12]
-      - wait: {delay: 6500ms}
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vertical
       # Ctrl+= widens the column, Ctrl+- narrows it.
       - key: ctrl-=
       - key: ctrl-=
-      - wait: {delay: 6500ms}
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: wider
       - key: ctrl-minus
       - key: ctrl-minus
       - key: ctrl-minus
       - key: ctrl-minus
-      - wait: {delay: 6500ms}
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: narrower
 
   - name: picture-page-keys

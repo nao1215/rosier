@@ -72,26 +72,31 @@ scenarios:
       - key: v
       - key: v
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # After the note naming the mode has gone (6 s).
-      - wait: {delay: 7000ms}
+      # After the note naming the mode has gone (busy.rest).
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: flat
       - key: right
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # Paused, and shot once the controls have gone (6 s after the
-      # pointer last moved), so the time on them is not in the shot.
+      # Paused, and shot once the controls have gone (busy.rest), so the
+      # time on them is not in the shot.
       - key: space
-      - wait: {delay: 7000ms}
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vr180
       - move: [800, 400]
       - drag: [800, 400, 560, 400]
-      - wait: {delay: 7000ms}
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vr180-turned
       # Played again without a drag: the turn made while paused holds.
       - key: space
-      - wait: {delay: 7000ms}
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vr180-resumed
       # Playing, a drag turns it on as the video runs.
       - move: [560, 400]
       - drag: [560, 400, 560, 250]
-      - wait: {delay: 7000ms}
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vr180-playing

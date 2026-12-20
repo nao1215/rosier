@@ -69,7 +69,8 @@ pub const CONTROLS_IDLE: Duration = Duration::from_millis(2500);
 /// How long the controls stay after the pointer last moved: CONTROLS_IDLE,
 /// or in a devtools build ROSIER_CONTROLS_IDLE_MS. The screenshot tests set
 /// it long, so a shot of the controls taken on a slow runner still finds
-/// them up, and wait well past it for the shots without them.
+/// them up, and have the pointer rest at once (a .rest file beside
+/// ROSIER_BUSY_FILE, see report_busy) for the shots without them.
 pub fn controls_idle() -> Duration {
     #[cfg(feature = "devtools")]
     {
@@ -97,11 +98,18 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
         // user had: a coverage build writes its counts only when the
         // process exits normally, not when the test runner kills it.
         let quit = path.with_extension("quit");
+        // And one ending in .rest has the pointer rest at once, so the
+        // controls go without a test waiting out controls_idle.
+        let rest = path.with_extension("rest");
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
             if quit.exists() {
                 cx.update(|cx| cx.quit());
                 return;
+            }
+            if rest.exists() {
+                let _ = std::fs::remove_file(&rest);
+                let Ok(()) = view.update(cx, |r, cx| r.rest_pointer(cx)) else { return };
             }
             // The note of where a step landed counts too: a screenshot is
             // taken after it has gone, not as it may or may not still show.
@@ -3014,6 +3022,15 @@ impl Rosier {
         } else {
             self.controls_visible(ix)
         }
+    }
+
+    /// The pointer has rested as long as the controls wait, so they go now.
+    #[cfg(any(test, feature = "devtools"))]
+    pub(crate) fn rest_pointer(&mut self, cx: &mut Context<Self>) {
+        if let Some(t) = Instant::now().checked_sub(controls_idle()) {
+            self.pointer_moved_at = t;
+        }
+        cx.notify();
     }
 
     /// Records pointer movement over pane `ix`.

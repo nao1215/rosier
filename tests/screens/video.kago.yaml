@@ -72,11 +72,12 @@ scenarios:
       - shot: speed-menu
       # Esc closes the menu only; then the sheet lists the video's keys too.
       # The pointer leaves the bar (which stays up under it) and the pane,
-      # and the controls fade (6 s, ROSIER_CONTROLS_IDLE_MS) before the sheet.
+      # and the controls go (busy.rest) before the sheet.
       - key: esc
       - move: [640, 400]
       - move: [900, 12]
-      - wait: {delay: 6500ms}
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: question
       - wait: {delay: 300ms}
       - shot: help
