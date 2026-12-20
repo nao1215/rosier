@@ -125,7 +125,7 @@ pub fn playable(path: &Path, clip: &Clip) -> Option<PathBuf> {
             let md = std::fs::metadata(path).ok()?;
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (path, md.len(), md.modified().ok()).hash(&mut h);
-            let dir = crate::thumb::cache_root().join("motion");
+            let dir = crate::dirs::cache_root().join("motion");
             let out = dir.join(format!("{:016x}.mp4", h.finish()));
             if !out.is_file() {
                 std::fs::create_dir_all(&dir).ok()?;

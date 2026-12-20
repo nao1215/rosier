@@ -399,7 +399,7 @@ fn info(path: &Path) -> Result<Output> {
     put("database", path_value(path));
     put("session", path_value(&crate::session::file(path)));
     put("language", path_value(&crate::dirs::lang_file(path)));
-    let cache = crate::thumb::cache_root();
+    let cache = crate::dirs::cache_root();
     put("cache", path_value(&cache));
     if path.try_exists()? {
         let mut conn = db::open_read_only(path)?;

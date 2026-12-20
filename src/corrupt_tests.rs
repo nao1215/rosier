@@ -177,7 +177,7 @@ fn check(id: i64, path: &Path) -> Option<String> {
 
 #[test]
 fn broken_pictures_are_refused_without_a_panic_or_a_hang() {
-    let dir: PathBuf = thumb::cache_root().join("corrupt");
+    let dir: PathBuf = crate::dirs::cache_root().join("corrupt");
     std::fs::create_dir_all(&dir).unwrap();
     let mut files = Vec::new();
     for (name, data) in seeds() {

@@ -28,6 +28,33 @@ pub fn lang_file(db_path: &Path) -> PathBuf {
     db_path.with_file_name("lang")
 }
 
+/// Rosier's folder in the user's cache (a fresh one per test run).
+pub fn cache_root() -> PathBuf {
+    // Tests must not fill the user's own cache.
+    #[cfg(test)]
+    return test_cache_root().join("rosier");
+    #[cfg(not(test))]
+    rosier_cache()
+}
+
+/// Shared by test threads and background decoders. Statics are not dropped
+/// at exit, so register cleanup explicitly instead of leaving a static guard.
+#[cfg(test)]
+fn test_cache_root() -> &'static Path {
+    static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    extern "C" fn cleanup() {
+        if let Some(root) = ROOT.get() {
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
+    ROOT.get_or_init(|| {
+        // SAFETY: cleanup has C ABI, takes no arguments and lives for the
+        // whole process. OnceLock registers it only once across all workers.
+        assert_eq!(unsafe { libc::atexit(cleanup) }, 0, "register test cache cleanup");
+        std::env::temp_dir().join(format!("rosier-test-cache-{}", std::process::id()))
+    })
+}
+
 /// Rosier's cache folder: thumbnails and decoded pages.
 pub fn rosier_cache() -> PathBuf {
     rosier_cache_in(&|k| std::env::var_os(k), cfg!(windows))

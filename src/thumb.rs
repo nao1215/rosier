@@ -10,6 +10,7 @@ use anyhow::{Result, bail};
 use fast_image_resize::images::Image;
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 
+use crate::dirs::cache_root;
 use crate::media::{Entry, Kind};
 use crate::orient;
 use crate::pixels::Bgra;
@@ -28,33 +29,6 @@ pub const WHOLE: u32 = 1 << 31;
 /// picture's height.
 pub fn px(side: u32) -> u32 {
     side & !WHOLE
-}
-
-/// Rosier's folder in the user's cache (a fresh one per test run).
-pub fn cache_root() -> PathBuf {
-    // Tests must not fill the user's own cache.
-    #[cfg(test)]
-    return test_cache_root().join("rosier");
-    #[cfg(not(test))]
-    crate::dirs::rosier_cache()
-}
-
-/// Shared by test threads and background decoders. Statics are not dropped
-/// at exit, so register cleanup explicitly instead of leaving a static guard.
-#[cfg(test)]
-fn test_cache_root() -> &'static Path {
-    static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    extern "C" fn cleanup() {
-        if let Some(root) = ROOT.get() {
-            let _ = fs::remove_dir_all(root);
-        }
-    }
-    ROOT.get_or_init(|| {
-        // SAFETY: cleanup has C ABI, takes no arguments and lives for the
-        // whole process. OnceLock registers it only once across all workers.
-        assert_eq!(unsafe { libc::atexit(cleanup) }, 0, "register test cache cleanup");
-        std::env::temp_dir().join(format!("rosier-test-cache-{}", std::process::id()))
-    })
 }
 
 fn cache_dir(side: u32) -> PathBuf {
@@ -673,8 +647,8 @@ mod tests {
     fn test_cache_is_removed_on_process_exit() {
         const CHILD: &str = "ROSIER_TEST_CACHE_CLEANUP_CHILD";
         if std::env::var_os(CHILD).is_some() {
-            let root = super::cache_root();
-            let worker_root = std::thread::spawn(super::cache_root).join().unwrap();
+            let root = crate::dirs::cache_root();
+            let worker_root = std::thread::spawn(crate::dirs::cache_root).join().unwrap();
             assert_eq!(root, worker_root, "workers share the test cache");
             for file in ["square-320-v2/ab/thumb.jpg", "motion/clip.mp4"] {
                 super::write_cache(&root.join(file), b"cached media").unwrap();
