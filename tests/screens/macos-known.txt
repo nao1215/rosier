@@ -1,0 +1,8 @@
+# Scenarios the macOS screenshot jobs leave out, one per line with the
+# issue that tracks them. Each failed on macOS runners with input that
+# arrived and changed nothing, since gpui 0.3. Linux and Windows run them.
+# Add a scenario only after its log shows that same failure.
+library #284
+library-light #284
+book-resume-vertical-end-light #284
+next-volume #284
