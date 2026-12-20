@@ -660,25 +660,27 @@ pub fn shapes(conn: &Connection) -> Result<HashMap<i64, (u32, u32)>> {
 /// Keeps a picture's width and height read from the file at `size` and
 /// `mtime`, while the item is still that file (as `set_taken_if_unchanged`).
 pub fn set_shape_if_unchanged(conn: &Connection, item_id: i64, wh: (u32, u32), size: u64, mtime: u64) -> Result<bool> {
-    let n = conn.execute(
-        "INSERT INTO shape (item_id, w, h) SELECT ?1, ?2, ?3 WHERE EXISTS \
+    let n = conn
+        .prepare_cached(
+            "INSERT INTO shape (item_id, w, h) SELECT ?1, ?2, ?3 WHERE EXISTS \
          (SELECT 1 FROM item WHERE id = ?1 AND size = ?4 AND mtime = ?5) \
          ON CONFLICT(item_id) DO UPDATE SET w = excluded.w, h = excluded.h",
-        params![item_id, wh.0, wh.1, size as i64, mtime as i64],
-    )?;
+        )?
+        .execute(params![item_id, wh.0, wh.1, size as i64, mtime as i64])?;
     Ok(n > 0)
 }
 
-/// `set_taken` for a date read from the file at `size` and `mtime`: kept
-/// only while the item is still that file (a scan may have found it edited
+/// `set_taken` for a date read from the file at `size` and `mtime`. It is
+/// kept only while the item is still that file (a scan may have found it edited
 /// since, and forgotten the date). Returns whether it was kept.
 pub fn set_taken_if_unchanged(conn: &Connection, item_id: i64, at: i64, size: u64, mtime: u64) -> Result<bool> {
-    let n = conn.execute(
-        "INSERT INTO taken (item_id, at) SELECT ?1, ?2 WHERE EXISTS \
+    let n = conn
+        .prepare_cached(
+            "INSERT INTO taken (item_id, at) SELECT ?1, ?2 WHERE EXISTS \
          (SELECT 1 FROM item WHERE id = ?1 AND size = ?3 AND mtime = ?4) \
          ON CONFLICT(item_id) DO UPDATE SET at = excluded.at",
-        params![item_id, at, size as i64, mtime as i64],
-    )?;
+        )?
+        .execute(params![item_id, at, size as i64, mtime as i64])?;
     Ok(n > 0)
 }
 
@@ -700,8 +702,9 @@ pub fn set_duration(conn: &Connection, item_id: i64, duration: f64) -> Result<()
     Ok(())
 }
 
-/// `set_duration` for a length read from the file at `size` and `mtime`:
-/// kept only while the item is still that file. Returns whether it was kept.
+/// `set_duration` for a length read from the file at `size` and `mtime`. It
+/// is kept only while the item is still that file. Returns whether it was
+/// kept.
 pub fn set_duration_if_unchanged(
     conn: &Connection,
     item_id: i64,
@@ -709,12 +712,13 @@ pub fn set_duration_if_unchanged(
     size: u64,
     mtime: u64,
 ) -> Result<bool> {
-    let n = conn.execute(
-        "INSERT INTO watch (item_id, duration) SELECT ?1, ?2 WHERE EXISTS \
+    let n = conn
+        .prepare_cached(
+            "INSERT INTO watch (item_id, duration) SELECT ?1, ?2 WHERE EXISTS \
          (SELECT 1 FROM item WHERE id = ?1 AND size = ?3 AND mtime = ?4) \
          ON CONFLICT(item_id) DO UPDATE SET duration = excluded.duration",
-        params![item_id, duration, size as i64, mtime as i64],
-    )?;
+        )?
+        .execute(params![item_id, duration, size as i64, mtime as i64])?;
     Ok(n > 0)
 }
 
