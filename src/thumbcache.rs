@@ -21,6 +21,10 @@ pub struct Ask {
     pub tiles: Vec<usize>,
     pub side: u32,
     pub epoch: u64,
+    /// The cache's count of results taken. A finished tile that was let go
+    /// at once (over budget) leaves the same tiles to ask for, so the ask
+    /// still has to change.
+    pub results: u64,
 }
 
 pub struct ThumbCache<T> {
@@ -41,6 +45,8 @@ pub struct ThumbCache<T> {
     epoch: u64,
     /// Thumbnails still being made for what is on screen (status bar).
     pub pending: usize,
+    /// Results taken by `finish`, counted so that `ask` changes with each.
+    results: u64,
 }
 
 impl<T> ThumbCache<T> {
@@ -55,6 +61,7 @@ impl<T> ThumbCache<T> {
             side: thumb::SQUARE_PX,
             epoch: 0,
             pending: 0,
+            results: 0,
         }
     }
 
@@ -148,12 +155,14 @@ impl<T> ThumbCache<T> {
 
     /// What this frame asks the workers for: the wanted tiles that still
     /// need a thumbnail, nearest first, with the size and epoch they are
-    /// for. Two frames with the same ask need no new jobs.
+    /// for and how many results the cache has taken. Two frames with the
+    /// same ask need no new jobs.
     pub fn ask(&self) -> Ask {
         Ask {
             tiles: self.wanted.iter().copied().filter(|&i| self.needs(i)).collect(),
             side: self.side,
             epoch: self.epoch,
+            results: self.results,
         }
     }
 
@@ -175,6 +184,7 @@ impl<T> ThumbCache<T> {
             return (false, Vec::new());
         }
         self.pending = self.pending.saturating_sub(1);
+        self.results += 1;
         let replaced = self.stale.remove(&i);
         let Some(image) = image else {
             self.failed.insert(i);
@@ -227,7 +237,7 @@ mod tests {
         (0..n).map(|i| entry(i as i64, &format!("/x/{i}.jpg"), Kind::Image, 1, 1)).collect()
     }
 
-    fn make_jobs(c: &mut ThumbCache<u32>, e: &[Entry]) -> Vec<Job> {
+    fn make_jobs<T>(c: &mut ThumbCache<T>, e: &[Entry]) -> Vec<Job> {
         let ask = c.ask();
         c.jobs(&ask, e)
     }
@@ -246,6 +256,7 @@ mod tests {
         let job = make_jobs(&mut c, &e).remove(0);
         c.finish(job.i, job.side, job.epoch, Some(1));
         assert_eq!(c.ask().tiles, vec![2], "a made tile drops out");
+        assert_ne!(c.ask().results, first.results, "each result taken changes the ask");
         c.clear();
         c.saw(2);
         assert_ne!(c.ask().epoch, first.epoch, "emptying the cache makes a new ask");
@@ -353,5 +364,31 @@ mod tests {
         assert_eq!(evicted, vec![1, 2, 3]);
         assert!(c.get(0).is_some());
         assert_eq!(c.images.len(), max);
+    }
+
+    #[test]
+    fn a_tile_let_go_as_it_arrives_is_asked_for_again() {
+        // Tiles on screen fill the budget; the one ahead of them is made,
+        // let go at once, and still wanted when it comes on screen.
+        let mut c: ThumbCache<usize> = ThumbCache::new();
+        c.set_side(768);
+        let max = c.capacity();
+        let e = entries(max + 1);
+        for i in 0..max {
+            c.saw(i);
+            c.finish(i, 768, c.epoch, Some(i));
+        }
+        let b = max;
+        c.want_ahead(b);
+        let before = c.ask();
+        assert_eq!(before.tiles, vec![b]);
+        let job = make_jobs(&mut c, &e).remove(0);
+        let (_, evicted) = c.finish(job.i, job.side, job.epoch, Some(b));
+        assert_eq!(evicted, vec![b], "over budget, the new tile goes");
+        c.begin_frame();
+        c.want_ahead(b);
+        let after = c.ask();
+        assert_eq!(after.tiles, vec![b], "still wanted");
+        assert_ne!(after, before, "so the workers are asked again");
     }
 }

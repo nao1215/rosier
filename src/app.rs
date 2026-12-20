@@ -1150,6 +1150,10 @@ impl Rosier {
             (self.thumbs.pending > 0, "thumbnails"),
             (waiting_pane, "pane picture"),
             (self.panes.iter().any(|p| p.detail_busy || p.full_res_loading.is_some()), "full resolution"),
+            // A picture decoded again at a larger size swaps in over the one
+            // on screen. A shot taken before it lands has the first decode,
+            // whose edges resample differently.
+            (self.panes.iter().any(crate::optrace::sharpening), "sharper picture"),
             (self.panes.iter().any(|p| p.sphere_busy || p.sphere_again), "sphere view"),
         ]
         .into_iter()
@@ -1519,7 +1523,11 @@ impl Rosier {
                     .update(cx, |this, cx| {
                         let mut moved = false;
                         for (e, wh) in read {
-                            let Some(i) = this.lib.find_id(e.id) else { continue };
+                            // By id, and still at the same path. SQLite can
+                            // give a removed file's id to a file added since.
+                            let Some(i) = this.lib.find_id(e.id).filter(|&i| this.lib.entries[i].path == e.path) else {
+                                continue;
+                            };
                             if !this.lib.entries.get(i).is_some_and(|now| now.same_version(&e)) {
                                 continue;
                             }

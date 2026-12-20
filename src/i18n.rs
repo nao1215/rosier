@@ -321,9 +321,8 @@ mod tests {
         }
     }
 
-    /// The keys the code passes as string literals to `t`, `tf`, `tn` and
-    /// `t_in`, with the file each is in.
-    fn keys_in_code() -> Vec<(String, String)> {
+    /// Every `.rs` file under src, with its text.
+    fn sources() -> Vec<(String, String)> {
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
                 let p = e.path();
@@ -336,24 +335,59 @@ mod tests {
         }
         let mut files = Vec::new();
         walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        files.into_iter().map(|f| (f.display().to_string(), std::fs::read_to_string(&f).unwrap())).collect()
+    }
+
+    fn is_key(s: &str) -> bool {
+        s.contains('.')
+            && !s.starts_with('.')
+            && !s.ends_with('.')
+            && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
+    }
+
+    /// The keys the code passes as string literals to `t`, `tf`, `tn` and
+    /// `t_in`, with the file each is in.
+    fn keys_in_calls() -> Vec<(String, String)> {
         let mut keys = Vec::new();
-        for f in files {
-            let text = std::fs::read_to_string(&f).unwrap();
+        for (file, text) in sources() {
             for call in ["t(", "tf(", "tn(", "t_in("] {
                 for (at, _) in text.match_indices(call) {
-                    // Only the function itself, not a name that ends in it.
-                    if text[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                    // Only the function itself, not a name or a method that
+                    // ends in it.
+                    if text[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') {
                         continue;
                     }
                     let rest = &text[at + call.len()..];
-                    // t_in takes the language first.
-                    let rest = if call == "t_in(" { rest.split_once(", ").map_or("", |(_, r)| r) } else { rest };
-                    if let Some(lit) = rest.strip_prefix('"')
+                    // t_in takes the language first, up to its comma.
+                    let rest = if call == "t_in(" {
+                        match rest.find([',', ')']) {
+                            Some(c) if rest.as_bytes()[c] == b',' => &rest[c + 1..],
+                            _ => continue,
+                        }
+                    } else {
+                        rest
+                    };
+                    if let Some(lit) = rest.trim_start().strip_prefix('"')
                         && let Some((key, _)) = lit.split_once('"')
-                        && key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
+                        && is_key(key)
                     {
-                        keys.push((key.to_string(), f.display().to_string()));
+                        keys.push((key.to_string(), file.clone()));
                     }
+                }
+            }
+        }
+        keys
+    }
+
+    /// Every string literal in src shaped like a key whose first part is
+    /// one the catalog uses ("side" in "side.all"), wherever it is. Keys
+    /// that reach `t` from a table or a match are only found this way.
+    fn key_literals(prefixes: &std::collections::HashSet<String>) -> Vec<(String, String)> {
+        let mut keys = Vec::new();
+        for (file, text) in sources() {
+            for lit in text.split('"').skip(1).step_by(2) {
+                if is_key(lit) && lit.split('.').next().is_some_and(|p| prefixes.contains(p)) {
+                    keys.push((lit.to_string(), file.clone()));
                 }
             }
         }
@@ -363,9 +397,11 @@ mod tests {
     #[test]
     fn every_key_the_code_uses_is_in_the_english_catalog() {
         let en = messages(LANGS[0].2);
-        let keys = keys_in_code();
-        assert!(keys.len() > 100, "the scan finds the calls ({} found)", keys.len());
-        let mut missing: Vec<_> = keys.iter().filter(|(k, _)| !en.contains_key(&id(k))).collect();
+        let calls = keys_in_calls();
+        assert!(calls.len() > 100, "the scan finds the calls ({} found)", calls.len());
+        let prefixes = calls.iter().filter_map(|(k, _)| k.split('.').next()).map(str::to_string).collect();
+        let mut missing: Vec<_> =
+            calls.into_iter().chain(key_literals(&prefixes)).filter(|(k, _)| !en.contains_key(&id(k))).collect();
         missing.sort();
         missing.dedup();
         assert!(missing.is_empty(), "not in en.ftl: {missing:?}");
