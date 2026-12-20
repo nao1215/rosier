@@ -293,7 +293,8 @@ pub fn settled(r: &Rosier) -> bool {
                         return false;
                     };
                     let scale = p.px_size.0 as f32 / p.rect.2.max(1.0);
-                    crate::render_images::image_long(image) >= (w.max(*h) * scale).ceil().min(source.full.0.max(source.full.1) as f32) as u32
+                    crate::render_images::image_long(image)
+                        >= (w.max(*h) * scale).ceil().min(source.full.0.max(source.full.1) as f32) as u32
                 });
         }
         if let Some((pages, rtl)) = r.book_view(ix) {
