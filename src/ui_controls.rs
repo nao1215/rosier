@@ -12,9 +12,10 @@ use gpui::{
 
 use crate::app::Rosier;
 use crate::assets::Icon;
+use crate::i18n::clock;
 use crate::i18n::{t, tf};
 use crate::mpv::TrackKind;
-use crate::pane::{MAX_VOLUME, clock};
+use crate::pane::MAX_VOLUME;
 use crate::theme;
 use crate::ui::icon;
 use crate::ui_split::notches;
