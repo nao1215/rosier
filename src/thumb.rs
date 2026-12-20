@@ -353,7 +353,7 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
             let b = crate::icc::correct(data, b);
             let orientation = orient::jpeg_orientation(data);
             // Orientations 5 to 8 turn the picture a quarter.
-            let full = if orientation >= 5 { (h, w) } else { (w, h) };
+            let full = orient::upright_size((w, h), orientation);
             return purpose.still(orient::apply(b, orientation), full);
         }
     }
@@ -454,7 +454,7 @@ fn decode_other(e: &Entry, data: &[u8], min_long: u32) -> Option<Result<(Bgra, (
                     o => o,
                 };
                 turbo::dimensions(jpeg).and_then(|(w, h)| {
-                    let full = if o >= 5 { (h, w) } else { (w, h) };
+                    let full = orient::upright_size((w, h), o);
                     turbo::decode_scaled(jpeg, min_long).map(|b| (orient::apply(b, o), full))
                 })
             }
@@ -517,10 +517,10 @@ pub fn header_shape(e: &Entry) -> Option<(u32, u32)> {
     Some(if turned { (h, w) } else { (w, h) })
 }
 
-/// A JPEG's width and height as shown, going from marker to marker and
-/// reading only the Exif block and the frame header: a few kilobytes,
-/// where decoding the header with libjpeg-turbo wanted everything up to the
-/// first scan (past the Exif thumbnail and any colour profile).
+/// A JPEG's width and height as shown, upright by its Exif orientation.
+/// It goes from marker to marker and reads only the Exif block and the
+/// frame header, a few kilobytes, and skips the rest (an Exif thumbnail or
+/// a colour profile) without reading it.
 fn jpeg_shape(path: &Path) -> Option<(u32, u32)> {
     use std::io::{BufReader, Read};
     let mut f = BufReader::with_capacity(4096, fs::File::open(path).ok()?);
@@ -565,15 +565,12 @@ fn jpeg_shape(path: &Path) -> Option<(u32, u32)> {
             if w == 0 || h == 0 {
                 return None;
             }
-            return Some(if orientation >= 5 { (h, w) } else { (w, h) });
+            return Some(orient::upright_size((w, h), orientation));
         }
         if marker == 0xE1 && orientation == 1 {
-            // Exif, read as the start of a JPEG holding only it.
-            let mut seg = vec![0xFF, 0xD8, 0xFF, 0xE1, (len >> 8) as u8, len as u8];
-            let at = seg.len();
-            seg.resize(at + len - 2, 0);
-            f.read_exact(&mut seg[at..]).ok()?;
-            orientation = orient::jpeg_orientation(&seg);
+            let mut body = vec![0; len - 2];
+            f.read_exact(&mut body).ok()?;
+            orientation = orient::app1_orientation(&body);
         } else {
             f.seek_relative(len as i64 - 2).ok()?;
         }

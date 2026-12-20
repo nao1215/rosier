@@ -18,12 +18,25 @@ pub fn webp_orientation(data: &[u8]) -> u8 {
 /// full size with it (orientations 5 to 8 turn it a quarter).
 pub fn webp_upright(data: &[u8], b: Bgra, full: (u32, u32)) -> (Bgra, (u32, u32)) {
     let o = webp_orientation(data);
-    (apply(b, o), if o >= 5 { (full.1, full.0) } else { full })
+    (apply(b, o), upright_size(full, o))
+}
+
+/// The size `wh` of stored pixels once turned upright for EXIF orientation
+/// `o`. Orientations 5 to 8 turn the picture a quarter, so width and height
+/// swap.
+pub fn upright_size<T>((w, h): (T, T), o: u8) -> (T, T) {
+    if o >= 5 { (h, w) } else { (w, h) }
 }
 
 /// The EXIF orientation (1 to 8) of a JPEG, or 1 when it has none.
 pub fn jpeg_orientation(data: &[u8]) -> u8 {
     exif_in_jpeg(data).and_then(tiff_orientation).filter(|o| (1..=8).contains(o)).unwrap_or(1)
+}
+
+/// The EXIF orientation (1 to 8) in the body of one JPEG APP1 segment, or 1
+/// when the segment is not Exif (XMP shares the marker) or has none.
+pub fn app1_orientation(body: &[u8]) -> u8 {
+    body.strip_prefix(b"Exif\0\0").and_then(tiff_orientation).filter(|o| (1..=8).contains(o)).unwrap_or(1)
 }
 
 /// The TIFF block of the JPEG's EXIF segment (APP1 "Exif\0\0").
@@ -43,7 +56,7 @@ pub fn apply(b: Bgra, o: u8) -> Bgra {
         return b;
     }
     let (w, h) = (b.width as usize, b.height as usize);
-    let (ow, oh) = if o >= 5 { (h, w) } else { (w, h) };
+    let (ow, oh) = upright_size((w, h), o);
     let src = b.pixels.as_chunks::<4>().0;
     let mut out = Vec::with_capacity(ow * oh * 4);
     for y in 0..oh {
@@ -105,6 +118,20 @@ pub(crate) mod tests {
         let mut cut = exif_jpeg(6, true);
         cut.truncate(20);
         assert_eq!(jpeg_orientation(&cut), 1, "truncated");
+    }
+
+    #[test]
+    fn reads_one_app1_segment_as_jpeg_orientation_reads_the_file() {
+        for o in 1..=9 {
+            let jpeg = exif_jpeg(o, o % 2 == 0);
+            // The APP1 body: after FF E1 and its two length bytes.
+            let at = jpeg.windows(2).position(|w| w == [0xFF, 0xE1]).unwrap() + 4;
+            let len = u16::from_be_bytes([jpeg[at - 2], jpeg[at - 1]]) as usize - 2;
+            assert_eq!(app1_orientation(&jpeg[at..at + len]), jpeg_orientation(&jpeg), "orientation {o}");
+        }
+        assert_eq!(app1_orientation(b"http://ns.adobe.com/xap/1.0/\0<x/>"), 1, "XMP");
+        assert_eq!(upright_size((4, 3), 5), (3, 4));
+        assert_eq!(upright_size((4, 3), 4), (4, 3));
     }
 
     /// 3x2 image whose pixels are numbered 0..6 in the first byte.
