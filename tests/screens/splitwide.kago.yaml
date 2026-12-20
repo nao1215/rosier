@@ -11,6 +11,9 @@ app:
   size: [1280, 800]
   timeout: 60s
   env:
+    # Every key goes to kago's application.log, to tell keys macOS lost
+    # from frames it did not show.
+    RUST_LOG: rosier=info
     LANG: en_US.UTF-8
     LC_ALL: en_US.UTF-8
     LANGUAGE: en
