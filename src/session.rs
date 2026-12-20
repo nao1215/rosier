@@ -6,8 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::library::PaneSource;
 use crate::library::{Dir, KindFilter, Scope, SortBy};
-use crate::pane::{PanePreferences, PaneSource};
+use crate::prefs::{Fit, MAX_VOLUME, PanePreferences};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
@@ -145,7 +146,7 @@ impl Session {
             if p.preferences.muted {
                 put("muted", "1");
             }
-            if p.preferences.fit != crate::pane::Fit::Contain {
+            if p.preferences.fit != Fit::Contain {
                 put("fit", p.preferences.fit.key());
             }
             if p.preferences.lock_view {
@@ -214,7 +215,7 @@ impl Session {
                     }
                 }
                 ("fit", v) => {
-                    if let (Some(p), Some(f)) = (pane, crate::pane::Fit::from_key(v)) {
+                    if let (Some(p), Some(f)) = (pane, Fit::from_key(v)) {
                         p.preferences.fit = f;
                     }
                 }
@@ -249,7 +250,7 @@ impl Session {
                     if let Some(p) = pane
                         && let Ok(vol) = v.parse::<f64>()
                     {
-                        p.preferences.volume = vol.clamp(0.0, crate::pane::MAX_VOLUME);
+                        p.preferences.volume = vol.clamp(0.0, MAX_VOLUME);
                     }
                 }
                 ("speed", v) => {
@@ -322,7 +323,7 @@ mod tests {
             repeat_one: false,
             stop_at_end: false,
             lock_view: true,
-            fit: crate::pane::Fit::Actual,
+            fit: Fit::Actual,
             muted: true,
             interval: Duration::from_secs(13),
             volume: 23.0,
@@ -372,7 +373,7 @@ mod tests {
                         repeat_one: false,
                         stop_at_end: false,
                         lock_view: true,
-                        fit: crate::pane::Fit::Cover,
+                        fit: Fit::Cover,
                         muted: true,
                         interval: Duration::from_secs(9),
                         volume: 35.0,
@@ -427,7 +428,7 @@ mod tests {
         let p = s.panes[0].as_ref().unwrap();
         assert_eq!(
             (p.file.as_ref(), p.preferences.volume, p.preferences.speed, p.preferences.interval.as_secs()),
-            (None, crate::pane::MAX_VOLUME, 4.0, 1)
+            (None, MAX_VOLUME, 4.0, 1)
         );
     }
 
