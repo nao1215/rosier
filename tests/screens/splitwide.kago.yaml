@@ -65,11 +65,11 @@ scenarios:
       - key: left
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: right-half
       - key: left
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: left-half

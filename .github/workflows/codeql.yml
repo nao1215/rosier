@@ -17,6 +17,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request stops the analysis of the older one,
+# which otherwise ran beside it for 12 minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})

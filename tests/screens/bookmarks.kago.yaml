@@ -66,8 +66,9 @@ scenarios:
       - wait: {delay: 500ms}
       - shot: marked
       - move: [900, 12]
-      - exec: {command: 'touch busy.rest', shell: true}
-      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The one shot that waits out the controls' own timer (6 s,
+      # ROSIER_CONTROLS_IDLE_MS). The others rest the pointer with busy.rest.
+      - wait: {delay: 6500ms}
       - shot: bars-gone
       # Back at the cover, the book menu lists the bookmark.
       - key: home
@@ -79,7 +80,7 @@ scenarios:
       # Its row goes back to pages 2-3.
       - click: [690, "${top} + 402"]
       - move: [900, 12]
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: jumped
       # The library: the book's tile with a bookmark beside its page count.

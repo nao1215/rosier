@@ -99,7 +99,9 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
         // process exits normally, not when the test runner kills it.
         let quit = path.with_extension("quit");
         // And one ending in .rest has the pointer rest at once, so the
-        // controls go without a test waiting out controls_idle.
+        // controls go without a test waiting out controls_idle. The test
+        // writes "busy" to the busy file first, and the state is written
+        // again after the rest, so a wait for "idle" waits for the rest.
         let rest = path.with_extension("rest");
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
@@ -110,6 +112,9 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
             if rest.exists() {
                 let _ = std::fs::remove_file(&rest);
                 let Ok(()) = view.update(cx, |r, cx| r.rest_pointer(cx)) else { return };
+                // Written on the next pass, after the frame without them.
+                last = None;
+                continue;
             }
             // The note of where a step landed counts too: a screenshot is
             // taken after it has gone, not as it may or may not still show.

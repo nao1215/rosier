@@ -62,7 +62,7 @@ scenarios:
       # B: one page at a time.
       - key: b
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: one-page
       # Vertical scroll: the pages one under another, moved by the wheel.
@@ -76,7 +76,7 @@ scenarios:
       - wheel: [640, 400, 1]
       - wheel: [640, 400, 1]
       - move: [900, 12]
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vertical
       # A slideshow glides down the column instead of jumping a screen at a
@@ -90,6 +90,6 @@ scenarios:
       - key: home
       - move: [640, 400]
       - move: [900, 12]
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vertical-after-glide

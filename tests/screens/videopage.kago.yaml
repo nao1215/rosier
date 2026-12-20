@@ -57,6 +57,6 @@ scenarios:
       - key: pagedown
       # The controls that came up at the start go once the pointer rests
       # (busy.rest).
-      - exec: {command: 'touch busy.rest', shell: true}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: next
