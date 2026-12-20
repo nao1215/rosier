@@ -46,6 +46,8 @@ const PROBE_WORKERS: usize = 3;
 const PROBE_BATCH: Duration = Duration::from_millis(200);
 /// The pause before a video whose length could not be read is tried again.
 const PROBE_RETRY: Duration = Duration::from_secs(1);
+/// Books whose pages are counted before one save and redraw.
+const PAGES_BATCH: usize = 8;
 
 /// Reads a video's length with `probe`, and when that fails, once more
 /// after `pause`. A failure can be temporary: the file is still being
@@ -336,6 +338,8 @@ pub struct Rosier {
     /// over its clipped shadows. Off each time rosier starts.
     pub(crate) show_clipping: bool,
     counting_pages: bool,
+    /// Books whose pages could not be counted, not tried again this run.
+    pages_failed: HashSet<i64>,
     /// Pane whose book menu is open.
     /// Small pictures of bookmarked pages for the book menu, by page path.
     pub(crate) bookmark_thumbs: HashMap<PathBuf, Option<Arc<RenderImage>>>,
@@ -581,6 +585,7 @@ impl Rosier {
             show_info: false,
             show_clipping: false,
             counting_pages: false,
+            pages_failed: HashSet::new(),
             book_menu: None,
             bookmark_thumbs: HashMap::new(),
             sync_view: false,
@@ -1563,40 +1568,63 @@ impl Rosier {
         .detach();
     }
 
-    /// Counts the pages of books the tiles do not know yet, in the
-    /// background (only each archive's directory is read).
-    fn count_pages(&mut self, cx: &mut Context<Self>) {
+    /// Counts, in the background, the pages of books on screen whose tiles
+    /// do not know them yet (only each archive's directory is read), and
+    /// keeps the counts in the library database outside private mode.
+    pub(crate) fn count_pages(&mut self, cx: &mut Context<Self>) {
         if self.counting_pages {
             return;
         }
-        let todo: Vec<PathBuf> = self
-            .lib
-            .entries
-            .iter()
-            .filter(|e| e.kind == Kind::Book && !self.lib.book_pages.contains_key(&e.path))
-            .map(|e| e.path.clone())
+        let mut on_screen: Vec<usize> = self.thumbs.visible.iter().copied().collect();
+        on_screen.sort_unstable();
+        let todo: Vec<Entry> = on_screen
+            .into_iter()
+            .filter(|&i| self.lib.duration(i).is_none())
+            .filter_map(|i| self.lib.entries.get(i))
+            .filter(|e| e.kind == Kind::Book && !self.pages_failed.contains(&e.id))
+            .take(PAGES_BATCH)
+            .cloned()
             .collect();
         if todo.is_empty() {
             return;
         }
         self.counting_pages = true;
+        let path = self.db_path.clone();
+        let keep = !self.private;
         cx.spawn(async move |this, cx| {
             let counted = cx
                 .background_executor()
                 .spawn(async move {
-                    todo.into_iter()
-                        .map(|p| {
-                            let n = crate::book::pages(&p).map_or(0, |v| v.len());
-                            (p, n)
-                        })
-                        .collect::<Vec<_>>()
+                    read_and_keep(
+                        &path,
+                        todo,
+                        |e| crate::book::pages(&e.path).map(|pages| pages.len()).ok(),
+                        |conn, e, n| match n {
+                            Some(n) if keep => db::set_duration_if_unchanged(conn, e.id, *n as f64, e.size, e.mtime),
+                            _ => Ok(false),
+                        },
+                    )
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.lib.book_pages.extend(counted);
                 this.counting_pages = false;
-                // Books that arrived while counting get their turn.
-                this.count_pages(cx);
+                for (e, n) in counted {
+                    // Counted in the file as it was: a scan that found it
+                    // edited since has it counted again.
+                    let same = this
+                        .lib
+                        .find(&e.path)
+                        .and_then(|i| this.lib.entries.get(i))
+                        .is_some_and(|now| now.same_version(&e));
+                    if !same {
+                        continue;
+                    }
+                    match n {
+                        Some(n) => this.lib.watch.entry(e.id).or_default().duration = Some(n as f64),
+                        None => _ = this.pages_failed.insert(e.id),
+                    }
+                }
+                // The next books on screen are counted after the redraw.
                 cx.notify();
             });
         })

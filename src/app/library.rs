@@ -174,6 +174,7 @@ impl Rosier {
                             this.watch_unsaved.remove(id);
                             this.heat_unsaved.remove(id);
                             this.probe_failed.remove(id);
+                            this.pages_failed.remove(id);
                         }
                         // An open info panel shows an edited file's details
                         // anew (they may have been what changed).
@@ -380,7 +381,6 @@ impl Rosier {
         self.probe_durations(cx);
         self.read_taken(cx);
         self.read_shapes(cx);
-        self.count_pages(cx);
         self.read_new_folder_colors(cx);
         if let Some((i, ix)) = found {
             self.open_when_found = None;

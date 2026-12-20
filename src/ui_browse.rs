@@ -80,6 +80,7 @@ impl Rosier {
         cx.defer_in(window, move |this, _, cx| {
             this.want_rows_ahead();
             this.flush_wanted();
+            this.count_pages(cx);
             this.update_ambient(ambient_size, cx);
         });
 
@@ -1284,7 +1285,7 @@ impl Rosier {
                 tile_badge(
                     Icon::Book,
                     12.0,
-                    self.lib.book_pages.get(&entry.path).filter(|&&n| n > 0).map(|&n| crate::i18n::thousands(n)),
+                    self.lib.duration(i).filter(|&n| n > 0.0).map(|n| crate::i18n::thousands(n as usize)),
                 )
                 .when(self.lib.bookmarks.contains_key(&entry.path), |d| {
                     d.child(icon(Icon::Ribbon, 12.0, theme::media_accent()).w(px(7.5)).h(px(12.0)))

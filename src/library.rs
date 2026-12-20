@@ -345,8 +345,6 @@ pub struct Library {
     pub bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
     /// Pages set alone in a spread, by book.
     pub shifts: HashMap<PathBuf, BookShift>,
-    /// Pages of each book, once counted (for the tiles).
-    pub book_pages: HashMap<PathBuf, usize>,
     /// Files per source, and the folders under each at every depth, for the
     /// sidebar.
     pub source_counts: Vec<Counts>,
