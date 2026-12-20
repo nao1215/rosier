@@ -281,7 +281,9 @@ jobs:
 
       - name: Report the macOS failure (#284)
         if: ${{ steps.compare.outcome == 'failure' }}
-        run: echo "::warning::macOS screenshots differ (#284); see the screens-macos artifact"
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: echo "::warning::macOS screenshots differ (#284); see the screens-macos-${SHARD} artifact"
 
       - name: Approve new images
         if: ${{ inputs.approve }}
