@@ -52,11 +52,13 @@ kamadak-exif = "0.6"
 moxcms = "0.9"
 # Comic archives and picture EPUBs: reading only, deflate only.
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-# Comic archives and PDFs read as books: RAR (CBR), 7z (CB7) and PDF.
+# Comic archives and PDFs read as books: RAR (CBR), 7z (CB7), TAR (CBT)
+# and PDF.
 # rars with "parallel": the last page of a solid 68-page CBR comes in
 # 30 ms with it, 200 ms without.
 rars = { version = "0.13.4", default-features = false, features = ["parallel", "cjk-names"] }
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
+tar = { version = "0.4.47", default-features = false }
 hayro = "0.10"
 # The prompt AI image generators write into a PNG (text chunks, a JSON
 # graph): both are already built for the image crate and gpui.

@@ -94,12 +94,14 @@ pub(crate) fn ext_lower(path: &Path) -> Option<String> {
 }
 
 /// The extensions rosier offers to open from the file manager ("Open with"
-/// on Windows): every one it shows but .zip, .rar and .7z, which are far
-/// more often archives than books.
+/// on Windows): every one it shows but .zip, .rar, .7z and .tar, which are
+/// far more often archives than books.
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 pub(crate) fn open_with_extensions() -> Vec<&'static str> {
     let mut exts = JPEG.to_vec();
-    exts.extend(["png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "cbz", "cbr", "cb7", "epub", "pdf"]);
+    exts.extend([
+        "png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "cbz", "cbr", "cb7", "cbt", "epub", "pdf",
+    ]);
     exts.extend(MPV_IMAGES);
     exts.extend(NETPBM);
     exts.extend(crate::formats::RAW);
@@ -114,7 +116,7 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
         e if MPV_IMAGES.contains(&e) || NETPBM.contains(&e) => Some(Kind::Image),
         "svg" | "psd" => Some(Kind::Image),
         e if crate::formats::RAW.contains(&e) => Some(Kind::Image),
-        "zip" | "cbz" | "epub" | "rar" | "cbr" | "7z" | "cb7" | "pdf" => Some(Kind::Book),
+        "zip" | "cbz" | "epub" | "rar" | "cbr" | "7z" | "cb7" | "tar" | "cbt" | "pdf" => Some(Kind::Book),
         e if VIDEO.contains(&e) => Some(Kind::Video),
         _ => None,
     }
@@ -335,17 +337,17 @@ mod tests {
     }
 
     /// Everything offered under "Open with" is something rosier shows, and
-    /// .zip, .rar and .7z, mostly archives, are left out.
+    /// .zip, .rar, .7z and .tar, mostly archives, are left out.
     #[test]
     fn open_with_offers_what_rosier_shows_but_plain_archives() {
         let exts = super::open_with_extensions();
         for e in &exts {
             assert!(super::kind_of(Path::new(&format!("a.{e}"))).is_some(), "{e}");
         }
-        for e in ["zip", "rar", "7z"] {
+        for e in ["zip", "rar", "7z", "tar"] {
             assert!(!exts.contains(&e), "{e}");
         }
-        for e in ["jpg", "heic", "png", "cbz", "cbr", "cb7", "pdf", "mp4", "mkv", "dng"] {
+        for e in ["jpg", "heic", "png", "cbz", "cbr", "cb7", "cbt", "pdf", "mp4", "mkv", "dng"] {
             assert!(exts.contains(&e), "{e}");
         }
         let mut sorted = exts.clone();
@@ -504,7 +506,7 @@ mod tests {
         for e in ["mp4", "MKV", "m2ts", "mts", "mpg", "mpeg", "3gp", "ogv", "ts"] {
             assert_eq!(kind_of(Path::new(&format!("a.{e}"))), Some(Kind::Video), "{e}");
         }
-        for e in ["zip", "CBZ", "epub", "rar", "cbr", "7z", "cb7", "pdf"] {
+        for e in ["zip", "CBZ", "epub", "rar", "cbr", "7z", "cb7", "tar", "cbt", "pdf"] {
             assert_eq!(kind_of(Path::new(&format!("a.{e}"))), Some(Kind::Book), "{e}");
         }
         for e in ["txt", "mp3", "xmp"] {
