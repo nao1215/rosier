@@ -31,6 +31,10 @@ color-blue = Azul
 color-purple = Roxo
 color-gray = Cinza
 color-remove-all = Remover todas
+folder-color = Cor
+folder-open-finder = Abrir no Finder
+folder-open-explorer = Abrir no Explorador de Arquivos
+folder-open-files = Abrir no gerenciador de arquivos
 
 tool-sort-path = Caminho
 tool-sort-added = Adicionados

@@ -16,7 +16,7 @@ mod folder_colors;
 mod library;
 mod sidebar;
 
-pub(crate) use folder_colors::ColorMenu;
+pub(crate) use folder_colors::FolderMenu;
 
 use crate::library::{KindFilter, Library, Scope, SortBy, Subfolders};
 use crate::media::{Entry, Kind};
@@ -330,6 +330,9 @@ pub struct Rosier {
     pub(crate) sidebar_pull: f32,
     /// Sidebar folders whose subfolders are listed under them.
     pub(crate) open_folders: HashSet<PathBuf>,
+    /// Library folders whose folders are not listed under them. They are
+    /// open until closed, unlike the folders in them.
+    pub(crate) closed_sources: HashSet<PathBuf>,
     /// While the sidebar has the keys (Tab), the row they are on.
     pub(crate) side_cursor: Option<Scope>,
     /// The keys moved the sidebar's cursor: it scrolls into view.
@@ -381,8 +384,8 @@ pub struct Rosier {
     pub(crate) titlebar_h: f32,
     /// The language list in the sidebar is open.
     pub(crate) lang_menu: bool,
-    /// The colors menu of a sidebar folder, while it is open.
-    pub(crate) color_menu: Option<folder_colors::ColorMenu>,
+    /// The menu of a sidebar folder, while it is open.
+    pub(crate) folder_menu: Option<folder_colors::FolderMenu>,
     /// The folders whose colors are being read in the background, and
     /// those to read once that is done.
     reading_colors: Option<HashSet<PathBuf>>,
@@ -592,6 +595,7 @@ impl Rosier {
             sidebar_drag: None,
             sidebar_pull: theme::SIDEBAR_W,
             open_folders: HashSet::new(),
+            closed_sources: HashSet::new(),
             side_cursor: None,
             side_cursor_moved: false,
             fade: true,
@@ -612,7 +616,7 @@ impl Rosier {
             thumbs_asked: thumbcache::Ask::default(),
             pool,
             lang_menu: false,
-            color_menu: None,
+            folder_menu: None,
             reading_colors: None,
             colors_queued: HashSet::new(),
             lang_system,
@@ -1798,6 +1802,9 @@ impl Rosier {
         let Some(src) = self.lib.sources.iter().find(|s| dir.starts_with(&s.path)) else {
             return;
         };
+        if dir != src.path {
+            self.closed_sources.remove(&src.path);
+        }
         let above = dir.ancestors().skip(1).take_while(|d| *d != src.path);
         self.open_folders.extend(above.map(Path::to_path_buf));
     }
@@ -2533,7 +2540,7 @@ impl Rosier {
         // the video ended (the next item a picture), they are not open.
         let over_video = |m: Option<usize>| m.is_some_and(|ix| self.panes.get(ix).is_some_and(|p| p.video.is_some()));
         self.lang_menu
-            || self.color_menu.is_some()
+            || self.folder_menu.is_some()
             || self.layout_open
             || self.book_menu.is_some()
             || self.fit_menu.is_some()
@@ -2547,7 +2554,7 @@ impl Rosier {
     pub(crate) fn close_menus(&mut self) -> bool {
         let open = self.menu_open();
         self.lang_menu = false;
-        self.color_menu = None;
+        self.folder_menu = None;
         self.layout_open = false;
         self.book_menu = None;
         self.fit_menu = None;
@@ -3175,9 +3182,9 @@ impl Render for Rosier {
         if self.screen != Screen::Split {
             self.let_go_of_strip();
         }
-        // The colors menu belongs to the sidebar, which only the library shows.
+        // The folder menu belongs to the sidebar, which only the library shows.
         if self.screen != Screen::Browse {
-            self.color_menu = None;
+            self.folder_menu = None;
         }
         if self.screen == Screen::Split {
             self.refresh_tones(cx);

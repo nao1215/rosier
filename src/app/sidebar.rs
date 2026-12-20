@@ -9,7 +9,7 @@ use gpui::Context;
 
 use super::Rosier;
 use crate::assets::Icon;
-use crate::library::Scope;
+use crate::library::{Scope, SideFolder};
 
 /// A row of the sidebar the keys can move to.
 #[derive(Debug, PartialEq)]
@@ -59,12 +59,12 @@ impl Rosier {
             .map(|(scope, ..)| SideRow { scope, depth: 0, has_subfolders: false, open: false })
             .collect();
         for (si, src) in self.lib.sources.iter().enumerate() {
-            let folders = self.lib.listed_folders(si, &self.open_folders);
+            let folders = self.tree_rows(si);
             rows.push(SideRow {
                 scope: Scope::Folder(src.path.clone()),
                 depth: 0,
-                has_subfolders: !folders.is_empty(),
-                open: true,
+                has_subfolders: self.source_has_folders(si),
+                open: !self.closed_sources.contains(&src.path),
             });
             rows.extend(folders.into_iter().map(|(_, f)| SideRow {
                 scope: Scope::Folder(f.path.clone()),
@@ -76,27 +76,70 @@ impl Rosier {
         rows
     }
 
+    /// The folders listed under the library folder `si`, with their index
+    /// among its folders. It lists none while the folder is closed.
+    pub(crate) fn tree_rows(&self, si: usize) -> Vec<(usize, &SideFolder)> {
+        match self.lib.sources.get(si) {
+            Some(src) if !self.closed_sources.contains(&src.path) => self.lib.listed_folders(si, &self.open_folders),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the library folder `si` has folders in it to list.
+    pub(crate) fn source_has_folders(&self, si: usize) -> bool {
+        self.lib.side_folders.get(si).is_some_and(|folders| !folders.is_empty())
+    }
+
     /// Whether the sidebar has a row for the folder `dir`, as side_rows
     /// lists them, without counting the lists above them.
     pub(crate) fn side_lists_folder(&self, dir: &Path) -> bool {
-        self.lib.sources.iter().enumerate().any(|(si, src)| {
-            src.path == dir || self.lib.listed_folders(si, &self.open_folders).iter().any(|(_, f)| f.path == dir)
-        })
+        self.lib
+            .sources
+            .iter()
+            .enumerate()
+            .any(|(si, src)| src.path == dir || self.tree_rows(si).iter().any(|(_, f)| f.path == dir))
     }
 
-    /// Opens or closes a sidebar folder with its arrow. Closed, it takes the
-    /// keys' cursor from a row inside it, which is no longer listed.
-    pub(crate) fn toggle_open_folder(&mut self, dir: &Path) {
-        if self.open_folders.remove(dir) {
-            if let Some(Scope::Folder(at)) = &self.side_cursor
-                && at != dir
-                && at.starts_with(dir)
-            {
-                self.side_cursor = Some(Scope::Folder(dir.to_path_buf()));
-            }
+    /// Whether the folders in the sidebar folder `dir` are listed under it.
+    fn folder_open(&self, dir: &Path) -> bool {
+        if self.lib.sources.iter().any(|s| s.path == dir) {
+            !self.closed_sources.contains(dir)
         } else {
-            self.open_folders.insert(dir.to_path_buf());
+            self.open_folders.contains(dir)
         }
+    }
+
+    /// Lists the folders in the sidebar folder `dir` under it, or stops
+    /// listing them. Closed, it takes the keys' cursor from a row inside
+    /// it, which is no longer listed.
+    fn set_folder_open(&mut self, dir: &Path, open: bool) {
+        let source = self.lib.sources.iter().any(|s| s.path == dir);
+        match (source, open) {
+            (true, true) => {
+                self.closed_sources.remove(dir);
+            }
+            (true, false) => {
+                self.closed_sources.insert(dir.to_path_buf());
+            }
+            (false, true) => {
+                self.open_folders.insert(dir.to_path_buf());
+            }
+            (false, false) => {
+                self.open_folders.remove(dir);
+            }
+        }
+        if !open
+            && let Some(Scope::Folder(at)) = &self.side_cursor
+            && at != dir
+            && at.starts_with(dir)
+        {
+            self.side_cursor = Some(Scope::Folder(dir.to_path_buf()));
+        }
+    }
+
+    /// Opens or closes a sidebar folder with its arrow.
+    pub(crate) fn toggle_open_folder(&mut self, dir: &Path) {
+        self.set_folder_open(dir, !self.folder_open(dir));
     }
 
     /// Tab in the library gives the keys to the sidebar, starting on the
@@ -140,15 +183,15 @@ impl Rosier {
             "end" => rows.len() - 1,
             "right" if row.has_subfolders && !row.open => {
                 if let Scope::Folder(p) = &row.scope {
-                    self.open_folders.insert(p.clone());
+                    self.set_folder_open(&p.clone(), true);
                 }
                 at
             }
             "right" if row.has_subfolders => at + 1,
             "right" => at,
-            "left" if row.depth > 0 && row.has_subfolders && row.open => {
+            "left" if row.has_subfolders && row.open => {
                 if let Scope::Folder(p) = &row.scope {
-                    self.open_folders.remove(p);
+                    self.set_folder_open(&p.clone(), false);
                 }
                 at
             }
@@ -163,7 +206,7 @@ impl Rosier {
             "c" => {
                 let Scope::Folder(dir) = &row.scope else { return false };
                 self.side_cursor = Some(row.scope.clone());
-                self.open_color_menu(dir.clone(), None, cx);
+                self.open_color_menu(dir.clone(), cx);
                 self.side_cursor_moved = true;
                 return true;
             }

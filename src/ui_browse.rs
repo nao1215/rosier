@@ -7,7 +7,7 @@ use gpui::{
     img, list, percentage, prelude::*, px,
 };
 
-use crate::app::{ColorMenu, Rosier};
+use crate::app::{FolderMenu, Rosier};
 use crate::assets::Icon;
 use crate::folder_colors::Color;
 use crate::i18n::clock;
@@ -292,42 +292,68 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The colors menu of the sidebar folder `dir`, if it is open: the seven
-    /// colors, those the folder has checked, and "Remove all". It shows
-    /// where the right-click was, or below the folder's row, its parent,
-    /// when a key opened it.
-    fn render_color_menu(&self, dir: &Path, cx: &Context<Self>) -> Option<Div> {
-        let menu = self.color_menu.as_ref().filter(|menu| menu.dir == dir)?;
-        let colors = self.lib.colors_of(dir);
-        let row = |k: usize, label: &'static str, on: bool| {
-            crate::ui_menus::menu_row(format!("color-menu-{k}").into(), t(label).to_string(), on)
-                .drawn_as(|| format!("color-menu-{k}"))
-                .when(menu.cursor == Some(k), |row| row.bg(theme::raised_hover()))
-                .on_click(cx.listener(move |this, _, _, cx| this.pick_color_menu_row(k, cx)))
-        };
-        let color_rows = Color::ALL.into_iter().enumerate().map(|(k, color)| {
-            row(k, color.label(), colors.contains(&color))
-                .child(div().flex_none().size(px(10.0)).rounded_full().bg(theme::folder_color(color)))
+    /// The menu of the sidebar folder `dir`, if it is open. A right-click
+    /// opens "Open in" and "Color ▸" where it was, and the colors show to
+    /// the right of "Color ▸" while the pointer is on it. C opens the colors
+    /// alone, below the folder's row, its parent.
+    fn render_folder_menu(&self, dir: &Path, cx: &Context<Self>) -> Option<Div> {
+        let menu = self.folder_menu.as_ref().filter(|menu| menu.dir == dir)?;
+        let column = |panel: gpui::Stateful<Div>| panel.occlude().p_1().flex().flex_col();
+        let colors_panel = menu.colors.then(|| {
+            let colors = self.lib.colors_of(dir);
+            let row = |k: usize, label: &'static str, on: bool| {
+                crate::ui_menus::menu_row(format!("color-menu-{k}").into(), t(label).to_string(), on)
+                    .drawn_as(|| format!("color-menu-{k}"))
+                    .when(menu.cursor == Some(k), |row| row.bg(theme::raised_hover()))
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick_color_menu_row(k, cx)))
+            };
+            let color_rows = Color::ALL.into_iter().enumerate().map(|(k, color)| {
+                row(k, color.label(), colors.contains(&color))
+                    .child(div().flex_none().size(px(10.0)).rounded_full().bg(theme::folder_color(color)))
+            });
+            let remove_all = div().mt_1().pt_1().border_t_1().border_color(theme::line()).child(row(
+                FolderMenu::REMOVE_ALL,
+                "color.remove_all",
+                false,
+            ));
+            column(crate::ui::menu_surface().id("color-menu").w(px(168.0))).children(color_rows).child(remove_all)
         });
-        let remove_all = div().mt_1().pt_1().border_t_1().border_color(theme::line()).child(row(
-            ColorMenu::REMOVE_ALL,
-            "color.remove_all",
-            false,
-        ));
-        let panel = crate::ui::menu_surface()
-            .id("color-menu")
-            .occlude()
-            .w(px(168.0))
-            .p_1()
-            .flex()
-            .flex_col()
-            .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                this.menu_closed_by(ev);
-                this.color_menu = None;
-                cx.notify();
-            }))
-            .children(color_rows)
-            .child(remove_all);
+        let panel = if menu.top {
+            let keyed = |k: usize| menu.cursor == Some(k) && !menu.colors;
+            let open = crate::ui_menus::menu_row("folder-menu-open".into(), t(open_in_label()).to_string(), false)
+                .drawn_as(|| "folder-menu-open".to_string())
+                .when(keyed(FolderMenu::OPEN), |row| row.bg(theme::raised_hover()))
+                .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                    if *on {
+                        this.hover_folder_menu_color(false, cx);
+                    }
+                }))
+                .on_click(cx.listener(|this, _, _, cx| this.open_folder_in_file_manager(cx)));
+            let color = crate::ui_menus::menu_row("folder-menu-color".into(), t("folder.color").to_string(), false)
+                .drawn_as(|| "folder-menu-color".to_string())
+                .when(keyed(FolderMenu::COLOR) || menu.colors, |row| row.bg(theme::raised_hover()))
+                .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                    if *on {
+                        this.hover_folder_menu_color(true, cx);
+                    }
+                }))
+                .on_click(cx.listener(|this, _, _, cx| this.hover_folder_menu_color(true, cx)))
+                .child(icon(Icon::Chevron, 12.0, theme::text_faint()));
+            let top = column(crate::ui::menu_surface().id("folder-menu").w(px(208.0))).child(open).child(color);
+            // The colors hang from the "Color ▸" row, one row and the
+            // panel's padding down.
+            let beside = colors_panel.map(|colors| div().ml_1().mt(px(theme::ROW_H)).child(colors));
+            div().flex().flex_row().items_start().child(top).children(beside)
+        } else {
+            div().children(colors_panel)
+        };
+        // A press outside both panels closes the menu. Set on one panel,
+        // it closed the menu before a click on the other picked a color.
+        let panel = panel.id("folder-menu-panels").on_mouse_down_out(cx.listener(|this, ev, _, cx| {
+            this.menu_closed_by(ev);
+            this.folder_menu = None;
+            cx.notify();
+        }));
         let placed = gpui::anchored().snap_to_window_with_margin(px(8.0));
         let placed = match menu.at {
             Some(at) => placed.position(at),
@@ -336,27 +362,60 @@ impl Rosier {
         Some(div().absolute().left(px(24.0)).top(px(theme::ROW_H)).child(gpui::deferred(placed.child(panel))))
     }
 
-    /// `row`, the sidebar folder `dir`, with its colors menu: a right-click
-    /// opens it there.
-    fn with_color_menu(&self, row: gpui::Stateful<Div>, dir: &Path, cx: &Context<Self>) -> gpui::Stateful<Div> {
+    /// The arrow that closes the library folder `dir` (the `si`th), in the
+    /// margin left of its icon. It shows while the pointer is on the row,
+    /// and always while the folder is closed, so the rows of an open
+    /// library look as they did before it could close.
+    fn source_chevron(&self, si: usize, dir: &Path, cx: &Context<Self>) -> gpui::Stateful<Div> {
+        let open = !self.closed_sources.contains(dir);
+        let chevron = icon(Icon::Chevron, 10.0, theme::text_faint());
+        let chevron =
+            if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
+        let toggled = dir.to_path_buf();
+        div()
+            .drawn_as(move || format!("side-src-open-{si}"))
+            .id(("side-src-open", si))
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(-7.0))
+            .w(px(12.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(theme::R_BADGE))
+            .when(open, |d| d.opacity(0.0).group_hover("side-src", |s| s.opacity(1.0)))
+            .hover(|s| s.bg(theme::raised_hover()))
+            .child(chevron)
+            .tooltip(crate::ui::tip(t(if open { "tip.hide-subfolders" } else { "tip.show-subfolders" })))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_open_folder(&toggled);
+                cx.notify();
+            }))
+    }
+
+    /// `row`, the sidebar folder `dir`, with its menu, which a right-click
+    /// opens there.
+    fn with_folder_menu(&self, row: gpui::Stateful<Div>, dir: &Path, cx: &Context<Self>) -> gpui::Stateful<Div> {
         let clicked = dir.to_path_buf();
         row.on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                this.open_color_menu(clicked.clone(), Some(ev.position), cx)
+                this.open_folder_menu(clicked.clone(), ev.position, cx)
             }),
         )
-        .children(self.render_color_menu(dir, cx))
+        .children(self.render_folder_menu(dir, cx))
     }
 
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        // A folder that left the sidebar takes its colors menu with it.
-        if let Some(menu) = &self.color_menu
+        // A folder that left the sidebar takes its menu with it.
+        if let Some(menu) = &self.folder_menu
             && !self.side_lists_folder(&menu.dir)
         {
-            self.color_menu = None;
+            self.folder_menu = None;
         }
-        let color_menu_open = self.color_menu.is_some();
+        let folder_menu_open = self.folder_menu.is_some();
         // Rows with a hover action (`group` set) swap their count for the
         // action in the same right-hand spot, so counts stay in one column.
         let item = |id: SharedString,
@@ -416,10 +475,10 @@ impl Rosier {
                                 .id("name")
                                 .min_w_0()
                                 .truncate()
-                                // Not while the colors menu is open: the pointer
+                                // Not while the folder menu is open: the pointer
                                 // is still on the name, and the tooltip would
                                 // show over the menu.
-                                .when(!color_menu_open, |name| name.tooltip(crate::ui::tip(path)))
+                                .when(!folder_menu_open, |name| name.tooltip(crate::ui::tip(path)))
                                 .child(label)
                                 .into_any_element(),
                             None => div().min_w_0().truncate().child(label).into_any_element(),
@@ -515,7 +574,8 @@ impl Rosier {
                     Some(crate::media::shown(&src.path)),
                 )
                 .when(cursor, |d| d.border_color(theme::accent()))
-                .map(|row| self.with_color_menu(row, &src.path, cx))
+                .when(self.source_has_folders(si), |row| row.child(self.source_chevron(si, &src.path, cx)))
+                .map(|row| self.with_folder_menu(row, &src.path, cx))
                 .child(
                     div()
                         .id(("side-remove", si))
@@ -560,7 +620,7 @@ impl Rosier {
                         .into_any_element(),
                 );
             }
-            for (fi, f) in self.lib.listed_folders(si, &self.open_folders) {
+            for (fi, f) in self.tree_rows(si) {
                 let open = self.open_folders.contains(&f.path);
                 let p = f.path.clone();
                 let active = self.scope == Scope::Folder(p.clone());
@@ -619,7 +679,7 @@ impl Rosier {
                                 })),
                         )
                     })
-                    .map(|row| self.with_color_menu(row, &f.path, cx))
+                    .map(|row| self.with_folder_menu(row, &f.path, cx))
                     .child(
                         div()
                             .id(SharedString::from(format!("side-hide-{si}-{fi}")))
@@ -1499,6 +1559,18 @@ impl crate::library::SourceIssue {
             Self::Missing => tf("status.source_missing", &[("name", name)]),
             Self::Unreadable(n) => tf("status.source_unreadable", &[("name", name), ("n", n.to_string())]),
         }
+    }
+}
+
+/// The folder menu's row that opens the folder, named for the system's file
+/// manager.
+fn open_in_label() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "folder.open_finder"
+    } else if cfg!(windows) {
+        "folder.open_explorer"
+    } else {
+        "folder.open_files"
     }
 }
 

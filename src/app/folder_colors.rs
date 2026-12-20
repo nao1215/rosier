@@ -1,5 +1,5 @@
-//! The colors of the sidebar's folders: reading them, and the menu that
-//! changes them.
+//! Reading the colors of the sidebar's folders, and the menu of a sidebar
+//! folder, which opens it in the file manager and changes its colors.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -14,23 +14,32 @@ use crate::watch::{self, Changed};
 /// A folder and what saves the change to its colors, for the color writer.
 pub(crate) type ColorSave = (PathBuf, Box<dyn FnOnce() -> anyhow::Result<()> + Send>);
 
-/// The colors menu of a sidebar folder: a row for each color, then
-/// "Remove all".
+/// The menu of a sidebar folder. A right-click opens it with two rows,
+/// "Open in" the file manager and "Color ▸", which shows the colors beside
+/// it, a row for each color and then "Remove all". C opens the colors alone.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ColorMenu {
+pub(crate) struct FolderMenu {
     pub dir: PathBuf,
     /// Where a right-click opened it. Opened with a key, it hangs below
     /// the folder's row.
     pub at: Option<Point<Pixels>>,
-    /// The row the keys are on.
+    /// Whether the two rows show. C opens the colors without them.
+    pub top: bool,
+    /// Whether the colors show.
+    pub colors: bool,
+    /// The row the keys are on, among the colors while they show and among
+    /// the two rows otherwise.
     pub cursor: Option<usize>,
 }
 
-impl ColorMenu {
+impl FolderMenu {
     pub const REMOVE_ALL: usize = Color::ALL.len();
+    /// The rows of the menu a right-click opens.
+    pub const OPEN: usize = 0;
+    pub const COLOR: usize = 1;
 
-    /// Picking `row` puts its color on the folder, or takes it off if the
-    /// folder has it then.
+    /// Picking `row` of the colors puts its color on the folder, or takes it
+    /// off if the folder has it then.
     fn picked(row: usize) -> Change {
         Color::ALL.get(row).map_or(Change::TakeAll, |color| Change::Toggle(*color))
     }
@@ -199,33 +208,70 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Opens the colors menu of the folder `dir`: at `at`, where a
-    /// right-click asked for it, or for the keys, which start on its first
-    /// row.
-    pub(crate) fn open_color_menu(&mut self, dir: PathBuf, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
+    /// Opens the menu of the folder `dir` where a right-click asked for it.
+    pub(crate) fn open_folder_menu(&mut self, dir: PathBuf, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.close_menus();
-        self.color_menu = Some(ColorMenu { dir, at, cursor: at.is_none().then_some(0) });
+        self.folder_menu = Some(FolderMenu { dir, at: Some(at), top: true, colors: false, cursor: None });
         cx.notify();
     }
 
-    /// A key while the colors menu is open: Up and Down move through its
-    /// rows, Enter picks the one they are on.
-    pub(crate) fn color_menu_key(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(menu) = &mut self.color_menu else { return };
+    /// Opens the colors of the folder `dir` alone, for the keys, which
+    /// start on the first color.
+    pub(crate) fn open_color_menu(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        self.close_menus();
+        self.folder_menu = Some(FolderMenu { dir, at: None, top: false, colors: true, cursor: Some(0) });
+        cx.notify();
+    }
+
+    /// The pointer went onto "Color ▸" (`on`) or onto "Open in". The
+    /// colors show beside "Color ▸" while the pointer is on it.
+    pub(crate) fn hover_folder_menu_color(&mut self, on: bool, cx: &mut Context<Self>) {
+        let Some(menu) = &mut self.folder_menu else { return };
+        if menu.top && menu.colors != on {
+            menu.colors = on;
+            menu.cursor = None;
+            cx.notify();
+        }
+    }
+
+    /// A key while the folder menu is open. Up and Down move through the
+    /// rows shown last, Enter picks the one they are on, Right goes into the
+    /// colors and Left back out of them.
+    pub(crate) fn folder_menu_key(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(menu) = &mut self.folder_menu else { return };
+        let last = if menu.colors { FolderMenu::REMOVE_ALL } else { FolderMenu::COLOR };
         match (key, menu.cursor) {
-            ("down", at) => menu.cursor = Some(at.map_or(0, |row| (row + 1).min(ColorMenu::REMOVE_ALL))),
-            ("up", at) => menu.cursor = Some(at.map_or(ColorMenu::REMOVE_ALL, |row| row.saturating_sub(1))),
+            ("down", at) => menu.cursor = Some(at.map_or(0, |row| (row + 1).min(last))),
+            ("up", at) => menu.cursor = Some(at.map_or(last, |row| row.saturating_sub(1))),
+            ("right" | "enter", Some(FolderMenu::COLOR)) if !menu.colors => {
+                menu.colors = true;
+                menu.cursor = Some(0);
+            }
+            ("left", _) if menu.colors && menu.top => {
+                menu.colors = false;
+                menu.cursor = Some(FolderMenu::COLOR);
+            }
+            ("enter", Some(FolderMenu::OPEN)) if !menu.colors => self.open_folder_in_file_manager(cx),
             ("enter", Some(row)) => self.pick_color_menu_row(row, cx),
             _ => return,
         }
         cx.notify();
     }
 
-    /// Closes the colors menu and does to its folder what `row` says.
+    /// Closes the folder menu and does to its folder what the color row
+    /// `row` says.
     pub(crate) fn pick_color_menu_row(&mut self, row: usize, cx: &mut Context<Self>) {
-        let Some(menu) = self.color_menu.take() else { return };
-        let change = ColorMenu::picked(row);
+        let Some(menu) = self.folder_menu.take() else { return };
+        let change = FolderMenu::picked(row);
         self.change_folder_colors(menu.dir, change, cx);
+        cx.notify();
+    }
+
+    /// Closes the folder menu and opens its folder in the system's file
+    /// manager, which is Finder, File Explorer or whatever xdg-open picks.
+    pub(crate) fn open_folder_in_file_manager(&mut self, cx: &mut Context<Self>) {
+        let Some(menu) = self.folder_menu.take() else { return };
+        cx.open_with_system(&menu.dir);
         cx.notify();
     }
 }
@@ -237,8 +283,8 @@ mod tests {
     #[test]
     fn a_menu_row_toggles_its_color() {
         assert_eq!(Color::ALL[..2], [Color::Red, Color::Orange]);
-        assert_eq!(ColorMenu::picked(0), Change::Toggle(Color::Red));
-        assert_eq!(ColorMenu::picked(1), Change::Toggle(Color::Orange));
-        assert_eq!(ColorMenu::picked(ColorMenu::REMOVE_ALL), Change::TakeAll);
+        assert_eq!(FolderMenu::picked(0), Change::Toggle(Color::Red));
+        assert_eq!(FolderMenu::picked(1), Change::Toggle(Color::Orange));
+        assert_eq!(FolderMenu::picked(FolderMenu::REMOVE_ALL), Change::TakeAll);
     }
 }

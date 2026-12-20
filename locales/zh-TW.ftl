@@ -31,6 +31,10 @@ color-blue = 藍色
 color-purple = 紫色
 color-gray = 灰色
 color-remove-all = 全部移除
+folder-color = 顏色
+folder-open-finder = 在 Finder 中開啟
+folder-open-explorer = 在檔案總管中開啟
+folder-open-files = 在檔案管理員中開啟
 
 tool-sort-path = 依路徑
 tool-sort-added = 依加入

@@ -31,6 +31,10 @@ color-blue = ブルー
 color-purple = パープル
 color-gray = グレイ
 color-remove-all = すべて外す
+folder-color = カラー
+folder-open-finder = Finder で開く
+folder-open-explorer = エクスプローラーで開く
+folder-open-files = ファイルマネージャーで開く
 
 tool-sort-path = パス順
 tool-sort-added = 追加順
