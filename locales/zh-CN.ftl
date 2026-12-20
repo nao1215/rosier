@@ -162,6 +162,7 @@ remove-cancel = 取消
 remove-confirm = 移除
 tip-remove-folder = 从资料库移除
 tip-hide-folder = 隐藏此文件夹（可在“隐藏的文件夹”中恢复）
+tip-drop-continue = 从“继续观看”中移除
 tip-show-subfolders = 显示子文件夹
 tip-hide-subfolders = 隐藏子文件夹
 

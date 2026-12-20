@@ -162,6 +162,7 @@ remove-cancel = 취소
 remove-confirm = 제거
 tip-remove-folder = 보관함에서 제거
 tip-hide-folder = 이 폴더 숨기기 (숨긴 폴더에서 다시 표시)
+tip-drop-continue = 이어 보기에서 제거
 tip-show-subfolders = 하위 폴더 표시
 tip-hide-subfolders = 하위 폴더 숨기기
 

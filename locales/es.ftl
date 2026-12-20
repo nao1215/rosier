@@ -165,6 +165,7 @@ remove-cancel = Cancelar
 remove-confirm = Quitar
 tip-remove-folder = Quitar de la biblioteca
 tip-hide-folder = Ocultar esta carpeta (Carpetas ocultas la vuelve a mostrar)
+tip-drop-continue = Quitar de Seguir viendo
 tip-show-subfolders = Mostrar subcarpetas
 tip-hide-subfolders = Ocultar subcarpetas
 

@@ -160,3 +160,28 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: right
       - shot: library-vertical-end
+
+  # In Continue watching, the × on a tile takes the book off the list. It
+  # shows on hover, left of the eye and the heart.
+  - name: book-resume-drop
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      - key: left
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # Continue watching, the fourth list.
+      - click: [80, "${top} + 182"]
+      - move: [400, "${top} + 140"]
+      - wait: {delay: 300ms}
+      - shot: continue-hover
+      - click: [439, "${top} + 36"]
+      - move: [900, 500]
+      - wait: {delay: 300ms}
+      - shot: continue-dropped

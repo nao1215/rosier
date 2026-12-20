@@ -165,6 +165,7 @@ remove-cancel = Cancel
 remove-confirm = Remove
 tip-remove-folder = Remove from library
 tip-hide-folder = Hide this folder (Hidden folders shows it again)
+tip-drop-continue = Remove from Continue watching
 tip-show-subfolders = Show subfolders
 tip-hide-subfolders = Hide subfolders
 

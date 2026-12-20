@@ -165,6 +165,7 @@ remove-cancel = Abbrechen
 remove-confirm = Entfernen
 tip-remove-folder = Aus der Mediathek entfernen
 tip-hide-folder = Diesen Ordner ausblenden (unter „Ausgeblendete Ordner“ wieder einblenden)
+tip-drop-continue = Aus „Weiterschauen“ entfernen
 tip-show-subfolders = Unterordner anzeigen
 tip-hide-subfolders = Unterordner ausblenden
 

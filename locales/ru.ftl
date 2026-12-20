@@ -166,6 +166,7 @@ remove-cancel = Отмена
 remove-confirm = Убрать
 tip-remove-folder = Убрать из библиотеки
 tip-hide-folder = Скрыть эту папку (вернуть можно в «Скрытых папках»)
+tip-drop-continue = Убрать из «Продолжить просмотр»
 tip-show-subfolders = Показать вложенные папки
 tip-hide-subfolders = Скрыть вложенные папки
 

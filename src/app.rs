@@ -2181,6 +2181,18 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Takes entry `i` off Continue watching (its button on the tile). The
+    /// list shows without it at once.
+    pub(crate) fn drop_from_continue(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some((id, w)) = self.lib.forget_place(i) else { return };
+        self.watch_unsaved.remove(&id);
+        self.save(Mark::Watch(id, w));
+        if self.scope == Scope::Continue {
+            self.recompute_shown();
+        }
+        cx.notify();
+    }
+
     // ---- Thumbnails ----------------------------------------------------
 
     /// Switches thumbnail resolution (after a tile resize or a move to a screen
