@@ -68,16 +68,17 @@ def save_mp4(dest, frames, durs):
     with tempfile.TemporaryDirectory() as tmp:
         lines = []
         for i, (im, d) in enumerate(zip(frames, durs)):
-            path = os.path.join(tmp, f"{i:06d}.png")
-            im.save(path)
-            lines += [f"file '{path}'", f"duration {d / 1000:.3f}"]
+            # Names relative to the listing, so no quote in TMPDIR reaches it.
+            name = f"{i:06d}.png"
+            im.save(os.path.join(tmp, name))
+            lines += [f"file '{name}'", f"duration {d / 1000:.3f}"]
         # The concat demuxer drops the last duration without the file again.
-        lines.append(f"file '{path}'")
+        lines.append(f"file '{name}'")
         listing = os.path.join(tmp, "list.txt")
         with open(listing, "w") as f:
             f.write("\n".join(lines) + "\n")
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing,
-                        "-t", f"{sum(durs) / 1000:.3f}", "-vf", "fps=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
+                        "-t", f"{sum(durs) / 1000:.3f}", "-vf", "fps=30,pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
                         "-movflags", "+faststart", dest], check=True)
 
 
