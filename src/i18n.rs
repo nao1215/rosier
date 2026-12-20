@@ -353,8 +353,8 @@ mod tests {
             for call in ["t(", "tf(", "tn(", "t_in("] {
                 for (at, _) in text.match_indices(call) {
                     // Only the function itself, not a name or a method that
-                    // ends in it.
-                    if text[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') {
+                    // ends in it, nor the text of a string ("t(").
+                    if text[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || "_.\"".contains(c)) {
                         continue;
                     }
                     let rest = &text[at + call.len()..];
@@ -367,9 +367,10 @@ mod tests {
                     } else {
                         rest
                     };
+                    // Checked whatever its shape. A key with a capital or a space
+                    // is missing from the catalog too, and must fail.
                     if let Some(lit) = rest.trim_start().strip_prefix('"')
                         && let Some((key, _)) = lit.split_once('"')
-                        && is_key(key)
                     {
                         keys.push((key.to_string(), file.clone()));
                     }
