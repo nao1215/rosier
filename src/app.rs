@@ -2608,7 +2608,11 @@ impl Rosier {
                         let bytes = picture.as_bytes(0).unwrap_or_default();
                         let histogram = crate::tones::histogram(bytes);
                         let mask = need_mask.then(|| crate::tones::clip_mask(bytes)).flatten().and_then(|m| {
-                            crate::render_images::to_render_image(crate::turbo::Bgra { width: w, height: h, pixels: m })
+                            crate::render_images::to_render_image(crate::pixels::Bgra {
+                                width: w,
+                                height: h,
+                                pixels: m,
+                            })
                         });
                         (histogram, mask)
                     })

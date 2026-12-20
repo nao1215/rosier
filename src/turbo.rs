@@ -9,6 +9,8 @@ use std::ffi::{CStr, c_char, c_int, c_uchar, c_ulong, c_void};
 
 use anyhow::{Result, bail};
 
+use crate::pixels::Bgra;
+
 type TjHandle = *mut c_void;
 
 const TJPF_BGRA: c_int = 8;
@@ -101,8 +103,6 @@ impl Handle {
         unsafe { CStr::from_ptr(tjGetErrorStr2(self.0)) }.to_string_lossy().into_owned()
     }
 }
-
-pub use crate::pixels::Bgra;
 
 /// Returns the JPEG's full-size dimensions without decoding pixels.
 pub fn dimensions(data: &[u8]) -> Result<(u32, u32)> {

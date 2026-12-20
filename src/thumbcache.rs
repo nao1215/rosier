@@ -150,7 +150,11 @@ impl<T> ThumbCache<T> {
     /// need a thumbnail, nearest first, with the size and epoch they are
     /// for. Two frames with the same ask need no new jobs.
     pub fn ask(&self) -> Ask {
-        Ask { tiles: self.wanted.iter().copied().filter(|&i| self.needs(i)).collect(), side: self.side, epoch: self.epoch }
+        Ask {
+            tiles: self.wanted.iter().copied().filter(|&i| self.needs(i)).collect(),
+            side: self.side,
+            epoch: self.epoch,
+        }
     }
 
     /// The work for `ask`, nearest first.

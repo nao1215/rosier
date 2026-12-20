@@ -615,16 +615,16 @@ impl Layout {
 
 /// Puts `pages` side by side at a common height, in reading order: left to
 /// right, or right to left when `rtl`.
-pub fn join_pages(mut pages: Vec<crate::turbo::Bgra>, rtl: bool) -> crate::turbo::Bgra {
+pub fn join_pages(mut pages: Vec<crate::pixels::Bgra>, rtl: bool) -> crate::pixels::Bgra {
     if pages.len() == 1 {
-        return pages.pop().unwrap_or_else(|| crate::turbo::Bgra { width: 1, height: 1, pixels: vec![0; 4] });
+        return pages.pop().unwrap_or_else(|| crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] });
     }
     if rtl {
         pages.reverse();
     }
     let h = pages.iter().map(|p| p.height).max().unwrap_or(1).max(1);
     // Scale each page to the common height.
-    let pages: Vec<crate::turbo::Bgra> = pages
+    let pages: Vec<crate::pixels::Bgra> = pages
         .into_iter()
         .map(|p| {
             if p.height == h {
@@ -645,7 +645,7 @@ pub fn join_pages(mut pages: Vec<crate::turbo::Bgra>, rtl: bool) -> crate::turbo
         }
         x0 += pw;
     }
-    crate::turbo::Bgra { width: w, height: h, pixels }
+    crate::pixels::Bgra { width: w, height: h, pixels }
 }
 
 #[cfg(test)]
@@ -1389,7 +1389,7 @@ pub(crate) mod tests {
 
     #[test]
     fn joined_pages_share_a_height_and_read_right_to_left() {
-        let page = |w, h, v| crate::turbo::Bgra { width: w, height: h, pixels: vec![v; (w * h * 4) as usize] };
+        let page = |w, h, v| crate::pixels::Bgra { width: w, height: h, pixels: vec![v; (w * h * 4) as usize] };
         let j = join_pages(vec![page(2, 4, 10), page(1, 2, 200)], true);
         assert_eq!((j.width, j.height), (4, 4), "the small page is scaled to height 4");
         // Right to left: the second page is on the left.

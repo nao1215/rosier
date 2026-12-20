@@ -10,8 +10,8 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crate::media::Entry;
+use crate::pixels::Bgra;
 use crate::thumb;
-use crate::turbo::Bgra;
 
 const HEAVY_WORKERS: usize = 4;
 

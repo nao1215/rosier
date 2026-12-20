@@ -85,7 +85,7 @@ pub struct Ready {
     pub long: u32,
     pub image: Arc<RenderImage>,
     /// Its blurred strip for the glass controls.
-    pub strip: crate::turbo::Bgra,
+    pub strip: crate::pixels::Bgra,
     /// The picture's full upright size.
     pub full: (u32, u32),
     /// The first frame of an animation whose other frames are still to be
@@ -150,7 +150,7 @@ pub struct Pane {
     /// The part of the blurred strip under the glass controls, ready to draw.
     pub glass: Option<Arc<RenderImage>>,
     /// Latest blurred bottom strip of `frame` (small, CPU side).
-    pub glass_src: Option<crate::turbo::Bgra>,
+    pub glass_src: Option<crate::pixels::Bgra>,
     pub video: Option<Video>,
     /// The file `video` plays, as it was when opened. Written over since (a
     /// new export under its name), it plays on, but where it is in it is
@@ -224,7 +224,7 @@ pub struct Pane {
     pub fade_from: Option<(Arc<RenderImage>, Instant)>,
     /// The picture at full size, once zooming needs more than the whole
     /// view was decoded at: (entry, pixels).
-    pub full_res: Option<(usize, Arc<crate::turbo::Bgra>)>,
+    pub full_res: Option<(usize, Arc<crate::pixels::Bgra>)>,
     /// The entry whose full-size picture is being decoded.
     pub full_res_loading: Option<usize>,
     /// The visible part cut from `full_res` at screen resolution, and which
@@ -329,7 +329,7 @@ pub struct StripPage {
     pub long: u32,
     pub image: Arc<RenderImage>,
     /// Its blurred strip for the glass controls.
-    pub glass: crate::turbo::Bgra,
+    pub glass: crate::pixels::Bgra,
     pub full: (u32, u32),
 }
 
@@ -1472,7 +1472,7 @@ mod tests {
     use super::*;
 
     fn ready(entry: usize) -> Ready {
-        let strip = crate::turbo::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
+        let strip = crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
         Ready {
             entry,
             long: 1,

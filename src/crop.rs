@@ -1,7 +1,7 @@
 //! Page margins: the plain border around a scanned page, found so the book
 //! view can leave it out. The file is never changed.
 
-use crate::turbo::Bgra;
+use crate::pixels::Bgra;
 
 /// How far a pixel may be from the margin's color and still be margin, per
 /// channel: scans are not flat.

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 
-use crate::turbo::Bgra;
+use crate::pixels::Bgra;
 
 pub(crate) mod helper;
 

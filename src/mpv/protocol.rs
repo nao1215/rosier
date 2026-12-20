@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use anyhow::{Result, bail, ensure};
 
 use crate::decoder::DecoderPanic;
-use crate::turbo::Bgra;
+use crate::pixels::Bgra;
 
 const MAX_TEXT: u64 = 1024 * 1024;
 

@@ -853,7 +853,7 @@ impl Rosier {
     /// The picture on screen in pane `ix` at full size, once decoded; the
     /// first call starts decoding it, and the cut-out (zoomed in) or the
     /// sphere's view (V) that wanted it follows when it is done.
-    fn full_picture(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Arc<crate::turbo::Bgra>> {
+    fn full_picture(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Arc<crate::pixels::Bgra>> {
         let pane = self.panes.get_mut(ix)?;
         let entry = pane.shown?;
         let generation = pane.generation;

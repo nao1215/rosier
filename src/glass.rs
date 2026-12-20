@@ -6,7 +6,7 @@
 //! the displayed device size before uploading: magnifying a tiny sprite
 //! would sample neighbouring tiles in gpui's unpadded texture atlas.
 
-use crate::turbo::Bgra;
+use crate::pixels::Bgra;
 
 /// Fraction of the frame height, from the bottom, that the strip covers.
 const STRIP: f32 = 0.24;

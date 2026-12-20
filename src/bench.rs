@@ -9,8 +9,8 @@ use anyhow::Result;
 use rayon::prelude::*;
 
 use crate::media::{self, Entry, Kind};
+use crate::pixels::Bgra;
 use crate::thumb;
-use crate::turbo::Bgra;
 
 fn sample(v: &[Entry], n: usize) -> Vec<Entry> {
     if v.len() <= n {
@@ -24,7 +24,7 @@ fn generic(e: &Entry) -> Result<()> {
     crate::decoder::guard(&e.path, || {
         let img = image::open(&e.path)?.into_rgba8();
         let (w, h) = img.dimensions();
-        thumb::fit(crate::turbo::Bgra { width: w, height: h, pixels: img.into_raw() }, THUMB_PX)?;
+        thumb::fit(crate::pixels::Bgra { width: w, height: h, pixels: img.into_raw() }, THUMB_PX)?;
         Ok(())
     })
 }

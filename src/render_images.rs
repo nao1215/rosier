@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui::RenderImage;
 
-use crate::{thumb, turbo::Bgra};
+use crate::{pixels::Bgra, thumb};
 
 pub(crate) fn to_render_image(b: Bgra) -> Option<Arc<RenderImage>> {
     let buf = image::RgbaImage::from_raw(b.width, b.height, b.pixels)?;

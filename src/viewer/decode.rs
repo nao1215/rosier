@@ -36,7 +36,7 @@ pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32, 
             let mut d = thumb::decode_image(e, long)?;
             if crop {
                 let image =
-                    std::mem::replace(&mut d.image, crate::turbo::Bgra { width: 0, height: 0, pixels: Vec::new() });
+                    std::mem::replace(&mut d.image, crate::pixels::Bgra { width: 0, height: 0, pixels: Vec::new() });
                 (d.image, d.full) = crate::crop::trim(image, d.full);
             }
             Ok(d)
@@ -92,7 +92,7 @@ mod tests {
 
     fn page(full: (u32, u32)) -> anyhow::Result<thumb::Decoded> {
         Ok(thumb::Decoded {
-            image: crate::turbo::Bgra { width: 1, height: 1, pixels: vec![0; 4] },
+            image: crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] },
             full,
             frames: Vec::new(),
             more: false,

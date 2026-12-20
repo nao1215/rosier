@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
-use crate::turbo::Bgra;
+use crate::pixels::Bgra;
 
 #[path = "protocol.rs"]
 mod protocol;
