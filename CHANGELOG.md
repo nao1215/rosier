@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Linux with no GPU, where Mesa draws in software (a headless X server such as Xvfb, as AppImageHub tests AppImages), rosier's window stayed black. It draws now, after the move to gpui 0.3.
 - A drive plugged in while the library is on screen is now read. If the drive was out when rosier started, its files showed only after you opened something in the player.
 - In a library that keeps getting new files, such as a folder you copy a card into, the grid now shows them as they arrive. Each scan saved what it found, but showed nothing when the next scan was already queued, so the grid could stay as it was until the copy ended.
 - Pages shuffled from the library keep their order when files change elsewhere in the library, and turning shuffle off puts them back in the list's order. rosier used to go on at random from then on, and the list's order was lost.
