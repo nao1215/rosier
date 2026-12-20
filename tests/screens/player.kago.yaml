@@ -77,8 +77,9 @@ scenarios:
       - move: [900, 12]
       - key: '0'
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # The controls fade 6 s after the pointer last moved (ROSIER_CONTROLS_IDLE_MS).
-      - wait: {delay: 6500ms}
+      # The controls go once the pointer rests (busy.rest).
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: actual-size
       # Z keeps the actual-size view for the next picture.
       - key: z
@@ -98,8 +99,9 @@ scenarios:
       - shot: picking-for-pane-2
       - click: [888, "${top} + 378"]
       - move: [900, 12]
-      # The controls fade 6 s after the pointer last moved (ROSIER_CONTROLS_IDLE_MS).
-      - wait: {delay: 6500ms}
+      # The controls go once the pointer rests (busy.rest).
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: split-2-filled
       # Y zooms and pans both panes together; the link in the toolbar lights up.
       - key: y
@@ -111,8 +113,9 @@ scenarios:
       - move: [640, 400]
       - move: [900, 12]
       - key: y
-      # The controls fade 6 s after the pointer last moved (ROSIER_CONTROLS_IDLE_MS).
-      - wait: {delay: 6500ms}
+      # The controls go once the pointer rests (busy.rest).
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: '4'
       - shot: split-4
       - key: '1'

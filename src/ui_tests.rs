@@ -3054,6 +3054,22 @@ fn the_volume_closes_when_the_pointer_moves_on(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.vol_open), None);
 }
 
+/// The screenshot tests' rest file takes the controls down at once, as
+/// the pointer resting for the whole wait would.
+#[gpui::test]
+fn a_rest_takes_the_controls_down_at_once(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.cx.simulate_mouse_move(point(px(200.0), px(200.0)), None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.controls_visible(0)), "the pointer just moved");
+    h.update(|r, cx| r.rest_pointer(cx));
+    h.settle();
+    assert!(!h.read(|r| r.controls_visible(0)));
+    assert!(!h.read(|r| r.controls_shown));
+}
+
 /// The bottom bar stays up while the pointer rests on it, as the top bar
 /// does: hiding it took a button's tooltip away while it was being read.
 /// Off the bar, it hides once the pointer has rested.

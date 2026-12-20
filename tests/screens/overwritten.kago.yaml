@@ -47,8 +47,9 @@ scenarios:
       - key: enter
       - move: [640, 400]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # The controls that came up fade 6 s after the pointer last moved.
-      - wait: {delay: 6500ms}
+      # The controls that came up go once the pointer rests (busy.rest).
+      - exec: {command: 'touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: open
       # pic_05 copied over it, with a newer time; the watcher rescans.
       - exec: {command: 'cp "${specdir}/library/pic_05.jpg" lib/pic_00.jpg', shell: true}
