@@ -1519,7 +1519,7 @@ impl Rosier {
                     .update(cx, |this, cx| {
                         let mut moved = false;
                         for (e, wh) in read {
-                            let Some(i) = this.lib.find(&e.path) else { continue };
+                            let Some(i) = this.lib.find_id(e.id) else { continue };
                             if !this.lib.entries.get(i).is_some_and(|now| now.same_version(&e)) {
                                 continue;
                             }
