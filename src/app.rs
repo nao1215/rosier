@@ -886,10 +886,26 @@ impl Rosier {
         .detach();
     }
 
+    /// The books the viewer shows.
+    fn books_on_screen(&self) -> Vec<PathBuf> {
+        if self.screen != Screen::Split {
+            return Vec::new();
+        }
+        self.panes
+            .iter()
+            .filter_map(|p| p.book.as_ref())
+            .filter_map(|(b, _)| self.lib.entries.get(*b))
+            .map(|e| e.path.clone())
+            .collect()
+    }
+
     pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
         self.ticks = self.ticks.wrapping_add(1);
         if self.ticks.is_multiple_of(5) {
             self.save_session();
+            // A book left open keeps its drive from being ejected.
+            let shown = self.books_on_screen();
+            cx.background_executor().spawn(async move { crate::book::close_unused(Instant::now(), &shown) }).detach();
         }
         // A source that could not be watched at start (a drive not plugged
         // in) and is there now: watched from now on, and read. In the
