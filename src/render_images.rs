@@ -111,3 +111,9 @@ pub(crate) fn clear_image(image: Option<Arc<RenderImage>>, cx: &mut gpui::App) {
         drop_images(vec![image], cx);
     }
 }
+
+/// The longer side of `image`, in pixels.
+pub(crate) fn image_long(image: &RenderImage) -> u32 {
+    let size = image.size(0);
+    i32::from(size.width).max(i32::from(size.height)).max(0) as u32
+}

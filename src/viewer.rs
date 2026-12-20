@@ -2269,7 +2269,7 @@ impl Rosier {
             // A memory-limited decode may stay smaller than requested;
             // retry only for a larger request. Allow decoder rounding too.
             let sharp = |s: &crate::pane::StripPage| {
-                s.long >= long || image_long(&s.image) + 2 >= long.min(s.full.0.max(s.full.1))
+                s.long >= long || crate::render_images::image_long(&s.image) + 2 >= long.min(s.full.0.max(s.full.1))
             };
             if e.kind != Kind::Image
                 || p.strip.iter().any(|s| s.path == e.path && sharp(s))
@@ -2352,11 +2352,6 @@ impl Rosier {
 /// pixels times the page's height-to-width ratio.
 fn strip_long(width_px: f32, aspect: f32) -> u32 {
     (width_px * aspect).ceil().clamp(256.0, 16384.0) as u32
-}
-
-fn image_long(image: &RenderImage) -> u32 {
-    let size = image.size(0);
-    i32::from(size.width).max(i32::from(size.height)).max(0) as u32
 }
 
 /// The size a sphere's view is made at for a pane of `px` physical pixels:
