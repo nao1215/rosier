@@ -6,7 +6,7 @@ use gpui::{AnyElement, Context, div, prelude::*, px};
 use crate::app::{Rosier, Screen};
 use crate::i18n::t;
 use crate::theme;
-use crate::ui::{glass, glass_sheen, keycap};
+use crate::ui::{glass, glass_sheen, keycap, modal_backdrop};
 
 const BROWSE: &[(&[&str], &str)] = &[
     (&["←", "↑", "↓", "→"], "help.move"),
@@ -174,20 +174,9 @@ impl Rosier {
     }
 
     pub(crate) fn render_help(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("help")
-            // Nothing under the sheet hears the pointer or the wheel.
-            .occlude()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
+        modal_backdrop("help")
             .p_4()
             .overflow_hidden()
-            .bg(theme::modal_dim())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.show_help = false;
                 cx.notify();

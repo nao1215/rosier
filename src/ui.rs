@@ -49,9 +49,6 @@ pub fn drawn_bounds(name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
     DRAWN.with_borrow(|d| d.get(name).copied())
 }
 
-/// A floating glass panel: translucent fill, a bright rim, a sheen that
-/// fades down from the top edge, and a soft shadow underneath. Children go
-/// after `glass_sheen`, which the caller adds first so it sits behind them.
 /// A picture or video frame `w`x`h`, absolutely placed by the caller. An animation
 /// gets an element id named after the image, which is what makes gpui play
 /// its frames; a new image starts again from its first frame.
@@ -87,6 +84,9 @@ pub fn media_fit(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32, fill
     div().absolute().w(px(w)).h(px(h)).overflow_hidden().child(image)
 }
 
+/// A floating glass panel with a translucent fill, a bright rim and a soft
+/// shadow underneath. The caller adds `glass_sheen` as its first child, so
+/// the sheen that fades down from the top edge sits behind the rest.
 pub fn glass(radius: f32) -> Div {
     div().relative().rounded(px(radius)).bg(theme::glass_fill()).border_1().border_color(theme::glass_edge()).shadow(
         vec![gpui::BoxShadow {
@@ -106,6 +106,37 @@ pub fn glass_sheen(radius: f32) -> Div {
         linear_color_stop(theme::glass_sheen(), 0.0),
         linear_color_stop(gpui::rgba(0xffffff00), 0.45),
     ))
+}
+
+/// The dimmed layer over the whole window behind a dialog. Nothing under it
+/// hears the pointer or the wheel. The caller adds what a click on it does.
+pub fn modal_backdrop(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .occlude()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(theme::modal_dim())
+}
+
+/// A dialog's card, 432 px wide, with its children in a column. Clicks
+/// inside it do not reach the backdrop, so they do not close it.
+pub fn dialog_card(id: &'static str) -> Stateful<Div> {
+    glass(theme::R_PANEL)
+        .id(id)
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .bg(theme::card())
+        .w(px(432.0))
+        .p_6()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(glass_sheen(theme::R_PANEL))
 }
 
 /// Keep the player's full rounding distinct from the filmstrip's panel radius.

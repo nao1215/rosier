@@ -8,7 +8,7 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::t;
 use crate::theme;
-use crate::ui::{button, glass, glass_sheen, icon, primary_button};
+use crate::ui::{button, dialog_card, icon, modal_backdrop, primary_button};
 
 pub const SPONSOR_URL: &str = "https://github.com/sponsors/nao1215";
 const REPO_URL: &str = "https://github.com/nao1215/rosier";
@@ -43,33 +43,13 @@ impl Rosier {
         let link = |id: &'static str, label: &'static str| {
             div().id(id).text_color(theme::accent()).cursor_pointer().hover(|s| s.underline()).child(label)
         };
-        div()
-            .id("sponsor")
-            .occlude()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(theme::modal_dim())
+        modal_backdrop("sponsor")
             .on_click(cx.listener(|this, _, _, cx| {
                 this.show_sponsor = false;
                 cx.notify();
             }))
             .child(
-                glass(theme::R_PANEL)
-                    .id("sponsor-dialog")
-                    // Clicks inside the dialog do not close it.
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .bg(theme::card())
-                    .w(px(432.0))
-                    .p_6()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(glass_sheen(theme::R_PANEL))
+                dialog_card("sponsor-dialog")
                     .child(
                         div()
                             .flex()
