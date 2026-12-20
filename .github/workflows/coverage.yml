@@ -60,7 +60,7 @@ jobs:
 
       - name: Restore downloaded packages
         if: runner.os == 'Linux'
-        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/rosier-apt
           key: apt-${{ runner.arch }}-${{ github.run_id }}
@@ -74,7 +74,7 @@ jobs:
 
       - name: Save downloaded packages
         if: runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.setup.outputs.new-packages == 'true'
-        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/rosier-apt
           key: apt-${{ runner.arch }}-${{ github.run_id }}
@@ -91,13 +91,13 @@ jobs:
       # The screenshot specs run the instrumented rosier too, so what only a
       # real window reaches (start-up, the title bar, the player) is counted.
       - name: Install kago, the compositor and CJK fonts
-        uses: nao1215/setup-kago@7a190a6a6aeeec556cd9eadf58e92d2b16fc472f # v0.1.0
+        uses: nao1215/setup-kago@c033488363765e10b38bf4ad265ec3cad51962d4 # v0.2.0
         with:
           version: v0.14.0
           packages: fonts-noto-cjk
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-llvm-cov@0.9.1
 

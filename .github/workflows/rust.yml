@@ -85,7 +85,7 @@ jobs:
 
       - name: Restore downloaded packages
         if: runner.os == 'Linux'
-        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/rosier-apt
           key: apt-${{ runner.arch }}-${{ github.run_id }}
@@ -97,7 +97,7 @@ jobs:
 
       - name: Save downloaded packages
         if: runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.setup.outputs.new-packages == 'true'
-        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/rosier-apt
           key: apt-${{ runner.arch }}-${{ github.run_id }}
