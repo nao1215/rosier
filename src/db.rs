@@ -124,13 +124,25 @@ CREATE TABLE IF NOT EXISTS playlist_item (
 );
 ";
 
+/// Opens the database at `path`, creating it and its tables if needed.
+/// The tables are checked once per path for the life of the process, and
+/// again whenever the file is new. The app opens the database for each
+/// background batch and each saved mark.
 pub fn open(path: &Path) -> Result<Connection> {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static READY: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
+    let ready = READY.get_or_init(Default::default);
+    let known = path.exists() && ready.lock().unwrap_or_else(|e| e.into_inner()).contains(path);
     let conn = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
-    conn.execute_batch(SCHEMA)?;
-    migrate(&conn)?;
+    if !known {
+        conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
+        ready.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf());
+    }
     Ok(conn)
 }
 

@@ -23,7 +23,7 @@ use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneSource, Rng};
 use crate::render_images::{clear_image, drop_images, swap_image, to_render_image};
 use crate::session::{PaneState, Session};
-use crate::thumbcache::ThumbCache;
+use crate::thumbcache::{self, ThumbCache};
 use crate::video::{Msg, Video};
 use crate::{db, desktop, glass, grid, i18n, pip, session, theme, thumb, thumbpool, ui, watch};
 
@@ -362,8 +362,9 @@ pub struct Rosier {
     pub(crate) picking_for: Option<usize>,
 
     pub(crate) thumbs: ThumbCache<Arc<RenderImage>>,
-    /// The tiles last asked of the workers, so the log says each change once.
-    thumbs_asked: Vec<usize>,
+    /// What the workers were last asked for. The log says each change once,
+    /// and an unchanged frame hands them nothing.
+    thumbs_asked: thumbcache::Ask,
     pool: thumbpool::Pool,
 
     /// Onboarding: add rosier to the app menu when done.
@@ -596,7 +597,7 @@ impl Rosier {
             reading_taken: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
-            thumbs_asked: Vec::new(),
+            thumbs_asked: thumbcache::Ask::default(),
             pool,
             lang_menu: false,
             color_menu: None,
@@ -2220,16 +2221,20 @@ impl Rosier {
     }
 
     /// Hands this frame's wanted tiles to the workers, replacing older work.
+    /// A frame that asks for the same as the last one leaves the workers
+    /// alone. Hovering a video tile draws the grid on every frame of the
+    /// video, and the queue the workers hold is already that work.
     pub(crate) fn flush_wanted(&mut self) {
-        let jobs = self.thumbs.jobs(&self.lib.entries);
+        let ask = self.thumbs.ask();
+        if ask == self.thumbs_asked {
+            return;
+        }
         // Each change of what is asked for goes to the log. On a macOS
         // runner a tile written over stayed empty while rosier said it was
         // idle.
-        let asked: Vec<usize> = jobs.iter().map(|j| j.i).collect();
-        if asked != self.thumbs_asked {
-            log::info!("thumbnails: asking for {asked:?}");
-            self.thumbs_asked = asked;
-        }
+        log::info!("thumbnails: asking for {:?}", ask.tiles);
+        let jobs = self.thumbs.jobs(&ask, &self.lib.entries);
+        self.thumbs_asked = ask;
         self.pool.set_wanted(jobs);
     }
 

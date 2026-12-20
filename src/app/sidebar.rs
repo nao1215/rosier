@@ -29,7 +29,7 @@ impl Rosier {
     /// hidden, and each also while it is the list shown.
     pub(crate) fn side_lists(&self) -> Vec<(Scope, &'static str, Icon, &'static str, usize)> {
         let lib = &self.lib;
-        let count = |entries: Vec<usize>| lib.count_kind(&entries, self.kind);
+        let n = lib.list_counts(self.kind);
         let lists = [
             (
                 Scope::All,
@@ -39,10 +39,10 @@ impl Rosier {
                 lib.source_counts.iter().map(|c| c.of(self.kind)).sum(),
                 true,
             ),
-            (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", count(lib.favorite_entries()), true),
-            (Scope::Rated, "side-rated", Icon::Star, "side.rated", count(lib.rated_entries()), true),
-            (Scope::Continue, "side-continue", Icon::Play, "side.continue", count(lib.continue_entries()), false),
-            (Scope::Hidden, "side-hidden-files", Icon::EyeOff, "side.hidden_files", count(lib.hidden_entries()), false),
+            (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", n.favorites, true),
+            (Scope::Rated, "side-rated", Icon::Star, "side.rated", n.rated, true),
+            (Scope::Continue, "side-continue", Icon::Play, "side.continue", n.continued, false),
+            (Scope::Hidden, "side-hidden-files", Icon::EyeOff, "side.hidden_files", n.hidden, false),
         ];
         lists
             .into_iter()

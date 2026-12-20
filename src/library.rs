@@ -36,6 +36,15 @@ pub enum Subfolders {
     Excluded,
 }
 
+/// The numbers next to the lists at the top of the sidebar.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ListCounts {
+    pub favorites: usize,
+    pub rated: usize,
+    pub continued: usize,
+    pub hidden: usize,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum KindFilter {
     All,
@@ -529,11 +538,9 @@ impl Library {
         Some((id, on))
     }
 
-    /// Hidden files in the library now, in path order.
-    pub fn hidden_entries(&self) -> Vec<usize> {
-        let mut v: Vec<usize> = self.hidden.iter().filter_map(|id| self.id_index.get(id).copied()).collect();
-        v.sort_unstable();
-        v
+    /// Hidden files in the library now, in no order.
+    fn hidden_iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.hidden.iter().filter_map(|id| self.id_index.get(id).copied())
     }
 
     /// Index of the entry at `path`, if it is in the library.
@@ -570,17 +577,33 @@ impl Library {
     }
 
     /// How many of the entries `v` the photo / video filter `kind` keeps.
-    pub fn count_kind(&self, v: &[usize], kind: KindFilter) -> usize {
+    fn count_kind(&self, v: impl Iterator<Item = usize>, kind: KindFilter) -> usize {
         match kind {
-            KindFilter::All => v.len(),
-            KindFilter::Photos => v.iter().filter(|&&i| self.entries[i].kind == Kind::Image).count(),
-            KindFilter::Videos => v.iter().filter(|&&i| self.entries[i].kind == Kind::Video).count(),
+            KindFilter::All => v.count(),
+            KindFilter::Photos => v.filter(|&i| self.entries[i].kind == Kind::Image).count(),
+            KindFilter::Videos => v.filter(|&i| self.entries[i].kind == Kind::Video).count(),
+        }
+    }
+
+    /// How many files each list of the sidebar holds under the photo /
+    /// video filter `kind`, without building the lists. The sidebar asks on
+    /// every frame.
+    pub fn list_counts(&self, kind: KindFilter) -> ListCounts {
+        ListCounts {
+            favorites: self.count_kind(self.favorite_iter(), kind),
+            rated: self.count_kind(self.rated_iter(), kind),
+            continued: self.count_kind(self.continue_iter().map(|(_, i)| i), kind),
+            hidden: self.count_kind(self.hidden_iter(), kind),
         }
     }
 
     /// Favorites that are in the library now, in the order they were added.
     pub fn favorite_entries(&self) -> Vec<usize> {
-        self.favorites.iter().filter_map(|id| self.id_index.get(id).copied()).filter(|&i| self.listed(i)).collect()
+        self.favorite_iter().collect()
+    }
+
+    fn favorite_iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.favorites.iter().filter_map(|id| self.id_index.get(id).copied()).filter(|&i| self.listed(i))
     }
 
     /// Entry `i`'s stars, 0 when it has none.
@@ -603,15 +626,17 @@ impl Library {
 
     /// Files rated `RATED_MIN` or more that are in the library now.
     pub fn rated_entries(&self) -> Vec<usize> {
-        let mut v: Vec<usize> = self
-            .ratings
+        let mut v: Vec<usize> = self.rated_iter().collect();
+        v.sort_unstable();
+        v
+    }
+
+    fn rated_iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.ratings
             .iter()
             .filter(|&(_, &s)| s >= RATED_MIN)
             .filter_map(|(id, _)| self.id_index.get(id).copied())
             .filter(|&i| self.listed(i))
-            .collect();
-        v.sort_unstable();
-        v
     }
 
     /// Pictures whose date taken has not been read yet.
@@ -780,15 +805,19 @@ impl Library {
     /// Videos and books stopped part way, the most recently watched or
     /// read first.
     pub fn continue_entries(&self) -> Vec<usize> {
-        let mut v: Vec<(i64, usize)> = self
-            .watch
+        let mut v: Vec<(i64, usize)> = self.continue_iter().collect();
+        v.sort_unstable_by(|a, b| b.cmp(a));
+        v.into_iter().map(|(_, i)| i).collect()
+    }
+
+    /// The entries of `continue_entries` in no order, each with when it was
+    /// last watched or read.
+    fn continue_iter(&self) -> impl Iterator<Item = (i64, usize)> + '_ {
+        self.watch
             .iter()
             .filter(|(_, w)| w.position > 0.0)
             .filter_map(|(id, w)| Some((w.at, *self.id_index.get(id)?)))
             .filter(|&(_, i)| self.listed(i))
-            .collect();
-        v.sort_unstable_by(|a, b| b.cmp(a));
-        v.into_iter().map(|(_, i)| i).collect()
     }
 
     /// Which files the grid shows for `scope` and `kind`, in `sort` order,
@@ -1092,6 +1121,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn list_counts_match_the_lists() {
+        let mut lib = sample();
+        let at = |lib: &Library, p: &str| lib.find(Path::new(p)).unwrap();
+        let (a, b, clip) = (at(&lib, "/p/a.jpg"), at(&lib, "/p/trip/b.jpg"), at(&lib, "/v/clip.mkv"));
+        lib.toggle_favorite(a);
+        lib.toggle_favorite(clip);
+        lib.set_rating(b, 4);
+        lib.set_rating(clip, 3);
+        lib.toggle_hidden(b);
+        for kind in [KindFilter::All, KindFilter::Photos, KindFilter::Videos] {
+            assert_eq!(
+                lib.list_counts(kind),
+                ListCounts {
+                    favorites: lib.count_kind(lib.favorite_entries().into_iter(), kind),
+                    rated: lib.count_kind(lib.rated_entries().into_iter(), kind),
+                    continued: lib.count_kind(lib.continue_entries().into_iter(), kind),
+                    hidden: lib.count_kind(lib.hidden_iter(), kind),
+                },
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
     fn sorting_by_date_taken_falls_back_to_the_file_time() {
         let mut lib = sample();
         // mtimes: a 3, b 1, c.mp4 2, d 5, clip 4. b was taken last, d has
@@ -1151,7 +1204,7 @@ pub(crate) mod tests {
         );
         assert_eq!((trip.of(KindFilter::Photos), trip.of(KindFilter::Videos), trip.of(KindFilter::All)), (2, 1, 3));
         let all: Vec<usize> = (0..lib.entries.len()).collect();
-        assert_eq!(lib.count_kind(&all, KindFilter::Videos), 2);
+        assert_eq!(lib.count_kind(all.into_iter(), KindFilter::Videos), 2);
         assert!(lib.side_folders[1].is_empty(), "files at a source's root make no folder row");
     }
 
