@@ -101,15 +101,22 @@ fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
     }
     // Opened with the cache let go: a book inside a book opens the outer one
     // through it first.
-    let archive = match inner {
-        None => Archive::open(path)?,
+    let (archive, others) = match inner {
+        None => {
+            let archive = Archive::open(path)?;
+            let others = archive.other_files().to_vec();
+            (archive, others)
+        }
+        // A book inside a set is read again when the set's volumes change,
+        // as the set is.
         Some(name) => {
             let outer = open(path, None)?;
-            let data = lock(&outer)?.read(name, INNER_MAX)?;
-            Archive::from_bytes(data).with_context(|| format!("open {name} in {}", path.display()))?
+            let mut outer = lock(&outer)?;
+            let data = outer.read(name, INNER_MAX)?;
+            let archive = Archive::from_bytes(data).with_context(|| format!("open {name} in {}", path.display()))?;
+            (archive, outer.other_files().to_vec())
         }
     };
-    let others = archive.other_files().to_vec();
     let a = std::sync::Arc::new(std::sync::Mutex::new(archive));
     let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
     open.retain(|o| (&o.key.0, &o.key.3) != (&key.0, &key.3));
@@ -118,6 +125,15 @@ fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
         open.remove(0);
     }
     Ok(a)
+}
+
+/// The other files the open book at `path` (or `inner` in it) was read
+/// with, opening it if need be, for the tests.
+#[cfg(test)]
+pub(crate) fn others_of(path: &Path, inner: Option<&str>) -> Vec<crate::rarset::Stamp> {
+    let a = open(path, inner).unwrap();
+    let open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    open.iter().find(|o| std::sync::Arc::ptr_eq(&o.archive, &a)).map(|o| o.others.clone()).unwrap_or_default()
 }
 
 fn lock(a: &Shared) -> Result<std::sync::MutexGuard<'_, Archive>> {
