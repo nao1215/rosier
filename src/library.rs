@@ -168,6 +168,22 @@ pub struct Index {
     source_counts: Vec<Counts>,
     /// Folders under each source, each followed by its subfolders.
     side_folders: Vec<Vec<SideFolder>>,
+    /// What the search looks in, by entry (see `search_keys`).
+    keys: Arc<Vec<Box<str>>>,
+}
+
+/// What the search compares a file with, which is its path below the
+/// library folder that holds it, folded (`search::fold`). The folders above
+/// say nothing about the file, and would match every file at once.
+fn search_keys(sources: &[Source], items: &[Entry]) -> Vec<Box<str>> {
+    items
+        .iter()
+        .map(|e| {
+            let rel = sources.iter().find_map(|s| e.path.strip_prefix(&s.path).ok());
+            let rel = rel.unwrap_or_else(|| e.path.file_name().map_or(e.path.as_path(), Path::new));
+            crate::search::fold(&rel.to_string_lossy()).into_boxed_str()
+        })
+        .collect()
 }
 
 impl Index {
@@ -193,7 +209,8 @@ impl Index {
             dirs.entry(dir.to_path_buf()).or_default().extend(files);
         }
         let (source_counts, side_folders) = sidebar(sources, &dirs, &items);
-        Index { entries: Arc::new(items), id_index, dirs, source_counts, side_folders }
+        let keys = Arc::new(search_keys(sources, &items));
+        Index { entries: Arc::new(items), id_index, dirs, source_counts, side_folders, keys }
     }
 }
 
@@ -362,6 +379,8 @@ pub struct Library {
     /// The colors of each folder the sidebar lists, once they are read:
     /// none for a folder without colors.
     pub folder_colors: HashMap<PathBuf, Vec<Color>>,
+    /// Each entry's path as the search compares it.
+    keys: Arc<Vec<Box<str>>>,
 }
 
 pub use crate::db::BookShift;
@@ -435,8 +454,9 @@ impl Library {
 
     /// Replaces the file list, keeping sources and favorites.
     pub fn set_index(&mut self, index: Index) {
-        let Index { entries, id_index, dirs, source_counts, side_folders } = index;
+        let Index { entries, id_index, dirs, source_counts, side_folders, keys } = index;
         self.entries = entries;
+        self.keys = keys;
         self.id_index = id_index;
         self.dirs = dirs;
         self.source_counts = source_counts;
@@ -872,6 +892,14 @@ impl Library {
         shown
     }
 
+    /// Keeps the files of `shown` that match `query`, in their order.
+    pub fn search(&self, shown: &mut Vec<usize>, query: &crate::search::Query) {
+        if query.is_empty() {
+            return;
+        }
+        shown.retain(|&i| self.keys.get(i).is_some_and(|k| query.matches(k)));
+    }
+
     /// Files a pane plays for `source`, in order. A folder plays only its
     /// own files, not its subfolders'.
     pub fn items_for(&self, source: &PaneSource) -> Vec<usize> {
@@ -1014,6 +1042,52 @@ pub(crate) mod tests {
         assert!(p[40] > p[30] && p[40] < 1.0, "the edges of the stretch are smoothed");
         assert_eq!(lib.add_watched(clip, 120.0, 100.0, 1.0), None, "past the end");
         assert_eq!(lib.add_watched(clip, 10.0, 0.0, 1.0), None, "length unknown");
+    }
+
+    #[test]
+    fn search_looks_below_the_library_folder() {
+        use crate::search::Query;
+        let lib = sample();
+        let found = |text: &str, scope: &Scope| {
+            let mut v = lib.shown(scope, Subfolders::Included, KindFilter::All, SortBy::Name, None);
+            lib.search(&mut v, &Query::new(text));
+            ids(&lib, &v)
+        };
+        assert_eq!(found("TRIP", &Scope::All), vec![2, 3, 4], "folder names match, in any case");
+        assert_eq!(found("trip jpg", &Scope::All), vec![2, 4], "every word");
+        assert_eq!(found("day2 d", &Scope::All), vec![4]);
+        assert_eq!(found("/v", &Scope::All), Vec::<i64>::new(), "the library folder /v itself is not searched");
+        assert_eq!(found("clip", &Scope::Favorites), vec![5], "within the list shown");
+        assert_eq!(found("ｃｌｉｐ", &Scope::Folder("/p".into())), Vec::<i64>::new());
+        assert_eq!(found("", &Scope::All), vec![1, 2, 3, 4, 5]);
+    }
+
+    /// How long one keystroke's search takes over 200,000 files:
+    /// `cargo test --release search_takes -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn search_takes_little_time_over_200k_files() {
+        use crate::search::Query;
+        let mut items: Vec<Entry> = (0..200_000)
+            .map(|i| {
+                let path = format!("/lib/Series {:03}/Volume {:02}/IMG_{i:06}.jpg", i / 1000, (i / 50) % 20);
+                entry(i as i64 + 1, &path, Kind::Image, 1, 1)
+            })
+            .collect();
+        items.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
+        let sources = vec![Source { id: 1, path: "/lib".into() }];
+        let started = std::time::Instant::now();
+        let index = Index::build(&sources, items);
+        println!("index built in {:?}", started.elapsed());
+        let mut lib = Library::default();
+        lib.replace(sources, index, Vec::new(), Vec::new());
+        for text in ["s", "se", "series 1", "series 123 volume 07", "img_1999", "zzz"] {
+            let started = std::time::Instant::now();
+            let mut v = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Name, None);
+            let listed = started.elapsed();
+            lib.search(&mut v, &Query::new(text));
+            println!("{text:?}: {} found, list {listed:?}, search {:?}", v.len(), started.elapsed() - listed);
+        }
     }
 
     #[test]

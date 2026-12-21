@@ -90,6 +90,7 @@ icons! {
     Prev => "prev",
     InOrder => "in-order",
     Repeat => "repeat",
+    Search => "search",
     RepeatOne => "repeat-one",
     Shuffle => "shuffle",
     Sidebar => "sidebar",

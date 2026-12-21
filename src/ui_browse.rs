@@ -19,6 +19,9 @@ use crate::{grid, theme};
 
 /// A folder's colors after its name, as dots: the ones the sidebar shows,
 /// each over the edge of the one before, as Finder draws them.
+/// The search box's width at most.
+pub(crate) const SEARCH_W: f32 = 240.0;
+
 fn color_dots(colors: &[Color]) -> Div {
     let dots = crate::folder_colors::shown(colors).iter().enumerate().map(|(k, &color)| {
         div().size(px(8.0)).rounded_full().bg(theme::folder_color(color)).when(k > 0, |dot| dot.ml(px(-3.0)))
@@ -208,6 +211,20 @@ impl Rosier {
             .overflow_hidden()
             .children(pip_banner)
             .children(banner)
+            // Without a title bar of rosier's (a Linux desktop draws it, or
+            // full screen) the search box sits at the panel's top right.
+            .when(self.titlebar_h == 0.0, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .px(px(theme::GRID_PAD))
+                        .pt_2()
+                        .child(div().w(px(SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(self.search.clone())),
+                )
+            })
             .child(grid)
             .child(self.render_status(cx));
 

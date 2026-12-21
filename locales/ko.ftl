@@ -12,6 +12,7 @@ onboard-folders-remove = 제거
 onboard-folders-register = 앱 메뉴에 rosier 추가
 onboard-folders-next = 열기
 
+search-placeholder = 검색
 side-library = 보관함
 side-all = 모든 미디어
 side-favorites = 즐겨찾기
@@ -110,6 +111,7 @@ help-fav = 즐겨찾기
 help-rate = 별점 ({ $ctrl }+0으로 해제)
 help-tiles = 타일 크기
 help-sidebar = 사이드바 보기 또는 숨기기
+help-search = 보관함 검색
 help-sidebarfocus = 사이드바 또는 타일로 이동
 help-split = 1, 2 또는 4개 창
 help-play = 재생, 일시 정지, 슬라이드쇼 시작

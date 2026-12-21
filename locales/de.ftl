@@ -12,6 +12,7 @@ onboard-folders-remove = Entfernen
 onboard-folders-register = rosier zum Anwendungsmenü hinzufügen
 onboard-folders-next = Öffnen
 
+search-placeholder = Suchen
 side-library = Mediathek
 side-all = Alle Medien
 side-favorites = Favoriten
@@ -113,6 +114,7 @@ help-fav = Favorit
 help-rate = Sterne vergeben; { $ctrl }+0 entfernt sie
 help-tiles = Kachelgröße
 help-sidebar = Seitenleiste ein- oder ausblenden
+help-search = Mediathek durchsuchen
 help-sidebarfocus = Seitenleiste oder Kacheln
 help-split = 1, 2 oder 4 Bereiche
 help-play = Wiedergabe, Pause, Diashow

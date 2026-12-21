@@ -49,6 +49,26 @@ impl Rosier {
             self.bar_more,
             self.top_more
         );
+        // Letters typed in the search box are its text, not shortcuts.
+        // The box handles its own keys (Esc, Enter) before this.
+        if self.search.read(cx).is_focused(window) {
+            if key == "f" && shortcut(mods) {
+                self.focus_search(window, cx);
+            }
+            return;
+        }
+        if self.screen == Screen::Browse
+            && key == "f"
+            && shortcut(mods)
+            && !self.menu_open()
+            && !self.show_help
+            && !self.show_sponsor
+            && self.confirm_remove.is_none()
+            && self.folder_menu.is_none()
+        {
+            self.focus_search(window, cx);
+            return;
+        }
         // The remove dialog takes the keys while it is open: Enter removes,
         // Esc keeps the folder, the rest do nothing behind it.
         if self.confirm_remove.is_some() {

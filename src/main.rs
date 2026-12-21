@@ -43,6 +43,7 @@ mod pointer;
 mod prefs;
 mod rarset;
 mod render_images;
+mod search;
 mod session;
 #[cfg(target_os = "linux")]
 mod software_gl;
