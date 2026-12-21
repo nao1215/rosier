@@ -197,6 +197,18 @@ fn cstr(s: &str) -> CString {
     CString::new(s).unwrap_or_default()
 }
 
+/// `path` as mpv's `loadfile` takes it, with its own bytes on Unix, where a
+/// name need not be UTF-8 (a lossy copy could name another file).
+fn path_arg(path: &std::path::Path) -> CString {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        CString::new(path.as_os_str().as_bytes()).unwrap_or_default()
+    }
+    #[cfg(not(unix))]
+    cstr(&path.to_string_lossy())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrackKind {
     Audio,
@@ -293,12 +305,20 @@ impl Player {
     }
 
     pub fn command(&self, args: &[&str]) -> Result<()> {
-        let owned: Vec<CString> = args.iter().map(|a| cstr(a)).collect();
+        self.command_c(args.iter().map(|a| cstr(a)).collect(), args.first().copied())
+    }
+
+    /// `loadfile` for the file at `path`.
+    pub fn load_file(&self, path: &std::path::Path) -> Result<()> {
+        self.command_c(vec![cstr("loadfile"), path_arg(path)], Some("loadfile"))
+    }
+
+    fn command_c(&self, owned: Vec<CString>, name: Option<&str>) -> Result<()> {
         let mut ptrs: Vec<*const c_char> = owned.iter().map(|c| c.as_ptr()).collect();
         ptrs.push(ptr::null());
         let rc = unsafe { (self.api.command)(self.h, ptrs.as_mut_ptr()) };
         if rc < 0 {
-            bail!("mpv {:?}: {}", args.first(), err(rc));
+            bail!("mpv {name:?}: {}", err(rc));
         }
         Ok(())
     }
@@ -659,7 +679,7 @@ fn grab_once(
             }
         }
     }
-    p.command(&["loadfile", &path.to_string_lossy()])?;
+    p.load_file(path)?;
     let deadline = Instant::now() + Duration::from_secs(15);
     // Wait until the paused player has sought to `start`: a frame ready
     // before that is from the beginning of the file.
@@ -747,7 +767,7 @@ pub fn probe_duration(path: &std::path::Path) -> Result<f64> {
 fn probe_duration_inner(path: &std::path::Path) -> Result<f64> {
     let p =
         Player::new(&[("pause", "yes"), ("audio", "no"), ("sid", "no"), ("hwdec", "no"), ("vd-lavc-threads", "1")])?;
-    p.command(&["loadfile", &path.to_string_lossy()])?;
+    p.load_file(path)?;
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         if let Some(d) = p.get_f64("duration").filter(|d| *d > 0.0) {
@@ -854,6 +874,14 @@ pub fn can_load() -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn a_file_name_that_is_not_utf8_reaches_mpv_as_it_is() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let name = std::ffi::OsStr::from_bytes(b"/v/clip\xff.mp4");
+        assert_eq!(super::path_arg(std::path::Path::new(name)).as_bytes(), b"/v/clip\xff.mp4");
+    }
+
     use super::*;
 
     #[test]

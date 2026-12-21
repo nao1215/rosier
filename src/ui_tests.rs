@@ -395,6 +395,68 @@ fn a_new_file_in_a_folder_looked_at_opens(cx: &mut TestAppContext) {
     assert!(shown.is_some(), "the new file opens with its folder");
 }
 
+/// A file dropped from outside, then a library tile opened before the
+/// dropped file's folder is read. The tile chosen last stays.
+#[gpui::test]
+fn a_tile_opened_after_a_drop_is_not_replaced_by_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let outside = h._dir.0.join("Downloads/dl.png");
+    picture(&outside, 20, 20, 1);
+    let tile = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.indexing)).unwrap();
+    h.cx.update(|_, cx| {
+        h.view.update(cx, |r, cx| {
+            r.dropped(std::slice::from_ref(&outside), None, cx);
+            r.open(i, cx);
+        })
+    });
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert!(h.wait_frame(0));
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(tile));
+}
+
+/// A file from outside dropped, then a library file dropped on the same
+/// pane while the first is read. The second stays.
+#[gpui::test]
+fn a_second_drop_on_a_pane_is_not_replaced_by_the_first(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let outside = h._dir.0.join("Downloads/dl.png");
+    picture(&outside, 20, 20, 1);
+    let tile = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    assert!(h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.indexing)).is_some());
+    h.cx.update(|_, cx| {
+        h.view.update(cx, |r, cx| {
+            r.dropped(std::slice::from_ref(&outside), Some(0), cx);
+            r.dropped(std::slice::from_ref(&tile), Some(0), cx);
+        })
+    });
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert!(h.wait_frame(0));
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(tile));
+}
+
+/// Folders looked at one after another in the same pane. Only the one it
+/// shows is kept, not every folder ever opened.
+#[gpui::test]
+fn folders_looked_at_and_left_are_let_go(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    for k in 0..3u8 {
+        let file = h._dir.0.join(format!("Out{k}/f.png"));
+        picture(&file, 20, 20, k);
+        h.update(|r, cx| r.dropped(std::slice::from_ref(&file), Some(0), cx));
+        let file = file.canonicalize().unwrap();
+        assert!(
+            h.wait_for(|r| (r.panes[0].current().and_then(|i| r.lib.path(i)) == Some(file.as_path())).then_some(()))
+                .is_some()
+        );
+    }
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    let looked = h.read(|r| r.lib.entries.iter().filter(|e| !crate::library::kept(e.id)).count());
+    assert_eq!(looked, 1, "only the folder on screen is kept");
+}
+
 #[gpui::test]
 fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
@@ -905,6 +967,27 @@ fn regression_picture_reloaded_after_private_mode_stays_out_of_the_session(cx: &
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| (r.panes[0].full == (77, 55) && r.panes[0].frame.is_some()).then_some(())).is_some());
     assert!(h.read(|r| r.session().panes[0].is_none()), "the picture opened in private is not recorded");
+}
+
+/// A picture opened in private mode and turned once private mode is off
+/// (the turn shows it again) is still the one opened in private and stays
+/// out of the session. Crop margins and other view changes reload the
+/// same way.
+#[gpui::test]
+fn a_picture_opened_in_private_and_turned_after_stays_out_of_the_session(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let first = h.read(|r| r.lib.find(&root.join("trip/img_2.jpg")).unwrap());
+    h.keys("ctrl-shift-n");
+    h.update(|r, _| r.select(first));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    h.keys("ctrl-shift-n");
+    assert!(!h.read(|r| r.private));
+    h.update(|r, cx| r.turn_picture(0, 1, cx));
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.session().panes[0].is_none()), "the picture opened in private is not recorded");
+    h.update(|r, cx| r.turn_picture(0, 3, cx));
 }
 
 /// A folder read in vertical scroll, opened in public, scrolled to another
@@ -2548,6 +2631,32 @@ fn the_last_change_before_quitting_is_kept(cx: &mut TestAppContext) {
 /// Private mode (Ctrl+Shift+N) keeps no history: the page a book is read
 /// to is not noted and the session is not written; out of it, both are
 /// again.
+/// A book opened in private mode, and its view changed (B) once private
+/// mode is off, is still the one opened in private and stays out of the
+/// session.
+#[gpui::test]
+fn a_book_opened_in_private_keeps_out_of_the_session_when_its_view_changes(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut page = Vec::new();
+    image::RgbImage::from_pixel(60, 90, image::Rgb([80, 80, 80]))
+        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
+        .unwrap();
+    let names: Vec<String> = (1..=6).map(|k| format!("{k:02}.png")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
+    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    h.keys("ctrl-shift-n");
+    assert!(!h.read(|r| r.private));
+    h.update(|r, cx| r.toggle_book(0, cx));
+    assert!(h.read(|r| r.session().panes[0].is_none()), "the book opened in private is not recorded");
+}
+
 #[gpui::test]
 fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -3707,6 +3816,51 @@ fn picture_in_picture_opens_and_closes(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.pip.is_none()));
 }
 
+/// Picture in picture opened from the library after a restart, before the
+/// player was shown. The panes the session restored load for it, instead
+/// of a black window.
+#[gpui::test]
+fn pip_opened_from_a_restored_library_shows_the_panes(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.go_browse(None, cx));
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.panes[0].source.as_ref().map(|_| ())).is_some(), "the pane is restored");
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    h.keys("p");
+    assert!(h.wait_for(|r| r.pip.map(|_| ())).is_some(), "picture in picture opens");
+    assert!(h.wait_frame(0), "its pane shows its picture");
+}
+
+/// A pane the main window has not laid out (picture in picture opened from
+/// the library) still lets each new frame go up once the one before is
+/// drawn in picture in picture.
+#[gpui::test]
+fn pip_draws_frames_of_a_pane_never_laid_out(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.keys("p");
+    let pip = h.read(|r| r.pip.unwrap());
+    h.update(|r, cx| r.show_library_for_pip(cx));
+    h.settle();
+    h.update(|r, cx| {
+        r.panes[0].rect = (0.0, 0.0, 1.0, 1.0);
+        let generation = r.panes[0].generation;
+        r.panes[0].shown_gen = generation;
+        r.panes[0].frame_drawn.set(false);
+        assert!(r.on_video(0, generation, video_frame(4), cx));
+        assert!(r.panes[0].frame_waiting.is_some());
+    });
+    for _ in 0..3 {
+        h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.refresh()).unwrap());
+        h.settle();
+        h.update(|r, _| r.panes[0].rect = (0.0, 0.0, 1.0, 1.0));
+    }
+    assert!(h.read(|r| r.panes[0].frame_waiting.is_none()), "the frame that waited went up");
+}
+
 #[gpui::test]
 fn regression_frame_waiting_while_only_pip_draws_goes_up(cx: &mut TestAppContext) {
     // The library in the main window and the video in PiP: only PiP draws
@@ -4528,6 +4682,68 @@ fn regression_folder_of_a_picture_dropped_in_private_mode_is_forgotten(cx: &mut 
     let mut h = h.restart(cx);
     h.settle();
     assert_eq!(h.read(|r| r.lib.sources.len()), 1, "and out after a restart");
+}
+
+/// A folder dropped in private mode, then removed and added again outside
+/// it, is the library's for good, and quitting does not take it away.
+#[gpui::test]
+fn a_private_drop_added_again_in_public_stays(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let folder = h._dir.0.join("Elsewhere");
+    picture(&folder.join("a.png"), 20, 20, 1);
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&folder), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    h.update(|r, cx| r.toggle_private(cx));
+    let id = h.read(|r| r.lib.sources.iter().find(|s| s.path.ends_with("Elsewhere")).unwrap().id);
+    h.update(|r, cx| r.remove_source(id, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 1 && !r.indexing).then_some(())).is_some());
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&folder), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    let mut h = h.restart(cx);
+    h.settle();
+    assert_eq!(h.read(|r| r.lib.sources.len()), 2, "the folder added in public stays");
+}
+
+/// A folder dropped in private mode holds a library folder. It is
+/// shown, but the library does not grow to it, now or after a restart.
+#[gpui::test]
+fn a_private_drop_of_a_folder_above_the_library_adds_nothing(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let parent = h._dir.0.clone();
+    picture(&parent.join("Work/w.png"), 20, 20, 1);
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&parent), None, cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    let sources = h.read(|r| r.lib.sources.iter().map(|s| s.path.clone()).collect::<Vec<_>>());
+    assert_eq!(sources.len(), 1);
+    assert!(sources[0].ends_with("Pictures"), "the library keeps its own folder: {sources:?}");
+    let mut h = h.restart(cx);
+    h.settle();
+    assert!(h.read(|r| r.lib.sources[0].path.ends_with("Pictures")));
+    assert!(h.read(|r| r.lib.find(&parent.join("Work/w.png").canonicalize().unwrap()).is_none()));
+}
+
+/// An animation decoded smaller than it is (one past the frame budget),
+/// zoomed in, gets no still cut-out of its first frame over it.
+#[gpui::test]
+fn a_zoomed_animation_gets_no_still_cut_out(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/anim/big.gif");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, crate::anim::tests::gif(4, 40, 20, 8)).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().unwrap())).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    let frames = h.wait_for(|r| r.panes[0].frame.as_ref().map(|f| f.frame_count()).filter(|n| *n > 1));
+    assert_eq!(frames, Some(4));
+    h.update(|r, _| {
+        let p = &mut r.panes[0];
+        // As decoded at a quarter of its size, and zoomed in.
+        p.full = (160, 80);
+        p.zoom = 3.0;
+    });
+    assert!(h.read(|r| !r.panes[0].wants_detail()), "the animation plays on, uncovered");
 }
 
 #[gpui::test]
@@ -6322,6 +6538,12 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
     assert!(h.read(|r| r.panes[0].time.0 > 0.0), "it played");
     let id = h.read(|r| r.lib.entries[0].id);
     assert!(h.read(|r| !r.lib.heat.contains_key(&id)), "nothing recorded for the new file");
+    // Nor where it stopped, as the player is left with the old one on.
+    h.update(|r, _| {
+        r.lib.watch.remove(&id);
+        r.note_video_places();
+    });
+    assert!(h.read(|r| !r.lib.watch.contains_key(&id)), "no place recorded for the new file");
 }
 
 /// A tag put on a folder from outside, as Finder does, shows without

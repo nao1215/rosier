@@ -330,6 +330,12 @@ pub struct SyncStats {
     /// Folders and files that could not be read; their items were left as
     /// they were.
     pub unreadable: usize,
+    /// Files deleted while their folder was there and made again under the
+    /// same name. Their turns and bookmarks are forgotten with them.
+    pub replaced: Vec<PathBuf>,
+    /// Files renamed in case only on a folder that ignores case, from and
+    /// to. Their turns and bookmarks go with them.
+    pub renamed: Vec<(PathBuf, PathBuf)>,
     /// Items indexed before rosier kept the nanoseconds of mtime, which
     /// now has them: nothing changed for the user, but the index is read
     /// again so the next change within a second is seen.
@@ -339,7 +345,7 @@ pub struct SyncStats {
 impl SyncStats {
     pub fn is_empty(&self) -> bool {
         // Unreadable paths alone change nothing in the index.
-        self.added == 0 && self.changed == 0 && self.missing == 0 && self.backfilled == 0
+        self.added == 0 && self.changed == 0 && self.missing == 0 && self.backfilled == 0 && self.renamed.is_empty()
     }
 }
 
@@ -373,6 +379,11 @@ const OUT: i64 = 2;
 
 /// Rescans one source and reconciles the index with what is on disk.
 pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
+    sync_source_with(conn, src, cfg!(any(windows, target_os = "macos")))
+}
+
+/// [`sync_source`] on a folder whose names ignore case (`ignore_case`) or not.
+fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> Result<SyncStats> {
     let scan = media::scan(&src.path);
     let scanned = &scan.entries;
     // Not there at all (a drive taken out): its files keep their marks
@@ -389,6 +400,14 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
         }
     }
     let mut stats = SyncStats::default();
+    // Where names ignore case, a file renamed in case only ("Photo.jpg" to
+    // "PHOTO.jpg") is the same file, found by its name folded.
+    let fold = |p: &[u8]| String::from_utf8_lossy(p).to_lowercase();
+    let mut folded: HashMap<String, Vec<u8>> =
+        if ignore_case { known.keys().map(|k| (fold(k), k.clone())).collect() } else { HashMap::new() };
+    // A name still on disk as it was is that file's own, even where a
+    // volume tells case apart after all (case-sensitive APFS).
+    let on_disk: HashSet<&[u8]> = scanned.iter().map(|e| path_blob(&e.path)).collect();
     let tx = conn.transaction()?;
     {
         let mut insert = tx.prepare(
@@ -401,10 +420,33 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
         let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
         let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
         let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
+        // A picture's turn and a book's bookmarks are kept by path.
+        let mut forget_turn = tx.prepare("DELETE FROM turn WHERE path = ?1")?;
+        let mut forget_bookmarks = tx.prepare("DELETE FROM bookmark WHERE path = ?1")?;
+        let mut rename = tx.prepare("UPDATE item SET path = ?2 WHERE id = ?1")?;
+        let mut rename_turn = tx.prepare("UPDATE turn SET path = ?2 WHERE path = ?1")?;
+        let mut rename_bookmarks = tx.prepare("UPDATE bookmark SET path = ?2 WHERE path = ?1")?;
+        let mut rename_layout = tx.prepare("UPDATE book_layout SET path = ?2 WHERE path = ?1")?;
+        let mut rename_shift = tx.prepare("UPDATE book_shift SET path = ?2 WHERE path = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
             let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
             let mut found = known.remove(path_blob(&e.path));
+            let key = fold(path_blob(&e.path));
+            if found.is_none()
+                && ignore_case
+                && folded.get(&key).is_some_and(|old| !on_disk.contains(old.as_slice()))
+                && let Some(old) = folded.remove(&key)
+                && let Some(was) = known.remove(&old)
+            {
+                rename.execute(params![was.0, path_blob(&e.path)])?;
+                rename_turn.execute(params![old, path_blob(&e.path)])?;
+                rename_bookmarks.execute(params![old, path_blob(&e.path)])?;
+                rename_layout.execute(params![old, path_blob(&e.path)])?;
+                rename_shift.execute(params![old, path_blob(&e.path)])?;
+                stats.renamed.push((blob_path(old), e.path.clone()));
+                found = Some(was);
+            }
             // Deleted while its folder was there, and another file under
             // its name now (an image generator counting from 1 again): a new
             // file, without the old one's favourite, stars or place.
@@ -412,6 +454,9 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
                 && !was.same_version(e)
             {
                 forget_item.execute([id])?;
+                forget_turn.execute([path_blob(&e.path)])?;
+                forget_bookmarks.execute([path_blob(&e.path)])?;
+                stats.replaced.push(e.path.clone());
                 found = None;
             }
             match found {
@@ -799,6 +844,12 @@ fn forget_source(conn: &Connection, path: &Path) -> Result<()> {
                 "DELETE FROM folder_color WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
                 params![path_blob(path), path_blob(&inside)],
             )?;
+            // Its hidden folders too. The sidebar lists them, and adding the
+            // folder again would find them still hidden.
+            conn.execute(
+                "DELETE FROM excluded WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
+                params![path_blob(path), path_blob(&inside)],
+            )?;
         }
         Ok(())
     };
@@ -930,6 +981,9 @@ mod tests {
         let id = present_items(&c).unwrap()[0].id;
         set_favorite(&c, id, true).unwrap();
         set_rating(&c, id, 5).unwrap();
+        let path = present_items(&c).unwrap()[0].path.clone();
+        set_turn(&c, &path, 1).unwrap();
+        set_bookmark(&c, &path, 2, true).unwrap();
         // Deleted while its folder is there, then another picture is saved
         // under the same name (an image generator counting from 1 again).
         std::fs::remove_file(folder.join("ComfyUI_00001_.png")).unwrap();
@@ -939,6 +993,70 @@ mod tests {
         assert_eq!(present_items(&c).unwrap().len(), 1);
         assert!(favorites(&c).unwrap().is_empty(), "the new picture is not a favorite");
         assert!(ratings(&c).unwrap().is_empty(), "the new picture has no stars");
+        assert!(turns(&c).unwrap().is_empty(), "nor the old one's turn");
+        assert!(bookmarks(&c).unwrap().is_empty(), "nor its bookmarks");
+    }
+
+    #[test]
+    fn a_removed_folder_takes_its_hidden_folders_with_it() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("Photos");
+        std::fs::create_dir_all(folder.join("Work")).unwrap();
+        std::fs::write(folder.join("Work/a.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let other = d.0.join("Photos2/Work");
+        set_excluded(&c, &src.path.join("Work"), true).unwrap();
+        set_excluded(&c, &other, true).unwrap();
+        remove_source(&c, src.id).unwrap();
+        assert_eq!(excluded(&c).unwrap(), vec![other], "only the other folder's hidden folder stays");
+    }
+
+    #[test]
+    fn two_files_that_differ_in_case_keep_their_own_marks() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_rating(&c, id, 4).unwrap();
+        // A volume that tells case apart (case-sensitive APFS) holds another
+        // file beside it, named in capitals. It sorts first.
+        std::fs::write(folder.join("PHOTO.jpg"), b"another").unwrap();
+        sync_source_with(&mut c, &src, true).unwrap();
+        let items = present_items(&c).unwrap();
+        assert_eq!(items.len(), 2);
+        let lower = items.iter().find(|e| e.path.ends_with("photo.jpg")).unwrap();
+        assert_eq!(lower.id, id, "the file keeps its own row");
+        assert_eq!(ratings(&c).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_name_changed_in_case_only_keeps_the_file_on_a_folder_that_ignores_case() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_rating(&c, id, 4).unwrap();
+        set_hidden_item(&c, id, true).unwrap();
+        // Windows and macOS ignore case, so Explorer renames Photo.jpg to
+        // PHOTO.jpg in place.
+        std::fs::rename(folder.join("Photo.jpg"), folder.join("PHOTO.jpg")).unwrap();
+        sync_source_with(&mut c, &src, true).unwrap();
+        let items = present_items(&c).unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(items[0].path.ends_with("PHOTO.jpg"));
+        assert_eq!(items[0].id, id, "the same file, with its stars");
+        assert_eq!(ratings(&c).unwrap()[&id], 4);
+        assert!(hidden_items(&c).unwrap().contains(&id), "and still hidden");
     }
 
     #[test]

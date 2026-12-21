@@ -23,6 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - With large tiles, the grid could keep making the same thumbnails over and over at full speed. It asked for more tiles ahead of the screen than its memory budget held, so each new one pushed out an older one, which was then asked for again. It now asks only for as many as fit.
+- A picture or book opened in private mode stays out of the history when it is turned, or when crop margins or split wide pages change after private mode is off. Before, showing it again that way recorded it.
+- A folder dropped in private mode that holds a library folder no longer joins the library. Before, it took that folder's place for good and listed everything else in it. A folder dropped in private mode, then removed and added again outside it, also stays now. Before, quitting removed it.
+- A file renamed only in case (`Photo.jpg` to `PHOTO.jpg`) on Windows or macOS keeps its stars, favorite and hidden state. Before, it came back as a new, visible file.
+- A file made under the name of one that was deleted (an image generator counting from 1 again) no longer takes the old file's turn or bookmarks.
+- Removing a library folder also forgets the folders hidden inside it. Before, they stayed in the sidebar and were still hidden when the folder was added again.
+- Two pages joined in a spread take at most 256 MB. A long banner beside a very tall page could need several gigabytes.
+- A zoomed animation keeps playing. Before, a sharper still of its first frame could cover it.
+- EPUB pictures whose names are written with percent escapes (`%E7%AC%AC1.jpg`) load. Only `%20` was read before.
+- Picture in picture opened from the library after a restart shows the panes the session brought back, and the video in a pane the main window has not shown keeps moving. Before, the window stayed black, or the video stopped on its first frame.
+- Leaving the player with a video that was replaced on disk while it played no longer saves its place on the new file.
+- On Linux, a video whose name is not valid UTF-8 plays. Before, mpv was given another name.
+- A tile opened while a file dropped from outside is still being read stays open.
+- rosier lets go of folders opened from outside once no pane shows them, so opening many keeps memory flat.
+- Holding Left in shuffle keeps the steps to go forward again at 1,000, as the steps back already were. Before, they grew without bound.
+- With a system language of Traditional Chinese written with both script and region (`zh_Hant_TW`), rosier shows Traditional Chinese. It showed Simplified Chinese before.
 
 ## [0.15.0] - 2026-12-21
 

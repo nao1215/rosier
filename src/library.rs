@@ -296,6 +296,24 @@ impl Looked {
         all
     }
 
+    /// Only the folders in `dirs`. The ids of the files let go are given
+    /// anew if their folder is opened again (see `visit_entries`).
+    pub fn keep(&self, dirs: &[PathBuf]) -> Looked {
+        if self.dirs.iter().all(|d| dirs.contains(d)) {
+            return self.clone();
+        }
+        let gone: Vec<&Entry> =
+            self.entries.iter().filter(|e| e.path.parent().is_none_or(|p| !dirs.iter().any(|d| d == p))).collect();
+        forget_visit_ids(gone.iter().map(|e| e.path.as_path()));
+        let entries = self
+            .entries
+            .iter()
+            .filter(|e| e.path.parent().is_some_and(|p| dirs.iter().any(|d| d == p)))
+            .cloned()
+            .collect();
+        Looked { dirs: self.dirs.iter().filter(|d| dirs.contains(d)).cloned().collect(), entries: Arc::new(entries) }
+    }
+
     /// Without the folders that `sources` hold. Once a scan of those took
     /// their files in, the library's own entries are the ones to show.
     pub fn without_held(&self, sources: &[Source]) -> Looked {
@@ -314,15 +332,32 @@ impl Looked {
 /// for one file in memory never pass to another.
 pub fn visit_entries(mut entries: Vec<Entry>) -> Vec<Entry> {
     // By path, so a folder read again (a file made in it since, or two
-    // reads at once) gives each file the id it had.
-    static IDS: std::sync::Mutex<Option<HashMap<PathBuf, i64>>> = std::sync::Mutex::new(None);
-    let mut ids = IDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let ids = ids.get_or_insert_with(HashMap::new);
+    // reads at once) gives each file the id it had. New ids count down
+    // from the last given, never reusing a forgotten one.
+    let mut ids = VISIT_IDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (next, ids) = ids.get_or_insert_with(|| (-1, HashMap::new()));
     for e in &mut entries {
-        let next = -(ids.len() as i64) - 1;
-        e.id = *ids.entry(e.path.clone()).or_insert(next);
+        e.id = *ids.entry(e.path.clone()).or_insert_with(|| {
+            let id = *next;
+            *next -= 1;
+            id
+        });
     }
     entries
+}
+
+/// The ids `visit_entries` gave, by path, and the next one to give.
+static VISIT_IDS: std::sync::Mutex<Option<(i64, HashMap<PathBuf, i64>)>> = std::sync::Mutex::new(None);
+
+/// Lets go of the ids of the files at `paths` (their folder is no longer
+/// looked at).
+fn forget_visit_ids<'a>(paths: impl Iterator<Item = &'a Path>) {
+    let mut ids = VISIT_IDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, ids)) = ids.as_mut() {
+        for p in paths {
+            ids.remove(p);
+        }
+    }
 }
 
 /// Whether item `id` is one of the library's, not of a folder only looked

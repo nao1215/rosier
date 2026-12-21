@@ -74,12 +74,15 @@ fn from_code(v: &str) -> Option<usize> {
     if let Some(i) = LANGS.iter().position(|(c, _, _)| c.to_ascii_lowercase() == norm) {
         return Some(i);
     }
-    let base = norm.split('-').next().unwrap_or("");
-    let code = match (base, norm.as_str()) {
-        ("zh", "zh-tw" | "zh-hk" | "zh-mo" | "zh-hant") => "zh-TW",
-        ("zh", _) => "zh-CN",
-        ("pt", _) => "pt-BR",
-        (b, _) => b,
+    let mut tags = norm.split('-');
+    let base = tags.next().unwrap_or("");
+    // A script tag (zh-Hant-TW) decides over the region, and Hans is Simplified.
+    let traditional = |t: &str| matches!(t, "hant" | "tw" | "hk" | "mo");
+    let code = match base {
+        "zh" if tags.find(|t| traditional(t) || *t == "hans").is_some_and(traditional) => "zh-TW",
+        "zh" => "zh-CN",
+        "pt" => "pt-BR",
+        b => b,
     };
     Some(LANGS.iter().position(|(c, _, _)| *c == code).unwrap_or(0))
 }
@@ -449,6 +452,10 @@ mod tests {
         assert_eq!(code("ja_JP.UTF-8"), Some("ja"));
         assert_eq!(code("zh_TW.UTF-8"), Some("zh-TW"));
         assert_eq!(code("zh_HK"), Some("zh-TW"));
+        // With a script and a region together, the script decides.
+        assert_eq!(code("zh_Hant_TW.UTF-8"), Some("zh-TW"));
+        assert_eq!(code("zh-Hant-HK"), Some("zh-TW"));
+        assert_eq!(code("zh-Hans-CN"), Some("zh-CN"));
         assert_eq!(code("zh_CN.UTF-8"), Some("zh-CN"));
         assert_eq!(code("pt_PT"), Some("pt-BR"));
         assert_eq!(code("de_AT.UTF-8"), Some("de"));

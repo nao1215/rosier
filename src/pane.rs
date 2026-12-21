@@ -637,6 +637,10 @@ impl Pane {
                     None => break (pos + 1 + rng.below(n - 1)) % n,
                 }
             };
+            // Kept as the history back is (see `remember_shown`).
+            if self.shuffle_ahead.len() >= 1000 {
+                self.shuffle_ahead.remove(0);
+            }
             self.shuffle_ahead.push(pos);
             self.pos = back;
         }
@@ -1114,7 +1118,13 @@ impl Pane {
     /// the full-size picture has more to give: then cut-outs are drawn.
     pub fn wants_detail(&self) -> bool {
         let Some(frame) = &self.frame else { return false };
-        if self.video.is_some() || self.shown.is_none() || self.rect.2 <= 0.0 || self.sphere.is_some() {
+        // Nor an animation, which a cut-out of its first frame would cover.
+        if self.video.is_some()
+            || self.shown.is_none()
+            || self.rect.2 <= 0.0
+            || self.sphere.is_some()
+            || frame.frame_count() > 1
+        {
             return false;
         }
         let sz = frame.size(0);
@@ -1664,6 +1674,17 @@ mod tests {
         let mut empty = pane(0);
         empty.step(1, &mut rng);
         assert_eq!(empty.pos, 0);
+    }
+
+    #[test]
+    fn holding_back_in_shuffle_keeps_a_bounded_history() {
+        let mut rng = Rng(5);
+        let mut p = pane(2);
+        p.shuffle = true;
+        for _ in 0..5000 {
+            p.step(-1, &mut rng);
+        }
+        assert!(p.shuffle_ahead.len() <= 1000, "{} steps kept", p.shuffle_ahead.len());
     }
 
     #[test]
