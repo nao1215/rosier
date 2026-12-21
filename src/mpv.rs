@@ -805,9 +805,11 @@ fn pipewire_running() -> bool {
 /// cover. Each started a Lua thread in every player, a video thumbnail's
 /// included, and rosier uses none of them. An mpv too old to have one of
 /// these options refuses it, and that refusal is ignored.
-const NO_BUILT_IN_SCRIPTS: [(&str, &str); 7] = [
+const NO_BUILT_IN_SCRIPTS: [(&str, &str); 8] = [
     ("load-stats-overlay", "no"),
     ("load-console", "no"),
+    // The name older mpv releases give it, such as the 0.37 in Ubuntu 24.04.
+    ("load-osd-console", "no"),
     ("load-auto-profiles", "no"),
     ("load-select", "no"),
     ("load-positioning", "no"),
