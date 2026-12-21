@@ -1,0 +1,42 @@
+# folders.webp: a right-click on a sidebar folder opens its menu, Color ▸
+# shows the colors beside it and a picked one goes on the folder. Then the
+# library folder closes and opens with the arrow left of its icon. The
+# menu's Open in File Manager is only passed over, since a click would open
+# a file manager on the desktop.
+idle
+move 900 12
+wait 300
+record menu
+wait 800
+# The menu on owls, then Color ▸, then purple.
+rclick 150 537
+wait 1200
+move 230 589
+wait 1000
+move 440 589
+wait 300
+move 440 685
+wait 600
+click 440 685
+wait 1200
+# Blue on flowers.
+rclick 150 435
+wait 900
+move 230 487
+wait 700
+move 440 487
+wait 300
+move 440 615
+wait 500
+click 440 615
+wait 1500
+# The library folder's arrow on hover, then closed and open again.
+move 36 265
+wait 1000
+click 15 265
+wait 1500
+click 15 265
+wait 1500
+move 900 12
+wait 800
+stop
