@@ -8,20 +8,25 @@
 
 use crate::pixels::Bgra;
 
-/// The width and height in a PNG file's header, if `data` starts like one.
-pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
-    if !data.starts_with(b"\x89PNG\r\n\x1a\n") || data.get(12..16)? != b"IHDR" {
-        return None;
-    }
-    let word = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?));
-    Some((word(16)?, word(20)?))
+/// The most a shrunk picture may take. A thumbnail of a very long strip
+/// could otherwise ask for gigabytes before reading a row. Past this the
+/// picture goes to the whole decode, which has its own limits.
+const MAX_OUT: u64 = 64 << 20;
+
+/// How many pixels a side of a `w`x`h` picture is shrunk by so its shorter
+/// side stays at least `min_short`. None when it would not shrink, or when
+/// the result would be larger than `MAX_OUT`.
+fn factor(w: u32, h: u32, min_short: u32) -> Option<u32> {
+    let k = w.min(h) / min_short.max(1);
+    let out = u64::from(w.div_ceil(k.max(1))) * u64::from(h.div_ceil(k.max(1))) * 4;
+    (k >= 2 && out <= MAX_OUT).then_some(k)
 }
 
-/// `data` (a PNG file) at a whole fraction of its size whose longer side is
-/// still at least `min_long`, and its full size. None when this does not
-/// apply (not a PNG, interlaced, holding an orientation, or too small to
-/// shrink) and the caller decodes it whole.
-pub fn decode(data: &[u8], min_long: u32) -> Option<anyhow::Result<(Bgra, (u32, u32))>> {
+/// `data` (a PNG file) at a whole fraction of its size whose shorter side
+/// is still at least `min_short`, and its full size. None when this does
+/// not apply (not a PNG, interlaced, holding an orientation, too small to
+/// shrink or too large) and the caller decodes it whole.
+pub fn decode(data: &[u8], min_short: u32) -> Option<anyhow::Result<(Bgra, (u32, u32))>> {
     if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
         return None;
     }
@@ -37,10 +42,7 @@ pub fn decode(data: &[u8], min_long: u32) -> Option<anyhow::Result<(Bgra, (u32, 
     if info.interlaced || info.exif_metadata.is_some() {
         return None;
     }
-    let k = w.max(h) / min_long.max(1);
-    if k < 2 {
-        return None;
-    }
+    let k = factor(w, h, min_short)?;
     let channels = match reader.output_color_type().0 {
         png::ColorType::Grayscale => 1,
         png::ColorType::GrayscaleAlpha => 2,
@@ -190,8 +192,8 @@ mod tests {
         ];
         for (name, img) in cases {
             let data = png(img);
-            // 203 / 50 = 4, so blocks of 4 with the last column and row cut short.
-            let (b, full) = decode(&data, 50).unwrap_or_else(|| panic!("{name}: not shrunk")).unwrap();
+            // 151 / 37 = 4, so blocks of 4 with the last column and row cut short.
+            let (b, full) = decode(&data, 37).unwrap_or_else(|| panic!("{name}: not shrunk")).unwrap();
             assert_eq!(full, (203, 151), "{name}");
             // 16-bit samples are cut to their high byte here and rounded
             // by the image crate.
@@ -217,9 +219,21 @@ mod tests {
     }
 
     #[test]
+    fn the_factor_keeps_the_short_side_and_the_output_small() {
+        // Shrunk by 2 the short side is still 320.
+        assert_eq!(factor(1201, 640, 320), Some(2));
+        assert_eq!(factor(4000, 3000, 320), Some(9));
+        // A strip 2,000,000 wide would still take 1.28 GB at a factor of 2.
+        assert_eq!(factor(2_000_000, 640, 320), None);
+        // One pixel high, there is nothing to shrink, whatever the width.
+        assert_eq!(factor(16_777_216, 1, 512), None);
+        assert_eq!(factor(640, 480, 320), None);
+    }
+
+    #[test]
     fn small_pictures_are_left_to_the_whole_decode() {
         let data = png(image::DynamicImage::ImageRgba8(pattern(40, 30)));
-        // 40 / 30 = 1, so there is nothing to shrink.
+        // 30 / 30 = 1, so there is nothing to shrink.
         assert!(decode(&data, 30).is_none());
         assert!(decode(b"not a png", 1).is_none());
     }
