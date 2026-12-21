@@ -188,7 +188,13 @@ pub fn in_own_dirs(path: &Path, own: &[PathBuf]) -> bool {
 /// [`scan`], leaving out the folders in `skip` and what is under them. A
 /// root inside one of them is still walked: the user chose it.
 pub fn scan_skipping(root: &Path, skip: &[PathBuf]) -> Scan {
-    scan_with_metadata(root, skip, &|p| std::fs::metadata(p))
+    scan_with_metadata(root, skip, None, &|p| std::fs::metadata(p))
+}
+
+/// The files right in `dir`, without its subfolders, for a folder looked
+/// at because a file in it was opened from outside the library.
+pub fn scan_folder(dir: &Path) -> Scan {
+    scan_with_metadata(dir, &[], Some(1), &|p| std::fs::metadata(p))
 }
 
 /// Where folders are walked: threads of their own. On rayon's global pool
@@ -215,6 +221,7 @@ fn walk_parallelism() -> jwalk::Parallelism {
 fn scan_with_metadata(
     root: &Path,
     skip: &[PathBuf],
+    depth: Option<usize>,
     metadata: &(impl Fn(&PathBuf) -> std::io::Result<std::fs::Metadata> + Sync),
 ) -> Scan {
     use rayon::prelude::*;
@@ -227,15 +234,18 @@ fn scan_with_metadata(
         Err(_) => return Scan { entries: Vec::new(), unreadable: vec![root.to_path_buf()] },
     }
     let skip = skip.to_vec();
-    let walk = jwalk::WalkDir::new(root).skip_hidden(true).parallelism(walk_parallelism()).process_read_dir(
-        move |depth, _, _, children| {
-            // No depth: the call that hands over the root itself, kept.
-            if depth.is_none() {
-                return;
-            }
-            children.retain(|c| c.as_ref().map_or(true, |e| !(e.file_type().is_dir() && skip.contains(&e.path()))));
-        },
-    );
+    let walk = jwalk::WalkDir::new(root).skip_hidden(true).parallelism(walk_parallelism());
+    let walk = match depth {
+        Some(d) => walk.max_depth(d),
+        None => walk,
+    };
+    let walk = walk.process_read_dir(move |depth, _, _, children| {
+        // No depth: the call that hands over the root itself, kept.
+        if depth.is_none() {
+            return;
+        }
+        children.retain(|c| c.as_ref().map_or(true, |e| !(e.file_type().is_dir() && skip.contains(&e.path()))));
+    });
     for entry in walk {
         let e = match entry {
             Ok(e) => e,
@@ -442,7 +452,7 @@ mod tests {
         for n in ["a.jpg", "b.jpg", "c.jpg"] {
             std::fs::write(root.join(n), b"x").unwrap();
         }
-        let scan = super::scan_with_metadata(&root, &[], &|p| match p.file_name().unwrap().to_str().unwrap() {
+        let scan = super::scan_with_metadata(&root, &[], None, &|p| match p.file_name().unwrap().to_str().unwrap() {
             "a.jpg" => Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied")),
             "b.jpg" => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "deleted")),
             _ => std::fs::metadata(p),

@@ -1,0 +1,70 @@
+# A picture opened from a file manager (rosier started with the file) from
+# a folder that is not in the library: it shows, and the arrow keys go
+# through the other files of its folder, not of its subfolders. The library
+# takes nothing in. Back in the library only its own folder is listed, and
+# the next start has nothing of the folder looked at either.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: lookat
+app:
+  # The first start gets the file, the next one (after the scenario makes
+  # the file "again") does not, as a start from the menu.
+  command: >-
+    set -e;
+    mkdir -p "${workdir}/elsewhere/sub";
+    cp "${specdir}/library/pic_00.jpg" "${specdir}/library/pic_05.jpg" "${workdir}/elsewhere/";
+    cp "${specdir}/library/pic_07.jpg" "${workdir}/elsewhere/sub/";
+    "${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null;
+    if [ -e "${workdir}/again" ]; then exec "${env:ROSIER_BIN}"; fi;
+    exec "${env:ROSIER_BIN}" "${workdir}/elsewhere/pic_05.jpg"
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/a.jpg
+      from: library/pic_03.jpg
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: lookat
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # Each step shows where the pane is ("2 / 2 · pic_05.jpg") for 1.5 s.
+      - key: left
+      - shot: {name: first-in-folder, masks: [[240, "${top} + 64", 800, 48]]}
+      - key: right
+      - shot: {name: opened-file, masks: [[240, "${top} + 64", 800, 48]]}
+      # Past the last file of the folder it goes round to the first, as the
+      # picture in the subfolder is not in the list.
+      - key: right
+      - shot: {name: round-to-first, masks: [[240, "${top} + 64", 800, 48]]}
+      - key: escape
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: library-without-it
+      - exec: {command: 'touch again', shell: true}
+      - restart: {}
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: after-restart

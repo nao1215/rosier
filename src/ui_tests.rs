@@ -205,10 +205,20 @@ impl Harness {
     }
 }
 
+/// The folders and files the library database holds, read from the file.
+fn db_rows(h: &mut Harness) -> (Vec<PathBuf>, i64) {
+    let conn = crate::db::open(&h._dir.0.join("data/rosier.db")).unwrap();
+    let sources = crate::db::sources(&conn).unwrap().into_iter().map(|s| s.path).collect();
+    let items = conn.query_row("SELECT COUNT(*) FROM item", [], |r| r.get(0)).unwrap();
+    (sources, items)
+}
+
 /// Double-clicking a photo (rosier started with the file) opens that photo,
-/// not the library.
+/// not the library, with the other files of its folder to step through.
+/// It is only looked at. The library takes nothing in, and after quitting
+/// nothing of it is left.
 #[gpui::test]
-fn a_file_on_the_command_line_opens_in_the_viewer(cx: &mut TestAppContext) {
+fn a_file_on_the_command_line_opens_in_the_viewer_without_joining_the_library(cx: &mut TestAppContext) {
     let dir = TempDir::new("app");
     let src = library(&dir.0);
     let file = src.join("trip/img_3.jpg");
@@ -217,14 +227,24 @@ fn a_file_on_the_command_line_opens_in_the_viewer(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.screen), Screen::Split);
     let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(shown, Some(file.canonicalize().unwrap()));
-    // Its folder is the library, once.
-    assert_eq!(h.read(|r| r.lib.sources.len()), 1);
-    // The photo shows before the rest of the library is read; once its
-    // folder is in, the pane goes through the folder, not the photo alone.
-    assert!(h.wait_for(|r| (r.panes[0].items.len() > 1).then_some(())).is_some(), "the folder is queued");
+    // The pane goes through the photo's own folder, not its subfolders.
+    assert!(h.wait_for(|r| (r.panes[0].items.len() == 6).then_some(())).is_some(), "the folder is queued");
     h.keys("right");
     let next = h.read(|r| r.panes[0].current());
     assert_eq!(h.name(next), "img_4.jpg");
+    // Stars given while looking are not kept either.
+    h.update(|r, cx| {
+        let i = r.panes[0].current().unwrap();
+        r.set_rating(i, 5, cx);
+    });
+    assert_eq!(h.read(|r| r.lib.sources.len()), 0, "the folder is not a library folder");
+    assert_eq!(db_rows(&mut h), (Vec::new(), 0), "nothing is written to the library");
+    // Back from the viewer, the empty library asks for folders.
+    h.keys("escape");
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
+    let mut h = h.restart(cx);
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding, "the next start has nothing of it");
+    assert_eq!(db_rows(&mut h), (Vec::new(), 0));
 }
 
 /// Started again with a photo from a library that is already indexed: the
@@ -243,6 +263,40 @@ fn a_file_on_the_command_line_opens_in_an_indexed_library(cx: &mut TestAppContex
     h.keys("left");
     let prev = h.read(|r| r.panes[0].current());
     assert_eq!(h.name(prev), "img_0.jpg");
+}
+
+/// A photo from outside the library, opened while the library has other
+/// folders, shows with its folder, and the library stays as it was.
+#[gpui::test]
+fn a_file_outside_the_library_is_looked_at_without_joining_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let before = db_rows(&mut h);
+    let elsewhere = h._dir.0.join("Downloads");
+    for i in 0..3u8 {
+        picture(&elsewhere.join(format!("dl_{i}.png")), 20, 20, i);
+    }
+    picture(&elsewhere.join("sub/deeper.png"), 20, 20, 9);
+    let Harness { cx: mut old, _dir: dir, .. } = h;
+    old.update(|window, _| window.remove_window());
+    let file = dir.0.join("Downloads/dl_1.png");
+    let mut h = Harness::open_in(cx, dir, vec![file.clone()]);
+    assert!(h.wait_frame(0), "the photo is shown");
+    assert!(h.wait_for(|r| (r.panes[0].items.len() == 3 && !r.indexing).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.lib.sources.len()), 1);
+    h.keys("escape");
+    assert_eq!(h.read(|r| (r.screen, r.shown.len())), (Screen::Browse, 11), "the library lists its own files");
+    assert_eq!(h.read(|r| r.lib.side_folders.iter().map(Vec::len).sum::<usize>()), 3, "the sidebar too");
+    assert_eq!(db_rows(&mut h), before);
+    // Added to the library after all, the folder's files are the library's
+    // and the viewer stays on the photo.
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&elsewhere), None, cx));
+    let added = h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(()));
+    assert!(added.is_some(), "the dropped folder joins the library");
+    assert_eq!(db_rows(&mut h).1, before.1 + 4);
+    let shown = h.read(|r| r.panes[0].current().map(|i| r.lib.entries[i].clone()));
+    let shown = shown.expect("the pane keeps its photo");
+    assert_eq!(shown.path, file.canonicalize().unwrap());
+    assert!(shown.id > 0, "and it is the library's file now");
 }
 
 #[gpui::test]
@@ -784,9 +838,8 @@ fn regression_picture_scrolled_to_in_private_mode_stays_out_of_the_session(cx: &
     assert!(h.read(|r| r.session().panes[0].is_none()), "the picture reached in private is not recorded");
 }
 
-/// A picture opened from a file manager adds its folder; when that folder
-/// empties while it shows, the library comes back instead of a pane left
-/// on "Loading" with nothing to load.
+/// When a library folder empties while one of its pictures shows, the
+/// library comes back instead of a pane left on "Loading" with nothing to load.
 #[gpui::test]
 fn the_library_shows_when_every_file_the_viewer_showed_is_gone(cx: &mut TestAppContext) {
     let dir = TempDir::new("viewer-file-gone");
@@ -794,7 +847,7 @@ fn the_library_shows_when_every_file_the_viewer_showed_is_gone(cx: &mut TestAppC
     std::fs::create_dir_all(&outside).unwrap();
     let pic = outside.join("only.png");
     picture(&pic, 32, 32, 1);
-    let mut h = Harness::open_in(cx, dir, vec![pic.clone()]);
+    let mut h = Harness::open_in(cx, dir, vec![outside.clone(), pic.clone()]);
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.screen), Screen::Split);
     std::fs::remove_file(&pic).unwrap();
@@ -829,7 +882,9 @@ fn the_viewer_skips_a_file_deleted_since_the_scan(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].error.is_none()));
 }
 
-/// The whole folder the viewer goes through is gone: the library opens.
+/// When the whole folder the viewer goes through is gone, the library
+/// opens, here on the first screen, as the folder was only looked at and the
+/// library is empty.
 #[gpui::test]
 fn the_library_opens_when_the_viewers_folder_is_gone(cx: &mut TestAppContext) {
     let dir = TempDir::new("folder-gone");
@@ -845,7 +900,7 @@ fn the_library_opens_when_the_viewers_folder_is_gone(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&outside).unwrap();
     // Far enough that nothing was decoded ahead.
     h.update(|r, cx| r.advance(0, 7, cx));
-    assert!(h.wait_for(|r| (r.screen == Screen::Browse).then_some(())).is_some(), "back in the library");
+    assert!(h.wait_for(|r| (r.screen == Screen::Onboarding).then_some(())).is_some(), "back in the library");
 }
 
 /// The last session showed a file that has moved since: rosier opens on
@@ -1519,7 +1574,7 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     });
     assert!(saved.is_some(), "the last stars (5), favorite and hidden (each toggled three times: on) are saved");
     // A save that fails says so, in the library and over the viewer.
-    h.update(|r, _| r.save(crate::app::Mark::Rating(-1, 3)));
+    h.update(|r, _| r.save(crate::app::Mark::Rating(i64::MAX, 3)));
     assert!(h.wait_for(|r| r.save_error.clone()).is_some());
     assert!(h.read(|r| r.sync_note.is_some()));
 }
@@ -4333,7 +4388,8 @@ fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
     assert!(h.wait_frame(1));
     let cur = h.read(|r| r.panes[1].current());
     assert_eq!(h.name(cur), "shot_2.png");
-    // A picture from elsewhere: its folder joins the library, then it plays.
+    // A picture from elsewhere plays with its folder, which stays out of
+    // the library.
     let elsewhere = h._dir.0.join("Downloads/new.png");
     picture(&elsewhere, 20, 20, 1);
     std::fs::write(h._dir.0.join("Downloads/notes.txt"), b"x").unwrap();
@@ -4349,7 +4405,7 @@ fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(played, "the dropped picture did not play");
-    assert_eq!(h.read(|r| r.lib.sources.len()), 2);
+    assert_eq!(h.read(|r| r.lib.sources.len()), 1);
     // Anything else is ignored.
     let before = h.read(|r| r.lib.sources.len());
     let others = [PathBuf::from("/no/such/file.jpg"), h._dir.0.join("Downloads/notes.txt")];
@@ -4372,10 +4428,10 @@ fn regression_folder_of_a_picture_dropped_in_private_mode_is_forgotten(cx: &mut 
         cur.and_then(|i| r.lib.path(i)).filter(|p| p.ends_with("new.png")).map(|_| ())
     });
     assert!(played.is_some(), "the dropped picture plays");
-    assert_eq!(h.read(|r| r.lib.sources.len()), 2, "its folder is in while rosier runs");
+    assert_eq!(h.read(|r| r.lib.sources.len()), 1, "its folder stays out of the library");
     let mut h = h.restart(cx);
     h.settle();
-    assert_eq!(h.read(|r| r.lib.sources.len()), 1, "and gone after a restart");
+    assert_eq!(h.read(|r| r.lib.sources.len()), 1, "and out after a restart");
 }
 
 #[gpui::test]
