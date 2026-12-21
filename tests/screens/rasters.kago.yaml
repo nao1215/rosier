@@ -1,6 +1,6 @@
-# TGA, ICO with transparency (a checkerboard shows through it), QOI and a
-# DXT1 DDS, in the grid and opened one by one. The samples come from
-# rasters/make.py.
+# TGA, ICO with transparency (a checkerboard shows through it), QOI, a
+# DXT1 DDS, OpenEXR and Radiance HDR brighter than white, and JPEG 2000, in
+# the grid and opened one by one. The samples come from rasters/make.py.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
@@ -55,3 +55,12 @@ scenarios:
       - key: right
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: dds
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: exr
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: hdr
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: jp2

@@ -5,8 +5,11 @@
 
 Each is 160 x 120 and drawn so the shots tell them apart: a colour sweep
 (.tga, uncompressed, rows bottom to top), a red disc on a transparent ground
-(.ico, a 32-bit BMP inside), a grey ramp (.qoi) and coloured squares in 4 x 4
-blocks (.dds, DXT1). Needs nothing but Python.
+(.ico, a 32-bit BMP inside), a grey ramp (.qoi), coloured squares in 4 x 4
+blocks (.dds, DXT1), a grey ramp from black to four times white (.exr,
+uncompressed floats), a dim sky under a sun 30 times white (.hdr, RGBE) and
+coloured bars (.jp2). The JPEG 2000 file needs Pillow, the rest nothing but
+Python.
 """
 
 import math
@@ -89,12 +92,74 @@ def dds():
     return header + blocks
 
 
+def exr():
+    # Scanline OpenEXR, uncompressed, with B, G and R as 32-bit floats. A ramp
+    # from 0 to 4 across, so a quarter of it is white or below.
+    def attr(name, kind, value):
+        return name.encode() + b"\0" + kind.encode() + b"\0" + struct.pack("<i", len(value)) + value
+
+    chlist = b"".join(c + b"\0" + struct.pack("<iBBBBii", 2, 0, 0, 0, 0, 1, 1) for c in (b"B", b"G", b"R")) + b"\0"
+    box = struct.pack("<iiii", 0, 0, W - 1, H - 1)
+    header = struct.pack("<ii", 20000630, 2)
+    header += attr("channels", "chlist", chlist)
+    header += attr("compression", "compression", bytes([0]))
+    header += attr("dataWindow", "box2i", box)
+    header += attr("displayWindow", "box2i", box)
+    header += attr("lineOrder", "lineOrder", bytes([0]))
+    header += attr("pixelAspectRatio", "float", struct.pack("<f", 1.0))
+    header += attr("screenWindowCenter", "v2f", struct.pack("<ff", 0.0, 0.0))
+    header += attr("screenWindowWidth", "float", struct.pack("<f", 1.0))
+    header += b"\0"
+    row = b"".join(struct.pack("<f", 4.0 * x / (W - 1)) for x in range(W)) * 3
+    block_size = 8 + len(row)
+    start = len(header) + 8 * H
+    offsets = b"".join(struct.pack("<Q", start + y * block_size) for y in range(H))
+    blocks = b"".join(struct.pack("<ii", y, len(row)) + row for y in range(H))
+    return header + offsets + blocks
+
+
+def rgbe(r, g, b):
+    top = max(r, g, b)
+    if top < 1e-32:
+        return bytes(4)
+    m, e = math.frexp(top)
+    scale = m * 256.0 / top
+    return bytes((int(r * scale), int(g * scale), int(b * scale), e + 128))
+
+
+def hdr():
+    # Flat RGBE scanlines (no run-length coding). A sky from 0.05 to 0.6, and
+    # a sun 30 times white.
+    out = bytearray(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n" + f"-Y {H} +X {W}\n".encode())
+    for y in range(H):
+        for x in range(W):
+            if math.hypot(x - 110, y - 40) < 12:
+                out += rgbe(30.0, 28.0, 22.0)
+            else:
+                v = 0.05 + 0.55 * y / (H - 1)
+                out += rgbe(v * 0.6, v * 0.8, v)
+    return bytes(out)
+
+
+def jp2():
+    from PIL import Image
+
+    img = Image.new("RGB", (W, H))
+    bars = [(220, 60, 50), (240, 200, 40), (60, 170, 90), (40, 90, 220)]
+    img.putdata([bars[x * 4 // W] for y in range(H) for x in range(W)])
+    path = os.path.join(HERE, "g-bars.jp2")
+    img.save(path, "JPEG2000", irreversible=False)
+
+
 def main():
     os.makedirs(HERE, exist_ok=True)
     write("a-sweep.tga", tga())
     write("b-disc.ico", ico())
     write("c-ramp.qoi", qoi())
     write("d-squares.dds", dds())
+    write("e-ramp.exr", exr())
+    write("f-sun.hdr", hdr())
+    jp2()
     return 0
 
 

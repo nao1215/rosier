@@ -187,6 +187,9 @@ fn resize(src: &impl fast_image_resize::IntoImageView, w: u32, h: u32) -> Result
 /// as with TGA, which has no signature.
 fn decode_generic(data: &[u8], ext: Option<&str>) -> Result<Bgra> {
     use image::ImageDecoder as _;
+    // JPEG 2000 is read by hayro-jpeg2000, which the image crate finds by
+    // its first bytes once this has run.
+    hayro_jpeg2000::integration::register_decoding_hook();
     let mut reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format()?;
     if reader.format().is_none()
         && let Some(f) = ext.and_then(image::ImageFormat::from_extension)
@@ -197,7 +200,14 @@ fn decode_generic(data: &[u8], ext: Option<&str>) -> Result<Bgra> {
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut img = image::DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
-    let img = img.into_rgba8();
+    let img = match img {
+        // OpenEXR and Radiance HDR hold linear light, often brighter than
+        // white.
+        image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_) => {
+            crate::linear::to_srgb8(img.into_rgba32f())
+        }
+        img => img.into_rgba8(),
+    };
     let (width, height) = img.dimensions();
     Ok(crate::icc::correct(data, Bgra::from_rgba(width, height, img.into_raw())))
 }
@@ -550,7 +560,9 @@ pub fn header_shape(e: &Entry) -> Option<(u32, u32)> {
     // Formats whose header gives the size; TIFF and WebP are left to their
     // thumbnails. A PNG may carry an Exif orientation (eXIf), turned here as
     // its picture is.
-    if !["png", "apng", "gif", "bmp", "pbm", "pgm", "ppm", "pnm", "pam", "qoi", "ico", "dds"].contains(&ext.as_str()) {
+    if !["png", "apng", "gif", "bmp", "pbm", "pgm", "ppm", "pnm", "pam", "qoi", "ico", "dds", "exr", "hdr"]
+        .contains(&ext.as_str())
+    {
         return None;
     }
     use image::ImageDecoder as _;
@@ -1238,6 +1250,40 @@ mod orientation_tests {
             assert_eq!(d.image.pixels[..3], [0, 0, 255], "{name}");
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn exr_hdr_and_jpeg_2000_pictures_decode() {
+        let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens/rasters/lib");
+        // A ramp from 0 to 4 times white. The left edge is black, the right
+        // white, and the middle (2) neither clipped nor black.
+        let ramp = decode_image(&entry(1, lib.join("e-ramp.exr").to_str().unwrap(), Kind::Image, 1, 1), 1000).unwrap();
+        assert_eq!(ramp.full, (160, 120));
+        // Blue, the first of BGRA, and red.
+        let px = |b: &Bgra, x: u32, y: u32| b.pixels[((y * b.width + x) * 4) as usize];
+        let red = |b: &Bgra, x: u32, y: u32| b.pixels[((y * b.width + x) * 4 + 2) as usize];
+        assert_eq!(px(&ramp.image, 0, 60), 0);
+        assert_eq!(px(&ramp.image, 159, 60), 255);
+        let mid = px(&ramp.image, 80, 60);
+        assert!(mid > 150 && mid < 255, "{mid}");
+        // A dim sky under a sun 30 times white. The sun is white, and the
+        // sky is not darkened to nothing by it.
+        let sun = decode_image(&entry(2, lib.join("f-sun.hdr").to_str().unwrap(), Kind::Image, 1, 1), 1000).unwrap();
+        assert_eq!(sun.full, (160, 120));
+        assert_eq!(red(&sun.image, 110, 40), 255);
+        assert!(px(&sun.image, 20, 110) > 60, "{}", px(&sun.image, 20, 110));
+        // Red, yellow, green and blue bars, BGRA.
+        let path = lib.join("g-bars.jp2");
+        assert_eq!(crate::media::kind_of(&path), Some(Kind::Image));
+        let bars = decode_image(&entry(3, path.to_str().unwrap(), Kind::Image, 1, 1), 1000).unwrap();
+        assert_eq!(bars.full, (160, 120));
+        let at = |x: u32| &bars.image.pixels[((60 * 160 + x) * 4) as usize..][..3];
+        assert_eq!(at(10), [50, 60, 220]);
+        assert_eq!(at(150), [220, 90, 40]);
+        for name in ["e-ramp.exr", "f-sun.hdr"] {
+            let e = entry(4, lib.join(name).to_str().unwrap(), Kind::Image, 1, 1);
+            assert_eq!(header_shape(&e), Some((160, 120)), "{name}");
+        }
     }
 
     #[test]
