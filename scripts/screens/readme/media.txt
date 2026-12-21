@@ -46,3 +46,6 @@ cut motion-photo-open 0 8.5
 
 anim filmstrip.webp width 960
 cut filmstrip-strip 0.3 end
+
+anim folders.webp crop 0 0 640 800 width 480
+cut folders-menu 0.3 end

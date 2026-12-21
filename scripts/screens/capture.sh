@@ -19,6 +19,7 @@
 #   onboarding          start with no folders (the first screen)
 #   key <keys>          xdotool key names, e.g. Right, Return, ctrl+b, question
 #   click <x> <y>       a left click at window pixels (x, y)
+#   rclick <x> <y>      a right click there
 #   move <x> <y>        the pointer moves there
 #   drag <x> <y> <x2> <y2>  the left button pressed at (x, y), moved to (x2, y2), let go
 #   wheel <x> <y> <n>   n wheel notches there (negative: up); ctrlwheel holds Ctrl
@@ -148,6 +149,7 @@ for flow in "${flows[@]}"; do
       ''|'#'*|session|onboarding) ;;
       key) x key --delay 80 $a $b $c; sleep 0.3 ;;
       click) x mousemove "$a" "$b" click 1; sleep 0.4 ;;
+      rclick) x mousemove "$a" "$b" click 3; sleep 0.4 ;;
       move) x mousemove "$a" "$b"; sleep 0.3 ;;
       drag)
         read -r x2 y2 <<< "$c"
