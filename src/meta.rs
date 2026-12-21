@@ -36,8 +36,10 @@ pub struct Tiff<'a> {
 impl<'a> Tiff<'a> {
     pub fn new(t: &'a [u8]) -> Option<Self> {
         let le = match t.get(..4)? {
-            b"II*\0" => true,
-            b"MM\0*" => false,
+            // Olympus (ORF) and Panasonic (RW2) raw files are TIFF with a
+            // magic number of their own.
+            b"II*\0" | b"IIRO" | b"IIRS" | b"IIU\0" => true,
+            b"MM\0*" | b"MMOR" => false,
             _ => return None,
         };
         Some(Tiff { t, le })

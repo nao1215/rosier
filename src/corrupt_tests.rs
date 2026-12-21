@@ -64,7 +64,27 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
         let img = picture(67, 45);
         crate::turbo::encode(&Bgra::from_rgba(67, 45, img.into_raw()), 85).unwrap()
     };
+    // Raw files around that JPEG, as RAF names it in its header, RW2 in tag
+    // 0x002E, and CR3 not at all (found by looking through the file).
+    let raf = {
+        let mut f = b"FUJIFILMCCD-RAW 0201FF383501".to_vec();
+        f.resize(100, 0);
+        f[84..88].copy_from_slice(&100u32.to_be_bytes());
+        f[88..92].copy_from_slice(&(jpeg.len() as u32).to_be_bytes());
+        f.extend_from_slice(&jpeg);
+        f
+    };
+    let rw2 = {
+        let mut f =
+            crate::formats::tests::tiff(&[(0x002E, 7, jpeg.len() as u32, u32::MAX)], &[], std::slice::from_ref(&jpeg));
+        f[2..4].copy_from_slice(b"U\0");
+        f
+    };
+    let cr3 = [b"\0\0\0\x18ftypcrx ".as_slice(), &[0; 8], &jpeg, &[0; 16]].concat();
     let mut seeds = vec![
+        ("raf.raf".to_string(), raf),
+        ("rw2.rw2".to_string(), rw2),
+        ("cr3.cr3".to_string(), cr3),
         ("png.png".to_string(), encoded(image::ImageFormat::Png)),
         ("gif.gif".to_string(), animated_gif()),
         ("webp.webp".to_string(), encoded(image::ImageFormat::WebP)),
