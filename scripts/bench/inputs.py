@@ -1,6 +1,6 @@
 """Makes the pictures bench.py opens, the same bytes on every run.
 
-Usage: inputs.py [--count N]
+Usage: inputs.py [--count N] [--formats]
   Writes into BENCH_DIR (default: the current directory):
     photo-12mp.jpg   4000 x 3000, like a phone photo
     photo-50mp.jpg   8688 x 5792, like a 50 MP camera
@@ -9,6 +9,10 @@ Usage: inputs.py [--count N]
                      the 12 MP picture in other formats (ImageMagick)
     anim-100.gif     100 frames of 800 x 600 cut from it, 40 ms each
     folder20k/       N phone photos (default 20,000, about 70 GB)
+    formats300/EXT/  with --formats, 300 pictures of 2000 x 1200 in each of
+                     PNG, WebP, TIFF, GIF, BMP, TGA, QOI, HEIC, AVIF and
+                     JPEG XL (ImageMagick for HEIC, AVIF and QOI, ffmpeg with
+                     libjxl for JPEG XL), for the thumbnails of each format
   Files that already exist are kept, so a second run only fills in what is
   missing.
 
@@ -75,12 +79,43 @@ def jpeg(path, seed, w, h):
     os.replace(tmp, path)
 
 
+FORMATS = ["png", "webp", "tiff", "gif", "bmp", "tga", "qoi", "heic", "avif", "jxl"]
+
+
+def formats_one(i):
+    """Picture `i` of formats300 in every format, from one PNG."""
+    base = f"{B}/formats300/png/{i:03d}.png"
+    if not os.path.exists(base):
+        picture(5000 + i, 2000, 1200).save(base + ".part", "PNG")
+        os.replace(base + ".part", base)
+    for ext in FORMATS[1:]:
+        path = f"{B}/formats300/{ext}/{i:03d}.{ext}"
+        if os.path.exists(path):
+            continue
+        tmp = f"{B}/formats300/{ext}/{i:03d}.part.{ext}"
+        if ext in ("heic", "avif", "qoi"):
+            subprocess.run(["magick", base, "-quality", "80", tmp], check=True)
+        elif ext == "jxl":
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", base, "-c:v", "libjxl", "-distance", "1", tmp], check=True)
+        else:
+            im = Image.open(base)
+            im = im.convert("P", palette=Image.ADAPTIVE) if ext == "gif" else im
+            im.save(tmp, {"tiff": "TIFF", "webp": "WEBP", "gif": "GIF", "bmp": "BMP", "tga": "TGA"}[ext], **({"quality": 90} if ext == "webp" else {}))
+        os.replace(tmp, path)
+
+
 def folder_one(i):
     jpeg(f"{B}/folder20k/IMG_{i:05d}.jpg", 1000 + i, 4000, 3000)
 
 
 def main():
     count = int(sys.argv[sys.argv.index("--count") + 1]) if "--count" in sys.argv else 20000
+    if "--formats" in sys.argv:
+        for ext in FORMATS:
+            os.makedirs(f"{B}/formats300/{ext}", exist_ok=True)
+        with ProcessPoolExecutor() as pool:
+            list(pool.map(formats_one, range(300), chunksize=8))
+        return
     os.makedirs(f"{B}/folder20k", exist_ok=True)
     jpeg(f"{B}/photo-12mp.jpg", 1, 4000, 3000)
     jpeg(f"{B}/photo-50mp.jpg", 2, 8688, 5792)
