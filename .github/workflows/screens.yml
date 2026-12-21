@@ -243,7 +243,8 @@ jobs:
       # elsewhere.
       - name: Use Command for the shortcuts (macOS)
         if: runner.os == 'macOS'
-        run: sed -i '' -E 's/^( *- key: )ctrl-/\1super-/; s/mods: \[ctrl\]/mods: [super]/' tests/screens/*.kago.yaml
+        run: |
+          sed -i '' -E 's/^( *- key: )ctrl-/\1super-/; s/mods: \[ctrl\]/mods: [super]/' tests/screens/*.kago.yaml
 
       - name: Pick the specs
         id: specs
