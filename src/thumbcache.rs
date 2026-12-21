@@ -42,6 +42,8 @@ pub struct ThumbCache<T> {
     pub wanted: VecDeque<usize>,
     /// Tiles drawn this frame; never evicted.
     pub visible: HashSet<usize>,
+    /// Tiles past the screen this frame looked at, made or not.
+    ahead: usize,
     /// Square thumbnail size in pixels.
     side: u32,
     /// Bumped whenever the cache is emptied; late results are dropped.
@@ -61,6 +63,7 @@ impl<T> ThumbCache<T> {
             stale: HashSet::new(),
             wanted: VecDeque::new(),
             visible: HashSet::new(),
+            ahead: 0,
             side: thumb::SQUARE_PX,
             epoch: 0,
             pending: 0,
@@ -95,7 +98,14 @@ impl<T> ThumbCache<T> {
 
     /// Asks for tile `i` after the ones on screen, without keeping it from
     /// eviction: the rows just past the screen, made ahead.
+    /// Only as many are asked for as fit the budget with the tiles on
+    /// screen. Past that, each one made let an older one go, which was
+    /// asked for again, and the grid kept making thumbnails at full speed.
     pub fn want_ahead(&mut self, i: usize) {
+        if self.visible.contains(&i) || self.visible.len() + self.ahead >= self.capacity() {
+            return;
+        }
+        self.ahead += 1;
         if self.needs(i) && !self.visible.contains(&i) && !self.wanted.contains(&i) {
             self.wanted.push_back(i);
         }
@@ -104,6 +114,7 @@ impl<T> ThumbCache<T> {
     /// Starts a frame: the rows drawn next fill `visible` and `wanted` again.
     pub fn begin_frame(&mut self) {
         self.visible.clear();
+        self.ahead = 0;
         self.wanted.clear();
     }
 
@@ -354,6 +365,38 @@ mod tests {
     }
 
     #[test]
+    fn rows_ahead_beyond_the_budget_are_not_made_over_and_over() {
+        // Big tiles hold few thumbnails. Asked for more tiles ahead than
+        // fit, each one made let an older one go, which was asked for again,
+        // and the frames never ran out of work.
+        let mut c: ThumbCache<u32> = ThumbCache::new();
+        c.set_side(thumb::SQUARE_PX * 3);
+        let cap = c.capacity();
+        let e = entries(cap * 3);
+        let mut made = 0;
+        for _ in 0..20 {
+            c.begin_frame();
+            for i in 0..10 {
+                c.saw(i);
+            }
+            for i in 10..cap * 3 {
+                c.want_ahead(i);
+            }
+            let jobs = make_jobs(&mut c, &e);
+            if jobs.is_empty() {
+                break;
+            }
+            for j in jobs {
+                made += 1;
+                c.finish(j.i, j.side, j.epoch, Some(j.i as u32));
+            }
+        }
+        assert!(c.ask().tiles.is_empty(), "still asking after 20 frames");
+        assert!(made <= cap, "{made} thumbnails made for {cap} places");
+        assert!((0..10).all(|i| c.get(i).is_some()), "the tiles on screen are kept");
+    }
+
+    #[test]
     fn eviction_drops_the_oldest_tiles_that_are_off_screen() {
         let mut c: ThumbCache<usize> = ThumbCache::new();
         c.set_side(768);
@@ -371,13 +414,14 @@ mod tests {
 
     #[test]
     fn a_tile_let_go_as_it_arrives_is_asked_for_again() {
-        // Tiles on screen fill the budget; the one ahead of them is made,
-        // let go at once, and still wanted when it comes on screen.
+        // The tile ahead is asked for while there is room. By the time it
+        // is made, one more tile on screen has filled the budget, so it is
+        // let go at once, and it is still wanted when it comes on screen.
         let mut c: ThumbCache<usize> = ThumbCache::new();
         c.set_side(768);
         let max = c.capacity();
         let e = entries(max + 1);
-        for i in 0..max {
+        for i in 0..max - 1 {
             c.saw(i);
             c.finish(i, 768, c.epoch, Some(i));
         }
@@ -386,10 +430,12 @@ mod tests {
         let before = c.ask();
         assert_eq!(before.tiles, vec![b]);
         let job = make_jobs(&mut c, &e).remove(0);
+        c.saw(max - 1);
+        c.finish(max - 1, 768, c.epoch, Some(max - 1));
         let (_, evicted) = c.finish(job.i, job.side, job.epoch, Some(b));
         assert_eq!(evicted, vec![b], "over budget, the new tile goes");
         c.begin_frame();
-        c.want_ahead(b);
+        c.saw(b);
         let after = c.ask();
         assert_eq!(after.tiles, vec![b], "still wanted");
         assert_ne!(after, before, "so the workers are asked again");
