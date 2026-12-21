@@ -250,6 +250,10 @@ fn scan_with_metadata(
             files.push(e.path());
         }
     }
+    // A RAR set's later volumes are read with its first, as one book.
+    let sets = crate::rarset::sets_in(&files);
+    let later: std::collections::HashSet<&Path> = sets.values().flatten().map(|s| s.0.as_path()).collect();
+    files.retain(|p| !later.contains(p.as_path()));
     // jwalk reads folders in parallel but hands back one folder's files on
     // one thread, so a folder of 20,000 photos made 20,000 metadata reads in
     // a row (most of a first scan). They run on every core instead.
@@ -265,7 +269,20 @@ fn scan_with_metadata(
     let mut entries = Vec::with_capacity(read.len());
     for r in read {
         match r {
-            Ok(e) => entries.push(e),
+            Ok(mut e) => {
+                // A set's size and time are its volumes', so one copied in
+                // or changed later is a change to the book.
+                for (_, md) in sets.get(&e.path).into_iter().flatten() {
+                    let Some((len, modified)) = md else { continue };
+                    e.size += len;
+                    if let Some(d) = modified.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        && (d.as_secs(), d.subsec_nanos()) > (e.mtime, e.mtime_ns)
+                    {
+                        (e.mtime, e.mtime_ns) = (d.as_secs(), d.subsec_nanos());
+                    }
+                }
+                entries.push(e);
+            }
             Err(p) => unreadable.push(p),
         }
     }

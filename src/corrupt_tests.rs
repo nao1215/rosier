@@ -215,3 +215,70 @@ fn the_rules_keep_every_variant_distinct_and_deterministic() {
     assert_eq!(names.len(), a.len(), "names are unique, so no file overwrites another");
     assert!(a.iter().all(|(_, d)| d != &data), "every variant differs from the good file");
 }
+
+/// A RAR set with one volume broken by the same rules. The walk, opening
+/// the book and reading each page it lists end without a panic or a hang.
+/// The first volume always shows in the library, whatever is wrong with
+/// the others, and a page the book lists either reads or gives an error.
+#[test]
+fn broken_rar_volumes_are_refused_without_a_panic_or_a_hang() {
+    let dir: PathBuf = crate::dirs::cache_root().join("corrupt-rar");
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    for format in [rars::ArchiveVersion::Rar50, rars::ArchiveVersion::Rar40] {
+        let page = encoded(image::ImageFormat::Png);
+        let mut b = rars::Builder::new(format).store(true).volume_size(Some(page.len() * 3 / 2));
+        for k in 0..4 {
+            b.add_bytes(format!("{k:02}.png").into_bytes(), page.clone(), None, None).unwrap();
+        }
+        let volumes = b.build_volumes(None).unwrap();
+        assert!(volumes.len() >= 3, "{format:?}: {} volumes", volumes.len());
+        let names: Vec<String> = (0..volumes.len()).map(|k| format!("set.part{}.rar", k + 1)).collect();
+        for broken in 0..volumes.len() {
+            for (variant, bytes) in variants(&volumes[broken], 12) {
+                cases += 1;
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::create_dir_all(&dir).unwrap();
+                for (k, v) in volumes.iter().enumerate() {
+                    std::fs::write(dir.join(&names[k]), if k == broken { &bytes } else { v }).unwrap();
+                }
+                let case = format!("{format:?} volume {} {variant}", broken + 1);
+                let started = Instant::now();
+                let first = dir.join(&names[0]);
+                let run = std::panic::catch_unwind(|| {
+                    let shown: Vec<PathBuf> = crate::media::scan(&dir).entries.into_iter().map(|e| e.path).collect();
+                    let mut problems = Vec::new();
+                    if !shown.contains(&first) {
+                        problems.push(format!("the first volume is not shown: {shown:?}"));
+                    }
+                    match crate::archive::Archive::open(&first) {
+                        Ok(mut a) => {
+                            for name in a.names() {
+                                let _ = a.read(&name, u64::MAX);
+                            }
+                            // The first page lies whole in the first volume.
+                            if broken > 0 && a.read("00.png", u64::MAX).ok() != Some(page.clone()) {
+                                problems.push("the first volume's page does not read".into());
+                            }
+                        }
+                        Err(e) if broken > 0 => problems.push(format!("the book does not open: {e:#}")),
+                        Err(_) => {}
+                    }
+                    let _ = crate::book::pages(&first);
+                    problems
+                });
+                match run {
+                    Err(_) => failures.push(format!("{case}: panicked")),
+                    Ok(p) if !p.is_empty() => failures.push(format!("{case}: {}", p.join("; "))),
+                    Ok(_) => {}
+                }
+                if started.elapsed() > LIMIT {
+                    failures.push(format!("{case}: took {:?}", started.elapsed()));
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(cases > 150, "every volume of both formats is broken each way ({cases} sets)");
+    assert!(failures.is_empty(), "{} of {cases} broken sets:\n{}", failures.len(), failures.join("\n"));
+}
