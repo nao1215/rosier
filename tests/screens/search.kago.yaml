@@ -54,10 +54,10 @@ scenarios:
       - key: enter
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: opened
-      - key: escape
+      - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: back
       - key: cmdorctrl-f
-      - key: escape
+      - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: emptied
