@@ -44,7 +44,7 @@ impl Rosier {
                             let early = (sources, index, db::favorites(&conn)?, db::excluded(&conn)?, None);
                             let _ = first_tx.send(early).await;
                         }
-                    } else if let Some(dir) = f.parent().filter(|d| !looked.has(d)) {
+                    } else if let Some(dir) = f.parent().filter(|_| !looked.entries().iter().any(|e| e.path == *f)) {
                         let mut files = crate::media::scan_folder(dir).entries;
                         // The file asked for, even if the folder's list
                         // missed it (a folder that cannot be listed).
