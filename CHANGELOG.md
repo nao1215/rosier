@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - rosier shows OpenEXR (.exr), Radiance HDR (.hdr) and JPEG 2000 (.jp2, .j2k, .j2c, .jpc, .jpf, .jpx) pictures (#260, #261, #264). EXR and HDR pictures hold light brighter than white. rosier tone-maps them with the curve it uses for PQ and HLG pictures, taking as white the brightness that 1 in 1,000 pixels passes, so a sun in the picture does not darken the rest. A picture with nothing brighter than white is shown as it is.
 - rosier shows the preview inside more camera RAW files, from Canon (CR3), Fujifilm (RAF), Olympus and OM System (ORF), Panasonic (RW2), Pentax (PEF), Samsung (SRW) and Nikon's compact cameras (NRW), as it does for CR2, NEF, ARW and DNG (#265). Where a raw file names no preview as large as a screen, rosier takes the largest JPEG in it.
 
+### Changed
+
+- rosier uses much less memory. After a scroll through a library of 23,000 pictures and 50 videos, rosier and its video helper hold about 430 MB, where they held about 750 MB. rosier keeps 96 MB of thumbnails in memory instead of 320 MB and reads the others back from its disk cache, which took no longer when paging back. On Linux it turns off transparent huge pages, which kept freed memory from going back to the system. Thumbnail workers give back what they freed once they sit idle, and spare video helpers close after 5 seconds instead of 20.
+- PNG thumbnails are shrunk while the file is read instead of after the whole picture is decoded. A folder of 300 PNG pictures takes 25% less time to fill and about 90 MB less memory at its peak.
+- Video thumbnails are made 20% faster and each video helper holds 10 to 20 MB less, because rosier no longer starts mpv's built-in scripts, which it never used.
+
+### Fixed
+
+- With large tiles, the grid could keep making the same thumbnails over and over at full speed. It asked for more tiles ahead of the screen than its memory budget held, so each new one pushed out an older one, which was then asked for again. It now asks only for as many as fit.
+
 ## [0.15.0] - 2026-12-21
 
 Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
