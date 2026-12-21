@@ -11,7 +11,7 @@ use resvg::{tiny_skia, usvg};
 use crate::pixels::Bgra;
 
 /// Raw formats laid out as TIFF, which carry a JPEG preview.
-pub const RAW: [&str; 4] = ["cr2", "nef", "arw", "dng"];
+pub const RAW: [&str; 11] = ["cr2", "cr3", "nef", "nrw", "arw", "dng", "orf", "rw2", "raf", "pef", "srw"];
 
 /// Draws an SVG so its longer side is `max_long` pixels (vector pictures
 /// are drawn at the size they are shown, never larger than 4096).
@@ -237,9 +237,112 @@ fn unpack_bits(mut src: &[u8], out: &mut [u8]) {
     }
 }
 
-/// The largest JPEG preview inside a TIFF-based raw file (CR2, NEF, ARW,
-/// DNG), and the orientation the raw file records (1 to 8).
+/// The largest JPEG preview inside a raw file, and the orientation the raw
+/// file records (1 to 8).
+///
+/// A Fujifilm RAF names its preview in its header. The TIFF-based files
+/// (CR2, NEF, NRW, ARW, DNG, PEF, SRW, ORF, RW2) name theirs in their IFDs.
+/// Where they name none as large as a screen, as in ORF (whose preview is
+/// in the Olympus maker note) and CR3 (an ISO media file), the largest
+/// JPEG found in the file is taken.
 pub fn raw_preview(data: &[u8]) -> Option<(&[u8], u8)> {
+    if data.starts_with(b"FUJIFILMCCD-RAW") {
+        let at = u32::from_be_bytes(data.get(84..88)?.try_into().ok()?) as usize;
+        let len = u32::from_be_bytes(data.get(88..92)?.try_into().ok()?) as usize;
+        let jpeg = data.get(at..at.checked_add(len)?)?;
+        return (jpeg.starts_with(&[0xFF, 0xD8]) && is_plain_jpeg(jpeg)).then_some((jpeg, 1));
+    }
+    let named = tiff_preview(data);
+    let big_enough = |j: &[u8]| crate::turbo::dimensions(j).is_ok_and(|(w, h)| w.max(h) >= 1280);
+    match named {
+        Some((j, o)) if big_enough(j) => Some((j, o)),
+        named => {
+            let orientation = named.map_or(1, |(_, o)| o);
+            match (largest_jpeg(data), named) {
+                (Some(found), Some((j, _))) if extent(found).map(|e| e.0) > extent(j).map(|e| e.0) => {
+                    Some((found, orientation))
+                }
+                (_, Some(named)) => Some(named),
+                (found, None) => found.map(|j| (j, orientation)),
+            }
+        }
+    }
+}
+
+/// How many pixels a plain JPEG at the start of `j` has, and where it ends
+/// (after its EOI). None for a lossless or broken one.
+fn extent(j: &[u8]) -> Option<(u64, usize)> {
+    if !j.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut at = 2;
+    let mut pixels = None;
+    loop {
+        if *j.get(at)? != 0xFF {
+            return None;
+        }
+        let marker = *j.get(at + 1)?;
+        // Fill bytes before a marker.
+        if marker == 0xFF {
+            at += 1;
+            continue;
+        }
+        let len = u16::from_be_bytes([*j.get(at + 2)?, *j.get(at + 3)?]) as usize;
+        match marker {
+            // Lossless frames (sensor data), not a picture.
+            0xC3 | 0xC7 | 0xCB | 0xCF => return None,
+            0xC0..=0xC2 | 0xC5 | 0xC6 | 0xC9 | 0xCA | 0xCD | 0xCE => {
+                let h = u16::from_be_bytes([*j.get(at + 5)?, *j.get(at + 6)?]) as u64;
+                let w = u16::from_be_bytes([*j.get(at + 7)?, *j.get(at + 8)?]) as u64;
+                pixels = Some(w * h);
+            }
+            // At the scan the picture ends at the first EOI after it, since
+            // the coded data never holds 0xFF 0xD9.
+            0xDA => {
+                // A scan with no frame header before it is broken, and not worth
+                // looking for its end.
+                pixels?;
+                let data = at + 2 + len;
+                let end = j.get(data..)?.windows(2).position(|w| w == [0xFF, 0xD9])?;
+                return Some((pixels.filter(|&p| p > 0)?, data + end + 2));
+            }
+            _ => {}
+        }
+        at += 2 + len;
+    }
+}
+
+/// The JPEG with the most pixels anywhere in `data`, looked for from each
+/// start of image. One found is skipped as a whole, so the thumbnail inside
+/// a preview's EXIF is not looked at, nor its coded data.
+fn largest_jpeg(data: &[u8]) -> Option<&[u8]> {
+    let mut best: Option<(u64, &[u8])> = None;
+    let mut from = 0;
+    // A JPEG starting after the last end of image cannot be whole. Without
+    // this, each of them would be read to the end of the file.
+    let last_end = data.windows(2).rposition(|w| w == [0xFF, 0xD9])?;
+    // Bounded, since a file of nothing but start markers would take long.
+    for _ in 0..256 {
+        let Some(k) = data.get(from..)?.windows(3).position(|w| w == [0xFF, 0xD8, 0xFF]) else { break };
+        let at = from + k;
+        if at > last_end {
+            break;
+        }
+        match extent(&data[at..]) {
+            Some((pixels, len)) => {
+                if best.is_none_or(|(p, _)| pixels > p) {
+                    best = Some((pixels, &data[at..at + len]));
+                }
+                from = at + len;
+            }
+            None => from = at + 2,
+        }
+    }
+    best.map(|(_, j)| j)
+}
+
+/// The largest JPEG preview a TIFF-based raw file names in its IFDs.
+fn tiff_preview(data: &[u8]) -> Option<(&[u8], u8)> {
     let t = crate::meta::Tiff::new(data)?;
     let mut best: Option<&[u8]> = None;
     let mut orientation = 1;
@@ -264,6 +367,11 @@ pub fn raw_preview(data: &[u8]) -> Option<(&[u8], u8)> {
                 0x0117 => strip_len = value,
                 0x0201 => jpeg_at = value,
                 0x0202 => jpeg_len = value,
+                // Panasonic's JpgFromRaw (RW2), an UNDEFINED block.
+                0x002E => {
+                    jpeg_len = t.u32(e + 4);
+                    jpeg_at = t.u32(e + 8);
+                }
                 // SubIFDs (NEF, DNG) and the EXIF IFD can hold the preview.
                 0x014A => queue.extend(t.offsets(e)),
                 _ => {}
@@ -426,6 +534,52 @@ pub(crate) mod tests {
         // An IFD pointing at itself ends.
         let looped = tiff(&[(0x014A, 4, 1, 8)], &[], &[]);
         assert_eq!(raw_preview(&looped), None);
+    }
+
+    #[test]
+    fn raf_rw2_and_previews_found_by_scanning() {
+        let (small, large) = (jpeg(16, 12), jpeg(64, 48));
+        // RAF names its preview at bytes 84 and 88, big endian.
+        let mut raf = b"FUJIFILMCCD-RAW 0201FF383501".to_vec();
+        raf.resize(100, 0);
+        let at = raf.len() as u32;
+        raf[84..88].copy_from_slice(&at.to_be_bytes());
+        raf[88..92].copy_from_slice(&(large.len() as u32).to_be_bytes());
+        raf.extend_from_slice(&large);
+        raf.extend_from_slice(&[0; 32]);
+        assert_eq!(raw_preview(&raf), Some((&large[..], 1)));
+        // RW2 keeps it in tag 0x002E, behind the magic "IIU\0".
+        let mut rw2 =
+            tiff(&[(0x0112, 3, 1, 8), (0x002E, 7, large.len() as u32, BLOB0)], &[], std::slice::from_ref(&large));
+        rw2[2] = b'U';
+        rw2[3] = 0;
+        assert_eq!(raw_preview(&rw2), Some((&large[..], 8)));
+        // In a file that names no preview (CR3, ORF) the largest JPEG in it
+        // is taken, even when a smaller one comes first.
+        let mut boxes = b"\0\0\0\x18ftypcrx ".to_vec();
+        boxes.extend_from_slice(&small);
+        boxes.extend_from_slice(&[0xFF, 0xD8, 0xFF, 0xC3, 0, 11, 8, 0, 64, 0, 64, 1, 1, 0x11, 0]);
+        boxes.extend_from_slice(&[7; 40]);
+        boxes.extend_from_slice(&large);
+        boxes.extend_from_slice(&[9; 40]);
+        assert_eq!(raw_preview(&boxes), Some((&large[..], 1)));
+        // A RAF whose offsets run past the end, and a cut JPEG, give none.
+        assert_eq!(raw_preview(&raf[..120]), None);
+        assert_eq!(raw_preview(&boxes[..30]), None);
+    }
+
+    #[test]
+    fn a_file_of_unfinished_jpegs_is_looked_through_once() {
+        // 256 starts of a JPEG with a frame and a scan but no end, then 8 MB
+        // of nothing. Before the last end of image was checked, each was
+        // read to the end of the file, 256 passes over it.
+        let one =
+            [&[0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0][..], &[0xFF, 0xDA, 0, 2, 1, 2, 3]].concat();
+        let mut data = one.repeat(256);
+        data.resize(data.len() + (8 << 20), 0);
+        let started = std::time::Instant::now();
+        assert_eq!(largest_jpeg(&data), None);
+        assert!(started.elapsed() < std::time::Duration::from_millis(500), "{:?}", started.elapsed());
     }
 
     #[test]
