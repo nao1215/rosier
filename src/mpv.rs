@@ -252,6 +252,10 @@ impl Player {
                 bail!("mpv option {}: {}", k.to_string_lossy(), err(rc));
             }
         }
+        for (k, v) in NO_BUILT_IN_SCRIPTS {
+            let (k, v) = (cstr(k), cstr(v));
+            unsafe { (p.api.set_option_string)(p.h, k.as_ptr(), v.as_ptr()) };
+        }
         if let Some(lists) = audio_outputs() {
             let k = cstr("ao");
             for list in lists {
@@ -797,6 +801,20 @@ fn pipewire_running() -> bool {
 /// that instance is destroyed while others still run (as happens when many
 /// thumbnail players come and go), FFmpeg's debug lines leak to stderr. A
 /// long-lived instance with all messages off keeps them quiet.
+/// Turns off the scripts built into mpv, which `load-scripts` does not
+/// cover. Each started a Lua thread in every player, a video thumbnail's
+/// included, and rosier uses none of them. An mpv too old to have one of
+/// these options refuses it, and that refusal is ignored.
+const NO_BUILT_IN_SCRIPTS: [(&str, &str); 7] = [
+    ("load-stats-overlay", "no"),
+    ("load-console", "no"),
+    ("load-auto-profiles", "no"),
+    ("load-select", "no"),
+    ("load-positioning", "no"),
+    ("load-commands", "no"),
+    ("load-context-menu", "no"),
+];
+
 fn quiet_logging(api: &'static Api) {
     use std::sync::OnceLock;
     struct Keep(#[allow(dead_code)] *mut MpvHandle);
@@ -806,7 +824,18 @@ fn quiet_logging(api: &'static Api) {
     KEEP.get_or_init(|| unsafe {
         let h = (api.create)();
         if !h.is_null() {
-            for (k, v) in [("config", "no"), ("terminal", "no"), ("msg-level", "all=no")] {
+            for (k, v) in [
+                ("config", "no"),
+                ("terminal", "no"),
+                ("msg-level", "all=no"),
+                ("load-scripts", "no"),
+                ("ytdl", "no"),
+                ("osc", "no"),
+                ("input-default-bindings", "no"),
+            ]
+            .into_iter()
+            .chain(NO_BUILT_IN_SCRIPTS)
+            {
                 let (k, v) = (cstr(k), cstr(v));
                 (api.set_option_string)(h, k.as_ptr(), v.as_ptr());
             }
@@ -834,6 +863,38 @@ mod tests {
         assert_eq!(ffmpeg_major("N-121000-gabcdef"), None);
         assert_eq!(ffmpeg_major("10"), None);
         assert_eq!(ffmpeg_major(""), None);
+    }
+
+    #[test]
+    fn the_instance_that_keeps_ffmpeg_quiet_runs_no_scripts() {
+        // It lives as long as rosier. With mpv's own scripts it held eight
+        // Lua threads (stats, console, ytdl_hook and others) that nothing
+        // used.
+        let Ok(api) = api() else { return };
+        quiet_logging(api);
+        let lua: Vec<String> = std::fs::read_dir("/proc/self/task")
+            .unwrap()
+            .filter_map(|t| std::fs::read_to_string(t.ok()?.path().join("comm")).ok())
+            .filter(|name| name.starts_with("lua/"))
+            .collect();
+        assert!(lua.is_empty(), "script threads {lua:?}");
+    }
+
+    #[test]
+    fn a_player_runs_none_of_mpvs_scripts() {
+        // Every thumbnail of a video starts a player. Each one started six
+        // of the scripts built into mpv, a Lua thread apiece.
+        if api().is_err() {
+            return;
+        }
+        let p = Player::new(&[("pause", "yes")]).unwrap();
+        let lua: Vec<String> = std::fs::read_dir("/proc/self/task")
+            .unwrap()
+            .filter_map(|t| std::fs::read_to_string(t.ok()?.path().join("comm")).ok())
+            .filter(|name| name.starts_with("lua/"))
+            .collect();
+        drop(p);
+        assert!(lua.is_empty(), "script threads {lua:?}");
     }
 
     #[test]
