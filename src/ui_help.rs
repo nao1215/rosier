@@ -4,7 +4,7 @@
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
 use crate::app::{Rosier, Screen};
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::theme;
 use crate::ui::{glass, glass_sheen, keycap, modal_backdrop};
 
@@ -100,7 +100,14 @@ fn group(title: Option<&'static str>, rows: Rows) -> gpui::Div {
                 .child(
                     div().w(px(128.0)).flex_none().flex().flex_row().gap_1().children(keys.iter().map(|k| keycap(k))),
                 )
-                .child(div().flex_grow_1().min_w_0().text_sm().text_color(theme::text_dim()).child(t(label)))
+                .child(
+                    div()
+                        .flex_grow_1()
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(theme::text_dim())
+                        .child(tf(label, &[("ctrl", crate::ui::shortcut_key())])),
+                )
         }))
 }
 

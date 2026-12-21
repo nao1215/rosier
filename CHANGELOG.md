@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A library folder in the sidebar closes and opens like the folders in it, with the arrow left of its icon or with Left and Right while the keys are in the sidebar. The arrow shows while the pointer is on the row, and stays while the folder is closed.
 - rosier shows TGA, ICO, QOI and DDS pictures. A DDS file shows when it holds DXT1, DXT3 or DXT5 (BC1 to BC3) data.
 
+### Changed
+
+- Thumbnails of PNG, WebP, GIF, QOI, HEIC, AVIF and JPEG XL pictures and of videos fill a page about twice as fast. They decode on as many cores as JPEGs, within a memory budget instead of four at a time, and the tiles on screen are made before the rows ahead.
+- On macOS the shortcuts use Command where they used Control, so ⌘B shows or hides the sidebar, ⌘1 to ⌘5 and ⌘0 set the stars, ⌘R turns a picture and ⌘ + wheel zooms (#283). The help sheet shows ⌘. Windows and Linux keep Ctrl.
+
 ### Fixed
 
 - rosier closes a comic archive about 15 seconds after it last read from it, unless the viewer shows that comic, so the drive it is on can be ejected. Before, rosier kept the last four archives it opened open until it quit, and the system refused to eject their drive.

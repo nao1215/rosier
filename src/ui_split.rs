@@ -769,7 +769,7 @@ impl Rosier {
                     this.set_focus(ix);
                     cx.notify();
                 }
-                if ev.modifiers.control || ev.modifiers.platform {
+                if crate::keys::shortcut(&ev.modifiers) {
                     let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
                     // A sphere's camera sees narrower (closer) or wider.
                     if dy != 0.0 && this.panes[ix].sphere.is_some() {
