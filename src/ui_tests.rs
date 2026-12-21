@@ -291,25 +291,23 @@ fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
     let src = library(&h._dir.0);
     let other = h._dir.0.join("Other/pic.png");
     picture(&other, 16, 16, 2);
-    // A folder is listed as is; a file brings its folder; the rest is ignored.
+    // The first screen takes folders only. A dropped picture does not bring
+    // its folder, and what does not exist is ignored.
     let dropped = [src.clone(), other.clone(), h._dir.0.join("missing")];
     h.update(|r, cx| r.dropped(&dropped, None, cx));
     assert_eq!(h.read(|r| r.screen), Screen::Onboarding, "nothing opens before Open is pressed");
-    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src.clone(), h._dir.0.join("Other")]);
+    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src.clone()]);
     h.update(|r, cx| r.dropped(std::slice::from_ref(&src), None, cx));
-    assert_eq!(h.read(|r| r.pending_sources.len()), 2, "dropped again: listed once");
-    // Pictures from two more folders at once: both folders, each once.
-    let (third, fourth) = (h._dir.0.join("Third/a.png"), h._dir.0.join("Fourth/b.png"));
-    picture(&third, 16, 16, 3);
-    picture(&fourth, 16, 16, 4);
-    let more = [third.clone(), fourth.clone(), h._dir.0.join("Third/a.png")];
+    assert_eq!(h.read(|r| r.pending_sources.len()), 1, "dropped again: listed once");
+    // Two more folders dropped at once are both listed, each once.
+    let (third, fourth) = (h._dir.0.join("Third"), h._dir.0.join("Fourth"));
+    picture(&third.join("a.png"), 16, 16, 3);
+    picture(&fourth.join("b.png"), 16, 16, 4);
+    let more = [third.clone(), fourth.clone(), third.clone()];
     h.update(|r, cx| r.dropped(&more, None, cx));
-    assert_eq!(
-        h.read(|r| r.pending_sources.clone()),
-        vec![src.clone(), h._dir.0.join("Other"), h._dir.0.join("Third"), h._dir.0.join("Fourth")]
-    );
+    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src.clone(), third.clone(), fourth.clone()]);
     h.update(|r, cx| r.finish_folder_step(cx));
-    assert_eq!(h.read(|r| r.lib.entries.len()), 14);
+    assert_eq!(h.read(|r| r.lib.entries.len()), 13);
 }
 
 #[gpui::test]
