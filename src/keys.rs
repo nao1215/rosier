@@ -51,11 +51,17 @@ impl Rosier {
         );
         // Letters typed in the search box are its text, not shortcuts.
         // The box handles its own keys (Esc, Enter) before this.
+        // A dialog opened while the box had the keys takes them back.
+        let covered = self.show_help || self.show_sponsor || self.confirm_remove.is_some();
         if self.search.read(cx).is_focused(window) {
-            if key == "f" && shortcut(mods) {
-                self.focus_search(window, cx);
+            if covered {
+                window.focus(&self.focus, cx);
+            } else {
+                if key == "f" && shortcut(mods) {
+                    self.focus_search(window, cx);
+                }
+                return;
             }
-            return;
         }
         if self.screen == Screen::Browse
             && key == "f"

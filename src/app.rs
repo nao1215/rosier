@@ -1821,11 +1821,12 @@ impl Rosier {
             // After Enter or Down the first match takes the selection, so
             // the arrows and Enter go on from there.
             SearchEvent::Confirm => {
-                if self.selected.is_none_or(|i| !self.shown.contains(&i)) {
-                    self.selected = self.shown.first().copied();
-                }
+                self.selected = self.shown.first().copied();
+                // The keys go to the tiles, also when the box was clicked
+                // while the sidebar had them.
+                self.side_cursor = None;
             }
-            SearchEvent::Leave => {}
+            SearchEvent::Leave => self.side_cursor = None,
         }
         cx.notify();
     }
@@ -3265,6 +3266,13 @@ impl Render for Rosier {
             self.refresh_tones(cx);
         }
         let browse = self.screen == Screen::Browse;
+        // The language may have changed since the box was made. A dialog
+        // over the library keeps the box from taking clicks and text.
+        let covered = self.show_help || self.show_sponsor || self.confirm_remove.is_some();
+        self.search.update(cx, |s, _| {
+            s.set_placeholder(i18n::t("search.placeholder").into());
+            s.set_enabled(!covered);
+        });
         let body = match self.screen {
             Screen::Onboarding => self.render_onboarding(cx),
             Screen::Browse => self.render_browse(window, cx),
@@ -3311,8 +3319,6 @@ impl Render for Rosier {
             // The library's backdrop reaches under the title bar.
             .when(browse, |d| d.child(self.browse_backdrop()))
             .children(csd.then(|| {
-                // The language may have changed since the box was made.
-                self.search.update(cx, |s, _| s.set_placeholder(i18n::t("search.placeholder").into()));
                 let search = browse.then(|| self.search.clone().into_any_element());
                 ui::titlebar(window, browse, search, cx.listener(|this, _, _, cx| this.toggle_help(cx)))
             }))
