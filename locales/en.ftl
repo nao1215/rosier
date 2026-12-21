@@ -12,6 +12,7 @@ onboard-folders-remove = Remove
 onboard-folders-register = Add rosier to the app menu
 onboard-folders-next = Open
 
+search-placeholder = Search
 side-library = Library
 side-all = All media
 side-favorites = Favorites
@@ -113,6 +114,7 @@ help-fav = Favorite
 help-rate = Stars; { $ctrl }+0 removes them
 help-tiles = Tile size
 help-sidebar = Show or hide sidebar
+help-search = Search the library
 help-sidebarfocus = Sidebar or tiles
 help-split = 1, 2 or 4 panes
 help-play = Play, pause, start slideshow

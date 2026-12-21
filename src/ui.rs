@@ -327,6 +327,7 @@ const SIDE_W: f32 = 116.0;
 pub fn titlebar(
     window: &Window,
     over_backdrop: bool,
+    search: Option<AnyElement>,
     on_help: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     use gpui::WindowControlArea as Area;
@@ -377,9 +378,13 @@ pub fn titlebar(
                 .text_color(theme::text_dim())
                 .child(crate::i18n::t("app.title")),
         )
+        // The library's search box, left of the buttons. It gives up width
+        // first in a narrow window.
+        .children(search.map(|s| div().w(px(crate::ui_browse::SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(s)))
         .child(
             div()
                 .w(px(SIDE_W))
+                .flex_none()
                 .flex()
                 .flex_row()
                 .justify_end()

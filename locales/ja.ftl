@@ -12,6 +12,7 @@ onboard-folders-remove = 外す
 onboard-folders-register = アプリの一覧に rosier を追加する
 onboard-folders-next = 開く
 
+search-placeholder = 検索
 side-library = ライブラリ
 side-all = すべて
 side-favorites = お気に入り
@@ -110,6 +111,7 @@ help-fav = お気に入り
 help-rate = 星を付ける（{ $ctrl }+0 で外す）
 help-tiles = タイルの大きさ
 help-sidebar = サイドバーの表示切り替え
+help-search = ライブラリを検索
 help-sidebarfocus = サイドバーとタイルの切り替え
 help-split = 1・2・4 分割
 help-play = 再生・一時停止・スライドショー開始

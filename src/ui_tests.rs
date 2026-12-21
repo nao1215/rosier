@@ -337,6 +337,49 @@ fn the_grid_moves_with_the_keyboard(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_search_box_narrows_the_grid_as_you_type(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert_eq!(h.read(|r| r.shown.len()), 11);
+    h.keys("ctrl-f");
+    // Typed letters are text, not shortcuts, so F does not favorite a file.
+    h.keys("s h o f");
+    assert_eq!(h.read(|r| r.shown.len()), 0, "nothing is named \"shof\"");
+    h.keys("backspace");
+    assert_eq!(h.read(|r| r.shown.len()), 3, "shot_0 to shot_2");
+    assert!(h.read(|r| r.lib.favorites.is_empty()));
+    // A folder's name matches the files below it, and every word has to.
+    h.keys("escape");
+    assert_eq!(h.read(|r| r.shown.len()), 11, "Esc empties the box");
+    h.keys("t r i p space l a t e");
+    assert_eq!(h.read(|r| r.shown.len()), 1);
+    // Enter gives the keys to the tiles, on the first match.
+    h.keys("enter");
+    assert_eq!(h.selected_name(), "late.jpg");
+    h.keys("f");
+    assert_eq!(h.read(|r| r.lib.favorites.len()), 1, "back on the tiles, F favorites");
+    // The search stays while the list changes.
+    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    h.update(|r, cx| r.set_scope(Scope::Folder(trip), cx));
+    assert_eq!(h.read(|r| r.shown.len()), 1);
+    // Text the IME is still composing is not searched for.
+    h.update(|r, cx| r.search.update(cx, |s, cx| s.set_composing("ｐｎｇ", cx)));
+    assert_eq!(h.read(|r| r.shown.len()), 1);
+    h.update(|r, cx| r.search.update(cx, |s, cx| s.set_text("ｉｍｇ＿３", cx)));
+    assert_eq!(h.read(|r| r.shown.len()), 1, "full-width letters match");
+    let first = h.read(|r| r.shown.first().copied());
+    assert_eq!(h.name(first), "img_3.jpg");
+    // After a picture is opened and closed, the library comes back with
+    // the same words in the box and the same tiles.
+    h.keys("enter enter");
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    h.keys("escape");
+    assert_eq!(h.read(|r| (r.screen, r.shown.len())), (Screen::Browse, 1));
+    let view = h.view.clone();
+    let text = h.cx.update(|_, cx| view.read(cx).search.read(cx).text());
+    assert_eq!(text, "ｉｍｇ＿３");
+}
+
+#[gpui::test]
 fn filters_and_sort_change_what_the_grid_shows(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
@@ -1237,8 +1280,9 @@ fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
     }
     let in_view = h.read(|r| r.thumbs.visible.clone());
     assert!(!in_view.contains(&first.unwrap()), "scrolled away from the selection");
-    // Ctrl+F is not F: it leaves the selection where it is.
-    h.keys("ctrl-f");
+    // Ctrl+F is not F. It goes to the search box and leaves the selection
+    // where it is, and Esc on the empty box comes back.
+    h.keys("ctrl-f escape");
     assert_eq!(h.read(|r| r.selected), first);
     // An arrow first selects a tile in view.
     h.keys("down");
@@ -1449,8 +1493,8 @@ fn unmarking_in_a_filtered_list_keeps_the_place(cx: &mut TestAppContext) {
     }
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     assert_eq!(h.read(|r| r.shown.len()), 5);
-    // Ctrl+F does not touch the heart.
-    h.keys("home ctrl-f");
+    // Ctrl+F (the search box) does not touch the heart.
+    h.keys("home ctrl-f escape");
     assert_eq!(h.read(|r| r.shown.len()), 5);
     // The middle one goes: the one after it is selected.
     h.keys("home right right");

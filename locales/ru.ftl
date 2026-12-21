@@ -12,6 +12,7 @@ onboard-folders-remove = Убрать
 onboard-folders-register = Добавить rosier в меню приложений
 onboard-folders-next = Открыть
 
+search-placeholder = Поиск
 side-library = Библиотека
 side-all = Все файлы
 side-favorites = Избранное
@@ -114,6 +115,7 @@ help-fav = В избранное
 help-rate = Звёзды; { $ctrl }+0 снимает
 help-tiles = Размер плиток
 help-sidebar = Показать или скрыть боковую панель
+help-search = Поиск по библиотеке
 help-sidebarfocus = Боковая панель или плитки
 help-split = 1, 2 или 4 панели
 help-play = Воспроизведение, пауза, слайд-шоу

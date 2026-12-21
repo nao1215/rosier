@@ -17,6 +17,7 @@ const BROWSE: &[(&[&str], &str)] = &[
     (&["Ctrl", "1–5"], "help.rate"),
     (&["Ctrl", "Wheel"], "help.tiles"),
     (&["Ctrl", "B"], "help.sidebar"),
+    (&["Ctrl", "F"], "help.search"),
     (&["Tab"], "help.sidebarfocus"),
     (&["Ctrl", "Shift", "N"], "help.private"),
     (&["1", "2", "4"], "help.split"),

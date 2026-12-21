@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, FocusHandle, ListAlignment, ListOffset, ListState, MouseButton, NavigationDirection, PathPromptOptions,
-    RenderImage, Window, div, prelude::*, px,
+    Context, Entity, FocusHandle, ListAlignment, ListOffset, ListState, MouseButton, NavigationDirection,
+    PathPromptOptions, RenderImage, Window, div, prelude::*, px,
 };
 
 mod folder_colors;
@@ -509,6 +509,10 @@ pub struct Rosier {
     /// Videos whose length could not be read, not tried again this run.
     pub(crate) probe_failed: HashSet<i64>,
 
+    /// The search box over the sidebar, and what it narrows the grid to.
+    pub(crate) search: Entity<crate::search::SearchInput>,
+    pub(crate) query: crate::search::Query,
+
     pub(crate) focus: FocusHandle,
 }
 
@@ -533,6 +537,10 @@ impl Rosier {
         let marks = Self::start_marks(db_path.clone(), cx);
         let color_writer = Self::start_color_writer(cx);
         let lang_system = !crate::dirs::lang_file(&db_path).exists();
+        let focus = cx.focus_handle();
+        let search =
+            cx.new(|cx| crate::search::SearchInput::new(i18n::t("search.placeholder").into(), focus.clone(), cx));
+        cx.subscribe(&search, |this, _, ev, cx| this.on_search(ev, cx)).detach();
         let mut this = Self {
             #[cfg(test)]
             test_prefetch_completed: 0,
@@ -677,7 +685,9 @@ impl Rosier {
             fit_menu: None,
             probing: false,
             probe_failed: HashSet::new(),
-            focus: cx.focus_handle(),
+            search,
+            query: crate::search::Query::default(),
+            focus,
         };
         if let Some(s) = Session::load(&session::file(&this.db_path), this.session()) {
             this.saved_session = s.to_text();
@@ -1790,7 +1800,41 @@ impl Rosier {
     /// Recomputes which files the grid shows from scope, kind and sort.
     pub(crate) fn recompute_shown(&mut self) {
         self.shown = self.lib.shown(&self.scope, self.subfolders, self.kind, self.sort, self.sort_dir);
+        self.lib.search(&mut self.shown, &self.query);
         self.rows_dirty = true;
+    }
+
+    /// The search box changed or let the keys go.
+    fn on_search(&mut self, ev: &crate::search::SearchEvent, cx: &mut Context<Self>) {
+        use crate::search::{Query, SearchEvent};
+        match ev {
+            SearchEvent::Changed => {
+                let query = Query::new(&self.search.read(cx).text());
+                if query == self.query {
+                    return;
+                }
+                self.query = query;
+                self.recompute_shown();
+                self.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
+                self.selected = None;
+            }
+            // After Enter or Down the first match takes the selection, so
+            // the arrows and Enter go on from there.
+            SearchEvent::Confirm => {
+                if self.selected.is_none_or(|i| !self.shown.contains(&i)) {
+                    self.selected = self.shown.first().copied();
+                }
+            }
+            SearchEvent::Leave => {}
+        }
+        cx.notify();
+    }
+
+    /// Ctrl+F (Command+F on macOS) gives the keys to the search box.
+    pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.side_cursor = None;
+        self.search.update(cx, |s, cx| s.focus(window, cx));
+        cx.notify();
     }
 
     pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
@@ -3266,7 +3310,12 @@ impl Render for Rosier {
             .text_color(theme::text())
             // The library's backdrop reaches under the title bar.
             .when(browse, |d| d.child(self.browse_backdrop()))
-            .children(csd.then(|| ui::titlebar(window, browse, cx.listener(|this, _, _, cx| this.toggle_help(cx)))))
+            .children(csd.then(|| {
+                // The language may have changed since the box was made.
+                self.search.update(cx, |s, _| s.set_placeholder(i18n::t("search.placeholder").into()));
+                let search = browse.then(|| self.search.clone().into_any_element());
+                ui::titlebar(window, browse, search, cx.listener(|this, _, _, cx| this.toggle_help(cx)))
+            }))
             // The overlays cover the body only: the title bar stays usable.
             .child(
                 div()

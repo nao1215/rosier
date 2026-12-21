@@ -12,6 +12,7 @@ onboard-folders-remove = 移除
 onboard-folders-register = 将 rosier 添加到应用菜单
 onboard-folders-next = 打开
 
+search-placeholder = 搜索
 side-library = 资料库
 side-all = 全部
 side-favorites = 收藏
@@ -110,6 +111,7 @@ help-fav = 收藏
 help-rate = 评星（{ $ctrl }+0 清除）
 help-tiles = 缩略图大小
 help-sidebar = 显示或隐藏边栏
+help-search = 搜索资料库
 help-sidebarfocus = 切换边栏或缩略图
 help-split = 1、2 或 4 个窗格
 help-play = 播放、暂停、开始幻灯片
