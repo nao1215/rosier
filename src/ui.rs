@@ -472,12 +472,19 @@ pub(crate) fn keycap(k: &str) -> gpui::Div {
         .child(key_label(k))
 }
 
+/// The name of the key rosier's shortcuts use (see `keys::shortcut`), the
+/// Command sign on macOS and Ctrl as the reader's keyboard prints it (Strg
+/// in German) elsewhere.
+pub(crate) fn shortcut_key() -> String {
+    if cfg!(target_os = "macos") { "⌘".to_string() } else { t("key.ctrl").to_string() }
+}
+
 /// Key names as printed on the reader's keyboard (Strg, Entrée, …), and
-/// "Wheel" in their language.
+/// "Wheel" in their language. "Ctrl" stands for the shortcut key.
 fn key_label(k: &str) -> String {
     match k {
+        "Ctrl" => return shortcut_key(),
         "Wheel" => t("key.wheel"),
-        "Ctrl" => t("key.ctrl"),
         "Space" => t("key.space"),
         "Enter" => t("key.enter"),
         "Esc" => t("key.esc"),

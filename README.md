@@ -311,7 +311,7 @@ The output above is shortened: `info` also prints the session and language files
 
 ## Keys
 
-Press `?` in rosier for the keys that work on the screen you are on.
+Press `?` in rosier for the keys that work on the screen you are on. On macOS, Command (⌘) takes the place of Ctrl.
 
 | Key | Library | Viewer |
 |:--|:--|:--|

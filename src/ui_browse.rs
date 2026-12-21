@@ -123,7 +123,7 @@ impl Rosier {
                         move |bounds, _, window, _| {
                             window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, _window, app| {
                                 if phase != gpui::DispatchPhase::Capture
-                                    || !ev.modifiers.control
+                                    || !crate::keys::shortcut(&ev.modifiers)
                                     || !bounds.contains(&ev.position)
                                 {
                                     return;

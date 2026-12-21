@@ -9,6 +9,17 @@ use crate::mpv::TrackKind;
 /// How far Up and Down move a vertical scroll: a part of the pane's height.
 const ARROW_SCROLL: f32 = 0.15;
 
+/// Whether the key rosier's shortcuts use is held. That is Command on
+/// macOS, as Mac apps do, and Control elsewhere. The help sheet names it
+/// (`ui::shortcut_key`).
+pub(crate) fn shortcut(mods: &gpui::Modifiers) -> bool {
+    shortcut_on(mods, cfg!(target_os = "macos"))
+}
+
+fn shortcut_on(mods: &gpui::Modifiers, mac: bool) -> bool {
+    if mac { mods.platform } else { mods.control }
+}
+
 impl Rosier {
     /// The mouse's side buttons: back goes to the previous file or page of
     /// the focused pane, forward to the next, whichever way a book reads.
@@ -104,14 +115,14 @@ impl Rosier {
         // or Ctrl+digit selects a tile in view (as the arrows do), so it
         // never acts on a file off screen.
         let acts_on_selection = (!mods.modified() && (key == "f" || key == "enter"))
-            || (mods.control && key.parse::<u8>().is_ok_and(|n| n <= 5));
+            || (shortcut(mods) && key.parse::<u8>().is_ok_and(|n| n <= 5));
         if self.screen == Screen::Browse && acts_on_selection && self.select_in_view() {
             cx.notify();
             return;
         }
         // Ctrl+1 to 5 rate the selected file (or the focused pane's), Ctrl+0
         // takes the stars away. Plain 1, 2 and 4 pick the panes.
-        if mods.control
+        if shortcut(mods)
             && let Some(stars) = key.parse::<u8>().ok().filter(|&n| n <= 5)
             && self.screen != Screen::Onboarding
         {
@@ -135,11 +146,11 @@ impl Rosier {
             return;
         }
         // Private mode, on any screen but the first.
-        if key == "n" && mods.control && mods.shift && self.screen != Screen::Onboarding {
+        if key == "n" && shortcut(mods) && mods.shift && self.screen != Screen::Onboarding {
             self.toggle_private(cx);
             return;
         }
-        if key == "b" && mods.control {
+        if key == "b" && shortcut(mods) {
             self.sidebar_visible = !self.sidebar_visible;
             self.side_cursor = None;
             cx.notify();
@@ -207,12 +218,12 @@ impl Rosier {
             (Screen::Split, "0") => self.toggle_actual_size(f, cx),
             (Screen::Split, "s") => self.panes[f].toggle_slideshow(),
             // Ctrl+R turns the picture a quarter clockwise, with Shift back.
-            (Screen::Split, "r") if mods.control => self.turn_picture(f, if mods.shift { 3 } else { 1 }, cx),
+            (Screen::Split, "r") if shortcut(mods) => self.turn_picture(f, if mods.shift { 3 } else { 1 }, cx),
             (Screen::Split, "r") => self.cycle_play_order(f, cx),
             (Screen::Split, "z") => self.toggle_lock_view(f, cx),
-            (Screen::Split, "b") if mods.shift && !mods.control => self.shift_pages(f, cx),
+            (Screen::Split, "b") if mods.shift && !shortcut(mods) => self.shift_pages(f, cx),
             (Screen::Split, "d") if !mods.modified() => self.toggle_bookmark(f, cx),
-            (Screen::Split, "b") if !mods.control => self.toggle_book(f, cx),
+            (Screen::Split, "b") if !shortcut(mods) => self.toggle_book(f, cx),
             (Screen::Split, "m") => {
                 self.toggle_mute(f, cx);
                 if self.panes[f].video.is_some() {
@@ -250,7 +261,7 @@ impl Rosier {
                 self.note_volume(f, cx);
             }
             // Ctrl + plus and minus: a column of pages wider or narrower.
-            (Screen::Split, "=" | "+" | "-") if mods.control => {
+            (Screen::Split, "=" | "+" | "-") if shortcut(mods) => {
                 if self.strip_at(f).is_some() {
                     self.zoom_strip(f, if key == "-" { 1.0 / 1.15 } else { 1.15 }, cx);
                 }
@@ -327,5 +338,18 @@ impl Rosier {
             i18n::tf("note.volume", &[("n", format!("{:.0}", p.volume))])
         };
         self.note_key(ix, text, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shortcut_on;
+    use gpui::Modifiers;
+
+    #[test]
+    fn shortcuts_take_command_on_macos_and_control_elsewhere() {
+        let (control, command) = (Modifiers { control: true, ..Default::default() }, Modifiers::command());
+        assert!(shortcut_on(&command, true) && !shortcut_on(&control, true), "macOS");
+        assert!(shortcut_on(&control, false) && !shortcut_on(&command, false), "Windows and Linux");
     }
 }
