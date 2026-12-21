@@ -4348,20 +4348,28 @@ fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) 
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.tick(cx));
-    h.update(|r, _| r.panes[0].video.as_ref().unwrap().set_paused(true));
+    // Paused as the pane knows it too. rosier sets mpv from the pane again
+    // (when the window is active again, say), so mpv alone would play on.
+    h.update(|r, _| {
+        r.panes[0].paused = true;
+        r.panes[0].video.as_ref().unwrap().set_paused(true);
+    });
     let duration = h.read(|r| r.panes[0].time.1);
     assert!((duration - 30.0).abs() < 1.0, "{duration}");
     h.update(|r, _| r.seek_pane(0, 9.75 / duration));
+    // Wait on where mpv itself stands, paused. The pane's time says 9.75 as
+    // soon as the seek is asked for, and on a slow runner mpv may land later.
     let mut pos = 0.0;
-    for _ in 0..200 {
+    for _ in 0..500 {
         h.update(|r, cx| r.tick(cx));
-        pos = h.read(|r| r.panes[0].time.0);
-        if (pos - 9.75).abs() < 0.1 {
+        pos = h.read(|r| r.panes[0].video.as_ref().unwrap().status().0);
+        if (pos - 9.75).abs() < 0.1 && h.read(|r| r.panes[0].video.as_ref().unwrap().is_paused()) {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!((pos - 9.75).abs() < 0.1, "paused at {pos}");
+    assert!(h.read(|r| r.panes[0].video.as_ref().unwrap().is_paused()), "mpv is paused");
     h.update(|r, _| {
         let p = &mut r.panes[0];
         p.ab = Some((0.0, 15.0));
