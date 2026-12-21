@@ -32,6 +32,9 @@ B = os.environ.get("BENCH_DIR", os.getcwd())
 RUNTIME = os.path.join(tempfile.gettempdir(), "viewer-bench-runtime")
 SIZE = "1920x1080"
 DRIVER_CACHE = os.path.join(B, "driver-cache")
+DBUS_CONF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dbus-session.conf")
+# The run's own session bus is not the viewer's memory.
+NOT_THE_VIEWER = ("dbus-run-sessio", "dbus-daemon")
 
 def start_compositor():
     shutil.rmtree(RUNTIME, ignore_errors=True); os.makedirs(RUNTIME, mode=0o700)
@@ -68,9 +71,10 @@ def group_rss_mb(pgid):
             continue
         try:
             with open(f"/proc/{pid}/stat") as f:
-                fields = f.read().rsplit(")", 1)[1].split()
+                stat = f.read()
+            fields = stat.rsplit(")", 1)[1].split()
             # After the command: state, ppid, pgrp, ...
-            if int(fields[2]) != pgid:
+            if int(fields[2]) != pgid or stat.split("(", 1)[1].rsplit(")", 1)[0] in NOT_THE_VIEWER:
                 continue
             with open(f"/proc/{pid}/smaps_rollup") as f:
                 for line in f:
@@ -95,6 +99,10 @@ def run_once(cmd, path, xd, wenv, settle=2.0, limit=120.0, home=None):
                )
     env.pop("WAYLAND_DISPLAY", None)
     argv = [a.replace("{}", path) for a in cmd.split()]
+    # Each run gets a session bus of its own. On the desktop's bus Gwenview
+    # opened the file manager on every launch, which then told the user
+    # that the run's folder had gone.
+    argv = ["dbus-run-session", f"--config-file={DBUS_CONF}", "--", *argv]
     frames = []
     t0 = time.monotonic()
     p = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
