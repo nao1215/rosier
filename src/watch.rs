@@ -43,9 +43,86 @@ pub struct Watch {
     _watcher: Arc<Mutex<Option<notify::RecommendedWatcher>>>,
     /// Closed when every folder is registered (or could not be).
     ready: async_channel::Receiver<()>,
-    /// Folders that could not be watched when it started (a drive not
-    /// plugged in, say).
-    unwatched: Arc<Mutex<Vec<PathBuf>>>,
+    /// Folders that are not watched, because they were not there when it
+    /// started (a drive not plugged in, say), or are gone since (a drive
+    /// taken out, whose watch ended with it).
+    unwatched: Arc<Mutex<Vec<Unwatched>>>,
+    /// The device each folder was on when it was watched.
+    homes: Arc<Mutex<Vec<(PathBuf, u64)>>>,
+    /// Set while `missed_one_is_back` looks, so a drive that does not
+    /// answer is not asked again and again.
+    looking: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// The device the folder `dir` is on, None when it is not there. A drive
+/// taken out of a fixed mount point (/mnt/comics) leaves an empty folder
+/// on the disk under it, which this tells apart. Elsewhere than Unix, a
+/// folder that is there is on device 0.
+fn device(dir: &std::path::Path) -> Option<u64> {
+    let md = std::fs::metadata(dir).ok().filter(std::fs::Metadata::is_dir)?;
+    #[cfg(unix)]
+    return Some(std::os::unix::fs::MetadataExt::dev(&md));
+    #[cfg(not(unix))]
+    {
+        let _ = md;
+        Some(0)
+    }
+}
+
+/// Whether it is time to start again, because a folder that is not
+/// watched is there now (a drive plugged in since), or one is on another device than
+/// when it was watched and than the folder above it (a drive put in its
+/// fixed mount point). A folder found gone, or left on the device above it
+/// (a drive taken out of its mount point, which leaves the empty folder),
+/// is noted as not watched, as its watch ended with it. The empty folder
+/// is not read, so its files are not taken for gone. The folders are
+/// looked at with no lock held, so the window, noting a folder a scan
+/// found gone, does not wait on a drive that does not answer.
+fn missed_one_is_back(dirs: &[PathBuf], unwatched: &Mutex<Vec<Unwatched>>, homes: &Mutex<Vec<(PathBuf, u64)>>) -> bool {
+    let missed = unwatched.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let homes = homes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    if missed.iter().any(|u| match device(&u.dir) {
+        None => false,
+        Some(now) => !u.away || Some(now) != parent_device(&u.dir),
+    }) {
+        return true;
+    }
+    let mut lost = Vec::new();
+    for d in dirs.iter().filter(|d| !missed.iter().any(|u| u.dir == **d)) {
+        let home = homes.iter().find(|(h, _)| h == d).map(|(_, dev)| *dev);
+        match (device(d), home) {
+            (None, _) => lost.push(Unwatched { dir: d.clone(), away: false }),
+            (Some(now), Some(home)) if now != home => {
+                if Some(now) == parent_device(d) {
+                    lost.push(Unwatched { dir: d.clone(), away: true });
+                } else {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut unwatched = unwatched.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    for l in lost {
+        if !unwatched.iter().any(|u| u.dir == l.dir) {
+            unwatched.push(l);
+        }
+    }
+    false
+}
+
+/// The device of the folder above `dir`.
+fn parent_device(dir: &std::path::Path) -> Option<u64> {
+    device(dir.parent()?)
+}
+
+/// A folder that is not watched.
+#[derive(Clone)]
+struct Unwatched {
+    dir: PathBuf,
+    /// Left as an empty folder on the device above it, by a drive taken
+    /// out of its mount point. It is back once it is on another device.
+    away: bool,
 }
 
 impl Watch {
@@ -65,9 +142,13 @@ impl Watch {
         let to_watch = dirs.clone();
         let unwatched = Arc::new(Mutex::new(Vec::new()));
         let failed = unwatched.clone();
+        let homes = Arc::new(Mutex::new(Vec::new()));
+        let found = homes.clone();
         std::thread::Builder::new()
             .name("rosier-watch-setup".into())
             .spawn(move || {
+                *found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    to_watch.iter().filter_map(|d| Some((d.clone(), device(d)?))).collect();
                 let watcher = register(ev_tx, &to_watch, &failed);
                 if let (Some(w), Some(slot)) = (watcher, weak.upgrade()) {
                     *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(w);
@@ -79,14 +160,36 @@ impl Watch {
             .name("rosier-watch".into())
             .spawn(move || gather(&ev_rx, &tx, &attributes_tx, QUIET, MAX_WAIT))
             .ok();
-        (Watch { dirs, _watcher: slot, ready, unwatched }, rx, attributes_rx)
+        let looking = Arc::default();
+        (Watch { dirs, _watcher: slot, ready, unwatched, homes, looking }, rx, attributes_rx)
     }
 
-    /// Whether a folder that could not be watched when this started is
-    /// there now (a drive plugged in since): then it is time to start
-    /// again.
-    pub fn missed_one_is_back(&self) -> bool {
-        self.unwatched.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|d| d.is_dir())
+    /// Whether a folder that is not watched is there now (a drive plugged
+    /// in since), and so whether it is time to start again. It looks at each folder,
+    /// which on a network drive that does not answer takes a while, so it
+    /// is called off the window's thread, and only every so often. None
+    /// while the last look has not ended.
+    pub fn missed_one_is_back(&self) -> Option<impl FnOnce() -> bool + Send + 'static> {
+        use std::sync::atomic::Ordering;
+        if self.looking.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        let (dirs, unwatched, homes, looking) =
+            (self.dirs.clone(), self.unwatched.clone(), self.homes.clone(), self.looking.clone());
+        Some(move || {
+            let back = missed_one_is_back(&dirs, &unwatched, &homes);
+            looking.store(false, Ordering::Release);
+            back
+        })
+    }
+
+    /// Notes that a scan found `dir` gone. A drive taken out and plugged in
+    /// again before `missed_one_is_back` looked is then still read again.
+    pub fn lost(&self, dir: &std::path::Path) {
+        let mut unwatched = self.unwatched.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.dirs.iter().any(|d| d == dir) && !unwatched.iter().any(|u| u.dir == dir) {
+            unwatched.push(Unwatched { dir: dir.to_path_buf(), away: false });
+        }
     }
 
     /// Ends (with an error) once every folder is registered: a scan that
@@ -105,7 +208,7 @@ impl Watch {
 fn register(
     events: mpsc::Sender<Change>,
     dirs: &[PathBuf],
-    unwatched: &Mutex<Vec<PathBuf>>,
+    unwatched: &Mutex<Vec<Unwatched>>,
 ) -> Option<notify::RecommendedWatcher> {
     let own = crate::media::own_dirs();
     let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
@@ -133,7 +236,10 @@ fn register(
             // One there that cannot be watched (too many watches) is not,
             // which would rescan every half minute.
             if !d.is_dir() {
-                unwatched.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(d.clone());
+                unwatched
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(Unwatched { dir: d.clone(), away: false });
             }
         }
     }
@@ -336,9 +442,54 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (w, _rx, _tagged) = Watch::start(vec![dir.clone()]);
         assert!(w.ready().recv_blocking().is_err());
-        assert!(!w.missed_one_is_back(), "still not there");
+        assert!(!w.missed_one_is_back().unwrap()(), "still not there");
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(w.missed_one_is_back(), "plugged in: time to watch it");
+        assert!(w.missed_one_is_back().unwrap()(), "plugged in: time to watch it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_gone_while_watched_is_noticed_when_it_is_back() {
+        let dir = std::env::temp_dir().join(format!("rosier-watch-again-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, _rx, _tagged) = Watch::start(vec![dir.clone()]);
+        assert!(w.ready().recv_blocking().is_err());
+        assert!(!w.missed_one_is_back().unwrap()(), "watched");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!w.missed_one_is_back().unwrap()(), "taken out");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(w.missed_one_is_back().unwrap()(), "plugged in again: time to watch it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_a_scan_found_gone_is_noticed_when_it_is_back() {
+        let dir = std::env::temp_dir().join(format!("rosier-watch-lost-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, _rx, _tagged) = Watch::start(vec![dir.clone()]);
+        assert!(w.ready().recv_blocking().is_err());
+        // Taken out and plugged in again between two looks.
+        w.lost(&dir);
+        assert!(w.missed_one_is_back().unwrap()(), "plugged in again: time to watch it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder left on the device above it, by a drive taken out of its
+    /// fixed mount point, is not read again (its files would be taken for
+    /// gone). It waits to be on another device, as when the drive is back.
+    #[test]
+    fn a_drive_taken_out_of_its_mount_point_waits_to_be_back() {
+        let dir = std::env::temp_dir().join(format!("rosier-watch-device-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dirs = std::slice::from_ref(&dir);
+        let unwatched = Mutex::new(Vec::new());
+        let now = device(&dir).unwrap();
+        assert!(!missed_one_is_back(dirs, &unwatched, &Mutex::new(vec![(dir.clone(), now)])), "where it was");
+        // Watched on the drive, the folder is now on the disk above it.
+        let homes = Mutex::new(vec![(dir.clone(), now.wrapping_add(1))]);
+        assert!(!missed_one_is_back(dirs, &unwatched, &homes), "taken out: not read");
+        assert!(unwatched.lock().unwrap().iter().any(|u| u.dir == dir && u.away), "noted as away");
+        assert!(!missed_one_is_back(dirs, &unwatched, &homes), "still on the disk above it");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

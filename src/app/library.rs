@@ -196,6 +196,15 @@ impl Rosier {
                             (this.lib.source_issues.get(&s.id) != Some(&issue))
                                 .then(|| issue.note(crate::grid::source_name(s)))
                         });
+                        // A folder gone took its watch with it. It is
+                        // watched and read again once it is back.
+                        if let Some(w) = &this.watch {
+                            for s in &this.lib.sources {
+                                if issues.get(&s.id) == Some(&SourceIssue::Missing) {
+                                    w.lost(&s.path);
+                                }
+                            }
+                        }
                         this.lib.source_issues = issues;
                         if let Some(note) = new_issue {
                             this.flash_note(note, cx);

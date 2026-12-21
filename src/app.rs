@@ -933,13 +933,25 @@ impl Rosier {
             let shown = self.books_on_screen();
             cx.background_executor().spawn(async move { crate::book::close_unused(Instant::now(), &shown) }).detach();
         }
-        // A source that could not be watched at start (a drive not plugged
-        // in) and is there now: watched from now on, and read. In the
-        // library too, where the user waits for its files.
-        if self.ticks.is_multiple_of(150) && self.watch.as_ref().is_some_and(|w| w.missed_one_is_back()) {
-            self.watch = None;
-            self.watch_sources(cx);
-            self.rescan(cx);
+        // A source that is not watched (a drive not plugged in at start, or
+        // taken out since) and is there now is watched from now on, and
+        // read. In the library too, where the user waits for its files.
+        // This looks at each source off this thread, so a network drive
+        // that does not answer does not hold up the window.
+        if self.ticks.is_multiple_of(150)
+            && let Some(check) = self.watch.as_ref().and_then(crate::watch::Watch::missed_one_is_back)
+        {
+            cx.spawn(async move |this, cx| {
+                let back = cx.background_executor().spawn(async move { check() }).await;
+                let _ = this.update(cx, |this, cx| {
+                    if back && this.watch.is_some() {
+                        this.watch = None;
+                        this.watch_sources(cx);
+                        this.rescan(cx);
+                    }
+                });
+            })
+            .detach();
         }
         if self.screen != Screen::Split && self.pip.is_none() {
             return;

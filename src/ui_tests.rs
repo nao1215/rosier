@@ -5860,6 +5860,54 @@ fn regression_a_drive_plugged_in_while_browsing_is_read(cx: &mut TestAppContext)
     assert_eq!(h.read(|r| r.lib.entries.len()), 11, "the drive's files show");
 }
 
+/// A drive taken out and plugged in again while rosier runs is read and
+/// watched again, and its files show without a restart.
+#[gpui::test]
+fn regression_a_drive_plugged_in_again_is_read(cx: &mut TestAppContext) {
+    use crate::library::SourceIssue;
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_dir() {
+                copy(&e.path(), &to.join(e.file_name()));
+            } else {
+                std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+            }
+        }
+    }
+    let mut h = Harness::open(cx, true);
+    let (id, src) = h.read(|r| (r.lib.sources[0].id, r.lib.sources[0].path.clone()));
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.entries.len() == 11).then_some(())).is_some(), "loaded");
+    let ready = h.read(|r| r.watch.as_ref().map(crate::watch::Watch::ready)).expect("the sources are watched");
+    assert!(ready.recv_blocking().is_err());
+    let away = src.with_file_name("Unplugged");
+    std::fs::rename(&src, &away).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let issue = h.wait_for(|r| r.lib.source_issues.get(&id).copied());
+    assert_eq!(issue, Some(SourceIssue::Missing));
+    // The rescan the watch asks for on the folder going away is done too.
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    // Plugged in again, as the same files in a folder the old watch never saw.
+    copy(&away, &src);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while h.read(|r| r.lib.source_issues.contains_key(&id)) && Instant::now() < deadline {
+        h.update(|r, cx| {
+            r.ticks = 149;
+            r.tick(cx);
+        });
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.source_issues.is_empty()).then_some(())).is_some(), "back");
+    assert_eq!(h.read(|r| r.lib.entries.len()), 11, "the drive's files show");
+    // Watched again, so a new file shows without a rescan asked for.
+    let ready = h.read(|r| r.watch.as_ref().map(crate::watch::Watch::ready)).expect("the sources are watched");
+    assert!(ready.recv_blocking().is_err());
+    picture(&src.join("trip/new.jpg"), 32, 32, 7);
+    assert!(h.wait_for(|r| r.lib.find(&src.join("trip/new.jpg"))).is_some(), "the new file shows");
+}
+
 /// A scan that ends while another is queued (files still being copied in)
 /// shows what it found: a library that keeps changing still updates.
 #[gpui::test]
