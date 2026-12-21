@@ -11,8 +11,11 @@ use crate::media::Entry;
 use crate::thumb;
 use crate::thumbpool::Job;
 
-/// Memory budget for decoded thumbnails held for the grid.
-const BUDGET_BYTES: usize = 320 << 20;
+/// Memory budget for decoded thumbnails held for the grid. At 320 MB a long
+/// scroll through 23,000 pictures kept rosier at 750 MB. At 96 MB it stayed
+/// at 500 MB, and paging back up took as long (89 ms against 88), because a
+/// thumbnail let go comes back from the disk cache in a few milliseconds.
+const BUDGET_BYTES: usize = 96 << 20;
 
 /// The tiles a frame asks thumbnails for, nearest first, and the size and
 /// epoch they are for.
