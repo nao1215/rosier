@@ -2047,6 +2047,41 @@ fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
 /// A book opens where reading stopped, saved for the next start; from the
 /// cover or read to its end, it opens at the cover. Turning pages in it,
 /// Home too, is never taken back to that page.
+/// A book taken off Continue watching stays off while it is open at the
+/// same page, and comes back once a page is turned.
+#[gpui::test]
+fn a_book_taken_off_continue_watching_stays_off_until_a_page_turns(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    let page = |v: u8| {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    h.keys("left");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.continue_entries()), vec![a]);
+
+    h.update(|r, cx| r.drop_from_continue(a, cx));
+    h.update(|r, cx| r.tick(cx));
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.toggle_private(cx));
+    assert!(h.read(|r| r.lib.continue_entries().is_empty()), "the open page is not noted again");
+    h.keys("left");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.continue_entries()), vec![a], "a turned page brings it back");
+}
+
 #[gpui::test]
 fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -4394,6 +4429,7 @@ fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppCo
 
     h.update(|r, cx| r.drop_from_continue(i, cx));
     assert!(h.read(|r| r.lib.continue_entries().is_empty()));
+    h.update(|r, cx| r.tick(cx));
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, _| r.note_video_places());

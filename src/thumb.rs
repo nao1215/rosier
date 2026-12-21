@@ -88,6 +88,12 @@ impl Gate {
         Gate { state: std::sync::Mutex::new(state), free: std::sync::Condvar::new(), budget }
     }
 
+    /// How many have come to the gate, for the tests.
+    #[cfg(test)]
+    fn tickets(&self) -> u64 {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).next
+    }
+
     /// Waits for the decodes that came before, then until `cost` bytes fit
     /// beside the decodes running, or until none run.
     pub(crate) fn enter(&'static self, cost: u64) -> Slot {
@@ -688,9 +694,11 @@ pub fn side_for(tile_px: f32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    /// Runs `costs` through `gate` at once, each holding its slot until all
-    /// that may enter have, and gives the most that were in at the same time.
-    fn most_at_once(gate: &'static super::Gate, costs: &[u64]) -> usize {
+    /// Runs `costs` through `gate` at once and gives the most that were in
+    /// at the same time. Each holds its slot until `expect` are in (or a
+    /// second passed), so a gate that lets them in together shows it on a
+    /// slow machine too.
+    fn most_at_once(gate: &'static super::Gate, costs: &[u64], expect: usize) -> usize {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static IN: AtomicUsize = AtomicUsize::new(0);
         static MOST: AtomicUsize = AtomicUsize::new(0);
@@ -702,6 +710,10 @@ mod tests {
                     let _slot = gate.enter(cost);
                     let now = IN.fetch_add(1, Ordering::SeqCst) + 1;
                     MOST.fetch_max(now, Ordering::SeqCst);
+                    let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+                    while IN.load(Ordering::SeqCst) < expect && std::time::Instant::now() < until {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
                     std::thread::sleep(std::time::Duration::from_millis(50));
                     IN.fetch_sub(1, Ordering::SeqCst);
                 });
@@ -713,11 +725,11 @@ mod tests {
     #[test]
     fn small_decodes_share_the_gate_and_big_ones_wait_their_turn() {
         static SMALL: super::Gate = super::Gate::new(100);
-        assert_eq!(most_at_once(&SMALL, &[10; 8]), 8, "eight small decodes fit at once");
+        assert_eq!(most_at_once(&SMALL, &[10; 8], 8), 8, "eight small decodes fit at once");
         static BIG: super::Gate = super::Gate::new(100);
-        assert_eq!(most_at_once(&BIG, &[60; 3]), 1, "two would pass the budget");
+        assert_eq!(most_at_once(&BIG, &[60; 3], 1), 1, "two would pass the budget");
         static HUGE: super::Gate = super::Gate::new(100);
-        assert_eq!(most_at_once(&HUGE, &[500, 500]), 1, "one past the budget still goes, alone");
+        assert_eq!(most_at_once(&HUGE, &[500, 500], 1), 1, "one past the budget still goes, alone");
     }
 
     /// A decode waiting for room is not passed by smaller ones that came
@@ -729,17 +741,23 @@ mod tests {
         use std::time::Duration;
         static GATE: super::Gate = super::Gate::new(100);
         static ORDER: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+        let tickets = |n: u64| {
+            while GATE.tickets() < n {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
         std::thread::scope(|s| {
             s.spawn(|| {
                 let _slot = GATE.enter(60);
                 std::thread::sleep(Duration::from_millis(150));
             });
-            std::thread::sleep(Duration::from_millis(30));
+            tickets(1);
             s.spawn(|| {
                 let _slot = GATE.enter(100);
                 ORDER.lock().unwrap().push("big");
             });
-            std::thread::sleep(Duration::from_millis(30));
+            // The big one has its ticket before the small one comes.
+            tickets(2);
             s.spawn(|| {
                 let _slot = GATE.enter(10);
                 ORDER.lock().unwrap().push("small");

@@ -261,6 +261,20 @@ def run_flow(binary, flow, library, output, timeout, shaders):
                     except subprocess.TimeoutExpired: os.killpg(process.pid, signal.SIGKILL); process.wait()
 
 
+def photos_identity():
+    """Which folder ROSIER_OPBENCH_PHOTOS named, as a hash of its path and of
+    its files' names and sizes, so runs on different pictures do not
+    compare. The path itself stays out of the results (it may be private)."""
+    photos = os.environ.get("ROSIER_OPBENCH_PHOTOS")
+    if not photos or not Path(photos).is_dir():
+        return None
+    h = hashlib.sha256(str(Path(photos).resolve()).encode())
+    for f in sorted(Path(photos).iterdir()):
+        if f.is_file():
+            h.update(f"{f.name}\0{f.stat().st_size}\0".encode())
+    return h.hexdigest()
+
+
 def table(ops):
     return "\n".join(["| Operation | n | Median ms | p90 ms | Min ms | Max ms |", "|:--|--:|--:|--:|--:|--:|"] + [
         f"| {name} | {v['n']} | {v['median']:.2f} | {v['p90']:.2f} | {v['min']:.2f} | {v['max']:.2f} |" for name, v in sorted(ops.items())])
@@ -297,7 +311,8 @@ def main():
     metadata = {"schema": 1, "fixture": json.loads((library / "manifest.json").read_text())["digest"],
                 "rounds": args.rounds, "warmup_rounds": args.warmup, "resolution": "1280x800",
                 "renderer": os.environ.get("VK_ICD_FILENAMES"), "cache": "fresh app caches, shared shader cache, warm OS cache",
-                "flows": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in flows}}
+                "flows": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in flows},
+                "photos": photos_identity()}
     failed = False
     try:
         for round_index in range(-args.warmup, args.rounds):

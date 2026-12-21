@@ -14,5 +14,5 @@ end
 op photos.end key End
 op photos.home key Home
 repeat 3
-  op photos.scroll-wheel wheel 640 400 -4
+  op photos.scroll-wheel wheel 640 400 4
 end
