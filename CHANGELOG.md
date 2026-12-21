@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- rosier uses much less memory. After a scroll through a library of 23,000 pictures and 50 videos, rosier and its video helper hold about 430 MB, where they held about 750 MB. rosier keeps 96 MB of thumbnails in memory instead of 320 MB and reads the others back from its disk cache, which took no longer when paging back. On Linux it turns off transparent huge pages, which kept freed memory from going back to the system. Thumbnail workers give back what they freed once they sit idle, and spare video helpers close after 5 seconds instead of 20.
+- rosier uses much less memory. After a scroll through a library of 23,000 pictures and 50 videos, rosier and its video helper hold about 430 MB, where they held about 750 MB. rosier keeps 96 MB of thumbnails in memory instead of 320 MB (more when the tiles are very large, so a screen still fits) and reads the others back from its disk cache, which took no longer when paging back. On Linux it turns off transparent huge pages, which kept freed memory from going back to the system. Thumbnail workers give back what they freed once they sit idle, and spare video helpers close after 5 seconds instead of 20.
 - PNG thumbnails are shrunk while the file is read instead of after the whole picture is decoded. A folder of 300 PNG pictures takes 25% less time to fill and about 90 MB less memory at its peak.
 - Video thumbnails are made 20% faster and each video helper holds 10 to 20 MB less, because rosier no longer starts mpv's built-in scripts, which it never used.
 

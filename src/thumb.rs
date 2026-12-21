@@ -425,17 +425,13 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
             return purpose.still(orient::apply(b, orientation), full);
         }
     }
-    // A PNG thumbnail is shrunk as it is read, never held whole (see
-    // crate::pngscale). One that fails here is decoded whole below, which
-    // says why.
+    // A PNG thumbnail is shrunk as it is read (see crate::pngscale). One it
+    // cannot shrink (interlaced, turned by eXIf, too small or too large) or
+    // that fails there is decoded whole below, which says why it failed.
     if let DecodeFor::Square(side) = purpose
-        && let Some((w, h)) = crate::pngscale::dimensions(data)
+        && let Some(Ok((b, full))) = crate::pngscale::decode(data, side)
     {
-        let (long, short) = (w.max(h).max(1), w.min(h).max(1));
-        let min_long = (side as u64 * long as u64).div_ceil(short as u64) as u32;
-        if let Some(Ok((b, full))) = crate::pngscale::decode(data, min_long) {
-            return purpose.still(crate::icc::correct(data, b), full);
-        }
+        return purpose.still(crate::icc::correct(data, b), full);
     }
     let min_long = match purpose {
         DecodeFor::Viewer { max_long, .. } => max_long,

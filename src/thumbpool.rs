@@ -73,6 +73,9 @@ struct Shared {
     state: Mutex<State>,
     light_cv: Condvar,
     heavy_cv: Condvar,
+    /// How many times this pool's workers gave back freed memory.
+    #[cfg(test)]
+    collects: std::sync::atomic::AtomicUsize,
 }
 
 pub struct Pool {
@@ -85,6 +88,8 @@ impl Pool {
             state: Mutex::new(State::default()),
             light_cv: Condvar::new(),
             heavy_cv: Condvar::new(),
+            #[cfg(test)]
+            collects: std::sync::atomic::AtomicUsize::new(0),
         });
         let (tx, rx) = async_channel::unbounded();
         // One worker for everything: thumbnails then reach the GPU in the
@@ -130,12 +135,12 @@ impl Pool {
 /// rosier and its video helper went from 361 MB to 334 MB.
 const IDLE_COLLECT: std::time::Duration = std::time::Duration::from_secs(2);
 
-#[cfg(test)]
-static COLLECTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
 fn next(shared: &Shared, heavy: bool) -> Job {
     let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
     let mut collected = false;
+    // From the first time there was nothing to do, so a worker woken now and
+    // then for work that is not its own still collects.
+    let mut idle_since: Option<std::time::Instant> = None;
     loop {
         let job = if heavy { st.heavy.pop_front() } else { st.light.pop_front() };
         match job {
@@ -150,14 +155,17 @@ fn next(shared: &Shared, heavy: bool) -> Job {
                     st = cv.wait(st).unwrap_or_else(|e| e.into_inner());
                     continue;
                 }
-                let (guard, timeout) = cv.wait_timeout(st, IDLE_COLLECT).unwrap_or_else(|e| e.into_inner());
-                st = guard;
-                if timeout.timed_out() {
+                let since = *idle_since.get_or_insert_with(std::time::Instant::now);
+                let left = IDLE_COLLECT.saturating_sub(since.elapsed());
+                if !left.is_zero() {
+                    st = cv.wait_timeout(st, left).unwrap_or_else(|e| e.into_inner()).0;
+                }
+                if since.elapsed() >= IDLE_COLLECT {
                     drop(st);
                     // SAFETY: mi_collect only frees this thread's unused pages.
                     unsafe { libmimalloc_sys::mi_collect(true) };
                     #[cfg(test)]
-                    COLLECTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    shared.collects.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     collected = true;
                     st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
                 }
@@ -263,14 +271,30 @@ mod tests {
     #[test]
     fn an_idle_worker_gives_back_the_memory_it_freed() {
         use std::sync::atomic::Ordering;
-        let before = COLLECTS.load(Ordering::SeqCst);
         let (pool, rx) = Pool::start(1);
         pool.set_wanted(vec![job(1)]);
         // The file does not exist, so the job fails at once.
         let done = rx.recv_blocking().unwrap();
         assert!(done.image.is_none());
         std::thread::sleep(IDLE_COLLECT + std::time::Duration::from_secs(1));
-        assert!(COLLECTS.load(Ordering::SeqCst) > before, "no worker collected after sitting idle");
+        assert!(pool.shared.collects.load(Ordering::SeqCst) > 0, "no worker collected after sitting idle");
+    }
+
+    #[test]
+    fn a_worker_woken_for_others_work_still_collects() {
+        use std::sync::atomic::Ordering;
+        // Every new list wakes the heavy workers too, though it holds no
+        // work for them. They still count as idle from when they ran out.
+        let (pool, rx) = Pool::start(1);
+        let until = std::time::Instant::now() + IDLE_COLLECT + std::time::Duration::from_millis(1500);
+        let mut i = 0;
+        while std::time::Instant::now() < until {
+            pool.set_wanted(vec![job(i)]);
+            let _ = rx.recv_blocking();
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            i += 1;
+        }
+        assert!(pool.shared.collects.load(Ordering::SeqCst) > 0, "workers woken every 200 ms never collected");
     }
 
     #[test]

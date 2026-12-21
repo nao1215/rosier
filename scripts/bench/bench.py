@@ -5,7 +5,10 @@ Usage: bench.py <out.json> <runs> <case>...
   kind = open, or folder; a kind ending in "-warm" first runs once untimed
          so the viewer's caches are filled.
 
-Example: bench.py open.json 10 "rosier|rosier {}|photo-12mp.jpg|open" "qimgv|qimgv {}|photo-12mp.jpg|open"
+Example: bench.py open.json 10 "rosier|rosier {}|pictures/photo-12mp.jpg|open" "qimgv|qimgv {}|pictures/photo-12mp.jpg|open"
+
+Each viewer runs on a session bus of its own (dbus-run-session), whose
+start is part of the time, the same for every viewer.
 
 The screen is captured with grim every frame; a run ends when nothing has
 changed for 2 s, and its time is the first capture equal to the final one.

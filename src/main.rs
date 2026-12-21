@@ -162,14 +162,15 @@ fn trim_memory() {
     no_huge_pages();
 }
 
-/// Turns off transparent huge pages for rosier and the helpers it starts.
-/// mimalloc asks for them on its memory, and then gives memory back only
-/// in whole 2 MB pages. After a scroll through 23,000 pictures, rosier and
-/// its video helper kept 563 MB with them and 432 MB without, and the grid
-/// paged as fast.
+/// Turns off transparent huge pages for rosier and every program it starts
+/// from now on (the video helpers, the desktop's menu refresh). mimalloc
+/// asks for them on its memory, and freed memory then stayed in use. After
+/// a scroll through 23,000 pictures, rosier and its video helper kept
+/// 563 MB with them and 432 MB without, and the grid paged as fast.
 fn no_huge_pages() {
     #[cfg(target_os = "linux")]
-    // SAFETY: PR_SET_THP_DISABLE only sets a flag on this process.
+    // SAFETY: PR_SET_THP_DISABLE only sets a flag on this process, which
+    // the processes it starts inherit.
     unsafe {
         libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0);
     }

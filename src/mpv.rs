@@ -866,6 +866,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn the_instance_that_keeps_ffmpeg_quiet_runs_no_scripts() {
         // It lives as long as rosier. With mpv's own scripts it held eight
         // Lua threads (stats, console, ytdl_hook and others) that nothing
@@ -881,6 +882,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_player_runs_none_of_mpvs_scripts() {
         // Every thumbnail of a video starts a player. Each one started six
         // of the scripts built into mpv, a Lua thread apiece.

@@ -11,10 +11,11 @@ use crate::media::Entry;
 use crate::thumb;
 use crate::thumbpool::Job;
 
-/// Memory budget for decoded thumbnails held for the grid. At 320 MB a long
-/// scroll through 23,000 pictures kept rosier at 750 MB. At 96 MB it stayed
-/// at 500 MB, and paging back up took as long (89 ms against 88), because a
-/// thumbnail let go comes back from the disk cache in a few milliseconds.
+/// Memory budget for decoded thumbnails held for the grid. Very large tiles
+/// keep at least a screen's worth (see `capacity`), which can pass it. At
+/// 320 MB a long scroll through 23,000 pictures kept rosier at 750 MB. At
+/// 96 MB it stayed at 500 MB, and paging back up took as long (89 ms
+/// against 88), with the thumbnails let go read back from the disk cache.
 const BUDGET_BYTES: usize = 96 << 20;
 
 /// The tiles a frame asks thumbnails for, nearest first, and the size and
@@ -102,7 +103,8 @@ impl<T> ThumbCache<T> {
     /// screen. Past that, each one made let an older one go, which was
     /// asked for again, and the grid kept making thumbnails at full speed.
     pub fn want_ahead(&mut self, i: usize) {
-        if self.visible.contains(&i) || self.visible.len() + self.ahead >= self.capacity() {
+        // A tile that failed holds no thumbnail and takes no place.
+        if self.visible.contains(&i) || self.failed.contains(&i) || self.visible.len() + self.ahead >= self.capacity() {
             return;
         }
         self.ahead += 1;
@@ -394,6 +396,33 @@ mod tests {
         assert!(c.ask().tiles.is_empty(), "still asking after 20 frames");
         assert!(made <= cap, "{made} thumbnails made for {cap} places");
         assert!((0..10).all(|i| c.get(i).is_some()), "the tiles on screen are kept");
+    }
+
+    #[test]
+    fn tiles_that_failed_take_no_place_ahead() {
+        let mut c: ThumbCache<u32> = ThumbCache::new();
+        let cap = c.capacity();
+        let e = entries(cap + 20);
+        for i in 0..cap - 10 {
+            c.saw(i);
+        }
+        // The ten places left go to files that cannot be read.
+        for i in cap - 10..cap {
+            c.want_ahead(i);
+        }
+        for j in make_jobs(&mut c, &e) {
+            if j.i >= cap - 10 {
+                c.finish(j.i, j.side, j.epoch, None);
+            }
+        }
+        c.begin_frame();
+        for i in 0..cap - 10 {
+            c.saw(i);
+        }
+        for i in cap - 10..cap + 20 {
+            c.want_ahead(i);
+        }
+        assert!(c.ask().tiles.contains(&cap), "the readable tile past the failed ones is not asked for");
     }
 
     #[test]
