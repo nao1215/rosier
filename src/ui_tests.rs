@@ -269,9 +269,11 @@ fn a_click_on_the_drop_area_opens_the_folder_picker(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
     // Down the middle of the window only the drop area takes a click. The
     // buttons sit at the sides, and the words above it are not buttons.
+    // The clicks start below the title bar that rosier draws on macOS and
+    // Windows, where a press moves the window.
     let size = h.cx.update(|window, _| window.viewport_size());
     let x = size.width / 2.0;
-    let mut y = px(0.0);
+    let mut y = px(h.read(|r| r.titlebar_h) + 4.0);
     while y < size.height && !h.cx.did_prompt_for_paths() {
         h.cx.simulate_click(point(x, y), Modifiers::none());
         h.settle();
