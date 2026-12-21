@@ -38,6 +38,8 @@ pub fn fold(s: &str) -> String {
             // German sharp s, which lower case leaves as it is, matches "ss"
             // as a case fold does.
             'ß' | 'ẞ' => out.push_str("ss"),
+            // Greek sigma at the end of a word is the same letter.
+            'ς' => out.push('σ'),
             c => out.extend(c.to_lowercase()),
         }
     }
@@ -213,7 +215,8 @@ impl SearchInput {
     /// The keys the box handles itself. The rest (letters, digits) come in
     /// as text from the system. While the IME composes, every key is its.
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.marked.is_some() {
+        // Under a dialog the keys are the dialog's.
+        if self.marked.is_some() || !self.enabled {
             return;
         }
         let key = ev.keystroke.key.as_str();
@@ -728,6 +731,11 @@ mod tests {
     fn sharp_s_and_the_full_width_backslash_fold_too() {
         assert_eq!(fold("STRASSE"), fold("Straße"));
         assert!(Query::new("ｔｒｉｐ＼海").matches(&fold("Trip/海.jpg")));
+    }
+
+    #[test]
+    fn final_sigma_matches_sigma() {
+        assert!(Query::new("ος").matches(&fold("ΟΣ.jpg")));
     }
 
     #[test]

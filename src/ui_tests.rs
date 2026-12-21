@@ -427,12 +427,33 @@ fn the_search_box_keeps_to_the_library_it_narrows(cx: &mut TestAppContext) {
     h.cx.update(|window, cx| view.read(cx).search.clone().update(cx, |s, cx| s.unmark_text(window, cx)));
     h.settle();
     assert_eq!(h.read(|r| r.shown.len()), 0, "nothing is named ねこ");
+    // With help opened from the title bar while the box has the keys, Esc
+    // closes the help and leaves the words.
+    h.keys("ctrl-f");
+    h.update(|r, cx| r.toggle_help(cx));
+    h.keys("escape");
+    assert!(h.read(|r| !r.show_help));
+    let text = h.cx.update(|_, cx| view.read(cx).search.read(cx).text());
+    assert_eq!(text, "ねこ");
+    click_box(&mut h);
     // After a click hit-tested on a longer line than the text, the cursor
     // stays in the text, and typing goes on without a panic.
     h.cx.update(|_, cx| view.read(cx).search.clone().update(cx, |s, cx| s.move_to(999, cx)));
     h.keys("a");
     let text = h.cx.update(|_, cx| view.read(cx).search.read(cx).text());
     assert_eq!(text, "ねこa");
+}
+
+/// The rows a page holds come from the list's real height, also when the
+/// search box takes a row above the tiles (no title bar of rosier's).
+#[gpui::test]
+fn a_page_of_rows_is_the_lists_height(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (grid_h, list_h, titlebar_h) =
+        h.read(|r| (r.grid_h, f32::from(r.list.viewport_bounds().size.height), r.titlebar_h));
+    assert_eq!(titlebar_h, 0.0, "the test window has no title bar of rosier's");
+    // Within the panel's two border lines.
+    assert!((grid_h - list_h).abs() <= 4.0, "grid_h {grid_h} against the list's {list_h}");
 }
 
 #[gpui::test]

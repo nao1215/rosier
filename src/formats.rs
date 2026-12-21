@@ -272,6 +272,13 @@ pub fn raw_preview(data: &[u8]) -> Option<(&[u8], u8)> {
 /// The width and height of a plain JPEG at the start of `j`, and where it
 /// ends (after its EOI). None for a lossless or broken one.
 fn extent(j: &[u8]) -> Option<(u32, u32, usize)> {
+    let mut unbounded = usize::MAX;
+    extent_within(j, &mut unbounded)
+}
+
+/// `extent`, reading at most `budget` bytes of coded data, which it takes
+/// off `budget`. A JPEG left unfinished when it runs out is None.
+fn extent_within(j: &[u8], budget: &mut usize) -> Option<(u32, u32, usize)> {
     if !j.starts_with(&[0xFF, 0xD8]) {
         return None;
     }
@@ -310,7 +317,15 @@ fn extent(j: &[u8]) -> Option<(u32, u32, usize)> {
                 size?;
                 let mut k = at + 2 + len;
                 loop {
-                    k += j.get(k..)?.iter().position(|&b| b == 0xFF)?;
+                    let rest = j.get(k..)?;
+                    let found = rest.iter().position(|&b| b == 0xFF);
+                    let read = found.map_or(rest.len(), |n| n + 1);
+                    let Some(left) = budget.checked_sub(read) else {
+                        *budget = 0;
+                        return None;
+                    };
+                    *budget = left;
+                    k += found?;
                     match *j.get(k + 1)? {
                         0x00 | 0xD0..=0xD7 | 0xFF => k += 1,
                         0xD8 => return None,
@@ -337,14 +352,18 @@ fn largest_jpeg(data: &[u8]) -> Option<&[u8]> {
     let last_end = data.windows(2).rposition(|w| w == [0xFF, 0xD9])?;
     // Bounded, since a file of nothing but start markers would take long.
     // A start that is not a picture (a lossless tile of sensor data) is
-    // turned down at its frame header, so this many is cheap.
+    // turned down at its frame header, so this many is cheap. Starts whose
+    // headers lead to the same coded data would each read it again, so the
+    // coded data read in all is bounded too, at twice the file.
+    let mut budget = data.len().saturating_mul(2);
     for _ in 0..4096 {
         let Some(k) = data.get(from..)?.windows(3).position(|w| w == [0xFF, 0xD8, 0xFF]) else { break };
         let at = from + k;
         if at > last_end {
             break;
         }
-        match extent(&data[at..]) {
+        match extent_within(&data[at..], &mut budget) {
+            _ if budget == 0 => break,
             Some((w, h, len)) => {
                 let pixels = w as u64 * h as u64;
                 if best.is_none_or(|(p, _)| pixels > p) {
@@ -618,6 +637,31 @@ pub(crate) mod tests {
         let preview = jpeg(32, 24);
         let data = [tile.repeat(300), preview.clone()].concat();
         assert_eq!(largest_jpeg(&data), Some(&preview[..]));
+    }
+
+    #[test]
+    fn starts_leading_to_the_same_coded_data_read_it_once() {
+        // 1,024 starts of a JPEG whose APP segments all end where one frame
+        // header and one scan begin, then 2 MB of coded data, a stray
+        // marker and an end of image. Each start read the 2 MB again.
+        let starts = 1024;
+        let p = 8 * starts + 16;
+        let mut data = Vec::new();
+        for i in 0..starts {
+            // From the marker's length field to the frame header at `p`.
+            let len = (p - 8 * i - 4) as u16;
+            data.extend_from_slice(&[0xFF, 0xD8, 0xFF, 0xE0]);
+            data.extend_from_slice(&len.to_be_bytes());
+            data.extend_from_slice(&[0, 0]);
+        }
+        data.resize(p, 0);
+        data.extend_from_slice(&[0xFF, 0xC0, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]);
+        data.extend_from_slice(&[0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 0x3F, 0]);
+        data.resize(data.len() + (2 << 20), 0);
+        data.extend_from_slice(&[0xFF, 0x01, 0, 0, 0, 0xFF, 0xD9]);
+        let started = std::time::Instant::now();
+        assert_eq!(largest_jpeg(&data), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
     }
 
     #[test]

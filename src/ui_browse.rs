@@ -21,6 +21,9 @@ use crate::{grid, theme};
 /// each over the edge of the one before, as Finder draws them.
 /// The search box's width at most.
 pub(crate) const SEARCH_W: f32 = 240.0;
+/// The row the search box takes above the tiles when rosier draws no title
+/// bar, which is its 8 px margin and its 26 px height (`search.rs`).
+const SEARCH_ROW_H: f32 = 34.0;
 
 fn color_dots(colors: &[Color]) -> Div {
     let dots = crate::folder_colors::shown(colors).iter().enumerate().map(|(k, &color)| {
@@ -65,7 +68,11 @@ impl Rosier {
             // pictures.
             self.cell_w = (self.tile_size + theme::TILE_GAP).round();
         }
-        self.grid_h = f32::from(vp.height) - self.titlebar_h - 2.0 * theme::GUTTER - theme::STATUS_H - 16.0;
+        // Without a title bar of rosier's the search box takes a row above
+        // the tiles.
+        let search_row = if self.titlebar_h == 0.0 { SEARCH_ROW_H } else { 0.0 };
+        self.grid_h =
+            f32::from(vp.height) - self.titlebar_h - 2.0 * theme::GUTTER - theme::STATUS_H - 16.0 - search_row;
         // Thumbnails at least as sharp as the tiles they fill.
         let side = crate::thumb::side_for(self.cell_w * window.scale_factor());
         // Justified tiles want the whole picture, not its middle square.
