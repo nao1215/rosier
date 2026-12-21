@@ -5860,6 +5860,29 @@ fn regression_a_drive_plugged_in_while_browsing_is_read(cx: &mut TestAppContext)
     assert_eq!(h.read(|r| r.lib.entries.len()), 11, "the drive's files show");
 }
 
+/// A drive taken out of its fixed mount point leaves the empty folder.
+/// rosier does not read it, so the drive's files stay in the library (with
+/// their stars and places) and are not taken for gone, and the folder
+/// shows as missing. Watching afresh, for another source, keeps it so.
+#[gpui::test]
+fn regression_an_empty_mount_point_is_not_read(cx: &mut TestAppContext) {
+    use crate::library::SourceIssue;
+    let mut h = Harness::open(cx, true);
+    let (id, src) = h.read(|r| (r.lib.sources[0].id, r.lib.sources[0].path.clone()));
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.entries.len() == 11).then_some(())).is_some(), "loaded");
+    h.update(|r, _| r.watch.as_ref().expect("the sources are watched").set_away(&src));
+    // Taken out, the drive leaves an empty folder.
+    let moved = src.with_file_name("OnTheDrive");
+    std::fs::rename(&src, &moved).unwrap();
+    std::fs::create_dir_all(&src).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let issue = h.wait_for(|r| r.lib.source_issues.get(&id).copied());
+    assert_eq!(issue, Some(SourceIssue::Missing));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.lib.entries.len()), 11, "the drive's files are not taken for gone");
+    let _ = std::fs::remove_dir_all(&moved);
+}
+
 /// A drive taken out and plugged in again while rosier runs is read and
 /// watched again, and its files show without a restart.
 #[gpui::test]

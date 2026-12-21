@@ -119,6 +119,7 @@ impl Rosier {
         let (db_path, sources, stale) = (self.db_path.clone(), self.lib.sources.clone(), self.index_stale);
         let scanned: Vec<(i64, PathBuf)> = sources.iter().map(|s| (s.id, s.path.clone())).collect();
         let watch_ready = self.watch.as_ref().map(watch::Watch::ready);
+        let away = self.watch.as_ref().map(watch::Watch::away);
         cx.spawn(async move |this, cx| {
             // A change made while the folders were still being registered
             // would be missed if the scan had already passed it.
@@ -131,7 +132,15 @@ impl Rosier {
                     let mut conn = db::open(&db_path)?;
                     let mut total = db::SyncStats::default();
                     let mut issues = HashMap::new();
+                    // A folder left as an empty mount point is not read,
+                    // as its files would be taken for gone. Its items stay
+                    // as they were until the drive is back.
+                    let away = away.map(|a| a.dirs()).unwrap_or_default();
                     for src in &sources {
+                        if away.contains(&src.path) {
+                            issues.insert(src.id, SourceIssue::Missing);
+                            continue;
+                        }
                         let s = db::sync_source(&mut conn, src)?;
                         total.added += s.added;
                         total.changed += s.changed;
@@ -254,11 +263,18 @@ impl Rosier {
         if self.watch.as_ref().is_some_and(|w| w.dirs() == dirs.as_slice()) {
             return;
         }
-        self.watch = None;
+        self.watch_again(cx);
+    }
+
+    /// Starts watching the sources afresh. Folders the last watch found
+    /// left as empty mount points stay away while they still are.
+    pub(crate) fn watch_again(&mut self, cx: &mut Context<Self>) {
+        let dirs: Vec<PathBuf> = self.lib.sources.iter().map(|s| s.path.clone()).collect();
+        let away = self.watch.take().map(|w| w.away().dirs()).unwrap_or_default();
         if dirs.is_empty() {
             return;
         }
-        let (watch, changed, attributes) = watch::Watch::start(dirs);
+        let (watch, changed, attributes) = watch::Watch::start(dirs, away);
         self.watch = Some(watch);
         cx.spawn(async move |this, cx| {
             while changed.recv().await.is_ok() {
