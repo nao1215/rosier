@@ -34,13 +34,24 @@ fn srgb_table() -> Vec<u8> {
         .collect()
 }
 
-/// The brightness that 1 in 1,000 pixels passes (their brightest channel),
-/// from up to a million of them.
-fn white_point(img: &Rgba32FImage) -> f32 {
+/// How much `p`'s colour is to be divided by, to take its alpha out. Only
+/// for premultiplied pictures, and only where alpha is between 0 and 1.
+fn unmultiply(p: &[f32; 4], premultiplied: bool) -> f32 {
+    let a = p[3];
+    if premultiplied && a > 0.0 && a < 1.0 { 1.0 / a } else { 1.0 }
+}
+
+/// The brightness that 1 in 1,000 pixels passes (their brightest channel,
+/// alpha taken out), from up to a million of them.
+fn white_point(img: &Rgba32FImage, premultiplied: bool) -> f32 {
     let pixels = img.as_raw().as_chunks::<4>().0;
     let every = (pixels.len() / 1_000_000).max(1);
-    let mut peaks: Vec<f32> =
-        pixels.iter().step_by(every).map(|p| p[0].max(p[1]).max(p[2])).filter(|v| v.is_finite()).collect();
+    let mut peaks: Vec<f32> = pixels
+        .iter()
+        .step_by(every)
+        .map(|p| p[0].max(p[1]).max(p[2]) * unmultiply(p, premultiplied))
+        .filter(|v| v.is_finite())
+        .collect();
     if peaks.is_empty() {
         return 1.0;
     }
@@ -52,10 +63,12 @@ fn white_point(img: &Rgba32FImage) -> f32 {
 /// `img` as 8-bit sRGB, tone-mapped when it is brighter than white. Rows
 /// are made on every core, since a 16-megapixel picture takes about 190 ms
 /// on one.
-pub fn to_srgb8(img: Rgba32FImage) -> RgbaImage {
+/// `premultiplied` says the colour is stored multiplied by alpha, as
+/// OpenEXR stores it. Float TIFFs may store it straight.
+pub fn to_srgb8(img: Rgba32FImage, premultiplied: bool) -> RgbaImage {
     use rayon::prelude::*;
     let (w, h) = img.dimensions();
-    let white = white_point(&img);
+    let white = white_point(&img, premultiplied);
     let table = srgb_table();
     // None: only encoded.
     let scale = (white > 1.0).then(|| 1.0 / hable(white.min(1e6)));
@@ -78,9 +91,8 @@ pub fn to_srgb8(img: Rgba32FImage) -> RgbaImage {
     out.par_chunks_mut(row.max(1)).zip(img.as_raw().par_chunks(row.max(1))).for_each(|(o, i)| {
         for (o, p) in o.as_chunks_mut::<4>().0.iter_mut().zip(i.as_chunks::<4>().0) {
             let a = if p[3].is_nan() { 1.0 } else { p[3].clamp(0.0, 1.0) };
-            // OpenEXR stores colour multiplied by alpha, and rosier lays
-            // straight colour over its checkerboard.
-            let un = if a > 0.0 && a < 1.0 { 1.0 / a } else { 1.0 };
+            // rosier lays straight colour over its checkerboard.
+            let un = unmultiply(p, premultiplied);
             *o = [to8(p[0] * un), to8(p[1] * un), to8(p[2] * un), (a * 255.0 + 0.5) as u8];
         }
     });
@@ -90,6 +102,10 @@ pub fn to_srgb8(img: Rgba32FImage) -> RgbaImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn to_srgb8_exr(img: Rgba32FImage) -> RgbaImage {
+        to_srgb8(img, true)
+    }
 
     fn one(rgb: [f32; 3], fill: usize) -> Rgba32FImage {
         let mut px = Vec::new();
@@ -108,7 +124,7 @@ mod tests {
         let px: Vec<f32> = (0..w * h * 4).map(|k| (k % 997) as f32 / 300.0).collect();
         let img = Rgba32FImage::from_raw(w, h, px).unwrap();
         let t = std::time::Instant::now();
-        let out = to_srgb8(img);
+        let out = to_srgb8(img, true);
         println!("{}x{} in {:?}", out.width(), out.height(), t.elapsed());
     }
 
@@ -120,17 +136,31 @@ mod tests {
             let v = if k < 5 { 1e21 } else { 0.5 };
             px.extend([v, v, v, 1.0]);
         }
-        let out = to_srgb8(Rgba32FImage::from_raw(1000, 1, px).unwrap());
+        let out = to_srgb8_exr(Rgba32FImage::from_raw(1000, 1, px).unwrap());
         assert_eq!(out.as_raw()[0], 255);
         assert!(out.as_raw()[40] > 0, "the rest is not black");
         // Half-opaque white, stored premultiplied, is white at half alpha.
-        let out = to_srgb8(Rgba32FImage::from_raw(1, 1, vec![0.5, 0.5, 0.5, 0.5]).unwrap());
+        let out = to_srgb8_exr(Rgba32FImage::from_raw(1, 1, vec![0.5, 0.5, 0.5, 0.5]).unwrap());
         assert_eq!(out.as_raw(), &[255, 255, 255, 128]);
     }
 
     #[test]
+    fn the_white_point_is_taken_with_alpha_out_and_straight_alpha_stays() {
+        // Premultiplied, this pixel is [4, 2, 1] at quarter alpha. That is
+        // brighter than white, so it is tone-mapped, and green is not
+        // clipped to white.
+        let px = vec![1.0, 0.5, 0.25, 0.25];
+        let out = to_srgb8(Rgba32FImage::from_raw(1, 1, px.clone()).unwrap(), true);
+        assert_eq!(out.as_raw()[0], 255);
+        assert!(out.as_raw()[1] < 255, "{:?}", out.as_raw());
+        // A float TIFF stores colour straight, so 0.25 stays 0.25.
+        let out = to_srgb8(Rgba32FImage::from_raw(1, 1, vec![0.25, 0.25, 0.25, 0.5]).unwrap(), false);
+        assert_eq!(out.as_raw(), &[137, 137, 137, 128]);
+    }
+
+    #[test]
     fn white_and_below_are_only_encoded() {
-        let out = to_srgb8(one([1.0, 0.18, 0.0], 4));
+        let out = to_srgb8_exr(one([1.0, 0.18, 0.0], 4));
         // Linear 0.18 (middle grey) is sRGB 118.
         assert_eq!(&out.as_raw()[..4], &[255, 118, 0, 255]);
     }
@@ -143,7 +173,7 @@ mod tests {
             let v = if k < 5 { 4.0 } else { 0.5 };
             px.extend([v, v, v, 1.0]);
         }
-        let out = to_srgb8(Rgba32FImage::from_raw(1000, 1, px).unwrap());
+        let out = to_srgb8_exr(Rgba32FImage::from_raw(1000, 1, px).unwrap());
         let (bright, mid) = (out.as_raw()[0], out.as_raw()[4 * 10]);
         assert_eq!(bright, 255, "the white point is white");
         assert!(mid > 100 && mid < 188, "0.5 is not clipped, nor its plain encoding (188): {mid}");
@@ -152,7 +182,7 @@ mod tests {
     #[test]
     fn nan_infinite_and_negative_light_do_not_break_it() {
         let px = vec![f32::NAN, f32::INFINITY, -3.0, f32::NAN, 0.5, 0.5, 0.5, 1.0];
-        let out = to_srgb8(Rgba32FImage::from_raw(2, 1, px).unwrap());
+        let out = to_srgb8_exr(Rgba32FImage::from_raw(2, 1, px).unwrap());
         assert_eq!(&out.as_raw()[..3], &[0, 255, 0]);
         assert_eq!(out.as_raw()[3], 255);
     }

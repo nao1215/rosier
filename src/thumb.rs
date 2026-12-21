@@ -213,6 +213,7 @@ fn decode_generic(data: &[u8], ext: Option<&str>) -> Result<Bgra> {
     {
         reader.set_format(f);
     }
+    let format = reader.format();
     let mut decoder = reader.into_decoder()?;
     if decoder.total_bytes() > MAX_DECODED_BYTES {
         let (w, h) = decoder.dimensions();
@@ -225,7 +226,7 @@ fn decode_generic(data: &[u8], ext: Option<&str>) -> Result<Bgra> {
         // OpenEXR and Radiance HDR hold linear light, often brighter than
         // white.
         image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_) => {
-            crate::linear::to_srgb8(img.into_rgba32f())
+            crate::linear::to_srgb8(img.into_rgba32f(), format == Some(image::ImageFormat::OpenExr))
         }
         img => img.into_rgba8(),
     };
