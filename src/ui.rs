@@ -370,13 +370,17 @@ pub fn titlebar(
         .window_control_area(Area::Drag)
         .child(div().w(px(SIDE_W)))
         .child(
+            // The name gives way first in a narrow window, so it never runs
+            // under the search box.
             div()
                 .flex_grow_1()
+                .min_w_0()
+                .overflow_hidden()
                 .flex()
                 .justify_center()
                 .text_sm()
                 .text_color(theme::text_dim())
-                .child(crate::i18n::t("app.title")),
+                .child(div().truncate().child(crate::i18n::t("app.title"))),
         )
         // The library's search box, left of the buttons. It gives up width
         // first in a narrow window.
