@@ -376,6 +376,25 @@ fn a_folder_looked_at_and_added_leaves_no_copy(cx: &mut TestAppContext) {
     assert!(gone.is_some(), "the deleted file is still listed: {left:?}");
 }
 
+/// A file made in a folder already looked at opens when it is dropped, as
+/// the folder is read again for it.
+#[gpui::test]
+fn a_new_file_in_a_folder_looked_at_opens(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (a, b) = (h._dir.0.join("Downloads/a.png"), h._dir.0.join("Downloads/b.png"));
+    picture(&a, 20, 20, 1);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&a), None, cx));
+    assert!(h.wait_frame(0));
+    picture(&b, 20, 20, 2);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&b), None, cx));
+    let b = b.canonicalize().unwrap();
+    let shown = h.wait_for(|r| {
+        let cur = r.panes[0].current().and_then(|i| r.lib.path(i));
+        (cur == Some(b.as_path()) && r.panes[0].items.len() == 2).then_some(())
+    });
+    assert!(shown.is_some(), "the new file opens with its folder");
+}
+
 #[gpui::test]
 fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);

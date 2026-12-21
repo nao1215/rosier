@@ -272,22 +272,24 @@ impl Looked {
 
     /// These and the folder `dir` with its files `files` (see
     /// `visit_entries`).
+    /// A folder held already is read anew, and its files are `files` now.
     pub fn with(&self, dir: PathBuf, files: Vec<Entry>) -> Looked {
-        if self.has(&dir) {
-            return self.clone();
-        }
         let mut dirs = self.dirs.clone();
-        dirs.push(dir);
-        let mut entries = self.entries.to_vec();
+        if !self.has(&dir) {
+            dirs.push(dir.clone());
+        }
+        let mut entries: Vec<Entry> =
+            self.entries.iter().filter(|e| e.path.parent() != Some(dir.as_path())).cloned().collect();
         entries.extend(files);
         entries.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
         Looked { dirs, entries: Arc::new(entries) }
     }
 
-    /// These and the folders of `other`.
+    /// These and the folders of `other`, as `other` read them (the later
+    /// read, when both hold a folder).
     pub fn union(&self, other: &Looked) -> Looked {
         let mut all = self.clone();
-        for d in other.dirs.iter().filter(|d| !self.has(d)) {
+        for d in &other.dirs {
             let files = other.entries.iter().filter(|e| e.path.parent() == Some(d.as_path())).cloned().collect();
             all = all.with(d.clone(), files);
         }
@@ -311,9 +313,14 @@ impl Looked {
 /// Each new one is below every id given before, so stars or a place noted
 /// for one file in memory never pass to another.
 pub fn visit_entries(mut entries: Vec<Entry>) -> Vec<Entry> {
-    static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
+    // By path, so a folder read again (a file made in it since, or two
+    // reads at once) gives each file the id it had.
+    static IDS: std::sync::Mutex<Option<HashMap<PathBuf, i64>>> = std::sync::Mutex::new(None);
+    let mut ids = IDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let ids = ids.get_or_insert_with(HashMap::new);
     for e in &mut entries {
-        e.id = NEXT.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        let next = -(ids.len() as i64) - 1;
+        e.id = *ids.entry(e.path.clone()).or_insert(next);
     }
     entries
 }
@@ -541,7 +548,6 @@ impl Library {
         keep_ids(&mut self.watch, &mut s.watch);
         keep_ids(&mut self.heat, &mut s.heat);
         keep_ids(&mut self.taken, &mut s.taken);
-        keep_ids(&mut self.shapes, &mut s.shapes);
         s.hidden.extend(self.hidden.iter().copied().filter(|&id| !kept(id)));
         s.favorites.extend(self.favorites.iter().copied().filter(|&id| !kept(id)));
         s.shifts.extend(self.shifts.drain().filter(|(p, _)| outside(p)));
@@ -1058,6 +1064,41 @@ pub(crate) mod tests {
 
     pub fn entry(id: i64, path: &str, kind: Kind, size: u64, mtime: u64) -> Entry {
         Entry { id, path: PathBuf::from(path), kind, size, mtime, mtime_ns: 0 }
+    }
+
+    #[test]
+    fn a_file_looked_at_twice_keeps_its_id() {
+        let first = visit_entries(vec![entry(0, "/v/twice.jpg", Kind::Image, 1, 1)]);
+        let again =
+            visit_entries(vec![entry(0, "/v/twice.jpg", Kind::Image, 1, 1), entry(0, "/v/new.jpg", Kind::Image, 1, 1)]);
+        assert_eq!(first[0].id, again[0].id);
+        assert!(again[1].id < 0 && again[1].id != again[0].id);
+    }
+
+    #[test]
+    fn a_reload_keeps_the_shapes_learned_from_thumbnails() {
+        let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+        let items = vec![entry(1, "/a/1.webp", Kind::Image, 1, 1)];
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, items.clone()), vec![], vec![]);
+        lib.shapes.insert(1, (300, 200));
+        let snapshot = Snapshot {
+            sources: sources.clone(),
+            index: Index::build(&sources, items),
+            favorites: vec![],
+            excluded: vec![],
+            hidden: HashSet::new(),
+            watch: HashMap::new(),
+            heat: HashMap::new(),
+            ratings: HashMap::new(),
+            taken: HashMap::new(),
+            shapes: HashMap::from([(1, (0, 0))]),
+            layouts: HashMap::new(),
+            shifts: HashMap::new(),
+            bookmarks: HashMap::new(),
+        };
+        lib.apply(snapshot);
+        assert_eq!(lib.shapes.get(&1), Some(&(300, 200)));
     }
 
     #[test]
