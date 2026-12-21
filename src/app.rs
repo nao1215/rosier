@@ -481,6 +481,10 @@ pub struct Rosier {
     pub(crate) ticks: u32,
     /// Video positions noted since the last save, by item id.
     pub(crate) watch_unsaved: HashMap<i64, db::Watch>,
+    /// Videos taken off Continue watching while a pane holds them, by item
+    /// id, with where they stood. Their place is not noted again until they
+    /// play on from there.
+    pub(crate) dropped_places: HashMap<i64, f64>,
     /// Videos whose watch profile changed since the last save.
     pub(crate) heat_unsaved: HashSet<i64>,
     /// The video tile under the pointer in the library, playing muted once
@@ -661,6 +665,7 @@ impl Rosier {
             saved_session: String::new(),
             ticks: 0,
             watch_unsaved: HashMap::new(),
+            dropped_places: HashMap::new(),
             heat_unsaved: HashSet::new(),
             tile_play: None,
             tile_hovered: None,
@@ -1250,6 +1255,16 @@ impl Rosier {
         for p in self.panes.iter().filter(|p| !p.opened_private) {
             let (Some(v), Some(i)) = (&p.video, p.current()) else { continue };
             let (pos, dur, _) = v.status();
+            // Taken off the list where it stands, it counts again once it
+            // plays on.
+            if let Some(id) = self.lib.entries.get(i).map(|e| e.id)
+                && let Some(&at) = self.dropped_places.get(&id)
+            {
+                if (pos - at).abs() < 1.0 {
+                    continue;
+                }
+                self.dropped_places.remove(&id);
+            }
             if pos > 0.5
                 && let Some((id, w)) = self.lib.record(i, pos, dur, now)
             {
@@ -2193,6 +2208,10 @@ impl Rosier {
     pub(crate) fn drop_from_continue(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, w)) = self.lib.forget_place(i) else { return };
         self.watch_unsaved.remove(&id);
+        let shown = self.panes.iter().find(|p| p.current() == Some(i)).and_then(|p| p.video.as_ref());
+        if let Some(v) = shown {
+            self.dropped_places.insert(id, v.status().0);
+        }
         self.save(Mark::Watch(id, w));
         if self.scope == Scope::Continue {
             self.recompute_shown();

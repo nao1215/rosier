@@ -4350,6 +4350,59 @@ fn regression_a_length_read_from_a_file_since_replaced_is_not_kept(cx: &mut Test
     });
 }
 
+/// A video taken off Continue watching stays off while it sits paused in a
+/// pane. Private mode and quitting note the places of open videos, which
+/// put its old place back. Played on, it is back on the list.
+#[gpui::test]
+fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let films = h._dir.0.join("Pictures/films");
+    std::fs::create_dir_all(&films).unwrap();
+    let movie = films.canonicalize().unwrap().join("movie.mkv");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv"), &movie).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some())).expect("indexed");
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    // To 0:15, asked again until the player has the length and goes there.
+    let at = |h: &mut Harness| h.read(|r| r.panes[0].video.as_ref().map_or(0.0, |v| v.status().0));
+    for _ in 0..200 {
+        h.update(|r, cx| r.tick(cx));
+        if at(&mut h) > 12.0 {
+            break;
+        }
+        h.update(|r, _| r.seek_pane(0, 0.5));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    h.update(|r, _| r.note_video_places());
+    let pos = at(&mut h);
+    assert_eq!(h.read(|r| r.lib.continue_entries()), vec![i], "at {pos}");
+    h.keys("space");
+
+    h.update(|r, cx| r.drop_from_continue(i, cx));
+    assert!(h.read(|r| r.lib.continue_entries().is_empty()));
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, _| r.note_video_places());
+    assert!(h.read(|r| r.lib.continue_entries().is_empty()), "the paused place is not noted again");
+
+    let paused = at(&mut h);
+    h.keys("space");
+    for _ in 0..100 {
+        h.update(|r, cx| r.tick(cx));
+        if at(&mut h) > paused + 2.0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    h.update(|r, _| r.note_video_places());
+    assert_eq!(h.read(|r| r.lib.continue_entries()), vec![i], "played on, it is back");
+}
+
 #[gpui::test]
 fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {
