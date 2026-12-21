@@ -1025,7 +1025,12 @@ mod tests {
         let id = present_items(&c).unwrap()[0].id;
         set_rating(&c, id, 4).unwrap();
         // A volume that tells case apart (case-sensitive APFS) holds another
-        // file beside it, named in capitals. It sorts first.
+        // file beside it, named in capitals. It sorts first. Where the
+        // volume ignores case (Windows, macOS by default) there is no such
+        // second file to make.
+        if folder.join("PHOTO.jpg").exists() {
+            return;
+        }
         std::fs::write(folder.join("PHOTO.jpg"), b"another").unwrap();
         sync_source_with(&mut c, &src, true).unwrap();
         let items = present_items(&c).unwrap();
