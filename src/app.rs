@@ -945,8 +945,7 @@ impl Rosier {
                 let back = cx.background_executor().spawn(async move { check() }).await;
                 let _ = this.update(cx, |this, cx| {
                     if back && this.watch.is_some() {
-                        this.watch = None;
-                        this.watch_sources(cx);
+                        this.watch_again(cx);
                         this.rescan(cx);
                     }
                 });

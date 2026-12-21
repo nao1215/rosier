@@ -117,6 +117,16 @@ fn parent_device(dir: &std::path::Path) -> Option<u64> {
 }
 
 /// A folder that is not watched.
+/// What `Watch::away` gives.
+pub struct Away(Arc<Mutex<Vec<Unwatched>>>);
+
+impl Away {
+    pub fn dirs(&self) -> Vec<PathBuf> {
+        let unwatched = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        unwatched.iter().filter(|u| u.away).map(|u| u.dir.clone()).collect()
+    }
+}
+
 #[derive(Clone)]
 struct Unwatched {
     dir: PathBuf,
@@ -130,9 +140,13 @@ impl Watch {
     /// one message per burst of changes to the files, the second where
     /// extended attributes changed in a burst. Registering walks
     /// every subfolder (a tenth of a second for a large library), so it
-    /// runs on its own thread: the window does not wait for it. `ready`
-    /// says when it ends.
-    pub fn start(dirs: Vec<PathBuf>) -> (Watch, async_channel::Receiver<()>, async_channel::Receiver<Changed>) {
+    /// runs on its own thread, so the window does not wait for it. `ready`
+    /// says when it ends. `away` are folders the last watch found left as
+    /// empty mount points, which stay away (not read) while they still are.
+    pub fn start(
+        dirs: Vec<PathBuf>,
+        away: Vec<PathBuf>,
+    ) -> (Watch, async_channel::Receiver<()>, async_channel::Receiver<Changed>) {
         let (tx, rx) = async_channel::bounded(1);
         let (attributes_tx, attributes_rx) = async_channel::unbounded();
         let (ev_tx, ev_rx) = mpsc::channel::<Change>();
@@ -147,8 +161,19 @@ impl Watch {
         std::thread::Builder::new()
             .name("rosier-watch-setup".into())
             .spawn(move || {
-                *found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
-                    to_watch.iter().filter_map(|d| Some((d.clone(), device(d)?))).collect();
+                let still_away: Vec<&PathBuf> = to_watch
+                    .iter()
+                    .filter(|d| away.contains(d) && device(d).is_some_and(|now| Some(now) == parent_device(d)))
+                    .collect();
+                failed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend(still_away.iter().map(|d| Unwatched { dir: (*d).clone(), away: true }));
+                *found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = to_watch
+                    .iter()
+                    .filter(|d| !still_away.contains(d))
+                    .filter_map(|d| Some((d.clone(), device(d)?)))
+                    .collect();
                 let watcher = register(ev_tx, &to_watch, &failed);
                 if let (Some(w), Some(slot)) = (watcher, weak.upgrade()) {
                     *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(w);
@@ -162,6 +187,23 @@ impl Watch {
             .ok();
         let looking = Arc::default();
         (Watch { dirs, _watcher: slot, ready, unwatched, homes, looking }, rx, attributes_rx)
+    }
+
+    /// The folders left as empty mount points by drives taken out. A scan
+    /// does not read them (their files would be taken for gone), and the
+    /// next watch keeps them away. A handle, read off the window's thread.
+    pub fn away(&self) -> Away {
+        Away(self.unwatched.clone())
+    }
+
+    /// Notes `dir` as left as an empty mount point, for the tests, which
+    /// cannot take a drive out.
+    #[cfg(test)]
+    pub fn set_away(&self, dir: &std::path::Path) {
+        self.unwatched
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Unwatched { dir: dir.to_path_buf(), away: true });
     }
 
     /// Whether a folder that is not watched is there now (a drive plugged
@@ -440,7 +482,7 @@ mod tests {
     fn a_folder_missing_at_start_is_noticed_when_it_comes() {
         let dir = std::env::temp_dir().join(format!("rosier-watch-later-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let (w, _rx, _tagged) = Watch::start(vec![dir.clone()]);
+        let (w, _rx, _tagged) = Watch::start(vec![dir.clone()], Vec::new());
         assert!(w.ready().recv_blocking().is_err());
         assert!(!w.missed_one_is_back().unwrap()(), "still not there");
         std::fs::create_dir_all(&dir).unwrap();
@@ -452,7 +494,7 @@ mod tests {
     fn a_folder_gone_while_watched_is_noticed_when_it_is_back() {
         let dir = std::env::temp_dir().join(format!("rosier-watch-again-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (w, _rx, _tagged) = Watch::start(vec![dir.clone()]);
+        let (w, _rx, _tagged) = Watch::start(vec![dir.clone()], Vec::new());
         assert!(w.ready().recv_blocking().is_err());
         assert!(!w.missed_one_is_back().unwrap()(), "watched");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -466,7 +508,7 @@ mod tests {
     fn a_folder_a_scan_found_gone_is_noticed_when_it_is_back() {
         let dir = std::env::temp_dir().join(format!("rosier-watch-lost-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (w, _rx, _tagged) = Watch::start(vec![dir.clone()]);
+        let (w, _rx, _tagged) = Watch::start(vec![dir.clone()], Vec::new());
         assert!(w.ready().recv_blocking().is_err());
         // Taken out and plugged in again between two looks.
         w.lost(&dir);
@@ -493,13 +535,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A folder still left as an empty mount point when the watch starts
+    /// again (another source came back) stays away.
+    #[test]
+    fn a_folder_away_stays_away_when_the_watch_starts_again() {
+        let dir = std::env::temp_dir().join(format!("rosier-watch-away-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, _rx, _tagged) = Watch::start(vec![dir.clone()], vec![dir.clone()]);
+        assert!(w.ready().recv_blocking().is_err());
+        assert_eq!(w.away().dirs(), std::slice::from_ref(&dir), "on the device above it, as an empty mount point is");
+        assert!(!w.missed_one_is_back().unwrap()(), "not back while it is");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn a_new_finder_tag_on_a_folder_is_reported() {
         let dir = std::env::temp_dir().join(format!("rosier-watch-tags-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Series")).unwrap();
-        let (w, _rx, tagged) = Watch::start(vec![dir.clone()]);
+        let (w, _rx, tagged) = Watch::start(vec![dir.clone()], Vec::new());
         assert!(w.ready().recv_blocking().is_err());
         use crate::folder_colors::{Change, Color, change};
         change(&dir.join("t.db"), &dir.join("Series"), Change::Put(Color::Red))().unwrap();
@@ -520,7 +575,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rosier-watch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (w, rx, _tagged) = Watch::start(vec![dir.clone()]);
+        let (w, rx, _tagged) = Watch::start(vec![dir.clone()], Vec::new());
         assert!(w.ready().recv_blocking().is_err(), "ready closes once registered");
         std::fs::write(dir.join("new.jpg"), b"x").unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
