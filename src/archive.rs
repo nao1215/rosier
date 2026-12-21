@@ -184,6 +184,15 @@ impl Archive {
         }
     }
 
+    /// Gives every file of a RAR the size `size`, as a broken header
+    /// would, for the tests.
+    #[cfg(test)]
+    pub(crate) fn forge_sizes(&mut self, size: u64) {
+        if let Inner::Rar { sizes, .. } = &mut self.0 {
+            sizes.fill(size);
+        }
+    }
+
     /// The names of the files in the archive (no folders). A PDF's pages
     /// are named by their number.
     pub(crate) fn names(&self) -> Vec<String> {
@@ -246,9 +255,12 @@ impl Archive {
                 if sizes[i] > max {
                     bail!("{name} is too large");
                 }
+                // Held to `max` while it is read too, as a broken header
+                // can say a file is smaller than its data is.
+                let options = rars::ArchiveReadOptions::with_optional_password(None).with_max_member_output_bytes(max);
                 let data = match volumes.as_slice() {
-                    [archive] => archive.read_member_at(i, None)?,
-                    set => rars::read_volume_member_at(set, i, None)?,
+                    [archive] => archive.read_member_at_with_options(i, options)?,
+                    set => rars::read_volume_member_at_with_options(set, i, options)?,
                 };
                 data.with_context(|| format!("{name} holds no data"))?
             }

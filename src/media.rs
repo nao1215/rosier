@@ -271,15 +271,24 @@ fn scan_with_metadata(
         match r {
             Ok(mut e) => {
                 // A set's size and time are its volumes', so one copied in
-                // or changed later is a change to the book.
-                for (_, md) in sets.get(&e.path).into_iter().flatten() {
-                    let Some((len, modified)) = md else { continue };
-                    e.size += len;
-                    if let Some(d) = modified.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                        && (d.as_secs(), d.subsec_nanos()) > (e.mtime, e.mtime_ns)
-                    {
-                        (e.mtime, e.mtime_ns) = (d.as_secs(), d.subsec_nanos());
+                // or changed later is a change to the book. The sizes and
+                // times of all of them go into the time's nanoseconds too,
+                // so a volume replaced by one of the same length and an
+                // older time is a change as well.
+                if let Some(stamps) = sets.get(&e.path) {
+                    for (_, md) in stamps {
+                        let Some((len, modified)) = md else { continue };
+                        e.size += len;
+                        if let Some(d) = modified.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                            && (d.as_secs(), d.subsec_nanos()) > (e.mtime, e.mtime_ns)
+                        {
+                            (e.mtime, e.mtime_ns) = (d.as_secs(), d.subsec_nanos());
+                        }
                     }
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    stamps.hash(&mut h);
+                    e.mtime_ns = ((u64::from(e.mtime_ns) ^ h.finish()) % 1_000_000_000) as u32;
                 }
                 entries.push(e);
             }

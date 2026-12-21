@@ -388,6 +388,68 @@ mod tests {
         assert_eq!(shown(&d.0), 1);
     }
 
+    /// A page read from a set gives no more than `max` bytes, even when
+    /// its header says it holds fewer than its data does (a broken set).
+    #[test]
+    fn a_set_page_reads_no_more_than_the_most_asked_for() {
+        let d = Dir::new("max");
+        let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
+        write(&d.0, &names, rar(rars::ArchiveVersion::Rar50, 4, true));
+        let mut a = crate::archive::Archive::open(&d.0.join(names[0])).unwrap();
+        let page = a.names()[0].clone();
+        a.forge_sizes(0);
+        assert!(a.read(&page, 1000).is_err(), "40,000 bytes are more than 1,000");
+    }
+
+    /// A book inside a set is read again when one of the set's volumes
+    /// changes, as the set is.
+    #[test]
+    fn a_book_inside_a_set_keeps_the_sets_volumes() {
+        let d = Dir::new("inner");
+        let mut zip = Vec::new();
+        {
+            let mut w = zip::ZipWriter::new(std::io::Cursor::new(&mut zip));
+            w.start_file("01.jpg", zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut w, &[1; 100]).unwrap();
+            w.finish().unwrap();
+        }
+        let mut b = rars::Builder::new(rars::ArchiveVersion::Rar50).store(true).volume_size(Some(60_000));
+        b.add_bytes(b"inner.cbz".to_vec(), zip, None, None).unwrap();
+        b.add_bytes(b"02.jpg".to_vec(), vec![2; 80_000], None, None).unwrap();
+        let volumes = b.build_volumes(None).unwrap();
+        let names: Vec<String> = (0..volumes.len()).map(|k| format!("story.part{}.rar", k + 1)).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        write(&d.0, &names, volumes);
+        let first = d.0.join(names[0]);
+        assert_eq!(crate::book::others_of(&first, Some("inner.cbz")).len(), names.len() - 1);
+    }
+
+    /// A later volume replaced by one of the same length, with a time older
+    /// than the first volume's, is still a change to the book.
+    #[test]
+    fn a_volume_replaced_with_the_same_length_is_a_change() {
+        let d = Dir::new("same");
+        let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
+        write(&d.0, &names, rar(rars::ArchiveVersion::Rar50, 4, true));
+        let stamp =
+            |d: &Path| crate::media::scan(d).entries.iter().map(|e| (e.size, e.mtime, e.mtime_ns)).collect::<Vec<_>>();
+        let before = stamp(&d.0);
+        // The same volume of a set with the same names and sizes, other bytes.
+        let mut b = rars::Builder::new(rars::ArchiveVersion::Rar50).store(true).volume_size(Some(60_000));
+        for k in 0..4 {
+            b.add_bytes(format!("{k:02}.jpg").into_bytes(), vec![k as u8 + 100; 40_000], None, None).unwrap();
+        }
+        let other = b.build_volumes(None).unwrap().swap_remove(1);
+        let second = d.0.join(names[1]);
+        assert_eq!(other.len() as u64, std::fs::metadata(&second).unwrap().len(), "the same length");
+        let old = std::fs::metadata(&second).unwrap().modified().unwrap() - std::time::Duration::from_secs(3600);
+        std::fs::write(&second, other).unwrap();
+        std::fs::File::options().write(true).open(&second).unwrap().set_modified(old).unwrap();
+        let after = stamp(&d.0);
+        assert_eq!(after.len(), 1, "still one book");
+        assert_ne!(after, before);
+    }
+
     fn a_read(book: &Path, page: &str) -> bool {
         crate::archive::Archive::open(book).unwrap().read(page, u64::MAX).is_ok()
     }
