@@ -75,10 +75,10 @@ scenarios:
       # Sorted by size, larger tiles, the sidebar hidden.
       - click: [1076, 772]
       - wheel: [640, 400, -1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, -1]
-        mods: [ctrl]
-      - key: ctrl-b
+        mods: [cmdorctrl]
+      - key: cmdorctrl-b
       - wait: {delay: 1500ms}
       - shot: before-restart
       - restart: {}

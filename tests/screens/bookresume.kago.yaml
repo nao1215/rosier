@@ -138,13 +138,13 @@ scenarios:
       # A narrow column: the last page is shorter than the pane, so at the
       # end the row before it is still at the top.
       - wheel: [640, 400, 1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, 1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, 1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, 1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: pagedown
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

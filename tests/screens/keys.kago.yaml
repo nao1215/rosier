@@ -78,12 +78,12 @@ scenarios:
       - wait: {delay: 2s}
       - shot: home
       # Ctrl+3 rates the picture, Ctrl+0 takes the stars away.
-      - key: ctrl-3
+      - key: cmdorctrl-3
       - move: [645, 405]
       - move: [640, 400]
       - wait: {delay: 2s}
       - shot: rated
-      - key: ctrl-0
+      - key: cmdorctrl-0
       - move: [645, 405]
       - move: [640, 400]
       - wait: {delay: 2s}
@@ -152,15 +152,15 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vertical
       # Ctrl+= widens the column, Ctrl+- narrows it.
-      - key: ctrl-=
-      - key: ctrl-=
+      - key: cmdorctrl-=
+      - key: cmdorctrl-=
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: wider
-      - key: ctrl-minus
-      - key: ctrl-minus
-      - key: ctrl-minus
-      - key: ctrl-minus
+      - key: cmdorctrl-minus
+      - key: cmdorctrl-minus
+      - key: cmdorctrl-minus
+      - key: cmdorctrl-minus
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: narrower
@@ -208,7 +208,7 @@ scenarios:
       - key: question
       - key: right
       - key: f
-      - key: ctrl-3
+      - key: cmdorctrl-3
       - shot: help-open
       # Esc closes the sheet: still 3/14, no heart, no stars.
       - key: esc
