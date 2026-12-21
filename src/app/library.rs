@@ -19,7 +19,7 @@ impl Rosier {
         // The file waiting to open goes in first, so it shows without
         // waiting for the scan of its folder.
         let file = self.open_when_found.as_ref().map(|(f, _)| f.clone());
-        let looked_at = self.visit.clone();
+        let looked = self.looked.clone();
         self.indexing = true;
         // A picture waiting to open shows before the rest of the library is
         // read: in a library of a few hundred thousand files that read takes
@@ -34,26 +34,38 @@ impl Rosier {
                 // A file no library folder holds is only looked at, with
                 // the rest of its folder.
                 let held = |f: &std::path::Path, sources: &[db::Source]| sources.iter().any(|s| f.starts_with(&s.path));
-                let mut visit = None;
+                let mut looked = looked;
                 if let Some(f) = &file {
                     let sources = db::sources(&conn)?;
                     if held(f, &sources) {
                         db::add_file(&conn, f)?;
                         if let Some(e) = db::visible_item(&conn, f)?.filter(|e| e.kind == Kind::Image) {
                             let index = Index::build(&sources, vec![e]);
-                            let _ = first_tx.send((sources, index, db::favorites(&conn)?, db::excluded(&conn)?)).await;
+                            let early = (sources, index, db::favorites(&conn)?, db::excluded(&conn)?, None);
+                            let _ = first_tx.send(early).await;
                         }
-                    } else if let Some(dir) = f.parent() {
-                        let entries = crate::library::visit_entries(crate::media::scan_folder(dir).entries);
-                        let index = Index::build(&sources, entries.clone());
-                        let _ = first_tx.send((sources, index, db::favorites(&conn)?, db::excluded(&conn)?)).await;
-                        visit = Some((dir.to_path_buf(), std::sync::Arc::new(entries)));
+                    } else if let Some(dir) = f.parent().filter(|d| !looked.has(d)) {
+                        let mut files = crate::media::scan_folder(dir).entries;
+                        // The file asked for, even if the folder's list
+                        // missed it (a folder that cannot be listed).
+                        if !files.iter().any(|e| e.path == *f)
+                            && let Some(e) = crate::media::entry(f.clone(), || std::fs::metadata(f).ok())
+                        {
+                            let at = files.partition_point(|x| crate::media::natural_cmp(&x.path, f).is_lt());
+                            files.insert(at, e);
+                        }
+                        if !files.is_empty() {
+                            looked = looked.with(dir.to_path_buf(), crate::library::visit_entries(files));
+                            let index = Index::build(&sources, looked.entries().to_vec());
+                            let early =
+                                (sources, index, db::favorites(&conn)?, db::excluded(&conn)?, Some(looked.clone()));
+                            let _ = first_tx.send(early).await;
+                        }
                     }
                 }
                 drop(first_tx);
                 let sources = db::sources(&conn)?;
-                let looking = visit.as_ref().or(looked_at.as_ref()).map_or(&[][..], |(_, v)| v.as_slice());
-                let items = crate::library::with_visit(db::visible_items(&conn)?, looking);
+                let items = crate::library::with_visit(db::visible_items(&conn)?, looked.entries());
                 let index = Index::build(&sources, items);
                 let watch = db::watch(&conn)?;
                 let heat = db::heat(&conn)?;
@@ -79,11 +91,16 @@ impl Rosier {
                     shifts,
                     bookmarks,
                 };
-                Ok::<_, anyhow::Error>((snapshot, visit))
+                Ok::<_, anyhow::Error>((snapshot, looked))
             });
             // Closed without a message when there is no such picture.
-            if let Ok((sources, index, favs, excluded)) = first_rx.recv().await {
+            if let Ok((sources, index, favs, excluded, looked)) = first_rx.recv().await {
                 let _ = this.update(cx, |this, cx| {
+                    // Known at once, so a rescan that ends before this read
+                    // does not drop the folder's files (see `rescan`).
+                    if let Some(looked) = looked {
+                        this.looked = this.looked.union(&looked);
+                    }
                     // Not while a pane shows something (a picture dropped on
                     // the second pane): with only the picture in the
                     // library, the other panes would lose what they show.
@@ -97,12 +114,20 @@ impl Rosier {
                 let first = !std::mem::replace(&mut this.loaded, true);
                 this.indexing = false;
                 match read {
-                    Ok((snapshot, visit)) => {
-                        if visit.is_some() {
-                            this.visit = visit;
-                            this.visit_gen += 1;
+                    Ok((mut snapshot, looked)) => {
+                        // Another file was opened from outside while this
+                        // read ran. Its folder's files go in too, or a pane
+                        // showing one would lose it.
+                        if !looked.covers(&this.looked) {
+                            let all = this.looked.union(&looked);
+                            let items = std::mem::take(&mut snapshot.index).into_entries();
+                            snapshot.index =
+                                Index::build(&snapshot.sources, crate::library::with_visit(items, all.entries()));
                         }
-                        if first && snapshot.sources.is_empty() && this.visit.is_none() {
+                        this.looked = this.looked.union(&looked);
+                        // With nothing in the library and no file opened, the
+                        // first screen shows.
+                        if first && snapshot.sources.is_empty() && this.screen != Screen::Split {
                             this.screen = Screen::Onboarding;
                             this.restore = None;
                         }
@@ -136,7 +161,8 @@ impl Rosier {
         // The status bar says folders are being checked (it may be a while).
         cx.notify();
         let (db_path, sources, stale) = (self.db_path.clone(), self.lib.sources.clone(), self.index_stale);
-        let (looked_at, visit_gen) = (self.visit.as_ref().map(|(_, v)| v.clone()), self.visit_gen);
+        let looked = self.looked.clone();
+        let looked_bg = looked.clone();
         let scanned: Vec<(i64, PathBuf)> = sources.iter().map(|s| (s.id, s.path.clone())).collect();
         let watch_ready = self.watch.as_ref().map(watch::Watch::ready);
         let away = self.watch.as_ref().map(watch::Watch::away);
@@ -173,8 +199,13 @@ impl Rosier {
                     let index = if total.is_empty() && !stale {
                         None
                     } else {
-                        let looking = looked_at.as_ref().map_or(&[][..], |v| v.as_slice());
-                        Some(Index::build(&sources, crate::library::with_visit(db::visible_items(&conn)?, looking)))
+                        // A folder looked at that a library folder holds now
+                        // was read by this scan, so its files are the library's.
+                        let looking = looked_bg.without_held(&sources);
+                        Some(Index::build(
+                            &sources,
+                            crate::library::with_visit(db::visible_items(&conn)?, looking.entries()),
+                        ))
                     };
                     Ok::<_, anyhow::Error>((total, index, issues))
                 })
@@ -259,7 +290,7 @@ impl Rosier {
                                 .all(|(s, (id, path))| s.id == *id && s.path == *path);
                         // A file was opened from outside while this ran. This
                         // list lacks its folder, and the next one has it.
-                        if visit_gen != this.visit_gen {
+                        if !looked.covers(&this.looked) {
                             this.index_stale = true;
                             this.rescan_again = true;
                         } else if let Some(index) = index {
@@ -267,6 +298,11 @@ impl Rosier {
                                 this.index_stale = true;
                             } else {
                                 this.index_stale = false;
+                                let held: Vec<db::Source> = scanned
+                                    .iter()
+                                    .map(|(id, path)| db::Source { id: *id, path: path.clone() })
+                                    .collect();
+                                this.looked = this.looked.without_held(&held);
                                 this.replace_library(|lib| lib.set_index(index), cx);
                             }
                         }

@@ -299,6 +299,83 @@ fn a_file_outside_the_library_is_looked_at_without_joining_it(cx: &mut TestAppCo
     assert!(shown.id > 0, "and it is the library's file now");
 }
 
+/// Files from two folders outside the library are dropped on two panes.
+/// Each pane keeps its own, and stars given to one stay when the library reads
+/// itself again (a folder added meanwhile).
+#[gpui::test]
+fn two_folders_looked_at_stay_side_by_side(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (a, b) = (h._dir.0.join("A/one.png"), h._dir.0.join("B/two.png"));
+    picture(&a, 20, 20, 1);
+    picture(&b, 20, 20, 2);
+    let shown = |r: &Rosier, ix: usize| r.panes[ix].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&a), None, cx));
+    assert!(h.wait_frame(0));
+    h.keys("2");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&b), Some(1), cx));
+    assert!(h.wait_frame(1));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert_eq!(h.read(|r| shown(r, 0)), Some(a.canonicalize().unwrap()), "pane 1 keeps the first folder's file");
+    assert_eq!(h.read(|r| shown(r, 1)), Some(b.canonicalize().unwrap()));
+    h.update(|r, cx| {
+        let i = r.panes[0].current().unwrap();
+        r.set_rating(i, 4, cx);
+    });
+    let other = h._dir.0.join("More");
+    picture(&other.join("x.png"), 20, 20, 3);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&other), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    assert_eq!(h.read(|r| shown(r, 0)), Some(a.canonicalize().unwrap()));
+    assert_eq!(h.read(|r| r.panes[0].current().map(|i| r.lib.rating(i))), Some(4), "its stars stay while rosier runs");
+}
+
+/// rosier started on a file from outside the library, after a run that
+/// left a library photo open. The next ordinary start opens that photo
+/// again, as if the file had never been looked at.
+#[gpui::test]
+fn a_file_looked_at_leaves_the_session_before_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let photo = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    let h = h.restart(cx);
+    let Harness { cx: mut old, _dir: dir, .. } = h;
+    old.update(|window, _| window.remove_window());
+    let outside = dir.0.join("Downloads/dl.png");
+    picture(&outside, 20, 20, 1);
+    let mut h = Harness::open_in(cx, dir, vec![outside]);
+    assert!(h.wait_frame(0));
+    let mut h = h.restart(cx);
+    assert!(h.wait_frame(0), "the library photo opens again");
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(photo));
+}
+
+/// A folder is looked at, then added to the library and scanned. Its files
+/// are the library's only, so one deleted afterwards is gone from the
+/// lists, not kept by the copy made when it was looked at.
+#[gpui::test]
+fn a_folder_looked_at_and_added_leaves_no_copy(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let trip = h._dir.0.join("Trip");
+    picture(&trip.join("Day/a.png"), 20, 20, 1);
+    let file = trip.join("Day/a.png");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&trip), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    let canon = file.canonicalize().unwrap();
+    std::fs::remove_file(&file).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let gone = h.wait_for(|r| (!r.indexing && r.lib.find(&canon).is_none()).then_some(()));
+    let left: Vec<i64> =
+        h.read(|r| r.lib.entries.iter().filter(|e| e.path.ends_with("Day/a.png")).map(|e| e.id).collect());
+    assert!(gone.is_some(), "the deleted file is still listed: {left:?}");
+}
+
 #[gpui::test]
 fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
