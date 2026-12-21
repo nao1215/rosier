@@ -191,7 +191,8 @@ fn read_and_keep<T>(
         .collect();
     if let Ok(conn) = db::open(db_path) {
         let _ = conn.execute_batch("BEGIN");
-        for (e, v) in &values {
+        // A file only looked at has no row to keep it in.
+        for (e, v) in values.iter().filter(|(e, _)| crate::library::kept(e.id)) {
             let _ = keep(&conn, e, v);
         }
         let _ = conn.execute_batch("COMMIT");
@@ -474,6 +475,14 @@ pub struct Rosier {
     session_files_gone: bool,
     /// A dropped file outside the library: opened once its folder is read.
     open_when_found: Option<(PathBuf, usize)>,
+    /// The folder of a file opened from outside the library, and its files
+    /// (without its subfolders), to step through while rosier runs. They
+    /// are not the library's, and rosier does not list, watch or save them
+    /// (`library::with_visit`).
+    pub(crate) visit: Option<(PathBuf, Arc<Vec<Entry>>)>,
+    /// Counts the changes of `visit`. A rescan begun before a change lacks
+    /// the new folder's files.
+    visit_gen: u64,
     /// The command line's picture, decoding since startup (see `Early`).
     pub(crate) early: Option<crate::viewer::Early>,
     /// The session as last written, so it is written only when it changes.
@@ -669,6 +678,8 @@ impl Rosier {
             restore: None,
             session_files_gone: false,
             open_when_found: None,
+            visit: None,
+            visit_gen: 0,
             early,
             saved_session: String::new(),
             ticks: 0,
@@ -703,9 +714,10 @@ impl Rosier {
             .iter()
             .find(|p| p.is_file() && crate::media::kind_of(p).is_some())
             .map(|f| crate::media::canonical_or_original(f));
-        let mut folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
+        // Its folder is only looked at, unless the library holds it already
+        // (see `load_library`).
+        let folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
         if let Some(f) = file {
-            folders.extend(f.parent().map(PathBuf::from));
             this.restore = None;
             this.open_when_found = Some((f, 0));
         }
@@ -719,7 +731,10 @@ impl Rosier {
             .panes
             .iter()
             .map(|p| {
-                if p.opened_private {
+                // Nor a file only looked at, so the next start has no trace of it.
+                let looked_at =
+                    p.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| !crate::library::kept(e.id));
+                if p.opened_private || looked_at {
                     return None;
                 }
                 Some(PaneState {
@@ -1390,7 +1405,7 @@ impl Rosier {
                     }
                     if let Some(c) = &conn {
                         let _ = c.execute_batch("BEGIN");
-                        for (e, d) in &batch {
+                        for (e, d) in batch.iter().filter(|(e, _)| crate::library::kept(e.id)) {
                             if let Some(d) = d {
                                 let _ = db::set_duration_if_unchanged(c, e.id, *d, e.size, e.mtime);
                             }
@@ -1708,8 +1723,9 @@ impl Rosier {
 
     /// Files or folders dropped on the window, or on pane `pane`. A folder
     /// is shown in the library (added first if it is new); a picture or
-    /// video plays, in `pane` or the focused one, its folder added first
-    /// when it is not in the library yet.
+    /// video plays, in `pane` or the focused one. One from outside the
+    /// library plays with its folder, which is only looked at (see
+    /// `visit`).
     pub(crate) fn dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, cx: &mut Context<Self>) {
         // Sources and files are kept by their canonical path (/private/var
         // on macOS, \\?\C:\ on Windows), so dropped ones are looked up the
@@ -1730,15 +1746,14 @@ impl Rosier {
         let dirs: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
         let file = paths.iter().find(|p| p.is_file() && crate::media::kind_of(p).is_some());
         let covered = |p: &std::path::Path| self.lib.sources.iter().any(|s| p.starts_with(&s.path));
-        let mut add: Vec<PathBuf> = dirs.iter().filter(|d| !covered(d)).cloned().collect();
+        let add: Vec<PathBuf> = dirs.iter().filter(|d| !covered(d)).cloned().collect();
+        let mut look = false;
         if let Some(f) = file {
             let ix = pane.unwrap_or(self.focused);
             match self.lib.find(f) {
                 Some(i) => self.play_file(ix, i, cx),
                 None => {
-                    if let Some(dir) = f.parent().filter(|d| !covered(d)) {
-                        add.push(dir.to_path_buf());
-                    }
+                    look = !covered(f);
                     self.open_when_found = Some((f.clone(), ix));
                 }
             }
@@ -1762,7 +1777,7 @@ impl Rosier {
             let temporary: Vec<PathBuf> = add.iter().filter(|d| !holds_source(d)).cloned().collect();
             self.private_sources.extend(temporary);
         }
-        if !add.is_empty() {
+        if !add.is_empty() || look {
             self.load_library(add, cx);
         }
         cx.notify();
@@ -2191,8 +2206,21 @@ impl Rosier {
         .detach();
     }
 
+    /// Saves `mark`, unless it is about a file or folder only looked at
+    /// (opened from outside the library), which leaves nothing behind.
     pub(crate) fn save(&self, mark: Mark) {
-        let _ = self.marks.try_send(mark);
+        let held = |p: &std::path::Path| self.lib.sources.iter().any(|s| p.starts_with(&s.path));
+        let keep = match &mark {
+            Mark::Rating(id, _)
+            | Mark::Favorite(id, _)
+            | Mark::Hidden(id, _)
+            | Mark::Watch(id, _)
+            | Mark::Heat(id, _) => crate::library::kept(*id),
+            Mark::Turn(p, _) | Mark::Bookmarks(p, _) | Mark::Shift(p, _) | Mark::Layout(p, _) => held(p),
+        };
+        if keep {
+            let _ = self.marks.try_send(mark);
+        }
     }
 
     pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -3209,7 +3237,9 @@ impl Rosier {
                 self.scroll_keep = None;
             }
         }
-        self.screen = Screen::Browse;
+        // Back from a file looked at with nothing in the library yet, the
+        // first screen shows, to add folders.
+        self.screen = if self.loaded && self.lib.sources.is_empty() { Screen::Onboarding } else { Screen::Browse };
         self.bar_hover = None;
         cx.notify();
     }

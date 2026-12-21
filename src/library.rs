@@ -214,6 +214,51 @@ impl Index {
     }
 }
 
+/// The files of a folder looked at from outside the library (a file opened
+/// from the file manager, or dropped on the window), put in with the
+/// library's `items` in path order. They take negative ids, which no row of
+/// the database has, so nothing about them is saved and the library's own
+/// lists leave them out. A file the library has too is the library's, so a
+/// folder looked at and then added keeps its place in the viewer, before
+/// and after the scan that takes its files in.
+pub fn with_visit(items: Vec<Entry>, visit: &[Entry]) -> Vec<Entry> {
+    if visit.is_empty() {
+        return items;
+    }
+    let mut out = Vec::with_capacity(items.len() + visit.len());
+    let mut extra = visit.iter().peekable();
+    let mut items = items.into_iter().peekable();
+    while let Some(v) = extra.peek() {
+        match items.peek().map(|e| media::natural_cmp(&e.path, &v.path)) {
+            Some(std::cmp::Ordering::Less) => out.extend(items.next()),
+            Some(std::cmp::Ordering::Equal) => {
+                out.extend(items.next());
+                extra.next();
+            }
+            _ => out.extend(extra.next().cloned()),
+        }
+    }
+    out.extend(items);
+    out
+}
+
+/// Gives the files of a folder looked at their ids (see `with_visit`).
+/// Each new one is below every id given before, so stars or a place noted
+/// for one file in memory never pass to another.
+pub fn visit_entries(mut entries: Vec<Entry>) -> Vec<Entry> {
+    static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
+    for e in &mut entries {
+        e.id = NEXT.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    entries
+}
+
+/// Whether item `id` is one of the library's, not of a folder only looked
+/// at (see `with_visit`).
+pub fn kept(id: i64) -> bool {
+    id >= 0
+}
+
 /// Files per source, and every folder under each with the files it and its
 /// subfolders hold. A folder that holds only folders gets a row too.
 fn sidebar(
@@ -601,7 +646,11 @@ impl Library {
     }
 
     fn favorite_iter(&self) -> impl Iterator<Item = usize> + '_ {
-        self.favorites.iter().filter_map(|id| self.id_index.get(id).copied()).filter(|&i| self.listed(i))
+        self.favorites
+            .iter()
+            .filter(|&&id| kept(id))
+            .filter_map(|id| self.id_index.get(id).copied())
+            .filter(|&i| self.listed(i))
     }
 
     /// Entry `i`'s stars, 0 when it has none.
@@ -632,7 +681,7 @@ impl Library {
     fn rated_iter(&self) -> impl Iterator<Item = usize> + '_ {
         self.ratings
             .iter()
-            .filter(|&(_, &s)| s >= RATED_MIN)
+            .filter(|&(&id, &s)| s >= RATED_MIN && kept(id))
             .filter_map(|(id, _)| self.id_index.get(id).copied())
             .filter(|&i| self.listed(i))
     }
@@ -824,7 +873,7 @@ impl Library {
     fn continue_iter(&self) -> impl Iterator<Item = (i64, usize)> + '_ {
         self.watch
             .iter()
-            .filter(|(_, w)| w.position > 0.0)
+            .filter(|&(&id, w)| w.position > 0.0 && kept(id))
             .filter_map(|(id, w)| Some((w.at, *self.id_index.get(id)?)))
             .filter(|&(_, i)| self.listed(i))
     }
@@ -842,7 +891,7 @@ impl Library {
     ) -> Vec<usize> {
         let e = &self.entries;
         let mut shown: Vec<usize> = match scope {
-            Scope::All => (0..e.len()).filter(|&i| self.listed(i)).collect(),
+            Scope::All => (0..e.len()).filter(|&i| kept(e[i].id) && self.listed(i)).collect(),
             Scope::Favorites => self.favorite_entries(),
             Scope::Rated => self.rated_entries(),
             Scope::Continue => self.continue_entries(),
@@ -856,8 +905,13 @@ impl Library {
             Scope::Folder(p) => self.own_files(p),
             // Shown again from here: it stays in the list until it changes.
             Scope::Hidden => {
-                let mut v: Vec<usize> =
-                    self.hidden.iter().chain(&self.lingering).filter_map(|id| self.id_index.get(id).copied()).collect();
+                let mut v: Vec<usize> = self
+                    .hidden
+                    .iter()
+                    .chain(&self.lingering)
+                    .filter(|&&id| kept(id))
+                    .filter_map(|id| self.id_index.get(id).copied())
+                    .collect();
                 v.sort_unstable();
                 v.dedup();
                 v
@@ -921,6 +975,42 @@ pub(crate) mod tests {
 
     pub fn entry(id: i64, path: &str, kind: Kind, size: u64, mtime: u64) -> Entry {
         Entry { id, path: PathBuf::from(path), kind, size, mtime, mtime_ns: 0 }
+    }
+
+    #[test]
+    fn a_folder_looked_at_goes_in_path_order_and_stays_out_of_the_library_lists() {
+        let items = vec![entry(1, "/a/1.jpg", Kind::Image, 1, 1), entry(2, "/c/1.jpg", Kind::Image, 1, 1)];
+        let visit = visit_entries(vec![
+            entry(0, "/b/1.jpg", Kind::Image, 1, 1),
+            entry(0, "/b/10.jpg", Kind::Image, 1, 1),
+            entry(0, "/b/2.jpg", Kind::Image, 1, 1),
+        ]);
+        let visit: Vec<Entry> = {
+            let mut v = visit;
+            v.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
+            v
+        };
+        let merged = with_visit(items.clone(), &visit);
+        let paths: Vec<&str> = merged.iter().map(|e| e.path.to_str().unwrap()).collect();
+        assert_eq!(paths, ["/a/1.jpg", "/b/1.jpg", "/b/2.jpg", "/b/10.jpg", "/c/1.jpg"]);
+        assert!(visit.iter().all(|e| !kept(e.id)));
+        let sources = vec![Source { id: 1, path: PathBuf::from("/a") }, Source { id: 2, path: PathBuf::from("/c") }];
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, merged), vec![], vec![]);
+        let all = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Name, None);
+        assert_eq!(all.len(), 2, "the library lists its own files only");
+        let folder = lib.shown(&Scope::Folder("/b".into()), Subfolders::Included, KindFilter::All, SortBy::Name, None);
+        assert_eq!(folder.len(), 3, "the folder looked at goes through its files");
+        let b = lib.find(Path::new("/b/2.jpg")).unwrap();
+        lib.set_rating(b, 5);
+        assert!(lib.shown(&Scope::Rated, Subfolders::Included, KindFilter::All, SortBy::Name, None).is_empty());
+        // The same file in the library and in the folder looked at (a folder
+        // added after it was opened) is the library's.
+        let mut items = items;
+        items.insert(1, entry(3, "/b/2.jpg", Kind::Image, 1, 1));
+        let merged = with_visit(items, &visit);
+        assert_eq!(merged.len(), 5);
+        assert_eq!(merged.iter().find(|e| e.path == Path::new("/b/2.jpg")).map(|e| e.id), Some(3));
     }
 
     #[test]
