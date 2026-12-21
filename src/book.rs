@@ -400,12 +400,17 @@ fn read_text(z: &mut Archive, name: &str) -> Option<String> {
     String::from_utf8(z.read(name, 4 << 20).ok()?).ok()
 }
 
+/// The package document's path in the archive, as container.xml names it.
+fn package_path(full_path: &str) -> String {
+    percent_decode(full_path)
+}
+
 /// For an EPUB, its pictures in spine order: each spine document's first
 /// picture, or the document itself when the spine lists pictures. None for
 /// archives that are not EPUBs.
 fn epub_order(z: &mut Archive, names: &[String]) -> Option<Vec<String>> {
     let container = read_text(z, "META-INF/container.xml")?;
-    let opf_path = tags(&container, "rootfile").find_map(|t| attr(t, "full-path"))?;
+    let opf_path = package_path(&tags(&container, "rootfile").find_map(|t| attr(t, "full-path"))?);
     let opf = read_text(z, &opf_path)?;
     let base = opf_path.rsplit_once('/').map_or("", |(d, _)| d);
     // id -> href from the manifest.
@@ -475,13 +480,34 @@ fn attr(tag: &str, name: &str) -> Option<String> {
 }
 
 fn unescape(s: &str) -> String {
-    s.replace("&amp;", "&").replace("%20", " ")
+    s.replace("&amp;", "&")
+}
+
+/// A URL path with its percent-escapes ("%20", "caf%C3%A9") decoded. A "%"
+/// not followed by two hex digits stays as it is.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        if b[i] == b'%'
+            && let (Some(h), Some(l)) = (b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
 }
 
 /// `href` relative to the folder `dir` inside the archive, with "./" and
 /// "../" resolved.
 fn join(dir: &str, href: &str) -> String {
-    let href = href.split('#').next().unwrap_or(href);
+    let href = percent_decode(href.split('#').next().unwrap_or(href));
     let mut parts: Vec<&str> = if dir.is_empty() { Vec::new() } else { dir.split('/').collect() };
     for p in href.split('/') {
         match p {
@@ -650,6 +676,32 @@ impl Layout {
     }
 }
 
+/// The most pixels a spread joined from pages may have (256 MB of BGRA).
+const MAX_JOINED_PIXELS: u64 = 64 << 20;
+
+/// Width and height of pages of `sizes` joined side by side at a common
+/// height. That is the tallest page's, or less when the spread would pass
+/// `MAX_JOINED_PIXELS` (a long banner beside a tall page).
+fn joined_size(sizes: &[(u32, u32)]) -> (u32, u32) {
+    let tallest = sizes.iter().map(|s| s.1).max().unwrap_or(1).max(1);
+    // Width per pixel of height, summed over the pages.
+    let ratio: f64 = sizes.iter().map(|&(pw, ph)| f64::from(pw) / f64::from(ph.max(1))).sum::<f64>().max(1e-9);
+    let fits = (MAX_JOINED_PIXELS as f64 / ratio).sqrt().floor() as u32;
+    let width_at = |h: u32| {
+        sizes
+            .iter()
+            .map(|&(pw, ph)| ((u64::from(pw) * u64::from(h)) / u64::from(ph.max(1))).clamp(1, u64::from(u32::MAX)))
+            .sum::<u64>()
+    };
+    // Each page is at least a pixel wide, which the ratio leaves out, so
+    // the height comes down until the rounded widths fit too.
+    let mut h = tallest.min(fits.max(1));
+    while h > 1 && width_at(h) * u64::from(h) > MAX_JOINED_PIXELS {
+        h -= 1;
+    }
+    (width_at(h).min(u64::from(u32::MAX)) as u32, h)
+}
+
 /// Puts `pages` side by side at a common height, in reading order: left to
 /// right, or right to left when `rtl`.
 pub fn join_pages(mut pages: Vec<crate::pixels::Bgra>, rtl: bool) -> crate::pixels::Bgra {
@@ -659,7 +711,8 @@ pub fn join_pages(mut pages: Vec<crate::pixels::Bgra>, rtl: bool) -> crate::pixe
     if rtl {
         pages.reverse();
     }
-    let h = pages.iter().map(|p| p.height).max().unwrap_or(1).max(1);
+    let sizes: Vec<(u32, u32)> = pages.iter().map(|p| (p.width, p.height)).collect();
+    let h = joined_size(&sizes).1;
     // Scale each page to the common height.
     let pages: Vec<crate::pixels::Bgra> = pages
         .into_iter()
@@ -672,7 +725,7 @@ pub fn join_pages(mut pages: Vec<crate::pixels::Bgra>, rtl: bool) -> crate::pixe
         })
         .collect();
     let w: u32 = pages.iter().map(|p| p.width).sum();
-    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    let mut pixels = vec![0u8; w as usize * h as usize * 4];
     let mut x0 = 0usize;
     for p in &pages {
         let (pw, ph) = (p.width as usize, p.height as usize);
@@ -1425,6 +1478,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_wide_page_beside_a_tall_one_is_joined_within_the_pixel_budget() {
+        // A 3600x200 banner beside a 4000x8000 portrait, at the portrait's
+        // height, would be 148000 pixels wide, over a billion pixels.
+        let (w, h) = joined_size(&[(3600, 200), (4000, 8000)]);
+        assert!(u64::from(w) * u64::from(h) <= MAX_JOINED_PIXELS, "{w}x{h}");
+        assert!(h > 0 && w > 0);
+        // Rounded widths still fit (a 1-pixel page is kept 1 pixel wide).
+        let (w, h) = joined_size(&[(685, 1), (1, 2160)]);
+        assert!(u64::from(w) * u64::from(h) <= MAX_JOINED_PIXELS, "{w}x{h}");
+        // Pages that fit are joined at the tallest one's height.
+        assert_eq!(joined_size(&[(2, 4), (1, 2)]), (4, 4));
+    }
+
+    #[test]
     fn joined_pages_share_a_height_and_read_right_to_left() {
         let page = |w, h, v| crate::pixels::Bgra { width: w, height: h, pixels: vec![v; (w * h * 4) as usize] };
         let j = join_pages(vec![page(2, 4, 10), page(1, 2, 200)], true);
@@ -1441,6 +1508,12 @@ pub(crate) mod tests {
         assert_eq!(attr(r#" id="a" href="b c.jpg""#, "href").as_deref(), Some("b c.jpg"));
         assert_eq!(attr(r#" xlink:href='x.jpg'"#, "href"), None, "href inside xlink:href is not href");
         assert_eq!(join("OEBPS/xhtml", "../img/a.jpg#frag"), "OEBPS/img/a.jpg");
+        // References are URLs, so a name in another script comes percent-encoded.
+        assert_eq!(join("img", "caf%C3%A9.jpg"), "img/café.jpg");
+        assert_eq!(join("img", "%E7%AC%AC1%E8%A9%B1.jpg"), "img/第1話.jpg");
+        assert_eq!(join("", "100%.jpg"), "100%.jpg", "a lone % stays");
+        // The package's own path in container.xml is a URL too.
+        assert_eq!(package_path("My%20Book/package.opf"), "My Book/package.opf");
         assert_eq!(tags("<item a/><itemref b/>", "item").count(), 1);
     }
 }

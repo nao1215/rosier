@@ -22,6 +22,25 @@ pub fn load(turns: HashMap<PathBuf, u8>) {
     }
 }
 
+/// Forgets the turn of the picture at `path` (a new file under its name).
+pub fn forget(path: &Path) {
+    if let Ok(mut t) = TURNS.write()
+        && let Some(map) = t.as_mut()
+    {
+        map.remove(path);
+    }
+}
+
+/// Moves the turn of the picture at `from` to `to` (renamed).
+pub fn rename(from: &Path, to: &Path) {
+    if let Ok(mut t) = TURNS.write()
+        && let Some(map) = t.as_mut()
+        && let Some(q) = map.remove(from)
+    {
+        map.insert(to.to_path_buf(), q);
+    }
+}
+
 /// Turns the picture at `path` `quarters` more clockwise (3 for one back);
 /// returns its new turn.
 pub fn turn(path: &Path, quarters: u8) -> u8 {

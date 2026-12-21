@@ -103,6 +103,9 @@ impl Render for PipView {
                         .frame
                         .iter()
                         .map(|f| {
+                            // Drawn here, as the main window's pane would
+                            // say, so the next video frame may go up.
+                            p.frame_drawn.set(true);
                             let sz = f.size(0);
                             let (x, y, dw, dh) =
                                 pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, pw, ph);

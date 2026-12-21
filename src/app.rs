@@ -1307,7 +1307,10 @@ impl Rosier {
             if still_dropped(&mut self.dropped_places, self.lib.entries.get(i).map(|e| e.id), pos) {
                 continue;
             }
+            // Not a file written over while the old one plays on (see
+            // `plays_listed`), whose place is the old video's.
             if pos > 0.5
+                && plays_listed(&self.lib, p, i)
                 && let Some((id, w)) = self.lib.record(i, pos, dur, now)
             {
                 self.watch_unsaved.insert(id, w);
@@ -1758,7 +1761,12 @@ impl Rosier {
         let dirs: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
         let file = paths.iter().find(|p| p.is_file() && crate::media::kind_of(p).is_some());
         let covered = |p: &std::path::Path| self.lib.sources.iter().any(|s| p.starts_with(&s.path));
-        let add: Vec<PathBuf> = dirs.iter().filter(|d| !covered(d)).cloned().collect();
+        // In private mode not a folder that holds a library folder. Adding
+        // it would take that folder's files over, and the parent would stay
+        // in the library for good. It is shown as far as the library has it.
+        let holds_source = |d: &std::path::Path| self.lib.sources.iter().any(|s| s.path.starts_with(d));
+        let add: Vec<PathBuf> =
+            dirs.iter().filter(|d| !covered(d) && !(self.private && holds_source(d))).cloned().collect();
         let mut look = false;
         if let Some(f) = file {
             let ix = pane.unwrap_or(self.focused);
@@ -1779,15 +1787,9 @@ impl Rosier {
             self.set_scope(Scope::Folder(dir.clone()), cx);
         }
         // In private mode a drop leaves no trace: what it added to the
-        // library is forgotten when rosier quits. Not a folder that holds a
-        // source already, which takes that source's files over with their
-        // stars and favourites.
+        // library is forgotten when rosier quits.
         if self.private {
-            let holds_source = |d: &std::path::Path| {
-                self.lib.sources.iter().any(|s| s.path.starts_with(crate::media::canonical_or_original(d)))
-            };
-            let temporary: Vec<PathBuf> = add.iter().filter(|d| !holds_source(d)).cloned().collect();
-            self.private_sources.extend(temporary);
+            self.private_sources.extend(add.iter().cloned());
         }
         if !add.is_empty() || look {
             self.load_library(add, cx);
@@ -2063,10 +2065,14 @@ impl Rosier {
 
     /// Forgets a source folder (the files on disk are untouched).
     pub(crate) fn remove_source(&mut self, id: i64, cx: &mut Context<Self>) {
-        if let Some(src) = self.lib.sources.iter().find(|s| s.id == id)
-            && matches!(&self.scope, Scope::Folder(p) if p.starts_with(&src.path))
-        {
-            self.scope = Scope::All;
+        if let Some(src) = self.lib.sources.iter().find(|s| s.id == id) {
+            if matches!(&self.scope, Scope::Folder(p) if p.starts_with(&src.path)) {
+                self.scope = Scope::All;
+            }
+            // Gone already, so quitting must not take away the folder if it
+            // is added again outside private mode.
+            let path = src.path.clone();
+            self.private_sources.retain(|d| *d != path);
         }
         self.change_db(move |conn| db::remove_source(conn, id), cx);
     }
@@ -2566,6 +2572,11 @@ impl Rosier {
     }
 
     fn play(&mut self, ix: usize, i: usize, from_outside: bool, cx: &mut Context<Self>) {
+        // Chosen after a file dropped from outside, so that one, still
+        // being read, does not take the pane when it is.
+        if self.open_when_found.as_ref().is_some_and(|(_, j)| *j == ix) {
+            self.open_when_found = None;
+        }
         let source = if !from_outside && self.scope == Scope::Favorites && self.lib.is_favorite(i) {
             PaneSource::Favorites
         } else {
@@ -3082,6 +3093,9 @@ impl Rosier {
                     this.pip_opening = false;
                     if let Some(handle) = opened {
                         this.pip = Some(handle);
+                        // Panes restored from the session and not shown yet
+                        // load now, for picture in picture to show.
+                        this.load_waiting_panes(cx);
                         this.resume_videos();
                         cx.notify();
                     }

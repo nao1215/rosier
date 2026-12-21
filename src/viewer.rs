@@ -659,9 +659,9 @@ impl Rosier {
         for j in 0..self.panes.len() {
             let old = self.panes[j].clear_ready();
             drop_images(old, cx);
+            // Shown again as it was opened, in private mode or not.
             if self.panes[j].current() == Some(i) {
-                self.panes[j].shown = None;
-                self.load_current(j, cx);
+                self.reload_current(j, cx);
             }
         }
         cx.notify();
@@ -773,8 +773,7 @@ impl Rosier {
             let paged = p.layout.is_some_and(|l| !l.vertical) && p.video.is_none() && p.book.is_some();
             if paged && p.book_orig.is_some() {
                 self.split_book(ix);
-                self.panes[ix].shown = None;
-                self.load_current(ix, cx);
+                self.reload_current(ix, cx);
             }
         }
         cx.notify();
@@ -788,8 +787,10 @@ impl Rosier {
         // keeps its place, a video plays on.
         for ix in 0..self.panes.len() {
             let paged = self.panes[ix].layout.is_some_and(|l| !l.vertical) && self.panes[ix].video.is_none();
+            // The same pages again, in private mode or not as they were
+            // opened.
             if paged && self.book_view(ix).is_some() {
-                self.load_current(ix, cx);
+                self.reload_current(ix, cx);
             }
         }
         cx.notify();
@@ -1712,11 +1713,11 @@ impl Rosier {
             };
             self.panes[k].page = start;
             if k != ix {
-                self.load_current(k, cx);
+                self.reload_current(k, cx);
             }
         }
         self.save(crate::app::Mark::Shift(path, shift));
-        self.load_current(ix, cx);
+        self.reload_current(ix, cx);
     }
 
     /// "5 / 15": where pane `ix` is in its folder, or in book view which
@@ -1935,7 +1936,9 @@ impl Rosier {
         }
         let bits = layout.map(crate::book::Layout::to_bits);
         self.save(crate::app::Mark::Layout(key, bits));
-        self.load_current(ix, cx);
+        // The same item in another view, opened in private mode or not as
+        // it was.
+        self.reload_current(ix, cx);
     }
 
     /// B: book view on or off for a folder; one page or two for a book.

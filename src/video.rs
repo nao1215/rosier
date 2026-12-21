@@ -98,7 +98,7 @@ impl Video {
             opts.push(("start", start_at.as_str()));
         }
         let player = Arc::new(Player::new(&opts)?);
-        player.command(&["loadfile", &path.to_string_lossy()])?;
+        player.load_file(path)?;
         let stop = Arc::new(AtomicBool::new(false));
         let target = Arc::new(AtomicU64::new((640u64 << 32) | 360));
         let glass = Arc::new(AtomicBool::new(true));

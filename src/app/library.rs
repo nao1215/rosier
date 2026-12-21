@@ -15,10 +15,34 @@ impl Rosier {
     /// Registers `add` as sources, shows the indexed files right away, then
     /// rescans every source in the background.
     pub(super) fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
+        // Added outside private mode, a folder a private drop added is the
+        // library's for good.
+        if !self.private {
+            let added: Vec<PathBuf> = add.iter().map(|p| crate::media::canonical_or_original(p)).collect();
+            self.private_sources.retain(|d| !added.contains(d));
+        }
         let db_path = self.db_path.clone();
         // The file waiting to open goes in first, so it shows without
         // waiting for the scan of its folder.
         let file = self.open_when_found.as_ref().map(|(f, _)| f.clone());
+        // Folders opened from outside are kept while a pane shows one. The
+        // others go, or each one opened would stay till rosier quits. Not
+        // the pane the file waiting to open goes to, which shows it next.
+        let into = self.open_when_found.as_ref().map(|(_, ix)| *ix);
+        let mut shown: Vec<PathBuf> = self
+            .panes
+            .iter()
+            .enumerate()
+            .filter(|(ix, _)| Some(*ix) != into)
+            .filter_map(|(_, p)| match &p.source {
+                Some(crate::library::PaneSource::Folder(d)) => Some(d.clone()),
+                _ => None,
+            })
+            .collect();
+        // The folder of the file waiting to open stays, read again with the
+        // ids it had (another file of a folder looked at, dropped on it).
+        shown.extend(file.as_ref().and_then(|f| f.parent()).map(PathBuf::from));
+        self.looked = self.looked.keep(&shown);
         let looked = self.looked.clone();
         self.indexing = true;
         // A picture waiting to open shows before the rest of the library is
@@ -192,6 +216,8 @@ impl Rosier {
                         total.changed += s.changed;
                         total.missing += s.missing;
                         total.changed_ids.extend(s.changed_ids);
+                        total.replaced.extend(s.replaced);
+                        total.renamed.extend(s.renamed);
                         if let Some(issue) = SourceIssue::of(&src.path, s.unreadable) {
                             issues.insert(src.id, issue);
                         }
@@ -219,6 +245,25 @@ impl Rosier {
                         // it and its watch profile belonged to the old one.
                         if !total.changed_ids.is_empty() {
                             log::info!("rescan: {} file(s) changed", total.changed_ids.len());
+                        }
+                        // What the database moved or forgot by path, here
+                        // too, in that order (a file renamed in case and
+                        // made anew is new).
+                        for (from, to) in &total.renamed {
+                            crate::turn::rename(from, to);
+                            if let Some(b) = this.lib.bookmarks.remove(from) {
+                                this.lib.bookmarks.insert(to.clone(), b);
+                            }
+                            if let Some(l) = this.lib.layouts.remove(from) {
+                                this.lib.layouts.insert(to.clone(), l);
+                            }
+                            if let Some(s) = this.lib.shifts.remove(from) {
+                                this.lib.shifts.insert(to.clone(), s);
+                            }
+                        }
+                        for p in &total.replaced {
+                            crate::turn::forget(p);
+                            this.lib.bookmarks.remove(p);
                         }
                         for id in &total.changed_ids {
                             // Its thumbnails too: one rewritten within the
