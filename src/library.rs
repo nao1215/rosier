@@ -187,6 +187,11 @@ fn search_keys(sources: &[Source], items: &[Entry]) -> Vec<Box<str>> {
 }
 
 impl Index {
+    /// The files indexed, to build another index from.
+    pub fn into_entries(self) -> Vec<Entry> {
+        Arc::try_unwrap(self.entries).unwrap_or_else(|a| a.to_vec())
+    }
+
     /// Indexes `items` (in natural path order) for the given sources.
     pub fn build(sources: &[Source], items: Vec<Entry>) -> Self {
         let id_index = items.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
@@ -240,6 +245,66 @@ pub fn with_visit(items: Vec<Entry>, visit: &[Entry]) -> Vec<Entry> {
     }
     out.extend(items);
     out
+}
+
+/// The folders looked at from outside the library while rosier runs, and
+/// their files in path order (see `with_visit`). Shared with background
+/// work, which merges them into each list of the library it builds.
+#[derive(Clone, Default)]
+pub struct Looked {
+    dirs: Vec<PathBuf>,
+    entries: Arc<Vec<Entry>>,
+}
+
+impl Looked {
+    pub fn has(&self, dir: &Path) -> bool {
+        self.dirs.iter().any(|d| d == dir)
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// Whether this holds every folder `other` holds.
+    pub fn covers(&self, other: &Looked) -> bool {
+        other.dirs.iter().all(|d| self.has(d))
+    }
+
+    /// These and the folder `dir` with its files `files` (see
+    /// `visit_entries`).
+    pub fn with(&self, dir: PathBuf, files: Vec<Entry>) -> Looked {
+        if self.has(&dir) {
+            return self.clone();
+        }
+        let mut dirs = self.dirs.clone();
+        dirs.push(dir);
+        let mut entries = self.entries.to_vec();
+        entries.extend(files);
+        entries.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
+        Looked { dirs, entries: Arc::new(entries) }
+    }
+
+    /// These and the folders of `other`.
+    pub fn union(&self, other: &Looked) -> Looked {
+        let mut all = self.clone();
+        for d in other.dirs.iter().filter(|d| !self.has(d)) {
+            let files = other.entries.iter().filter(|e| e.path.parent() == Some(d.as_path())).cloned().collect();
+            all = all.with(d.clone(), files);
+        }
+        all
+    }
+
+    /// Without the folders that `sources` hold. Once a scan of those took
+    /// their files in, the library's own entries are the ones to show.
+    pub fn without_held(&self, sources: &[Source]) -> Looked {
+        let held = |d: &Path| sources.iter().any(|s| d.starts_with(&s.path));
+        if !self.dirs.iter().any(|d| held(d)) {
+            return self.clone();
+        }
+        let dirs: Vec<PathBuf> = self.dirs.iter().filter(|d| !held(d)).cloned().collect();
+        let entries = self.entries.iter().filter(|e| e.path.parent().is_some_and(|p| !held(p))).cloned().collect();
+        Looked { dirs, entries: Arc::new(entries) }
+    }
 }
 
 /// Gives the files of a folder looked at their ids (see `with_visit`).
@@ -464,10 +529,28 @@ impl Library {
     /// Replaces everything with a fresh read of the database. `index` must
     /// have been built for `sources`.
     /// Takes everything a database read gave.
-    pub fn apply(&mut self, s: Snapshot) {
+    pub fn apply(&mut self, mut s: Snapshot) {
+        // The database has nothing about files only looked at (see
+        // `with_visit`), nor about books and folders outside every library
+        // folder. What was noted for them in memory stays.
+        let outside = |p: &Path| !s.sources.iter().any(|src| p.starts_with(&src.path));
+        fn keep_ids<V>(old: &mut HashMap<i64, V>, new: &mut HashMap<i64, V>) {
+            new.extend(old.drain().filter(|(id, _)| !kept(*id)));
+        }
+        keep_ids(&mut self.ratings, &mut s.ratings);
+        keep_ids(&mut self.watch, &mut s.watch);
+        keep_ids(&mut self.heat, &mut s.heat);
+        keep_ids(&mut self.taken, &mut s.taken);
+        keep_ids(&mut self.shapes, &mut s.shapes);
+        s.hidden.extend(self.hidden.iter().copied().filter(|&id| !kept(id)));
+        s.favorites.extend(self.favorites.iter().copied().filter(|&id| !kept(id)));
+        s.shifts.extend(self.shifts.drain().filter(|(p, _)| outside(p)));
+        s.bookmarks.extend(self.bookmarks.drain().filter(|(p, _)| outside(p)));
+        let layouts: Vec<_> = self.layouts.drain().filter(|(p, _)| outside(p)).collect();
         self.shifts = s.shifts;
         self.bookmarks = s.bookmarks;
         self.layouts = s.layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
+        self.layouts.extend(layouts);
         // Before the index: it leaves them out of the counts.
         self.hidden = s.hidden;
         self.replace(s.sources, s.index, s.favorites, s.excluded);
@@ -583,7 +666,7 @@ impl Library {
 
     /// Hidden files in the library now, in no order.
     fn hidden_iter(&self) -> impl Iterator<Item = usize> + '_ {
-        self.hidden.iter().filter_map(|id| self.id_index.get(id).copied())
+        self.hidden.iter().filter(|&&id| kept(id)).filter_map(|id| self.id_index.get(id).copied())
     }
 
     /// Index of the entry at `path`, if it is in the library.

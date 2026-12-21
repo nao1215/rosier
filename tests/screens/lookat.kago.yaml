@@ -58,7 +58,7 @@ scenarios:
       # picture in the subfolder is not in the list.
       - key: right
       - shot: {name: round-to-first, masks: [[240, "${top} + 64", 800, 48]]}
-      - key: escape
+      - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: library-without-it
       - exec: {command: 'touch again', shell: true}

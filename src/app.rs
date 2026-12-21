@@ -475,14 +475,11 @@ pub struct Rosier {
     session_files_gone: bool,
     /// A dropped file outside the library: opened once its folder is read.
     open_when_found: Option<(PathBuf, usize)>,
-    /// The folder of a file opened from outside the library, and its files
-    /// (without its subfolders), to step through while rosier runs. They
+    /// The folders of files opened from outside the library, and their
+    /// files (without subfolders), to step through while rosier runs. They
     /// are not the library's, and rosier does not list, watch or save them
     /// (`library::with_visit`).
-    pub(crate) visit: Option<(PathBuf, Arc<Vec<Entry>>)>,
-    /// Counts the changes of `visit`. A rescan begun before a change lacks
-    /// the new folder's files.
-    visit_gen: u64,
+    pub(crate) looked: crate::library::Looked,
     /// The command line's picture, decoding since startup (see `Early`).
     pub(crate) early: Option<crate::viewer::Early>,
     /// The session as last written, so it is written only when it changes.
@@ -678,8 +675,7 @@ impl Rosier {
             restore: None,
             session_files_gone: false,
             open_when_found: None,
-            visit: None,
-            visit_gen: 0,
+            looked: Default::default(),
             early,
             saved_session: String::new(),
             ticks: 0,
@@ -732,9 +728,7 @@ impl Rosier {
             .iter()
             .map(|p| {
                 // Nor a file only looked at, so the next start has no trace of it.
-                let looked_at =
-                    p.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| !crate::library::kept(e.id));
-                if p.opened_private || looked_at {
+                if p.opened_private || self.looking_at(p) {
                     return None;
                 }
                 Some(PaneState {
@@ -794,9 +788,27 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Writes the session when it changed since the last write.
+    /// Whether pane `p` shows a folder only looked at (see `looked`).
+    fn looking_at(&self, p: &Pane) -> bool {
+        let file = p.current().and_then(|i| self.lib.entries.get(i));
+        file.is_some_and(|e| !crate::library::kept(e.id))
+            || matches!(&p.source, Some(PaneSource::Folder(d)) if self.looked.has(d))
+    }
+
+    /// The library, or the first screen while the library has no folder (a
+    /// file opened from outside it shows meanwhile).
+    fn library_screen(&self) -> Screen {
+        if self.loaded && self.lib.sources.is_empty() { Screen::Onboarding } else { Screen::Browse }
+    }
+
+    /// Writes the session when it changed since the last write. Not while a
+    /// pane shows a folder only looked at, so the session from before stays
+    /// for the next start.
     pub(crate) fn save_session(&mut self) {
         if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() || self.private {
+            return;
+        }
+        if self.panes.iter().any(|p| self.looking_at(p)) {
             return;
         }
         let text = self.session().to_text();
@@ -2238,7 +2250,8 @@ impl Rosier {
                     let pane = &self.panes[ix];
                     let mut keep: Vec<usize> =
                         pane.items.iter().copied().filter(|&k| self.lib.is_favorite(k)).collect();
-                    if on && !keep.contains(&i) {
+                    // Not a file only looked at, which the favorites leave out.
+                    if on && crate::library::kept(id) && !keep.contains(&i) {
                         keep.push(i);
                     }
                     keep
@@ -3183,7 +3196,7 @@ impl Rosier {
     /// From PiP: bring the main window forward on the library, ready to
     /// send a file to the focused PiP pane.
     pub(crate) fn show_library_for_pip(&mut self, cx: &mut Context<Self>) {
-        self.screen = Screen::Browse;
+        self.screen = self.library_screen();
         self.bar_hover = None;
         self.picking_for = None;
         if let Some(main) = self.main_window {
@@ -3239,7 +3252,7 @@ impl Rosier {
         }
         // Back from a file looked at with nothing in the library yet, the
         // first screen shows, to add folders.
-        self.screen = if self.loaded && self.lib.sources.is_empty() { Screen::Onboarding } else { Screen::Browse };
+        self.screen = self.library_screen();
         self.bar_hover = None;
         cx.notify();
     }
