@@ -285,11 +285,15 @@ mod tests {
         use std::sync::atomic::Ordering;
         // Every new list wakes the heavy workers too, though it holds no
         // work for them. They still count as idle from when they ran out.
+        // The jobs are JPEGs, which the light worker keeps, so the heavy
+        // workers only ever wake.
         let (pool, rx) = Pool::start(1);
         let until = std::time::Instant::now() + IDLE_COLLECT + std::time::Duration::from_millis(1500);
         let mut i = 0;
         while std::time::Instant::now() < until {
-            pool.set_wanted(vec![job(i)]);
+            let mut jpeg = job(i);
+            jpeg.entry.path = format!("/p/{i}.jpg").into();
+            pool.set_wanted(vec![jpeg]);
             let _ = rx.recv_blocking();
             std::thread::sleep(std::time::Duration::from_millis(200));
             i += 1;
