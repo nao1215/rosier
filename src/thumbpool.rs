@@ -4,7 +4,9 @@
 //! band just past it), so after a PageDown the workers move straight to the
 //! new rows instead of finishing a backlog of rows the user already left.
 //! Slow work (video frames, PNGs that must be decoded at full size) runs on
-//! a few separate workers so it can never hold up cache hits and JPEGs.
+//! separate workers so it can never hold up cache hits and JPEGs. There are
+//! as many of them as of the others: thumb's gate keeps their memory in
+//! bounds, and a page of PNGs then decodes on every core.
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
@@ -13,7 +15,13 @@ use crate::media::Entry;
 use crate::pixels::Bgra;
 use crate::thumb;
 
-const HEAVY_WORKERS: usize = 4;
+/// The fewest heavy workers, for machines with few cores.
+const MIN_HEAVY_WORKERS: usize = 4;
+
+/// How many heavy workers run beside `light` light ones.
+fn heavy_workers(light: usize) -> usize {
+    light.max(MIN_HEAVY_WORKERS)
+}
 
 #[derive(Clone)]
 pub struct Job {
@@ -67,7 +75,8 @@ impl Pool {
         let (tx, rx) = async_channel::unbounded();
         // One worker for everything: thumbnails then reach the GPU in the
         // same order every run, which screenshot tests need (see serial()).
-        let (light_workers, heavy_workers) = if serial() { (1, 0) } else { (light_workers, HEAVY_WORKERS) };
+        let (light_workers, heavy_workers) =
+            if serial() { (1, 0) } else { (light_workers, heavy_workers(light_workers)) };
         for k in 0..light_workers.max(1) {
             let (shared, tx) = (shared.clone(), tx.clone());
             let _ = std::thread::Builder::new()
@@ -164,5 +173,15 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
         if tx.send_blocking(done(image)).is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_page_of_pngs_gets_as_many_workers_as_jpegs() {
+        assert_eq!(super::heavy_workers(12), 12);
+        assert_eq!(super::heavy_workers(28), 28);
+        assert_eq!(super::heavy_workers(2), 4, "never fewer than four");
     }
 }

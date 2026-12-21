@@ -48,35 +48,66 @@ pub fn remove_old_cache() {
     }
 }
 
-/// Caps how many non-JPEG images decode at once. PNGs cannot be decoded at
-/// reduced size, and a burst of 32 full-size 8K PNGs took 7 GB of RAM.
-struct Gate {
-    busy: std::sync::Mutex<usize>,
+/// Caps the memory of the non-JPEG images decoding at once. PNGs cannot be
+/// decoded at reduced size, and a burst of 32 full-size 8K PNGs took 7 GB
+/// of RAM. Each decode enters with what its pixels take, so many small
+/// pictures decode together and big ones wait for room. One bigger than
+/// the whole budget still goes, alone.
+pub(crate) struct Gate {
+    busy: std::sync::Mutex<u64>,
     free: std::sync::Condvar,
+    budget: u64,
 }
 
-static HEAVY: Gate = Gate { busy: std::sync::Mutex::new(0), free: std::sync::Condvar::new() };
-const HEAVY_SLOTS: usize = 4;
+static HEAVY: Gate = Gate::new(HEAVY_BUDGET);
+/// mpv's grabs (video frames, and the pictures it decodes) each cost one,
+/// so four run at once, as when four heavy workers made every slow
+/// thumbnail.
+static MPV: Gate = Gate::new(4);
+/// About what four full-size 8K decodes hold, the old limit of four at once.
+const HEAVY_BUDGET: u64 = 1536 << 20;
+/// The share of a decode whose size is not known up front (a Photoshop
+/// file, an animation, a header this does not read). Four of them fit at
+/// once, as before.
+const HEAVY_SLOTS: u64 = 4;
 
-struct Slot;
+pub(crate) struct Slot(&'static Gate, u64);
 
 impl Gate {
-    fn enter(&'static self) -> Slot {
-        let mut n = self.busy.lock().unwrap_or_else(|e| e.into_inner());
-        while *n >= HEAVY_SLOTS {
-            n = self.free.wait(n).unwrap_or_else(|e| e.into_inner());
+    pub(crate) const fn new(budget: u64) -> Self {
+        Gate { busy: std::sync::Mutex::new(0), free: std::sync::Condvar::new(), budget }
+    }
+
+    /// Waits until `cost` bytes fit beside the decodes running, or until
+    /// none run.
+    pub(crate) fn enter(&'static self, cost: u64) -> Slot {
+        let cost = cost.clamp(1, self.budget);
+        let mut busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
+        while *busy > 0 && *busy + cost > self.budget {
+            busy = self.free.wait(busy).unwrap_or_else(|e| e.into_inner());
         }
-        *n += 1;
-        Slot
+        *busy += cost;
+        Slot(self, cost)
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        let mut n = HEAVY.busy.lock().unwrap_or_else(|e| e.into_inner());
-        *n -= 1;
-        HEAVY.free.notify_one();
+        let mut n = self.0.busy.lock().unwrap_or_else(|e| e.into_inner());
+        *n -= self.1;
+        self.0.free.notify_all();
     }
+}
+
+/// What decoding `data` at full size holds in memory, for the gate. That
+/// is its pixels in the three buffers a decode keeps (the decoder's, RGBA
+/// and BGRA), from the size its header gives.
+fn decode_cost(data: &[u8]) -> u64 {
+    image::ImageReader::new(std::io::Cursor::new(data))
+        .with_guessed_format()
+        .ok()
+        .and_then(|r| r.into_dimensions().ok())
+        .map_or(HEAVY_BUDGET / HEAVY_SLOTS, |(w, h)| u64::from(w) * u64::from(h) * 4 * 3)
 }
 
 /// FNV-1a: stable across Rust versions, unlike `DefaultHasher`.
@@ -212,7 +243,7 @@ fn decode_with(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
     // it still has `max_long` across and is not enlarged on screen.
     let max_long = if half(e).is_some() { max_long.saturating_mul(2) } else { max_long };
     let d = if e.decoded_by_mpv() {
-        let _slot = HEAVY.enter();
+        let _slot = MPV.enter(1);
         let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
         Decoded::still(image, full)
     } else {
@@ -355,7 +386,12 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
         let (b, full) = orient::webp_upright(data, crate::icc::correct(data, b), full);
         return purpose.still(b, full);
     }
-    let _slot = HEAVY.enter();
+    // Every frame of an animation is held at once: its size says too little.
+    let cost = match purpose {
+        DecodeFor::Viewer { all_frames: true, .. } => HEAVY_BUDGET / HEAVY_SLOTS,
+        _ => decode_cost(data),
+    };
+    let _slot = HEAVY.enter(cost);
     if let DecodeFor::Viewer { max_long, all_frames } = purpose {
         if !all_frames && let Ok(Some((image, full))) = crate::anim::first(data, max_long) {
             return Ok(Decoded { image, full, frames: Vec::new(), more: true });
@@ -402,6 +438,7 @@ pub fn square(b: Bgra, side: u32) -> Result<Bgra> {
 /// Decodes so the *shorter* side is at least `side`, for square crops.
 fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     let b = if e.decoded_by_mpv() {
+        let _slot = MPV.enter(1);
         crate::mpv::grab_frame(&e.path, "0", side * 2)?
     } else {
         decode_still(e, DecodeFor::Square(side))?.image
@@ -426,7 +463,7 @@ fn decode_other(e: &Entry, data: &[u8], min_long: u32) -> Option<Result<(Bgra, (
     Some(match ext.as_str() {
         "svg" => formats::decode_svg(data, min_long).map(sized),
         "psd" => {
-            let _slot = HEAVY.enter();
+            let _slot = HEAVY.enter(HEAVY_BUDGET / HEAVY_SLOTS);
             formats::decode_psd(data).map(sized)
         }
         e if formats::RAW.contains(&e) => match formats::raw_preview(data) {
@@ -461,8 +498,11 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
         // 10% in skips most intros and title cards; very short or odd files
         // fall back to the first frame. Twice the side on the long edge keeps
         // the short edge above `side` for anything up to 2:1.
-        Kind::Video => crate::mpv::grab_frame(&e.path, "10%", side * 2)
-            .or_else(|_| crate::mpv::grab_frame(&e.path, "0", side * 2))?,
+        Kind::Video => {
+            let _slot = MPV.enter(1);
+            crate::mpv::grab_frame(&e.path, "10%", side * 2)
+                .or_else(|_| crate::mpv::grab_frame(&e.path, "0", side * 2))?
+        }
         // A book's tile is its cover.
         Kind::Book => {
             let pages = crate::book::pages(&e.path)?;
@@ -632,6 +672,49 @@ pub fn side_for(tile_px: f32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    /// Runs `costs` through `gate` at once, each holding its slot until all
+    /// that may enter have, and gives the most that were in at the same time.
+    fn most_at_once(gate: &'static super::Gate, costs: &[u64]) -> usize {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static IN: AtomicUsize = AtomicUsize::new(0);
+        static MOST: AtomicUsize = AtomicUsize::new(0);
+        IN.store(0, Ordering::SeqCst);
+        MOST.store(0, Ordering::SeqCst);
+        std::thread::scope(|s| {
+            for &cost in costs {
+                s.spawn(move || {
+                    let _slot = gate.enter(cost);
+                    let now = IN.fetch_add(1, Ordering::SeqCst) + 1;
+                    MOST.fetch_max(now, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    IN.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        MOST.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn small_decodes_share_the_gate_and_big_ones_wait_their_turn() {
+        static SMALL: super::Gate = super::Gate::new(100);
+        assert_eq!(most_at_once(&SMALL, &[10; 8]), 8, "eight small decodes fit at once");
+        static BIG: super::Gate = super::Gate::new(100);
+        assert_eq!(most_at_once(&BIG, &[60; 3]), 1, "two would pass the budget");
+        static HUGE: super::Gate = super::Gate::new(100);
+        assert_eq!(most_at_once(&HUGE, &[500, 500]), 1, "one past the budget still goes, alone");
+    }
+
+    #[test]
+    fn a_decode_costs_what_its_pixels_take() {
+        // A 2000x1000 PNG: its pixels, in the three buffers a decode holds.
+        let mut png = Vec::new();
+        image::RgbImage::new(2000, 1000)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        assert_eq!(super::decode_cost(&png), 2000 * 1000 * 4 * 3);
+        assert_eq!(super::decode_cost(b"not a picture"), super::HEAVY_BUDGET / super::HEAVY_SLOTS);
+    }
+
     #[test]
     fn halves_keep_the_middle_column_and_need_a_book() {
         use super::*;
