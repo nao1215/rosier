@@ -18,6 +18,19 @@ use crate::thumb;
 /// The fewest heavy workers, for machines with few cores.
 const MIN_HEAVY_WORKERS: usize = 4;
 
+/// The bytes of files the heavy workers may hold read at once. A heavy
+/// thumbnail reads its whole file before thumb's gate counts its pixels, so
+/// a page of 100 MB TIFFs would otherwise hold a file per worker.
+const READ_BUDGET: u64 = 512 << 20;
+static READS: thumb::Gate = thumb::Gate::new(READ_BUDGET);
+
+/// Makes the thumbnail of a heavy job, once its file fits in `READ_BUDGET`
+/// beside the files the other heavy workers hold.
+fn make_heavy<T>(size: u64, make: impl FnOnce() -> T) -> T {
+    let _read = READS.enter(size);
+    make()
+}
+
 /// How many heavy workers run beside `light` light ones.
 fn heavy_workers(light: usize) -> usize {
     light.max(MIN_HEAVY_WORKERS)
@@ -186,7 +199,11 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
                 continue;
             }
         }
-        let image = thumb::make(&job.entry, job.side).ok();
+        let image = if heavy {
+            make_heavy(job.entry.size, || thumb::make(&job.entry, job.side).ok())
+        } else {
+            thumb::make(&job.entry, job.side).ok()
+        };
         finish(shared, key);
         if tx.send_blocking(done(image)).is_err() {
             return;
@@ -212,6 +229,28 @@ mod tests {
 
     fn order(heavy: &VecDeque<Job>) -> Vec<usize> {
         heavy.iter().map(|j| j.i).collect()
+    }
+
+    #[test]
+    fn heavy_workers_hold_no_more_file_bytes_than_the_budget() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static HELD: AtomicU64 = AtomicU64::new(0);
+        static MOST: AtomicU64 = AtomicU64::new(0);
+        let size = 100 << 20;
+        std::thread::scope(|s| {
+            for _ in 0..12 {
+                s.spawn(move || {
+                    make_heavy(size, || {
+                        let now = HELD.fetch_add(size, Ordering::SeqCst) + size;
+                        MOST.fetch_max(now, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        HELD.fetch_sub(size, Ordering::SeqCst);
+                    })
+                });
+            }
+        });
+        let most = MOST.load(Ordering::SeqCst);
+        assert!(most <= READ_BUDGET && most >= 2 * size, "{} MB at once", most >> 20);
     }
 
     #[test]

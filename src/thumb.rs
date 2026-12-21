@@ -52,11 +52,20 @@ pub fn remove_old_cache() {
 /// decoded at reduced size, and a burst of 32 full-size 8K PNGs took 7 GB
 /// of RAM. Each decode enters with what its pixels take, so many small
 /// pictures decode together and big ones wait for room. One bigger than
-/// the whole budget still goes, alone.
+/// the whole budget still goes, alone. They go in the order they came, so
+/// small ones do not keep passing a big one that waits.
 pub(crate) struct Gate {
-    busy: std::sync::Mutex<u64>,
+    state: std::sync::Mutex<GateState>,
     free: std::sync::Condvar,
     budget: u64,
+}
+
+struct GateState {
+    /// What the decodes inside hold.
+    busy: u64,
+    /// The ticket of the next to come, and of the next to go in.
+    next: u64,
+    serving: u64,
 }
 
 static HEAVY: Gate = Gate::new(HEAVY_BUDGET);
@@ -75,26 +84,32 @@ pub(crate) struct Slot(&'static Gate, u64);
 
 impl Gate {
     pub(crate) const fn new(budget: u64) -> Self {
-        Gate { busy: std::sync::Mutex::new(0), free: std::sync::Condvar::new(), budget }
+        let state = GateState { busy: 0, next: 0, serving: 0 };
+        Gate { state: std::sync::Mutex::new(state), free: std::sync::Condvar::new(), budget }
     }
 
-    /// Waits until `cost` bytes fit beside the decodes running, or until
-    /// none run.
+    /// Waits for the decodes that came before, then until `cost` bytes fit
+    /// beside the decodes running, or until none run.
     pub(crate) fn enter(&'static self, cost: u64) -> Slot {
         let cost = cost.clamp(1, self.budget);
-        let mut busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
-        while *busy > 0 && *busy + cost > self.budget {
-            busy = self.free.wait(busy).unwrap_or_else(|e| e.into_inner());
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let ticket = st.next;
+        st.next += 1;
+        while st.serving != ticket || (st.busy > 0 && st.busy + cost > self.budget) {
+            st = self.free.wait(st).unwrap_or_else(|e| e.into_inner());
         }
-        *busy += cost;
+        st.busy += cost;
+        st.serving += 1;
+        // The next in line may fit beside this one.
+        self.free.notify_all();
         Slot(self, cost)
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        let mut n = self.0.busy.lock().unwrap_or_else(|e| e.into_inner());
-        *n -= self.1;
+        let mut st = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.busy -= self.1;
         self.0.free.notify_all();
     }
 }
@@ -703,6 +718,34 @@ mod tests {
         assert_eq!(most_at_once(&BIG, &[60; 3]), 1, "two would pass the budget");
         static HUGE: super::Gate = super::Gate::new(100);
         assert_eq!(most_at_once(&HUGE, &[500, 500]), 1, "one past the budget still goes, alone");
+    }
+
+    /// A decode waiting for room is not passed by smaller ones that came
+    /// after it. Otherwise a big picture on screen would wait for good while
+    /// small ones keep the gate busy.
+    #[test]
+    fn decodes_go_in_the_order_they_came() {
+        use std::sync::Mutex;
+        use std::time::Duration;
+        static GATE: super::Gate = super::Gate::new(100);
+        static ORDER: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let _slot = GATE.enter(60);
+                std::thread::sleep(Duration::from_millis(150));
+            });
+            std::thread::sleep(Duration::from_millis(30));
+            s.spawn(|| {
+                let _slot = GATE.enter(100);
+                ORDER.lock().unwrap().push("big");
+            });
+            std::thread::sleep(Duration::from_millis(30));
+            s.spawn(|| {
+                let _slot = GATE.enter(10);
+                ORDER.lock().unwrap().push("small");
+            });
+        });
+        assert_eq!(*ORDER.lock().unwrap(), ["big", "small"]);
     }
 
     #[test]
