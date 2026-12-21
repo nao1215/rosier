@@ -1719,22 +1719,11 @@ impl Rosier {
         } else {
             paths.iter().map(|p| crate::media::canonical_or_original(p)).collect()
         };
-        // The first screen lists folders to add: every dropped folder, and
-        // the folder of every dropped picture or video, in the order dropped
-        // (the list leaves out repeats).
+        // The first screen lists the folders to add, in the order dropped
+        // (the list leaves out repeats). It takes folders only. A picture
+        // dropped there brought in its whole folder, more than was chosen.
         if self.screen == Screen::Onboarding {
-            let add = paths
-                .iter()
-                .filter_map(|p| {
-                    if p.is_dir() {
-                        Some(p.clone())
-                    } else if p.is_file() && crate::media::kind_of(p).is_some() {
-                        p.parent().map(PathBuf::from)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
+            let add = paths.iter().filter(|p| p.is_dir()).cloned().collect();
             self.folders_picked(add, cx);
             return;
         }

@@ -84,8 +84,8 @@ impl Rosier {
                 }))
                 .into_any_element()
         };
-        // Folders (or files, for their folder) dropped on the list are added;
-        // the list lights up while something is dragged over it.
+        // Folders dropped on the list are added, files are not. The list
+        // lights up while something is dragged over it.
         let list = div()
             .id("onboard-drop")
             .rounded(px(theme::RADIUS))
@@ -139,12 +139,16 @@ impl Rosier {
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .child(
-                        button("onboard-add")
-                            .child(icon(Icon::Plus, 16.0, theme::text_dim()))
-                            .child(t("onboard.folders.add"))
-                            .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
-                    )
+                    // Until a folder is listed the drop area is the way to add
+                    // one. Once the list takes its place, this adds more.
+                    .child(div().when(can_continue, |d| {
+                        d.child(
+                            button("onboard-add")
+                                .child(icon(Icon::Plus, 16.0, theme::text_dim()))
+                                .child(t("onboard.folders.add"))
+                                .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
+                        )
+                    }))
                     .child(
                         primary_button("onboard-continue", t("onboard.folders.next"))
                             .when(!can_continue, |b| b.opacity(0.4).cursor_default())
