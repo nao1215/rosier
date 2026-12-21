@@ -60,10 +60,14 @@ pub(crate) struct Gate {
 }
 
 static HEAVY: Gate = Gate::new(HEAVY_BUDGET);
-/// mpv's grabs (video frames, and the pictures it decodes) each cost one,
-/// so four run at once, as when four heavy workers made every slow
+/// mpv's grabs for thumbnails (video frames, and the HEIC, AVIF and JPEG XL
+/// pictures it decodes) each cost one, as many at once as the decoder
+/// helpers set aside for thumbnails.
+static MPV: std::sync::LazyLock<Gate> = std::sync::LazyLock::new(|| Gate::new(crate::mpv::thumbnail_helpers() as u64));
+/// Video frames cost more than a picture (seeking, a bigger file read), so
+/// four at once at most, as when four heavy workers made every slow
 /// thumbnail.
-static MPV: Gate = Gate::new(4);
+static VIDEOS: Gate = Gate::new(4);
 /// About what four full-size 8K decodes hold, the old limit of four at once.
 const HEAVY_BUDGET: u64 = 1536 << 20;
 /// The share of a decode whose size is not known up front (a Photoshop
@@ -242,8 +246,9 @@ fn decode_with(e: &Entry, max_long: u32, all_frames: bool) -> Result<Decoded> {
     // Half of a wide page: the page at twice the size, so the half cut from
     // it still has `max_long` across and is not enlarged on screen.
     let max_long = if half(e).is_some() { max_long.saturating_mul(2) } else { max_long };
+    // The viewer's grabs take the foreground helpers, not the thumbnails'
+    // share, so a page of HEIC tiles does not hold up the picture opened.
     let d = if e.decoded_by_mpv() {
-        let _slot = MPV.enter(1);
         let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
         Decoded::still(image, full)
     } else {
@@ -499,6 +504,7 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
         // fall back to the first frame. Twice the side on the long edge keeps
         // the short edge above `side` for anything up to 2:1.
         Kind::Video => {
+            let _video = VIDEOS.enter(1);
             let _slot = MPV.enter(1);
             crate::mpv::grab_frame(&e.path, "10%", side * 2)
                 .or_else(|_| crate::mpv::grab_frame(&e.path, "0", side * 2))?

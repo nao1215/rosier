@@ -15,6 +15,7 @@ use anyhow::{Result, bail};
 use crate::pixels::Bgra;
 
 pub(crate) mod helper;
+pub(crate) use helper::thumbnail_helpers;
 
 #[repr(C)]
 struct MpvHandle {
