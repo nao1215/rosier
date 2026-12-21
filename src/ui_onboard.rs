@@ -31,7 +31,12 @@ impl Rosier {
         let list: AnyElement = if self.pending_sources.is_empty() {
             // A drop target has to be seen: a dashed edge in the dim text
             // color, a folder in the middle, on a slightly raised ground.
+            // A click on it opens the folder picker, as "Add folder" does.
             div()
+                .id("onboard-drop-area")
+                .cursor_pointer()
+                .hover(|d| d.border_color(theme::text_dim()))
+                .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx)))
                 .h(px(136.0))
                 .rounded(px(theme::RADIUS))
                 .border_2()

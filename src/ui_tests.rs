@@ -264,6 +264,28 @@ fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_click_on_the_drop_area_opens_the_folder_picker(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
+    // Down the middle of the window only the drop area takes a click. The
+    // buttons sit at the sides, and the words above it are not buttons.
+    let size = h.cx.update(|window, _| window.viewport_size());
+    let x = size.width / 2.0;
+    let mut y = px(0.0);
+    while y < size.height && !h.cx.did_prompt_for_paths() {
+        h.cx.simulate_click(point(x, y), Modifiers::none());
+        h.settle();
+        y += px(12.0);
+    }
+    assert!(h.cx.did_prompt_for_paths(), "no click down the middle opened the folder picker");
+    let src = library(&h._dir.0);
+    let picked = src.clone();
+    h.cx.simulate_path_prompt_response(move |_| Some(vec![picked]));
+    h.settle();
+    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src]);
+}
+
+#[gpui::test]
 fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
     let src = library(&h._dir.0);
