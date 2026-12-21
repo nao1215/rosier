@@ -86,6 +86,12 @@ fn library(root: &Path) -> PathBuf {
     src
 }
 
+/// The modifier rosier's shortcuts take (keys::shortcut), Command on macOS
+/// and Control elsewhere.
+fn shortcut_mods() -> Modifiers {
+    if cfg!(target_os = "macos") { Modifiers::command() } else { Modifiers::control() }
+}
+
 struct Harness {
     view: Entity<Rosier>,
     cx: VisualTestContext,
@@ -173,8 +179,11 @@ impl Harness {
         out
     }
 
+    /// Types `keys`. The tests write shortcuts with ctrl, which is
+    /// Command on macOS (keys::shortcut).
     fn keys(&mut self, keys: &str) {
-        self.cx.simulate_keystrokes(keys);
+        let keys = if cfg!(target_os = "macos") { keys.replace("ctrl-", "cmd-") } else { keys.to_string() };
+        self.cx.simulate_keystrokes(&keys);
         self.settle();
     }
 
@@ -1533,7 +1542,7 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     // Ctrl + wheel zooms and stays on the same item.
     let zoom = h.read(|r| r.panes[0].zoom);
-    h.cx.simulate_event(wheel(1.0, Modifiers::control()));
+    h.cx.simulate_event(wheel(1.0, shortcut_mods()));
     h.settle();
     assert!(h.read(|r| r.panes[0].zoom) > zoom);
     assert_eq!(h.read(|r| r.panes[0].current()), first);
@@ -1543,7 +1552,7 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
     let ((x, y, w, hgt), titlebar) = h.read(|r| (r.panes[0].rect, r.titlebar_h));
     let center = point(px(x + w / 2.0), px(titlebar + y + hgt / 2.0));
     h.cx.simulate_mouse_move(center, None, Modifiers::none());
-    h.cx.simulate_event(gpui::ScrollEvent { position: center, ..wheel(1.0, Modifiers::control()) });
+    h.cx.simulate_event(gpui::ScrollEvent { position: center, ..wheel(1.0, shortcut_mods()) });
     h.settle();
     assert_eq!(h.read(|r| r.panes[0].pan), (0.0, 0.0));
 }
@@ -6160,7 +6169,10 @@ fn a_library_folder_closes_and_opens(cx: &mut TestAppContext) {
     let src = library(&dir.0);
     picture(&src.join("a/p.jpg"), 32, 32, 1);
     picture(&src.join("b/p.jpg"), 32, 32, 2);
-    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    // As rosier has it (macOS puts /private before /var, Windows may spell
+    // a folder longer).
+    let src = h.read(|r| r.lib.sources[0].path.clone());
     let folders = |h: &mut Harness| h.read(|r| r.side_rows().iter().filter(|row| row.depth > 0).count());
     let all = folders(&mut h);
     assert!(all >= 2);
