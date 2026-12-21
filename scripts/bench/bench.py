@@ -89,7 +89,8 @@ def run_once(cmd, path, xd, wenv, settle=2.0, limit=120.0, home=None):
     keep = home is not None
     home = home or tempfile.mkdtemp(prefix="vb-")
     env = dict(os.environ, DISPLAY=xd, XDG_RUNTIME_DIR=RUNTIME, XDG_CACHE_HOME=f"{home}/cache",
-               ROSIER_DB=f"{home}/rosier.db", QT_QPA_PLATFORM="xcb", GDK_BACKEND="x11",
+               ROSIER_DB=f"{home}/rosier.db", HOME=home, XDG_DATA_HOME=f"{home}/share",
+               XDG_CONFIG_HOME=f"{home}/config", QT_QPA_PLATFORM="xcb", GDK_BACKEND="x11",
                MESA_SHADER_CACHE_DIR=DRIVER_CACHE, __GL_SHADER_DISK_CACHE_PATH=DRIVER_CACHE,
                )
     env.pop("WAYLAND_DISPLAY", None)
