@@ -252,31 +252,31 @@ pub fn raw_preview(data: &[u8]) -> Option<(&[u8], u8)> {
         let jpeg = data.get(at..at.checked_add(len)?)?;
         return (jpeg.starts_with(&[0xFF, 0xD8]) && is_plain_jpeg(jpeg)).then_some((jpeg, 1));
     }
-    let named = tiff_preview(data);
-    let big_enough = |j: &[u8]| crate::turbo::dimensions(j).is_ok_and(|(w, h)| w.max(h) >= 1280);
-    match named {
-        Some((j, o)) if big_enough(j) => Some((j, o)),
-        named => {
-            let orientation = named.map_or(1, |(_, o)| o);
-            match (largest_jpeg(data), named) {
-                (Some(found), Some((j, _))) if extent(found).map(|e| e.0) > extent(j).map(|e| e.0) => {
-                    Some((found, orientation))
-                }
-                (_, Some(named)) => Some(named),
-                (found, None) => found.map(|j| (j, orientation)),
-            }
-        }
+    let (named, orientation) = tiff_preview(data).unwrap_or((None, 1));
+    let size = |j: &[u8]| extent(j).map_or(0, |e| e.0 as u64 * e.1 as u64);
+    // A named preview as large as a screen is the one. Otherwise the
+    // largest JPEG in the file, if it is larger, as in ORF (whose preview is
+    // in the maker note) and CR3. The raw file's orientation goes with it.
+    if let Some(j) = named
+        && extent(j).is_some_and(|(w, h, _)| w.max(h) >= 1280)
+    {
+        return Some((j, orientation));
+    }
+    match (largest_jpeg(data), named) {
+        (Some(found), Some(j)) if size(found) > size(j) => Some((found, orientation)),
+        (_, Some(j)) => Some((j, orientation)),
+        (found, None) => found.map(|j| (j, orientation)),
     }
 }
 
-/// How many pixels a plain JPEG at the start of `j` has, and where it ends
-/// (after its EOI). None for a lossless or broken one.
-fn extent(j: &[u8]) -> Option<(u64, usize)> {
+/// The width and height of a plain JPEG at the start of `j`, and where it
+/// ends (after its EOI). None for a lossless or broken one.
+fn extent(j: &[u8]) -> Option<(u32, u32, usize)> {
     if !j.starts_with(&[0xFF, 0xD8]) {
         return None;
     }
     let mut at = 2;
-    let mut pixels = None;
+    let mut size = None;
     loop {
         if *j.get(at)? != 0xFF {
             return None;
@@ -287,24 +287,38 @@ fn extent(j: &[u8]) -> Option<(u64, usize)> {
             at += 1;
             continue;
         }
+        if marker == 0xD9 {
+            let (w, h) = size.filter(|&(w, h)| w > 0 && h > 0)?;
+            return Some((w, h, at + 2));
+        }
         let len = u16::from_be_bytes([*j.get(at + 2)?, *j.get(at + 3)?]) as usize;
         match marker {
             // Lossless frames (sensor data), not a picture.
             0xC3 | 0xC7 | 0xCB | 0xCF => return None,
             0xC0..=0xC2 | 0xC5 | 0xC6 | 0xC9 | 0xCA | 0xCD | 0xCE => {
-                let h = u16::from_be_bytes([*j.get(at + 5)?, *j.get(at + 6)?]) as u64;
-                let w = u16::from_be_bytes([*j.get(at + 7)?, *j.get(at + 8)?]) as u64;
-                pixels = Some(w * h);
+                let h = u16::from_be_bytes([*j.get(at + 5)?, *j.get(at + 6)?]) as u32;
+                let w = u16::from_be_bytes([*j.get(at + 7)?, *j.get(at + 8)?]) as u32;
+                size = Some((w, h));
             }
-            // At the scan the picture ends at the first EOI after it, since
-            // the coded data never holds 0xFF 0xD9.
+            // The coded data after a scan runs to the next marker. In it
+            // 0xFF is followed only by 0 (a stuffed byte) or a restart
+            // marker. A progressive JPEG's next marker starts another table
+            // or scan. A start of image there means this one was cut short.
             0xDA => {
-                // A scan with no frame header before it is broken, and not worth
-                // looking for its end.
-                pixels?;
-                let data = at + 2 + len;
-                let end = j.get(data..)?.windows(2).position(|w| w == [0xFF, 0xD9])?;
-                return Some((pixels.filter(|&p| p > 0)?, data + end + 2));
+                // A scan with no frame header before it is broken, and not
+                // worth reading through.
+                size?;
+                let mut k = at + 2 + len;
+                loop {
+                    k += j.get(k..)?.iter().position(|&b| b == 0xFF)?;
+                    match *j.get(k + 1)? {
+                        0x00 | 0xD0..=0xD7 | 0xFF => k += 1,
+                        0xD8 => return None,
+                        _ => break,
+                    }
+                }
+                at = k;
+                continue;
             }
             _ => {}
         }
@@ -322,14 +336,17 @@ fn largest_jpeg(data: &[u8]) -> Option<&[u8]> {
     // this, each of them would be read to the end of the file.
     let last_end = data.windows(2).rposition(|w| w == [0xFF, 0xD9])?;
     // Bounded, since a file of nothing but start markers would take long.
-    for _ in 0..256 {
+    // A start that is not a picture (a lossless tile of sensor data) is
+    // turned down at its frame header, so this many is cheap.
+    for _ in 0..4096 {
         let Some(k) = data.get(from..)?.windows(3).position(|w| w == [0xFF, 0xD8, 0xFF]) else { break };
         let at = from + k;
         if at > last_end {
             break;
         }
         match extent(&data[at..]) {
-            Some((pixels, len)) => {
+            Some((w, h, len)) => {
+                let pixels = w as u64 * h as u64;
                 if best.is_none_or(|(p, _)| pixels > p) {
                     best = Some((pixels, &data[at..at + len]));
                 }
@@ -341,8 +358,9 @@ fn largest_jpeg(data: &[u8]) -> Option<&[u8]> {
     best.map(|(_, j)| j)
 }
 
-/// The largest JPEG preview a TIFF-based raw file names in its IFDs.
-fn tiff_preview(data: &[u8]) -> Option<(&[u8], u8)> {
+/// The largest JPEG preview a TIFF-based raw file names in its IFDs, and
+/// the orientation it records, which is kept when it names no preview.
+fn tiff_preview(data: &[u8]) -> Option<(Option<&[u8]>, u8)> {
     let t = crate::meta::Tiff::new(data)?;
     let mut best: Option<&[u8]> = None;
     let mut orientation = 1;
@@ -397,7 +415,7 @@ fn tiff_preview(data: &[u8]) -> Option<(&[u8], u8)> {
             }
         }
     }
-    best.map(|j| (j, orientation))
+    Some((best, orientation))
 }
 
 /// Whether a JPEG is a picture a normal decoder reads (baseline, extended
@@ -566,6 +584,40 @@ pub(crate) mod tests {
         // A RAF whose offsets run past the end, and a cut JPEG, give none.
         assert_eq!(raw_preview(&raf[..120]), None);
         assert_eq!(raw_preview(&boxes[..30]), None);
+    }
+
+    #[test]
+    fn a_found_preview_keeps_the_raw_files_orientation() {
+        // An ORF names no preview (it is in the maker note) but records
+        // orientation 6, and the preview has none of its own.
+        let large = jpeg(64, 48);
+        let mut orf = tiff(&[(0x0112, 3, 1, 6)], &[], &[]);
+        orf[2..4].copy_from_slice(b"RO");
+        orf.extend_from_slice(&[0; 16]);
+        orf.extend_from_slice(&large);
+        assert_eq!(raw_preview(&orf), Some((&large[..], 6)));
+    }
+
+    #[test]
+    fn a_cut_jpeg_does_not_hide_the_whole_one_after_it() {
+        // A preview cut short in its coded data, then a whole one.
+        // Noise, so most of the cut file is coded data.
+        let noise = Bgra { width: 64, height: 48, pixels: (0..64 * 48 * 4).map(|i| (i * 37 % 251) as u8).collect() };
+        let (cut, whole) = (crate::turbo::encode(&noise, 90).unwrap(), jpeg(32, 24));
+        assert!(cut.len() > 2000, "{}", cut.len());
+        let cut = &cut[..cut.len() / 2];
+        let data = [b"\0\0\0\x18ftypcrx ".as_slice(), cut, &[0; 8], &whole, &[0; 8]].concat();
+        assert_eq!(largest_jpeg(&data), Some(&whole[..]));
+    }
+
+    #[test]
+    fn many_lossless_tiles_do_not_stop_the_look_before_the_picture() {
+        // 300 tiles of sensor data (lossless JPEG), then the preview.
+        let tile =
+            [&[0xFF, 0xD8, 0xFF, 0xC3, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0][..], &[1; 20], &[0xFF, 0xD9]].concat();
+        let preview = jpeg(32, 24);
+        let data = [tile.repeat(300), preview.clone()].concat();
+        assert_eq!(largest_jpeg(&data), Some(&preview[..]));
     }
 
     #[test]

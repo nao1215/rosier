@@ -58,14 +58,16 @@ pub fn to_srgb8(img: Rgba32FImage) -> RgbaImage {
     let white = white_point(&img);
     let table = srgb_table();
     // None: only encoded.
-    let scale = (white > 1.0).then(|| 1.0 / hable(white));
+    let scale = (white > 1.0).then(|| 1.0 / hable(white.min(1e6)));
     let to8 = |x: f32| {
         // NaN and negative light are black, infinite light white.
         let x = match x {
             x if x.is_nan() => 0.0,
             x if x == f32::INFINITY => 1.0,
             x => {
-                let x = x.max(0.0);
+                // Past this, Hable's curve is flat, and its squares would
+                // overflow to NaN.
+                let x = x.clamp(0.0, 1e6);
                 scale.map_or(x, |s| hable(x) * s).clamp(0.0, 1.0)
             }
         };
@@ -76,7 +78,10 @@ pub fn to_srgb8(img: Rgba32FImage) -> RgbaImage {
     out.par_chunks_mut(row.max(1)).zip(img.as_raw().par_chunks(row.max(1))).for_each(|(o, i)| {
         for (o, p) in o.as_chunks_mut::<4>().0.iter_mut().zip(i.as_chunks::<4>().0) {
             let a = if p[3].is_nan() { 1.0 } else { p[3].clamp(0.0, 1.0) };
-            *o = [to8(p[0]), to8(p[1]), to8(p[2]), (a * 255.0 + 0.5) as u8];
+            // OpenEXR stores colour multiplied by alpha, and rosier lays
+            // straight colour over its checkerboard.
+            let un = if a > 0.0 && a < 1.0 { 1.0 / a } else { 1.0 };
+            *o = [to8(p[0] * un), to8(p[1] * un), to8(p[2] * un), (a * 255.0 + 0.5) as u8];
         }
     });
     RgbaImage::from_raw(w, h, out).unwrap_or_default()
@@ -105,6 +110,22 @@ mod tests {
         let t = std::time::Instant::now();
         let out = to_srgb8(img);
         println!("{}x{} in {:?}", out.width(), out.height(), t.elapsed());
+    }
+
+    #[test]
+    fn huge_finite_light_is_white_and_alpha_is_taken_out_of_the_colour() {
+        // 1e21 squared overflows f32. Most of the picture is at 0.5.
+        let mut px = Vec::new();
+        for k in 0..1000 {
+            let v = if k < 5 { 1e21 } else { 0.5 };
+            px.extend([v, v, v, 1.0]);
+        }
+        let out = to_srgb8(Rgba32FImage::from_raw(1000, 1, px).unwrap());
+        assert_eq!(out.as_raw()[0], 255);
+        assert!(out.as_raw()[40] > 0, "the rest is not black");
+        // Half-opaque white, stored premultiplied, is white at half alpha.
+        let out = to_srgb8(Rgba32FImage::from_raw(1, 1, vec![0.5, 0.5, 0.5, 0.5]).unwrap());
+        assert_eq!(out.as_raw(), &[255, 255, 255, 128]);
     }
 
     #[test]

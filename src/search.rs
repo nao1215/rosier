@@ -30,13 +30,22 @@ pub fn fold(s: &str) -> String {
             // full-width mode types.
             '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
             '\u{3000}' => ' ',
-            '\\' => '/',
             c => c,
         };
-        out.extend(c.to_lowercase());
+        match c {
+            // Also the full-width one, made ASCII above.
+            '\\' => out.push('/'),
+            // German sharp s, which lower case leaves as it is, matches "ss"
+            // as a case fold does.
+            'ß' | 'ẞ' => out.push_str("ss"),
+            c => out.extend(c.to_lowercase()),
+        }
     }
     out
 }
+
+/// The most words a search looks for.
+const MAX_WORDS: usize = 16;
 
 /// What was typed, split into folded words.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -45,8 +54,19 @@ pub struct Query {
 }
 
 impl Query {
+    /// A word typed twice is looked for once. Past `MAX_WORDS` words the
+    /// rest are left out, so a long paste does not hold up the window.
     pub fn new(text: &str) -> Self {
-        Query { words: fold(text).split_whitespace().map(str::to_owned).collect() }
+        let mut words: Vec<String> = Vec::new();
+        for w in fold(text).split_whitespace() {
+            if words.len() == MAX_WORDS {
+                break;
+            }
+            if !words.iter().any(|v| v == w) {
+                words.push(w.to_owned());
+            }
+        }
+        Query { words }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -84,6 +104,11 @@ pub struct SearchInput {
     selecting: bool,
     /// What was last searched for, so a cursor move searches nothing anew.
     searched: String,
+    /// How far the line is moved left so the cursor stays in the box.
+    scroll: Pixels,
+    /// Off while a dialog covers the library, so the box takes no clicks
+    /// and no text.
+    enabled: bool,
 }
 
 impl EventEmitter<SearchEvent> for SearchInput {}
@@ -108,6 +133,8 @@ impl SearchInput {
             last_bounds: None,
             selecting: false,
             searched: String::new(),
+            scroll: px(0.0),
+            enabled: true,
         }
     }
 
@@ -133,6 +160,10 @@ impl SearchInput {
 
     pub fn set_placeholder(&mut self, placeholder: SharedString) {
         self.placeholder = placeholder;
+    }
+
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
     }
 
     /// Empties the box.
@@ -165,6 +196,12 @@ impl SearchInput {
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
+        // While the IME composes, the search stays as it was. Composing over
+        // a selection would otherwise search for the rest, often nothing.
+        if self.marked.is_some() {
+            cx.notify();
+            return;
+        }
         let text = self.text();
         if text != self.searched {
             self.searched = text;
@@ -248,6 +285,9 @@ impl SearchInput {
     fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // Not a drag or a double-click on the title bar it sits in.
         cx.stop_propagation();
+        if !self.enabled {
+            return;
+        }
         self.selecting = true;
         window.focus(&self.focus, cx);
         let at = self.index_for(ev.position);
@@ -264,13 +304,26 @@ impl SearchInput {
         }
     }
 
-    fn move_to(&mut self, at: usize, cx: &mut Context<Self>) {
+    /// `at` within the text and on a character's start. A click hit-tested
+    /// against the line painted before the text changed can land past it.
+    fn clamped(&self, at: usize) -> usize {
+        let mut at = at.min(self.content.len());
+        while !self.content.is_char_boundary(at) {
+            at -= 1;
+        }
+        at
+    }
+
+    pub(crate) fn move_to(&mut self, at: usize, cx: &mut Context<Self>) {
+        let at = self.clamped(at);
         self.selected = at..at;
         self.reversed = false;
         cx.notify();
     }
 
     fn select_to(&mut self, at: usize, cx: &mut Context<Self>) {
+        let at = self.clamped(at);
+        self.selected = self.clamped(self.selected.start)..self.clamped(self.selected.end);
         if self.reversed {
             self.selected.start = at;
         } else {
@@ -459,6 +512,9 @@ struct TextLine {
 }
 
 struct Prepainted {
+    /// The line's bounds, moved left by the scroll.
+    shifted: Bounds<Pixels>,
+    scroll: Pixels,
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
@@ -530,6 +586,20 @@ impl Element for TextLine {
         };
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line = window.text_system().shape_line(shown, font_size, &runs, None);
+        // Scrolled just enough to keep the cursor in view, and not at all
+        // when the line fits.
+        let cursor_x = if input.content.is_empty() { px(0.0) } else { line.x_for_index(input.cursor()) };
+        let room = bounds.size.width - px(2.0);
+        let scroll = if line.width <= room {
+            px(0.0)
+        } else if cursor_x - input.scroll > room {
+            cursor_x - room
+        } else if cursor_x < input.scroll {
+            cursor_x
+        } else {
+            input.scroll.min(line.width - room)
+        };
+        let bounds = Bounds::new(point(bounds.left() - scroll, bounds.top()), bounds.size);
         let (selection, cursor) = if input.selected.is_empty() {
             let x = if input.content.is_empty() { px(0.0) } else { line.x_for_index(input.cursor()) };
             (
@@ -552,21 +622,27 @@ impl Element for TextLine {
                 None,
             )
         };
-        Prepainted { line: Some(line), cursor, selection }
+        Prepainted { shifted: bounds, scroll, line: Some(line), cursor, selection }
     }
 
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,
         _: Option<&gpui::InspectorElementId>,
-        bounds: Bounds<Pixels>,
+        _: Bounds<Pixels>,
         _: &mut (),
         prepainted: &mut Prepainted,
         window: &mut Window,
         cx: &mut App,
     ) {
-        let focus = self.input.read(cx).focus.clone();
-        window.handle_input(&focus, ElementInputHandler::new(bounds, self.input.clone()), cx);
+        let (focus, enabled) = {
+            let input = self.input.read(cx);
+            (input.focus.clone(), input.enabled)
+        };
+        let bounds = prepainted.shifted;
+        if enabled {
+            window.handle_input(&focus, ElementInputHandler::new(bounds, self.input.clone()), cx);
+        }
         if let Some(selection) = prepainted.selection.take() {
             window.paint_quad(selection);
         }
@@ -579,9 +655,11 @@ impl Element for TextLine {
         {
             window.paint_quad(cursor);
         }
+        let scroll = prepainted.scroll;
         self.input.update(cx, |input, _| {
             input.last_layout = Some(line);
             input.last_bounds = Some(bounds);
+            input.scroll = scroll;
         });
     }
 }
@@ -644,6 +722,19 @@ mod tests {
         assert_eq!(fold("ÄÖ"), "äö");
         // Kana stay as they are, since the IME already gives what was meant.
         assert_eq!(fold("夏の海"), "夏の海");
+    }
+
+    #[test]
+    fn sharp_s_and_the_full_width_backslash_fold_too() {
+        assert_eq!(fold("STRASSE"), fold("Straße"));
+        assert!(Query::new("ｔｒｉｐ＼海").matches(&fold("Trip/海.jpg")));
+    }
+
+    #[test]
+    fn a_long_paste_looks_for_each_word_once_and_at_most_sixteen() {
+        assert_eq!(Query::new(&"jpg ".repeat(1000)).words, vec!["jpg"]);
+        let many: String = (0..100).map(|k| format!("w{k} ")).collect();
+        assert_eq!(Query::new(&many).words.len(), MAX_WORDS);
     }
 
     #[test]

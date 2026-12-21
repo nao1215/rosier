@@ -379,6 +379,62 @@ fn the_search_box_narrows_the_grid_as_you_type(cx: &mut TestAppContext) {
     assert_eq!(text, "ｉｍｇ＿３");
 }
 
+/// The search box clicked (focused without Ctrl+F) under the help sheet and
+/// while the sidebar had the keys, the IME composing over selected words,
+/// and a click on a stale line.
+#[gpui::test]
+fn the_search_box_keeps_to_the_library_it_narrows(cx: &mut TestAppContext) {
+    use gpui::{EntityInputHandler as _, Focusable as _};
+    let mut h = Harness::open(cx, true);
+    let view = h.view.clone();
+    let click_box = |h: &mut Harness| {
+        let view = view.clone();
+        h.cx.update(|window, cx| {
+            let focus = view.read(cx).search.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        });
+        h.settle();
+    };
+    // Under the help sheet the box takes no text, and Esc closes the sheet.
+    h.keys("?");
+    assert!(h.read(|r| r.show_help));
+    click_box(&mut h);
+    h.keys("s escape");
+    assert_eq!(h.read(|r| (r.show_help, r.shown.len())), (false, 11));
+    // With the keys in the sidebar, Enter in the box gives them to the
+    // tiles, on the first match.
+    h.keys("tab");
+    assert!(h.read(|r| r.side_cursor.is_some()));
+    click_box(&mut h);
+    h.keys("s h o t");
+    assert_eq!(h.read(|r| r.shown.len()), 3);
+    h.keys("right enter");
+    assert_eq!(h.read(|r| r.side_cursor.clone()), None);
+    assert_eq!(h.selected_name(), "shot_0.png");
+    // Ctrl+F, then Enter on the same words, selects the first match again.
+    h.keys("right right ctrl-f enter");
+    assert_eq!(h.selected_name(), "shot_0.png");
+    // The IME composing over the selected words leaves the search alone.
+    h.keys("ctrl-f");
+    h.cx.update(|window, cx| {
+        view.read(cx)
+            .search
+            .clone()
+            .update(cx, |s, cx| s.replace_and_mark_text_in_range(None, "ねこ", None, window, cx))
+    });
+    h.settle();
+    assert_eq!(h.read(|r| r.shown.len()), 3, "still the shots");
+    h.cx.update(|window, cx| view.read(cx).search.clone().update(cx, |s, cx| s.unmark_text(window, cx)));
+    h.settle();
+    assert_eq!(h.read(|r| r.shown.len()), 0, "nothing is named ねこ");
+    // After a click hit-tested on a longer line than the text, the cursor
+    // stays in the text, and typing goes on without a panic.
+    h.cx.update(|_, cx| view.read(cx).search.clone().update(cx, |s, cx| s.move_to(999, cx)));
+    h.keys("a");
+    let text = h.cx.update(|_, cx| view.read(cx).search.read(cx).text());
+    assert_eq!(text, "ねこa");
+}
+
 #[gpui::test]
 fn filters_and_sort_change_what_the_grid_shows(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

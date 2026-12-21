@@ -124,12 +124,29 @@ impl Drop for Slot {
 /// is its pixels in the three buffers a decode keeps (the decoder's, RGBA
 /// and BGRA), from the size its header gives.
 fn decode_cost(data: &[u8]) -> u64 {
-    image::ImageReader::new(std::io::Cursor::new(data))
-        .with_guessed_format()
-        .ok()
-        .and_then(|r| r.into_dimensions().ok())
-        .map_or(HEAVY_BUDGET / HEAVY_SLOTS, |(w, h)| u64::from(w) * u64::from(h) * 4 * 3)
+    // JPEG 2000 is read here from the bytes rosier already holds. Through
+    // the image crate, hayro's hook would copy the whole file first.
+    if data.starts_with(b"\x00\x00\x00\x0CjP  ") || data.starts_with(&[0xFF, 0x4F, 0xFF, 0x51]) {
+        let settings = hayro_jpeg2000::DecodeSettings::default();
+        return hayro_jpeg2000::Image::new(data, &settings)
+            .map_or(HEAVY_BUDGET / HEAVY_SLOTS, |i| u64::from(i.width()) * u64::from(i.height()) * 4 * 3);
+    }
+    let Ok(reader) = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format() else {
+        return HEAVY_BUDGET / HEAVY_SLOTS;
+    };
+    // OpenEXR and Radiance HDR decode to 32-bit floats, four times the
+    // bytes, and are converted to RGBA floats before 8 bits.
+    let per_pixel = match reader.format() {
+        Some(image::ImageFormat::OpenExr | image::ImageFormat::Hdr) => 16 * 2 + 4 * 2,
+        _ => 4 * 3,
+    };
+    reader.into_dimensions().map_or(HEAVY_BUDGET / HEAVY_SLOTS, |(w, h)| u64::from(w) * u64::from(h) * per_pixel)
 }
+
+/// The most a picture's decoded pixels may take. The image crate checks a
+/// limit like this only in `ImageReader::decode`, and rosier decodes through
+/// `DynamicImage::from_decoder`, which does not.
+const MAX_DECODED_BYTES: u64 = 1 << 30;
 
 /// FNV-1a: stable across Rust versions, unlike `DefaultHasher`.
 fn fnv1a(bytes: &[u8], mut h: u64) -> u64 {
@@ -197,6 +214,10 @@ fn decode_generic(data: &[u8], ext: Option<&str>) -> Result<Bgra> {
         reader.set_format(f);
     }
     let mut decoder = reader.into_decoder()?;
+    if decoder.total_bytes() > MAX_DECODED_BYTES {
+        let (w, h) = decoder.dimensions();
+        anyhow::bail!("{w}x{h} is too large to decode");
+    }
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut img = image::DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
@@ -1250,6 +1271,15 @@ mod orientation_tests {
             assert_eq!(d.image.pixels[..3], [0, 0, 255], "{name}");
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_picture_too_large_to_decode_is_refused_before_its_pixels() {
+        // A Radiance HDR header of 20,000 x 20,000 and no pixels. 4.8 GB of
+        // floats were asked for before the read failed.
+        let data = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 20000 +X 20000\n".to_vec();
+        let err = decode_generic(&data, Some("hdr")).err().unwrap().to_string();
+        assert!(err.contains("too large"), "{err}");
     }
 
     #[test]
