@@ -36,10 +36,11 @@ scenarios:
     steps:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
-      # move after the click tells rosier where the pointer is.
-      - click: [300, 12]
-      - move: [305, 14]
-      - move: [300, 12]
+      # move after the click tells rosier where the pointer is. x 100 is left
+      # of the search box, which a 480 px window has from about x 150.
+      - click: [100, 12]
+      - move: [105, 14]
+      - move: [100, 12]
       - key: right
       - key: enter
       - move: [240, 350]
