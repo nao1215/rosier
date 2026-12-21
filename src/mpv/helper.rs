@@ -17,11 +17,23 @@ mod protocol;
 use protocol::{Reply, Request};
 
 pub(crate) const ARG: &str = "--internal-mpv-helper";
-// Four HEAVY thumbnail slots plus four foreground slots (split panes,
-// duration probes and hover previews). Bursts beyond this wait for a slot;
-// idle helpers cost no CPU and are created only when actually needed.
-const HELPERS: usize = 8;
-static POOL: Pool = Pool::new(HELPERS);
+// The thumbnails' helpers plus four foreground slots (split panes, duration
+// probes and hover previews), so a page of HEIC tiles never holds up the
+// viewer. Bursts beyond this wait for a slot; idle helpers cost no CPU and
+// are created only when actually needed.
+const FOREGROUND: usize = 4;
+static POOL: std::sync::LazyLock<Pool> = std::sync::LazyLock::new(|| Pool::new(thumbnail_helpers() + FOREGROUND));
+
+/// How many helpers thumbnails may use at once on this machine.
+pub(crate) fn thumbnail_helpers() -> usize {
+    thumbnail_helpers_for(std::thread::available_parallelism().map_or(8, std::num::NonZero::get))
+}
+
+/// Half the cores, each decoding one picture on one thread, from four (as
+/// before) to twelve, which keeps the helpers under about 1 GB.
+fn thumbnail_helpers_for(cores: usize) -> usize {
+    (cores / 2).clamp(4, 12)
+}
 /// How long a spare helper may sit unused. Each holds 30-80 MB: a folder of
 /// HEIC thumbnails starts several, and they outlived the burst for good.
 const IDLE: Duration = Duration::from_secs(20);
@@ -361,6 +373,14 @@ mod tests {
     fn ping(pool: &Pool) -> u32 {
         assert!(matches!(pool.call(Request::Sleep(0), Duration::from_secs(5)).unwrap(), Some(Reply::Duration(0.0))));
         pool.state.lock().unwrap().idle[0].0.child.id()
+    }
+
+    #[test]
+    fn thumbnails_get_half_the_cores_and_leave_the_viewer_its_helpers() {
+        assert_eq!(thumbnail_helpers_for(16), 8);
+        assert_eq!(thumbnail_helpers_for(32), 12, "at most twelve");
+        assert_eq!(thumbnail_helpers_for(4), 4, "never fewer than four");
+        assert_eq!(POOL.limit, thumbnail_helpers() + FOREGROUND);
     }
 
     #[test]
