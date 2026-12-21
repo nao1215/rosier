@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - A search box at the top right of the library narrows the tiles as you type (#253). It looks in the folder and file names below the library folder, in any case and with full-width letters read as plain ones, and a file has to match every word typed. It searches the list shown, so a folder or Favorites narrows it further. Ctrl+F (⌘F on macOS) goes to the box, Esc empties it, and Enter goes to the first match. Text still being composed in an input method is not searched yet. The words stay while rosier runs, through a picture opened and closed, and are not saved.
+- rosier shows OpenEXR (.exr), Radiance HDR (.hdr) and JPEG 2000 (.jp2, .j2k, .j2c, .jpc, .jpf, .jpx) pictures (#260, #261, #264). EXR and HDR pictures hold light brighter than white. rosier tone-maps them with the curve it uses for PQ and HLG pictures, taking as white the brightness that 1 in 1,000 pixels passes, so a sun in the picture does not darken the rest. A picture with nothing brighter than white is shown as it is.
 
 ## [0.15.0] - 2026-12-21
 

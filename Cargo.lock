@@ -2893,6 +2893,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a290bb5f51468fc428edf8099674e85ce10fdf5257d9b3cc144a3b7eb94f1776"
 dependencies = [
  "fearless_simd",
+ "image",
+ "moxcms 0.8.1",
 ]
 
 [[package]]
@@ -5457,6 +5459,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "hayro",
+ "hayro-jpeg2000",
  "image",
  "jwalk",
  "kamadak-exif",

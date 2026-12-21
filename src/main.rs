@@ -29,6 +29,7 @@ mod icc;
 mod jxl;
 mod keys;
 mod library;
+mod linear;
 mod media;
 mod meta;
 mod motion;

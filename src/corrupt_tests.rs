@@ -71,7 +71,16 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
         ("bmp.bmp".to_string(), encoded(image::ImageFormat::Bmp)),
         ("tiff.tif".to_string(), encoded(image::ImageFormat::Tiff)),
         ("jpeg.jpg".to_string(), jpeg),
+        ("tga.tga".to_string(), encoded(image::ImageFormat::Tga)),
+        ("ico.ico".to_string(), encoded(image::ImageFormat::Ico)),
+        ("qoi.qoi".to_string(), encoded(image::ImageFormat::Qoi)),
     ];
+    // DDS, OpenEXR, Radiance HDR and JPEG 2000 as the rasters screen spec
+    // opens them (tests/screens/rasters/make.py).
+    let rasters = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens/rasters/lib");
+    for name in ["d-squares.dds", "e-ramp.exr", "f-sun.hdr", "g-bars.jp2"] {
+        seeds.push((name.to_string(), std::fs::read(rasters.join(name)).unwrap()));
+    }
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut names = vec!["still.png", "still.psd", "still.svg"];
     if crate::mpv::can_load() {
