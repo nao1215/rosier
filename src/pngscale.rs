@@ -1,0 +1,226 @@
+//! PNG pictures shrunk while they are read, for thumbnails.
+//!
+//! A PNG cannot be decoded at a smaller size the way a JPEG can, so its
+//! thumbnail used to start from the whole picture. A 12 MP PNG took 36 MB as
+//! RGB and 48 MB more as RGBA, and the grid makes a dozen thumbnails at once.
+//! Here the rows are read one at a time and averaged into blocks of `k` by
+//! `k` pixels as they come, so only the small picture is ever held.
+
+use crate::pixels::Bgra;
+
+/// The width and height in a PNG file's header, if `data` starts like one.
+pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") || data.get(12..16)? != b"IHDR" {
+        return None;
+    }
+    let word = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?));
+    Some((word(16)?, word(20)?))
+}
+
+/// `data` (a PNG file) at a whole fraction of its size whose longer side is
+/// still at least `min_long`, and its full size. None when this does not
+/// apply (not a PNG, interlaced, holding an orientation, or too small to
+/// shrink) and the caller decodes it whole.
+pub fn decode(data: &[u8], min_long: u32) -> Option<anyhow::Result<(Bgra, (u32, u32))>> {
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return None;
+    }
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
+    // Rows come as 8-bit gray, gray with alpha, RGB or RGBA, with palettes
+    // and transparency expanded.
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().ok()?;
+    let info = reader.info();
+    let (w, h) = (info.width, info.height);
+    // Adam7 rows come in passes, not top to bottom. An eXIf orientation is
+    // applied by the whole decode.
+    if info.interlaced || info.exif_metadata.is_some() {
+        return None;
+    }
+    let k = w.max(h) / min_long.max(1);
+    if k < 2 {
+        return None;
+    }
+    let channels = match reader.output_color_type().0 {
+        png::ColorType::Grayscale => 1,
+        png::ColorType::GrayscaleAlpha => 2,
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+        png::ColorType::Indexed => return None,
+    };
+    Some(shrink(&mut reader, (w, h), k, channels).map(|b| {
+        #[cfg(test)]
+        SHRUNK.with(|n| n.set(n.get() + 1));
+        (b, (w, h))
+    }))
+}
+
+/// Reads every row of `reader` (a `w`x`h` picture of `channels` 8-bit
+/// samples) and averages each `k` by `k` block into one pixel, its colour
+/// weighted by alpha. Blocks at the right and bottom edges are cut short.
+fn shrink<R: std::io::BufRead + std::io::Seek>(
+    reader: &mut png::Reader<R>,
+    (w, h): (u32, u32),
+    k: u32,
+    channels: usize,
+) -> anyhow::Result<Bgra> {
+    let (ow, oh) = (w.div_ceil(k) as usize, h.div_ceil(k) as usize);
+    let k = k as usize;
+    // For each output pixel of the band of rows being read, red, green and
+    // blue times alpha, then alpha, then how many pixels went in.
+    let mut sums = vec![[0u64; 5]; ow];
+    let mut out = Vec::with_capacity(ow * oh * 4);
+    let mut rows = 0;
+    while let Some(row) = reader.next_row()? {
+        let row = row.data();
+        for (block, px) in sums.iter_mut().zip(row.chunks(k * channels)) {
+            for p in px.chunks_exact(channels) {
+                let (rgb, a) = match channels {
+                    1 => ([p[0]; 3], 255),
+                    2 => ([p[0]; 3], p[1]),
+                    3 => ([p[0], p[1], p[2]], 255),
+                    _ => ([p[0], p[1], p[2]], p[3]),
+                };
+                let a = u64::from(a);
+                block[0] += u64::from(rgb[0]) * a;
+                block[1] += u64::from(rgb[1]) * a;
+                block[2] += u64::from(rgb[2]) * a;
+                block[3] += a;
+                block[4] += 1;
+            }
+        }
+        rows += 1;
+        if rows == k {
+            flush(&mut sums, &mut out);
+            rows = 0;
+        }
+    }
+    if rows > 0 {
+        flush(&mut sums, &mut out);
+    }
+    anyhow::ensure!(out.len() == ow * oh * 4, "the picture ended early");
+    Ok(Bgra { width: ow as u32, height: oh as u32, pixels: out })
+}
+
+/// Turns one band's sums into a row of BGRA pixels and empties them.
+fn flush(sums: &mut [[u64; 5]], out: &mut Vec<u8>) {
+    for s in sums.iter_mut() {
+        let [r, g, b, a, n] = *s;
+        let colour = |c: u64| (c + a / 2).checked_div(a).unwrap_or(0) as u8;
+        out.extend_from_slice(&[colour(b), colour(g), colour(r), ((a + n / 2) / n.max(1)) as u8]);
+        *s = [0; 5];
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Pictures this thread shrank while reading, for the tests that check
+    /// a thumbnail went this way.
+    pub static SHRUNK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A PNG of `img`, encoded by the image crate.
+    fn png(img: image::DynamicImage) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    /// The slow answer. The whole picture is decoded by the image crate, then
+    /// each `k` by `k` block is averaged with its colours weighted by their
+    /// alpha (a transparent pixel's colour must not bleed into the block).
+    fn reference(data: &[u8], k: u32) -> Bgra {
+        let img = image::load_from_memory(data).unwrap().into_rgba8();
+        let (w, h) = img.dimensions();
+        let (ow, oh) = (w.div_ceil(k), h.div_ceil(k));
+        let mut out = Vec::with_capacity((ow * oh * 4) as usize);
+        for oy in 0..oh {
+            for ox in 0..ow {
+                let (mut sum, mut alpha, mut n) = ([0u64; 3], 0u64, 0u64);
+                for y in oy * k..((oy + 1) * k).min(h) {
+                    for x in ox * k..((ox + 1) * k).min(w) {
+                        let p = img.get_pixel(x, y).0;
+                        let a = u64::from(p[3]);
+                        for c in 0..3 {
+                            sum[c] += u64::from(p[c]) * a;
+                        }
+                        alpha += a;
+                        n += 1;
+                    }
+                }
+                for s in sum {
+                    out.push((s + alpha / 2).checked_div(alpha).unwrap_or(0) as u8);
+                }
+                out.push(((alpha + n / 2) / n) as u8);
+            }
+        }
+        Bgra::from_rgba(ow, oh, out)
+    }
+
+    /// Pixels differ by at most `tol` in any channel.
+    fn close(a: &Bgra, b: &Bgra, tol: u8) {
+        assert_eq!((a.width, a.height), (b.width, b.height));
+        for (i, (x, y)) in a.pixels.iter().zip(&b.pixels).enumerate() {
+            assert!(x.abs_diff(*y) <= tol, "byte {i}: {x} against {y}");
+        }
+    }
+
+    /// A busy picture whose pixels all differ and whose sides are not a
+    /// multiple of `k`.
+    fn pattern(w: u32, h: u32) -> image::RgbaImage {
+        image::RgbaImage::from_fn(w, h, |x, y| {
+            let a = if (x / 7 + y / 5) % 3 == 0 { 0 } else { ((x * 3 + y * 11) % 256) as u8 };
+            image::Rgba([(x * 7 % 256) as u8, (y * 13 % 256) as u8, ((x + y) % 256) as u8, a])
+        })
+    }
+
+    #[test]
+    fn rows_averaged_as_read_match_the_whole_picture_averaged() {
+        let rgba = pattern(203, 151);
+        let cases = [
+            ("rgba", image::DynamicImage::ImageRgba8(rgba.clone())),
+            ("rgb", image::DynamicImage::ImageRgba8(rgba.clone()).to_rgb8().into()),
+            ("gray+alpha", image::DynamicImage::ImageRgba8(rgba.clone()).to_luma_alpha8().into()),
+            ("gray 16-bit", image::DynamicImage::ImageRgba8(rgba.clone()).to_luma16().into()),
+            ("rgba 16-bit", image::DynamicImage::ImageRgba8(rgba).to_rgba16().into()),
+        ];
+        for (name, img) in cases {
+            let data = png(img);
+            // 203 / 50 = 4, so blocks of 4 with the last column and row cut short.
+            let (b, full) = decode(&data, 50).unwrap_or_else(|| panic!("{name}: not shrunk")).unwrap();
+            assert_eq!(full, (203, 151), "{name}");
+            // 16-bit samples are cut to their high byte here and rounded
+            // by the image crate.
+            close(&b, &reference(&data, 4), 1);
+        }
+    }
+
+    #[test]
+    fn a_palette_picture_with_transparency_is_expanded_before_averaging() {
+        let mut data = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut data, 9, 9);
+            enc.set_color(png::ColorType::Indexed);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.set_palette(vec![255, 0, 0, 0, 0, 255, 10, 200, 30]);
+            enc.set_trns(vec![255, 0, 128]);
+            let mut w = enc.write_header().unwrap();
+            let px: Vec<u8> = (0..81).map(|i| (i % 3) as u8).collect();
+            w.write_image_data(&px).unwrap();
+        }
+        let (b, _) = decode(&data, 3).unwrap().unwrap();
+        close(&b, &reference(&data, 3), 1);
+    }
+
+    #[test]
+    fn small_pictures_are_left_to_the_whole_decode() {
+        let data = png(image::DynamicImage::ImageRgba8(pattern(40, 30)));
+        // 40 / 30 = 1, so there is nothing to shrink.
+        assert!(decode(&data, 30).is_none());
+        assert!(decode(b"not a png", 1).is_none());
+    }
+}
