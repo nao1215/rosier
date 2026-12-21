@@ -8,7 +8,7 @@
 //! as many of them as of the others: thumb's gate keeps their memory in
 //! bounds, and a page of PNGs then decodes on every core.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crate::media::Entry;
@@ -49,8 +49,9 @@ pub struct Done {
 struct State {
     light: VecDeque<Job>,
     heavy: VecDeque<Job>,
-    /// Keys the UI still wants; anything else is dropped when dequeued.
-    wanted: HashSet<(usize, u32, u64)>,
+    /// Keys the UI still wants, with their place in its order (0 first).
+    /// Anything else is dropped when dequeued.
+    wanted: HashMap<(usize, u32, u64), usize>,
     /// Keys a worker is working on, so they are not started twice.
     running: HashSet<(usize, u32, u64)>,
 }
@@ -95,11 +96,13 @@ impl Pool {
     /// Replaces all pending work with `jobs` (highest priority first).
     pub fn set_wanted(&self, jobs: Vec<Job>) {
         let mut st = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        st.wanted = jobs.iter().map(Job::key).collect();
+        st.wanted = jobs.iter().enumerate().map(|(rank, j)| (j.key(), rank)).collect();
         st.light = jobs.into_iter().collect();
-        // Heavy work waiting for a slot is kept only if still wanted.
+        // Heavy work waiting for a slot is kept only if still wanted, and in
+        // the new order, so after a Page Down the tiles on screen go before
+        // the rows ahead of the page left.
         let State { heavy, wanted, .. } = &mut *st;
-        heavy.retain(|j| wanted.contains(&j.key()));
+        rerank(heavy, wanted);
         drop(st);
         self.shared.light_cv.notify_all();
         self.shared.heavy_cv.notify_all();
@@ -111,7 +114,7 @@ fn next(shared: &Shared, heavy: bool) -> Job {
     loop {
         let job = if heavy { st.heavy.pop_front() } else { st.light.pop_front() };
         match job {
-            Some(j) if st.wanted.contains(&j.key()) && !st.running.contains(&j.key()) => {
+            Some(j) if st.wanted.contains_key(&j.key()) && !st.running.contains(&j.key()) => {
                 st.running.insert(j.key());
                 return j;
             }
@@ -122,6 +125,20 @@ fn next(shared: &Shared, heavy: bool) -> Job {
             }
         }
     }
+}
+
+/// Keeps the heavy jobs still wanted, in the order the UI wants them.
+fn rerank(heavy: &mut VecDeque<Job>, wanted: &HashMap<(usize, u32, u64), usize>) {
+    heavy.retain(|j| wanted.contains_key(&j.key()));
+    heavy.make_contiguous().sort_by_key(|j| wanted[&j.key()]);
+}
+
+/// Puts `job` among the heavy jobs by its place in the UI's order, so a tile
+/// on screen handed over late still goes before the rows ahead.
+fn place(heavy: &mut VecDeque<Job>, job: Job, wanted: &HashMap<(usize, u32, u64), usize>) {
+    let rank = |j: &Job| wanted.get(&j.key()).copied().unwrap_or(usize::MAX);
+    let at = heavy.partition_point(|j| rank(j) <= rank(&job));
+    heavy.insert(at, job);
 }
 
 fn finish(shared: &Shared, key: (usize, u32, u64)) {
@@ -161,7 +178,8 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
                 let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.running.remove(&key);
                 if !st.heavy.iter().any(|j| j.key() == key) {
-                    st.heavy.push_back(job);
+                    let State { heavy, wanted, .. } = &mut *st;
+                    place(heavy, job, wanted);
                 }
                 drop(st);
                 shared.heavy_cv.notify_one();
@@ -178,6 +196,38 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn job(i: usize) -> Job {
+        let entry = Entry {
+            id: i as i64,
+            path: format!("/p/{i}.png").into(),
+            kind: crate::media::Kind::Image,
+            size: 0,
+            mtime: 0,
+            mtime_ns: 0,
+        };
+        Job { i, entry, side: 320, epoch: 1 }
+    }
+
+    fn order(heavy: &VecDeque<Job>) -> Vec<usize> {
+        heavy.iter().map(|j| j.i).collect()
+    }
+
+    #[test]
+    fn heavy_work_follows_the_order_the_screen_wants() {
+        let wanted = |is: &[usize]| is.iter().enumerate().map(|(rank, &i)| (job(i).key(), rank)).collect();
+        // The rows ahead of the old page wait. A Page Down wants 7 and 8 on
+        // screen first, then 2 of the old ones, and no longer 1.
+        let mut heavy: VecDeque<Job> = [1, 2].map(job).into();
+        let now = wanted(&[7, 8, 2]);
+        rerank(&mut heavy, &now);
+        assert_eq!(order(&heavy), [2]);
+        place(&mut heavy, job(8), &now);
+        place(&mut heavy, job(7), &now);
+        assert_eq!(order(&heavy), [7, 8, 2], "tiles on screen handed over late still go first");
+    }
+
     #[test]
     fn a_page_of_pngs_gets_as_many_workers_as_jpegs() {
         assert_eq!(super::heavy_workers(12), 12);
