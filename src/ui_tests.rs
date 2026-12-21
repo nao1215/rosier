@@ -3752,9 +3752,12 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     // In a slideshow the clip plays once, then the next one starts.
     h.keys("s");
     let first = h.read(|r| r.panes[0].current());
-    for _ in 0..300 {
+    // Up to 30 s, as `wait_for` waits: under coverage on a 4-core runner,
+    // 300 rounds of 20 ms can run out before the clip does.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
         h.settle();
-        // The app ticks on a timer the test clock does not run; a late
+        // The app ticks on a timer the test clock does not run. A late
         // frame step that paused mpv is undone on the tick.
         h.update(|r, cx| r.tick(cx));
         if h.read(|r| r.panes[0].current()) != first {
