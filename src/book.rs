@@ -42,7 +42,15 @@ const INNER_MAX: u64 = 512 << 20;
 /// afresh), and the name of the book inside it, empty for the file itself.
 type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>, String);
 type Shared = std::sync::Arc<std::sync::Mutex<Archive>>;
-type Opened = (Key, Shared, Instant);
+struct Opened {
+    key: Key,
+    archive: Shared,
+    /// When it was last read.
+    read: Instant,
+    /// The other files it was read with (a RAR set's later volumes) as
+    /// they were, so a volume copied in or changed since opens it afresh.
+    others: Vec<crate::rarset::Stamp>,
+}
 static OPEN: std::sync::Mutex<Vec<Opened>> = std::sync::Mutex::new(Vec::new());
 
 /// How many archives stay open.
@@ -63,7 +71,7 @@ pub fn close_unused(now: Instant, shown: &[std::path::PathBuf]) {
 fn take_unused(open: &mut Vec<Opened>, now: Instant, shown: &[std::path::PathBuf]) -> Vec<Opened> {
     let (kept, unused) = std::mem::take(open)
         .into_iter()
-        .partition(|(k, _, read)| shown.contains(&k.0) || now.saturating_duration_since(*read) < KEEP_OPEN);
+        .partition(|o| shown.contains(&o.key.0) || now.saturating_duration_since(o.read) < KEEP_OPEN);
     *open = kept;
     unused
 }
@@ -72,13 +80,24 @@ fn take_unused(open: &mut Vec<Opened>, now: Instant, shown: &[std::path::PathBuf
 fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
     let md = std::fs::metadata(path).with_context(|| format!("open {}", path.display()))?;
     let key: Key = (path.to_path_buf(), md.len(), md.modified().ok(), inner.unwrap_or_default().to_owned());
+    let found = OPEN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|o| o.key == key && !o.archive.is_poisoned())
+        .map(|o| (o.archive.clone(), o.others.clone()));
+    // A set's other volumes are looked at with the cache let go, so one on
+    // a network drive that does not answer holds up no other book.
+    if let Some((a, others)) = found
+        && others.iter().all(crate::rarset::unchanged)
     {
         let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(k) = open.iter().position(|(k, a, _)| *k == key && !a.is_poisoned()) {
-            let (key, a, _) = open.remove(k);
-            open.push((key, a.clone(), Instant::now()));
-            return Ok(a);
+        if let Some(k) = open.iter().position(|o| std::sync::Arc::ptr_eq(&o.archive, &a)) {
+            let mut o = open.remove(k);
+            o.read = Instant::now();
+            open.push(o);
         }
+        return Ok(a);
     }
     // Opened with the cache let go: a book inside a book opens the outer one
     // through it first.
@@ -90,10 +109,11 @@ fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
             Archive::from_bytes(data).with_context(|| format!("open {name} in {}", path.display()))?
         }
     };
+    let others = archive.other_files().to_vec();
     let a = std::sync::Arc::new(std::sync::Mutex::new(archive));
     let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    open.retain(|(k, _, _)| (&k.0, &k.3) != (&key.0, &key.3));
-    open.push((key, a.clone(), Instant::now()));
+    open.retain(|o| (&o.key.0, &o.key.3) != (&key.0, &key.3));
+    open.push(Opened { key, archive: a.clone(), read: Instant::now(), others });
     if open.len() > OPEN_MAX {
         open.remove(0);
     }
@@ -694,7 +714,7 @@ pub(crate) mod tests {
         zip_of(&book, &[("01.pgm", b"P5\n1 1\n255\n\x80")]);
         let archive = std::sync::Arc::new(std::sync::Mutex::new(Archive::open(&book).unwrap()));
         let key = (book.clone(), 0, None, String::new());
-        (book, vec![(key, archive, Instant::now())])
+        (book, vec![Opened { key, archive, read: Instant::now(), others: Vec::new() }])
     }
 
     /// A drive with a book open on it cannot be ejected.

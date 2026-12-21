@@ -33,8 +33,15 @@ impl Picture {
 enum Inner {
     Zip(zip::ZipArchive<Box<dyn Source>>),
     Rar {
-        archive: Box<rars::Archive>,
+        /// The archive, or every volume of a set from the first.
+        volumes: Vec<rars::Archive>,
+        /// Each file's name ("" for a folder) and size, a file split
+        /// between volumes listed once.
         names: Vec<String>,
+        sizes: Vec<u64>,
+        /// The other files of a set as they were read, which are its
+        /// later volumes and the next one when it is not there yet.
+        others: Vec<crate::rarset::Stamp>,
     },
     SevenZ {
         reader: Box<sevenz_rust2::ArchiveReader<Box<dyn Source>>>,
@@ -83,7 +90,17 @@ const SOLID_MAX: u64 = 512 << 20;
 impl Archive {
     pub(crate) fn open(path: &Path) -> Result<Self> {
         let f = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
-        Self::from_source(Box::new(std::io::BufReader::new(f)))
+        let mut archive = Self::from_source(Box::new(std::io::BufReader::new(f)))?;
+        if let Inner::Rar { volumes, names, sizes, others } = &mut archive.0
+            && volumes[0].is_volume()
+            && let Some(set) = crate::rarset::open_set(volumes, path)
+        {
+            if let Some(members) = set.members {
+                (*names, *sizes) = rar_names(members.into_iter(), rars::detect_volume_legacy_name_encoding(volumes));
+            }
+            *others = set.stamps;
+        }
+        Ok(archive)
     }
 
     /// An archive held in memory, such as one inside another.
@@ -102,17 +119,8 @@ impl Archive {
             // page, Shift JIS for many Japanese scans: guessed for the whole
             // archive, so pages are not all read as the same "??.jpg".
             let legacy = archive.detect_legacy_name_encoding();
-            let names = unique(archive.members().map(|m| {
-                if !m.meta.has_payload() {
-                    return String::new();
-                }
-                let name = match m.decoded_name(legacy) {
-                    Ok(n) => String::from_utf8_lossy(&n).into_owned(),
-                    Err(_) => m.meta.name_lossy(),
-                };
-                name.replace('\\', "/")
-            }));
-            return Ok(Self(Inner::Rar { archive: Box::new(archive), names }));
+            let (names, sizes) = rar_names(archive.members(), legacy);
+            return Ok(Self(Inner::Rar { volumes: vec![archive], names, sizes, others: Vec::new() }));
         }
         if head.starts_with(b"7z\xbc\xaf\x27\x1c") {
             let reader = sevenz_rust2::ArchiveReader::new(src, sevenz_rust2::Password::empty())?;
@@ -165,6 +173,15 @@ impl Archive {
             return Ok(Self(Inner::Pdf { data, pages }));
         }
         Ok(Self(Inner::Zip(zip::ZipArchive::new(src)?)))
+    }
+
+    /// The files besides this one it was read with, or that it waits for:
+    /// a RAR set's later volumes, and the next one when it is missing.
+    pub(crate) fn other_files(&self) -> &[crate::rarset::Stamp] {
+        match &self.0 {
+            Inner::Rar { others, .. } => others,
+            _ => &[],
+        }
     }
 
     /// The names of the files in the archive (no folders). A PDF's pages
@@ -224,13 +241,16 @@ impl Archive {
                 f.read_to_end(&mut data)?;
                 data
             }
-            Inner::Rar { archive, names } => {
+            Inner::Rar { volumes, names, sizes, .. } => {
                 let i = names.iter().position(|n| n == name).with_context(|| format!("no {name} in the archive"))?;
-                let size = archive.members().nth(i).map_or(0, |m| m.meta.unpacked_size);
-                if size > max {
+                if sizes[i] > max {
                     bail!("{name} is too large");
                 }
-                archive.read_member_at(i, None)?.with_context(|| format!("{name} holds no data"))?
+                let data = match volumes.as_slice() {
+                    [archive] => archive.read_member_at(i, None)?,
+                    set => rars::read_volume_member_at(set, i, None)?,
+                };
+                data.with_context(|| format!("{name} holds no data"))?
             }
             Inner::SevenZ { reader, names, solid } => {
                 let Some((_, name)) = names.iter().find(|(shown, _)| shown == name) else {
@@ -271,6 +291,33 @@ impl Archive {
         };
         Ok(Picture::Encoded(data))
     }
+}
+
+/// The files of a RAR, as `names` lists them ("" for a folder, so each
+/// keeps its place), and their sizes. Names from before RAR stored Unicode
+/// are in the packer's code page, Shift JIS for many Japanese scans. The
+/// code page is guessed over all the volumes, so pages are not all read as
+/// the same "??.jpg".
+fn rar_names(
+    members: impl Iterator<Item = rars::ArchiveMember>,
+    legacy: Option<rars::filename::LegacyNameEncoding>,
+) -> (Vec<String>, Vec<u64>) {
+    let mut sizes = Vec::new();
+    let names = unique(members.map(|m| {
+        sizes.push(m.meta.unpacked_size);
+        // A file that goes on into a volume not read (not there yet), or
+        // goes on from one (a later volume opened alone), has no whole
+        // data to show.
+        if !m.meta.has_payload() || m.meta.is_split_after || m.meta.is_split_before {
+            return String::new();
+        }
+        let name = match m.decoded_name(legacy) {
+            Ok(n) => String::from_utf8_lossy(&n).into_owned(),
+            Err(_) => m.meta.name_lossy(),
+        };
+        name.replace('\\', "/")
+    }));
+    (names, sizes)
 }
 
 /// Where file `name` (as `names` lists it) is in a ZIP: stored as listed,
@@ -438,6 +485,49 @@ fn bmp(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A set of RAR volumes holding `pages`, each `size` bytes, written to
+    /// `dir` under `name(k)` for volume k (counting from 0).
+    fn rar_set(dir: &Path, format: rars::ArchiveVersion, pages: usize, size: usize, name: impl Fn(usize) -> String) {
+        let mut b = rars::Builder::new(format).store(true).volume_size(Some(size * 3 / 2));
+        for k in 0..pages {
+            let data: Vec<u8> = (0..size).map(|i| (i * 7 + k) as u8).collect();
+            b.add_bytes(format!("{k:02}.jpg").into_bytes(), data, None, None).unwrap();
+        }
+        let volumes = b.build_volumes(None).unwrap();
+        assert!(volumes.len() > 1, "the pages fill more than one volume");
+        for (k, v) in volumes.iter().enumerate() {
+            std::fs::write(dir.join(name(k)), v).unwrap();
+        }
+    }
+
+    /// Every page of a RAR set reads from its first volume, the page split
+    /// between two volumes included.
+    #[test]
+    fn a_rar_set_reads_as_one_book() {
+        type Naming = fn(usize) -> String;
+        let sets: [(rars::ArchiveVersion, Naming); 3] = [
+            (rars::ArchiveVersion::Rar50, |k| format!("story.part{}.rar", k + 1)),
+            (rars::ArchiveVersion::Rar40, |k| format!("story.part{}.rar", k + 1)),
+            (rars::ArchiveVersion::Rar40, |k| if k == 0 { "story.rar".into() } else { format!("story.r{:02}", k - 1) }),
+        ];
+        for (format, name) in sets {
+            let dir =
+                std::env::temp_dir().join(format!("rosier-rar-set-{}-{format:?}-{}", std::process::id(), name(1)));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            rar_set(&dir, format, 6, 40_000, name);
+            let mut a = Archive::open(&dir.join(name(0))).unwrap();
+            let names = a.names();
+            assert_eq!(names, (0..6).map(|k| format!("{k:02}.jpg")).collect::<Vec<_>>(), "{format:?} {}", name(0));
+            for (k, n) in names.iter().enumerate() {
+                let data = a.read(n, u64::MAX).unwrap();
+                assert_eq!(data.len(), 40_000, "{n}");
+                assert_eq!(data[1], (7 + k) as u8, "{n}");
+            }
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
 
     #[test]
     fn a_bmp_pads_its_rows_to_four_bytes() {

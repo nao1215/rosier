@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - rosier closes a comic archive about 15 seconds after it last read from it, unless the viewer shows that comic, so the drive it is on can be ejected. Before, rosier kept the last four archives it opened open until it quit, and the system refused to eject their drive.
 - rosier keeps the page counts of comics in its library and counts only the comics on screen. Before, it read every comic in the library again after each start, which on a large library on a USB drive took about an hour and kept that drive from being ejected.
+- A RAR comic split into volumes (`book.part1.rar`, `book.part2.rar`, or the older `book.rar`, `book.r00`) shows as one book with all its pages (#296). Before, each volume showed as a book of its own, and the page split between two volumes did not load. rosier reads the set from its first volume and finds the others as WinRAR names them. The later volumes no longer show in the library. A file named like a later part that is not one stays a book. When a volume is still missing, the book shows the pages it has and opens again once that volume is there.
 - A library folder on an external drive comes back when the drive is plugged in again, without a restart (#289). Before, rosier stopped watching the folder when the drive was taken out and did not read it again.
 - The Homebrew cask runs its quarantine step with `postflight_steps`. Before, Homebrew warned on every install and upgrade that `postflight` is deprecated.
 
