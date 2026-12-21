@@ -199,7 +199,10 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
                 continue;
             }
         }
-        let image = if heavy {
+        // Videos and the pictures mpv decodes are read by mpv, a frame at a
+        // time, so they hold no whole file here.
+        let reads_whole = heavy && job.entry.kind == crate::media::Kind::Image && !job.entry.decoded_by_mpv();
+        let image = if reads_whole {
             make_heavy(job.entry.size, || thumb::make(&job.entry, job.side).ok())
         } else {
             thumb::make(&job.entry, job.side).ok()
@@ -243,7 +246,7 @@ mod tests {
                     make_heavy(size, || {
                         let now = HELD.fetch_add(size, Ordering::SeqCst) + size;
                         MOST.fetch_max(now, Ordering::SeqCst);
-                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        std::thread::sleep(std::time::Duration::from_millis(100));
                         HELD.fetch_sub(size, Ordering::SeqCst);
                     })
                 });

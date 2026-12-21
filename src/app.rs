@@ -481,9 +481,9 @@ pub struct Rosier {
     pub(crate) ticks: u32,
     /// Video positions noted since the last save, by item id.
     pub(crate) watch_unsaved: HashMap<i64, db::Watch>,
-    /// Videos taken off Continue watching while a pane holds them, by item
-    /// id, with where they stood. Their place is not noted again until they
-    /// play on from there.
+    /// Videos and books taken off Continue watching while a pane holds
+    /// them, by item id, with where they stood (seconds, or the book's
+    /// page). Their place is not noted again until they move on from there.
     pub(crate) dropped_places: HashMap<i64, f64>,
     /// Videos whose watch profile changed since the last save.
     pub(crate) heat_unsaved: HashSet<i64>,
@@ -1001,6 +1001,7 @@ impl Rosier {
                     && !p.opened_private
                     && plays_listed
                     && let Some(i) = p.current()
+                    && !still_dropped(&mut self.dropped_places, self.lib.entries.get(i).map(|e| e.id), pos)
                     && let Some((id, w)) = self.lib.record(i, pos, dur, now)
                 {
                     self.watch_unsaved.insert(id, w);
@@ -1255,15 +1256,8 @@ impl Rosier {
         for p in self.panes.iter().filter(|p| !p.opened_private) {
             let (Some(v), Some(i)) = (&p.video, p.current()) else { continue };
             let (pos, dur, _) = v.status();
-            // Taken off the list where it stands, it counts again once it
-            // plays on.
-            if let Some(id) = self.lib.entries.get(i).map(|e| e.id)
-                && let Some(&at) = self.dropped_places.get(&id)
-            {
-                if (pos - at).abs() < 1.0 {
-                    continue;
-                }
-                self.dropped_places.remove(&id);
+            if still_dropped(&mut self.dropped_places, self.lib.entries.get(i).map(|e| e.id), pos) {
+                continue;
             }
             if pos > 0.5
                 && let Some((id, w)) = self.lib.record(i, pos, dur, now)
@@ -1297,6 +1291,9 @@ impl Rosier {
             // not read yet though it is the page shown.
             let read = if l.vertical { self.strip_at_end(ix) } else { page >= book_last(l, n, &self.alone(ix)) };
             let (page, n) = (p.orig_page(page), p.orig_count());
+            if still_dropped(&mut self.dropped_places, self.lib.entries.get(b).map(|e| e.id), page as f64) {
+                continue;
+            }
             let last = if read { page } else { usize::MAX };
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, now) {
                 self.watch_unsaved.insert(id, w);
@@ -2208,9 +2205,13 @@ impl Rosier {
     pub(crate) fn drop_from_continue(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, w)) = self.lib.forget_place(i) else { return };
         self.watch_unsaved.remove(&id);
-        let shown = self.panes.iter().find(|p| p.current() == Some(i)).and_then(|p| p.video.as_ref());
-        if let Some(v) = shown {
+        // Where a pane holding it stands, so that place is not noted again.
+        let video = self.panes.iter().filter(|p| p.current() == Some(i)).find_map(|p| p.video.as_ref());
+        let book = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|(b, _)| *b == i));
+        if let Some(v) = video {
             self.dropped_places.insert(id, v.status().0);
+        } else if let Some(p) = book {
+            self.dropped_places.insert(id, p.orig_page(p.page) as f64);
         }
         self.save(Mark::Watch(id, w));
         if self.scope == Scope::Continue {
@@ -3269,6 +3270,20 @@ impl Render for Rosier {
             )
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
     }
+}
+
+/// Whether item `id`, taken off Continue watching at a place kept in
+/// `dropped`, still stands there at `at` (within a second, or on the same
+/// page), so its place is not noted again. Moved on, it counts again and
+/// the kept place is let go.
+fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at: f64) -> bool {
+    let Some(id) = id else { return false };
+    let Some(&kept) = dropped.get(&id) else { return false };
+    if (at - kept).abs() < 1.0 {
+        return true;
+    }
+    dropped.remove(&id);
+    false
 }
 
 #[cfg(test)]

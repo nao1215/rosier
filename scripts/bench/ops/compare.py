@@ -46,7 +46,7 @@ def main():
     with open(args.base) as f: base = json.load(f)
     with open(args.new) as f: new = json.load(f)
     if base.get("complete") is False or new.get("complete") is False: p.error("cannot compare incomplete runs")
-    for key in ("schema", "fixture", "flows", "resolution", "renderer", "cache"):
+    for key in ("schema", "fixture", "flows", "photos", "resolution", "renderer", "cache"):
         if base.get(key) != new.get(key): p.error(f"incompatible {key}; rerun with the same harness/environment")
     table, failed = compare(base["ops"], new["ops"], args.percent, args.ms)
     print(table)
