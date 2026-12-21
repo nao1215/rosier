@@ -58,9 +58,9 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: turned
       - wheel: [640, 400, -1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, -1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: closer
       # 180° 3D side by side, 360° 3D top and bottom, 180°, 360° 3D side

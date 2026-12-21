@@ -54,42 +54,42 @@ scenarios:
       # Ctrl + wheel resizes the tiles one step per event. One notch per
       # step: macOS and Windows merge notches sent together into fewer events.
       - wheel: [640, 400, -1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, -1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, -1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wait: {delay: 1500ms}
       # Then until the thumbnails of the new size are made. On a macOS runner the shot
       # came while rosier still said "Making thumbnails (15)".
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: tiles-larger
       - wheel: [640, 400, 1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, 1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, 1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, 1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, 1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, 1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wait: {delay: 1500ms}
       # Then until the thumbnails of the new size are made. On a macOS runner the shot
       # came while rosier still said "Making thumbnails (15)".
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: tiles-smaller
       - wheel: [640, 400, -1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, -1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, -1]
-        mods: [ctrl]
-      - key: ctrl-b
+        mods: [cmdorctrl]
+      - key: cmdorctrl-b
       - shot: sidebar-hidden
-      - key: ctrl-b
+      - key: cmdorctrl-b
       # Photos only, then videos only (the filter in the sidebar header).
       - click: [188, "${top} + 34"]
       - shot: photos-only
@@ -124,11 +124,11 @@ scenarios:
       - shot: favorites
       - click: [80, "${top} + 69"]
       # Ctrl+4 and Ctrl+5 give stars; the sidebar lists 3 stars and up.
-      - key: ctrl-4
+      - key: cmdorctrl-4
       - key: right
-      - key: ctrl-4
+      - key: cmdorctrl-4
       - key: right
-      - key: ctrl-5
+      - key: cmdorctrl-5
       - shot: stars
       - click: [80, "${top} + 139"]
       - shot: rated

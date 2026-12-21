@@ -124,11 +124,11 @@ scenarios:
       # together into fewer events, and the zoom then varies from run to run.
       - wheel: [640, 400, 1]
       - wheel: [640, 400, -1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, -1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - wheel: [640, 400, -1]
-        mods: [ctrl]
+        mods: [cmdorctrl]
       - shot: wheel-zoom
       # Esc: the library, with the picture shown last selected.
       - key: esc

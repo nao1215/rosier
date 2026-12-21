@@ -164,14 +164,14 @@ jobs:
         if: runner.os == 'Linux'
         uses: nao1215/setup-kago@c033488363765e10b38bf4ad265ec3cad51962d4 # v0.2.0
         with:
-          version: v0.14.0
+          version: v0.16.0
           packages: fonts-noto-cjk${{ matrix.display == 'wayland' && ' sway' || '' }}
 
       - name: Install kago (macOS and Windows)
         if: runner.os != 'Linux'
         uses: nao1215/setup-kago@c033488363765e10b38bf4ad265ec3cad51962d4 # v0.2.0
         with:
-          version: v0.14.0
+          version: v0.16.0
 
       # macOS still needs Go to run kago's displaymode program below.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -186,7 +186,7 @@ jobs:
       - name: Install mpv and enlarge the display (macOS)
         if: runner.os == 'macOS'
         env:
-          KAGO_VERSION: v0.14.0
+          KAGO_VERSION: v0.16.0
         run: |
           brew install mpv
           go run "github.com/nao1215/kago/internal/dev/displaymode@${KAGO_VERSION}" 1920 1080
@@ -235,16 +235,6 @@ jobs:
           bin="${GITHUB_WORKSPACE}/target/release/rosier"
           if [ "${RUNNER_OS}" = Windows ]; then bin=$(cygpath -m "${bin}.exe"); fi
           echo "ROSIER_BIN=${bin}" >> "${GITHUB_ENV}"
-
-      # rosier's shortcuts use Command on macOS (keys::shortcut), and
-      # kago names Command super. The runner's copy of the specs is
-      # rewritten before the light copies are made from it. This step goes
-      # once kago has a modifier that means Command on macOS and Control
-      # elsewhere.
-      - name: Use Command for the shortcuts (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          sed -i '' -E 's/^( *- key: )ctrl-/\1super-/; s/mods: \[ctrl\]/mods: [super]/' tests/screens/*.kago.yaml
 
       - name: Pick the specs
         id: specs

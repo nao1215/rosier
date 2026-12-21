@@ -44,7 +44,7 @@ scenarios:
       - key: home
       - key: enter
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - key: ctrl-r
+      - key: cmdorctrl-r
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
