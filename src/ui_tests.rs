@@ -449,9 +449,9 @@ fn the_search_box_keeps_to_the_library_it_narrows(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_page_of_rows_is_the_lists_height(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (grid_h, list_h, titlebar_h) =
-        h.read(|r| (r.grid_h, f32::from(r.list.viewport_bounds().size.height), r.titlebar_h));
-    assert_eq!(titlebar_h, 0.0, "the test window has no title bar of rosier's");
+    // On Linux the test window has no title bar of rosier's, so the search
+    // box is above the tiles. macOS and Windows always have one.
+    let (grid_h, list_h) = h.read(|r| (r.grid_h, f32::from(r.list.viewport_bounds().size.height)));
     // Within the panel's two border lines.
     assert!((grid_h - list_h).abs() <= 4.0, "grid_h {grid_h} against the list's {list_h}");
 }
