@@ -2,6 +2,9 @@
 
 Usage: inputs.py [--count N] [--formats]
   Writes into BENCH_DIR (default: the current directory):
+    pictures/        the pictures opened one at a time, alone in their folder
+                     (a viewer that reads the whole folder, as rosier does,
+                     would otherwise also read folder20k below it):
     photo-12mp.jpg   4000 x 3000, like a phone photo
     photo-50mp.jpg   8688 x 5792, like a 50 MP camera
     photo-12mp.heic  the 12 MP picture as HEIC (needs ImageMagick with libheif)
@@ -117,9 +120,11 @@ def main():
             list(pool.map(formats_one, range(300), chunksize=8))
         return
     os.makedirs(f"{B}/folder20k", exist_ok=True)
-    jpeg(f"{B}/photo-12mp.jpg", 1, 4000, 3000)
-    jpeg(f"{B}/photo-50mp.jpg", 2, 8688, 5792)
-    src = f"{B}/photo-12mp.jpg"
+    P = f"{B}/pictures"
+    os.makedirs(P, exist_ok=True)
+    jpeg(f"{P}/photo-12mp.jpg", 1, 4000, 3000)
+    jpeg(f"{P}/photo-50mp.jpg", 2, 8688, 5792)
+    src = f"{P}/photo-12mp.jpg"
     for name, args in [
         ("photo-12mp.heic", ["-quality", "80"]),
         ("photo-12mp.png", ["-define", "png:exclude-chunks=date,time"]),
@@ -127,9 +132,9 @@ def main():
         ("photo-12mp.webp", ["-quality", "90"]),
         ("photo-12mp.avif", ["-quality", "80"]),
     ]:
-        if not os.path.exists(f"{B}/{name}"):
-            subprocess.run(["magick", src, *args, f"{B}/{name}"], check=True)
-    anim = f"{B}/anim-100.gif"
+        if not os.path.exists(f"{P}/{name}"):
+            subprocess.run(["magick", src, *args, f"{P}/{name}"], check=True)
+    anim = f"{P}/anim-100.gif"
     if not os.path.exists(anim):
         # A camera pan over the picture, every frame with its own palette.
         p = Image.open(src).resize((2000, 1500))
