@@ -425,6 +425,18 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
             return purpose.still(orient::apply(b, orientation), full);
         }
     }
+    // A PNG thumbnail is shrunk as it is read, never held whole (see
+    // crate::pngscale). One that fails here is decoded whole below, which
+    // says why.
+    if let DecodeFor::Square(side) = purpose
+        && let Some((w, h)) = crate::pngscale::dimensions(data)
+    {
+        let (long, short) = (w.max(h).max(1), w.min(h).max(1));
+        let min_long = (side as u64 * long as u64).div_ceil(short as u64) as u32;
+        if let Some(Ok((b, full))) = crate::pngscale::decode(data, min_long) {
+            return purpose.still(crate::icc::correct(data, b), full);
+        }
+    }
     let min_long = match purpose {
         DecodeFor::Viewer { max_long, .. } => max_long,
         DecodeFor::Square(side) => side * 2,
@@ -757,6 +769,30 @@ mod tests {
     }
 
     #[test]
+    fn a_big_png_thumbnail_is_shrunk_while_read_and_looks_the_same() {
+        use crate::library::tests::entry;
+        let dir = std::env::temp_dir().join(format!("rosier-pngthumb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("big.png");
+        let img = image::RgbImage::from_fn(1800, 1200, |x, y| {
+            image::Rgb([(x / 6 % 256) as u8, (y / 4 % 256) as u8, ((x + y) / 9 % 256) as u8])
+        });
+        img.save(&path).unwrap();
+        let e = entry(1, path.to_str().unwrap(), crate::media::Kind::Image, 0, 0);
+        let before = crate::pngscale::SHRUNK.with(|n| n.get());
+        let fast = super::generate(&e, super::SQUARE_PX).unwrap();
+        assert_eq!(crate::pngscale::SHRUNK.with(|n| n.get()), before + 1, "the thumbnail took the whole decode");
+        // The old way decodes the whole picture, then cuts and shrinks it.
+        let whole = super::decode_generic(&std::fs::read(&path).unwrap(), Some("png")).unwrap();
+        let slow = super::square(whole, super::px(super::SQUARE_PX)).unwrap();
+        assert_eq!((fast.width, fast.height), (slow.width, slow.height));
+        let diff: u64 = fast.pixels.iter().zip(&slow.pixels).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+        let mean = diff as f64 / fast.pixels.len() as f64;
+        assert!(mean < 1.5, "mean difference {mean:.2}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn small_decodes_share_the_gate_and_big_ones_wait_their_turn() {
         static SMALL: super::Gate = super::Gate::new(100);
         assert_eq!(most_at_once(&SMALL, &[10; 8], 8), 8, "eight small decodes fit at once");
@@ -1010,13 +1046,9 @@ mod orientation_tests {
                 assert_eq!((d.image.width, d.image.height), if w > h { (17, 9) } else { (9, 17) });
                 assert!(d.frames.is_empty() && !d.more);
                 let b = decode_for_square(&e, 17).unwrap();
-                let expected = if ext == "png" {
-                    (w, h)
-                } else if w > h {
-                    (40, 20)
-                } else {
-                    (20, 40)
-                };
+                // A PNG is shrunk while read (crate::pngscale), as a JPEG is
+                // decoded at a smaller scale.
+                let expected = if w > h { (40, 20) } else { (20, 40) };
                 assert_eq!((b.width, b.height), expected, "{ext}: {w}x{h}");
                 let small = decode_image(&e, 100).unwrap();
                 assert_eq!((small.image.width, small.image.height), (w, h));

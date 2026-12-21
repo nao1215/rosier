@@ -40,6 +40,7 @@ mod orient;
 mod pane;
 mod pip;
 mod pixels;
+mod pngscale;
 mod pointer;
 mod prefs;
 mod rarset;
