@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-21
+
 ### Added
 
 - Folders in the sidebar can have colors: the seven Finder colors, several to a folder, shown as dots after the folder's name (the last three when it has more). A right-click on a folder opens a menu, and its Color row shows the colors beside it. C, while the keys are in the sidebar, opens the colors alone. A color picked there goes on the folder or comes off, and "Remove all" takes them all. On macOS the colors are the folder's Finder tags. A tag changed in Finder shows in rosier right away, a color put on in rosier is the tag macOS has for that color, and tags without a color are left alone. On Windows and Linux rosier keeps the colors in its database, by folder path. The status bar says when the colors could not be saved. On macOS, the folder picker and other system dialogs now also use the language of macOS.
@@ -503,7 +505,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/nao1215/rosier/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/nao1215/rosier/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/nao1215/rosier/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/nao1215/rosier/compare/v0.11.0...v0.12.0
