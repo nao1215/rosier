@@ -192,6 +192,14 @@ class Recording:
 def run_flow(binary, flow, library, output, timeout, shaders):
     output.mkdir(parents=True)
     tokens = {"@LIB@": str(library / "small"), "@LARGE@": str(library / "large"), "@SHAPES@": str(library / "shapes")}
+    # A folder of real-sized pictures, each its own file. scripts/bench/inputs.py
+    # makes them (folder20k, about 70 GB, or formats300/EXT), so they are not
+    # built here.
+    if "@PHOTOS@" in flow.read_text():
+        photos = os.environ.get("ROSIER_OPBENCH_PHOTOS")
+        if not photos or not Path(photos).is_dir():
+            raise ValueError(f"{flow.name} needs ROSIER_OPBENCH_PHOTOS, a folder that scripts/bench/inputs.py makes")
+        tokens["@PHOTOS@"] = photos
     steps = parse_flow(flow.read_text())
     for row in steps:
         for i, word in enumerate(row):
@@ -274,6 +282,10 @@ def main():
     if output.exists() and any(output.iterdir()): parser.error("output directory must be empty")
     output.mkdir(parents=True, exist_ok=True)
     flows = [HERE / "flows" / f"{name}.flow" for name in args.flow] if args.flow else sorted((HERE / "flows").glob("*.flow"))
+    # Without that folder, a run of every flow leaves out the flows that
+    # need it. Asked for by name, they fail.
+    if not args.flow and not os.environ.get("ROSIER_OPBENCH_PHOTOS"):
+        flows = [f for f in flows if "@PHOTOS@" not in f.read_text()]
     for flow in flows: parse_flow(flow.read_text())
     library = make_library()
     binaries = {"new": args.binary.resolve()}

@@ -1,0 +1,18 @@
+# 20,000 phone photos (4000x3000 JPEGs, each its own picture) in square
+# tiles. Each page down waits for every tile it shows, so it counts the
+# thumbnails a real library has to make, unlike the hard links of large.
+# Needs ROSIER_OPBENCH_PHOTOS, the folder20k of scripts/bench/inputs.py, or
+# one of its formats300 folders for the same in another format.
+library @PHOTOS@
+startup startup.photos
+repeat 5
+  op photos.page-down key Next
+end
+repeat 5
+  op photos.page-up key Prior
+end
+op photos.end key End
+op photos.home key Home
+repeat 3
+  op photos.scroll-wheel wheel 640 400 -4
+end
