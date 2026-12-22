@@ -261,45 +261,11 @@ impl Rosier {
                 let error = |e| Some(i18n::tf("status.rescan_error", &[("error", format!("{e:#}"))]));
                 match synced {
                     Ok((total, index, issues, failed)) => {
-                        // Edited files: their date taken is read again, and
-                        // a video's length too; where the user stopped in
-                        // it and its watch profile belonged to the old one.
                         if !total.changed_ids.is_empty() {
                             log::info!("rescan: {} file(s) changed", total.changed_ids.len());
                         }
-                        // What the database moved or forgot by path, here
-                        // too, in that order (a file renamed in case and
-                        // made anew is new).
-                        for (from, to) in &total.renamed {
-                            crate::turn::rename(from, to);
-                            if let Some(b) = this.lib.bookmarks.remove(from) {
-                                this.lib.bookmarks.insert(to.clone(), b);
-                            }
-                            if let Some(l) = this.lib.layouts.remove(from) {
-                                this.lib.layouts.insert(to.clone(), l);
-                            }
-                            if let Some(s) = this.lib.shifts.remove(from) {
-                                this.lib.shifts.insert(to.clone(), s);
-                            }
-                        }
-                        for p in &total.replaced {
-                            crate::turn::forget(p);
-                            this.lib.bookmarks.remove(p);
-                        }
-                        // A new file under a deleted one's name may have its
-                        // id: it starts without the old one's marks.
-                        this.lib.forget_ids(&total.replaced_ids);
-                        for id in &total.replaced_ids {
-                            this.probe_failed.remove(id);
-                            this.pages_failed.remove(id);
-                            this.watch_unsaved.remove(id);
-                            this.heat_unsaved.remove(id);
-                        }
-                        for id in &total.changed_ids {
-                            this.lib.taken.remove(id);
-                            this.lib.shapes.remove(id);
-                            this.lib.watch.remove(id);
-                            this.lib.heat.remove(id);
+                        this.lib.apply_sync(&total);
+                        for id in total.replaced_ids.iter().chain(&total.changed_ids) {
                             this.watch_unsaved.remove(id);
                             this.heat_unsaved.remove(id);
                             this.probe_failed.remove(id);
