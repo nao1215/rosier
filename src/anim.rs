@@ -12,7 +12,12 @@ use crate::thumb::fit;
 
 /// Memory for one animation's decoded frames. Past it, the frames are
 /// decoded smaller instead of being dropped.
+#[cfg(not(test))]
 const BUDGET_BYTES: usize = 192 << 20;
+/// A sixteenth of it in the tests, with pictures to match: an unoptimized
+/// build took over a minute to fill the real one.
+#[cfg(test)]
+const BUDGET_BYTES: usize = 12 << 20;
 /// Frames beyond this are not played.
 const MAX_FRAMES: usize = 1000;
 /// Smallest long side an animation is shrunk to while fitting the budget.
