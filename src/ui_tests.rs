@@ -1329,6 +1329,30 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.sidebar_scroll.offset().y), before);
 }
 
+/// Settings changed while a file from outside the library is shown are
+/// saved, and the panes from before stay for the next start. Before, a
+/// run started from such a file saved nothing: the light scheme or tile
+/// size chosen in it was lost.
+#[gpui::test]
+fn settings_changed_while_a_file_from_outside_shows_are_saved(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let before = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf)).unwrap();
+    h.update(|r, _| r.save_session());
+    let outside = h._dir.0.join("elsewhere/x.png");
+    picture(&outside, 20, 20, 5);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&outside), None, cx));
+    assert!(h.wait_for(|r| r.panes.iter().any(|p| r.looking_at(p)).then_some(())).is_some());
+    h.update(|r, _| r.scheme_choice = Some(true));
+    h.update(|r, _| r.save_session());
+    let session = h.read(|r| crate::session::file(&r.db_path));
+    let text = std::fs::read_to_string(&session).unwrap();
+    assert!(text.lines().any(|l| l == "scheme light"), "{text}");
+    assert!(text.contains(&*before.to_string_lossy()), "the pane from before stays: {text}");
+    assert!(!text.contains("elsewhere"), "{text}");
+}
+
 /// The appearance button goes from following the system to light, to
 /// dark and back, and the session keeps the choice. A light or dark choice
 /// stays when the system turns light or dark.

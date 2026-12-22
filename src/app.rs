@@ -843,7 +843,7 @@ impl Rosier {
     }
 
     /// Whether pane `p` shows a folder only looked at (see `looked`).
-    fn looking_at(&self, p: &Pane) -> bool {
+    pub(crate) fn looking_at(&self, p: &Pane) -> bool {
         let file = p.current().and_then(|i| self.lib.entries.get(i));
         file.is_some_and(|e| !crate::library::kept(e.id))
             || matches!(&p.source, Some(PaneSource::Folder(d)) if self.looked.has(d))
@@ -855,17 +855,23 @@ impl Rosier {
         if self.loaded && self.lib.sources.is_empty() { Screen::Onboarding } else { Screen::Browse }
     }
 
-    /// Writes the session when it changed since the last write. Not while a
-    /// pane shows a folder only looked at, so the session from before stays
-    /// for the next start.
+    /// Writes the session when it changed since the last write. While a
+    /// pane shows a folder only looked at, the panes from before stay for
+    /// the next start, and only the settings are written.
     pub(crate) fn save_session(&mut self) {
         if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() || self.private {
             return;
         }
+        let mut now = self.session();
         if self.panes.iter().any(|p| self.looking_at(p)) {
-            return;
+            let before = Session::parse(&self.saved_session, self.session());
+            now.split = before.split;
+            now.split_side = before.split_side;
+            now.in_player = before.in_player;
+            now.focused = before.focused;
+            now.panes = before.panes;
         }
-        let text = self.session().to_text();
+        let text = now.to_text();
         if text != self.saved_session && session::write(&session::file(&self.db_path), &text).is_ok() {
             self.saved_session = text;
         }
