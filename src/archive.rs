@@ -48,8 +48,9 @@ enum Inner {
         /// Each file's name with "/" between folders, and as stored (some
         /// tools store "\\").
         names: Vec<(String, String)>,
-        /// A solid 7z's files, decoded together on the first read.
-        solid: Option<std::collections::HashMap<String, Vec<u8>>>,
+        /// A solid 7z's files decoded so far, and whether that is all of
+        /// them (see `SOLID_AHEAD`).
+        solid: Option<(std::collections::HashMap<String, Vec<u8>>, bool)>,
     },
     Tar {
         src: Box<dyn Source>,
@@ -86,6 +87,13 @@ const PDF_SIDE_MAX: f32 = 16384.0;
 /// 68-page, 41 MB comic. Decoded once and kept, the book costs those 1.8 s
 /// once. A larger one is read a file at a time.
 const SOLID_MAX: u64 = 512 << 20;
+
+/// How many files past the one asked for the first read of a solid 7z
+/// decodes, when that is not all of them: a tile's pages (the cover and the
+/// three after it) then come from the one pass, and the whole book is not
+/// decoded, and held, only to draw its tile. The first file not among them
+/// decodes the whole block.
+const SOLID_AHEAD: usize = 4;
 
 impl Archive {
     pub(crate) fn open(path: &Path) -> Result<Self> {
@@ -274,19 +282,37 @@ impl Archive {
                     bail!("{name} is too large");
                 }
                 let total: u64 = files.iter().map(|f| f.size).sum();
-                if solid.is_none() && reader.archive().is_solid && total <= SOLID_MAX {
-                    let mut all = std::collections::HashMap::new();
+                let count = files.iter().filter(|f| !f.is_directory).count();
+                let have = solid.as_ref().is_some_and(|(got, all)| *all || got.contains_key(name.as_str()));
+                if !have && reader.archive().is_solid && total <= SOLID_MAX {
+                    // The first read stops a few files past this one; a
+                    // later one not among them decodes them all.
+                    let whole = solid.is_some();
+                    // With threads, LZMA2 decodes the block ahead of what is
+                    // read, so stopping early saves nothing: the first pass
+                    // runs on one, the whole block on as many as there are
+                    // cores.
+                    let threads = if whole { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
+                    reader.set_thread_count(threads as u32);
+                    let mut got = std::collections::HashMap::new();
+                    let mut past = None;
                     reader.for_each_entries(|e, r| {
                         if !e.is_directory {
                             let mut data = Vec::with_capacity(e.size as usize);
                             r.read_to_end(&mut data)?;
-                            all.insert(e.name.clone(), data);
+                            if &e.name == name {
+                                past = Some(0);
+                            } else if let Some(n) = past.as_mut() {
+                                *n += 1;
+                            }
+                            got.insert(e.name.clone(), data);
                         }
-                        Ok(true)
+                        Ok(whole || past.is_none_or(|n| n < SOLID_AHEAD))
                     })?;
-                    *solid = Some(all);
+                    let all = got.len() == count;
+                    *solid = Some((got, all));
                 }
-                match solid.as_ref().and_then(|all| all.get(name.as_str())) {
+                match solid.as_ref().and_then(|(got, _)| got.get(name.as_str())) {
                     Some(data) => data.clone(),
                     None => reader.read_file(name)?,
                 }
@@ -511,6 +537,35 @@ mod tests {
         for (k, v) in volumes.iter().enumerate() {
             std::fs::write(dir.join(name(k)), v).unwrap();
         }
+    }
+
+    /// The first read of a solid 7z decodes the page and the few after it,
+    /// for a tile; a page past them decodes the rest. Both give the bytes
+    /// stored.
+    #[test]
+    fn a_solid_7z_decodes_a_few_pages_for_a_tile_and_the_rest_when_read_on() {
+        let dir = std::env::temp_dir().join(format!("rosier-solid7z-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("solid.cb7");
+        let pages: Vec<(String, Vec<u8>)> =
+            (0..10).map(|k| (format!("{k:02}.jpg"), (0..4000).map(|i| (i * 13 + k) as u8).collect())).collect();
+        let mut w = sevenz_rust2::ArchiveWriter::create(&path).unwrap();
+        let entries = pages.iter().map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n)).collect();
+        let readers = pages.iter().map(|(_, d)| sevenz_rust2::SourceReader::new(d.as_slice())).collect();
+        w.push_archive_entries(entries, readers).unwrap();
+        w.finish().unwrap();
+        let decoded = |a: &Archive| match &a.0 {
+            Inner::SevenZ { solid: Some((got, all)), .. } => (got.len(), *all),
+            _ => (0, false),
+        };
+        let mut a = Archive::open(&path).unwrap();
+        assert_eq!(a.read("00.jpg", u64::MAX).unwrap(), pages[0].1);
+        assert_eq!(decoded(&a), (1 + SOLID_AHEAD, false), "the cover and the pages a tile shows");
+        assert_eq!(a.read("03.jpg", u64::MAX).unwrap(), pages[3].1);
+        assert_eq!(decoded(&a), (1 + SOLID_AHEAD, false), "a tile's page comes from the first pass");
+        assert_eq!(a.read("09.jpg", u64::MAX).unwrap(), pages[9].1);
+        assert_eq!(decoded(&a), (10, true), "a page past them decodes the whole book");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Every page of a RAR set reads from its first volume, the page split
