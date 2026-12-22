@@ -6780,6 +6780,55 @@ fn click_across_a_rescan(h: &mut Harness, at: gpui::Point<gpui::Pixels>, gone: i
     h.settle();
 }
 
+/// Two folders, one of which cannot be saved to the database. The other's
+/// new file shows, with the error, instead of staying in the database alone.
+#[gpui::test]
+fn a_rescan_that_fails_on_one_folder_shows_what_the_others_have(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let second = h._dir.0.join("Second");
+    picture(&second.join("s.png"), 20, 20, 1);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&second), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    let (db, id) = h.read(|r| (r.db_path.clone(), r.lib.sources[1].id));
+    crate::db::open(&db)
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TRIGGER full BEFORE INSERT ON item WHEN new.source_id = {id}
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;"
+        ))
+        .unwrap();
+    let new = src.join("trip/new.jpg");
+    picture(&new, 20, 20, 2);
+    picture(&second.join("t.png"), 20, 20, 3);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&new)).is_some(), "the first folder's new file shows");
+    let note = h.read(|r| r.sync_note.clone()).unwrap_or_default();
+    assert!(note.contains("disk full"), "and the error: {note:?}");
+}
+
+/// A library indexed before the nanoseconds of a file's time were kept. The
+/// first scan reads them, and the list on screen has them too.
+#[gpui::test]
+fn a_rescan_brings_the_nanoseconds_of_an_older_library(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let ns = |r: &Rosier| r.lib.find(&file).map(|i| r.lib.entries[i].mtime_ns);
+    let known = h.wait_for(|r| ns(r).filter(|_| !r.indexing)).unwrap();
+    if known == 0 {
+        return; // a file system that keeps whole seconds
+    }
+    let db = h.read(|r| r.db_path.clone());
+    crate::db::open(&db).unwrap().execute_batch("UPDATE item SET mtime_ns = 0").unwrap();
+    h.update(|r, _| {
+        let old = r.lib.entries.iter().map(|e| crate::media::Entry { mtime_ns: 0, ..e.clone() }).collect();
+        r.lib.set_index(crate::library::Index::build(&r.lib.sources, old));
+    });
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert_eq!(h.read(ns), Some(known));
+}
+
 /// A click on a tile as a rescan takes away a file listed before it opens
 /// the file that was clicked, not the one now at its place in the list.
 #[gpui::test]

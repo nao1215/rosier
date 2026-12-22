@@ -54,15 +54,7 @@ impl Rosier {
             let read = cx.background_executor().spawn(async move {
                 let conn = db::open(&db_path)?;
                 for p in &add {
-                    // A folder new to the library in private mode is marked,
-                    // so a crash does not leave it in for good (see
-                    // `db::forget_private_sources`). One added outside
-                    // private mode is the library's.
-                    let known = db::sources(&conn)?.iter().any(|s| s.path == crate::media::canonical_or_original(p));
-                    db::add_source(&conn, p)?;
-                    if !private || !known {
-                        db::set_private(&conn, p, private)?;
-                    }
+                    db::add_source_in(&conn, p, private)?;
                 }
                 // A file no library folder holds is only looked at, with
                 // the rest of its folder. So is one the library's scan leaves
@@ -215,6 +207,7 @@ impl Rosier {
                     let mut conn = db::open(&db_path)?;
                     let mut total = db::SyncStats::default();
                     let mut issues = HashMap::new();
+                    let mut failed = None;
                     // A folder left as an empty mount point is not read,
                     // as its files would be taken for gone. Its items stay
                     // as they were until the drive is back.
@@ -224,17 +217,20 @@ impl Rosier {
                             issues.insert(src.id, SourceIssue::Missing);
                             continue;
                         }
-                        let s = db::sync_source(&mut conn, src)?;
-                        total.added += s.added;
-                        total.changed += s.changed;
-                        total.missing += s.missing;
-                        total.changed_ids.extend(s.changed_ids);
-                        total.replaced.extend(s.replaced);
-                        total.replaced_ids.extend(s.replaced_ids);
-                        total.renamed.extend(s.renamed);
+                        let s = match db::sync_source(&mut conn, src) {
+                            Ok(s) => s,
+                            // The other folders' changes are saved, and the
+                            // next rescan finds nothing new in them: they
+                            // show now, with the error.
+                            Err(e) => {
+                                failed = Some(e);
+                                continue;
+                            }
+                        };
                         if let Some(issue) = SourceIssue::of(&src.path, s.unreadable) {
                             issues.insert(src.id, issue);
                         }
+                        total.add(s);
                     }
                     let index = if total.is_empty() && !stale {
                         None
@@ -247,13 +243,17 @@ impl Rosier {
                             crate::library::with_visit(db::visible_items(&conn)?, looking.entries()),
                         ))
                     };
-                    Ok::<_, anyhow::Error>((total, index, issues))
+                    Ok::<_, anyhow::Error>((total, index, issues, failed))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.indexing = false;
+                let error = |e| Some(i18n::tf("status.rescan_error", &[("error", format!("{e:#}"))]));
                 match synced {
-                    Ok((total, index, issues)) => {
+                    Ok((total, index, issues, failed)) => {
+                        if let Some(e) = failed {
+                            this.sync_note = error(e);
+                        }
                         // Edited files: their date taken is read again, and
                         // a video's length too; where the user stopped in
                         // it and its watch profile belonged to the old one.
@@ -375,7 +375,7 @@ impl Rosier {
                             }
                         }
                     }
-                    Err(e) => this.sync_note = Some(i18n::tf("status.rescan_error", &[("error", format!("{e:#}"))])),
+                    Err(e) => this.sync_note = error(e),
                 }
                 if std::mem::take(&mut this.rescan_again) {
                     this.rescan(cx);

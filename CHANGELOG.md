@@ -73,6 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A shuffled folder read as pages keeps its order through a rescan, with files new to the folder at its end. Before, a rescan put a pane opened from the file manager back in the folder's order.
 - A click on a tile or a filmstrip picture just as a rescan finishes acts on the file you clicked. Before, it could open, hide or mark the file next to it.
 - A Photoshop file with a saved selection shows whole. The selection was taken for transparency, so parts of the picture were missing. A Photoshop file's color profile (Display P3, Adobe RGB) is now used too.
+- When one library folder cannot be saved during a rescan, the new files of the others show, with the error. Before, they stayed out of the library until rosier was started again.
+- A length, size or date read from a file just before another program wrote over it within the same second is no longer kept for the new file.
+- Two rosier windows open on one library no longer write the session through the same temporary file, which could leave a cut-off one.
+- Taking a large folder out of the library no longer reads every favorite once per file in it.
 
 ## [0.15.0] - 2026-12-21
 
