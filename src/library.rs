@@ -505,6 +505,10 @@ pub struct Library {
     pub lingering: HashSet<i64>,
     /// Stars (1 to 5) of rated files, by item id.
     pub ratings: HashMap<i64, u8>,
+    /// Files whose stars, favorite or hidden state changed since the last
+    /// database read arrived: a read taken before the change keeps them as
+    /// they are now (see `apply`).
+    touched: HashSet<i64>,
     /// When pictures were taken (0: no date in the file), by item id.
     pub taken: HashMap<i64, i64>,
     /// Width and height of pictures as shown, for the justified grid, by
@@ -581,6 +585,22 @@ impl Library {
         let outside = |p: &Path| !s.sources.iter().any(|src| p.starts_with(&src.path));
         fn keep_ids<V>(old: &mut HashMap<i64, V>, new: &mut HashMap<i64, V>) {
             new.extend(old.drain().filter(|(id, _)| !kept(*id)));
+        }
+        // Marks made since the read was taken stay as they are now.
+        for &id in &std::mem::take(&mut self.touched) {
+            match self.ratings.get(&id) {
+                Some(&n) => s.ratings.insert(id, n),
+                None => s.ratings.remove(&id),
+            };
+            s.favorites.retain(|&f| f != id);
+            if self.favorite_set.contains(&id) {
+                s.favorites.push(id);
+            }
+            if self.hidden.contains(&id) {
+                s.hidden.insert(id);
+            } else {
+                s.hidden.remove(&id);
+            }
         }
         keep_ids(&mut self.ratings, &mut s.ratings);
         keep_ids(&mut self.watch, &mut s.watch);
@@ -714,6 +734,7 @@ impl Library {
     /// now, for the caller to save.
     pub fn toggle_hidden(&mut self, i: usize) -> Option<(i64, bool)> {
         let id = self.entries.get(i)?.id;
+        self.touched.insert(id);
         let on = self.hidden.insert(id);
         if !on {
             self.hidden.remove(&id);
@@ -751,6 +772,7 @@ impl Library {
     /// whether it is a favorite now, for the caller to save.
     pub fn toggle_favorite(&mut self, i: usize) -> Option<(i64, bool)> {
         let id = self.entries.get(i)?.id;
+        self.touched.insert(id);
         let on = self.favorite_set.insert(id);
         if on {
             self.favorites.push(id);
@@ -804,6 +826,7 @@ impl Library {
     /// its item id and the stars, for the caller to save.
     pub fn set_rating(&mut self, i: usize, stars: u8) -> Option<(i64, u8)> {
         let id = self.entries.get(i)?.id;
+        self.touched.insert(id);
         let stars = stars.min(5);
         if stars == 0 {
             self.ratings.remove(&id);
@@ -1158,6 +1181,42 @@ pub(crate) mod tests {
         };
         lib.apply(snapshot);
         assert_eq!(lib.shapes.get(&1), Some(&(300, 200)));
+    }
+
+    /// Stars, a favorite and a file hidden while the library was being read
+    /// stay when the read arrives: it was taken from the database before
+    /// them, and they went back off on screen until rosier started again.
+    #[test]
+    fn marks_made_while_the_library_was_read_stay_when_it_arrives() {
+        let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+        let items = vec![entry(1, "/a/1.jpg", Kind::Image, 1, 1), entry(2, "/a/2.jpg", Kind::Image, 1, 1)];
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, items.clone()), vec![], vec![]);
+        lib.ratings.insert(2, 3);
+        // Read from the database now; the marks below come after.
+        let snapshot = Snapshot {
+            sources: sources.clone(),
+            index: Index::build(&sources, items),
+            favorites: vec![],
+            excluded: vec![],
+            hidden: HashSet::new(),
+            watch: HashMap::new(),
+            heat: HashMap::new(),
+            ratings: HashMap::from([(2, 3)]),
+            taken: HashMap::new(),
+            shapes: HashMap::new(),
+            layouts: HashMap::new(),
+            shifts: HashMap::new(),
+            bookmarks: HashMap::new(),
+        };
+        lib.set_rating(0, 5);
+        lib.toggle_favorite(0);
+        lib.toggle_hidden(0);
+        lib.set_rating(1, 0);
+        lib.apply(snapshot);
+        assert_eq!(lib.ratings.get(&1), Some(&5));
+        assert!(lib.favorites.contains(&1) && lib.hidden.contains(&1));
+        assert_eq!(lib.ratings.get(&2), None, "the stars taken away stay away");
     }
 
     #[test]
