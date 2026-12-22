@@ -764,6 +764,11 @@ impl Rosier {
             this.restore = None;
             this.open_when_found = Some((f, 0));
         }
+        // Folders a private drop added and a crash or a kill left before
+        // quitting forgot them (see `forget_private_sources`).
+        if let Ok(conn) = db::open(&this.db_path) {
+            let _ = db::forget_private_sources(&conn);
+        }
         this.load_library(folders, cx);
         this
     }
@@ -821,6 +826,8 @@ impl Rosier {
             self.public_scope.get_or_insert_with(|| self.scope.clone());
         }
         self.private = !self.private;
+        // What is looked at in private mode leaves no thumbnail on disk.
+        self.thumbs.keep = !self.private;
         let text = i18n::t(if self.private { "note.private_on" } else { "note.private_off" }).to_string();
         match self.screen {
             Screen::Split => self.note_key(self.focused, text, cx),
@@ -1993,7 +2000,7 @@ impl Rosier {
         }
         if let Ok(conn) = db::open(&self.db_path) {
             for d in &dirs {
-                let _ = db::remove_source_at(&conn, d);
+                let _ = db::forget_private_source(&conn, d);
             }
         }
     }

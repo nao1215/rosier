@@ -32,6 +32,8 @@ pub struct Ask {
 }
 
 pub struct ThumbCache<T> {
+    /// Whether new thumbnails go to the disk cache: not in private mode.
+    pub keep: bool,
     images: HashMap<usize, T>,
     /// Insertion order, oldest first, for eviction.
     order: VecDeque<usize>,
@@ -58,6 +60,7 @@ pub struct ThumbCache<T> {
 impl<T> ThumbCache<T> {
     pub fn new() -> Self {
         ThumbCache {
+            keep: true,
             images: HashMap::new(),
             order: VecDeque::new(),
             failed: HashSet::new(),
@@ -187,7 +190,9 @@ impl<T> ThumbCache<T> {
         let jobs: Vec<Job> = ask
             .tiles
             .iter()
-            .filter_map(|&i| Some(Job { i, entry: entries.get(i)?.clone(), side: ask.side, epoch: ask.epoch }))
+            .filter_map(|&i| {
+                Some(Job { i, entry: entries.get(i)?.clone(), side: ask.side, epoch: ask.epoch, keep: self.keep })
+            })
             .collect();
         self.pending = jobs.len();
         jobs

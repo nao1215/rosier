@@ -42,6 +42,8 @@ pub struct Job {
     pub entry: Entry,
     pub side: u32,
     pub epoch: u64,
+    /// Whether the thumbnail goes to the disk cache: not in private mode.
+    pub keep: bool,
 }
 
 impl Job {
@@ -237,9 +239,9 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
         // time, so they hold no whole file here.
         let reads_whole = heavy && job.entry.kind == crate::media::Kind::Image && !job.entry.decoded_by_mpv();
         let image = if reads_whole {
-            make_heavy(job.entry.size, || thumb::make(&job.entry, job.side).ok())
+            make_heavy(job.entry.size, || thumb::make_kept(&job.entry, job.side, job.keep).ok())
         } else {
-            thumb::make(&job.entry, job.side).ok()
+            thumb::make_kept(&job.entry, job.side, job.keep).ok()
         };
         finish(shared, key);
         if tx.send_blocking(done(image)).is_err() {
@@ -261,7 +263,7 @@ mod tests {
             mtime: 0,
             mtime_ns: 0,
         };
-        Job { i, entry, side: 320, epoch: 1 }
+        Job { i, entry, side: 320, epoch: 1, keep: true }
     }
 
     fn order(heavy: &VecDeque<Job>) -> Vec<usize> {

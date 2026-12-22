@@ -157,6 +157,15 @@ fn migrate(conn: &Connection) -> Result<()> {
     if !has_mounted {
         conn.execute_batch("ALTER TABLE source ADD COLUMN mounted INTEGER NOT NULL DEFAULT 0")?;
     }
+    // Folders added in private mode, forgotten when rosier quits or, after
+    // a crash, at the next start.
+    let has_private: bool =
+        conn.query_row("SELECT COUNT(*) FROM pragma_table_info('source') WHERE name = 'private'", [], |r| {
+            r.get::<_, i64>(0).map(|n| n > 0)
+        })?;
+    if !has_private {
+        conn.execute_batch("ALTER TABLE source ADD COLUMN private INTEGER NOT NULL DEFAULT 0")?;
+    }
     Ok(())
 }
 
@@ -905,6 +914,45 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<()> {
 }
 
 /// Forgets the source at `path` (as `add_source` stores it), if there is one.
+/// Marks the source at `path` as added in private mode (`on`), or as the
+/// library's for good.
+pub fn set_private(conn: &Connection, path: &Path, on: bool) -> Result<()> {
+    let path = crate::media::canonical_or_original(path);
+    conn.execute("UPDATE source SET private = ?2 WHERE path = ?1", params![path_blob(&path), on as i64])?;
+    Ok(())
+}
+
+/// Forgets the sources added in private mode: run as rosier starts, for
+/// those a crash or a kill left.
+pub fn forget_private_sources(conn: &Connection) -> Result<()> {
+    let paths: Vec<Vec<u8>> = {
+        let mut st = conn.prepare("SELECT path FROM source WHERE private != 0")?;
+        st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?
+    };
+    for p in paths {
+        forget_private_source(conn, &blob_path(p))?;
+    }
+    Ok(())
+}
+
+/// Forgets the private source at `path`, and what is kept by path under it
+/// (turns, a book's bookmarks, view and pages set alone). A folder removed
+/// by hand keeps those for when it is added again; one looked at in private
+/// mode leaves nothing.
+pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
+    let path = crate::media::canonical_or_original(path);
+    forget_source(conn, &path)?;
+    let inside = path.join("");
+    for table in ["turn", "bookmark", "book_layout", "book_shift"] {
+        conn.execute(
+            &format!("DELETE FROM {table} WHERE substr(path, 1, length(?1)) = ?1"),
+            params![path_blob(&inside)],
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 pub fn remove_source_at(conn: &Connection, path: &Path) -> Result<()> {
     forget_source(conn, &crate::media::canonical_or_original(path))
 }
@@ -1284,6 +1332,35 @@ mod tests {
         sync_source(&mut c, &src).unwrap();
         writer.join().unwrap();
         assert_eq!(present_items(&c).unwrap().len(), 1);
+    }
+
+    /// A folder added in private mode is forgotten at the next start, when
+    /// rosier ended without quitting (killed, crashed, power cut), with what
+    /// is kept by path under it.
+    #[test]
+    fn a_private_folder_left_by_a_crash_is_forgotten_at_the_next_start() {
+        let (d, c) = tmpdb();
+        let (private, kept) = (d.0.join("secret"), d.0.join("photos"));
+        for f in [&private, &kept] {
+            std::fs::create_dir_all(f).unwrap();
+            add_source(&c, f).unwrap();
+        }
+        set_private(&c, &private, true).unwrap();
+        let book = private.join("comic.cbz");
+        set_turn(&c, &private.join("a.jpg"), 1).unwrap();
+        set_bookmark(&c, &book, 3, true).unwrap();
+        set_layout(&c, &book, Some(1)).unwrap();
+        // The next start.
+        forget_private_sources(&c).unwrap();
+        let left: Vec<PathBuf> = sources(&c).unwrap().into_iter().map(|s| s.path).collect();
+        assert_eq!(left, vec![crate::media::canonical_or_original(&kept)]);
+        assert!(turns(&c).unwrap().is_empty() && bookmarks(&c).unwrap().is_empty() && layouts(&c).unwrap().is_empty());
+        // Added again outside private mode, a folder is the library's.
+        add_source(&c, &private).unwrap();
+        set_private(&c, &private, true).unwrap();
+        set_private(&c, &private, false).unwrap();
+        forget_private_sources(&c).unwrap();
+        assert_eq!(sources(&c).unwrap().len(), 2);
     }
 
     #[test]

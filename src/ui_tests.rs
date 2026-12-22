@@ -2041,6 +2041,24 @@ fn a_book_page_count_is_kept_in_the_library(cx: &mut TestAppContext) {
 
 /// In private mode the tile shows the count, but the library keeps no
 /// record of the books looked at.
+/// A folder dropped in private mode is marked in the database before
+/// rosier quits, so a crash cannot leave it in the library for good.
+#[gpui::test]
+fn a_folder_dropped_in_private_mode_is_marked_at_once(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let secret = h._dir.0.join("secret");
+    picture(&secret.join("a.png"), 8, 8, 1);
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    let root = h.read(|r| r.lib.sources[1].path.clone());
+    let db = h.read(|r| r.db_path.clone());
+    let conn = crate::db::open(&db).unwrap();
+    // What the next start does after a crash.
+    crate::db::forget_private_sources(&conn).unwrap();
+    assert!(crate::db::sources(&conn).unwrap().iter().all(|s| s.path != root), "forgotten");
+}
+
 #[gpui::test]
 fn a_book_counted_in_private_mode_is_not_kept(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

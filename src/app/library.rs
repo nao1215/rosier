@@ -21,6 +21,7 @@ impl Rosier {
             let added: Vec<PathBuf> = add.iter().map(|p| crate::media::canonical_or_original(p)).collect();
             self.private_sources.retain(|d| !added.contains(d));
         }
+        let private = self.private;
         let db_path = self.db_path.clone();
         // The file waiting to open goes in first, so it shows without
         // waiting for the scan of its folder.
@@ -53,7 +54,15 @@ impl Rosier {
             let read = cx.background_executor().spawn(async move {
                 let conn = db::open(&db_path)?;
                 for p in &add {
+                    // A folder new to the library in private mode is marked,
+                    // so a crash does not leave it in for good (see
+                    // `db::forget_private_sources`). One added outside
+                    // private mode is the library's.
+                    let known = db::sources(&conn)?.iter().any(|s| s.path == crate::media::canonical_or_original(p));
                     db::add_source(&conn, p)?;
+                    if !private || !known {
+                        db::set_private(&conn, p, private)?;
+                    }
                 }
                 // A file no library folder holds is only looked at, with
                 // the rest of its folder.

@@ -746,14 +746,22 @@ pub fn forget(e: &Entry) {
 
 /// Generates a thumbnail and stores it in the cache.
 pub fn make(e: &Entry, side: u32) -> Result<Bgra> {
-    crate::decoder::guard(&e.path, || make_inner(e, side))
+    make_kept(e, side, true)
 }
 
-fn make_inner(e: &Entry, side: u32) -> Result<Bgra> {
+/// `make`, with the thumbnail written to the disk cache only when `keep`:
+/// what is looked at in private mode leaves no picture behind.
+pub fn make_kept(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
+    crate::decoder::guard(&e.path, || make_inner(e, side, keep))
+}
+
+fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     let b = generate(e, side)?;
-    let jpeg = turbo::encode(&b, 82)?;
-    // A failed cache write only costs speed next time.
-    let _ = write_cache(&cache_path(e, side), &jpeg);
+    if keep {
+        let jpeg = turbo::encode(&b, 82)?;
+        // A failed cache write only costs speed next time.
+        let _ = write_cache(&cache_path(e, side), &jpeg);
+    }
     Ok(b)
 }
 
@@ -897,6 +905,23 @@ mod tests {
         let small = Bgra { width: 20, height: 30, pixels: vec![200; 20 * 30 * 4] };
         let frame = on_tile(&small, 70, 100).unwrap();
         assert_eq!(frame.pixels.chunks(4).filter(|p| p[3] > 0).count(), 20 * 30);
+    }
+
+    /// A thumbnail made in private mode is not written to the disk cache.
+    #[test]
+    fn a_thumbnail_made_in_private_mode_leaves_no_file() {
+        let dir = std::env::temp_dir().join(format!("rosier-privthumb-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("secret.jpg");
+        let b = Bgra { width: 40, height: 30, pixels: vec![120; 40 * 30 * 4] };
+        fs::write(&path, turbo::encode(&b, 90).unwrap()).unwrap();
+        let e = crate::library::tests::entry(9, path.to_str().unwrap(), Kind::Image, 1, 1);
+        make_kept(&e, SQUARE_PX, false).unwrap();
+        assert!(cached(&e, SQUARE_PX).is_none(), "nothing on disk");
+        make_kept(&e, SQUARE_PX, true).unwrap();
+        assert!(cached(&e, SQUARE_PX).is_some());
+        forget(&e);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
