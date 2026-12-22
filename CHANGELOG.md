@@ -36,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One book open in two panes is left at the page turned last. The two kept changing the place back and forth, which drew the window five times a second.
 - In vertical scroll, a page that cannot be read is tried once, and the pane says so when there is nothing else to show.
 - Ctrl+B on the first screen no longer hides the sidebar of the library to come.
+- A file whose content is a playlist (named `.mp4` or `.avif`, say) no longer makes rosier connect to the address in it. Its thumbnail was enough to do so. Files are read from this computer only.
+- Sorting by date taken puts videos and pictures without Exif where the clock said they were taken. Their time was read as UTC, nine hours off in Japan.
+- A large solid 7z or CB7 opens at once. rosier decoded the whole book first, and one over 512 MB kept it busy for over a minute. A 224 MB book of 200 pages opened in 0.01 s instead of 0.52 s here, and one of 672 MB in 0.2 s instead of 1.5 s.
+- The details show exposures such as 0.6 s and 0.8 s as they are, not as 1/2 s and 1/1 s.
+- On Windows, the tables of `rosier list`, `info`, `add` and `scan` print paths as you type them, without doubled backslashes and `\\?\`. The JSON is as before.
+- `rosier info` no longer fails when the viewer finishes a thumbnail at that moment.
 
 
 ## [0.16.0] - 2026-12-22

@@ -307,6 +307,33 @@ fn wide_pages_inner(
     if let Some(sizes) = lock(&outer).ok().and_then(|a| a.pdf_sizes()) {
         return ((0..pages.len()).map(|k| sizes.get(k).is_some_and(|&(w, h)| w > h)).collect(), None);
     }
+    // While the book opens, a large solid 7z stops at the pages its cover's
+    // read gives: the next one decodes all of it.
+    let enough = budget.and_then(|_| lock(&outer).ok()?.opens_with(pages.first()?));
+    // Later, one too large to keep is gone through once, in an archive of
+    // its own, so the pages turned to meanwhile do not wait for it.
+    let mut swept = std::collections::HashMap::new();
+    if budget.is_none() && lock(&outer).is_ok_and(|a| a.starts_over()) {
+        let mut stopped = false;
+        let read = crate::archive::Archive::open(path).and_then(|mut a| {
+            a.each_file(PAGE_MAX, &mut |name, data| {
+                stopped = !go_on(known.len());
+                if !stopped && is_page(name) {
+                    swept.insert(name.to_owned(), upright_size(data).is_some_and(|(w, h)| w > h));
+                }
+                !stopped
+            })
+        });
+        if stopped {
+            return (vec![false; pages.len()], Some(known.len()));
+        }
+        // Damaged from some file on: those are not tried one by one.
+        if read.is_err() {
+            for name in pages {
+                swept.entry(name.clone()).or_insert(false);
+            }
+        }
+    }
     let mut unread = None;
     // The page sizes of each PDF inside, read once: its pages are not drawn.
     let mut inner_pdfs: std::collections::HashMap<&str, Option<Vec<(f32, f32)>>> = Default::default();
@@ -315,6 +342,13 @@ fn wide_pages_inner(
         if let Some(&w) = known.get(k) {
             wide.push(w);
             continue;
+        }
+        if let Some(&w) = swept.get(name) {
+            wide.push(w);
+            continue;
+        }
+        if enough.as_ref().is_some_and(|names| !names.contains(name)) {
+            unread.get_or_insert(k);
         }
         if unread.is_some() || budget.is_some_and(|b| start.elapsed() > b) || !go_on(k) {
             unread.get_or_insert(k);
@@ -1062,6 +1096,75 @@ pub(crate) mod tests {
             w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(*data)).unwrap();
         }
         w.finish().unwrap();
+    }
+
+    /// A solid 7z of `n` pages of `size` bytes, all tall
+    /// but the last, which is wide.
+    fn solid_book(name: &str, n: usize, size: usize) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("rosier-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("solid.cb7");
+        let pages: Vec<(String, Vec<u8>)> = (0..n)
+            .map(|k| {
+                let mut page = png_of(if k + 1 == n { (30, 20) } else { (20, 30) });
+                page.resize(size, k as u8);
+                (format!("{k:02}.png"), page)
+            })
+            .collect();
+        let mut w = sevenz_rust2::ArchiveWriter::create(&path).unwrap();
+        let entries = pages.iter().map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n)).collect();
+        let readers = pages.iter().map(|(_, d)| sevenz_rust2::SourceReader::new(d.as_slice())).collect();
+        w.push_archive_entries(entries, readers).unwrap();
+        w.finish().unwrap();
+        (dir, path)
+    }
+
+    fn png_of((w, h): (u32, u32)) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::RgbImage::new(w, h).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    }
+
+    /// A large solid 7z was decoded whole before its cover showed. It opens
+    /// on the pages the cover's read gives, and the rest are read later.
+    #[test]
+    fn a_large_solid_7z_opens_on_its_first_pages() {
+        use crate::archive::BLOCK_PASSES;
+        let (dir, path) = solid_book("solid-open", 20, 200 << 10);
+        let list = pages(&path).unwrap();
+        assert_eq!(list.len(), 20);
+        // Held, as the tests beside this one open other books.
+        hold(&path, || {
+            BLOCK_PASSES.set(0);
+            let (wide, unread) = wide_pages(&path, &list);
+            assert_eq!((BLOCK_PASSES.get(), unread), (1, Some(5)));
+            let wide = wide_pages_rest(&path, &list, &wide[..5], &|| true).unwrap();
+            assert_eq!(wide.iter().position(|&w| w), Some(19));
+            assert_eq!(BLOCK_PASSES.get(), 2, "the rest in one go");
+        });
+        // A small one is read whole at once, so its pairs do not move later.
+        let (small, path) = solid_book("solid-small", 20, 20 << 10);
+        assert_eq!(wide_pages(&path, &pages(&path).unwrap()).1, None);
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(small).unwrap();
+    }
+
+    /// One too large to keep decoded started over at its first file for
+    /// each page: 300 pages took 300 passes.
+    #[test]
+    fn a_solid_7z_too_large_to_keep_is_gone_through_once() {
+        use crate::archive::BLOCK_PASSES;
+        let (dir, path) = solid_book("solid-huge", 20, 500 << 10);
+        let list = pages(&path).unwrap();
+        BLOCK_PASSES.set(0);
+        let (wide, unread) = wide_pages(&path, &list);
+        assert_eq!((BLOCK_PASSES.get(), unread), (1, Some(1)));
+        let wide = wide_pages_rest(&path, &list, &wide[..1], &|| true).unwrap();
+        assert_eq!(wide.iter().position(|&w| w), Some(19));
+        assert_eq!(BLOCK_PASSES.get(), 2);
+        // The book closed: it stops.
+        assert_eq!(wide_pages_rest(&path, &list, &wide[..1], &|| false), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A TAR archive holding `files`.

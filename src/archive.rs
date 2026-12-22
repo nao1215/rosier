@@ -90,7 +90,23 @@ const PDF_PIXELS_MAX: f32 = 50_000_000.0;
 /// solid 7z decodes its whole block for each one: 1.8 s a page for a
 /// 68-page, 41 MB comic. Decoded once and kept, the book costs those 1.8 s
 /// once. A larger one is read a file at a time.
+#[cfg(not(test))]
 const SOLID_MAX: u64 = 512 << 20;
+#[cfg(test)]
+const SOLID_MAX: u64 = 8 << 20;
+
+/// A solid 7z up to this size is decoded whole while the book opens, about
+/// half a second. A larger one opens on its first pages.
+#[cfg(not(test))]
+const SOLID_SOON: u64 = 64 << 20;
+#[cfg(test)]
+const SOLID_SOON: u64 = 1 << 20;
+
+#[cfg(test)]
+thread_local! {
+    /// How often this thread decoded a solid block from its start.
+    pub(crate) static BLOCK_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// How many files past the one asked for the first read of a solid 7z
 /// decodes, when that is not all of them: the whole book is not decoded,
@@ -191,16 +207,57 @@ impl Archive {
     /// past the cap of a kept book (SOLID_MAX) keeps none, so only `first`
     /// is cheap there. None: any file reads on its own.
     pub(crate) fn cheap_names(&self, first: &str) -> Option<Vec<String>> {
-        let Inner::SevenZ { reader, names, .. } = &self.0 else { return None };
-        if !reader.archive().is_solid {
-            return None;
-        }
-        let total: u64 = reader.archive().files.iter().map(|f| f.size).fold(0, u64::saturating_add);
+        let total = self.solid_size()?;
+        let Inner::SevenZ { names, .. } = &self.0 else { return None };
         let Some(at) = names.iter().position(|(shown, _)| shown == first) else { return Some(vec![first.to_owned()]) };
         if total > SOLID_MAX {
             return Some(vec![first.to_owned()]);
         }
         Some(names.iter().take(at + 1 + SOLID_AHEAD).map(|(shown, _)| shown.clone()).collect())
+    }
+
+    /// The files to be content with while the book opens, the first page
+    /// `first` among them: the cheap ones of a solid 7z that takes long to
+    /// decode whole. None: read on.
+    pub(crate) fn opens_with(&self, first: &str) -> Option<Vec<String>> {
+        (self.solid_size()? > SOLID_SOON).then(|| self.cheap_names(first)).flatten()
+    }
+
+    /// Whether each file of it is decoded from the start of its block
+    /// again: a solid 7z too large to keep. `each_file` reads such a one.
+    pub(crate) fn starts_over(&self) -> bool {
+        self.solid_size().is_some_and(|total| total > SOLID_MAX)
+    }
+
+    /// The size of a solid 7z's files together. None for any other archive.
+    fn solid_size(&self) -> Option<u64> {
+        let Inner::SevenZ { reader, .. } = &self.0 else { return None };
+        let archive = reader.archive();
+        archive.is_solid.then(|| archive.files.iter().map(|f| f.size).fold(0, u64::saturating_add))
+    }
+
+    /// Gives `take` the name and bytes of every file of a 7z, in the order
+    /// stored, decoding it once, until `take` says no. Files larger than
+    /// `max` are passed over.
+    pub(crate) fn each_file(&mut self, max: u64, take: &mut dyn FnMut(&str, &[u8]) -> bool) -> Result<()> {
+        let Inner::SevenZ { reader, names, .. } = &mut self.0 else { bail!("not a 7z") };
+        #[cfg(test)]
+        BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
+        // Half of the cores: the book is being read meanwhile.
+        reader.set_thread_count(std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)) as u32);
+        let shown: std::collections::HashMap<&str, &str> =
+            names.iter().map(|(shown, stored)| (stored.as_str(), shown.as_str())).collect();
+        let mut data = Vec::new();
+        reader.for_each_entries(|e, r| {
+            let Some(name) = shown.get(e.name.as_str()).filter(|_| !e.is_directory && e.size <= max) else {
+                std::io::copy(r, &mut std::io::sink())?;
+                return Ok(true);
+            };
+            data.clear();
+            r.read_to_end(&mut data)?;
+            Ok(take(name, &data))
+        })?;
+        Ok(())
     }
 
     /// The files besides this one it was read with, or that it waits for:
@@ -329,6 +386,8 @@ impl Archive {
                     if whole {
                         *solid = None;
                     }
+                    #[cfg(test)]
+                    BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
                     let mut got = std::collections::HashMap::new();
                     let mut past = None;
                     reader.for_each_entries_with_decision(|e, r| {
@@ -355,7 +414,11 @@ impl Archive {
                 }
                 match solid.as_ref().and_then(|(got, _)| got.get(name.as_str())) {
                     Some(data) => data.clone(),
-                    None => reader.read_file(name)?,
+                    None => {
+                        #[cfg(test)]
+                        BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
+                        reader.read_file(name)?
+                    }
                 }
             }
             Inner::Tar { src, files } => tar_file(src, files, name, max, u64::MAX)?,
