@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `rosier info` no longer fails when the viewer finishes a thumbnail at that moment.
 - A ZIP or TAR of whole volumes (CBZ files in one ZIP, say) is listed without reading the volumes, if they are not packed again. A 1.3 GB set of ten took about 9 s and 580 MB of memory to list here, and now 0.01 s and 11 MB. The tile of any such set opens only the volume with its cover.
 - A damaged GIF can no longer make rosier take gigabytes of memory. A frame could say it was larger than the picture it is in, and 3.7 GB were set aside for one.
+- Thumbnails of videos no longer have a subtitle drawn into them, as those with a subtitle file beside them did.
 
 
 ## [0.16.0] - 2026-12-22

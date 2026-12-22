@@ -680,6 +680,8 @@ fn grab_once(
     let mut opts = vec![
         ("pause", "yes"),
         ("audio", "no"),
+        // Drawn into the picture otherwise, those in a file beside it too.
+        ("sid", "no"),
         ("hwdec", if heif { HWDEC_COPY } else { "no" }),
         ("hr-seek", "no"),
         ("vd-lavc-threads", if viewer { "0" } else { "1" }),
@@ -1296,6 +1298,25 @@ mod tests {
         }
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(subs, 1);
+    }
+
+    /// A tile shows the picture, not the line that was being said: a
+    /// subtitle file beside the video was drawn into its thumbnail.
+    #[test]
+    fn thumbnails_have_no_subtitles() {
+        if !can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("rosier-thumb-subs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("film.webm");
+        std::fs::copy(clip(), &video).unwrap();
+        let (plain, _) = grab_once(&video, "0", 256, false, false).unwrap();
+        std::fs::write(dir.join("film.srt"), "1\n00:00:00,000 --> 00:00:09,000\nHELLO HELLO\nHELLO HELLO\n").unwrap();
+        let (beside, _) = grab_once(&video, "0", 256, false, false).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(plain.pixels == beside.pixels);
     }
 
     #[test]
