@@ -91,11 +91,11 @@ scenarios:
       - shot: sidebar-hidden
       - key: cmdorctrl-b
       # Photos only, then videos only (the filter in the sidebar header).
-      - click: [188, "${top} + 34"]
+      - click: [168, "${top} + 43"]
       - shot: photos-only
-      - click: [218, "${top} + 34"]
+      - click: [194, "${top} + 43"]
       - shot: videos-only
-      - click: [158, "${top} + 34"]
+      - click: [142, "${top} + 43"]
       # Sort by size: the largest first, the button marked with a down arrow.
       # A button grows to the left for its arrow, so the same point hits it
       # again: the second click sorts the smallest first, the third turns

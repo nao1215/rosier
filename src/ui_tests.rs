@@ -3726,19 +3726,29 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     image::RgbImage::from_pixel(60, 90, image::Rgb([90, 90, 90]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
+    // Where the filter for books and the check on the first tile are drawn.
+    // (gpui's debug_bounds is empty in a release build, which the CI tests.)
+    let top = h.read(|r| r.titlebar_h);
+    // Without a title bar of its own rosier has the search box in a row over
+    // the tiles.
+    let (books, check) = (point(px(220.0), px(top + 43.0)), point(px(316.0), px(top + 69.0)));
     assert!(!h.read(|r| r.lib.has_books()));
-    assert!(h.cx.debug_bounds("kind-Books").is_none(), "no book, no filter for them");
+    h.cx.simulate_click(books, Modifiers::none());
+    h.settle();
+    assert_ne!(h.read(|r| r.kind), KindFilter::Books, "no book, no filter for them");
+    h.update(|r, _| {
+        r.kind = KindFilter::All;
+        r.recompute_shown();
+    });
     std::fs::create_dir_all(&dir).unwrap();
     crate::book::tests::zip_of(&dir.join("a.cbz"), &[("1.png", &png), ("2.png", &png), ("3.png", &png)]);
     h.update(|r, cx| r.rescan(cx));
     let path = dir.canonicalize().unwrap().join("a.cbz");
     let a = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.settle();
-    let at = h.cx.debug_bounds("kind-Books").expect("a filter for books").center();
-    h.cx.simulate_click(at, Modifiers::none());
+    h.cx.simulate_click(books, Modifiers::none());
     h.settle();
     assert_eq!(h.read(|r| (r.kind, r.shown.clone())), (KindFilter::Books, vec![a]));
-    assert!(h.cx.debug_bounds("tile-finished").is_none());
     // Read to its end, then back to the library.
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
@@ -3748,8 +3758,7 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     h.keys("escape");
     h.settle();
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
-    let at = h.cx.debug_bounds("tile-finished").expect("the check").center();
-    h.cx.simulate_click(at, Modifiers::none());
+    h.cx.simulate_click(check, Modifiers::none());
     h.settle();
     assert_eq!(h.read(|r| r.screen), Screen::Browse, "the click does not open the book");
     h.update(|r, cx| r.tick(cx));
