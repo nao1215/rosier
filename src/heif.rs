@@ -22,6 +22,8 @@ enum Property {
     Clap([u32; 8]),
     /// The transfer characteristics of an `nclx` color box (ITU-T H.273).
     Transfer(u16),
+    /// The ICC profile of a `prof` or `rICC` color box.
+    Profile(std::sync::Arc<[u8]>),
 }
 
 #[derive(Debug)]
@@ -131,6 +133,18 @@ impl Heif {
             self.item(id).is_some_and(|i| i.properties.iter().any(|p| matches!(p, Property::Transfer(16 | 18))))
         };
         hdr(self.primary) || self.grid.as_ref().and_then(|g| g.tiles.first()).is_some_and(|&t| hdr(t))
+    }
+
+    /// The color profile of the picture, on the primary item or, for a grid,
+    /// on its first tile.
+    pub fn profile(&self) -> Option<&[u8]> {
+        let of = |id: u32| {
+            self.item(id)?.properties.iter().find_map(|p| match p {
+                Property::Profile(icc) => Some(&icc[..]),
+                _ => None,
+            })
+        };
+        of(self.primary).or_else(|| of(*self.grid.as_ref()?.tiles.first()?))
     }
 
     pub fn plan(&self, viewer: bool, max_long: u32) -> Option<Plan> {
@@ -355,12 +369,15 @@ fn property(kind: [u8; 4], data: &[u8]) -> Option<Property> {
             }
             Property::Clap(v)
         }
-        // Only the transfer is kept; an ICC profile ("prof", "rICC") says
-        // nothing mpv reads as HDR.
-        b"colr" if r.take(4)? == b"nclx" => {
-            r.u16()?;
-            Property::Transfer(r.u16()?)
-        }
+        b"colr" => match r.take(4)? {
+            // Only the transfer is kept.
+            b"nclx" => {
+                r.u16()?;
+                Property::Transfer(r.u16()?)
+            }
+            b"prof" | b"rICC" => Property::Profile(r.0.into()),
+            _ => Property::Other,
+        },
         _ => Property::Other,
     })
 }
@@ -634,7 +651,7 @@ mod tests {
         };
         assert!(matches!(colr(16), Some(Property::Transfer(16))));
         assert!(matches!(colr(18), Some(Property::Transfer(18))));
-        assert!(matches!(property(*b"colr", b"prof\0\0\0\0"), Some(Property::Other)));
+        assert!(matches!(property(*b"colr", b"prof\x01\x02"), Some(Property::Profile(p)) if p[..] == [1, 2]));
     }
 
     fn fixture() -> Vec<u8> {

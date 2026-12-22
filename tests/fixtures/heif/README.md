@@ -19,3 +19,5 @@ item-to-video-track mapping with `ffprobe -show_streams -show_stream_groups`.
 Set `ROSIER_HEIF_PROBE_ROOTS` to a platform path list of fixture files/directories
 and run that test with `--ignored --nocapture`. This audit needs FFmpeg 8;
 normal unit tests need neither ffprobe nor the external corpus.
+
+The `p3-*.heic` files are rosier's own, made by `make_p3.py`.

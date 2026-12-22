@@ -643,6 +643,21 @@ fn grab_once(
         Some(t) => format!("{vf},{t}"),
         None => vf.to_string(),
     };
+    // Any other HEIF is taken from mpv as it is stored. mpv's software
+    // renderer writes the values of a screen with BT.1886's curve: a picture
+    // said to be sRGB had its shadows lifted (30 came out as 41), and one
+    // said to have that curve comes out unchanged. With a color profile, its
+    // primaries are said to be the screen's too, and the frame is converted
+    // by the profile below. mpv reads no profile. It goes by the tags in the
+    // video stream, which may say the same (converting twice) or nothing
+    // (Display P3 shown dull).
+    let mut icc = heif_meta.as_ref().filter(|_| tone.is_none()).and_then(|h| h.profile());
+    let as_stored = match icc {
+        Some(_) => ",format=primaries=bt.709:gamma=bt.1886",
+        None if is_heif && tone.is_none() => ",format=gamma=bt.1886",
+        None => "",
+    };
+    let with_tone = |vf: &str| format!("{}{as_stored}", with_tone(vf)).trim_start_matches(',').to_string();
     plan.vf = with_tone(&plan.vf);
     let mut opts = vec![
         ("pause", "yes"),
@@ -683,7 +698,7 @@ fn grab_once(
     if !grid_graph.is_empty() {
         let composed = p.get_string("ffmpeg-version").is_some_and(|v| composes_grids(&v));
         match heif_meta.as_ref().filter(|_| composed).and_then(|h| h.composed_grid_plan()) {
-            Some(own) if !own.vf.is_empty() => {
+            Some(own) if !own.vf.is_empty() || !as_stored.is_empty() => {
                 vf_now = with_tone(&own.vf);
                 p.command(&["set", "vf", &vf_now])?;
             }
@@ -713,6 +728,9 @@ fn grab_once(
     // filter goes after the picture's own transforms, and the frame is
     // asked for again through it.
     if tone.is_none() && p.get_string("video-params/gamma").is_some_and(|g| is_hdr(&g)) {
+        // HDR by its video stream alone: not as stored after all.
+        icc = None;
+        vf_now = vf_now.trim_end_matches(as_stored).trim_end_matches(as_stored.trim_start_matches(',')).to_string();
         let tone = hdr_still_to_sdr((!viewer).then_some(max_long));
         let vf = if vf_now.is_empty() { tone } else { format!("{vf_now},{tone}") };
         p.set("vf", &vf)?;
@@ -732,7 +750,10 @@ fn grab_once(
     let (w, h) = stored_shape(crate::pixels::fit_size(vw, vh, max_long), rotation);
     while Instant::now() < deadline {
         if p.frame_ready() {
-            let frame = upright(p.render(w, h)?, rotation);
+            let mut frame = upright(p.render(w, h)?, rotation);
+            if let Some(icc) = icc {
+                crate::icc::to_srgb(&mut frame, icc);
+            }
             // mpv often draws the paused frame once more and waits for it to
             // be rendered; closing the player then waits out that wait, 0.2 s
             // that the picture would otherwise take to show.
@@ -1125,6 +1146,44 @@ mod tests {
         assert_pixels_close(&image, &expected);
         let (_, full) = grab(&heif_fixture("abc_color_irot_alpha_irot.avif"), "0", 1920, true).unwrap();
         assert_eq!(full, (256, 512));
+    }
+
+    /// HEIC photos in Display P3, as iPhones take them. The colors are
+    /// converted once, whether the video stream says P3 too or not, and in a
+    /// picture made of tiles.
+    #[test]
+    fn a_heic_photos_color_profile_is_applied_once() {
+        if !can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/heif");
+        for name in ["p3-tagged.heic", "p3-untagged.heic", "p3-grid.heic"] {
+            let path = fixtures.join(name);
+            // The same without its profile: the red as stored.
+            let plain = std::env::temp_dir().join(format!("rosier-no-profile-{}-{name}", std::process::id()));
+            let mut data = std::fs::read(&path).unwrap();
+            let at = data.windows(8).position(|w| w == b"colrprof").unwrap();
+            data[at..at + 4].copy_from_slice(b"free");
+            std::fs::write(&plain, data).unwrap();
+            if name != "p3-tagged.heic" {
+                let (b, _) = grab(&plain, "0", 128, true).unwrap();
+                let near = b.pixels[..4].iter().zip([30, 30, 200, 255]).all(|(a, w)| a.abs_diff(w) <= 2);
+                assert!(near, "{name} without its profile: {:?}", &b.pixels[..4]);
+            }
+            std::fs::remove_file(&plain).unwrap();
+            let icc = crate::heif::read(&path).unwrap().profile().unwrap().to_vec();
+            // The red it was made with, by the profile alone.
+            let mut want = Bgra { width: 1, height: 1, pixels: vec![30, 30, 200, 255] };
+            assert!(crate::icc::to_srgb(&mut want, &icc));
+            for viewer in [true, false] {
+                let (b, full) = grab(&path, "0", 128, viewer).unwrap();
+                assert_eq!(full, (if name == "p3-grid.heic" { 128 } else { 64 }, 64));
+                let at = ((b.height / 2 * b.width + b.width / 4) * 4) as usize;
+                let near = b.pixels[at..at + 4].iter().zip(&want.pixels).all(|(a, w)| a.abs_diff(*w) <= 5);
+                assert!(near, "{name}, viewer {viewer}: {:?}, not {:?}", &b.pixels[at..at + 4], want.pixels);
+            }
+        }
     }
 
     #[test]
