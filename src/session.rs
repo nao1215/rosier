@@ -53,7 +53,6 @@ pub struct PaneState {
     pub preferences: PanePreferences,
 }
 
-/// Where the session is kept: beside the library database.
 /// Writes the session to `path` whole or not at all: to a file beside it,
 /// then moved over it. Written in place, rosier ended halfway (killed, the
 /// power cut) left a short file, and the settings past the cut went back
@@ -62,11 +61,17 @@ pub fn write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    // One of its own for each rosier: two may run on one library, and with
+    // the same name one moved the other's half-written file into place.
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let moved = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path));
+    if moved.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    moved
 }
 
+/// Where the session is kept: beside the library database.
 pub fn file(db_path: &Path) -> PathBuf {
     db_path.with_file_name("session")
 }
@@ -467,7 +472,17 @@ mod tests {
         super::write(&path, "scope all\n").unwrap();
         super::write(&path, "scope favorites\n").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "scope favorites\n");
-        assert!(!path.with_extension("tmp").exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing beside it");
+        // Another rosier's file being written is left alone.
+        let other = path.with_extension("tmp");
+        std::fs::write(&other, "sco").unwrap();
+        super::write(&path, "scope all\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "sco");
+        // One that cannot be written leaves the last one whole.
+        let blocked = path.with_extension(format!("{}.tmp", std::process::id()));
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(super::write(&path, "scope favorites\n").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "scope all\n");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
