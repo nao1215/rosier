@@ -1242,6 +1242,27 @@ pub(crate) mod tests {
         assert!(viewer > tile * 10, "the viewer's page drew {viewer} pixels, the tile's {tile}");
     }
 
+    /// Page names a packer wrote from the root ("/p1.jpg") or a drive
+    /// ("C:/x/p2.jpg"), or with both separators, stay inside the book: the
+    /// book's path joined with "/p1.jpg" was "/p1.jpg", a file of the
+    /// computer's own read as the page.
+    #[test]
+    fn pages_named_from_the_root_or_a_drive_stay_in_the_book() {
+        let dir = dir();
+        let book = dir.path().join("comic.cbz");
+        zip_of(
+            &book,
+            &[("/p1.jpg", b"one"), ("C:/x/p2.jpg", b"two"), ("a\\b/p3.jpg", b"three"), ("../up.jpg", b"out")],
+        );
+        let names = pages(&book).unwrap();
+        assert_eq!(names, ["a/b/p3.jpg", "p1.jpg", "x/p2.jpg"]);
+        for (name, data) in names.iter().zip([&b"three"[..], b"one", b"two"]) {
+            let page = book.join(name);
+            assert!(page.starts_with(&book), "{name} inside the book");
+            assert_eq!(read(&page).unwrap(), data, "{name}");
+        }
+    }
+
     #[test]
     fn pdf_viewer_and_cover_match_the_bmp_without_writing_it() {
         use crate::{archive::BMP_WRITES, media::Kind, thumb};

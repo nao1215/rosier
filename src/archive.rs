@@ -140,7 +140,7 @@ impl Archive {
                 .filter(|f| f.has_stream && !f.is_directory)
                 .map(|f| f.name.clone())
                 .collect();
-            let shown = unique(stored.iter().map(|n| n.replace('\\', "/")));
+            let shown = unique(stored.iter().map(|n| tar_name(n.as_bytes()).unwrap_or_default()));
             let names = shown.into_iter().zip(stored).collect();
             return Ok(Self(Inner::SevenZ { reader: Box::new(reader), names, solid: None }));
         }
@@ -224,13 +224,18 @@ impl Archive {
         match &self.0 {
             // Some Windows packers separate folders with `\`: listed with
             // `/`, as a page's path inside the book is written.
+            // Names from the root or a drive, or with "..", as TAR names are
+            // (see `tar_name`): a book's path joined with them stays inside it.
             Inner::Zip(z) => z
                 .file_names()
-                .filter_map(|n| n.ok().map(|n| n.replace('\\', "/")))
-                .filter(|n| !n.ends_with('/'))
+                .filter_map(|n| n.ok())
+                .filter(|n| !n.ends_with('/') && !n.ends_with('\\'))
+                .filter_map(|n| tar_name(n.as_bytes()))
                 .collect(),
             Inner::Rar { names, .. } => names.iter().filter(|n| !n.is_empty()).cloned().collect(),
-            Inner::SevenZ { names, .. } => names.iter().map(|(shown, _)| shown.clone()).collect(),
+            Inner::SevenZ { names, .. } => {
+                names.iter().filter(|(shown, _)| !shown.is_empty()).map(|(shown, _)| shown.clone()).collect()
+            }
             Inner::Tar { files, .. } => files.iter().map(|f| f.name.clone()).collect(),
             Inner::Pdf { pages, .. } => (1..=*pages).map(pdf_page_name).collect(),
         }
@@ -386,7 +391,8 @@ fn rar_names(
             Ok(n) => String::from_utf8_lossy(&n).into_owned(),
             Err(_) => m.meta.name_lossy(),
         };
-        name.replace('\\', "/")
+        // As a TAR's: inside the book, or not listed (see `tar_name`).
+        tar_name(name.as_bytes()).unwrap_or_default()
     }));
     (names, sizes)
 }
@@ -396,6 +402,13 @@ fn rar_names(
 fn zip_index(z: &zip::ZipArchive<Box<dyn Source>>, name: &str) -> Result<usize> {
     z.index_for_name(name)
         .or_else(|| z.index_for_name(&name.replace('/', "\\")))
+        // Listed under another name (see `names`): from the root, a drive,
+        // or with both separators.
+        .or_else(|| {
+            (0..z.len()).find(|&i| {
+                z.name_for_index(i).and_then(|n| n.ok()).and_then(|n| tar_name(n.as_bytes())).as_deref() == Some(name)
+            })
+        })
         .with_context(|| format!("no {name} in the archive"))
 }
 
