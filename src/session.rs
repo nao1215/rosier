@@ -59,6 +59,12 @@ pub struct PaneState {
 /// to their defaults.
 pub fn write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
+        // A test's window closes after its folder was removed, and saving
+        // made the folder again: 200 of them were left by each run.
+        #[cfg(test)]
+        if dir.parent().is_some_and(|d| !d.exists()) {
+            return Ok(());
+        }
         std::fs::create_dir_all(dir)?;
     }
     // One of its own for each rosier: two may run on one library, and with
