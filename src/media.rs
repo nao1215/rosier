@@ -180,6 +180,15 @@ pub fn own_dirs() -> Vec<PathBuf> {
     [crate::dirs::rosier_data(), crate::dirs::rosier_cache()].iter().map(|d| canonical_or_original(d)).collect()
 }
 
+/// Whether the scan of `root` leaves `path` out: a hidden folder or file
+/// (a name starting with ".") below the root, or rosier's own folders.
+pub fn scan_leaves_out(root: &Path, path: &Path) -> bool {
+    let hidden = path
+        .strip_prefix(root)
+        .is_ok_and(|rel| rel.components().any(|c| c.as_os_str().as_encoded_bytes().starts_with(b".")));
+    hidden || (!in_own_dirs(root, &own_dirs()) && in_own_dirs(path, &own_dirs()))
+}
+
 /// Whether `path` lies in one of `own` (see [`own_dirs`]).
 pub fn in_own_dirs(path: &Path, own: &[PathBuf]) -> bool {
     own.iter().any(|d| path.starts_with(d))

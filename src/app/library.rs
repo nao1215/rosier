@@ -65,8 +65,12 @@ impl Rosier {
                     }
                 }
                 // A file no library folder holds is only looked at, with
-                // the rest of its folder.
-                let held = |f: &std::path::Path, sources: &[db::Source]| sources.iter().any(|s| f.starts_with(&s.path));
+                // the rest of its folder. So is one the library's scan leaves
+                // out (a hidden folder, rosier's own): put in, it was gone
+                // again after the scan.
+                let held = |f: &std::path::Path, sources: &[db::Source]| {
+                    sources.iter().any(|s| f.starts_with(&s.path) && !crate::media::scan_leaves_out(&s.path, f))
+                };
                 let mut looked = looked;
                 if let Some(f) = &file {
                     let sources = db::sources(&conn)?;

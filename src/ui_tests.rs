@@ -1152,6 +1152,26 @@ fn long_library(root: &Path) -> PathBuf {
     lib
 }
 
+/// A picture in a hidden folder of the library (.thumbs) opened from the
+/// file manager is only looked at, as one outside the library is: the
+/// library's scan leaves hidden folders out, so put in the library it was
+/// gone again after the scan, and the viewer moved off it.
+#[gpui::test]
+fn a_file_in_a_hidden_folder_of_the_library_is_looked_at(cx: &mut TestAppContext) {
+    let dir = TempDir::new("app");
+    let src = library(&dir.0);
+    let hidden = src.join(".thumbs/x.png");
+    picture(&hidden, 20, 20, 5);
+    let mut h = Harness::open_in(cx, dir, vec![src.clone(), hidden.clone()]);
+    assert!(h.wait_frame(0));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.settle();
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(hidden.canonicalize().unwrap()), "still shown after the scan");
+}
+
 /// A picture saved into a library folder a moment ago, dropped before the
 /// library has seen it, opens at once, as one given on the command line
 /// does. It waited for a rescan, which a drive without file events (a NAS)
