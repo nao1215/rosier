@@ -194,6 +194,14 @@ impl Rosier {
             }
             return;
         }
+        // A letter, digit or sign held with Ctrl (Command on macOS) or Alt
+        // is no plain key: Ctrl+S started a slideshow, Ctrl+C turned the
+        // subtitles, Command+H went back. Only the turn (Ctrl+R) and the
+        // column's width (Ctrl+plus and minus) take them below.
+        let held = mods.control || mods.platform || mods.alt;
+        if held && key.chars().count() == 1 && !(shortcut(mods) && matches!(key, "r" | "=" | "+" | "-")) {
+            return;
+        }
         let f = self.focused;
         match (self.screen, key) {
             (Screen::Browse, "right" | "l") => self.step_selection(1),

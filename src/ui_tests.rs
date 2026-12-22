@@ -5622,6 +5622,27 @@ fn input_for_a_pane_just_removed_is_ignored(cx: &mut TestAppContext) {
     h.keys("right");
 }
 
+/// A letter or a digit held with Ctrl (Command on macOS) or Alt is no
+/// plain key: Ctrl+S did not start a slideshow on purpose, Ctrl+1 split
+/// nothing, Ctrl+C is not the subtitles key.
+#[gpui::test]
+fn keys_held_with_ctrl_or_alt_are_not_the_plain_keys(cx: &mut TestAppContext) {
+    let dir = TempDir::new("app");
+    let src = library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![src.join("trip/img_3.jpg")]);
+    assert!(h.wait_frame(0));
+    let state = |h: &mut Harness| h.read(|r| (r.panes[0].slideshow, r.panes.len(), r.panes[0].pos, r.show_info));
+    let before = state(&mut h);
+    // One at a time: two of them could undo each other.
+    for k in ["ctrl-s", "alt-s", "ctrl-l", "alt-4", "ctrl-i"] {
+        h.keys(k);
+        assert_eq!(state(&mut h), before, "{k}");
+    }
+    // The plain keys still work.
+    h.keys("s");
+    assert!(h.read(|r| r.panes[0].slideshow));
+}
+
 #[gpui::test]
 fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
