@@ -84,7 +84,7 @@ fn warm(root: &Path) -> Result<()> {
     let t = Instant::now();
     let entries = media::scan(root).entries;
     println!("scan: {} entries in {:.0} ms", entries.len(), t.elapsed().as_secs_f64() * 1e3);
-    for kind in [Kind::Image, Kind::Video] {
+    for kind in [Kind::Image, Kind::Video, Kind::Book] {
         let list: Vec<_> = entries.iter().filter(|e| e.kind == kind).collect();
         let (cached, generated, failed) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
         let t = Instant::now();
