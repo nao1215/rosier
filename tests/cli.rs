@@ -202,7 +202,7 @@ fn library_round_trip_and_dry_run_counts() {
         "INSERT INTO rating SELECT id, 4 FROM item;
         INSERT INTO playlist VALUES (1, 'favorites', 0);
         INSERT INTO playlist_item SELECT 1, id, id FROM item;
-        INSERT INTO watch SELECT id, 30, 5, 1 FROM item WHERE kind=1;
+        INSERT INTO watch (item_id, duration, position, at) SELECT id, 30, 5, 1 FROM item WHERE kind=1;
         INSERT INTO heat SELECT id, x'00000000' FROM item WHERE kind=1;",
     )
     .unwrap();

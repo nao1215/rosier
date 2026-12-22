@@ -568,7 +568,6 @@ impl Rosier {
                 .child(segmented().children(kinds.map(|(k, ic)| {
                     let on = self.kind == k;
                     segment(SharedString::from(format!("kind-{k:?}")), on)
-                        .debug_selector(move || format!("kind-{k:?}"))
                         .tooltip(crate::ui::tip(t(match k {
                             KindFilter::All => "side.all",
                             KindFilter::Photos => "tip.photos",
@@ -1415,7 +1414,6 @@ impl Rosier {
                     d.child(
                         div()
                             .id(("tile-finished", i))
-                            .debug_selector(|| "tile-finished".into())
                             .cursor_pointer()
                             .tooltip(crate::ui::tip(t("tip.finished")))
                             .child(icon(Icon::Check, 12.0, gpui::white()))

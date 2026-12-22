@@ -126,7 +126,7 @@ scenarios:
       - move: [900, 500]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: books-only
-      - click: [316, "${top} + 35"]
+      - click: [316, 70]
       - move: [900, 500]
       - wait: {delay: 300ms}
       - shot: check-taken-off
@@ -194,7 +194,9 @@ scenarios:
       - move: [400, "${top} + 140"]
       - wait: {delay: 300ms}
       - shot: continue-hover
-      - click: [439, "${top} + 36"]
+      # The tiles start at the same height with rosier's own title bar and
+      # without, where the search box takes a row over them.
+      - click: [439, 70]
       - move: [900, 500]
       - wait: {delay: 300ms}
       - shot: continue-dropped
