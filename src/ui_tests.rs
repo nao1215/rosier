@@ -5643,6 +5643,21 @@ fn keys_held_with_ctrl_or_alt_are_not_the_plain_keys(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].slideshow));
 }
 
+/// The search box had the keys when a picture opened in the viewer (a
+/// drop, a click): the box is not drawn there, and Esc, the arrows and
+/// Space did nothing until a click.
+#[gpui::test]
+fn the_viewer_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let i = h.wait_for(|r| r.lib.entries.iter().position(|e| e.path.ends_with("img_0.jpg"))).unwrap();
+    h.keys("ctrl-f");
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    h.keys("escape");
+    assert_eq!(h.read(|r| r.screen), Screen::Browse, "Esc went back");
+}
+
 #[gpui::test]
 fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);

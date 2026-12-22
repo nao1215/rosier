@@ -3497,6 +3497,12 @@ impl Render for Rosier {
         if self.screen != Screen::Split {
             self.let_go_of_strip();
         }
+        // The search box is drawn on the library only: a picture opened
+        // while it had the keys (a drop, a click) would get none of them,
+        // Esc and the arrows included, until a click.
+        if self.screen != Screen::Browse && self.search.read(cx).is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
         // The folder menu belongs to the sidebar, which only the library shows.
         if self.screen != Screen::Browse {
             self.folder_menu = None;
