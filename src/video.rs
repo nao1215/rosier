@@ -31,7 +31,8 @@ pub enum Msg {
 pub struct Video {
     #[cfg(feature = "devtools")]
     pub trace: Arc<crate::optrace::VideoTrace>,
-    player: Arc<Player>,
+    /// Let go of on a thread of its own (see `Drop`).
+    player: std::mem::ManuallyDrop<Arc<Player>>,
     stop: Arc<AtomicBool>,
     /// Target size packed as (w << 32 | h), in physical pixels.
     target: Arc<AtomicU64>,
@@ -126,7 +127,7 @@ impl Video {
         }
         Ok((
             Video {
-                player,
+                player: std::mem::ManuallyDrop::new(player),
                 stop,
                 target,
                 glass,
@@ -275,6 +276,15 @@ impl Video {
 impl Drop for Video {
     fn drop(&mut self) {
         self.stop.store(true, Relaxed);
+        // The last share of the player shuts mpv down, which takes 0.2 s: a
+        // video that played to its end has only this one left, and closing
+        // it held the window that long. It goes on a thread of its own.
+        // SAFETY: `player` is not used after this.
+        let player = unsafe { std::mem::ManuallyDrop::take(&mut self.player) };
+        let gone = std::thread::Builder::new().name("rosier-video-close".into()).spawn(move || drop(player));
+        if let Err(e) = gone {
+            eprintln!("rosier: closing a video here: {e}");
+        }
     }
 }
 
@@ -453,5 +463,31 @@ mod tests {
             }
         }
         assert_eq!(out.as_deref(), Some("bt.1886"));
+    }
+
+    /// A video that played to its end and is then closed lets go of its
+    /// player off the calling thread: shutting mpv down took 0.2 s, and
+    /// the window stood still that long when a video was closed.
+    #[test]
+    fn a_finished_video_lets_go_of_its_player_off_the_ui_thread() {
+        if !crate::mpv::can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4");
+        let (video, rx) = Video::start(&clip, true, false, 0.0, 1.0, 0.0).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            match rx.recv_blocking() {
+                Ok(Msg::Ended | Msg::Failed) | Err(_) => break,
+                _ if Instant::now() > deadline => panic!("did not end"),
+                _ => {}
+            }
+        }
+        // The thread that played it has let go of its share.
+        std::thread::sleep(Duration::from_millis(200));
+        let before = crate::mpv::DROPPED_HERE.get();
+        drop(video);
+        assert_eq!(crate::mpv::DROPPED_HERE.get(), before, "the player was shut down here");
     }
 }

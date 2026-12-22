@@ -480,8 +480,16 @@ impl Player {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many players this thread let go of, for the tests.
+    pub(crate) static DROPPED_HERE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 impl Drop for Player {
     fn drop(&mut self) {
+        #[cfg(test)]
+        DROPPED_HERE.set(DROPPED_HERE.get() + 1);
         unsafe {
             if !self.rctx.is_null() {
                 (self.api.render_context_free)(self.rctx);
