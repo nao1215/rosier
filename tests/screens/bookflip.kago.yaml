@@ -46,3 +46,6 @@ scenarios:
       - move: [390, "${top} + 177"]
       - wait: {delay: 1500ms}
       - shot: flip
+      # The pointer goes back to the title bar: on Windows and macOS it stays
+      # where it was for the next spec, whose first tile plays under it.
+      - move: [900, 12]
