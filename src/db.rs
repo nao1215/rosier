@@ -1007,12 +1007,14 @@ pub fn forget_private_sources(conn: &Connection) -> Result<()> {
 /// it and under it (turns, a book's bookmarks, view and pages set alone). A
 /// folder removed by hand keeps those for when it is added again; one looked
 /// at in private mode leaves nothing. A folder that is the library's by now
-/// (added in another rosier, or a folder around it was) stays as it is.
+/// (added in another rosier, or a folder around it or in it was) stays as
+/// it is.
 pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
     // Together with the source: the next start finds what is left to forget
     // by the source's row alone.
     all_or_nothing(conn, || {
-        if sources(conn)?.iter().any(|s| path.starts_with(&s.path) && !is_private(conn, s.id)) {
+        let touches = |s: &Source| path.starts_with(&s.path) || s.path.starts_with(path);
+        if sources(conn)?.iter().any(|s| touches(s) && !is_private(conn, s.id)) {
             return Ok(());
         }
         forget_source(conn, path)?;
@@ -1623,8 +1625,14 @@ mod tests {
         sync_source(&mut c, &src).unwrap();
         let id = present_items(&c).unwrap()[0].id;
         set_rating(&c, id, 5).unwrap();
-        add_source_in(&c, &d.0.join("photos"), true).unwrap();
+        let book = src.path.join("a.cbz");
+        set_bookmark(&c, &book, 3, true).unwrap();
+        let around = d.0.join("photos");
+        add_source_in(&c, &around, true).unwrap();
         forget_private_sources(&c).unwrap();
+        // What the rosier that tried to add it does as it quits.
+        forget_private_source(&c, &crate::media::canonical_or_original(&around)).unwrap();
+        assert!(bookmarks(&c).unwrap().contains_key(&book));
         assert_eq!(sources(&c).unwrap().iter().map(|s| s.id).collect::<Vec<_>>(), vec![src.id]);
         assert_eq!(ratings(&c).unwrap().get(&id), Some(&5));
     }

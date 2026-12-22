@@ -491,7 +491,7 @@ impl Rosier {
                 drop_images(gone, cx);
                 continue;
             }
-            p.shown = shown.as_ref().and_then(|e| self.lib.find(&e.path));
+            p.shown = p.shown.and_then(|i| self.lib.moved(&old, i));
             // The info panel's details follow their file to its new place;
             // left at the old one, another file there showed them.
             p.info = p.info.take().and_then(|(i, info)| {

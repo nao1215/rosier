@@ -64,9 +64,11 @@ jobs:
           PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          # The list below is of the pull request as it is now. A run started
-          # again for an older commit checks everything.
-          if [ "${EVENT}" != pull_request ] || [ "$(gh api "${PULL}" --jq .head.sha)" != "${HEAD}" ]; then
+          # The list below is of the pull request as it is now, 3,000 files at
+          # most. A run started again for an older commit, or one of a larger
+          # pull request, checks everything.
+          if [ "${EVENT}" != pull_request ] ||
+            [ "$(gh api "${PULL}" --jq '"\(.head.sha) \(.changed_files < 3000)"')" != "${HEAD} true" ]; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit
           fi

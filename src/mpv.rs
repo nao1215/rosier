@@ -660,7 +660,7 @@ fn grab_once(
     let as_stored = match icc {
         Some(_) => ",format=primaries=bt.709:gamma=bt.1886",
         // Another curve (linear, gamma 2.8) is mpv's to convert.
-        None if is_heif && tone.is_none() && heif_meta.as_ref().is_none_or(|h| h.usual_curve()) => {
+        None if is_heif && tone.is_none() && heif_meta.as_ref().is_none_or(|h| h.usual_curve(&plan)) => {
             ",format=gamma=bt.1886"
         }
         None => "",
