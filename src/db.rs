@@ -435,11 +435,19 @@ fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> R
             let key = fold(path_blob(&e.path));
             if found.is_none()
                 && ignore_case
-                && folded.get(&key).is_some_and(|old| !on_disk.contains(old.as_slice()))
+                && folded
+                    .get(&key)
+                    .is_some_and(|old| !on_disk.contains(old.as_slice()) && !scan.unseen(&blob_path(old.clone())))
                 && let Some(old) = folded.remove(&key)
                 && let Some(was) = known.remove(&old)
             {
                 rename.execute(params![was.0, path_blob(&e.path)])?;
+                // What an earlier file of the new name left (a folder removed
+                // keeps turns and bookmarks by path) gives way to the file's
+                // own.
+                for table in ["turn", "bookmark", "book_layout", "book_shift"] {
+                    tx.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
+                }
                 rename_turn.execute(params![old, path_blob(&e.path)])?;
                 rename_bookmarks.execute(params![old, path_blob(&e.path)])?;
                 rename_layout.execute(params![old, path_blob(&e.path)])?;
@@ -1011,6 +1019,26 @@ mod tests {
         set_excluded(&c, &other, true).unwrap();
         remove_source(&c, src.id).unwrap();
         assert_eq!(excluded(&c).unwrap(), vec![other], "only the other folder's hidden folder stays");
+    }
+
+    #[test]
+    fn a_case_rename_onto_a_name_with_old_marks_still_scans() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let old = present_items(&c).unwrap()[0].path.clone();
+        set_turn(&c, &old, 1).unwrap();
+        // A turn left under the new name by a file there before (a folder
+        // removed keeps turns by path).
+        let new = old.with_file_name("PHOTO.jpg");
+        set_turn(&c, &new, 3).unwrap();
+        std::fs::rename(folder.join("Photo.jpg"), folder.join("PHOTO.jpg")).unwrap();
+        sync_source_with(&mut c, &src, true).expect("the scan goes through");
+        assert_eq!(turns(&c).unwrap().get(&new), Some(&1), "the file keeps its own turn");
     }
 
     #[test]
