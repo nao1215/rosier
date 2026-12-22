@@ -186,8 +186,9 @@ fn cache_path_turned(e: &Entry, side: u32, q: u8) -> PathBuf {
     if e.kind == Kind::Image && e.decoded_by_mpv() {
         h = fnv1a(b"tone-mapped", h);
     }
-    // And those whose color profile was left out before (see `mpv::grab`).
-    if crate::media::ext_lower(&e.path).is_some_and(|x| ["heic", "heif", "avif"].contains(&x.as_str())) {
+    // And those whose color profile was left out before (see `mpv::grab`),
+    // or, in a Photoshop file, a saved selection taken for transparency.
+    if crate::media::ext_lower(&e.path).is_some_and(|x| ["heic", "heif", "avif", "psd"].contains(&x.as_str())) {
         h = fnv1a(b"profile", h);
     }
     if q != 0 {

@@ -56,19 +56,28 @@ fn riff_chunk<'a>(mut d: &'a [u8], id: &[u8; 4]) -> Option<&'a [u8]> {
     None
 }
 
+type ToSrgb = std::sync::Arc<dyn moxcms::TransformExecutor<u8> + Send + Sync>;
+
+/// The conversion from the color space `icc` describes to sRGB. None for a
+/// profile that is not RGB or cannot be read.
+fn transform(icc: &[u8]) -> Option<ToSrgb> {
+    let src = ColorProfile::new_from_slice(icc).ok()?;
+    if src.color_space != DataColorSpace::Rgb {
+        return None;
+    }
+    src.create_transform_8bit(Layout::Rgba, &ColorProfile::new_srgb(), Layout::Rgba, TransformOptions::default()).ok()
+}
+
+/// Whether `to_srgb` can go by the profile `icc`.
+pub(crate) fn usable(icc: &[u8]) -> bool {
+    transform(icc).is_some()
+}
+
 /// Converts `b` from the color space `icc` describes to sRGB, in place.
 /// Returns whether anything changed: false for profiles that are not RGB,
 /// that cannot be read, or that already are sRGB.
 pub(crate) fn to_srgb(b: &mut Bgra, icc: &[u8]) -> bool {
-    let Ok(src) = ColorProfile::new_from_slice(icc) else { return false };
-    if src.color_space != DataColorSpace::Rgb {
-        return false;
-    }
-    let Ok(t) =
-        src.create_transform_8bit(Layout::Rgba, &ColorProfile::new_srgb(), Layout::Rgba, TransformOptions::default())
-    else {
-        return false;
-    };
+    let Some(t) = transform(icc) else { return false };
     // An sRGB profile (most cameras and the web) maps every color to
     // itself: skip the work.
     const PROBES: [[u8; 4]; 6] = [

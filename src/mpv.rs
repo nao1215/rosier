@@ -651,7 +651,12 @@ fn grab_once(
     // by the profile below. mpv reads no profile. It goes by the tags in the
     // video stream, which may say the same (converting twice) or nothing
     // (Display P3 shown dull).
-    let mut icc = heif_meta.as_ref().filter(|_| tone.is_none()).and_then(|h| h.profile());
+    let mut icc = heif_meta
+        .as_ref()
+        .filter(|_| tone.is_none())
+        .and_then(|h| h.profile(&plan))
+        .filter(|icc| crate::icc::usable(icc))
+        .map(<[u8]>::to_vec);
     let as_stored = match icc {
         Some(_) => ",format=primaries=bt.709:gamma=bt.1886",
         None if is_heif && tone.is_none() => ",format=gamma=bt.1886",
@@ -751,7 +756,7 @@ fn grab_once(
     while Instant::now() < deadline {
         if p.frame_ready() {
             let mut frame = upright(p.render(w, h)?, rotation);
-            if let Some(icc) = icc {
+            if let Some(icc) = &icc {
                 crate::icc::to_srgb(&mut frame, icc);
             }
             // mpv often draws the paused frame once more and waits for it to
@@ -1166,13 +1171,20 @@ mod tests {
             let at = data.windows(8).position(|w| w == b"colrprof").unwrap();
             data[at..at + 4].copy_from_slice(b"free");
             std::fs::write(&plain, data).unwrap();
-            if name != "p3-tagged.heic" {
+            let stored = |what: &str| {
                 let (b, _) = grab(&plain, "0", 128, true).unwrap();
-                let near = b.pixels[..4].iter().zip([30, 30, 200, 255]).all(|(a, w)| a.abs_diff(w) <= 2);
-                assert!(near, "{name} without its profile: {:?}", &b.pixels[..4]);
-            }
+                // Its stream says P3, which mpv goes by with no profile.
+                let red = if name == "p3-tagged.heic" { 219 } else { 200 };
+                assert!(b.pixels[2].abs_diff(red) <= 3, "{name}, {what}: {:?}", &b.pixels[..4]);
+            };
+            stored("without its profile");
+            // A profile that cannot be read is as good as none.
+            let mut data = std::fs::read(&path).unwrap();
+            data[at + 8..at + 60].fill(0);
+            std::fs::write(&plain, data).unwrap();
+            stored("with a broken profile");
             std::fs::remove_file(&plain).unwrap();
-            let icc = crate::heif::read(&path).unwrap().profile().unwrap().to_vec();
+            let icc = crate::heif::read(&path).unwrap().profile(&Default::default()).unwrap().to_vec();
             // The red it was made with, by the profile alone.
             let mut want = Bgra { width: 1, height: 1, pixels: vec![30, 30, 200, 255] };
             assert!(crate::icc::to_srgb(&mut want, &icc));

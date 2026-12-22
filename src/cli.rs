@@ -220,12 +220,15 @@ pub fn viewer_lock(db: &Path) -> Option<File> {
             return None;
         }
     };
-    if db.exists() && file.try_lock().is_ok() {
-        if let Err(e) = crate::db::open(db).and_then(|c| crate::db::forget_private_sources(&c)) {
-            log::warn!("forgetting the folders of a private session: {e:#}");
+    let forget = || {
+        if db.exists() && file.try_lock().is_ok() {
+            if let Err(e) = crate::db::open(db).and_then(|c| crate::db::forget_private_sources(&c)) {
+                log::warn!("forgetting the folders of a private session: {e:#}");
+            }
+            let _ = file.unlock();
         }
-        let _ = file.unlock();
-    }
+    };
+    forget();
     match file.try_lock_shared() {
         Ok(()) => return Some(file),
         Err(TryLockError::WouldBlock) => eprintln!("rosier: waiting for a running rosier command to finish"),
@@ -233,6 +236,11 @@ pub fn viewer_lock(db: &Path) -> Option<File> {
             eprintln!("rosier: database lock: {e}");
             return None;
         }
+    }
+    // The command had the lock, so this viewer may still be the first.
+    if file.lock_shared().is_ok() {
+        let _ = file.unlock();
+        forget();
     }
     file.lock_shared().map(|()| file).map_err(|e| eprintln!("rosier: database lock: {e}")).ok()
 }
@@ -721,7 +729,17 @@ mod tests {
         assert_eq!(crate::db::sources(&conn).unwrap().len(), 1, "the first viewer still shows it");
         // Both gone without quitting: the next start forgets it.
         drop((first, second));
-        let _next = viewer_lock(&db).unwrap();
+        let next = viewer_lock(&db).unwrap();
+        assert!(crate::db::sources(&conn).unwrap().is_empty());
+        drop(next);
+        // Also when a command is writing as it starts.
+        crate::db::add_source_in(&conn, &root.join("secret"), true).unwrap();
+        let writer = database_lock(&db, false).unwrap();
+        let path = db.clone();
+        let waiting = std::thread::spawn(move || viewer_lock(&path));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        drop(writer);
+        assert!(waiting.join().unwrap().is_some());
         assert!(crate::db::sources(&conn).unwrap().is_empty());
         drop(conn);
         let _ = std::fs::remove_dir_all(root);

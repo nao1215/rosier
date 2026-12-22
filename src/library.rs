@@ -612,7 +612,8 @@ impl Library {
         // and those added since go last, in the order they were added.
         s.favorites.retain(|id| !touched.contains(id) || self.favorite_set.contains(id));
         let read: HashSet<i64> = s.favorites.iter().copied().collect();
-        s.favorites.extend(self.favorites.iter().filter(|id| touched.contains(id) && !read.contains(id)));
+        s.favorites
+            .extend(self.favorites.iter().filter(|&&id| kept(id) && touched.contains(&id) && !read.contains(&id)));
         keep_ids(&mut self.ratings, &mut s.ratings);
         keep_ids(&mut self.watch, &mut s.watch);
         keep_ids(&mut self.heat, &mut s.heat);
@@ -1328,8 +1329,11 @@ pub(crate) mod tests {
         lib.toggle_favorite(4);
         lib.toggle_favorite(3);
         lib.toggle_favorite(1);
+        // One from outside the library, which the database does not have.
+        lib.favorites.push(-1);
+        lib.touched.insert(-1);
         lib.apply(Snapshot { favorites: vec![1, 2, 3], ..snapshot(&sources, items) });
-        assert_eq!(lib.favorites, vec![1, 3, 5, 4]);
+        assert_eq!(lib.favorites, vec![1, 3, 5, 4, -1]);
     }
 
     /// Sorting reads each file's date once, and only of what the search

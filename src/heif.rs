@@ -135,16 +135,18 @@ impl Heif {
         hdr(self.primary) || self.grid.as_ref().and_then(|g| g.tiles.first()).is_some_and(|&t| hdr(t))
     }
 
-    /// The color profile of the picture, on the primary item or, for a grid,
-    /// on its first tile.
-    pub fn profile(&self) -> Option<&[u8]> {
+    /// The color profile of what `plan` shows: of the item it picked (a
+    /// thumbnail may have its own), of the primary item or, for a grid, of
+    /// its first tile.
+    pub fn profile(&self, plan: &Plan) -> Option<&[u8]> {
         let of = |id: u32| {
             self.item(id)?.properties.iter().find_map(|p| match p {
                 Property::Profile(icc) => Some(&icc[..]),
                 _ => None,
             })
         };
-        of(self.primary).or_else(|| of(*self.grid.as_ref()?.tiles.first()?))
+        let picked = plan.vid.and_then(|v| self.items.iter().find(|i| i.vid == Some(v)));
+        picked.and_then(|i| of(i.id)).or_else(|| of(self.primary)).or_else(|| of(*self.grid.as_ref()?.tiles.first()?))
     }
 
     pub fn plan(&self, viewer: bool, max_long: u32) -> Option<Plan> {
