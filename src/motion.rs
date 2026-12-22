@@ -63,27 +63,56 @@ fn companion(path: &Path) -> Option<PathBuf> {
 }
 
 /// Whether the MOV at `path` carries the identifier a Live Photo's video
-/// shares with its still, in the metadata at its start or end. A video of
-/// its own beside a picture of the same name (its poster, a frame saved
-/// from it) has none and stays a video.
+/// shares with its still. A video of its own beside a picture of the same
+/// name (its poster, a frame saved from it) has none and stays a video.
+/// Read again only once the file changed, as every scan asks this of every
+/// Live Photo.
 fn pairs_with_a_still(path: &Path) -> bool {
+    type Stamp = (u64, Option<std::time::SystemTime>);
+    static SEEN: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, (Stamp, bool)>>> =
+        std::sync::Mutex::new(None);
+    let Ok(md) = std::fs::metadata(path) else { return false };
+    let now: Stamp = (md.len(), md.modified().ok());
+    let seen = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&(was, pairs)) = seen().as_ref().and_then(|s| s.get(path))
+        && was == now
+    {
+        return pairs;
+    }
+    let Some(pairs) = has_identifier(path) else { return false };
+    seen().get_or_insert_default().insert(path.to_path_buf(), (now, pairs));
+    pairs
+}
+
+// How many MOVs were read for their identifier on this thread, for the tests.
+#[cfg(test)]
+std::thread_local! { static READ_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+/// Whether the MOV at `path` has a Live Photo's identifier in the metadata
+/// at its start or end. None if it could not be read.
+fn has_identifier(path: &Path) -> Option<bool> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     const KEY: &[u8] = b"com.apple.quicktime.content.identifier";
     const SPAN: u64 = 1 << 20;
-    let Ok(mut f) = std::fs::File::open(path) else { return false };
-    let len = f.metadata().map_or(0, |m| m.len());
+    #[cfg(test)]
+    READ_HERE.set(READ_HERE.get() + 1);
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
     let mut head = Vec::new();
-    if f.by_ref().take(SPAN).read_to_end(&mut head).is_err() {
-        return false;
-    }
+    f.by_ref().take(SPAN).read_to_end(&mut head).ok()?;
     if find_bytes(&head, KEY).is_some() {
-        return true;
+        return Some(true);
     }
+    if len <= SPAN {
+        return Some(false);
+    }
+    // From a little before the end of the head when the two meet, for a key
+    // written across it.
+    let from = (len - SPAN).max(SPAN - KEY.len() as u64);
     let mut tail = Vec::new();
-    len > SPAN
-        && f.seek(SeekFrom::Start(len.saturating_sub(SPAN).max(SPAN))).is_ok()
-        && f.read_to_end(&mut tail).is_ok()
-        && find_bytes(&tail, KEY).is_some()
+    f.seek(SeekFrom::Start(from)).ok()?;
+    f.read_to_end(&mut tail).ok()?;
+    Some(find_bytes(&tail, KEY).is_some())
 }
 
 /// Whether a still at `path` stands beside a `.mov` of the same name, so the
@@ -255,6 +284,29 @@ pub(crate) mod tests {
         std::fs::write(dir.join("trailer.mov"), &mp4).unwrap();
         assert!(!is_live_video(&dir.join("trailer.mov")));
         assert_eq!(find(&dir.join("trailer.jpg")), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The identifier is found where the two parts read meet, and a MOV is
+    /// read once, not at every scan.
+    #[test]
+    fn a_live_photos_mov_is_read_whole_and_once() {
+        let dir = std::env::temp_dir().join(format!("rosier-live-once-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        image::RgbImage::new(4, 4).save_with_format(dir.join("a.jpg"), image::ImageFormat::Jpeg).unwrap();
+        let mov = dir.join("a.mov");
+        let key = b"com.apple.quicktime.content.identifier";
+        let mut data = vec![0u8; (1 << 20) + 200];
+        data[(1 << 20) - 10..][..key.len()].copy_from_slice(key);
+        std::fs::write(&mov, &data).unwrap();
+        READ_HERE.set(0);
+        assert!(is_live_video(&mov));
+        assert!(is_live_video(&mov) && find(&dir.join("a.jpg")).is_some());
+        assert_eq!(READ_HERE.get(), 1);
+        // Written over by a video of its own: read again.
+        std::fs::write(&mov, b"another").unwrap();
+        assert!(!is_live_video(&mov));
+        assert_eq!(READ_HERE.get(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

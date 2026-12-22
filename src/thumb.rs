@@ -782,12 +782,19 @@ pub fn make_kept(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     crate::decoder::guard(&e.path, || make_inner(e, side, keep))
 }
 
+// What a test does on this thread between a thumbnail's making and keeping.
+#[cfg(test)]
+std::thread_local! { static MADE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) }; }
+
 fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
-    // Named before the decode: turned while it ran, the thumbnail goes
-    // under the turn it was made with.
-    let path = cache_path(e, side);
+    // Turned while it was made (Ctrl+R), which of the two turns it has is
+    // not known: it is not kept, and is made again under the new one.
+    let q = crate::turn::of(&e.path);
+    let path = cache_path_turned(e, side, q);
     let b = generate(e, side)?;
-    if keep {
+    #[cfg(test)]
+    MADE.with_borrow_mut(|f| f.take().map(|f| f()));
+    if keep && crate::turn::of(&e.path) == q {
         let jpeg = turbo::encode(&b, 82)?;
         // A failed cache write only costs speed next time.
         let _ = write_cache(&path, &jpeg);
@@ -938,6 +945,28 @@ mod tests {
     }
 
     /// A thumbnail made in private mode is not written to the disk cache.
+    /// Ctrl+R while the thumbnail is made: which turn it has is not known,
+    /// so it is kept under neither.
+    #[test]
+    fn a_thumbnail_turned_while_made_is_not_kept() {
+        use crate::library::tests::entry;
+        let dir = std::env::temp_dir().join(format!("rosier-turn-while-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.jpg");
+        image::RgbImage::new(40, 20).save(&path).unwrap();
+        let mut e = entry(1, "", crate::media::Kind::Image, std::fs::metadata(&path).unwrap().len(), 77);
+        e.path = path.clone();
+        super::MADE.set(Some(Box::new(move || _ = crate::turn::turn(&path, 1))));
+        super::make(&e, 16).unwrap();
+        for q in [0, 1] {
+            assert!(!super::cache_path_turned(&e, 16, q).exists(), "kept under turn {q}");
+        }
+        super::make(&e, 16).unwrap();
+        assert!(super::cache_path_turned(&e, 16, 1).exists());
+        crate::turn::forget(&e.path);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn a_thumbnail_made_in_private_mode_leaves_no_file() {
         let dir = std::env::temp_dir().join(format!("rosier-privthumb-{}", std::process::id()));

@@ -155,7 +155,9 @@ pub(crate) fn hold<T>(path: &Path, f: impl FnOnce() -> T) -> T {
             HELD.with(|h| h.replace(before));
         }
     }
-    let held = open(path, None).ok().and_then(|a| Some((key_of(path, None)?, a)));
+    // The key first: a book written over in between is then not taken for
+    // the one opened.
+    let held = key_of(path, None).and_then(|k| Some((k, open(path, None).ok()?)));
     let _restore = Restore(HELD.with(|h| h.replace(held)));
     f()
 }
