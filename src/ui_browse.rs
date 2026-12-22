@@ -131,12 +131,30 @@ impl Rosier {
                     .flex_grow_1(),
                 )
                 .children(self.scrollbar(cx))
-                // Ctrl + wheel resizes tiles. Caught in the capture phase so
-                // the list does not scroll at the same time.
+                // Ctrl + wheel or a pinch resizes tiles. Caught in the capture
+                // phase so the list does not scroll at the same time.
                 .child(
                     gpui::canvas(
                         |_, _, _| {},
                         move |bounds, _, window, _| {
+                            // Around the tile under the pointer: it stays put.
+                            let resize = move |factor: f32, at: gpui::Point<gpui::Pixels>, app: &mut gpui::App| {
+                                let _ = zoom_view.update(app, |this, cx| {
+                                    this.resize_tiles(
+                                        factor,
+                                        f32::from(at.x - bounds.origin.x) - theme::GRID_PAD,
+                                        f32::from(at.y - bounds.origin.y),
+                                    );
+                                    cx.notify();
+                                });
+                                app.stop_propagation();
+                            };
+                            let resize_by_pinch = resize.clone();
+                            window.on_mouse_event(move |ev: &gpui::PinchEvent, phase, _window, app| {
+                                if phase == gpui::DispatchPhase::Capture && bounds.contains(&ev.position) {
+                                    resize_by_pinch(crate::ui_split::pinch_factor(ev.delta), ev.position, app);
+                                }
+                            });
                             window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, _window, app| {
                                 if phase != gpui::DispatchPhase::Capture
                                     || !crate::keys::shortcut(&ev.modifiers)
@@ -145,19 +163,9 @@ impl Rosier {
                                     return;
                                 }
                                 let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
-                                if dy == 0.0 {
-                                    return;
+                                if dy != 0.0 {
+                                    resize(if dy > 0.0 { 1.08 } else { 1.0 / 1.08 }, ev.position, app);
                                 }
-                                let _ = zoom_view.update(app, |this, cx| {
-                                    // Zoom around the tile under the pointer: it stays put.
-                                    this.resize_tiles(
-                                        if dy > 0.0 { 1.08 } else { 1.0 / 1.08 },
-                                        f32::from(ev.position.x - bounds.origin.x) - theme::GRID_PAD,
-                                        f32::from(ev.position.y - bounds.origin.y),
-                                    );
-                                    cx.notify();
-                                });
-                                app.stop_propagation();
                             });
                         },
                     )

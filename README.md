@@ -331,7 +331,7 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | F | Favorite | Favorite |
 | Space | | Play, pause, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the speaker ±5 volume |
-| Ctrl + wheel | Tile size | Zoom; column width in vertical scroll (also Ctrl + −, +) |
+| Ctrl + wheel, or a pinch on a touchpad | Tile size | Zoom; column width in vertical scroll (also Ctrl + −, +) |
 | Ctrl + 1 to 5, Ctrl + 0 | Stars, none | Stars, none |
 | 0 | | Chosen fit or actual size |
 | Ctrl + R | | Turn the picture (with Shift, back) |

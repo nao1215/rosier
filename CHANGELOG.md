@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A button beside "Library" shows only the books (comic archives, EPUBs and PDFs), as the ones for photos and videos do (#323). It appears once the library has a book.
 - A book read to its last page has a check on its tile (#324). The check stays while you read the book again, and a click on it takes it off. Books finished before this version have no check until you reach their last page again. Private mode adds no check.
+- Pinching on a touchpad zooms the picture around the pointer (#326). In the library it changes the tile size, and in vertical scroll the column width, as Ctrl + wheel does.
 
 ### Fixed
 
