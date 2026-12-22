@@ -1779,6 +1779,9 @@ impl Rosier {
                 {
                     p.page = p.shown_page(r);
                     p.scroll = 0.0;
+                    p.from_end = false;
+                } else {
+                    p.from_end = p.page != 0;
                 }
                 p.resumed = true;
             }

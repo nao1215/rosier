@@ -3251,6 +3251,20 @@ fn the_end_of_a_book_goes_on_to_the_next_volume(cx: &mut TestAppContext) {
     h.keys("right");
     assert!(on(&mut h, v1));
     assert_eq!(h.read(|r| r.panes[0].page), 5);
+    // Its end was only stepped back onto: vol1 was read to it above, but
+    // with that mark off it does not come back until a page before is seen.
+    assert!(h.read(|r| r.lib.is_finished(v1)));
+    h.update(|r, _| {
+        r.lib.unfinish(v1);
+        r.dropped_places.clear();
+    });
+    h.update(|r, cx| r.tick(cx));
+    assert!(!h.read(|r| r.lib.is_finished(v1)), "stepped back onto its end");
+    h.keys("right");
+    h.update(|r, cx| r.tick(cx));
+    h.keys("left");
+    h.update(|r, cx| r.tick(cx));
+    assert!(h.read(|r| r.lib.is_finished(v1)), "read on to its end");
 }
 
 #[gpui::test]
