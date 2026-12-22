@@ -233,6 +233,10 @@ pub struct Track {
     pub selected: bool,
 }
 
+/// What FFmpeg may read through (%16% is the length of the list, which has
+/// mpv's own separator in it).
+const LOCAL_ONLY: &str = "protocol_whitelist=%16%file,crypto,data";
+
 /// One mpv player that renders into memory.
 pub struct Player {
     api: &'static Api,
@@ -264,6 +268,12 @@ impl Player {
             ("ytdl", "no"),
             ("osc", "no"),
             ("input-default-bindings", "no"),
+            // mpv goes by what a file holds, not by its name: a playlist
+            // named clip.mp4 made it fetch the address in it, for a
+            // thumbnail too. The first is for what mpv opens itself, the
+            // second for what a format such as HLS leads to.
+            ("stream-lavf-o", LOCAL_ONLY),
+            ("demuxer-lavf-o", LOCAL_ONLY),
         ];
         for (k, v) in base.iter().chain(opts.iter()) {
             let (k, v) = (cstr(k), cstr(v));
@@ -1297,5 +1307,36 @@ mod tests {
         let d = probe_duration(&clip()).unwrap();
         assert!((d - 1.0).abs() < 0.1, "{d}");
         assert!(probe_duration(std::path::Path::new("/no/such/clip.mp4")).is_err());
+    }
+
+    /// A playlist named like a video or a picture made mpv fetch the address
+    /// in it, for a thumbnail nobody asked for. What rosier opens is on this
+    /// computer, and so is all it may lead to.
+    #[test]
+    fn a_file_that_names_an_address_is_not_followed() {
+        if !can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        server.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/a.ts", server.local_addr().unwrap());
+        let dir = std::env::temp_dir().join(format!("rosier-playlist-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let segments =
+            format!("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\n{url}\n#EXT-X-ENDLIST\n");
+        for (name, text) in [
+            ("list.mp4", format!("#EXTM3U\n{url}\n")),
+            ("list.avif", format!("#EXTM3U\n{url}\n")),
+            ("segments.mp4", segments.clone()),
+            ("pls.mkv", format!("[playlist]\nNumberOfEntries=1\nFile1={url}\n")),
+        ] {
+            let path = dir.join(name);
+            std::fs::write(&path, text).unwrap();
+            assert!(probe_duration_inner(&path).is_err(), "{name}");
+            assert!(grab_once(&path, "0", 64, false, false).is_err(), "{name}");
+            assert!(server.accept().is_err(), "{name} was followed");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
