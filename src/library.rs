@@ -317,7 +317,10 @@ impl Looked {
     /// Without the folders that `sources` hold. Once a scan of those took
     /// their files in, the library's own entries are the ones to show.
     pub fn without_held(&self, sources: &[Source]) -> Looked {
-        let held = |d: &Path| sources.iter().any(|s| d.starts_with(&s.path));
+        // A folder the library's scan leaves out (hidden, rosier's own) stays
+        // looked at: the scan did not read it.
+        let held =
+            |d: &Path| sources.iter().any(|s| d.starts_with(&s.path) && !crate::media::scan_leaves_out(&s.path, d));
         if !self.dirs.iter().any(|d| held(d)) {
             return self.clone();
         }
