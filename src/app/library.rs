@@ -261,9 +261,6 @@ impl Rosier {
                 let error = |e| Some(i18n::tf("status.rescan_error", &[("error", format!("{e:#}"))]));
                 match synced {
                     Ok((total, index, issues, failed)) => {
-                        if let Some(e) = failed {
-                            this.sync_note = error(e);
-                        }
                         // Edited files: their date taken is read again, and
                         // a video's length too; where the user stopped in
                         // it and its watch profile belonged to the old one.
@@ -338,7 +335,10 @@ impl Rosier {
                             }
                         }
                         this.lib.source_issues = issues;
-                        if let Some(note) = new_issue {
+                        if let Some(e) = failed {
+                            // Over the count of files, which would hide it.
+                            this.sync_note = error(e);
+                        } else if let Some(note) = new_issue {
                             this.flash_note(note, cx);
                         } else if total.added + total.missing > 0 {
                             let note = i18n::tf(

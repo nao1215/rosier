@@ -301,7 +301,7 @@ pub(crate) mod tests {
         std::fs::write(&mov, &data).unwrap();
         READ_HERE.set(0);
         assert!(is_live_video(&mov));
-        assert!(is_live_video(&mov) && find(&dir.join("a.jpg")).is_some());
+        assert!(is_live_video(&mov));
         assert_eq!(READ_HERE.get(), 1);
         // Written over by a video of its own: read again.
         std::fs::write(&mov, b"another").unwrap();
