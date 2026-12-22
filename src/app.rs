@@ -1262,15 +1262,18 @@ impl Rosier {
             let names = cx
                 .background_executor()
                 .spawn(async move {
-                    let names = crate::book::pages(&path)?;
-                    let cheap = crate::book::cheap_pages(&path).unwrap_or(usize::MAX);
-                    anyhow::Ok((names, cheap))
+                    let mut names = crate::book::pages(&path)?;
+                    // The cover is read first: the cheap pages are those its
+                    // read leaves decoded, by name (the order stored, not the
+                    // pages' order), and the cover itself.
+                    if let Some(first) = names.first().cloned()
+                        && let Some(cheap) = crate::book::cheap_pages(&path, &first)
+                    {
+                        names.retain(|n| *n == first || cheap.contains(n));
+                    }
+                    anyhow::Ok(names)
                 })
-                .await
-                .map(|(mut names, cheap)| {
-                    names.truncate(cheap);
-                    names
-                });
+                .await;
             let picks = names.as_ref().map(|n| flip_pages(n.len())).unwrap_or_default();
             if picks.is_empty() {
                 let _ = this.update(cx, give_up);
