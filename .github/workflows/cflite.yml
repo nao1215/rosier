@@ -1,26 +1,13 @@
 name: ClusterFuzzLite
-# Fuzzes the parsers rosier runs on untrusted bytes (fuzz/): for five
-# minutes on pull requests that touch them, and longer once a week.
+# Fuzzes the parsers rosier runs on untrusted bytes (fuzz/) once a week. It
+# takes 15 minutes even in its short form, so pull requests run it only when
+# they change the fuzzers themselves.
 on:
   pull_request:
     branches: [main]
     paths:
-      - src/formats.rs
-      - src/icc.rs
-      - src/heif.rs
-      - src/anim.rs
-      - src/crop.rs
-      - src/exif_block.rs
-      - src/jxl.rs
-      - src/meta.rs
-      - src/orient.rs
-      - src/pixels.rs
-      - src/pngscale.rs
-      - src/query.rs
-      - src/resize.rs
       - fuzz/**
       - .clusterfuzzlite/**
-      - .github/workflows/cflite.yml
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:

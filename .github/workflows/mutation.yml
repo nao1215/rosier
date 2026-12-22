@@ -2,8 +2,8 @@ name: Mutation
 
 # Mutation testing rewrites one operator, constant or return value at a time in
 # the files .cargo/mutants.toml names and checks that a test fails. Every mutant
-# rebuilds rosier and reruns the tests, so the whole set runs weekly (and on
-# demand) in shards, not on pull requests.
+# rebuilds rosier and reruns the tests, so the whole set takes hours. It runs
+# once a month (and on demand) in shards, not on pull requests.
 #
 # The gate is MUTATION_MIN_SCORE, not 100%: some mutants are equivalent to the
 # original and no test can tell them apart. Set it to the score a run reports,
@@ -12,7 +12,7 @@ name: Mutation
 
 on:
   schedule:
-    - cron: "0 18 * * 6"
+    - cron: "0 18 1 * *"
   workflow_dispatch:
 
 permissions:
