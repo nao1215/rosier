@@ -1339,7 +1339,7 @@ impl Rosier {
                     let made = cx
                         .background_executor()
                         .spawn(async move {
-                            let d = thumb::decode_first(&page, w.max(h)).ok()?;
+                            let d = thumb::decode_first_for_tile(&page, w.max(h)).ok()?;
                             thumb::on_tile(&d.image, w, h).ok()
                         })
                         .await;

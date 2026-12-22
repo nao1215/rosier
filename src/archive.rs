@@ -513,6 +513,8 @@ fn pdf_page(pdf: &hayro::hayro_syntax::Pdf, k: usize, short: Option<u32>) -> Res
     let scale = (PDF_PAGE_PX / w.max(h)).max(PDF_PAGE_PX / 2.0 / w.min(h));
     let scale = scale.min(PDF_SIDE_MAX / w.max(h)).clamp(0.25, 8.0);
     let scale = short.map_or(scale, |s| scale.min(s as f32 / w.min(h)));
+    #[cfg(test)]
+    PDF_PIXELS.set(PDF_PIXELS.get() + ((w * scale) as u64) * ((h * scale) as u64));
     let px = hayro::render(
         page,
         &RenderCache::new(),
@@ -522,6 +524,9 @@ fn pdf_page(pdf: &hayro::hayro_syntax::Pdf, k: usize, short: Option<u32>) -> Res
     );
     Ok(px)
 }
+
+#[cfg(test)]
+std::thread_local! { pub(crate) static PDF_PIXELS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
 
 #[cfg(test)]
 std::thread_local! { pub(crate) static PDF_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }

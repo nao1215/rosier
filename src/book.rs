@@ -147,11 +147,17 @@ std::thread_local! {
 /// the few kept open (OPEN_MAX) meanwhile. A tile reads the page list, then
 /// the cover, and 28 thumbnail workers on a 32-thread PC share 4 places.
 pub(crate) fn hold<T>(path: &Path, f: impl FnOnce() -> T) -> T {
+    /// Puts back what the thread held before, also when `f` panics.
+    struct Restore(Option<(Key, Shared)>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let before = self.0.take();
+            HELD.with(|h| h.replace(before));
+        }
+    }
     let held = open(path, None).ok().and_then(|a| Some((key_of(path, None)?, a)));
-    let before = HELD.with(|h| h.replace(held));
-    let out = f();
-    HELD.with(|h| h.replace(before));
-    out
+    let _restore = Restore(HELD.with(|h| h.replace(held)));
+    f()
 }
 
 /// What `open` keeps a book under: its path, size and time, and the book
@@ -1199,6 +1205,41 @@ pub(crate) mod tests {
         });
         assert_eq!(cover, b"one");
         assert_eq!(OPENS.get() - before, 1, "opened once");
+    }
+
+    /// A panic inside `hold` lets the book go: a thumbnail worker lives on
+    /// past a panic caught around it, and kept the book open until it ended
+    /// (a removable drive could not be ejected).
+    #[test]
+    fn a_panic_inside_hold_lets_the_book_go() {
+        let dir = dir();
+        let book = dir.path().join("comic.cbz");
+        zip_of(&book, &[("1.jpg", b"one")]);
+        let caught = std::panic::catch_unwind(|| hold(&book, || panic!("a decoder broke")));
+        assert!(caught.is_err());
+        assert!(HELD.with(|h| h.borrow().is_none()), "the book is let go");
+    }
+
+    /// A PDF page a tile flips through is drawn near the tile's size, as
+    /// its cover is: drawn for the viewer it took about 14 times the pixels.
+    #[test]
+    fn a_pdf_page_flipped_in_a_tile_is_drawn_near_its_size() {
+        use crate::archive::PDF_PIXELS;
+        let dir = dir();
+        let pdf = dir.path().join("comic.pdf");
+        pdf_sized(&pdf, 2, (300, 450));
+        let book = crate::library::tests::entry(1, pdf.to_str().unwrap(), crate::media::Kind::Book, 0, 0);
+        let page = page_entry(&book, "0002.bmp");
+        let drawn = |f: &dyn Fn() -> crate::thumb::Decoded| {
+            let before = PDF_PIXELS.get();
+            let d = f();
+            (PDF_PIXELS.get() - before, d.image.width.max(d.image.height))
+        };
+        let (tile, long) = drawn(&|| crate::thumb::decode_first_for_tile(&page, 192).unwrap());
+        assert!(long <= 192);
+        assert!(tile <= 192 * 288 * 3, "a tile's page drew {tile} pixels");
+        let (viewer, _) = drawn(&|| crate::thumb::decode_first(&page, 192).unwrap());
+        assert!(viewer > tile * 10, "the viewer's page drew {viewer} pixels, the tile's {tile}");
     }
 
     #[test]
