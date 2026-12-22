@@ -68,7 +68,9 @@ fn deadline(probe: bool) -> Duration {
     if let Some(short) = TEST_DEADLINE.get() {
         return short;
     }
-    Duration::from_secs(if probe { 10 } else { 15 })
+    // A grab outwaits the helper's own limit by 5 s, so its error comes
+    // back instead of the helper being killed and started again.
+    (if probe { crate::mpv::PROBE_WAIT } else { crate::mpv::GRAB_WAIT }) + Duration::from_secs(5)
 }
 
 pub(super) fn grab(path: &Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
@@ -580,5 +582,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The caller waits longer than the helper's own limit: the helper's
+    /// "timed out" comes back, instead of the caller killing it first and
+    /// starting another for the next file.
+    #[test]
+    fn the_caller_outwaits_the_helpers_own_limit() {
+        assert!(super::deadline(false) > crate::mpv::GRAB_WAIT);
+        assert!(super::deadline(true) > crate::mpv::PROBE_WAIT);
     }
 }
