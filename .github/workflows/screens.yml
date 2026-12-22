@@ -61,15 +61,18 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
-          FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
+          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "${EVENT}" != pull_request ]; then
+          # The list below is of the pull request as it is now. A run started
+          # again for an older commit checks everything.
+          if [ "${EVENT}" != pull_request ] || [ "$(gh api "${PULL}" --jq .head.sha)" != "${HEAD}" ]; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit
           fi
           # Asked of GitHub, as a checkout took most of this job's time and
           # the heavy jobs wait for it. A file moved counts by both names.
-          paths=$(gh api --paginate "${FILES}?per_page=100" --jq '.[] | .filename, .previous_filename // empty')
+          paths=$(gh api --paginate "${PULL}/files?per_page=100" --jq '.[] | .filename, .previous_filename // empty')
           if grep -qE '^(src/|assets/|locales/|build\.rs|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|packaging/windows/fetch-libmpv\.sh|tests/screens/|scripts/screens/(light-specs|kago-retry|check-light)\.sh|tests/fixtures/|\.github/workflows/screens(-run)?\.yml)' <<< "${paths}"; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
           else
