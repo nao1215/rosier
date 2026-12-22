@@ -59,7 +59,7 @@ fn riff_chunk<'a>(mut d: &'a [u8], id: &[u8; 4]) -> Option<&'a [u8]> {
 /// Converts `b` from the color space `icc` describes to sRGB, in place.
 /// Returns whether anything changed: false for profiles that are not RGB,
 /// that cannot be read, or that already are sRGB.
-fn to_srgb(b: &mut Bgra, icc: &[u8]) -> bool {
+pub(crate) fn to_srgb(b: &mut Bgra, icc: &[u8]) -> bool {
     let Ok(src) = ColorProfile::new_from_slice(icc) else { return false };
     if src.color_space != DataColorSpace::Rgb {
         return false;
