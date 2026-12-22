@@ -866,14 +866,8 @@ impl Rosier {
             return;
         }
         let text = self.session().to_text();
-        if text != self.saved_session {
-            let path = session::file(&self.db_path);
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            if std::fs::write(path, &text).is_ok() {
-                self.saved_session = text;
-            }
+        if text != self.saved_session && session::write(&session::file(&self.db_path), &text).is_ok() {
+            self.saved_session = text;
         }
     }
 

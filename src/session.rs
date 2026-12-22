@@ -54,6 +54,19 @@ pub struct PaneState {
 }
 
 /// Where the session is kept: beside the library database.
+/// Writes the session to `path` whole or not at all: to a file beside it,
+/// then moved over it. Written in place, rosier ended halfway (killed, the
+/// power cut) left a short file, and the settings past the cut went back
+/// to their defaults.
+pub fn write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
 pub fn file(db_path: &Path) -> PathBuf {
     db_path.with_file_name("session")
 }
@@ -445,5 +458,16 @@ mod tests {
         assert_eq!(back.scope, Scope::All);
         assert_eq!(back.panes[0], None, "the unwritable pane is empty");
         assert_eq!(back.panes[1].as_ref().unwrap().source, PaneSource::Favorites, "the next stays in its place");
+    }
+
+    #[test]
+    fn a_session_is_written_whole_with_no_file_left_beside_it() {
+        let dir = std::env::temp_dir().join(format!("rosier-session-write-{}", std::process::id()));
+        let path = dir.join("session");
+        super::write(&path, "scope all\n").unwrap();
+        super::write(&path, "scope favorites\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "scope favorites\n");
+        assert!(!path.with_extension("tmp").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
