@@ -3192,8 +3192,11 @@ impl Rosier {
     }
 
     /// Moves keyboard focus to pane `i`. Every pane keeps its own sound.
+    /// Focuses pane `i`, or the last pane when `i` is past them: a click or
+    /// a wheel turn on a pane just removed reaches its old listener (gpui
+    /// sends mouse events to the frame before).
     pub(crate) fn set_focus(&mut self, i: usize) {
-        self.focused = i;
+        self.focused = i.min(self.panes.len().saturating_sub(1));
     }
 
     /// The speaker button or M: mutes pane `ix`, or lets it be heard again.

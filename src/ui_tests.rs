@@ -5583,6 +5583,27 @@ fn a_speed_chosen_from_the_menu_plays_the_videos_after_it(cx: &mut TestAppContex
     assert_eq!(h.read(|r| r.panes[0].speed), 1.0);
 }
 
+/// Back to one pane, a wheel turn or a click on a pane that is gone (gpui
+/// sends mouse events to the listeners of the frame before) and the keys
+/// after it act on no pane, instead of indexing past the panes.
+#[gpui::test]
+fn input_for_a_pane_just_removed_is_ignored(cx: &mut TestAppContext) {
+    let dir = TempDir::new("app");
+    let src = library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![src.join("trip/img_3.jpg")]);
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.set_split(4, cx);
+        r.set_split(1, cx);
+        // What the stale listeners of pane 3 do.
+        r.set_focus(3);
+        r.advance(3, 1, cx);
+    });
+    assert_eq!(h.read(|r| (r.panes.len(), r.focused)), (1, 0));
+    h.keys("space");
+    h.keys("right");
+}
+
 #[gpui::test]
 fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);

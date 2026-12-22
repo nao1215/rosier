@@ -807,7 +807,7 @@ impl Rosier {
             // The focused pane's view, unless it is fitted and another pane
             // was zoomed: that one is what to compare.
             let zoomed = |p: &crate::pane::Pane| p.video.is_none() && p.frame.is_some() && p.zoom != 1.0;
-            let from = if zoomed(&self.panes[self.focused]) {
+            let from = if self.panes.get(self.focused).is_some_and(zoomed) {
                 self.focused
             } else {
                 (0..self.panes.len()).find(|&j| zoomed(&self.panes[j])).unwrap_or(self.focused)
@@ -1207,6 +1207,10 @@ impl Rosier {
     /// A step by hand that lands on another item says where it landed, and
     /// whether it went round from the last to the first (or back).
     pub(crate) fn advance(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
+        // A pane just removed (see `set_focus`).
+        if ix >= self.panes.len() {
+            return;
+        }
         let by_hand = !self.panes[ix].auto_step_next;
         let (before, before_page, before_scroll) = (self.panes[ix].pos, self.panes[ix].page, self.panes[ix].scroll);
         self.step_pane(ix, delta, cx);
