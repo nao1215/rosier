@@ -531,10 +531,14 @@ impl Rosier {
         {
             self.go_browse(None, cx);
         }
-        self.probe_durations(cx);
-        self.read_taken(cx);
-        self.read_shapes(cx);
-        self.read_new_folder_colors(cx);
+        // Once the library is read: before it, the list is the one picture
+        // rosier was started on.
+        if self.loaded {
+            self.probe_durations(cx);
+            self.read_taken(cx);
+            self.read_shapes(cx);
+            self.read_new_folder_colors(cx);
+        }
         if let Some((i, ix)) = found {
             self.open_when_found = None;
             self.play_file(ix.min(self.panes.len() - 1), i, cx);

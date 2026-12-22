@@ -7076,6 +7076,50 @@ fn a_slider_held_in_a_pane_that_goes_lets_go(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.slider_held.is_none()));
 }
 
+/// A picture rosier is started on is in its pane from the first frame,
+/// before the database or its folder is read. The rest of the folder comes
+/// around it after, and a file of the library keeps its stars.
+#[gpui::test]
+fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
+    for outside in [true, false] {
+        let mut h = Harness::open(cx, true);
+        let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+        let folder = if outside { h._dir.0.join("Downloads") } else { trip.clone() };
+        if outside {
+            for k in 1..=3 {
+                picture(&folder.join(format!("img_{k}.jpg")), 40, 30, k);
+            }
+        }
+        let file = folder.canonicalize().unwrap().join("img_2.jpg");
+        if let Some(i) = h.wait_for(|r| (!r.indexing).then(|| r.lib.find(&file))).unwrap() {
+            h.update(|r, cx| r.set_rating(i, 4, cx));
+        }
+        h.settle();
+        let Harness { cx: mut old, _dir: dir, view } = h;
+        drop(view);
+        old.update(|window, _| window.remove_window());
+        old.run_until_parked();
+        let db_path = dir.0.join("data/rosier.db");
+        let args = vec![file.clone()];
+        let early = crate::viewer::Early::start(&args, &db_path);
+        let mut at_once = None;
+        let window = cx.add_window(|_, cx| {
+            let r = Rosier::new(db_path, args, early, cx);
+            at_once = Some((r.screen, r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf)));
+            r
+        });
+        assert_eq!(at_once, Some((Screen::Split, Some(file.clone()))), "outside {outside}");
+        let view = window.root(cx).unwrap();
+        let mut h = Harness { view, cx: VisualTestContext::from_window(window.into(), cx), _dir: dir };
+        assert!(h.wait_frame(0));
+        let around = h.wait_for(|r| (!r.indexing && r.loaded && r.panes[0].items.len() >= 3).then_some(()));
+        assert!(around.is_some(), "the rest of the folder comes");
+        let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+        assert_eq!(shown, Some(file.clone()));
+        assert_eq!(h.read(|r| r.lib.rating(r.lib.find(&file).unwrap())), if outside { 0 } else { 4 });
+    }
+}
+
 /// Two folders, one of which cannot be saved to the database. The other's
 /// new file shows, with the error, instead of staying in the database alone.
 #[gpui::test]
