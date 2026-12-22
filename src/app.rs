@@ -1955,13 +1955,16 @@ impl Rosier {
         let holds_source = |d: &std::path::Path| self.lib.sources.iter().any(|s| s.path.starts_with(d));
         let add: Vec<PathBuf> =
             dirs.iter().filter(|d| !covered(d) && !(self.private && holds_source(d))).cloned().collect();
-        let mut look = false;
+        // A file the library has not seen: one outside it is looked at, one
+        // in a library folder (saved there a moment ago) goes in first and
+        // opens, as from the command line, without waiting for a rescan.
+        let mut read = false;
         if let Some(f) = file {
             let ix = pane.unwrap_or(self.focused);
             match self.lib.find(f) {
                 Some(i) => self.play_file(ix, i, cx),
                 None => {
-                    look = !covered(f);
+                    read = true;
                     self.open_when_found = Some((f.clone(), ix));
                 }
             }
@@ -1979,7 +1982,7 @@ impl Rosier {
         if self.private {
             self.private_sources.extend(add.iter().cloned());
         }
-        if !add.is_empty() || look {
+        if !add.is_empty() || read {
             self.load_library(add, cx);
         }
         cx.notify();

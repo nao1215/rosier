@@ -1152,6 +1152,24 @@ fn long_library(root: &Path) -> PathBuf {
     lib
 }
 
+/// A picture saved into a library folder a moment ago, dropped before the
+/// library has seen it, opens at once, as one given on the command line
+/// does. It waited for a rescan, which a drive without file events (a NAS)
+/// never sends.
+#[gpui::test]
+fn a_new_file_in_a_library_folder_opens_when_dropped(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.indexing && !r.lib.entries.is_empty()).then_some(())).is_some());
+    h.update(|r, _| r.hold_rescans = true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let new = root.join("trip/new.png");
+    picture(&new, 24, 24, 3);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&new), None, cx));
+    assert!(h.wait_frame(0), "it opens without a rescan");
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(new));
+}
+
 /// The grid sorted by date taken, scrolled down while the dates are read:
 /// each batch of dates read sorts it again, and the view stays where it
 /// is. It went back to the top 256 files at a time.
