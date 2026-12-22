@@ -104,7 +104,7 @@ fn from_png_text(text: &[(String, String)]) -> Option<Generation> {
 /// The Exif user comment of a JPEG or WebP, as text: AUTOMATIC1111 writes
 /// its parameters there in UTF-16 after "UNICODE\0".
 fn user_comment(path: &Path) -> Option<String> {
-    let exif = crate::exif::read_lenient(path)?;
+    let exif = crate::exif_block::read_lenient(path)?;
     let field = exif.get_field(exif::Tag::UserComment, exif::In::PRIMARY)?;
     let exif::Value::Undefined(bytes, _) = &field.value else { return None };
     decode_comment(bytes)

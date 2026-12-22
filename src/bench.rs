@@ -24,7 +24,7 @@ fn generic(e: &Entry) -> Result<()> {
     crate::decoder::guard(&e.path, || {
         let img = image::open(&e.path)?.into_rgba8();
         let (w, h) = img.dimensions();
-        thumb::fit(crate::pixels::Bgra { width: w, height: h, pixels: img.into_raw() }, THUMB_PX)?;
+        crate::resize::fit(crate::pixels::Bgra { width: w, height: h, pixels: img.into_raw() }, THUMB_PX)?;
         Ok(())
     })
 }

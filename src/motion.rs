@@ -26,8 +26,8 @@ pub fn find(path: &Path) -> Option<Clip> {
     if let Some(mov) = companion(path) {
         return Some(Clip::File(mov));
     }
-    let ext = crate::media::ext_lower(path)?;
-    if !crate::media::JPEG.contains(&ext.as_str()) {
+    let ext = crate::exts::ext_lower(path)?;
+    if !crate::exts::JPEG.contains(&ext.as_str()) {
         return None;
     }
     let mut f = std::fs::File::open(path).ok()?;
@@ -55,7 +55,7 @@ pub fn find(path: &Path) -> Option<Clip> {
 
 /// An iPhone Live Photo's video: IMG_1234.MOV beside IMG_1234.HEIC or .JPG.
 fn companion(path: &Path) -> Option<PathBuf> {
-    let ext = crate::media::ext_lower(path)?;
+    let ext = crate::exts::ext_lower(path)?;
     if !matches!(ext.as_str(), "heic" | "heif" | "jpg" | "jpeg") {
         return None;
     }
@@ -118,7 +118,7 @@ fn has_identifier(path: &Path) -> Option<bool> {
 /// Whether a still at `path` stands beside a `.mov` of the same name, so the
 /// MOV is the motion of a Live Photo rather than a video of its own.
 pub fn is_live_video(path: &Path) -> bool {
-    crate::media::ext_lower(path).is_some_and(|e| e == "mov")
+    crate::exts::ext_lower(path).is_some_and(|e| e == "mov")
         && ["HEIC", "heic", "JPG", "jpg", "JPEG", "jpeg"].into_iter().any(|e| path.with_extension(e).is_file())
         && pairs_with_a_still(path)
 }

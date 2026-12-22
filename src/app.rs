@@ -566,7 +566,7 @@ pub struct Rosier {
 
     /// The search box over the sidebar, and what it narrows the grid to.
     pub(crate) search: Entity<crate::search::SearchInput>,
-    pub(crate) query: crate::search::Query,
+    pub(crate) query: crate::query::Query,
 
     pub(crate) focus: FocusHandle,
 }
@@ -748,7 +748,7 @@ impl Rosier {
             probing: false,
             probe_failed: HashSet::new(),
             search,
-            query: crate::search::Query::default(),
+            query: crate::query::Query::default(),
             focus,
         };
         if let Some(s) = Session::load(&session::file(&this.db_path), this.session()) {
@@ -1716,7 +1716,7 @@ impl Rosier {
                         read_and_keep(
                             &path,
                             batch,
-                            |e| crate::exif::taken(&e.path).unwrap_or(0),
+                            |e| crate::camera::taken(&e.path).unwrap_or(0),
                             |conn, e, at| db::set_taken_if_unchanged(conn, e, *at),
                         )
                     })
@@ -2077,7 +2077,8 @@ impl Rosier {
 
     /// The search box changed or let the keys go.
     fn on_search(&mut self, ev: &crate::search::SearchEvent, cx: &mut Context<Self>) {
-        use crate::search::{Query, SearchEvent};
+        use crate::query::Query;
+        use crate::search::SearchEvent;
         match ev {
             SearchEvent::Changed => {
                 let query = Query::new(&self.search.read(cx).text());
@@ -3100,7 +3101,7 @@ impl Rosier {
             let info = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut info = crate::exif::info(&path);
+                    let mut info = crate::camera::info(&path);
                     info.generation = crate::ai_meta::read(&path);
                     info
                 })

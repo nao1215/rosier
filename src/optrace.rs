@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::Instant;
 
 use gpui::{Context, DispatchPhase, IntoElement, Styled, Window};
@@ -42,6 +42,7 @@ pub fn init() -> std::io::Result<()> {
             held: 0,
         });
     });
+    crate::vtrace::ON.store(true, SeqCst);
     Ok(())
 }
 
@@ -318,40 +319,6 @@ pub fn settled(r: &Rosier) -> bool {
     })
 }
 
-/// Each seek needs a SEEK → PLAYBACK_RESTART → rendered frame sequence.
-/// Epochs travel with frames, so a queued pre-seek frame cannot satisfy it.
-#[derive(Default)]
-pub struct VideoTrace {
-    requested: AtomicU64,
-}
-impl VideoTrace {
-    pub fn request(&self) {
-        if enabled() {
-            self.requested.fetch_add(1, SeqCst);
-        }
-    }
-}
-#[derive(Default)]
-pub struct VideoEpochs {
-    seeking: Option<u64>,
-    pub ready: u64,
-}
-impl VideoEpochs {
-    pub fn event(&mut self, event: &crate::mpv::Event, trace: &VideoTrace) -> bool {
-        match event {
-            crate::mpv::Event::Seeking => self.seeking = Some(trace.requested.load(SeqCst)),
-            crate::mpv::Event::Restarted => {
-                if let Some(epoch) = self.seeking.take() {
-                    self.ready = epoch;
-                    return epoch > 0;
-                }
-            }
-            _ => {}
-        }
-        false
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,19 +390,5 @@ mod tests {
         assert!(!spread_ready(&p, &next), "cropped is another spread");
         p.trace.complete = false;
         assert!(!spread_ready(&p, &key));
-    }
-    #[test]
-    fn seek_requires_restart_after_seeking() {
-        let t = VideoTrace::default();
-        t.requested.store(1, SeqCst);
-        let mut e = VideoEpochs::default();
-        assert!(!e.event(&crate::mpv::Event::Restarted, &t));
-        assert_eq!(e.ready, 0);
-        e.event(&crate::mpv::Event::Seeking, &t);
-        assert_eq!(e.ready, 0);
-        assert!(e.event(&crate::mpv::Event::Restarted, &t));
-        assert_eq!(e.ready, 1);
-        t.requested.store(2, SeqCst);
-        assert_ne!(e.ready, t.requested.load(SeqCst));
     }
 }

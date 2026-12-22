@@ -1,0 +1,49 @@
+//! Settings of this process that keep freed memory from staying in use.
+
+/// Keeps memory that is not in use from staying resident.
+/// The C libraries (Mesa, libmpv) allocate through glibc, which gives each
+/// thread that allocates its own arena. With dozens of worker threads these
+/// held about 220 MB for one open photo. Two arenas are enough.
+/// mimalloc keeps freed pages committed for a while by default. Handing them
+/// back at once costs no measurable time. One 12 MP photo opened went from
+/// about 1,000 MB at its peak to 660 MB.
+pub fn trim() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: mallopt only sets a tunable; called before any other thread starts.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+    // mi_option_purge_delay in the bundled mimalloc v2's mimalloc.h (right
+    // after eager_commit_delay, 14); libmimalloc-sys does not name it.
+    const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
+    // SAFETY: mi_option_set only stores an option value.
+    unsafe {
+        libmimalloc_sys::mi_option_set(PURGE_DELAY, 0);
+    }
+    no_huge_pages();
+}
+
+/// Turns off transparent huge pages for rosier and every program it starts
+/// from now on (the video helpers, the desktop's menu refresh). mimalloc
+/// asks for them on its memory, and freed memory then stayed in use. After
+/// a scroll through 23,000 pictures, rosier and its video helper kept
+/// 563 MB with them and 432 MB without, and the grid paged as fast.
+fn no_huge_pages() {
+    #[cfg(target_os = "linux")]
+    // SAFETY: PR_SET_THP_DISABLE only sets a flag on this process, which
+    // the processes it starts inherit.
+    unsafe {
+        libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn transparent_huge_pages_are_turned_off_for_rosier() {
+        super::no_huge_pages();
+        // SAFETY: PR_GET_THP_DISABLE only reads the process's setting.
+        assert_eq!(unsafe { libc::prctl(libc::PR_GET_THP_DISABLE, 0, 0, 0, 0) }, 1);
+    }
+}

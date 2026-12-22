@@ -283,26 +283,6 @@ fn psd_is_transparent(section: &[u8], psb: bool) -> bool {
     found().unwrap_or(false)
 }
 
-/// The color profile among a Photoshop file's image resources.
-pub fn psd_profile(d: &[u8]) -> Option<&[u8]> {
-    let len = |d: &[u8], at: usize| Some(u32::from_be_bytes(d.get(at..at + 4)?.try_into().ok()?) as usize);
-    let resources = d.get(26..)?.get(4 + len(d, 26)?..)?;
-    let mut rest = resources.get(4..)?.get(..len(resources, 0)?)?;
-    while rest.starts_with(b"8BIM") {
-        let id = rest.get(4..6)?;
-        // The name, a length byte and the letters, and then the data, each
-        // padded to an even length.
-        let at = 6 + (*rest.get(6)? as usize + 1).next_multiple_of(2);
-        let n = len(rest, at)?;
-        let body = rest.get(at + 4..)?;
-        if id == 1039u16.to_be_bytes() {
-            return body.get(..n);
-        }
-        rest = body.get(n.checked_next_multiple_of(2)?..)?;
-    }
-    None
-}
-
 /// Unpacks one PackBits scanline into `out`; a broken line leaves the rest 0.
 fn unpack_bits(mut src: &[u8], out: &mut [u8]) {
     let mut o = 0;

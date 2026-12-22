@@ -196,7 +196,7 @@ fn search_keys(sources: &[Source], items: &[Entry]) -> Vec<Box<str>> {
         .map(|e| {
             let rel = sources.iter().find_map(|s| e.path.strip_prefix(&s.path).ok());
             let rel = rel.unwrap_or_else(|| e.path.file_name().map_or(e.path.as_path(), Path::new));
-            crate::search::fold(&rel.to_string_lossy()).into_boxed_str()
+            crate::query::fold(&rel.to_string_lossy()).into_boxed_str()
         })
         .collect()
 }
@@ -1177,7 +1177,7 @@ impl Library {
         sort: SortBy,
         dir: Option<Dir>,
     ) -> Vec<usize> {
-        self.shown_matching(scope, subfolders, kind, sort, dir, &crate::search::Query::default())
+        self.shown_matching(scope, subfolders, kind, sort, dir, &crate::query::Query::default())
     }
 
     /// Which files the grid shows for `scope`, `kind` and `query`, in `sort`
@@ -1191,7 +1191,7 @@ impl Library {
         kind: KindFilter,
         sort: SortBy,
         dir: Option<Dir>,
-        query: &crate::search::Query,
+        query: &crate::query::Query,
     ) -> Vec<usize> {
         let e = &self.entries;
         let mut shown: Vec<usize> = match scope {
@@ -1260,7 +1260,7 @@ impl Library {
     }
 
     /// Keeps the files of `shown` that match `query`, in their order.
-    pub fn search(&self, shown: &mut Vec<usize>, query: &crate::search::Query) {
+    pub fn search(&self, shown: &mut Vec<usize>, query: &crate::query::Query) {
         if query.is_empty() {
             return;
         }
@@ -1431,7 +1431,7 @@ pub(crate) mod tests {
         lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
         let count = |text: &str| {
             SORT_KEYS.set(0);
-            let query = crate::search::Query::new(text);
+            let query = crate::query::Query::new(text);
             let v = lib.shown_matching(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Taken, None, &query);
             assert!(v.is_sorted_by_key(|&i| std::cmp::Reverse(lib.entries[i].mtime)));
             (v.len(), SORT_KEYS.get())
@@ -1744,7 +1744,7 @@ pub(crate) mod tests {
 
     #[test]
     fn search_looks_below_the_library_folder() {
-        use crate::search::Query;
+        use crate::query::Query;
         let lib = sample();
         let found = |text: &str, scope: &Scope| {
             let mut v = lib.shown(scope, Subfolders::Included, KindFilter::All, SortBy::Name, None);
@@ -1765,7 +1765,7 @@ pub(crate) mod tests {
     #[test]
     #[ignore]
     fn search_takes_little_time_over_200k_files() {
-        use crate::search::Query;
+        use crate::query::Query;
         let mut items: Vec<Entry> = (0..200_000)
             .map(|i| {
                 let path = format!("/lib/Series {:03}/Volume {:02}/IMG_{i:06}.jpg", i / 1000, (i / 50) % 20);

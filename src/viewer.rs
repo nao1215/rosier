@@ -940,7 +940,7 @@ impl Rosier {
         #[cfg(test)]
         let gate = self.test_gates.remove("detail");
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { thumb::cut(&full, n, size, nearest) }).await;
+            let res = cx.background_executor().spawn(async move { crate::resize::cut(&full, n, size, nearest) }).await;
             #[cfg(test)]
             if let Some(gate) = gate {
                 let _ = gate.recv().await;

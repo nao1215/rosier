@@ -117,3 +117,8 @@ x11rb = { version = "0.14.0", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 # Finder tags: the property list in a folder's extended attribute.
 core-foundation = "0.10"
+
+# Checks which modules may depend on which (tests/architecture.rs). On one
+# system only, as the answer is the same on all of them.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+archunit = "=0.0.9"

@@ -8,7 +8,7 @@ use anyhow::Result;
 use image::AnimationDecoder as _;
 
 use crate::pixels::Bgra;
-use crate::thumb::fit;
+use crate::resize::fit;
 
 /// Memory for one animation's decoded frames. Past it, the frames are
 /// decoded smaller instead of being dropped.
