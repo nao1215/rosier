@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A button beside "Library" shows only the books (comic archives, EPUBs and PDFs), as the ones for photos and videos do (#323). It appears once the library has a book.
+- A book read to its last page has a check on its tile (#324). The check stays while you read the book again, and a click on it takes it off. Books finished before this version have no check until you reach their last page again. Private mode adds no check.
+
+### Fixed
+
+- On Windows, the volume could close the moment its knob was let go off to the side (#322). The last moves of a drag can arrive after the button comes up, and rosier took them for the pointer moving on.
+
 ## [0.16.0] - 2026-12-22
 
 ### Added

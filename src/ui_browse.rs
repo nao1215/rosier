@@ -529,9 +529,15 @@ impl Rosier {
         };
 
         let mut rows: Vec<AnyElement> = Vec::new();
-        // "Library" header with the kind filter beside it, as three icons.
+        // "Library" header with the kind filter beside it, as icons. The one
+        // for books shows only in a library that has some, or while it is on.
+        // Four are drawn narrower, about as wide as three, so the header has
+        // the room it had.
+        let books = self.lib.has_books() || self.kind == KindFilter::Books;
         let kinds =
-            [(KindFilter::All, Icon::Library), (KindFilter::Photos, Icon::Image), (KindFilter::Videos, Icon::Film)];
+            [(KindFilter::All, Icon::Library), (KindFilter::Photos, Icon::Image), (KindFilter::Videos, Icon::Film)]
+                .into_iter()
+                .chain(books.then_some((KindFilter::Books, Icon::Book)));
         rows.push(
             div()
                 .flex()
@@ -544,21 +550,25 @@ impl Rosier {
                 .pb_2()
                 .child(
                     div()
+                        .min_w_0()
+                        .truncate()
                         .text_xs()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme::text_faint())
                         .child(t("side.library")),
                 )
-                .child(segmented().children(kinds.into_iter().map(|(k, ic)| {
+                .child(segmented().children(kinds.map(|(k, ic)| {
                     let on = self.kind == k;
                     segment(SharedString::from(format!("kind-{k:?}")), on)
+                        .debug_selector(move || format!("kind-{k:?}"))
                         .tooltip(crate::ui::tip(t(match k {
                             KindFilter::All => "side.all",
                             KindFilter::Photos => "tip.photos",
                             KindFilter::Videos => "tip.videos",
+                            KindFilter::Books => "tip.books",
                         })))
                         .h(px(22.0))
-                        .px_2()
+                        .map(|d| if books { d.px_1() } else { d.px_2() })
                         .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.kind = k;
@@ -1380,7 +1390,8 @@ impl Rosier {
         let badge = match entry.kind {
             Kind::Video => Some(tile_badge(Icon::Play, 10.0, self.lib.duration(i).map(clock))),
             // Books: a book mark with the page count once it is known.
-            // A small pink bookmark after it when a page is bookmarked.
+            // A small pink bookmark after it when a page is bookmarked, and a
+            // check when it was read to its end.
             Kind::Book => Some(
                 tile_badge(
                     Icon::Book,
@@ -1389,6 +1400,25 @@ impl Rosier {
                 )
                 .when(self.lib.bookmarks.contains_key(&entry.path), |d| {
                     d.child(icon(Icon::Ribbon, 12.0, theme::media_accent()).w(px(7.5)).h(px(12.0)))
+                })
+                // A check once it was read to its end; a click takes it off.
+                .when(self.lib.is_finished(i), |d| {
+                    let file = file.clone();
+                    d.child(
+                        div()
+                            .id(("tile-finished", i))
+                            .debug_selector(|| "tile-finished".into())
+                            .cursor_pointer()
+                            .tooltip(crate::ui::tip(t("tip.finished")))
+                            .child(icon(Icon::Check, 12.0, gpui::white()))
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(i) = this.lib.find(&file) {
+                                    this.unfinish(i, cx);
+                                }
+                            })),
+                    )
                 }),
             ),
             Kind::Image => None,

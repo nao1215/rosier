@@ -3658,6 +3658,95 @@ fn the_volume_closes_when_the_pointer_moves_on(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.vol_open), None);
 }
 
+/// The filter for books shows in a library that has some. A book read to its
+/// end has a check on its tile, and a click on the check takes it off while a
+/// pane still stands on the last page.
+#[gpui::test]
+fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    let mut png = Vec::new();
+    image::RgbImage::from_pixel(60, 90, image::Rgb([90, 90, 90]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    assert!(!h.read(|r| r.lib.has_books()));
+    assert!(h.cx.debug_bounds("kind-Books").is_none(), "no book, no filter for them");
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::book::tests::zip_of(&dir.join("a.cbz"), &[("1.png", &png), ("2.png", &png), ("3.png", &png)]);
+    h.update(|r, cx| r.rescan(cx));
+    let path = dir.canonicalize().unwrap().join("a.cbz");
+    let a = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.settle();
+    let at = h.cx.debug_bounds("kind-Books").expect("a filter for books").center();
+    h.cx.simulate_click(at, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| (r.kind, r.shown.clone())), (KindFilter::Books, vec![a]));
+    assert!(h.cx.debug_bounds("tile-finished").is_none());
+    // Read to its end, then back to the library.
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    h.keys("end");
+    h.update(|r, cx| r.tick(cx));
+    assert!(h.read(|r| r.lib.is_finished(a)));
+    h.keys("escape");
+    h.settle();
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    let at = h.cx.debug_bounds("tile-finished").expect("the check").center();
+    h.cx.simulate_click(at, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.screen), Screen::Browse, "the click does not open the book");
+    h.update(|r, cx| r.tick(cx));
+    assert!(!h.read(|r| r.lib.is_finished(a)), "the pane on the last page does not put it back");
+    // In private mode nothing is noted.
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    h.keys("home end");
+    h.update(|r, cx| r.tick(cx));
+    assert!(!h.read(|r| r.lib.is_finished(a)), "private");
+}
+
+/// Windows can hand over the last moves of a drag after the button came up.
+/// They come without the button and off the slider, and closed the volume the
+/// moment it was let go. A move made later closes it as ever.
+#[gpui::test]
+fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let films = h._dir.0.join("Pictures/films");
+    std::fs::create_dir_all(&films).unwrap();
+    let movie = films.canonicalize().unwrap().join("movie.mkv");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv"), &movie).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&movie)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let hold = |r: &mut Rosier, cx: &mut gpui::Context<Rosier>| {
+        r.vol_open = Some(0);
+        r.slider_held = Some("vol-0".into());
+        cx.notify();
+    };
+    let (off, further) = (point(px(200.0), px(200.0)), point(px(210.0), px(210.0)));
+    // The button up first, then the move that was on its way.
+    h.update(hold);
+    h.settle();
+    h.cx.simulate_mouse_up(off, gpui::MouseButton::Left, Modifiers::none());
+    assert_eq!(h.read(|r| r.slider_held.clone()), None);
+    h.cx.simulate_mouse_move(further, None, Modifiers::none());
+    assert_eq!(h.read(|r| r.vol_open), Some(0), "late from the drag");
+    h.update(|r, _| r.slider_let_go = r.slider_let_go.map(|t| t - Duration::from_secs(1)));
+    h.cx.simulate_mouse_move(off, None, Modifiers::none());
+    assert_eq!(h.read(|r| r.vol_open), None, "the pointer moved on");
+    // The move first, before the button up.
+    h.update(hold);
+    h.settle();
+    h.cx.simulate_mouse_move(further, None, Modifiers::none());
+    assert_eq!(h.read(|r| (r.vol_open, r.slider_held.clone())), (Some(0), None));
+}
+
 /// The screenshot tests' rest file takes the controls down at once, as
 /// the pointer resting for the whole wait would.
 #[gpui::test]
@@ -4985,7 +5074,7 @@ fn a_replaced_video_forgets_the_old_ones_length_and_place(cx: &mut TestAppContex
     let i = h.wait_for(|r| r.lib.find(&clip)).expect("found");
     let id = h.read(|r| r.lib.entries[i].id);
     h.update(|r, _| {
-        r.lib.watch.insert(id, crate::db::Watch { duration: Some(60.0), position: 30.0, at: 1 });
+        r.lib.watch.insert(id, crate::db::Watch { duration: Some(60.0), position: 30.0, at: 1, ..Default::default() });
         r.lib.heat.insert(id, vec![1.0; 100]);
         r.heat_unsaved.insert(id);
         r.watch_unsaved.insert(id, r.lib.watch[&id]);

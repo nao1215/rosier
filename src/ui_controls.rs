@@ -1000,7 +1000,7 @@ pub(crate) fn follow_drag(
             if ev.pressed_button == Some(MouseButton::Left) {
                 on_move(this, ev.position, cx);
             } else {
-                this.slider_held = None;
+                this.let_go_of_slider();
                 release(this, cx);
             }
             cx.notify();
@@ -1010,7 +1010,7 @@ pub(crate) fn follow_drag(
         if phase == gpui::DispatchPhase::Bubble && ev.button == MouseButton::Left {
             let _ = view.update(cx, |this, cx| {
                 if held(this) {
-                    this.slider_held = None;
+                    this.let_go_of_slider();
                     on_release(this, cx);
                     cx.notify();
                 }
