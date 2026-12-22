@@ -252,12 +252,13 @@ fn psd_is_transparent(section: &[u8], psb: bool) -> bool {
         let (len, rest) = d.split_at_checked(n)?;
         Some((len.iter().fold(0usize, |v, &b| v << 8 | b as usize), rest))
     }
-    let negative = |d: &[u8]| d.first().is_some_and(|b| b & 0x80 != 0);
+    // The layer count, two bytes of the `len` there are.
+    let negative = |d: &[u8], len: usize| len >= 2 && d.len() >= len && d[0] & 0x80 != 0;
     let wide = if psb { 8 } else { 4 };
     let found = || -> Option<bool> {
         let (len, rest) = length(section, wide)?;
         if len > 0 {
-            return Some(negative(rest));
+            return Some(negative(rest, len));
         }
         // 16-bit files have no layer info there. Their layers are in a block
         // of their own, after the mask info.
@@ -272,7 +273,7 @@ fn psd_is_transparent(section: &[u8], psb: bool) -> bool {
             ];
             let (len, body) = length(&rest[8..], if psb && big.contains(&key) { 8 } else { 4 })?;
             if key == b"Lr16" {
-                return Some(len > 0 && negative(body));
+                return Some(negative(body, len));
             }
             // Padded to a multiple of 4.
             rest = body.get(len.checked_next_multiple_of(4)?..)?;
@@ -856,6 +857,10 @@ pub(crate) mod tests {
         let deep = |n: i16| [&[0; 8][..], b"8BIMLr16\0\0\0\x02", &n.to_be_bytes(), &[0, 0]].concat();
         assert_eq!(alpha(&deep(1)), 255);
         assert_eq!(alpha(&deep(-1)), 0);
+        // A broken length, too short to hold the count or past the section.
+        assert_eq!(alpha(&[0, 0, 0, 1, 0xFF]), 255);
+        assert_eq!(alpha(&[0, 0, 0, 9, 0xFF, 0xFF]), 255);
+        assert_eq!(alpha(&[&[0; 8][..], b"8BIMLr16\0\0\0\x01\xFF\0\0\0"].concat()), 255);
         // Cut short anywhere: an error, never a panic.
         let whole = psd_of(0, &[], &deep(-1));
         for n in 0..whole.len() {

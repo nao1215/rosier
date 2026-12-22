@@ -50,7 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With rosier open twice on one library, a new file no longer stops the second one's rescan.
 - A new file under a deleted file's name no longer shows the old file's stars, favorite or hidden state until rosier restarts.
 - A click or wheel turn on a pane that was just closed no longer reaches past the panes left, and the keys no longer go to it.
-- Folders added in private mode are forgotten at the next start even after a crash, with their turned pictures and bookmarks. Thumbnails of what is looked at in private mode are no longer written to disk.
+- Folders dropped in private mode are forgotten at the next start even after a crash, with their turned pictures and bookmarks. Thumbnails of what is looked at in private mode are no longer written to disk.
 - A folder's files sort before those of a folder whose name goes on past it (`a` before `a b`).
 - PDF pages, GIF and WebP animations and JPEG pictures whose header claims a huge size are refused instead of taking gigabytes.
 - A still WebP picture and a PDF book's tile wait for memory as other large files do, so many lossless WebP comic pages or scanned PDFs no longer decode all at once.
@@ -76,6 +76,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A click on a tile or a filmstrip picture just as a rescan finishes acts on the file you clicked. Before, it could open, hide or mark the file next to it.
 - A Photoshop file with a saved selection shows whole. The selection was taken for transparency, so parts of the picture were missing. A Photoshop file's color profile (Display P3, Adobe RGB) is now used too.
 - HEIC and AVIF pictures show their own colors. Their shadows came out too light (30 of 255 as 41), and a Display P3 photo, as iPhones take them, looked dull when only its color profile said so. Their thumbnails are made once more.
+- Private mode leaves less behind. The pictures in the list of a book's bookmarks are no longer written to the thumbnail cache, the page view set for a folder dropped in private mode is forgotten with it, and a second rosier on the same library does not list that folder.
+- A picture renamed in case only (Photo.jpg to PHOTO.jpg) while it is open stays open. Before, the pane went on to another file.
 - When one library folder cannot be saved during a rescan, the new files of the others show, with the error. Before, they stayed out of the library until rosier was started again.
 - A length, size or date read from a file just before another program wrote over it within the same second is no longer kept for the new file.
 - Taking a large folder out of the library no longer reads every favorite once per file in it.

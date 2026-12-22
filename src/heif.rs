@@ -135,6 +135,19 @@ impl Heif {
         hdr(self.primary) || self.grid.as_ref().and_then(|g| g.tiles.first()).is_some_and(|&t| hdr(t))
     }
 
+    /// Whether the picture has a screen's usual curve: sRGB, that of BT.709
+    /// and its kin, or none said. Not a linear one, say.
+    pub fn usual_curve(&self) -> bool {
+        let of = |id: u32| {
+            self.item(id)?.properties.iter().find_map(|p| match *p {
+                Property::Transfer(t) => Some(t),
+                _ => None,
+            })
+        };
+        let said = of(self.primary).or_else(|| of(*self.grid.as_ref()?.tiles.first()?));
+        said.is_none_or(|t| matches!(t, 1 | 2 | 6 | 11..=15))
+    }
+
     /// The color profile of what `plan` shows: of the item it picked (a
     /// thumbnail may have its own), of the primary item or, for a grid, of
     /// its first tile.
@@ -652,6 +665,13 @@ mod tests {
             property(*b"colr", &data)
         };
         assert!(matches!(colr(16), Some(Property::Transfer(16))));
+        let curve = |transfer: Option<u16>| {
+            let properties = transfer.into_iter().map(Property::Transfer).collect();
+            let item = Item { id: 1, kind: *b"av01", vid: Some(1), properties };
+            Heif { primary: 1, items: vec![item], grid: None, thumbnails: vec![] }.usual_curve()
+        };
+        assert!(curve(None) && curve(Some(13)) && curve(Some(1)));
+        assert!(!curve(Some(8)) && !curve(Some(5)), "linear and gamma 2.8 are converted");
         assert!(matches!(colr(18), Some(Property::Transfer(18))));
         assert!(matches!(property(*b"colr", b"prof\x01\x02"), Some(Property::Profile(p)) if p[..] == [1, 2]));
     }

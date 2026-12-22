@@ -1654,7 +1654,7 @@ impl Rosier {
             // Replaced while it was read (a copy heard of half written):
             // the answer is for the old file. The new one is read in turn.
             let now = self.lib.find_id(e.id).map(|i| &self.lib.entries[i]);
-            if !now.is_some_and(|now| now.same_version(&e)) {
+            if !now.is_some_and(|now| now.path == e.path && now.same_version(&e)) {
                 log::info!("lengths: {} changed while read, answer {d:?} left out", e.path.display());
                 continue;
             }
@@ -2001,11 +2001,20 @@ impl Rosier {
         // library is forgotten when rosier quits.
         if self.private {
             self.private_sources.extend(add.iter().cloned());
+        } else {
+            self.keep_sources(&add);
         }
         if !add.is_empty() || read {
             self.load_library(add, cx);
         }
         cx.notify();
+    }
+
+    /// The folders `add` are added for good: outside private mode, or picked
+    /// with "Add folder". One that a private drop added is the library's now.
+    fn keep_sources(&mut self, add: &[PathBuf]) {
+        let add: Vec<PathBuf> = add.iter().map(|p| crate::media::canonical_or_original(p)).collect();
+        self.private_sources.retain(|d| !add.contains(d));
     }
 
     /// Forgets the folders a drop added in private mode (see `dropped`).
@@ -2237,6 +2246,7 @@ impl Rosier {
             }
             cx.notify();
         } else {
+            self.keep_sources(&paths);
             self.load_library(paths, cx);
         }
     }

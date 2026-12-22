@@ -777,6 +777,7 @@ pub fn forget(e: &Entry) {
 }
 
 /// Generates a thumbnail and stores it in the cache.
+#[cfg(any(test, feature = "devtools"))]
 pub fn make(e: &Entry, side: u32) -> Result<Bgra> {
     make_kept(e, side, true)
 }
@@ -785,6 +786,17 @@ pub fn make(e: &Entry, side: u32) -> Result<Bgra> {
 /// what is looked at in private mode leaves no picture behind.
 pub fn make_kept(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     crate::decoder::guard(&e.path, || make_inner(e, side, keep))
+}
+
+/// Whether the file of `e` was written over since it was listed. Within the
+/// same second and at the same size its thumbnail has the same name, and one
+/// of the old picture would be shown for the new. Not known for a page in a
+/// book, which has no file of its own.
+fn written_over(e: &Entry) -> bool {
+    let Ok(md) = fs::metadata(&e.path) else { return false };
+    let since = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    let (mtime, mtime_ns) = since.map_or((0, 0), |d| (d.as_secs(), d.subsec_nanos()));
+    md.len() == e.size && mtime == e.mtime && e.mtime_ns != 0 && mtime_ns != 0 && mtime_ns != e.mtime_ns
 }
 
 // What a test does on this thread between a thumbnail's making and keeping.
@@ -799,7 +811,7 @@ fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     let b = generate(e, side)?;
     #[cfg(test)]
     MADE.with_borrow_mut(|f| f.take().map(|f| f()));
-    if keep && crate::turn::of(&e.path) == q {
+    if keep && crate::turn::of(&e.path) == q && !written_over(e) {
         let jpeg = turbo::encode(&b, 82)?;
         // A failed cache write only costs speed next time.
         let _ = write_cache(&path, &jpeg);
@@ -950,6 +962,30 @@ mod tests {
     }
 
     /// A thumbnail made in private mode is not written to the disk cache.
+    /// The file is written over within the same second while its thumbnail is
+    /// made: the old picture is not kept under the name both have.
+    #[test]
+    fn a_thumbnail_of_a_file_written_over_is_not_kept() {
+        let dir = std::env::temp_dir().join(format!("rosier-over-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.jpg");
+        image::RgbImage::new(40, 20).save(&path).unwrap();
+        let at = |ns: u32| std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, ns);
+        let touch = move |p: &std::path::Path, ns| {
+            std::fs::File::options().write(true).open(p).unwrap().set_modified(at(ns)).unwrap()
+        };
+        touch(&path, 100_000_000);
+        let e = crate::media::entry(path.clone(), || std::fs::metadata(&path).ok()).unwrap();
+        if e.mtime_ns == 0 {
+            return; // a file system that keeps whole seconds
+        }
+        let p = path.clone();
+        super::MADE.set(Some(Box::new(move || touch(&p, 200_000_000))));
+        super::make(&e, 16).unwrap();
+        assert!(!super::cache_path(&e, 16).exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// Ctrl+R while the thumbnail is made: which turn it has is not known,
     /// so it is kept under neither.
     #[test]

@@ -15,13 +15,8 @@ impl Rosier {
     /// Registers `add` as sources, shows the indexed files right away, then
     /// rescans every source in the background.
     pub(super) fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
-        // Added outside private mode, a folder a private drop added is the
-        // library's for good.
-        if !self.private {
-            let added: Vec<PathBuf> = add.iter().map(|p| crate::media::canonical_or_original(p)).collect();
-            self.private_sources.retain(|d| !added.contains(d));
-        }
-        let private = self.private;
+        // Those a drop in private mode added (see `dropped`).
+        let own = self.private_sources.clone();
         let db_path = self.db_path.clone();
         // The file waiting to open goes in first, so it shows without
         // waiting for the scan of its folder.
@@ -54,8 +49,12 @@ impl Rosier {
             let read = cx.background_executor().spawn(async move {
                 let conn = db::open(&db_path)?;
                 for p in &add {
+                    let private = own.contains(&crate::media::canonical_or_original(p));
                     db::add_source_in(&conn, p, private)?;
                 }
+                // Not those another rosier shows in private mode.
+                let elsewhere = db::private_elsewhere(&conn, &own)?;
+                let shown_here = |p: &std::path::Path| !elsewhere.iter().any(|d| p.starts_with(d));
                 // A file no library folder holds is only looked at, with
                 // the rest of its folder. So is one the library's scan leaves
                 // out (a hidden folder, rosier's own): put in, it was gone
@@ -65,7 +64,8 @@ impl Rosier {
                 };
                 let mut looked = looked;
                 if let Some(f) = &file {
-                    let sources = db::sources(&conn)?;
+                    let mut sources = db::sources(&conn)?;
+                    sources.retain(|s| shown_here(&s.path));
                     if held(f, &sources) {
                         db::add_file(&conn, f)?;
                         if let Some(e) = db::visible_item(&conn, f)?.filter(|e| e.kind == Kind::Image) {
@@ -93,8 +93,11 @@ impl Rosier {
                     }
                 }
                 drop(first_tx);
-                let sources = db::sources(&conn)?;
-                let items = crate::library::with_visit(db::visible_items(&conn)?, looked.entries());
+                let mut sources = db::sources(&conn)?;
+                sources.retain(|s| shown_here(&s.path));
+                let mut items = db::visible_items(&conn)?;
+                items.retain(|e| shown_here(&e.path));
+                let items = crate::library::with_visit(items, looked.entries());
                 let index = Index::build(&sources, items);
                 let watch = db::watch(&conn)?;
                 let heat = db::heat(&conn)?;
@@ -193,6 +196,7 @@ impl Rosier {
         let looked = self.looked.clone();
         let looked_bg = looked.clone();
         let entries = self.lib.entries.clone();
+        let own = self.private_sources.clone();
         let scanned: Vec<(i64, PathBuf)> = sources.iter().map(|s| (s.id, s.path.clone())).collect();
         let watch_ready = self.watch.as_ref().map(watch::Watch::ready);
         let away = self.watch.as_ref().map(watch::Watch::away);
@@ -248,10 +252,10 @@ impl Rosier {
                         // A folder looked at that a library folder holds now
                         // was read by this scan, so its files are the library's.
                         let looking = looked_bg.without_held(&sources);
-                        Some(Index::build(
-                            &sources,
-                            crate::library::with_visit(db::visible_items(&conn)?, looking.entries()),
-                        ))
+                        let elsewhere = db::private_elsewhere(&conn, &own)?;
+                        let mut items = db::visible_items(&conn)?;
+                        items.retain(|e| !elsewhere.iter().any(|d| e.path.starts_with(d)));
+                        Some(Index::build(&sources, crate::library::with_visit(items, looking.entries())))
                     };
                     Ok::<_, anyhow::Error>((total, index, issues, failed))
                 })
@@ -344,7 +348,13 @@ impl Rosier {
                             }
                         }
                     }
-                    Err(e) => this.sync_note = error(e),
+                    Err(e) => {
+                        // Folders read before it failed are saved: the next
+                        // rescan finds nothing new in them, so it reads the
+                        // whole list again.
+                        this.index_stale = true;
+                        this.sync_note = error(e);
+                    }
                 }
                 if std::mem::take(&mut this.rescan_again) {
                     this.rescan(cx);
@@ -397,7 +407,6 @@ impl Rosier {
     /// pointing at the same files.
     pub(crate) fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
         self.hover_tile(None, (0, 0), cx);
-        let old_current: Vec<Option<PathBuf>> = self.panes.iter().map(|p| self.current_path(p)).collect();
         // The file each pane is on, as it was, to tell one written over.
         let old_wanted: Vec<Option<crate::media::Entry>> =
             self.panes.iter().map(|p| p.current().and_then(|i| self.lib.entries.get(i)).cloned()).collect();
@@ -408,6 +417,16 @@ impl Rosier {
         let old_scroll = self.scroll_top();
         let old = self.lib.entries.clone();
         update(&mut self.lib);
+        // The file each pane is on, by its name now (it may have been renamed
+        // in case only).
+        let old_current: Vec<Option<PathBuf>> = old_wanted
+            .iter()
+            .zip(&self.panes)
+            .map(|(was, p)| {
+                let now = p.current().and_then(|i| self.lib.moved(&old, i)).and_then(|k| self.lib.path(k));
+                now.map(PathBuf::from).or_else(|| was.as_ref().map(|e| e.path.clone()))
+            })
+            .collect();
         // Where the files of the old list are now, by their old places.
         let lib = &self.lib;
         let moved = |v: &[usize]| -> Vec<usize> { v.iter().filter_map(|&i| lib.moved(&old, i)).collect() };
