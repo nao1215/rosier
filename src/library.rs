@@ -648,6 +648,40 @@ impl Library {
         }
     }
 
+    /// Follows what a scan changed in the database: what is kept by path of
+    /// the files renamed, and what was kept of those replaced or edited.
+    pub fn apply_sync(&mut self, stats: &crate::db::SyncStats) {
+        // Renamed first, as in the database: a file renamed in case and made
+        // anew is new.
+        for (from, to) in &stats.renamed {
+            crate::turn::rename(from, to);
+            if let Some(b) = self.bookmarks.remove(from) {
+                self.bookmarks.insert(to.clone(), b);
+            }
+            if let Some(l) = self.layouts.remove(from) {
+                self.layouts.insert(to.clone(), l);
+            }
+            if let Some(s) = self.shifts.remove(from) {
+                self.shifts.insert(to.clone(), s);
+            }
+        }
+        for p in &stats.replaced {
+            crate::turn::forget(p);
+            self.bookmarks.remove(p);
+        }
+        // A new file under a deleted one's name may have its id: it starts
+        // without the old one's marks.
+        self.forget_ids(&stats.replaced_ids);
+        // An edited file keeps its stars. Its date, shape and length are read
+        // again, and where the user stopped was in the old one.
+        for id in &stats.changed_ids {
+            self.taken.remove(id);
+            self.shapes.remove(id);
+            self.watch.remove(id);
+            self.heat.remove(id);
+        }
+    }
+
     /// Forgets what is kept by id for `ids`: files dropped for new ones
     /// under their names, whose ids SQLite may give the new files.
     pub fn forget_ids(&mut self, ids: &[i64]) {
@@ -1224,6 +1258,61 @@ pub(crate) mod tests {
             layouts: HashMap::new(),
             shifts: HashMap::new(),
             bookmarks: HashMap::new(),
+        }
+    }
+
+    /// What a scan found edited, replaced and renamed: each loses what was
+    /// the old file's, keeps what is the user's, and the others keep all.
+    #[test]
+    fn a_scans_changes_reach_what_is_kept_in_memory() {
+        let mut lib = Library::default();
+        for id in 1..=3 {
+            lib.ratings.insert(id, 4);
+            lib.favorites.push(id);
+            lib.favorite_set.insert(id);
+            lib.hidden.insert(id);
+            lib.taken.insert(id, 9);
+            lib.shapes.insert(id, (2, 1));
+            lib.watch.insert(id, Watch { duration: Some(60.0), position: 30.0, at: 1 });
+            lib.heat.insert(id, vec![1.0]);
+        }
+        let path = |n: &str| PathBuf::from(format!("/scan-changes/{n}"));
+        for n in ["gone.cbz", "old.cbz", "same.cbz"] {
+            lib.bookmarks.insert(path(n), Default::default());
+            lib.layouts.insert(path(n), crate::book::Layout::from_bits(1));
+            crate::turn::turn(&path(n), 1);
+        }
+        lib.apply_sync(&crate::db::SyncStats {
+            changed_ids: vec![1],
+            replaced_ids: vec![2],
+            replaced: vec![path("gone.cbz")],
+            renamed: vec![(path("old.cbz"), path("Old.cbz"))],
+            ..Default::default()
+        });
+        let kept = |id: i64| {
+            (
+                [lib.ratings.contains_key(&id), lib.favorite_set.contains(&id), lib.hidden.contains(&id)],
+                [
+                    lib.taken.contains_key(&id),
+                    lib.shapes.contains_key(&id),
+                    lib.watch.contains_key(&id),
+                    lib.heat.contains_key(&id),
+                ],
+            )
+        };
+        assert_eq!(kept(1), ([true; 3], [false; 4]), "edited");
+        assert_eq!(kept(2), ([false; 3], [false; 4]), "replaced");
+        assert_eq!(kept(3), ([true; 3], [true; 4]), "untouched");
+        assert_eq!(lib.favorites, vec![1, 3]);
+        let of = |n: &str| {
+            (lib.bookmarks.contains_key(&path(n)), lib.layouts.contains_key(&path(n)), crate::turn::of(&path(n)))
+        };
+        assert!(!of("gone.cbz").0 && of("gone.cbz").2 == 0, "replaced");
+        assert_eq!(of("old.cbz"), (false, false, 0));
+        assert_eq!(of("Old.cbz"), (true, true, 1), "renamed");
+        assert_eq!(of("same.cbz"), (true, true, 1));
+        for n in ["Old.cbz", "same.cbz"] {
+            crate::turn::forget(&path(n));
         }
     }
 
