@@ -69,6 +69,10 @@ struct GateState {
 }
 
 static HEAVY: Gate = Gate::new(HEAVY_BUDGET);
+#[cfg(test)]
+thread_local! {
+    static ENTERED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 /// mpv's grabs for thumbnails (video frames, and the HEIC, AVIF and JPEG XL
 /// pictures it decodes) each cost one, as many at once as the decoder
 /// helpers set aside for thumbnails.
@@ -88,6 +92,12 @@ impl Gate {
         Gate { state: std::sync::Mutex::new(state), free: std::sync::Condvar::new(), budget }
     }
 
+    /// How many decodes this thread took through a gate, for the tests.
+    #[cfg(test)]
+    fn entered_here() -> u64 {
+        ENTERED.get()
+    }
+
     /// How many have come to the gate, for the tests.
     #[cfg(test)]
     fn tickets(&self) -> u64 {
@@ -98,6 +108,8 @@ impl Gate {
     /// beside the decodes running, or until none run.
     pub(crate) fn enter(&'static self, cost: u64) -> Slot {
         let cost = cost.clamp(1, self.budget);
+        #[cfg(test)]
+        ENTERED.set(ENTERED.get() + 1);
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let ticket = st.next;
         st.next += 1;
@@ -470,12 +482,15 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
         let (b, full) = b?;
         return purpose.still(b, full);
     }
-    if crate::formats::is_webp(data)
-        && let Some(r) = crate::formats::decode_webp(data, min_long)
-    {
-        let (b, full) = r?;
-        let (b, full) = orient::webp_upright(data, crate::icc::correct(data, b), full);
-        return purpose.still(b, full);
+    if crate::formats::is_webp(data) {
+        let slot = HEAVY.enter(crate::formats::webp_cost(data, min_long));
+        if let Some(r) = crate::formats::decode_webp(data, min_long) {
+            let (b, full) = r?;
+            let (b, full) = orient::webp_upright(data, crate::icc::correct(data, b), full);
+            return purpose.still(b, full);
+        }
+        // An animation: it takes its own share below.
+        drop(slot);
     }
     // Every frame of an animation is held at once: its size says too little.
     let cost = match purpose {
@@ -1214,6 +1229,24 @@ mod orientation_tests {
             assert!(b.pixels[b.pixels.len() - b.width as usize * 4..].as_chunks::<4>().0.iter().all(|p| p[0] > 190));
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A still WebP waits for room in the heavy gate as other pictures do:
+    /// a lossless one, a common way to keep comic pages, holds its whole
+    /// picture while it decodes, however small the thumbnail.
+    #[test]
+    fn a_webp_waits_for_room_in_the_heavy_gate() {
+        use image::ImageEncoder;
+        let img = image::RgbImage::from_fn(64, 32, |x, _| image::Rgb([x as u8; 3]));
+        let mut data = Vec::new();
+        image::codecs::webp::WebPEncoder::new_lossless(&mut data)
+            .write_image(img.as_raw(), 64, 32, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let e = entry(1, "/p/page.webp", Kind::Image, 1, 1);
+        let before = Gate::entered_here();
+        let d = decode_still_data(&e, DecodeFor::Square(16), &data).unwrap();
+        assert_eq!(d.full, (64, 32));
+        assert_eq!(Gate::entered_here(), before + 1, "through the gate once");
     }
 
     #[test]
