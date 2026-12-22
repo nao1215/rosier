@@ -19,8 +19,12 @@ use crate::pixels::Bgra;
 use crate::thumb;
 
 /// Slower than this for one broken file means a decoder loops or reads a
-/// made-up size; a good file of the same kind decodes in milliseconds.
-const LIMIT: Duration = Duration::from_secs(10);
+/// made-up size; a good file of the same kind decodes in milliseconds. The
+/// time includes the wait for the decode gate, which the other tests share
+/// and which lets decodes in the order they came: on a 4-CPU runner a
+/// 232 KB EXR that decodes in 6 ms took 14 s behind them (2026-12-22), so
+/// the limit leaves room for that and still catches a decoder that loops.
+const LIMIT: Duration = Duration::from_secs(30);
 
 /// A picture with edges and gradients, so every encoder writes real data.
 fn picture(w: u32, h: u32) -> image::RgbaImage {
