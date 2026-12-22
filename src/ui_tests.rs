@@ -5254,6 +5254,30 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
     assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
 }
 
+#[gpui::test]
+fn a_book_with_no_readable_page_stops_flipping(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/books");
+    std::fs::create_dir_all(&dir).unwrap();
+    let book = dir.canonicalize().unwrap().join("broken.cbz");
+    crate::book::tests::zip_of(&book, &[("0.jpg", b"not a picture"), ("1.jpg", b"nor this")]);
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
+    h.update(|r, cx| r.hover_tile(Some(i), 96, cx));
+    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    let mut stopped = false;
+    for _ in 0..200 {
+        h.settle();
+        stopped = h.read(|r| r.tile_play.is_none() && r.tile_hovered.is_none());
+        if stopped {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The tile keeps its cover, and the screenshot tests do not wait on it.
+    assert!(stopped, "gave up on the book");
+}
+
 #[test]
 fn a_long_book_flips_through_twelve_pages_from_the_cover_to_the_last() {
     assert_eq!(crate::app::flip_pages(3), vec![0, 1, 2]);

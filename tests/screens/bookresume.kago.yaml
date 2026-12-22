@@ -24,6 +24,9 @@ app:
     ROSIER_CONTROLS_IDLE_MS: '6000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
+    # A book tile under the pointer flips through its pages: its first
+    # page holds still for the shots.
+    ROSIER_TILE_FLIP_MS: '600000'
   fixtures:
     - path: data/session
       content: ''
