@@ -57,7 +57,8 @@ enum Inner {
         files: Vec<TarFile>,
     },
     Pdf {
-        data: Vec<u8>,
+        /// Parsed once, when the book opens.
+        pdf: hayro::hayro_syntax::Pdf,
         pages: usize,
     },
 }
@@ -174,11 +175,9 @@ impl Archive {
             let mut data = Vec::new();
             src.read_to_end(&mut data)?;
             data.drain(..at);
-            let pages = hayro::hayro_syntax::Pdf::new(data.clone())
-                .map_err(|e| anyhow::anyhow!("not a readable PDF: {e:?}"))?
-                .pages()
-                .len();
-            return Ok(Self(Inner::Pdf { data, pages }));
+            let pdf = parse_pdf(data)?;
+            let pages = pdf.pages().len();
+            return Ok(Self(Inner::Pdf { pdf, pages }));
         }
         Ok(Self(Inner::Zip(zip::ZipArchive::new(src)?)))
     }
@@ -255,8 +254,7 @@ impl Archive {
     /// A PDF's page sizes in points, its pages turned as shown; None for
     /// archives that are not PDFs.
     pub(crate) fn pdf_sizes(&self) -> Option<Vec<(f32, f32)>> {
-        let Inner::Pdf { data, .. } = &self.0 else { return None };
-        let pdf = hayro::hayro_syntax::Pdf::new(data.clone()).ok()?;
+        let Inner::Pdf { pdf, .. } = &self.0 else { return None };
         Some(pdf.pages().iter().map(|p| p.render_dimensions()).collect())
     }
 
@@ -266,6 +264,12 @@ impl Archive {
     }
 
     pub(crate) fn picture(&mut self, name: &str, max: u64) -> Result<Picture> {
+        self.picture_at(name, max, None)
+    }
+
+    /// `picture`, with a PDF page drawn with its shorter side `short`
+    /// pixels when given (see `pdf_page`).
+    pub(crate) fn picture_at(&mut self, name: &str, max: u64, short: Option<u32>) -> Result<Picture> {
         let data = match &mut self.0 {
             Inner::Zip(z) => {
                 let mut f = z.by_index(zip_index(z, name)?)?;
@@ -347,13 +351,13 @@ impl Archive {
                 }
             }
             Inner::Tar { src, files } => tar_file(src, files, name, max, u64::MAX)?,
-            Inner::Pdf { data, pages } => {
+            Inner::Pdf { pdf, pages } => {
                 let k = name
                     .strip_suffix(".bmp")
                     .and_then(|n| n.parse::<usize>().ok())
                     .filter(|k| (1..=*pages).contains(k))
                     .with_context(|| format!("no page {name} in the PDF"))?;
-                return pdf_page(data, k - 1).map(Picture::Rendered);
+                return pdf_page(pdf, k - 1, short).map(Picture::Rendered);
             }
         };
         Ok(Picture::Encoded(data))
@@ -494,10 +498,10 @@ fn pdf_page_name(k: usize) -> String {
     format!("{k:04}.bmp")
 }
 
-/// Page `k` (from 0) of the PDF in `data`, drawn on white.
-fn pdf_page(data: &[u8], k: usize) -> Result<hayro::vello_cpu::Pixmap> {
+/// Page `k` (from 0) of `pdf`, drawn on white: for the viewer by default,
+/// or with its shorter side `short` pixels (a tile), never larger.
+fn pdf_page(pdf: &hayro::hayro_syntax::Pdf, k: usize, short: Option<u32>) -> Result<hayro::vello_cpu::Pixmap> {
     use hayro::{PixmapSettings, RenderCache, RenderSettings};
-    let pdf = hayro::hayro_syntax::Pdf::new(data.to_vec()).map_err(|e| anyhow::anyhow!("not a readable PDF: {e:?}"))?;
     let pages = pdf.pages();
     let page = pages.get(k).with_context(|| format!("no page {} in the PDF", k + 1))?;
     let (w, h) = page.render_dimensions();
@@ -508,6 +512,7 @@ fn pdf_page(data: &[u8], k: usize) -> Result<hayro::vello_cpu::Pixmap> {
     // drawn by its length alone would be too narrow to read zoomed in.
     let scale = (PDF_PAGE_PX / w.max(h)).max(PDF_PAGE_PX / 2.0 / w.min(h));
     let scale = scale.min(PDF_SIDE_MAX / w.max(h)).clamp(0.25, 8.0);
+    let scale = short.map_or(scale, |s| scale.min(s as f32 / w.min(h)));
     let px = hayro::render(
         page,
         &RenderCache::new(),
@@ -516,6 +521,16 @@ fn pdf_page(data: &[u8], k: usize) -> Result<hayro::vello_cpu::Pixmap> {
         &PixmapSettings { x_scale: scale, y_scale: scale, bg_color: hayro::vello_cpu::color::palette::css::WHITE },
     );
     Ok(px)
+}
+
+#[cfg(test)]
+std::thread_local! { pub(crate) static PDF_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+/// Parses a PDF (counted in tests: a book's PDF is parsed once).
+fn parse_pdf(data: Vec<u8>) -> Result<hayro::hayro_syntax::Pdf> {
+    #[cfg(test)]
+    PDF_PARSES.set(PDF_PARSES.get() + 1);
+    hayro::hayro_syntax::Pdf::new(data).map_err(|e| anyhow::anyhow!("not a readable PDF: {e:?}"))
 }
 
 #[cfg(test)]
@@ -566,6 +581,24 @@ mod tests {
         for (k, v) in volumes.iter().enumerate() {
             std::fs::write(dir.join(name(k)), v).unwrap();
         }
+    }
+
+    /// A PDF book is parsed once, however many of its pages are drawn and
+    /// its page sizes read: each parse copied and read the whole file.
+    #[test]
+    fn a_pdf_is_parsed_once_for_all_its_pages() {
+        let dir = std::env::temp_dir().join(format!("rosier-pdfonce-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pages.pdf");
+        crate::book::tests::pdf_of(&path, 3);
+        let before = PDF_PARSES.get();
+        let mut a = Archive::open(&path).unwrap();
+        for name in ["0001.bmp", "0002.bmp", "0003.bmp", "0001.bmp"] {
+            a.picture(name, u64::MAX).unwrap();
+        }
+        assert_eq!(a.pdf_sizes().map(|s| s.len()), Some(3));
+        assert_eq!(PDF_PARSES.get() - before, 1, "parsed once");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// The first read of a solid 7z decodes the page and the few after it,

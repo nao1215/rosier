@@ -385,7 +385,12 @@ impl DecodeFor {
 }
 
 fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
-    let picture = crate::book::read_picture(&e.path)?;
+    // A tile's PDF page is drawn at the tile's size.
+    let short = match purpose {
+        DecodeFor::Square(side) => Some(side),
+        DecodeFor::Viewer { .. } => None,
+    };
+    let picture = crate::book::read_picture_at(&e.path, short)?;
     // A decoder that panics (tiff 0.11.3 asserts on tiled TIFFs with
     // separate color planes) leaves this one file unreadable, nothing more.
     // mpv is no fallback there: FFmpeg decodes those files to black.
@@ -566,11 +571,12 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
                 .or_else(|_| crate::mpv::grab_frame(&e.path, "0", side * 2))?
         }
         // A book's tile is its cover.
-        Kind::Book => {
+        // Its page list and the cover from one opening of the book.
+        Kind::Book => crate::book::hold(&e.path, || {
             let pages = crate::book::pages(&e.path)?;
             let cover = crate::book::page_entry(e, pages.first().map_or("", String::as_str));
-            decode_for_square(&cover, side)?
-        }
+            decode_for_square(&cover, side)
+        })?,
     };
     if whole { whole_picture(full, side) } else { square(full, side) }
 }

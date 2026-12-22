@@ -43,6 +43,12 @@ pub(crate) struct TilePlay {
     pub frame: Option<Arc<RenderImage>>,
 }
 
+/// Whether a video's place, length or volume moved since the last tick,
+/// so the window has something new to draw.
+pub(crate) fn video_moved(was: (f64, f64), now: (f64, f64), was_volume: f64, volume: f64) -> bool {
+    was != now || was_volume != volume
+}
+
 /// Which of a book's `n` pages its tile flips through: all of a short
 /// book, else `TILE_FLIP_PAGES` spread evenly from the cover to the last.
 pub(crate) fn flip_pages(n: usize) -> Vec<usize> {
@@ -1073,20 +1079,27 @@ impl Rosier {
                 {
                     self.heat_unsaved.insert(id);
                 }
+                // Redrawn only when something shown changed: a paused video
+                // redrew the whole window five times a second.
+                if video_moved(p.time, (pos, dur), p.volume, vol) {
+                    changed = true;
+                }
                 p.time = (pos, dur);
                 // The video's own size, not the picture's before it.
                 if let Some(size) = v.source_size().filter(|&s| s != p.full) {
                     p.full = size;
+                    changed = true;
                 }
                 let tracks = v.tracks();
                 if tracks != p.tracks {
                     p.tracks = tracks;
+                    changed = true;
                 }
                 if p.chapters.is_empty() {
                     p.chapters = v.chapters();
+                    changed |= !p.chapters.is_empty();
                 }
                 p.volume = vol;
-                changed = true;
                 // A just-started video reads 0 until it reaches its resume
                 // point; that must not wipe the point.
                 if pos > 0.5
