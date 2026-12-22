@@ -528,6 +528,8 @@ pub struct Library {
     /// Kept apart from `touched`: the first files show before their marks
     /// are read, so a place noted then says nothing about their stars.
     noted: HashSet<i64>,
+    /// How many database reads are under way.
+    reads: usize,
     /// When pictures were taken (0: no date in the file), by item id.
     pub taken: HashMap<i64, i64>,
     /// Width and height of pictures as shown, for the justified grid, by
@@ -594,6 +596,16 @@ impl SourceIssue {
 }
 
 impl Library {
+    /// A database read is under way, until `apply` takes what it gave or
+    /// `read_ended` says it failed.
+    pub fn read_started(&mut self) {
+        self.reads += 1;
+    }
+
+    pub fn read_ended(&mut self) {
+        self.reads = self.reads.saturating_sub(1);
+    }
+
     /// Takes everything a database read gave.
     pub fn apply(&mut self, mut s: Snapshot) {
         // The database has nothing about files only looked at (see
@@ -603,6 +615,9 @@ impl Library {
         fn keep_ids<V>(old: &mut HashMap<i64, V>, new: &mut HashMap<i64, V>) {
             new.extend(old.drain().filter(|(id, _)| !kept(*id)));
         }
+        // Another read under way may be from before these marks too.
+        self.read_ended();
+        let another = (self.reads > 0).then(|| (self.touched.clone(), self.noted.clone()));
         // Marks made since the read was taken stay as they are now.
         let touched = std::mem::take(&mut self.touched);
         for &id in &touched {
@@ -631,6 +646,7 @@ impl Library {
             }
         }
         keep_ids(&mut self.watch, &mut s.watch);
+        (self.touched, self.noted) = another.unwrap_or_default();
         keep_ids(&mut self.heat, &mut s.heat);
         keep_ids(&mut self.taken, &mut s.taken);
         s.hidden.extend(self.hidden.iter().copied().filter(|&id| !kept(id)));
@@ -1443,6 +1459,34 @@ pub(crate) mod tests {
         assert!(!lib.is_finished(0), "the mark taken off");
         assert!(lib.is_finished(1), "the mark put on");
         assert_eq!(lib.duration(2), Some(8.0), "what only the read knew");
+    }
+
+    /// With two reads under way, both taken before a change, the change
+    /// stays through the second one too.
+    #[test]
+    fn a_change_outlasts_every_read_taken_before_it() {
+        let sources = vec![Source { id: 1, path: "/b".into() }];
+        let read = || {
+            let done = Watch { duration: Some(20.0), position: 0.0, at: 1, finished: true };
+            let items = vec![entry(1, "/b/vol1.cbz", Kind::Book, 60, 1)];
+            let ratings = HashMap::from([(1, 3)]);
+            Snapshot { watch: HashMap::from([(1, done)]), ratings, ..snapshot(&sources, items) }
+        };
+        let mut lib = Library::default();
+        lib.apply(read());
+        lib.read_started();
+        lib.read_started();
+        lib.unfinish(0).unwrap();
+        lib.set_rating(0, 0);
+        for which in ["first", "second"] {
+            lib.apply(read());
+            assert!(!lib.is_finished(0), "{which}");
+            assert_eq!(lib.rating(0), 0, "{which}");
+        }
+        // One taken after the change is believed again.
+        lib.read_started();
+        lib.apply(read());
+        assert_eq!(lib.rating(0), 3);
     }
 
     #[test]

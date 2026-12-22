@@ -3587,6 +3587,38 @@ fn a_pinch_zooms_the_picture_the_column_and_the_tiles(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.strip_scale(0)) < narrow);
 }
 
+/// A book whose last page cannot be shown is not finished. One finished in
+/// picture in picture gets its check at once in the library under it.
+#[gpui::test]
+fn a_book_is_finished_once_its_last_page_shows(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = png(60, 90, 90);
+    crate::book::tests::zip_of(&dir.join("bad.cbz"), &[("1.png", &page), ("2.png", &page), ("3.png", b"no picture")]);
+    comic(&dir.join("good.cbz"), (0..3).map(|_| page.clone()));
+    h.update(|r, cx| r.rescan(cx));
+    let dir = dir.canonicalize().unwrap();
+    let bad = h.wait_for(|r| r.lib.find(&dir.join("bad.cbz"))).unwrap();
+    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| r.play_in_pane(0, bad, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    h.update(|r, cx| r.set_layout(0, Some(single), cx));
+    // No tick between the key and the failed decode.
+    h.keys("end");
+    assert!(h.wait_for(|r| r.panes[0].error.is_some().then_some(())).is_some());
+    h.update(|r, _| r.note_book_pages(1));
+    assert!(!h.read(|r| r.lib.is_finished(bad)), "its last page never showed");
+    let good = h.read(|r| r.lib.find(&dir.join("good.cbz"))).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, good, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.0 == good).then_some(())).is_some());
+    h.keys("end");
+    h.settle();
+    assert!(h.update(|r, _| r.note_book_pages(1)), "a change to draw");
+    assert!(h.read(|r| r.lib.is_finished(good)));
+    assert!(!h.update(|r, _| r.note_book_pages(1)), "nothing new");
+}
+
 /// The filter for books shows in a library that has some. A book read to its
 /// end has a check on its tile, and a click on the check takes it off while a
 /// pane still stands on the last page.
