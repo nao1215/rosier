@@ -276,24 +276,20 @@ pub fn sources(conn: &Connection) -> Result<Vec<Source>> {
 /// Adds `path` as a source, unless a source already holds it (then its
 /// files are already in the library).
 pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
-    add_source_as(conn, path, None)
+    add_source_in(conn, path, false)
 }
 
-/// Adds `path` as a source from the window, in private mode or not. A folder
+/// Adds `path` as a source, in private mode or not (see `add_source`). A folder
 /// new to the library in private mode is marked, so a crash does not leave
 /// it in for good (see `forget_private_sources`). One added outside private
 /// mode is the library's from then on. The folder and its mark are saved
 /// together or not at all.
 pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()> {
-    add_source_as(conn, path, Some(private))
-}
-
-fn add_source_as(conn: &Connection, path: &Path, private: Option<bool>) -> Result<()> {
     let path = crate::media::canonical_or_original(path);
     let tx = conn.unchecked_transaction()?;
     let existing = sources(&tx)?;
     if existing.iter().any(|s| path.starts_with(&s.path)) {
-        if private == Some(false) {
+        if !private {
             tx.execute("UPDATE source SET private = 0 WHERE path = ?1", [path_blob(&path)])?;
             tx.commit()?;
         }
@@ -301,7 +297,7 @@ fn add_source_as(conn: &Connection, path: &Path, private: Option<bool>) -> Resul
     }
     tx.execute(
         "INSERT INTO source (path, added, private) VALUES (?1, ?2, ?3)",
-        params![path_blob(&path), now(), private.unwrap_or(false) as i64],
+        params![path_blob(&path), now(), private as i64],
     )?;
     let parent = tx.last_insert_rowid();
     // Keep item ids: favorites, ratings and playback history refer to them.
@@ -1560,6 +1556,11 @@ mod tests {
         c.execute_batch("DROP TRIGGER full").unwrap();
         forget_private_sources(&c).unwrap();
         assert!(sources(&c).unwrap().is_empty(), "left in the library for good");
+        // One a crash left, added again with `rosier add`, is the library's.
+        add_source_in(&c, &private, true).unwrap();
+        add_source(&c, &private).unwrap();
+        forget_private_sources(&c).unwrap();
+        assert_eq!(sources(&c).unwrap().len(), 1);
         // The library's own folder, added again in private mode, stays its.
         add_source_in(&c, &private, false).unwrap();
         add_source_in(&c, &private, true).unwrap();

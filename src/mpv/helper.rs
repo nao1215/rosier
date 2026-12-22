@@ -166,7 +166,7 @@ pub(crate) fn run() -> Result<()> {
                 crate::decoder::guard(&path, || super::probe_duration_inner(&path).map(Reply::Duration))
             }
             Request::Sleep(ms) => {
-                std::thread::sleep(Duration::from_millis(u64::from(ms.min(5_000))));
+                std::thread::sleep(Duration::from_millis(u64::from(ms.min(120_000))));
                 Ok(Reply::Duration(0.0))
             }
             Request::Exit => exit(1),
