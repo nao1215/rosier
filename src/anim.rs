@@ -50,23 +50,30 @@ pub fn first(data: &[u8], max_long: u32) -> Result<Option<(Bgra, (u32, u32))>> {
 /// which a frame plays at 100 ms; None for other formats and for a still
 /// WebP or PNG.
 fn frames_of(data: &[u8]) -> Result<Option<(image::Frames<'_>, f64)>> {
+    use image::ImageDecoder as _;
     let cursor = Cursor::new(data);
+    // A decoder keeps a canvas of the full size whatever the frames are
+    // fitted to: past the budget the file shows as a still, whose decode
+    // checks the size. A screen made up huge took gigabytes otherwise.
+    let over = |(w, h): (u32, u32)| w as usize * h as usize * 4 > BUDGET_BYTES;
     Ok(Some(match image::guess_format(data) {
-        Ok(image::ImageFormat::Gif) => (image::codecs::gif::GifDecoder::new(cursor)?.into_frames(), GIF_FLOOR_MS),
+        Ok(image::ImageFormat::Gif) => {
+            let d = image::codecs::gif::GifDecoder::new(cursor)?;
+            if over(d.dimensions()) {
+                return Ok(None);
+            }
+            (d.into_frames(), GIF_FLOOR_MS)
+        }
         Ok(image::ImageFormat::WebP) => {
             let d = image::codecs::webp::WebPDecoder::new(cursor)?;
-            if !d.has_animation() {
+            if !d.has_animation() || over(d.dimensions()) {
                 return Ok(None);
             }
             (d.into_frames(), GIF_FLOOR_MS)
         }
         Ok(image::ImageFormat::Png) => {
-            use image::ImageDecoder as _;
             let d = image::codecs::png::PngDecoder::new(cursor)?;
-            let (w, h) = d.dimensions();
-            // The decoder keeps two canvases of the full size whatever the
-            // frames are fitted to: past the budget it shows as a still.
-            if w as usize * h as usize * 4 > BUDGET_BYTES || !d.is_apng()? {
+            if over(d.dimensions()) || !d.is_apng()? {
                 return Ok(None);
             }
             (d.apng()?.into_frames(), APNG_FLOOR_MS)
@@ -245,5 +252,19 @@ pub(crate) mod tests {
         let a = decode_within(&gif(20, 400, 400, 5), 4000, 300_000).unwrap().unwrap();
         let bytes: usize = a.frames.iter().map(|(b, _)| b.pixels.len()).sum();
         assert!(a.frames.len() < 20 && a.frames[0].0.width == MIN_LONG && bytes <= 300_000);
+    }
+
+    /// A GIF whose screen is made up huge, its frames 1 x 1: past the
+    /// budget it is no animation (the still decode then refuses its size),
+    /// instead of a canvas of the whole screen for each frame (65,535
+    /// pixels square took 17 GB).
+    #[test]
+    fn a_gif_of_made_up_screen_size_is_not_decoded_as_an_animation() {
+        let mut data = gif(2, 1, 1, 10);
+        // The logical screen: 8,000 x 8,000, 256 MB as RGBA.
+        data[6..8].copy_from_slice(&8000u16.to_le_bytes());
+        data[8..10].copy_from_slice(&8000u16.to_le_bytes());
+        assert!(first(&data, 512).unwrap().is_none());
+        assert!(decode(&data, 512).unwrap().is_none());
     }
 }

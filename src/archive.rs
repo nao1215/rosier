@@ -83,6 +83,9 @@ const PDF_PAGE_PX: f32 = 2400.0;
 /// as one picture.
 const PDF_SIDE_MAX: f32 = 16384.0;
 
+/// The most pixels a PDF page is drawn with: 200 MB of RGBA.
+const PDF_PIXELS_MAX: f32 = 50_000_000.0;
+
 /// The largest solid 7z kept decoded in memory. Read a file at a time, a
 /// solid 7z decodes its whole block for each one: 1.8 s a page for a
 /// 68-page, 41 MB comic. Decoded once and kept, the book costs those 1.8 s
@@ -524,7 +527,9 @@ fn pdf_page(pdf: &hayro::hayro_syntax::Pdf, k: usize, short: Option<u32>) -> Res
     // The long side PDF_PAGE_PX, the short at least half that: a long strip
     // drawn by its length alone would be too narrow to read zoomed in.
     let scale = (PDF_PAGE_PX / w.max(h)).max(PDF_PAGE_PX / 2.0 / w.min(h));
-    let scale = scale.min(PDF_SIDE_MAX / w.max(h)).clamp(0.25, 8.0);
+    // The side and pixel caps come last: a quarter at least gave a page
+    // made up 100,000 points square 25,000 pixels a side.
+    let scale = scale.clamp(0.25, 8.0).min(PDF_SIDE_MAX / w.max(h)).min((PDF_PIXELS_MAX / (w * h)).sqrt());
     let scale = short.map_or(scale, |s| scale.min(s as f32 / w.min(h)));
     #[cfg(test)]
     PDF_PIXELS.set(PDF_PIXELS.get() + ((w * scale) as u64) * ((h * scale) as u64));
@@ -645,6 +650,23 @@ mod tests {
         assert_eq!(decoded(&a), (1 + SOLID_AHEAD, false), "a tile's page comes from the first pass");
         assert_eq!(a.read("09.jpg", u64::MAX).unwrap(), pages[9].1);
         assert_eq!(decoded(&a), (10, true), "a page past them decodes the whole book");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A page whose paper is made up huge (a MediaBox 100,000 points
+    /// square) is drawn within the size cap, not at a quarter of its points:
+    /// 25,000 pixels square, 2.5 GB.
+    #[test]
+    fn a_page_of_made_up_size_is_drawn_within_the_cap() {
+        let dir = std::env::temp_dir().join(format!("rosier-hugepdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("huge.pdf");
+        crate::book::tests::pdf_sized(&path, 1, (100_000, 100_000));
+        let mut a = Archive::open(&path).unwrap();
+        let before = PDF_PIXELS.get();
+        let _ = a.picture("0001.bmp", u64::MAX);
+        let drawn = PDF_PIXELS.get() - before;
+        assert!(drawn <= PDF_PIXELS_MAX as u64, "drew {drawn} pixels");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
