@@ -41,6 +41,7 @@ impl Rosier {
         self.looked = self.looked.keep(&shown);
         let looked = self.looked.clone();
         self.indexing = true;
+        self.lib.read_started();
         // A picture waiting to open shows before the rest of the library is
         // read: in a library of a few hundred thousand files that read takes
         // longer than the picture's decode and the window together.
@@ -169,6 +170,7 @@ impl Rosier {
                         this.rescan(cx);
                     }
                     Err(e) => {
+                        this.lib.read_ended();
                         this.sync_note = Some(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
                         cx.notify();
                     }

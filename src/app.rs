@@ -1136,7 +1136,7 @@ impl Rosier {
                 }
             }
         }
-        self.note_book_pages(now);
+        changed |= self.note_book_pages(now);
         if self.ticks.is_multiple_of(25) {
             changed |= self.save_watch();
         }
@@ -1531,11 +1531,13 @@ impl Rosier {
 
     /// Takes note of the page each open book is at, to open it there next
     /// time: only once its remembered page was applied, so that one is not
-    /// lost before it shows.
-    pub(crate) fn note_book_pages(&mut self, now: i64) {
+    /// lost before it shows. Returns whether anything changed, which the
+    /// library's tiles may show.
+    pub(crate) fn note_book_pages(&mut self, now: i64) -> bool {
         if self.private {
-            return;
+            return false;
         }
+        let mut noted = false;
         for ix in 0..self.panes.len() {
             let p = &self.panes[ix];
             let (Some((b, pages)), Some(l)) = (&p.book, p.layout) else { continue };
@@ -1556,12 +1558,14 @@ impl Rosier {
                 continue;
             }
             self.panes[ix].end_seen &= read;
-            let finished = read && !self.panes[ix].end_seen;
+            let finished = read && !self.panes[ix].end_seen && self.panes[ix].error.is_none();
             let last = if read { page } else { usize::MAX };
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, finished, now) {
                 self.watch_unsaved.insert(id, w);
+                noted = true;
             }
         }
+        noted
     }
 
     /// Reads, in the background, the length of every video that does not
