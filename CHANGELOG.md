@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-22
+
 ### Added
 
 - A search box at the top right of the library narrows the tiles as you type (#253). It looks in the folder and file names below the library folder, in any case and with full-width letters read as plain ones, and a file has to match every word typed. It searches the list shown, so a folder or Favorites narrows it further. Ctrl+F (⌘F on macOS) goes to the box, Esc empties it, and Enter goes to the first match. Text still being composed in an input method is not searched yet. The words stay while rosier runs, through a picture opened and closed, and are not saved.
@@ -590,7 +592,8 @@ Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/nao1215/rosier/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/nao1215/rosier/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/nao1215/rosier/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/nao1215/rosier/compare/v0.12.0...v0.13.0
