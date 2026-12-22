@@ -291,9 +291,14 @@ impl Archive {
     }
 
     /// Gives `take` the name and bytes of every file of a 7z, in the order
-    /// stored, decoding it once, until `take` says no. Files larger than
-    /// `max` are passed over.
-    pub(crate) fn each_file(&mut self, max: u64, take: &mut dyn FnMut(&str, &[u8]) -> bool) -> Result<()> {
+    /// stored, decoding it once. `go_on` is asked before each. Files larger
+    /// than `max` are passed over.
+    pub(crate) fn each_file(
+        &mut self,
+        max: u64,
+        go_on: &mut dyn FnMut() -> bool,
+        take: &mut dyn FnMut(&str, &[u8]),
+    ) -> Result<()> {
         let Inner::SevenZ { reader, names, .. } = &mut self.0 else { bail!("not a 7z") };
         #[cfg(test)]
         BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
@@ -303,13 +308,17 @@ impl Archive {
             names.iter().map(|(shown, stored)| (stored.as_str(), shown.as_str())).collect();
         let mut data = Vec::new();
         reader.for_each_entries(|e, r| {
+            if !go_on() {
+                return Ok(false);
+            }
             let Some(name) = shown.get(e.name.as_str()).filter(|_| !e.is_directory && e.size <= max) else {
                 std::io::copy(r, &mut std::io::sink())?;
                 return Ok(true);
             };
             data.clear();
             r.read_to_end(&mut data)?;
-            Ok(take(name, &data))
+            take(name, &data);
+            Ok(true)
         })?;
         Ok(())
     }

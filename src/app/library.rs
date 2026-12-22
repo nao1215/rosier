@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use gpui::Context;
 
 use super::{Rosier, Screen};
-use crate::library::{Index, Library, Scope, SourceIssue};
+use crate::library::{Index, Library, Scope, SourceIssue, Subfolders};
 use crate::media::Kind;
 use crate::render_images::drop_images;
 use crate::{db, i18n, watch};
@@ -28,6 +28,7 @@ impl Rosier {
             && to != *dir
         {
             self.scope = Scope::Folder(to);
+            self.subfolders = Subfolders::Included;
             self.lib.lingering.clear();
             self.selected = None;
         }
