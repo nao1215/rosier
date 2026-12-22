@@ -5169,12 +5169,12 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     let i = i.unwrap();
     // A picture tile does nothing.
     let pic = h.read(|r| r.lib.entries.iter().position(|e| e.kind == crate::media::Kind::Image)).unwrap();
-    h.update(|r, cx| r.hover_tile(Some(pic), 96, cx));
+    h.update(|r, cx| r.hover_tile(Some(pic), (96, 96), cx));
     h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
     h.settle();
     assert!(h.read(|r| r.tile_play.is_none()));
     // A video starts only after the pointer rested on it.
-    h.update(|r, cx| r.hover_tile(Some(i), 96, cx));
+    h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
     assert!(h.read(|r| r.tile_play.is_none()), "not at once");
     h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
     let mut frame = false;
@@ -5187,7 +5187,7 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(frame, "the tile shows the playing video");
-    h.update(|r, cx| r.hover_tile(None, 0, cx));
+    h.update(|r, cx| r.hover_tile(None, (0, 0), cx));
     assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
 }
 
@@ -5215,7 +5215,7 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
     crate::book::tests::zip_of(&book, &files);
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
-    h.update(|r, cx| r.hover_tile(Some(i), 96, cx));
+    h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
     assert!(h.read(|r| r.tile_play.is_none()), "not at once");
     h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
     // The middle pixel of the page on show, as B, G, R.
@@ -5250,8 +5250,49 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
         image.as_bytes(0).map(|b| b[3])
     });
     assert_eq!(corner, Some(0), "clear beside the page");
-    h.update(|r, cx| r.hover_tile(None, 0, cx));
+    h.update(|r, cx| r.hover_tile(None, (0, 0), cx));
     assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
+}
+
+/// A book tile flipping under the pointer stops once it scrolls out of
+/// sight: no pointer-leave reaches a tile that is not drawn, and it went on
+/// flipping, and holding its pages, while the grid showed other tiles.
+#[gpui::test]
+fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
+    let dir = TempDir::new("flip-scroll");
+    let lib = long_library(&dir.0);
+    let book = lib.join("0-book.cbz");
+    let page = |bgr: [u8; 3]| {
+        let mut px = Vec::new();
+        for _ in 0..40 * 60 {
+            px.extend_from_slice(&[bgr[0], bgr[1], bgr[2], 255]);
+        }
+        crate::turbo::encode(&crate::pixels::Bgra { width: 40, height: 60, pixels: px }, 95).unwrap()
+    };
+    let (p0, p1) = (page([0, 0, 200]), page([0, 200, 0]));
+    crate::book::tests::zip_of(&book, &[("0.jpg", &p0), ("1.jpg", &p1)]);
+    let mut h = Harness::open_in(cx, dir, vec![lib.clone()]);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let i = h.wait_for(|r| r.lib.find(&root.join("0-book.cbz"))).unwrap();
+    h.settle();
+    assert!(h.read(|r| r.thumbs.visible.contains(&i)), "the book is on screen");
+    h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
+    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    let mut flipping = false;
+    for _ in 0..200 {
+        h.settle();
+        flipping = h.read(|r| r.tile_play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some()));
+        if flipping {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(flipping, "the book flips");
+    h.update(|r, _| r.list.scroll_to(ListOffset { item_ix: 12, offset_in_item: px(0.0) }));
+    h.settle();
+    h.settle();
+    assert!(h.read(|r| !r.thumbs.visible.contains(&i)), "scrolled out of sight");
+    assert!(h.read(|r| r.tile_play.is_none() && r.tile_hovered.is_none()), "stopped");
 }
 
 #[gpui::test]
@@ -5263,7 +5304,7 @@ fn a_book_with_no_readable_page_stops_flipping(cx: &mut TestAppContext) {
     crate::book::tests::zip_of(&book, &[("0.jpg", b"not a picture"), ("1.jpg", b"nor this")]);
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
-    h.update(|r, cx| r.hover_tile(Some(i), 96, cx));
+    h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
     h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
     let mut stopped = false;
     for _ in 0..200 {
@@ -5730,7 +5771,7 @@ fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
             &[],
             vec![crate::library::tests::entry(1, "/missing.webm", crate::media::Kind::Video, 1, 1)],
         ));
-        r.hover_tile(Some(0), 96, cx);
+        r.hover_tile(Some(0), (96, 96), cx);
         remove_from_library(r, Path::new("/missing.webm"), cx);
         assert!(r.tile_hovered.is_none());
     });

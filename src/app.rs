@@ -1040,7 +1040,7 @@ impl Rosier {
         }
         // A tile preview stops once the library is left.
         if self.screen != Screen::Browse && self.tile_play.is_some() {
-            self.hover_tile(None, 0, cx);
+            self.hover_tile(None, (0, 0), cx);
         }
         let now = now_secs();
         for p in &mut self.panes {
@@ -1167,7 +1167,9 @@ impl Rosier {
 
     /// The pointer entered (`Some`) or left (`None`) library tile `i`. A video
     /// tile starts playing, muted, once the pointer has rested on it.
-    pub(crate) fn hover_tile(&mut self, i: Option<usize>, side_px: u32, cx: &mut Context<Self>) {
+    /// The pointer rests on tile `i` (None: on none), drawn `px` (width,
+    /// height) physical pixels.
+    pub(crate) fn hover_tile(&mut self, i: Option<usize>, px: (u32, u32), cx: &mut Context<Self>) {
         self.tile_hover_seq += 1;
         if let Some(old) = self.tile_play.take()
             && let Some(f) = old.frame
@@ -1185,12 +1187,13 @@ impl Rosier {
             let _ = this.update(cx, |this, cx| {
                 if this.tile_hover_seq == seq
                     && this.screen == Screen::Browse
+                    && this.thumbs.visible.contains(&i)
                     && this.lib.path(i) == Some(path.as_path())
                 {
                     if this.lib.entries[i].kind == Kind::Book {
-                        this.start_tile_flip(i, side_px, cx);
+                        this.start_tile_flip(i, px, cx);
                     } else {
-                        this.start_tile_play(i, side_px, cx);
+                        this.start_tile_play(i, px.1, cx);
                     }
                 }
             });
@@ -1237,10 +1240,10 @@ impl Rosier {
     /// Flips book `i`'s tile through its pages (see `flip_pages`), each
     /// whole in the tile, until the pointer leaves it. Pages are read once
     /// and kept while it flips.
-    fn start_tile_flip(&mut self, i: usize, side_px: u32, cx: &mut Context<Self>) {
+    fn start_tile_flip(&mut self, i: usize, px: (u32, u32), cx: &mut Context<Self>) {
         let book = self.lib.entries[i].clone();
         let seq = self.tile_hover_seq;
-        let side = side_px.max(2);
+        let (w, h) = (px.0.max(2), px.1.max(2));
         self.tile_play = Some(TilePlay { entry: i, _video: None, frame: None });
         cx.spawn(async move |this, cx| {
             // A book none of whose pages can be read stops flipping: its
@@ -1253,7 +1256,21 @@ impl Rosier {
                 }
             };
             let path = book.path.clone();
-            let names = cx.background_executor().spawn(async move { crate::book::pages(&path) }).await;
+            // A solid 7z flips through the pages its first read decodes:
+            // one past them decoded the whole book, up to 512 MB, for a
+            // pointer resting on its tile.
+            let names = cx
+                .background_executor()
+                .spawn(async move {
+                    let names = crate::book::pages(&path)?;
+                    let cheap = crate::book::cheap_pages(&path).unwrap_or(usize::MAX);
+                    anyhow::Ok((names, cheap))
+                })
+                .await
+                .map(|(mut names, cheap)| {
+                    names.truncate(cheap);
+                    names
+                });
             let picks = names.as_ref().map(|n| flip_pages(n.len())).unwrap_or_default();
             if picks.is_empty() {
                 let _ = this.update(cx, give_up);
@@ -1279,8 +1296,8 @@ impl Rosier {
                     let made = cx
                         .background_executor()
                         .spawn(async move {
-                            let d = thumb::decode_first(&page, side).ok()?;
-                            thumb::fit(d.image, side).ok().map(|b| thumb::on_tile(&b, side))
+                            let d = thumb::decode_first(&page, w.max(h)).ok()?;
+                            thumb::on_tile(&d.image, w, h).ok()
                         })
                         .await;
                     let Some(made) = made else {

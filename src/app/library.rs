@@ -404,7 +404,7 @@ impl Rosier {
     /// Applies `update` to the library. The selection and the panes keep
     /// pointing at the same files.
     pub(crate) fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
-        self.hover_tile(None, 0, cx);
+        self.hover_tile(None, (0, 0), cx);
         let old_current: Vec<Option<PathBuf>> = self.panes.iter().map(|p| self.current_path(p)).collect();
         // The file each pane is on, as it was, to tell one written over.
         let old_wanted: Vec<Option<crate::media::Entry>> =

@@ -185,6 +185,17 @@ impl Archive {
 
     /// The files besides this one it was read with, or that it waits for:
     /// a RAR set's later volumes, and the next one when it is missing.
+    /// How many pages from the first one can be read without decoding the
+    /// whole book: a solid 7z decodes a few files on its first read (see
+    /// SOLID_AHEAD) and the whole block for any after them. None: any page
+    /// reads on its own.
+    pub(crate) fn cheap_pages(&self) -> Option<usize> {
+        match &self.0 {
+            Inner::SevenZ { reader, .. } if reader.archive().is_solid => Some(1 + SOLID_AHEAD),
+            _ => None,
+        }
+    }
+
     pub(crate) fn other_files(&self) -> &[crate::rarset::Stamp] {
         match &self.0 {
             Inner::Rar { others, .. } => others,
@@ -576,6 +587,34 @@ mod tests {
         assert_eq!(decoded(&a), (1 + SOLID_AHEAD, false), "a tile's page comes from the first pass");
         assert_eq!(a.read("09.jpg", u64::MAX).unwrap(), pages[9].1);
         assert_eq!(decoded(&a), (10, true), "a page past them decodes the whole book");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A solid 7z's pages a tile flips through all come from its first
+    /// read: none of them decodes the whole book.
+    #[test]
+    fn the_cheap_pages_of_a_solid_7z_read_without_decoding_it_all() {
+        let dir = std::env::temp_dir().join(format!("rosier-cheap7z-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("solid.cb7");
+        let pages: Vec<(String, Vec<u8>)> =
+            (0..20).map(|k| (format!("{k:02}.jpg"), (0..4000).map(|i| (i * 11 + k) as u8).collect())).collect();
+        let mut w = sevenz_rust2::ArchiveWriter::create(&path).unwrap();
+        let entries = pages.iter().map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n)).collect();
+        let readers = pages.iter().map(|(_, d)| sevenz_rust2::SourceReader::new(d.as_slice())).collect();
+        w.push_archive_entries(entries, readers).unwrap();
+        w.finish().unwrap();
+        let mut a = Archive::open(&path).unwrap();
+        let cheap = a.cheap_pages().unwrap();
+        for (name, data) in &pages[..cheap] {
+            assert_eq!(&a.read(name, u64::MAX).unwrap(), data);
+        }
+        let Inner::SevenZ { solid: Some((_, all)), .. } = &a.0 else { panic!("a solid 7z") };
+        assert!(!all, "the whole book was not decoded");
+        // A ZIP's pages each read on their own.
+        let zip = dir.join("plain.cbz");
+        crate::book::tests::zip_of(&zip, &[("1.jpg", b"one")]);
+        assert_eq!(Archive::open(&zip).unwrap().cheap_pages(), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

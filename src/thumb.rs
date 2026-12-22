@@ -575,19 +575,24 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
     if whole { whole_picture(full, side) } else { square(full, side) }
 }
 
-/// `page` in the middle of a tile `side` pixels square, whole (scaled
-/// down to fit already), the rest clear: a page of a book whose tile
-/// flips through it.
-pub fn on_tile(page: &Bgra, side: u32) -> Bgra {
-    let (w, h) = (page.width.min(side), page.height.min(side));
-    let (x0, y0) = ((side - w) / 2, (side - h) / 2);
-    let mut pixels = vec![0u8; (side * side * 4) as usize];
-    for y in 0..h {
-        let src = (y * page.width * 4) as usize;
-        let dst = (((y0 + y) * side + x0) * 4) as usize;
-        pixels[dst..dst + (w * 4) as usize].copy_from_slice(&page.pixels[src..src + (w * 4) as usize]);
+/// `page` scaled down to fit a tile `w` x `h` pixels and placed in its
+/// middle, whole, the rest clear: a page of a book whose tile flips through
+/// it. A narrow justified tile gets a narrow frame, not a square one shrunk
+/// into it.
+pub fn on_tile(page: &Bgra, w: u32, h: u32) -> Result<Bgra> {
+    let (w, h) = (w.max(1), h.max(1));
+    let k = (w as f64 / page.width.max(1) as f64).min(h as f64 / page.height.max(1) as f64).min(1.0);
+    let size =
+        (((page.width as f64 * k).round() as u32).clamp(1, w), ((page.height as f64 * k).round() as u32).clamp(1, h));
+    let fitted = cut(page, [0.0, 0.0, 1.0, 1.0], size, false)?;
+    let (x0, y0) = ((w - size.0) / 2, (h - size.1) / 2);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    for y in 0..size.1 {
+        let src = (y * size.0 * 4) as usize;
+        let dst = (((y0 + y) * w + x0) * 4) as usize;
+        pixels[dst..dst + (size.0 * 4) as usize].copy_from_slice(&fitted.pixels[src..src + (size.0 * 4) as usize]);
     }
-    Bgra { width: side, height: side, pixels }
+    Ok(Bgra { width: w, height: h, pixels })
 }
 
 /// A picture's width and height as shown (Exif orientation applied, the
@@ -856,6 +861,22 @@ mod tests {
             .unwrap();
         assert_eq!(super::decode_cost(&png), 2000 * 1000 * 4 * 3);
         assert_eq!(super::decode_cost(b"not a picture"), super::HEAVY_BUDGET / super::HEAVY_SLOTS);
+    }
+
+    /// A page flipping in a narrow justified tile fills its height: the
+    /// frame is the tile's shape, not a square shrunk into it.
+    #[test]
+    fn a_flipping_page_fills_a_narrow_tile() {
+        let page = Bgra { width: 400, height: 600, pixels: vec![200; 400 * 600 * 4] };
+        let frame = on_tile(&page, 70, 100).unwrap();
+        assert_eq!((frame.width, frame.height), (70, 100));
+        let rows = (0..100).filter(|y| (0..70).any(|x| frame.pixels[((y * 70 + x) * 4 + 3) as usize] > 0)).count();
+        assert!(rows >= 95, "the page fills {rows} of 100 rows");
+        // The sides beside it stay clear, and a small page is not enlarged.
+        assert_eq!(frame.pixels[3], 0);
+        let small = Bgra { width: 20, height: 30, pixels: vec![200; 20 * 30 * 4] };
+        let frame = on_tile(&small, 70, 100).unwrap();
+        assert_eq!(frame.pixels.chunks(4).filter(|p| p[3] > 0).count(), 20 * 30);
     }
 
     #[test]
