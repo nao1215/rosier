@@ -1,0 +1,44 @@
+# search.webp: words typed in the search box narrow the tiles at each letter,
+# first "owl", then "sunset", and Esc brings all of them back.
+idle
+# A pass that is not recorded, so every thumbnail is there.
+key ctrl+f
+key o w l
+idle
+key ctrl+a
+key s u n
+idle
+key s e t
+idle
+key Escape
+key Escape
+idle
+move 900 12
+wait 300
+record type
+wait 1200
+key ctrl+f
+wait 500
+key o
+wait 250
+key w
+wait 250
+key l
+wait 1800
+key ctrl+a
+wait 400
+key s
+wait 200
+key u
+wait 200
+key n
+wait 200
+key s
+wait 200
+key e
+wait 200
+key t
+wait 1800
+key Escape
+wait 1600
+stop

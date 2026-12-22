@@ -142,7 +142,7 @@ Photos from Unsplash under the [Unsplash License](https://unsplash.com/license) 
 
 ## Video clips
 
-Besides the Blender open movies below, the videos folder of the sample library holds slow pans made with ffmpeg (scripts/screens/readme/films.py) from photos above, so each photo's author and license apply. They show in pip.webp and library-video.webp.
+Besides the Blender open movies below, the videos folder of the sample library holds slow pans made with ffmpeg (scripts/screens/readme/films.py) from photos above, so each photo's author and license apply. They show in pip.webp, library-video.webp and search.webp.
 
 | Clip | Made from | Author | License | Source |
 | --- | --- | --- | --- | --- |
@@ -310,7 +310,7 @@ The two 4K street illustrations in the oneshots-4k folder were made for this REA
 
 ### Comics
 
-The comics folder, comics.webp and comics-vertical.webp show episodes 21 to 28 of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0), packed as CBZ files (each episode's title banner left out). Each episode's last page credits everyone who worked on it.
+The comics folder, comics.webp, comics-vertical.webp and book-flip.webp show episodes 21 to 28 of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0), packed as CBZ files (each episode's title banner left out). Each episode's last page credits everyone who worked on it.
 
 ### Videos
 

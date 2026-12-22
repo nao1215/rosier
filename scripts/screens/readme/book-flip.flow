@@ -1,0 +1,15 @@
+# book-flip.webp: resting the pointer on a comic's tile flips through its
+# pages, one every 0.8 s, and then the next comic's.
+session scope-folder @LIB@/comics
+idle
+move 900 12
+wait 300
+record tiles
+wait 900
+move 391 180
+wait 5600
+move 640 180
+wait 5000
+move 900 12
+wait 900
+stop
