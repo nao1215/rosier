@@ -12,6 +12,10 @@ inputs:
     description: Also install libmpv2 so the video tests run ("false" for builds that only compile).
     required: false
     default: "true"
+  packages:
+    description: More apt packages to install on Linux, space-separated.
+    required: false
+    default: ""
 outputs:
   new-packages:
     description: >
@@ -58,6 +62,7 @@ runs:
       shell: bash
       env:
         VIDEO: ${{ inputs.video }}
+        PACKAGES: ${{ inputs.packages }}
       run: |
         debs="${HOME}/.cache/rosier-apt"
         mkdir -p "${debs}/partial"
@@ -94,6 +99,10 @@ runs:
           libfontconfig-dev libfreetype-dev libx11-xcb-dev cmake nasm
         if [ "${VIDEO}" = true ] && apt-cache show libmpv2 >/dev/null 2>&1; then
           install libmpv2
+        fi
+        if [ -n "${PACKAGES}" ]; then
+          # shellcheck disable=SC2086 # one word per package
+          install ${PACKAGES}
         fi
         sudo rm -rf "${debs}/partial" "${debs}/lock"
         sudo chown -R "$(id -u):$(id -g)" "${debs}"

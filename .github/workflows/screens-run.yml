@@ -76,19 +76,27 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/rosier-apt
-          key: apt-${{ runner.arch }}-${{ github.run_id }}
-          restore-keys: apt-${{ runner.arch }}-
+          # A cache of its own: the other workflows keep only what they install.
+          key: apt-screens-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: |
+            apt-screens-${{ runner.arch }}-
+            apt-${{ runner.arch }}-
 
       - name: Set up the build
         id: setup
         uses: ./.github/actions/setup-build
+        with:
+          # What setup-kago installs below, 87 MB of it. From here they come
+          # out of the cache, and a slow mirror is given up on: one took 15
+          # minutes there (2026-12-22).
+          packages: labwc xwayland wlr-randr mesa-vulkan-drivers fonts-noto-cjk sway
 
       - name: Save downloaded packages
         if: runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.setup.outputs.new-packages == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/rosier-apt
-          key: apt-${{ runner.arch }}-${{ github.run_id }}
+          key: apt-screens-${{ runner.arch }}-${{ github.run_id }}
 
       # Reads the test job's cache (same dependencies, same release
       # profile) and saves none of its own, to stay inside the 10 GB the
@@ -208,11 +216,11 @@ jobs:
                   if (n == s) print }' tests/screens/shards.txt - | tr '\n' ' ')
             # The light-scheme copies of this shard's specs (tests/screens/light.txt).
             # They replay whole scenarios, about a third of a job's time. A
-            # pull request runs them on Linux only, as the light scheme
-            # changes colors, not what differs between systems. Pushes to
-            # main and approvals run them everywhere.
+            # pull request runs them on X11 only, as the light scheme
+            # changes colors, not what differs between displays and systems.
+            # Pushes to main and approvals run them everywhere.
             light=
-            if [ "${EVENT}" != pull_request ] || [ "${RUNNER_OS}" = Linux ]; then
+            if [ "${EVENT}" != pull_request ] || [ "${DISPLAY_KIND}" = x11 ]; then
               # shellcheck disable=SC2086
               light=$(bash scripts/screens/light-specs.sh ${paths})
             fi
