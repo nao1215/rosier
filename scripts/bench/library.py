@@ -13,16 +13,18 @@ Usage: library.py <rosier (devtools build)> <work dir> <out.json> <folder>... [-
     rescan      `rosier scan` again, with nothing changed
   With --book, also (REL is a book under the first folder):
     open        the book opened from the command line, its first page shown
-    turn        20 presses of Right, each to its spread settled
+    turn        20 presses of Right, each once the spread before settled;
+                the seconds are the slowest of them
     last        End in the book, settled
   Each step records the seconds until rosier says it is idle and the
   screen stops changing, and the most memory (PSS of rosier and its
   helpers, MB) during it; the memory 10 s after the step ends is kept too.
+  A step not settled within LIMIT has null seconds, and ends the run.
   Nothing in the output names a file: folders are kept as counts only.
 
 Runs on the headless labwc of bench.py (BENCH_DIR holds its files).
 """
-import json, os, signal, subprocess, sys, time
+import json, os, signal, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench
@@ -40,7 +42,11 @@ def main():
         del args[k : k + 2]
     binary, work, out, folders = args[0], os.path.abspath(args[1]), args[2], args[3:]
     for sub in ("data", "cache", "share", "config"):
-        os.makedirs(os.path.join(work, sub), exist_ok=True)
+        path = os.path.join(work, sub)
+        # Kept from a run before, its thumbnails would be measured warm.
+        if os.path.isdir(path) and os.listdir(path):
+            sys.exit(f"{path} is not empty: give a new work dir")
+        os.makedirs(path, exist_ok=True)
     db = os.path.join(work, "data", "rosier.db")
     env = dict(os.environ, HOME=work, XDG_CACHE_HOME=f"{work}/cache", XDG_DATA_HOME=f"{work}/share",
                XDG_CONFIG_HOME=f"{work}/config", ROSIER_DB=db, ROSIER_BUSY_FILE=f"{work}/busy",
@@ -63,7 +69,7 @@ def main():
 
     comp, xd, wenv = bench.start_compositor()
     genv = dict(env, DISPLAY=xd, XDG_RUNTIME_DIR=bench.RUNTIME)
-    x = lambda *a: subprocess.run(["xdotool", *a], env=dict(os.environ, DISPLAY=xd), capture_output=True)
+    x = lambda *a: subprocess.run(["xdotool", *a], env=dict(os.environ, DISPLAY=xd), capture_output=True, check=True)
 
     def launch(argv):
         open(f"{work}/data/session", "w").write("scope all\nplayer 0\n")
@@ -87,37 +93,57 @@ def main():
         except OSError:
             return True
 
-    def settle(p, name, act=None):
-        """Runs `act`, then waits for rosier idle and a still screen."""
-        peak = 0.0
-        t0 = time.monotonic()
-        if act:
-            act()
-        last, still_since, done_at = None, None, None
+    def still(p, t0):
+        """The seconds from `t0` until rosier was idle with a still screen,
+        both without a break for SETTLE. None if that did not come."""
+        last, since = None, None
         while time.monotonic() - t0 < LIMIT and p.poll() is None:
-            peak = max(peak, bench.group_rss_mb(p.pid))
             frame = bench.shot(wenv)
             now = time.monotonic()
-            if last is not None and frame.shape == last.shape and abs(frame - last).max() < 8:
-                still_since = still_since or now
-            else:
-                still_since, done_at = None, None
+            same = last is not None and frame.shape == last.shape and abs(frame - last).max() < 8
             last = frame
-            if still_since and not busy():
-                done_at = done_at or still_since
-                if now - still_since >= SETTLE:
-                    break
+            if same and not busy():
+                since = since or now
+                if now - since >= SETTLE:
+                    return since - t0
+            else:
+                since = None
             time.sleep(0.1)
-        seconds = round((done_at or time.monotonic()) - t0, 2)
+        return None
+
+    def settle(p, name, act=None, t0=None):
+        """Runs `act`, then waits for rosier idle and a still screen. The
+        memory is read all along, on a thread of its own. `act` may give the
+        seconds itself."""
+        peak, done = [0.0], threading.Event()
+
+        def watch():
+            while not done.is_set() and p.poll() is None:
+                peak[0] = max(peak[0], bench.group_rss_mb(p.pid))
+                done.wait(0.1)
+
+        watcher = threading.Thread(target=watch)
+        watcher.start()
+        t0 = t0 or time.monotonic()
+        try:
+            seconds = (act() if act else None) or still(p, t0)
+        finally:
+            done.set()
+            watcher.join()
         time.sleep(10)
         after = bench.group_rss_mb(p.pid) if p.poll() is None else None
-        results[name] = {"seconds": seconds, "peak_mb": round(peak), "after_10s_mb": after and round(after),
-                         "alive": p.poll() is None}
+        results[name] = {"seconds": seconds and round(seconds, 2), "peak_mb": round(peak[0]),
+                         "after_10s_mb": after and round(after), "alive": p.poll() is None}
         print(f"{name}: {results[name]}", file=sys.stderr)
+        if seconds is None:
+            json.dump(results, open(out, "w"), indent=1)
+            os.killpg(p.pid, signal.SIGKILL)
+            comp.kill()
+            sys.exit(f"{name} did not settle")
 
+    t0 = time.monotonic()
     p = launch([])
-    time.sleep(1)
-    settle(p, "first")
+    settle(p, "first", t0=t0)
     focus()
 
     def pages():
@@ -126,8 +152,8 @@ def main():
             time.sleep(0.1)
 
     settle(p, "pagedown", pages)
-    settle(p, "end", lambda: x("key", "End"))
-    settle(p, "home", lambda: x("key", "Home"))
+    settle(p, "end", lambda: x("key", "End") and None)
+    settle(p, "home", lambda: x("key", "Home") and None)
     (open(f"{work}/busy.quit", "w").close())
     try:
         p.wait(timeout=10)
@@ -137,17 +163,24 @@ def main():
     scan("rescan")
 
     if book:
+        t0 = time.monotonic()
         p = launch([os.path.join(folders[0], book)])
-        settle(p, "open")
+        settle(p, "open", t0=t0)
         focus()
 
         def turn():
+            slowest = 0.0
             for _ in range(20):
+                t0 = time.monotonic()
                 x("key", "Right")
-                time.sleep(0.15)
+                took = still(p, t0)
+                if took is None:
+                    return None
+                slowest = max(slowest, took)
+            return slowest
 
         settle(p, "turn", turn)
-        settle(p, "last", lambda: x("key", "End"))
+        settle(p, "last", lambda: x("key", "End") and None)
         open(f"{work}/busy.quit", "w").close()
         try:
             p.wait(timeout=10)

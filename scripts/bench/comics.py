@@ -155,7 +155,7 @@ def volume(args):
         fmt = "rar40" if k == "rar4-split" else "rar50"
         # Two volumes: half the pages' size each.
         size = sum(os.path.getsize(os.path.join(work, x)) for x in names) // 2 + 65536
-        base = os.path.join(work, "out.rar" if k == "rar4-split" else "out.part1.rar")
+        base = os.path.join(os.path.abspath(work), "out.rar" if k == "rar4-split" else "out.part1.rar")
         subprocess.run(
             ["rars", "add", "--format", fmt, "--store", "--progress", "never", "--threads", "1", "--volume-size", str(size), base] + names,
             cwd=work, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
