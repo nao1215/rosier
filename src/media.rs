@@ -338,6 +338,14 @@ fn natural_prefix(a: &[u8], b: &[u8]) -> usize {
 #[cfg(test)]
 std::thread_local! { static COMPARED_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
+/// Where a byte sorts in `natural_cmp`: letters in either case together,
+/// and a separator before everything, so a folder's files come before those
+/// of a folder whose name goes on past it ("Chapter 1/" before
+/// "Chapter 1.5/"), the same with "\\" on Windows.
+fn natural_rank(c: u8) -> u8 {
+    if c == b'/' || (cfg!(windows) && c == b'\\') { 0 } else { c.to_ascii_lowercase() }
+}
+
 fn natural_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
     #[cfg(test)]
     COMPARED_BYTES.set(a.len());
@@ -363,7 +371,7 @@ fn natural_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
                 return ord;
             }
         } else {
-            let (ca, cb) = (a[i].to_ascii_lowercase(), b[j].to_ascii_lowercase());
+            let (ca, cb) = (natural_rank(a[i]), natural_rank(b[j]));
             if ca != cb {
                 return ca.cmp(&cb);
             }
@@ -376,6 +384,25 @@ fn natural_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
 
 #[cfg(test)]
 mod tests {
+    /// A folder's files come before those of a folder whose name goes on
+    /// past it ("Chapter 1/" before "Chapter 1.5/", "Trip/" before
+    /// "Trip2/"): a separator sorts before every other character, on every
+    /// system.
+    #[test]
+    fn a_folder_comes_before_one_whose_name_goes_on_past_it() {
+        use std::cmp::Ordering::Less;
+        let cmp = |a: &str, b: &str| super::natural_cmp(Path::new(a), Path::new(b));
+        assert_eq!(cmp("Chapter 1/01.jpg", "Chapter 1.5/01.jpg"), Less);
+        assert_eq!(cmp("01/a.jpg", "01-02/a.jpg"), Less);
+        assert_eq!(cmp("Vol1/a.jpg", "Vol1 (extra)/a.jpg"), Less);
+        assert_eq!(cmp("Trip/z.jpg", "Trip2/a.jpg"), Less);
+        if cfg!(windows) {
+            assert_eq!(cmp("Trip\\z.jpg", "Trip2\\a.jpg"), Less);
+        }
+        // Numbers still count as numbers.
+        assert_eq!(cmp("p2.jpg", "p10.jpg"), Less);
+    }
+
     #[test]
     fn verbatim_prefix_is_not_shown() {
         use super::without_verbatim_prefix as w;
