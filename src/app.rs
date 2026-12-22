@@ -27,14 +27,29 @@ use crate::thumbcache::{self, ThumbCache};
 use crate::video::{Msg, Video};
 use crate::{db, desktop, glass, grid, i18n, pip, session, theme, thumb, thumbpool, ui, watch};
 
-/// How long the pointer rests on a video tile before it starts playing.
+/// How long the pointer rests on a video or book tile before it starts
+/// playing or flipping.
 pub(crate) const TILE_PLAY_DELAY: Duration = Duration::from_millis(450);
+/// How long each page shows while a book's tile flips through it.
+pub(crate) const TILE_FLIP_PAGE: Duration = Duration::from_millis(800);
+/// Pages a book's tile flips through at most, spread over the book.
+const TILE_FLIP_PAGES: usize = 12;
 
-/// A video playing muted in its library tile.
+/// A video playing muted in its library tile, or a book flipping through
+/// its pages there (no video).
 pub(crate) struct TilePlay {
     pub entry: usize,
-    _video: Video,
+    _video: Option<Video>,
     pub frame: Option<Arc<RenderImage>>,
+}
+
+/// Which of a book's `n` pages its tile flips through: all of a short
+/// book, else `TILE_FLIP_PAGES` spread evenly from the cover to the last.
+pub(crate) fn flip_pages(n: usize) -> Vec<usize> {
+    if n <= TILE_FLIP_PAGES {
+        return (0..n).collect();
+    }
+    (0..TILE_FLIP_PAGES).map(|k| k * (n - 1) / (TILE_FLIP_PAGES - 1)).collect()
 }
 
 /// How long a note such as "3 new" stays in the status bar.
@@ -58,6 +73,24 @@ fn probe_with_retry(probe: impl Fn() -> Option<f64>, pause: impl FnOnce()) -> Op
         pause();
         probe()
     })
+}
+
+/// How long each page of a flipping book tile shows: TILE_FLIP_PAGE, or in
+/// a devtools build ROSIER_TILE_FLIP_MS. The screenshot tests set it long,
+/// so the first page holds still for the shot.
+pub fn tile_flip_page() -> Duration {
+    #[cfg(feature = "devtools")]
+    {
+        static PAGE: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+        *PAGE.get_or_init(|| {
+            std::env::var("ROSIER_TILE_FLIP_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .map_or(TILE_FLIP_PAGE, Duration::from_millis)
+        })
+    }
+    #[cfg(not(feature = "devtools"))]
+    TILE_FLIP_PAGE
 }
 
 /// How long a picture takes to fade into the next.
@@ -1142,7 +1175,7 @@ impl Rosier {
             drop_images(vec![f], cx);
             cx.notify();
         }
-        let i = i.filter(|&i| self.lib.entries.get(i).is_some_and(|e| e.kind == Kind::Video));
+        let i = i.filter(|&i| self.lib.entries.get(i).is_some_and(|e| matches!(e.kind, Kind::Video | Kind::Book)));
         self.tile_hovered = i;
         let Some(i) = i else { return };
         let seq = self.tile_hover_seq;
@@ -1154,7 +1187,11 @@ impl Rosier {
                     && this.screen == Screen::Browse
                     && this.lib.path(i) == Some(path.as_path())
                 {
-                    this.start_tile_play(i, side_px, cx);
+                    if this.lib.entries[i].kind == Kind::Book {
+                        this.start_tile_flip(i, side_px, cx);
+                    } else {
+                        this.start_tile_play(i, side_px, cx);
+                    }
                 }
             });
         })
@@ -1168,7 +1205,7 @@ impl Rosier {
         let Ok((video, rx)) = Video::start(&path, true, true, 0.0, 1.0, start) else { return };
         video.set_target(side_px.max(2), side_px.max(2));
         let seq = self.tile_hover_seq;
-        self.tile_play = Some(TilePlay { entry: i, _video: video, frame: None });
+        self.tile_play = Some(TilePlay { entry: i, _video: Some(video), frame: None });
         cx.spawn(async move |this, cx| {
             while let Ok(msg) = rx.recv().await {
                 let keep = this
@@ -1192,6 +1229,59 @@ impl Rosier {
                 if !keep {
                     break;
                 }
+            }
+        })
+        .detach();
+    }
+
+    /// Flips book `i`'s tile through its pages (see `flip_pages`), each
+    /// whole in the tile, until the pointer leaves it. Pages are read once
+    /// and kept while it flips.
+    fn start_tile_flip(&mut self, i: usize, side_px: u32, cx: &mut Context<Self>) {
+        let book = self.lib.entries[i].clone();
+        let seq = self.tile_hover_seq;
+        let side = side_px.max(2);
+        self.tile_play = Some(TilePlay { entry: i, _video: None, frame: None });
+        cx.spawn(async move |this, cx| {
+            let path = book.path.clone();
+            let names = cx.background_executor().spawn(async move { crate::book::pages(&path) }).await;
+            let Ok(names) = names else { return };
+            let picks = flip_pages(names.len());
+            let mut pages: Vec<Option<crate::pixels::Bgra>> = vec![None; picks.len()];
+            for k in (0..picks.len()).cycle() {
+                let still = |this: &mut Self| this.tile_hover_seq == seq && this.tile_play.is_some();
+                if !this.update(cx, |this, _| still(this)).unwrap_or(false) {
+                    return;
+                }
+                if pages[k].is_none() {
+                    let page = crate::book::page_entry(&book, &names[picks[k]]);
+                    let made = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let d = thumb::decode_first(&page, side).ok()?;
+                            thumb::fit(d.image, side).ok().map(|b| thumb::on_tile(&b, side))
+                        })
+                        .await;
+                    let Some(made) = made else { continue };
+                    pages[k] = Some(made);
+                }
+                let shown = this
+                    .update(cx, |this, cx| {
+                        if !still(this) {
+                            return false;
+                        }
+                        let Some(tp) = this.tile_play.as_mut() else { return false };
+                        if let Some(image) = pages[k].clone().and_then(to_render_image) {
+                            swap_image(&mut tp.frame, image, cx);
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !shown {
+                    return;
+                }
+                cx.background_executor().timer(tile_flip_page()).await;
             }
         })
         .detach();

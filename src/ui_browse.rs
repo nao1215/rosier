@@ -1511,7 +1511,9 @@ impl Rosier {
                     .border_color(theme::media_accent())
                     .child(div().size_full().border_1().border_color(gpui::rgba(0x00000080)))
             }))
-            .when(entry.kind == Kind::Video, |d| {
+            // A video plays and a book flips through its pages under the
+            // resting pointer.
+            .when(matches!(entry.kind, Kind::Video | Kind::Book), |d| {
                 d.hover_listener_mode(HoverListenerMode::InputModalityIndependent).on_hover(cx.listener(
                     move |this, hovered: &bool, _, cx| {
                         let side_px = (side * 2.0).min(640.0) as u32;

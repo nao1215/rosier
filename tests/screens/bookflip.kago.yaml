@@ -1,0 +1,48 @@
+# Resting the pointer on a book's tile flips through its pages, each whole
+# in the tile, as a video tile plays under it: first the cover.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: bookflip
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+    # The first page of a flipping tile holds still for the shot.
+    ROSIER_TILE_FLIP_MS: '600000'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/b/1-book.cbz
+      from: library/volumes/vol1.cbz
+    - path: lib/b/2-picture.jpg
+      from: library/pic_04.jpg
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: bookflip
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # Resting on the book's tile, the first tile.
+      - move: [388, "${top} + 175"]
+      - move: [390, "${top} + 177"]
+      - wait: {delay: 1500ms}
+      - shot: flip

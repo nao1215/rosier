@@ -575,6 +575,21 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
     if whole { whole_picture(full, side) } else { square(full, side) }
 }
 
+/// `page` in the middle of a tile `side` pixels square, whole (scaled
+/// down to fit already), the rest clear: a page of a book whose tile
+/// flips through it.
+pub fn on_tile(page: &Bgra, side: u32) -> Bgra {
+    let (w, h) = (page.width.min(side), page.height.min(side));
+    let (x0, y0) = ((side - w) / 2, (side - h) / 2);
+    let mut pixels = vec![0u8; (side * side * 4) as usize];
+    for y in 0..h {
+        let src = (y * page.width * 4) as usize;
+        let dst = (((y0 + y) * side + x0) * 4) as usize;
+        pixels[dst..dst + (w * 4) as usize].copy_from_slice(&page.pixels[src..src + (w * 4) as usize]);
+    }
+    Bgra { width: side, height: side, pixels }
+}
+
 /// A picture's width and height as shown (Exif orientation applied, the
 /// user's turn not), read from the start of the file without decoding it.
 /// None for formats whose header this does not read; their whole-picture
