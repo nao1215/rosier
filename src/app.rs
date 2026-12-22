@@ -1457,7 +1457,7 @@ impl Rosier {
             }
         }
         if self.scope == Scope::Continue {
-            self.recompute_shown();
+            self.reshow();
         }
     }
 
@@ -1702,7 +1702,7 @@ impl Rosier {
                             }
                         }
                         if this.sort == SortBy::Taken {
-                            this.recompute_shown();
+                            this.reshow();
                         }
                         cx.notify();
                     })
@@ -2001,6 +2001,14 @@ impl Rosier {
 
     fn current_path(&self, p: &Pane) -> Option<PathBuf> {
         p.current().and_then(|i| self.lib.path(i)).map(PathBuf::from)
+    }
+
+    /// The grid's files again where only their order or a few of them
+    /// changed (dates taken read, a video's place saved, one dropped from
+    /// Continue): the tile at the top left stays there.
+    pub(crate) fn reshow(&mut self) {
+        self.anchor_top_left();
+        self.recompute_shown();
     }
 
     /// Recomputes which files the grid shows from scope, kind and sort.
@@ -2491,7 +2499,7 @@ impl Rosier {
         }
         self.save(Mark::Watch(id, w));
         if self.scope == Scope::Continue {
-            self.recompute_shown();
+            self.reshow();
         }
         cx.notify();
     }

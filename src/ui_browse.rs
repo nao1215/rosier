@@ -1089,6 +1089,8 @@ impl Rosier {
                 None,
                 cx,
                 move |this, f| {
+                    // Larger or smaller tiles, the one at the top left stays.
+                    this.anchor_top_left();
                     this.tile_size = theme::TILE_MIN + f as f32 * range;
                     this.rows_dirty = true;
                 },

@@ -1152,6 +1152,24 @@ fn long_library(root: &Path) -> PathBuf {
     lib
 }
 
+/// The grid sorted by date taken, scrolled down while the dates are read:
+/// each batch of dates read sorts it again, and the view stays where it
+/// is. It went back to the top 256 files at a time.
+#[gpui::test]
+fn sorting_again_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
+    let dir = TempDir::new("resort-scroll");
+    let lib = long_library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![lib.clone()]);
+    h.update(|r, _| r.list.scroll_to(ListOffset { item_ix: 12, offset_in_item: px(30.0) }));
+    h.settle();
+    let before = h.read(|r| r.scroll_top());
+    assert!(before > 0.0);
+    // What a batch of dates read does (`read_taken`).
+    h.update(|r, _| r.reshow());
+    h.settle();
+    assert_eq!(h.read(|r| r.scroll_top()), before);
+}
+
 /// A rescan finishing while the grid is scrolled down (Page Down through
 /// a folder still being read) leaves the view where it was; it used to
 /// jump back to the top.
