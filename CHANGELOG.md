@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - On Windows, the volume could close the moment its knob was let go off to the side (#322). The last moves of a drag can arrive after the button comes up, and rosier took them for the pointer moving on.
+- Your place in a video or book, when it changed while a folder was being added or read again, no longer goes back to the earlier one on its tile and in Continue watching.
 
 ## [0.16.0] - 2026-12-22
 

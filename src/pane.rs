@@ -242,9 +242,10 @@ pub struct Pane {
     /// was entered: turning pages in it (Home too) is not taken back there.
     /// A flag, not the book's entry index, which a rescan can move.
     pub resumed: bool,
-    /// The book was stepped back into from the next one and only its end has
-    /// been seen, which does not make it a finished book.
-    pub from_end: bool,
+    /// Standing at the end of the book does not make it a finished one: it
+    /// was stepped back into from the next book, or its mark was taken off
+    /// here. Lasts until another page is seen or the book is opened again.
+    pub end_seen: bool,
     /// The item on screen came from the slideshow (it fades in); one the
     /// user stepped to shows at once. `auto_step_next` marks the coming step.
     pub auto_step: bool,
@@ -425,7 +426,7 @@ impl Pane {
             page_orig: Arc::default(),
             page: 0,
             resumed: false,
-            from_end: false,
+            end_seen: false,
             has_motion: false,
             motion: None,
             motion_frame: None,

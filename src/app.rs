@@ -1555,8 +1555,8 @@ impl Rosier {
             if still_dropped(&mut self.dropped_places, self.lib.entries.get(b).map(|e| e.id), page as f64) {
                 continue;
             }
-            self.panes[ix].from_end &= read;
-            let finished = read && !self.panes[ix].from_end;
+            self.panes[ix].end_seen &= read;
+            let finished = read && !self.panes[ix].end_seen;
             let last = if read { page } else { usize::MAX };
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, finished, now) {
                 self.watch_unsaved.insert(id, w);
@@ -2558,13 +2558,14 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Takes the mark of a finished book off book `i`. A pane still on its
-    /// last page does not put it back.
+    /// Takes the mark of a finished book off book `i`. The panes that show it
+    /// do not put it back until another page of it is seen there, or it is
+    /// opened again.
     pub(crate) fn unfinish(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, w)) = self.lib.unfinish(i) else { return };
         self.watch_unsaved.remove(&id);
-        if let Some(p) = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|(b, _)| *b == i)) {
-            self.dropped_places.insert(id, p.orig_page(p.page) as f64);
+        for p in self.panes.iter_mut().filter(|p| p.book.as_ref().is_some_and(|(b, _)| *b == i)) {
+            p.end_seen = true;
         }
         self.save(Mark::Watch(id, w));
         cx.notify();
