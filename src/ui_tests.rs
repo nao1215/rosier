@@ -6365,7 +6365,7 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
     let dir = TempDir::new("strip-budget");
     let src = dir.0.join("pictures");
     std::fs::create_dir_all(&src).unwrap();
-    std::fs::write(src.join("tall.gif"), crate::anim::tests::gif(60, 600, 1800, 10)).unwrap();
+    std::fs::write(src.join("tall.gif"), crate::anim::tests::gif(60, 150, 450, 10)).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     // The library read and the first rescans end before the strip is
     // filled: one landing in between refreshes the pane and its strip.
@@ -6382,7 +6382,7 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
     assert_eq!(h.read(|r| r.test_strip_requests), 2, "one redecode after learning the aspect ratio");
     tx.try_send(()).unwrap();
     assert!(h.wait_for(|r| (r.test_decode_completed.get("strip") == Some(&2)).then_some(())).is_some());
-    assert_eq!(h.read(|r| i32::from(r.panes[0].strip[0].image.size(0).height)), 900);
+    assert_eq!(h.read(|r| i32::from(r.panes[0].strip[0].image.size(0).height)), 225);
     assert_eq!(h.read(|r| r.test_strip_requests), 2, "the memory cap must not cause another request");
     h.update(|r, cx| {
         r.fill_strip(0, cx);
