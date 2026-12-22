@@ -158,6 +158,13 @@ fn fnv1a(bytes: &[u8], mut h: u64) -> u64 {
 }
 
 fn cache_path(e: &Entry, side: u32) -> PathBuf {
+    cache_path_turned(e, side, crate::turn::of(&e.path))
+}
+
+/// [`cache_path`] for the picture turned `q` quarters (Ctrl+R): each turn
+/// has a name of its own, so a thumbnail made as the picture was turned,
+/// or under a turn since forgotten, is never shown for another.
+fn cache_path_turned(e: &Entry, side: u32, q: u8) -> PathBuf {
     let mut h = fnv1a(e.path.as_os_str().as_encoded_bytes(), 0xcbf29ce484222325);
     h = fnv1a(&e.size.to_le_bytes(), h);
     h = fnv1a(&e.mtime.to_le_bytes(), h);
@@ -166,6 +173,9 @@ fn cache_path(e: &Entry, side: u32) -> PathBuf {
     // once under a new name.
     if e.kind == Kind::Image && e.decoded_by_mpv() {
         h = fnv1a(b"tone-mapped", h);
+    }
+    if q != 0 {
+        h = fnv1a(&[b'q', q], h);
     }
     let name = format!("{h:016x}");
     cache_dir(side).join(&name[..2]).join(format!("{name}.jpg"))
@@ -739,8 +749,10 @@ pub fn cached(e: &Entry, side: u32) -> Option<Bgra> {
 /// size.
 pub fn forget(e: &Entry) {
     for side in [SQUARE_PX, 512, 768] {
-        let _ = fs::remove_file(cache_path(e, side));
-        let _ = fs::remove_file(cache_path(e, side | WHOLE));
+        for q in 0..4 {
+            let _ = fs::remove_file(cache_path_turned(e, side, q));
+            let _ = fs::remove_file(cache_path_turned(e, side | WHOLE, q));
+        }
     }
 }
 
@@ -756,11 +768,14 @@ pub fn make_kept(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
 }
 
 fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
+    // Named before the decode: turned while it ran, the thumbnail goes
+    // under the turn it was made with.
+    let path = cache_path(e, side);
     let b = generate(e, side)?;
     if keep {
         let jpeg = turbo::encode(&b, 82)?;
         // A failed cache write only costs speed next time.
-        let _ = write_cache(&cache_path(e, side), &jpeg);
+        let _ = write_cache(&path, &jpeg);
     }
     Ok(b)
 }
@@ -1050,6 +1065,22 @@ mod tests {
         assert_eq!(name(&at("/p/a.jpg")), plain(&at("/p/a.jpg")));
         // An AVIF's, made before HDR was tone-mapped, is not reused.
         assert_ne!(name(&at("/p/a.avif")), plain(&at("/p/a.avif")));
+    }
+
+    /// A turned picture's thumbnail goes under a name of its own turn: one
+    /// made unturned as Ctrl+R was pressed, written after it, was shown
+    /// again, and a turn the database no longer has (made again) kept the
+    /// turned one.
+    #[test]
+    fn a_turned_picture_has_a_thumbnail_of_its_own_turn() {
+        let e = crate::library::tests::entry(1, "/p/turned-thumb.jpg", Kind::Image, 10, 20);
+        let name = |e: &Entry| cache_path(e, SQUARE_PX);
+        let plain = name(&e);
+        crate::turn::turn(&e.path, 1);
+        let turned = name(&e);
+        crate::turn::turn(&e.path, 3);
+        assert_ne!(plain, turned);
+        assert_eq!(name(&e), plain, "turned back, the plain one again");
     }
 
     #[test]
