@@ -380,6 +380,9 @@ mod tests {
     #[test]
     fn columns_fill_the_width() {
         assert_eq!(columns(1000.0, 200.0, 8.0), (4, 252.0));
+        // No gap after the last column: 4 x 200 and 3 gaps are just enough.
+        assert_eq!(columns(824.0, 200.0, 8.0), (4, 208.0));
+        assert_eq!(columns(823.0, 200.0, 8.0).0, 3);
         assert_eq!(columns(50.0, 200.0, 8.0), (1, 58.0), "always at least one column");
     }
 
@@ -467,6 +470,13 @@ mod tests {
         assert_eq!(l.span(3), (150.0, 150.0));
         // A point at 120 px is in the first column now.
         assert_eq!(l.hit(0.0, 120.0, 10.0, 150.0), Some((0, 10.0 / 150.0)));
+        // The second starts right where the first ends.
+        assert_eq!(l.hit(0.0, 150.0, 0.0, 150.0), Some((1, 0.0)));
+        // Justified rows have no pitch to change.
+        let mut l = justify(2, &[0, 1], |_| 1.0, 1000.0, 100.0, 8.0);
+        let before = slots(&l);
+        l.set_pitch(150.0);
+        assert_eq!(slots(&l), before);
     }
 
     #[test]
@@ -479,6 +489,11 @@ mod tests {
         assert_eq!(l.vertical(1, 1), Some(3));
         assert_eq!(l.vertical(0, 1), Some(3), "250 is where tile 3 starts");
         assert_eq!(l.vertical(2, -1), Some(0));
+        // Right of everything in a short last row: its last tile.
+        let mut short = Layout::for_entries(5);
+        short.push_row(&[(0, 0.0, 100.0), (1, 100.0, 100.0), (2, 200.0, 100.0)]);
+        short.push_row(&[(3, 0.0, 50.0), (4, 50.0, 60.0)]);
+        assert_eq!(short.vertical(2, 1), Some(4));
         // Hits follow the slots.
         assert_eq!(l.hit(0.0, 240.0, 150.0, 100.0), Some((2, 0.5)));
         assert_eq!(l.hit(0.0, 260.0, 150.0, 100.0), Some((3, 0.5)));

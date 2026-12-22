@@ -1299,6 +1299,91 @@ pub(crate) mod tests {
         assert!(again[1].id < 0 && again[1].id != again[0].id);
     }
 
+    /// Folders looked at are held once each, read anew, merged and let go
+    /// one by one.
+    #[test]
+    fn folders_looked_at_are_held_once_and_let_go_alone() {
+        let dir = |d: &str| PathBuf::from(format!("/looked/{d}"));
+        let files = |paths: &[&str]| -> Vec<Entry> {
+            paths.iter().map(|p| entry(-1, &format!("/looked/{p}"), Kind::Image, 1, 1)).collect()
+        };
+        let holds = |l: &Looked, dirs: &[&str], paths: &[&str]| {
+            let mut held = l.dirs.clone();
+            held.sort();
+            assert_eq!(held, dirs.iter().map(|d| dir(d)).collect::<Vec<_>>());
+            let shown: Vec<_> = l.entries().iter().map(|e| e.path.clone()).collect();
+            assert_eq!(shown, paths.iter().map(|p| dir(p)).collect::<Vec<_>>());
+        };
+        let b = Looked::default().with(dir("b"), files(&["b/1.jpg", "b/2.jpg"]));
+        let ab = b.with(dir("a"), files(&["a/1.jpg"]));
+        holds(&ab, &["a", "b"], &["a/1.jpg", "b/1.jpg", "b/2.jpg"]);
+        assert!(ab.has(&dir("b")) && !b.has(&dir("a")));
+        assert!(ab.covers(&b) && !b.covers(&ab));
+        // Read again after a file went and another came.
+        let anew = ab.with(dir("b"), files(&["b/2.jpg", "b/3.jpg"]));
+        holds(&anew, &["a", "b"], &["a/1.jpg", "b/2.jpg", "b/3.jpg"]);
+        // The other's read of a folder both hold wins.
+        let bc = Looked::default().with(dir("b"), files(&["b/9.jpg"])).with(dir("c"), files(&["c/1.jpg"]));
+        holds(&ab.union(&bc), &["a", "b", "c"], &["a/1.jpg", "b/9.jpg", "c/1.jpg"]);
+        holds(&ab.keep(&[dir("a"), dir("z")]), &["a"], &["a/1.jpg"]);
+        holds(&ab.keep(&[dir("b"), dir("a")]), &["a", "b"], &["a/1.jpg", "b/1.jpg", "b/2.jpg"]);
+        // The library took `b` in. Its scan left the hidden folder out, so
+        // that one stays looked at.
+        let ab = ab.with(dir("b/.kept"), files(&["b/.kept/1.jpg"]));
+        let source = |p: PathBuf| vec![Source { id: 1, path: p }];
+        holds(&ab.without_held(&source(dir("b"))), &["a", "b/.kept"], &["a/1.jpg", "b/.kept/1.jpg"]);
+        holds(
+            &ab.without_held(&source(dir("z"))),
+            &["a", "b", "b/.kept"],
+            &["a/1.jpg", "b/.kept/1.jpg", "b/1.jpg", "b/2.jpg"],
+        );
+    }
+
+    /// A file let go with its folder gets a new id when it is opened again,
+    /// so what was noted for the old one is not taken for its own.
+    #[test]
+    fn a_file_let_go_gets_a_new_id() {
+        let read = || visit_entries(vec![entry(0, "/let-go/1.jpg", Kind::Image, 1, 1)]);
+        let first = read();
+        let looked = Looked::default().with(PathBuf::from("/let-go"), first.clone());
+        assert_eq!(read()[0].id, first[0].id, "while it is held");
+        looked.keep(&[]);
+        assert_ne!(read()[0].id, first[0].id);
+    }
+
+    /// The database knows nothing of files only looked at, so a read of it
+    /// leaves what was noted for them. What it says of the library's own
+    /// files takes the place of what was there.
+    #[test]
+    fn a_reload_keeps_what_was_noted_for_files_looked_at() {
+        let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+        let items = vec![entry(1, "/a/1.jpg", Kind::Image, 1, 1)];
+        let mut lib = Library::default();
+        for id in [1, -5] {
+            lib.ratings.insert(id, 4);
+            lib.favorites.push(id);
+            lib.favorite_set.insert(id);
+            lib.hidden.insert(id);
+            lib.taken.insert(id, 9);
+            lib.watch.insert(id, Watch { duration: Some(60.0), ..Default::default() });
+            lib.heat.insert(id, vec![1.0]);
+        }
+        let (inside, outside) = (PathBuf::from("/a/in.cbz"), PathBuf::from("/out/side.cbz"));
+        for p in [&inside, &outside] {
+            lib.bookmarks.insert(p.clone(), [3].into());
+            lib.shifts.insert(p.clone(), Default::default());
+            lib.layouts.insert(p.clone(), crate::book::Layout::from_bits(1));
+        }
+        lib.apply(snapshot(&sources, items));
+        fn only<K: Clone + Ord, V>(m: &HashMap<K, V>) -> Vec<K> {
+            m.keys().cloned().collect()
+        }
+        assert_eq!([only(&lib.ratings), only(&lib.taken), only(&lib.watch), only(&lib.heat)], [[-5]; 4]);
+        assert_eq!(lib.hidden, HashSet::from([-5]));
+        assert_eq!(lib.favorites, [-5]);
+        assert_eq!([only(&lib.bookmarks), only(&lib.shifts), only(&lib.layouts)], [(); 3].map(|()| [outside.clone()]));
+    }
+
     #[test]
     fn a_reload_keeps_the_shapes_learned_from_thumbnails() {
         let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
