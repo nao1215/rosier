@@ -30,18 +30,10 @@ pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32, 
     use rayon::prelude::*;
     // The pages of a spread decode side by side. A page that cannot be
     // read leaves the other shown; only when none can is it an error.
-    let results = pages
-        .par_iter()
-        .map(|e| {
-            let mut d = thumb::decode_image(e, long)?;
-            if crop {
-                let image =
-                    std::mem::replace(&mut d.image, crate::pixels::Bgra { width: 0, height: 0, pixels: Vec::new() });
-                (d.image, d.full) = crate::crop::trim(image, d.full);
-            }
-            Ok(d)
-        })
-        .collect::<Vec<_>>();
+    let mut results = pages.par_iter().map(|e| thumb::decode_image(e, long)).collect::<Vec<_>>();
+    if crop {
+        crate::crop::trim(&mut results.iter_mut().flatten().map(|d| (&mut d.image, &mut d.full)).collect::<Vec<_>>());
+    }
     join_decoded_pages(results, rtl, long)
 }
 
@@ -97,6 +89,32 @@ mod tests {
             frames: Vec::new(),
             more: false,
         })
+    }
+
+    /// A white 200x300 page with `block` dark, as a file.
+    fn page_file(dir: &std::path::Path, name: &str, block: [u32; 4]) -> crate::media::Entry {
+        let img = image::RgbImage::from_fn(200, 300, |x, y| {
+            let inside = (block[0]..block[2]).contains(&x) && (block[1]..block[3]).contains(&y);
+            image::Rgb(if inside { [30, 30, 60] } else { [250, 250, 250] })
+        });
+        let path = dir.join(name);
+        img.save(&path).unwrap();
+        crate::media::entry(path.clone(), || path.metadata().ok()).unwrap()
+    }
+
+    /// Cropped, the two pages of a spread stay at one scale: a page with
+    /// little on it was drawn larger than the one beside it.
+    #[test]
+    fn a_cropped_spread_keeps_its_pages_at_one_scale() {
+        let dir = std::env::temp_dir().join(format!("rosier-crop-spread-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let left = page_file(&dir, "1.png", [20, 30, 180, 270]);
+        let right = page_file(&dir, "2.png", [20, 60, 180, 220]);
+        let long = 300;
+        assert_eq!(decode_pages(std::slice::from_ref(&right), false, long, true).unwrap().full, (160, 160));
+        // Both from 30 to 270, and each without its sides.
+        assert_eq!(decode_pages(&[left, right], false, long, true).unwrap().full, (320, 240));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

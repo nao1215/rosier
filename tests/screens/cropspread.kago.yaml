@@ -1,0 +1,58 @@
+# "Crop margins" on two pages side by side: one full of lines, one with
+# fewer. Both keep one scale, so their lines stay level and as thick. The
+# pages are named in full-width digits (第１頁 to 第３頁, then 第１０頁) and come
+# in the order of the numbers: with 第１０頁 second, the pages here would be
+# blue and black. The book comes from
+# `cargo test --features devtools -- --ignored write_format_books`.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: cropspread
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/uneven.cbz
+      from: formats/uneven.cbz
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: crop-spread
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      # Pages 2-3 (read right to left), then the book menu.
+      - key: left
+      - move: [640, 400]
+      - wait: {delay: 400ms}
+      - click: [674, "${top} + 30"]
+      - wait: {delay: 1s}
+      - click: [690, "${top} + 273"]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: cropped

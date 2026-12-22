@@ -1,6 +1,8 @@
 //! Page margins: the plain border around a scanned page, found so the book
 //! view can leave it out. The file is never changed.
 
+use rayon::prelude::*;
+
 use crate::pixels::Bgra;
 
 /// How far a pixel may be from the margin's color and still be margin, per
@@ -23,73 +25,117 @@ pub fn content(b: &Bgra) -> [f32; 4] {
     [x0 as f32 / w, y0 as f32 / h, x1 as f32 / w, y1 as f32 / h]
 }
 
-/// As `content`, in pixels: [x0, y0, x1, y1], the ends left out.
+/// The part inside the margins in pixels: [x0, y0, x1, y1], the ends left
+/// out.
+#[cfg(test)]
 fn content_px(b: &Bgra) -> [usize; 4] {
-    let (w, h) = (b.width as usize, b.height as usize);
-    let whole = [0, 0, w, h];
-    if w < 8 || h < 8 {
-        return whole;
-    }
-    let px = |x: usize, y: usize| {
-        let k = (y * w + x) * 4;
-        [b.pixels[k], b.pixels[k + 1], b.pixels[k + 2]]
-    };
-    let near = |a: [u8; 3], c: [u8; 3]| a.iter().zip(c).all(|(&a, c)| a.abs_diff(c) <= TOLERANCE);
-    let corners = [px(0, 0), px(w - 1, 0), px(0, h - 1), px(w - 1, h - 1)];
-    let bg = corners[0];
-    if !corners.iter().all(|&c| near(c, bg)) {
-        return whole;
-    }
-    let row_is_margin = |y: usize| {
-        let off = (0..w).filter(|&x| !near(px(x, y), bg)).count();
-        off as f32 <= w as f32 * SPECKS
-    };
-    let col_is_margin = |x: usize, y0: usize, y1: usize| {
-        let off = (y0..y1).filter(|&y| !near(px(x, y), bg)).count();
-        off as f32 <= (y1 - y0) as f32 * SPECKS
-    };
-    let (keep_w, keep_h) = ((w as f32 * KEEP) as usize, (h as f32 * KEEP) as usize);
-    let mut y0 = 0;
-    while y0 < h && row_is_margin(y0) {
-        y0 += 1;
-    }
-    let mut y1 = h;
-    while y1 > y0 && row_is_margin(y1 - 1) {
-        y1 -= 1;
-    }
-    if y1 - y0 < keep_h {
-        return whole;
-    }
-    let mut x0 = 0;
-    while x0 < w && col_is_margin(x0, y0, y1) {
-        x0 += 1;
-    }
-    let mut x1 = w;
-    while x1 > x0 && col_is_margin(x1 - 1, y0, y1) {
-        x1 -= 1;
-    }
-    if x1 - x0 < keep_w {
-        return whole;
-    }
-    [x0, y0, x1, y1]
+    contents(&[b])[0]
 }
 
-/// `b` without its margins, and `full` (the page's own size) cut the same
-/// way. The kept part is copied as it is, row by row: whole pixels, no
-/// scaling.
-pub fn trim(b: Bgra, full: (u32, u32)) -> (Bgra, (u32, u32)) {
+/// Whether two colors are close enough to be one margin.
+fn near(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= TOLERANCE)
+}
+
+fn px(b: &Bgra, x: usize, y: usize) -> [u8; 3] {
+    let k = (y * b.width as usize + x) * 4;
+    [b.pixels[k], b.pixels[k + 1], b.pixels[k + 2]]
+}
+
+/// The rows of `b` between its top and bottom margins, none on a blank
+/// page. None when the page has no margin: its corners do not share a color.
+fn rows(b: &Bgra) -> Option<(usize, usize)> {
     let (w, h) = (b.width as usize, b.height as usize);
-    let [x0, y0, x1, y1] = content_px(&b);
-    if [x0, y0, x1, y1] == [0, 0, w, h] {
-        return (b, full);
+    if w < 8 || h < 8 {
+        return None;
     }
-    let mut pixels = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
-    for y in y0..y1 {
-        pixels.extend_from_slice(&b.pixels[(y * w + x0) * 4..(y * w + x1) * 4]);
+    let bg = px(b, 0, 0);
+    if ![(w - 1, 0), (0, h - 1), (w - 1, h - 1)].iter().all(|&(x, y)| near(px(b, x, y), bg)) {
+        return None;
     }
-    let scaled = |n: u32, a: usize, z: usize, of: usize| ((n as u64 * (z - a) as u64) / of.max(1) as u64).max(1) as u32;
-    let full = (scaled(full.0, x0, x1, w), scaled(full.1, y0, y1, h));
-    (Bgra { width: (x1 - x0) as u32, height: (y1 - y0) as u32, pixels }, full)
+    let is_margin = |y: usize| {
+        let off = (0..w).filter(|&x| !near(px(b, x, y), bg)).count();
+        off as f32 <= w as f32 * SPECKS
+    };
+    let y0 = (0..h).find(|&y| !is_margin(y)).unwrap_or(h);
+    let y1 = (y0..h).rev().find(|&y| !is_margin(y)).map_or(y0, |y| y + 1);
+    Some((y0, y1))
+}
+
+/// The columns of `b` between its side margins, looking at the rows `y0` to
+/// `y1`. All of them when less than `KEEP` would be left.
+fn columns(b: &Bgra, y0: usize, y1: usize) -> (usize, usize) {
+    let w = b.width as usize;
+    let bg = px(b, 0, 0);
+    let is_margin = |x: usize| {
+        let off = (y0..y1).filter(|&y| !near(px(b, x, y), bg)).count();
+        off as f32 <= (y1 - y0) as f32 * SPECKS
+    };
+    let x0 = (0..w).find(|&x| !is_margin(x)).unwrap_or(w);
+    let x1 = (x0..w).rev().find(|&x| !is_margin(x)).map_or(x0, |x| x + 1);
+    if x1 - x0 < (w as f32 * KEEP) as usize { (0, w) } else { (x0, x1) }
+}
+
+/// The part of each of `pages` to show, side by side. They are drawn at one
+/// height, so the same share of each is cut off the top and the bottom, the
+/// least any of them has: cut on its own, a page with little on it came out
+/// larger than the one beside it. The sides are each page's own.
+fn contents(pages: &[&Bgra]) -> Vec<[usize; 4]> {
+    let found: Vec<Option<(usize, usize)>> = pages.par_iter().map(|b| rows(b)).collect();
+    let (mut top, mut bottom) = (1.0f64, 0.0f64);
+    for (b, rows) in pages.iter().zip(&found) {
+        let h = f64::from(b.height.max(1));
+        match *rows {
+            None => (top, bottom) = (0.0, 1.0),
+            // A blank page goes with the others.
+            Some((y0, y1)) if y0 == y1 => {}
+            Some((y0, y1)) => (top, bottom) = (top.min(y0 as f64 / h), bottom.max(y1 as f64 / h)),
+        }
+    }
+    let cut = |b: &Bgra| {
+        let h = f64::from(b.height);
+        ((top * h).round() as usize, (bottom * h).round() as usize)
+    };
+    let too_little = |b: &Bgra| {
+        let (y0, y1) = cut(b);
+        y1.saturating_sub(y0) < (b.height as f32 * KEEP) as usize
+    };
+    if bottom <= top || pages.iter().any(|b| too_little(b)) {
+        return pages.iter().map(|b| [0, 0, b.width as usize, b.height as usize]).collect();
+    }
+    pages
+        .par_iter()
+        .zip(&found)
+        .map(|(b, rows)| {
+            let (y0, y1) = cut(b);
+            let (x0, x1) = match *rows {
+                Some((a, z)) if a < z => columns(b, a, z),
+                _ => (0, b.width as usize),
+            };
+            [x0, y0, x1, y1]
+        })
+        .collect()
+}
+
+/// The pages of one view without their margins (see `contents`), and the
+/// size of each in its file cut the same way. The kept part is copied as it
+/// is, row by row: whole pixels, no scaling.
+pub fn trim(pages: &mut [(&mut Bgra, &mut (u32, u32))]) {
+    let parts = contents(&pages.iter().map(|(b, _)| &**b).collect::<Vec<_>>());
+    pages.par_iter_mut().zip(parts).for_each(|((b, full), [x0, y0, x1, y1])| {
+        let (w, h) = (b.width as usize, b.height as usize);
+        if [x0, y0, x1, y1] == [0, 0, w, h] {
+            return;
+        }
+        let mut pixels = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
+        for y in y0..y1 {
+            pixels.extend_from_slice(&b.pixels[(y * w + x0) * 4..(y * w + x1) * 4]);
+        }
+        let scaled =
+            |n: u32, a: usize, z: usize, of: usize| ((n as u64 * (z - a) as u64) / of.max(1) as u64).max(1) as u32;
+        **full = (scaled(full.0, x0, x1, w), scaled(full.1, y0, y1, h));
+        **b = Bgra { width: (x1 - x0) as u32, height: (y1 - y0) as u32, pixels };
+    });
 }
 
 #[cfg(test)]
@@ -106,6 +152,33 @@ mod tests {
             }
         }
         Bgra { width: w, height: h, pixels }
+    }
+
+    fn trim_one(mut b: Bgra, mut full: (u32, u32)) -> (Bgra, (u32, u32)) {
+        trim(&mut [(&mut b, &mut full)]);
+        (b, full)
+    }
+
+    /// Side by side at one height, two pages keep one scale only when the
+    /// same share of each is cut off the top and bottom.
+    #[test]
+    fn the_pages_of_a_spread_are_cut_at_the_same_height() {
+        let two = |a: &Bgra, b: &Bgra| <[_; 2]>::try_from(contents(&[a, b])).unwrap();
+        let text = page(100, 200, 250, [10, 20, 90, 180]);
+        // Less on the other page, lower down, or decoded at half the size.
+        assert_eq!(two(&text, &page(100, 200, 250, [20, 40, 95, 150])), [[10, 20, 90, 180], [20, 20, 95, 180]]);
+        assert_eq!(two(&text, &page(100, 200, 250, [5, 60, 90, 190])), [[10, 20, 90, 190], [5, 20, 90, 190]]);
+        assert_eq!(two(&text, &page(50, 100, 250, [10, 20, 40, 70])), [[10, 20, 90, 180], [10, 10, 40, 90]]);
+        // The end of a chapter, a few lines at the top.
+        assert_eq!(two(&page(100, 200, 250, [10, 15, 90, 50]), &text), [[10, 15, 90, 180], [10, 15, 90, 180]]);
+        // Nothing on the other page, or a picture to its edges.
+        assert_eq!(two(&text, &page(100, 200, 250, [0; 4])), [[10, 20, 90, 180], [0, 20, 100, 180]]);
+        assert_eq!(two(&text, &page(100, 200, 250, [0, 0, 60, 60])), [[10, 0, 90, 200], [0, 0, 100, 200]]);
+        // Two blank ones, or next to nothing on either, are kept whole.
+        let mark = page(100, 200, 250, [45, 95, 55, 105]);
+        assert_eq!(two(&page(100, 200, 250, [0; 4]), &mark), [[0, 0, 100, 200]; 2]);
+        assert_eq!(two(&page(100, 200, 250, [0; 4]), &page(60, 90, 0, [0; 4])), [[0, 0, 100, 200], [0, 0, 60, 90]]);
+        assert!(contents(&[]).is_empty());
     }
 
     #[test]
@@ -155,16 +228,16 @@ mod tests {
             let k = (y * 100 + 99) * 4;
             b.pixels[k..k + 3].copy_from_slice(&[250, 250, 250]);
         }
-        let (cut, full) = trim(b, (1000, 1000));
+        let (cut, full) = trim_one(b, (1000, 1000));
         assert_eq!(((cut.width, cut.height), full), ((80, 80), (800, 800)));
         assert_eq!(&cut.pixels[..3], &[40, 40, 40], "the drawing's corner first");
     }
 
     #[test]
     fn trimming_cuts_the_full_size_the_same_way() {
-        let (b, full) = trim(page(100, 200, 250, [10, 20, 90, 180]), (1000, 2000));
+        let (b, full) = trim_one(page(100, 200, 250, [10, 20, 90, 180]), (1000, 2000));
         assert_eq!(((b.width, b.height), full), ((80, 160), (800, 1600)));
-        let (b, full) = trim(page(100, 100, 250, [0, 0, 60, 60]), (1000, 1000));
+        let (b, full) = trim_one(page(100, 100, 250, [0, 0, 60, 60]), (1000, 1000));
         assert_eq!(((b.width, b.height), full), ((100, 100), (1000, 1000)));
     }
 }

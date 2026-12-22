@@ -1667,6 +1667,25 @@ pub(crate) mod tests {
             [0, 3, 6, 1, 9, 0, 3].iter().enumerate().map(|(k, &p)| (format!("p{k}.jpg"), pic(p))).collect();
         let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
         zip_of(&out.join("wide.cbz"), &files);
+        // White pages of lines, numbered in full-width digits: the cover, a
+        // page full of them, one with fewer, and last a dark one.
+        let lines = |count: u32, ink: [u8; 3]| {
+            let img = image::RgbImage::from_fn(600, 900, |x, y| {
+                let row = y.wrapping_sub(90) / 48;
+                let on = y >= 90 && row < count && (y - 90) % 48 < 20 && (60..540).contains(&x);
+                image::Rgb(if on { ink } else { [252, 252, 252] })
+            });
+            let mut out = Vec::new();
+            img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+            out
+        };
+        let dark = [40, 40, 40];
+        let (cover, full, fewer, last) =
+            (lines(15, [190, 60, 40]), lines(15, dark), lines(10, dark), lines(15, [40, 70, 190]));
+        zip_of(
+            &out.join("uneven.cbz"),
+            &[("第１０頁.png", &last), ("第３頁.png", &fewer), ("第２頁.png", &full), ("第１頁.png", &cover)],
+        );
     }
 
     /// A fresh folder for one test, removed when dropped.
