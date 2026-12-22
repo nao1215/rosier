@@ -80,13 +80,24 @@ pub fn next_sort(now: (SortBy, Option<Dir>), clicked: SortBy) -> (SortBy, Option
     }
 }
 
-/// Sorts `v` by `key`, keeping the current order among equal keys.
+/// Sorts `v` by `key`, keeping the current order among equal keys. Each key
+/// is taken once: a date taken is a lookup in a map, and one per comparison
+/// was seven million of them for 200,000 pictures.
 fn sort_on<K: Ord>(v: &mut [usize], dir: Dir, key: impl Fn(usize) -> K) {
+    let key = |i: usize| {
+        #[cfg(test)]
+        SORT_KEYS.set(SORT_KEYS.get() + 1);
+        key(i)
+    };
     match dir {
-        Dir::Desc => v.sort_by_key(|&i| std::cmp::Reverse(key(i))),
-        Dir::Asc => v.sort_by_key(|&i| key(i)),
+        Dir::Desc => v.sort_by_cached_key(|&i| std::cmp::Reverse(key(i))),
+        Dir::Asc => v.sort_by_cached_key(|&i| key(i)),
     }
 }
+
+// How many keys the sorts on this thread took, for the tests.
+#[cfg(test)]
+std::thread_local! { static SORT_KEYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 /// The fewest stars a file needs to be listed under Rated.
 const RATED_MIN: u8 = 3;
@@ -575,8 +586,6 @@ impl SourceIssue {
 }
 
 impl Library {
-    /// Replaces everything with a fresh read of the database. `index` must
-    /// have been built for `sources`.
     /// Takes everything a database read gave.
     pub fn apply(&mut self, mut s: Snapshot) {
         // The database has nothing about files only looked at (see
@@ -587,21 +596,23 @@ impl Library {
             new.extend(old.drain().filter(|(id, _)| !kept(*id)));
         }
         // Marks made since the read was taken stay as they are now.
-        for &id in &std::mem::take(&mut self.touched) {
+        let touched = std::mem::take(&mut self.touched);
+        for &id in &touched {
             match self.ratings.get(&id) {
                 Some(&n) => s.ratings.insert(id, n),
                 None => s.ratings.remove(&id),
             };
-            s.favorites.retain(|&f| f != id);
-            if self.favorite_set.contains(&id) {
-                s.favorites.push(id);
-            }
             if self.hidden.contains(&id) {
                 s.hidden.insert(id);
             } else {
                 s.hidden.remove(&id);
             }
         }
+        // The favorites keep their order: one given stars stays in its place,
+        // and those added since go last, in the order they were added.
+        s.favorites.retain(|id| !touched.contains(id) || self.favorite_set.contains(id));
+        let read: HashSet<i64> = s.favorites.iter().copied().collect();
+        s.favorites.extend(self.favorites.iter().filter(|id| touched.contains(id) && !read.contains(id)));
         keep_ids(&mut self.ratings, &mut s.ratings);
         keep_ids(&mut self.watch, &mut s.watch);
         keep_ids(&mut self.heat, &mut s.heat);
@@ -753,6 +764,14 @@ impl Library {
     pub fn find(&self, path: &Path) -> Option<usize> {
         // Entries are sorted with `natural_cmp`, so a binary search finds it.
         self.entries.binary_search_by(|e| media::natural_cmp(&e.path, path)).ok()
+    }
+
+    /// Where file `i` of `old`, the list before this one, is now. By its id,
+    /// in one step. The path is compared too, as an id can go to another
+    /// file, and is searched for when it does not match.
+    pub fn moved(&self, old: &[Entry], i: usize) -> Option<usize> {
+        let was = old.get(i)?;
+        self.find_id(was.id).filter(|&k| self.entries[k].path == was.path).or_else(|| self.find(&was.path))
     }
 
     /// Index of the entry with item id `id`, if it is in the library.
@@ -1043,9 +1062,8 @@ impl Library {
             .filter(|&(_, i)| self.listed(i))
     }
 
-    /// Which files the grid shows for `scope` and `kind`, in `sort` order,
-    /// run in `dir` (None: the way each sort runs by default). A folder
-    /// shows its subfolders' files too unless `subfolders` excludes them.
+    /// `shown_matching` with nothing typed in the search box.
+    #[cfg(test)]
     pub fn shown(
         &self,
         scope: &Scope,
@@ -1053,6 +1071,22 @@ impl Library {
         kind: KindFilter,
         sort: SortBy,
         dir: Option<Dir>,
+    ) -> Vec<usize> {
+        self.shown_matching(scope, subfolders, kind, sort, dir, &crate::search::Query::default())
+    }
+
+    /// Which files the grid shows for `scope`, `kind` and `query`, in `sort`
+    /// order, run in `dir` (None: the way each sort runs by default). A
+    /// folder shows its subfolders' files too unless `subfolders` excludes
+    /// them.
+    pub fn shown_matching(
+        &self,
+        scope: &Scope,
+        subfolders: Subfolders,
+        kind: KindFilter,
+        sort: SortBy,
+        dir: Option<Dir>,
+        query: &crate::search::Query,
     ) -> Vec<usize> {
         let e = &self.entries;
         let mut shown: Vec<usize> = match scope {
@@ -1093,6 +1127,8 @@ impl Library {
             KindFilter::Photos => e[i].kind == Kind::Image,
             KindFilter::Videos => e[i].kind == Kind::Video,
         });
+        // Before the sort, which then has only what matches to put in order.
+        self.search(&mut shown, query);
         match sort {
             // Index order is natural path order; favorites stay in the
             // order they were added, and videos to continue most recent first.
@@ -1164,21 +1200,7 @@ pub(crate) mod tests {
         let mut lib = Library::default();
         lib.replace(sources.clone(), Index::build(&sources, items.clone()), vec![], vec![]);
         lib.shapes.insert(1, (300, 200));
-        let snapshot = Snapshot {
-            sources: sources.clone(),
-            index: Index::build(&sources, items),
-            favorites: vec![],
-            excluded: vec![],
-            hidden: HashSet::new(),
-            watch: HashMap::new(),
-            heat: HashMap::new(),
-            ratings: HashMap::new(),
-            taken: HashMap::new(),
-            shapes: HashMap::from([(1, (0, 0))]),
-            layouts: HashMap::new(),
-            shifts: HashMap::new(),
-            bookmarks: HashMap::new(),
-        };
+        let snapshot = Snapshot { ratings: HashMap::from([(2, 3)]), ..snapshot(&sources, items) };
         lib.apply(snapshot);
         assert_eq!(lib.shapes.get(&1), Some(&(300, 200)));
     }
@@ -1186,6 +1208,61 @@ pub(crate) mod tests {
     /// Stars, a favorite and a file hidden while the library was being read
     /// stay when the read arrives: it was taken from the database before
     /// them, and they went back off on screen until rosier started again.
+    /// A database read of `items` with nothing marked.
+    fn snapshot(sources: &[Source], items: Vec<Entry>) -> Snapshot {
+        Snapshot {
+            sources: sources.to_vec(),
+            index: Index::build(sources, items),
+            favorites: vec![],
+            excluded: vec![],
+            hidden: HashSet::new(),
+            watch: HashMap::new(),
+            heat: HashMap::new(),
+            ratings: HashMap::new(),
+            taken: HashMap::new(),
+            shapes: HashMap::new(),
+            layouts: HashMap::new(),
+            shifts: HashMap::new(),
+            bookmarks: HashMap::new(),
+        }
+    }
+
+    /// A favorite given stars keeps its place among the favorites when the
+    /// library is read again, and new ones go last in the order added.
+    #[test]
+    fn stars_do_not_move_a_favorite() {
+        let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+        let items: Vec<Entry> = (1..=5).map(|n| entry(n, &format!("/a/{n}.jpg"), Kind::Image, 1, 1)).collect();
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, items.clone()), vec![1, 2, 3], vec![]);
+        lib.set_rating(0, 5);
+        lib.toggle_favorite(4);
+        lib.toggle_favorite(3);
+        lib.toggle_favorite(1);
+        lib.apply(Snapshot { favorites: vec![1, 2, 3], ..snapshot(&sources, items) });
+        assert_eq!(lib.favorites, vec![1, 3, 5, 4]);
+    }
+
+    /// Sorting reads each file's date once, and only of what the search
+    /// matches.
+    #[test]
+    fn sorting_reads_each_date_once() {
+        let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+        let items: Vec<Entry> =
+            (0..1000).map(|n| entry(n + 1, &format!("/a/{n:04}.jpg"), Kind::Image, 1, (n * 7 % 1000) as u64)).collect();
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
+        let count = |text: &str| {
+            SORT_KEYS.set(0);
+            let query = crate::search::Query::new(text);
+            let v = lib.shown_matching(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Taken, None, &query);
+            assert!(v.is_sorted_by_key(|&i| std::cmp::Reverse(lib.entries[i].mtime)));
+            (v.len(), SORT_KEYS.get())
+        };
+        assert_eq!(count(""), (1000, 1000));
+        assert_eq!(count("099"), (11, 11), "0099 and 0990 to 0999");
+    }
+
     #[test]
     fn marks_made_while_the_library_was_read_stay_when_it_arrives() {
         let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];

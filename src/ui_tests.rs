@@ -6780,6 +6780,100 @@ fn click_across_a_rescan(h: &mut Harness, at: gpui::Point<gpui::Pixels>, gone: i
     h.settle();
 }
 
+/// Dates read from a large folder with the grid sorted by them. The grid is
+/// put in order at once, then twice a second at most and at the end, not
+/// every 256 dates.
+#[gpui::test]
+fn the_grid_is_not_sorted_again_for_every_few_dates(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let one = std::fs::read(src.join("trip/img_1.jpg")).unwrap();
+    std::fs::create_dir_all(src.join("many")).unwrap();
+    for k in 0..1500 {
+        std::fs::write(src.join(format!("many/{k:04}.jpg")), &one).unwrap();
+    }
+    let (before, started) = (h.read(|r| r.test_recomputed), Instant::now());
+    h.update(|r, cx| {
+        r.sort = crate::library::SortBy::Taken;
+        r.rescan(cx);
+    });
+    assert!(h.wait_for(|r| (r.lib.entries.len() > 1500).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.lib.without_taken().is_empty().then_some(())).is_some());
+    h.settle();
+    let sorted = h.read(|r| r.test_recomputed) - before;
+    // Once for the rescan, for the first dates and at the end.
+    let most = 3 + (started.elapsed().as_millis() / 500) as usize;
+    assert!(sorted <= most, "listed {sorted} times, {most} at most");
+    let dates: Vec<_> = h.read(|r| r.shown.iter().map(|&i| r.lib.entries[i].mtime).collect());
+    assert!(dates.is_sorted_by(|a, b| a >= b), "in order at the end");
+}
+
+/// A pane opened from a list of the whole library follows each file to its
+/// new place without searching for it by its path.
+#[gpui::test]
+fn a_rescan_moves_a_long_list_without_searching_for_each_file(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let img = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let at = h.wait_for(|r| r.lib.find(&img).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(at, cx));
+    assert!(h.wait_frame(0));
+    let compared = h.update(|r, cx| {
+        let model = r.lib.entries[at].clone();
+        let mut entries = r.lib.entries.to_vec();
+        entries.extend((0..2000).map(|k| crate::media::Entry {
+            id: 10_000 + k,
+            path: img.with_file_name(format!("z{k:04}.jpg")),
+            ..model.clone()
+        }));
+        entries.sort_by(|a, b| crate::media::natural_cmp(&a.path, &b.path));
+        r.lib.set_index(crate::library::Index::build(&r.lib.sources, entries.clone()));
+        let p = &mut r.panes[0];
+        p.items = (0..entries.len()).rev().collect();
+        p.listed = true;
+        p.pos = p.items.iter().position(|&i| entries[i].path == img).unwrap();
+        // One file at the front goes: every place moves up.
+        let index = crate::library::Index::build(&r.lib.sources, entries[1..].to_vec());
+        crate::media::COMPARES.set(0);
+        r.replace_library(|lib| lib.set_index(index), cx);
+        crate::media::COMPARES.get()
+    });
+    let (shown, order) = h.read(|r| {
+        let p = &r.panes[0];
+        (p.current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf), p.items.is_sorted_by(|a, b| a > b))
+    });
+    assert_eq!(shown, Some(img));
+    assert!(order, "in the order it had");
+    assert!(compared < 500, "{compared} paths compared for 2000 files");
+}
+
+/// Tiles resized around the pointer just as a rescan takes away a file
+/// before them: the tile under the pointer is still the one kept in place.
+#[gpui::test]
+fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.update(|r, cx| {
+        let (y, i) = (0..40)
+            .map(|k| k as f32 * 20.0)
+            .find_map(|y| r.anchor_at(crate::theme::GRID_PAD + 1.0, y).filter(|a| a.0 > 0).map(|a| (y, a.0)))
+            .expect("a second row");
+        let path = r.lib.path(i).unwrap().to_path_buf();
+        r.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
+        let left = r.lib.entries[1..].to_vec();
+        r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, left)), cx);
+        let anchor = r.resize_anchor.expect("a tile to keep in place");
+        assert_eq!((r.lib.path(anchor.0), anchor.2), (Some(path.as_path()), y));
+        // The tile itself gone: the view stays where it was scrolled.
+        r.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
+        let at = r.resize_anchor.unwrap().0;
+        let mut left = r.lib.entries.to_vec();
+        left.remove(at);
+        r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, left)), cx);
+        assert!(r.resize_anchor.is_none() && r.scroll_keep.is_some());
+    });
+}
+
 /// Two folders, one of which cannot be saved to the database. The other's
 /// new file shows, with the error, instead of staying in the database alone.
 #[gpui::test]

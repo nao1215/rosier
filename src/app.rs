@@ -262,6 +262,9 @@ pub(crate) enum Mark {
 pub struct Rosier {
     #[cfg(test)]
     pub(crate) test_prefetch_completed: usize,
+    /// How many times the grid's files were listed.
+    #[cfg(test)]
+    pub(crate) test_recomputed: usize,
     #[cfg(test)]
     pub(crate) test_decode_completed: HashMap<&'static str, usize>,
     #[cfg(test)]
@@ -334,10 +337,10 @@ pub struct Rosier {
     pub(crate) selected: Option<usize>,
     /// Tile resize keeps this entry under the pointer: (entry, where in the
     /// tile the pointer was as a fraction of its height, pointer y in the list).
-    resize_anchor: Option<(usize, f32, f32)>,
+    pub(crate) resize_anchor: Option<(usize, f32, f32)>,
     /// Where the grid was scrolled, in pixels, for a rebuild that has no
     /// tile to keep in place (the one at the top went).
-    scroll_keep: Option<f32>,
+    pub(crate) scroll_keep: Option<f32>,
     /// The sidebar's scroll position, kept while the viewer is open (the
     /// sidebar is not drawn there and would start again at the top).
     pub(crate) sidebar_scroll: gpui::ScrollHandle,
@@ -595,6 +598,8 @@ impl Rosier {
             #[cfg(test)]
             test_prefetch_completed: 0,
             #[cfg(test)]
+            test_recomputed: 0,
+            #[cfg(test)]
             test_decode_completed: HashMap::new(),
             #[cfg(test)]
             test_strip_requests: 0,
@@ -763,11 +768,6 @@ impl Rosier {
         if let Some(f) = file {
             this.restore = None;
             this.open_when_found = Some((f, 0));
-        }
-        // Folders a private drop added and a crash or a kill left before
-        // quitting forgot them (see `forget_private_sources`).
-        if let Ok(conn) = db::open(&this.db_path) {
-            let _ = db::forget_private_sources(&conn);
         }
         this.load_library(folders, cx);
         this
@@ -1123,7 +1123,7 @@ impl Rosier {
         }
         self.note_book_pages(now);
         if self.ticks.is_multiple_of(25) {
-            self.save_watch();
+            changed |= self.save_watch();
         }
         // A picture still loading is not skipped: its time starts when it shows.
         let due: Vec<usize> =
@@ -1446,13 +1446,12 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Writes the video positions noted since the last save.
     /// Gives the writer the places and watched parts not saved yet, after
     /// the stars and favorites given before them; a save that fails says
-    /// so like theirs.
-    pub(crate) fn save_watch(&mut self) {
+    /// so like theirs. Returns whether the grid lists them in a new order.
+    pub(crate) fn save_watch(&mut self) -> bool {
         if self.watch_unsaved.is_empty() && self.heat_unsaved.is_empty() {
-            return;
+            return false;
         }
         for (id, w) in std::mem::take(&mut self.watch_unsaved) {
             self.save(Mark::Watch(id, w));
@@ -1462,9 +1461,11 @@ impl Rosier {
                 self.save(Mark::Heat(id, bins.clone()));
             }
         }
-        if self.scope == Scope::Continue {
+        let listed = self.scope == Scope::Continue;
+        if listed {
             self.reshow();
         }
+        listed
     }
 
     /// Leaving the player for the library (unless picture in picture plays
@@ -1680,6 +1681,12 @@ impl Rosier {
         self.reading_taken = true;
         let path = self.db_path.clone();
         cx.spawn(async move |this, cx| {
+            // Sorted by date taken, the grid is put in order again at most
+            // twice a second and once at the end. Every 256 dates, a large
+            // folder being read sorted the whole library hundreds of times.
+            const EVERY: Duration = Duration::from_millis(500);
+            let mut sorted: Option<Instant> = None;
+            let mut unsorted = false;
             for batch in todo.chunks(256).map(<[Entry]>::to_vec) {
                 let path = path.clone();
                 let read = cx
@@ -1707,8 +1714,11 @@ impl Rosier {
                                 this.lib.taken.insert(e.id, at);
                             }
                         }
-                        if this.sort == SortBy::Taken {
+                        unsorted = true;
+                        if this.sort == SortBy::Taken && sorted.is_none_or(|t| t.elapsed() >= EVERY) {
                             this.reshow();
+                            sorted = Some(Instant::now());
+                            unsorted = false;
                         }
                         cx.notify();
                     })
@@ -1719,6 +1729,10 @@ impl Rosier {
             }
             let _ = this.update(cx, |this, cx| {
                 this.reading_taken = false;
+                if unsorted && this.sort == SortBy::Taken {
+                    this.reshow();
+                    cx.notify();
+                }
                 // Files that arrived while reading get their turn.
                 this.read_taken(cx);
             });
@@ -2022,8 +2036,12 @@ impl Rosier {
 
     /// Recomputes which files the grid shows from scope, kind and sort.
     pub(crate) fn recompute_shown(&mut self) {
-        self.shown = self.lib.shown(&self.scope, self.subfolders, self.kind, self.sort, self.sort_dir);
-        self.lib.search(&mut self.shown, &self.query);
+        #[cfg(test)]
+        {
+            self.test_recomputed += 1;
+        }
+        let (scope, subfolders) = (&self.scope, self.subfolders);
+        self.shown = self.lib.shown_matching(scope, subfolders, self.kind, self.sort, self.sort_dir, &self.query);
         self.rows_dirty = true;
     }
 

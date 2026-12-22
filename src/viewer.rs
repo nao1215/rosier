@@ -609,8 +609,7 @@ impl Rosier {
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 if let (Ok(mut r), Some(ix)) = (res, this.pane_of(generation))
                     && this.panes[ix].current().and_then(|i| this.lib.path(i)) == current.as_deref()
-                    && let Some(next) =
-                        this.panes[ix].items.iter().copied().find(|&i| this.lib.path(i) == Some(path.as_path()))
+                    && let Some(next) = this.lib.find(&path).filter(|i| this.panes[ix].items.contains(i))
                 {
                     r.entry = next;
                     let evicted = this.panes[ix].keep(r);
