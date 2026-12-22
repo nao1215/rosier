@@ -24,7 +24,7 @@ Usage: library.py <rosier (devtools build)> <work dir> <out.json> <folder>... [-
 
 Runs on the headless labwc of bench.py (BENCH_DIR holds its files).
 """
-import json, os, signal, subprocess, sys, threading, time
+import atexit, json, os, signal, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench
@@ -67,14 +67,29 @@ def main():
     except ValueError:
         results["library"] = info[-400:]
 
+    started = []
+
+    def clean_up():
+        """However the run ends: keeps what was measured and leaves nothing running."""
+        json.dump(results, open(out, "w"), indent=1)
+        for p in started:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.wait()
+        comp.kill()
+
     comp, xd, wenv = bench.start_compositor()
+    atexit.register(clean_up)
     genv = dict(env, DISPLAY=xd, XDG_RUNTIME_DIR=bench.RUNTIME)
     x = lambda *a: subprocess.run(["xdotool", *a], env=dict(os.environ, DISPLAY=xd), capture_output=True, check=True)
 
     def launch(argv):
         open(f"{work}/data/session", "w").write("scope all\nplayer 0\n")
-        return subprocess.Popen([binary, *argv], env=genv, stdout=subprocess.DEVNULL,
-                                stderr=open(f"{work}/rosier.log", "a"), start_new_session=True)
+        started.append(subprocess.Popen([binary, *argv], env=genv, stdout=subprocess.DEVNULL,
+                                        stderr=open(f"{work}/rosier.log", "a"), start_new_session=True))
+        return started[-1]
 
     def focus():
         # The window takes keys once its title bar is clicked. That bar is
@@ -136,9 +151,6 @@ def main():
                          "after_10s_mb": after and round(after), "alive": p.poll() is None}
         print(f"{name}: {results[name]}", file=sys.stderr)
         if seconds is None:
-            json.dump(results, open(out, "w"), indent=1)
-            os.killpg(p.pid, signal.SIGKILL)
-            comp.kill()
             sys.exit(f"{name} did not settle")
 
     t0 = time.monotonic()
@@ -187,9 +199,6 @@ def main():
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, signal.SIGKILL)
         os.remove(f"{work}/busy.quit")
-
-    comp.kill()
-    json.dump(results, open(out, "w"), indent=1)
 
 
 if __name__ == "__main__":
