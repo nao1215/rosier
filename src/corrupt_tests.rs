@@ -315,3 +315,75 @@ fn broken_rar_volumes_are_refused_without_a_panic_or_a_hang() {
     assert!(cases > 150, "every volume of both formats is broken each way ({cases} sets)");
     assert!(failures.is_empty(), "{} of {cases} broken sets:\n{}", failures.len(), failures.join("\n"));
 }
+
+/// Books of every other kind, broken by the same rules. Listing the pages,
+/// reading each one and making the tile end in a page or an error, without
+/// a panic (which `decoder::guard` would turn into an error) or a hang.
+#[test]
+fn broken_books_are_refused_without_a_panic_or_a_hang() {
+    use crate::book::tests::{pdf_of, sevenz_of, tar_of, zip_of};
+    let dir: PathBuf = crate::dirs::cache_root().join("corrupt-books");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = encoded(image::ImageFormat::Png);
+    let pages: Vec<(String, &[u8])> = (0..3).map(|k| (format!("{k:02}.png"), page.as_slice())).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), *d)).collect();
+    let spine: &[u8] = br#"<package><manifest><item id="b" href="01.png" media-type="image/png"/><item id="a" href="00.png" media-type="image/png"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>"#;
+    let container: &[u8] = br#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#;
+    let epub = [&[("META-INF/container.xml", container), ("c.opf", spine)][..], &files].concat();
+    let good = |name: &str, make: &dyn Fn(&Path)| {
+        let path = dir.join(name);
+        make(&path);
+        assert!(!crate::book::pages(&path).unwrap().is_empty(), "{name} opens whole");
+        (name.to_string(), std::fs::read(&path).unwrap())
+    };
+    let seeds = [
+        good("a.cbz", &|p| zip_of(p, &files)),
+        good("a.cbt", &|p| tar_of(p, &files)),
+        good("a.cb7", &|p| sevenz_of(p, &files)),
+        good("a.epub", &|p| zip_of(p, &epub)),
+        good("a.pdf", &|p| pdf_of(p, 2)),
+    ];
+    let cases: Vec<(PathBuf, Vec<u8>)> = seeds
+        .iter()
+        .flat_map(|(name, data)| {
+            let (stem, ext) = name.split_once('.').unwrap();
+            variants(data, 24).into_iter().map(move |(v, bytes)| (format!("{ext}-{stem}-{v}.{ext}"), bytes))
+        })
+        .map(|(name, bytes)| (dir.join(name), bytes))
+        .collect();
+    assert!(cases.len() > 150, "{} broken books", cases.len());
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    let failures: Vec<String> = pool.install(|| {
+        cases
+            .par_iter()
+            .enumerate()
+            .filter_map(|(i, (path, bytes))| {
+                std::fs::write(path, bytes).unwrap();
+                let started = Instant::now();
+                let said = |e: anyhow::Error| Some(format!("{e:#}")).filter(|m| m.contains("decoder panic"));
+                let mut problem = None;
+                match crate::book::pages(path) {
+                    Ok(names) => {
+                        for n in names.iter().take(10) {
+                            problem = problem.or(crate::book::read_picture_at(&path.join(n), Some(64))
+                                .map_err(anyhow::Error::from)
+                                .err()
+                                .and_then(said));
+                        }
+                    }
+                    Err(e) => problem = said(e),
+                }
+                let mut e = entry(i as i64 + 1, "", Kind::Book, bytes.len() as u64, 1);
+                e.path = path.clone();
+                problem = problem.or(thumb::make_kept(&e, thumb::SQUARE_PX, false).err().and_then(said));
+                if started.elapsed() > LIMIT {
+                    problem = Some(format!("took {:?}", started.elapsed()));
+                }
+                problem.map(|p| format!("{}: {p}", path.file_name().unwrap().display()))
+            })
+            .collect()
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failures.is_empty(), "{} of {} broken books:\n{}", failures.len(), cases.len(), failures.join("\n"));
+}

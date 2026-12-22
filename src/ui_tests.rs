@@ -1865,6 +1865,54 @@ fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
     }
 }
 
+/// A picture opened while it is still being copied in says it cannot be
+/// shown. Once the copy is done it shows, with nothing pressed.
+#[gpui::test]
+fn a_picture_opened_half_copied_shows_once_it_is_whole(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("broken.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_for(|r| r.panes[0].error.is_some().then_some(())).is_some());
+    picture(&path, 77, 55, 200);
+    h.update(|r, cx| r.rescan(cx));
+    let shown = h.wait_for(|r| {
+        let p = &r.panes[0];
+        (p.full == (77, 55) && p.frame.is_some() && p.error.is_none()).then_some(())
+    });
+    assert!(shown.is_some(), "the whole picture shows");
+}
+
+/// A video that stops playing with an error: the slideshow says so for its
+/// interval and goes on to the next file.
+#[gpui::test]
+fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let clip = h.read(|r| r.lib.sources[0].path.join("trip/a_clip.mp4"));
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4"), &clip).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| {
+        r.play_in_pane(0, i, cx);
+        let p = &mut r.panes[0];
+        assert!(p.video.is_some());
+        p.slideshow = true;
+        p.interval = Duration::from_secs(3600);
+        let playing = p.generation;
+        r.on_video(0, playing, crate::video::Msg::Failed, cx);
+        let p = &mut r.panes[0];
+        assert_eq!(p.error.as_ref().and_then(|e| e.name.as_deref()), Some("a_clip.mp4"));
+        assert!(!p.slide_due(), "the error stays for the interval");
+        p.interval = Duration::ZERO;
+        r.tick(cx);
+        assert_ne!(r.panes[0].current(), Some(i), "then the next file");
+    });
+}
+
 /// Stars and favorites given in the viewer go to the picture on screen: right
 /// after a step, while the next picture is still loading, they wait; and a
 /// slideshow's time for a picture starts when it shows.

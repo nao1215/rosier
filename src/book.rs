@@ -1564,6 +1564,22 @@ pub(crate) mod tests {
         assert!(pages(&empty).is_err());
     }
 
+    /// An EPUB inside an archive is read in its spine's order too.
+    #[test]
+    fn an_epub_inside_an_archive_follows_its_spine() {
+        let d = dir();
+        let epub = d.path().join("v1.epub");
+        let opf = br#"<package><manifest><item id="a" href="a.jpg" media-type="image/jpeg"/><item id="b" href="b.jpg" media-type="image/jpeg"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>"#;
+        let container = br#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#;
+        zip_of(&epub, &[("META-INF/container.xml", container), ("c.opf", opf), ("a.jpg", b"A"), ("b.jpg", b"B")]);
+        let p = d.path().join("set.cbz");
+        zip_of(&p, &[("0.jpg", b"0"), ("v1.epub", &std::fs::read(&epub).unwrap())]);
+        let names = pages(&p).unwrap();
+        assert_eq!(names, ["0.jpg", "v1.epub/b.jpg", "v1.epub/a.jpg"]);
+        let read: Vec<Vec<u8>> = names.iter().map(|n| read_page(&p, n, None).unwrap().into_bytes()).collect();
+        assert_eq!(read, [b"0", b"B", b"A"]);
+    }
+
     #[test]
     fn epub_pages_follow_the_spine() {
         let d = dir();
