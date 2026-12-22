@@ -1672,6 +1672,46 @@ mod tests {
         assert_eq!((p.mode(true), p.mode(false)), (PlayOrder::RepeatOne, PlayOrder::Loop));
     }
 
+    /// Shuffle in a book-like view puts the list in one random order, the
+    /// picture on screen first, and gives the list back as it was.
+    #[test]
+    fn a_random_order_starts_at_the_picture_shown_and_goes_back() {
+        let mut rng = Rng(7);
+        let list: Vec<usize> = (10..40).collect();
+        let mut p = Pane { items: list.clone(), pos: 12, ..Pane::empty() };
+        let shown = p.current();
+        p.arrange(false, &mut rng);
+        assert_eq!((p.items.clone(), p.pos), (list.clone(), 12), "in order already");
+        p.arrange(true, &mut rng);
+        assert_eq!((p.current(), p.pos), (shown, 0));
+        assert_ne!(p.items, list);
+        let mut sorted = p.items.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, list, "each once");
+        assert_eq!(p.unshuffled.as_ref(), Some(&list));
+        // Asked again, the order made stays.
+        let order = p.items.clone();
+        p.arrange(true, &mut rng);
+        assert_eq!(p.items, order);
+        // Back from further on, still on the picture shown.
+        p.pos = 5;
+        let shown = p.current();
+        p.arrange(false, &mut rng);
+        assert_eq!((p.current(), p.items.clone(), p.unshuffled.clone()), (shown, list, None));
+    }
+
+    /// Wide scans split in two make more pages on screen than in the book:
+    /// here the second of three pages is two.
+    #[test]
+    fn pages_on_screen_and_in_the_book_find_each_other() {
+        let mut p = Pane::empty();
+        assert_eq!((p.orig_page(3), p.shown_page(3)), (3, 3), "nothing split");
+        p.page_orig = vec![0, 1, 1, 2].into();
+        assert_eq!([0, 1, 2, 3].map(|k| p.orig_page(k)), [0, 1, 1, 2]);
+        assert_eq!([0, 1, 2].map(|k| p.shown_page(k)), [0, 1, 3]);
+        assert_eq!(p.shown_page(9), 3, "past the end, the last");
+    }
+
     #[test]
     fn steps_wrap_around_and_shuffle_never_repeats() {
         let mut rng = Rng(7);
