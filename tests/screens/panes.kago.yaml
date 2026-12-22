@@ -90,3 +90,26 @@ scenarios:
       - move: [30, 300]
       - wait: {delay: 400ms}
       - shot: lower-right-stretched
+
+  # Space in the empty pane plays nothing. The picture chosen for it then
+  # is still there after the five seconds of a slide, its bar on "play".
+  - name: space-in-an-empty-pane
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: right
+      - key: right
+      - key: right
+      - key: enter
+      - key: '2'
+      - wait: {delay: 400ms}
+      - key: space
+      - click: [640, 651]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [890, 200]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 5500ms}
+      - move: [640, 500]
+      - wait: {delay: 400ms}
+      - shot: nothing-started
