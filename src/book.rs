@@ -17,7 +17,7 @@ use anyhow::{Context as _, Result, bail};
 /// Pictures a page can be, besides the NETPBM formats `is_page` also takes.
 /// Formats libmpv decodes (AVIF, HEIC, JPEG XL) are left out, because it
 /// reads files and not bytes held in memory.
-const PAGE_EXTS: [&str; 8] = ["jpg", "jpeg", "png", "apng", "gif", "webp", "bmp", "tif"];
+const PAGE_EXTS: [&str; 11] = ["jpg", "jpeg", "jpe", "jfif", "png", "apng", "gif", "webp", "bmp", "tif", "tiff"];
 
 /// Pages larger than this are skipped rather than read into memory.
 const PAGE_MAX: u64 = 256 << 20;
@@ -1261,6 +1261,16 @@ pub(crate) mod tests {
             assert!(page.starts_with(&book), "{name} inside the book");
             assert_eq!(read(&page).unwrap(), data, "{name}");
         }
+    }
+
+    /// Pages saved as .tiff, .jpe or .jfif are pages too: they were left
+    /// out of the book without a word.
+    #[test]
+    fn pages_of_other_picture_extensions_are_listed() {
+        let dir = dir();
+        let book = dir.path().join("comic.cbz");
+        zip_of(&book, &[("1.jpg", b"a"), ("2.tiff", b"b"), ("3.jpe", b"c"), ("4.jfif", b"d"), ("notes.txt", b"e")]);
+        assert_eq!(pages(&book).unwrap(), ["1.jpg", "2.tiff", "3.jpe", "4.jfif"]);
     }
 
     #[test]
