@@ -1555,8 +1555,10 @@ impl Rosier {
             if still_dropped(&mut self.dropped_places, self.lib.entries.get(b).map(|e| e.id), page as f64) {
                 continue;
             }
+            self.panes[ix].from_end &= read;
+            let finished = read && !self.panes[ix].from_end;
             let last = if read { page } else { usize::MAX };
-            if let Some((id, w)) = self.lib.record_page(b, page, n, last, now) {
+            if let Some((id, w)) = self.lib.record_page(b, page, n, last, finished, now) {
                 self.watch_unsaved.insert(id, w);
             }
         }
