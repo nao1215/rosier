@@ -1243,15 +1243,36 @@ impl Rosier {
         let side = side_px.max(2);
         self.tile_play = Some(TilePlay { entry: i, _video: None, frame: None });
         cx.spawn(async move |this, cx| {
+            // A book none of whose pages can be read stops flipping: its
+            // tile keeps its cover, and the pointer no longer counts as on it.
+            let give_up = |this: &mut Self, cx: &mut Context<Self>| {
+                if this.tile_hover_seq == seq {
+                    this.tile_play = None;
+                    this.tile_hovered = None;
+                    cx.notify();
+                }
+            };
             let path = book.path.clone();
             let names = cx.background_executor().spawn(async move { crate::book::pages(&path) }).await;
-            let Ok(names) = names else { return };
-            let picks = flip_pages(names.len());
+            let picks = names.as_ref().map(|n| flip_pages(n.len())).unwrap_or_default();
+            if picks.is_empty() {
+                let _ = this.update(cx, give_up);
+                return;
+            }
+            let names = names.unwrap_or_default();
             let mut pages: Vec<Option<crate::pixels::Bgra>> = vec![None; picks.len()];
+            let mut unreadable = vec![false; picks.len()];
             for k in (0..picks.len()).cycle() {
                 let still = |this: &mut Self| this.tile_hover_seq == seq && this.tile_play.is_some();
                 if !this.update(cx, |this, _| still(this)).unwrap_or(false) {
                     return;
+                }
+                if unreadable.iter().all(|&u| u) {
+                    let _ = this.update(cx, give_up);
+                    return;
+                }
+                if unreadable[k] {
+                    continue;
                 }
                 if pages[k].is_none() {
                     let page = crate::book::page_entry(&book, &names[picks[k]]);
@@ -1262,7 +1283,10 @@ impl Rosier {
                             thumb::fit(d.image, side).ok().map(|b| thumb::on_tile(&b, side))
                         })
                         .await;
-                    let Some(made) = made else { continue };
+                    let Some(made) = made else {
+                        unreadable[k] = true;
+                        continue;
+                    };
                     pages[k] = Some(made);
                 }
                 let shown = this
@@ -1308,6 +1332,14 @@ impl Rosier {
                     && !self.thumbs.failed(i)
                     && self.shown.contains(&i)
             });
+        // A book tile under the resting pointer, before its first page
+        // shows: a shot taken then would have the still cover or the page,
+        // depending on the moment.
+        let flip_pending = self.screen == Screen::Browse
+            && self.tile_hovered.is_some_and(|i| {
+                self.lib.entries.get(i).is_some_and(|e| e.kind == Kind::Book)
+                    && !self.tile_play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some())
+            });
         [
             (self.indexing, "indexing"),
             (self.probing, "video lengths"),
@@ -1317,6 +1349,7 @@ impl Rosier {
             (self.colors_busy(), "folder colors"),
             (self.ambient_loading || backdrop, "backdrop"),
             (self.thumbs.pending > 0, "thumbnails"),
+            (flip_pending, "book flip"),
             (waiting_pane, "pane picture"),
             (self.panes.iter().any(|p| p.detail_busy || p.full_res_loading.is_some()), "full resolution"),
             // A picture decoded again at a larger size swaps in over the one
