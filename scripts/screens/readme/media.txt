@@ -49,3 +49,9 @@ cut filmstrip-strip 0.3 end
 
 anim folders.webp crop 0 0 640 800 width 480
 cut folders-menu 0.3 end
+
+anim search.webp crop 268 0 1012 800 width 800
+cut search-type 0.3 end
+
+anim book-flip.webp crop 268 44 1012 512 width 800
+cut book-flip-tiles 0.3 end

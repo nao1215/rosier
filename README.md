@@ -79,6 +79,8 @@ More from the same machine:
 | ![Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way](docs/images/library-video.webp) | ![A Pepper&Carrot episode read as one long column of pages, scrolled with the wheel](docs/images/comics-vertical.webp) |
 | Motion photos play their few seconds | A filmstrip under the pointer |
 | ![A motion photo opens: its few seconds of motion play once over the still, then it rests on the still](docs/images/motion-photo.webp) | ![Over a photo, the thumbnails around it grow under the pointer; resting on the right end slides them on into the next folders, and a click shows that photo](docs/images/filmstrip.webp) |
+| Search narrows the tiles as you type | A comic's tile flips through its pages |
+| ![Typing owl in the search box leaves only the owls, one letter at a time; typing sunset leaves the sunsets, and Esc brings every picture back](docs/images/search.webp) | ![The pointer rests on a comic's tile, which shows its pages one after another, and then on the next comic's](docs/images/book-flip.webp) |
 | Colors and a menu on sidebar folders | |
 | ![A right-click on a sidebar folder opens its menu. Color shows the colors beside it, and the folder takes the one picked. Then the library folder closes and opens with the arrow left of its icon](docs/images/folders.webp) | |
 
