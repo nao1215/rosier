@@ -272,11 +272,18 @@ pub struct Pane {
     pub scroll: f32,
     pub strip: Vec<StripPage>,
     pub strip_loading: Vec<PathBuf>,
+    /// Pages of the column that could not be read, not tried again while
+    /// this item is open.
+    pub strip_failed: Vec<PathBuf>,
     pub aspects: std::collections::HashMap<PathBuf, f32>,
     /// How much wider (or narrower) than usual the column is made, and for
     /// which book (None: the folder's pictures). Another book starts at the
     /// usual width.
-    pub strip_scale: Option<(Option<usize>, f32)>,
+    pub strip_scale: Option<(Option<PathBuf>, f32)>,
+    /// The page of this book last noted as where reading stopped, and
+    /// whether the book was read to its end and finished by then. Only a
+    /// change is noted, as another pane may have the same book open.
+    pub noted_page: Option<(usize, bool, bool)>,
     /// A slideshow in vertical scroll glides down: when it last moved, and
     /// whether it has reached the end and waits for the next beat.
     pub glided_at: Option<Instant>,
@@ -439,6 +446,8 @@ impl Pane {
             scroll: 0.0,
             strip: Vec::new(),
             strip_loading: Vec::new(),
+            strip_failed: Vec::new(),
+            noted_page: None,
             aspects: std::collections::HashMap::new(),
             strip_scale: None,
             glided_at: None,
@@ -522,6 +531,8 @@ impl Pane {
         self.drag = None;
         self.scroll = 0.0;
         self.strip_loading.clear();
+        self.strip_failed.clear();
+        self.noted_page = None;
         self.invalidate();
         self.preview_busy = false;
         #[cfg(feature = "devtools")]
@@ -891,6 +902,8 @@ impl Pane {
         }
         self.items = items;
         self.unshuffled = None;
+        // A page may have been copied in whole since.
+        self.strip_failed.clear();
         if let Some(book) = self.book.as_mut() {
             match found {
                 Some(_) => book.0 = self.items[pos],

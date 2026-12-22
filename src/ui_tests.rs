@@ -82,6 +82,7 @@ fn png(w: u32, h: u32, gray: u8) -> Vec<u8> {
 
 /// Writes a comic at `path` with `pages` named 01.png, 02.png and so on.
 fn comic(path: &Path, pages: impl Iterator<Item = Vec<u8>>) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let pages: Vec<(String, Vec<u8>)> = pages.enumerate().map(|(k, d)| (format!("{:02}.png", k + 1), d)).collect();
     let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
     crate::book::tests::zip_of(path, &files);
@@ -3585,6 +3586,196 @@ fn a_pinch_zooms_the_picture_the_column_and_the_tiles(cx: &mut TestAppContext) {
     let narrow = h.read(|r| r.strip_scale(0));
     pinch(&mut h, at, -0.01);
     assert!(h.read(|r| r.strip_scale(0)) < narrow);
+}
+
+/// Opens `name` of the library in the focused pane, through its folder.
+fn open_named(h: &mut Harness, name: &str) {
+    let i = h.wait_for(|r| r.lib.entries.iter().position(|e| e.path.ends_with(name))).unwrap();
+    let dir = h.read(|r| r.lib.entries[i].path.parent().unwrap().to_path_buf());
+    h.update(|r, cx| r.set_scope(Scope::Folder(dir), cx));
+    h.update(|r, cx| r.open(i, cx));
+    let f = h.read(|r| r.focused);
+    assert!(h.wait_frame(f), "{name}");
+}
+
+const COLUMN: crate::book::Layout = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+
+/// `2` gives the focus to the new, empty pane. Space there started its
+/// slideshow unseen, and the picture chosen next went on by itself. Mute
+/// and the speed were set unseen too.
+#[gpui::test]
+fn keys_that_play_do_nothing_in_an_empty_pane(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_0.jpg");
+    h.keys("2");
+    assert_eq!(h.read(|r| r.focused), 1);
+    let set = |r: &Rosier| {
+        let p = &r.panes[1];
+        (p.slideshow, p.paused, p.muted, p.speed, p.interval, p.shuffle, p.repeat_one, p.stop_at_end, p.lock_view)
+    };
+    let before = h.read(set);
+    h.keys("space s m > r z = .");
+    assert_eq!(h.read(set), before);
+}
+
+/// A step in a list of one picture has nowhere to go. It loaded the
+/// picture again, which lost its zoom, and a video its tracks and A-B loop.
+#[gpui::test]
+fn a_step_in_a_list_of_one_leaves_it_alone(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "late.jpg");
+    h.update(|r, _| r.panes[0].zoom = 2.0);
+    let generation = h.read(|r| r.panes[0].generation);
+    for keys in ["right", "left", "pagedown", "pageup"] {
+        h.keys(keys);
+        assert_eq!(h.read(|r| (r.panes[0].zoom, r.panes[0].generation)), (2.0, generation), "{keys}");
+    }
+    // One that failed to open is tried again.
+    h.update(|r, _| r.panes[0].error = Some(crate::viewer::cannot_open(Path::new("late.jpg"))));
+    h.keys("right");
+    assert_ne!(h.read(|r| r.panes[0].generation), generation);
+}
+
+/// The time spent in the library is not the picture's: back in the viewer
+/// a slideshow moved on at once.
+#[gpui::test]
+fn a_slideshow_counts_from_the_return_to_the_viewer(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_0.jpg");
+    let was = h.read(|r| r.panes[0].current());
+    h.keys("space escape");
+    h.update(|r, _| r.panes[0].shown_at = Instant::now() - Duration::from_secs(60));
+    h.keys("escape");
+    assert!(h.read(|r| r.screen == Screen::Split && r.panes[0].slideshow));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.panes[0].current()), was);
+    h.update(|r, _| r.panes[0].shown_at = Instant::now() - Duration::from_secs(60));
+    h.update(|r, cx| r.tick(cx));
+    assert_ne!(h.read(|r| r.panes[0].current()), was, "it still runs");
+}
+
+/// The folder the grid shows was renamed outside: the grid said "Nothing
+/// here matches", and so it did after a restart. The nearest folder still
+/// there shows instead.
+#[gpui::test]
+fn the_grid_leaves_a_folder_that_is_gone(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h._dir.0.join("Pictures").canonicalize().unwrap();
+    h.update(|r, cx| r.set_scope(Scope::Folder(src.join("trip/day2")), cx));
+    std::fs::rename(src.join("trip/day2"), src.join("trip/day3")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&src.join("trip/day3/late.jpg"))).is_some());
+    assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(src.join("trip")));
+    assert_eq!(h.read(|r| r.shown.len()), 7);
+    std::fs::remove_dir_all(src.join("trip")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&src.join("trip/day3/late.jpg")).is_none().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(src));
+}
+
+/// The note over the right pane, which `1` then moves to the front, stayed
+/// up: its timer looked for the pane by its old number.
+#[gpui::test]
+fn a_note_goes_after_its_pane_moved_to_the_front(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_0.jpg");
+    h.keys("2");
+    open_named(&mut h, "img_1.jpg");
+    assert_eq!(h.read(|r| r.focused), 1);
+    h.keys("right");
+    assert!(h.read(|r| r.panes[1].note.is_some()));
+    h.keys("1");
+    assert!(h.read(|r| r.panes[0].note.is_some()));
+    h.cx.executor().advance_clock(Duration::from_secs(2));
+    h.settle();
+    assert!(h.read(|r| r.panes[0].note.is_none()));
+}
+
+/// A file new to the library before the book moved the book's number, and
+/// the column went back to its usual width.
+#[gpui::test]
+fn a_rescan_keeps_the_width_of_a_books_column(cx: &mut TestAppContext) {
+    let dir = TempDir::new("column-width");
+    let src = dir.0.join("Pictures");
+    picture(&src.join("a/1.png"), 32, 32, 1);
+    comic(&src.join("b/vol.cbz"), (0..4).map(|k| png(60, 90, k * 40)));
+    let src = src.canonicalize().unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    open_named(&mut h, "vol.cbz");
+    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    h.settle();
+    h.update(|r, cx| r.zoom_strip(0, 0.7, cx));
+    let width = h.read(|r| r.strip_scale(0));
+    assert!(width < 1.0);
+    picture(&src.join("a/0.png"), 32, 32, 2);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&src.join("a/0.png"))).is_some());
+    assert_eq!(h.read(|r| r.strip_scale(0)), width);
+}
+
+/// One book in two panes on different pages: each tick both noted theirs,
+/// so the place changed back and forth for good. The pane turned last says
+/// where reading goes on.
+#[gpui::test]
+fn one_book_in_two_panes_is_left_at_the_page_turned_last(cx: &mut TestAppContext) {
+    let dir = TempDir::new("one-book-twice");
+    let src = dir.0.join("Pictures");
+    comic(&src.join("vol.cbz"), (0..6).map(|k| png(60, 90, k * 40)));
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let single = crate::book::Layout { vertical: false, ..COLUMN };
+    open_named(&mut h, "vol.cbz");
+    h.update(|r, cx| r.set_layout(0, Some(single), cx));
+    h.keys("2");
+    open_named(&mut h, "vol.cbz");
+    h.update(|r, cx| r.set_layout(1, Some(single), cx));
+    let page = |h: &mut Harness| {
+        h.update(|r, _| r.note_book_pages(crate::app::now_secs()));
+        assert!(!h.update(|r, _| r.note_book_pages(crate::app::now_secs())), "nothing was turned since");
+        h.read(|r| r.lib.watch.values().next().map(|w| w.position))
+    };
+    h.keys("right right");
+    assert_eq!(page(&mut h), Some(2.0));
+    h.keys("tab right");
+    assert_eq!(h.read(|r| (r.panes[0].page, r.panes[1].page)), (1, 2));
+    assert_eq!(page(&mut h), Some(1.0));
+}
+
+/// Pages that cannot be read were decoded again at every scroll, and a
+/// column of nothing else stayed black without a word.
+#[gpui::test]
+fn a_column_tries_a_broken_page_once_and_says_when_all_are(cx: &mut TestAppContext) {
+    let dir = TempDir::new("broken-column");
+    let src = dir.0.join("Pictures");
+    let bad = || b"not a picture".to_vec();
+    comic(&src.join("part.cbz"), [png(60, 90, 40), bad()].into_iter());
+    comic(&src.join("whole.cbz"), [bad(), bad()].into_iter());
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    open_named(&mut h, "part.cbz");
+    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    let idle = |r: &Rosier| (r.test_strip_requests > 0 && r.panes[0].strip_loading.is_empty()).then_some(());
+    assert!(h.wait_for(idle).is_some());
+    let asked = h.read(|r| r.test_strip_requests);
+    for _ in 0..3 {
+        h.update(|r, cx| r.fill_strip(0, cx));
+        assert!(h.wait_for(idle).is_some());
+    }
+    assert_eq!(h.read(|r| r.test_strip_requests), asked);
+    assert!(h.read(|r| r.panes[0].error.is_none()), "its first page shows");
+    let whole = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("whole.cbz"))).unwrap();
+    h.update(|r, cx| r.open(whole, cx));
+    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    assert!(h.wait_for(|r| r.panes[0].error.as_ref().map(|_| ())).is_some());
+    assert!(!h.update(|r, _| r.pane_layers(0, 800.0, 600.0).1), "the reason shows in place of the column");
+}
+
+/// The first screen has no sidebar: Ctrl+B there hid it unseen, and the
+/// library opened without it.
+#[gpui::test]
+fn the_first_screen_does_not_hide_the_sidebar(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    assert!(h.read(|r| r.screen == Screen::Onboarding && r.sidebar_visible));
+    h.keys(if cfg!(target_os = "macos") { "cmd-b" } else { "ctrl-b" });
+    assert!(h.read(|r| r.sidebar_visible));
 }
 
 /// With four panes the bar at the top lies over the upper two, and acts on

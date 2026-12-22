@@ -791,6 +791,11 @@ impl Library {
             .collect()
     }
 
+    /// Whether a file of the library lies in `dir` or below it.
+    pub fn holds_folder(&self, dir: &Path) -> bool {
+        self.dirs.keys().any(|d| d.starts_with(dir))
+    }
+
     pub fn colors_of(&self, dir: &Path) -> &[Color] {
         self.folder_colors.get(dir).map_or(&[], Vec::as_slice)
     }

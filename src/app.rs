@@ -1560,6 +1560,9 @@ impl Rosier {
             self.panes[ix].end_seen &= read;
             let finished = read && !self.panes[ix].end_seen && self.panes[ix].error.is_none();
             let last = if read { page } else { usize::MAX };
+            if self.panes[ix].noted_page.replace((page, read, finished)) == Some((page, read, finished)) {
+                continue;
+            }
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, finished, now) {
                 self.watch_unsaved.insert(id, w);
                 noted = true;
@@ -3613,6 +3616,10 @@ impl Rosier {
     pub(crate) fn go_split(&mut self, cx: &mut Context<Self>) {
         self.picking_for = None;
         self.screen = Screen::Split;
+        // The time in the library does not count for a slideshow.
+        for p in &mut self.panes {
+            p.shown_at = std::time::Instant::now();
+        }
         self.load_waiting_panes(cx);
         self.resume_videos();
         cx.notify();

@@ -1095,7 +1095,7 @@ impl Rosier {
             opacity,
         };
         let mut layers = Vec::new();
-        if let Some((_, pages)) = self.strip_visible(ix) {
+        if let Some((_, pages)) = self.strip_visible(ix).filter(|_| pane.error.is_none()) {
             for (x, y, pw, ph, image) in pages {
                 layers.push(Layer { image, rect: (x, y, pw, ph), stretch: false, detail: false, opacity: 1.0 });
             }

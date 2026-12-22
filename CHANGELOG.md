@@ -27,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Two quick presses in the details panel no longer go full screen.
 - In picture in picture, the buttons take no press while they are faded out.
 - Ctrl + wheel, a pinch and a press on the scroll bar no longer reach the tiles behind an open dialog.
+- Keys that play (Space, S, M, the speed) do nothing in an empty pane. Space there started its slideshow unseen, and the picture chosen next went on by itself.
+- A step in a list of one picture or video no longer opens it again, which lost the zoom, the chosen subtitles and the A-B loop.
+- A slideshow counts from the return to the viewer. After a while in the library it went on to the next picture at once.
+- When the folder shown in the library is renamed or deleted outside rosier, the library shows the nearest folder above it that is still there. It stayed empty, after a restart too.
+- The note over a pane ("12 / 40", "Volume 85") goes away on time when `1` keeps only that pane. It stayed up.
+- A book's column keeps its width in vertical scroll when files are added to the library before it.
+- One book open in two panes is left at the page turned last. The two kept changing the place back and forth, which drew the window five times a second.
+- In vertical scroll, a page that cannot be read is tried once, and the pane says so when there is nothing else to show.
+- Ctrl+B on the first screen no longer hides the sidebar of the library to come.
 
 
 ## [0.16.0] - 2026-12-22
