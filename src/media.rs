@@ -330,9 +330,20 @@ fn natural_prefix(a: &[u8], b: &[u8]) -> usize {
         }
         n += 8;
     }
-    if a.get(n).is_some_and(u8::is_ascii_digit) || b.get(n).is_some_and(u8::is_ascii_digit) {
-        while n > 0 && a[n - 1].is_ascii_digit() {
-            n -= 1;
+    // Not in the middle of a full-width character.
+    while n > 0 && (a[n - 1] == FULL_WIDTH || (n > 1 && a[n - 2] == FULL_WIDTH)) {
+        n -= 1;
+    }
+    let digit_at = |s: &[u8]| n < s.len() && letter(s, n).0.is_ascii_digit();
+    if digit_at(a) || digit_at(b) {
+        loop {
+            if n > 0 && a[n - 1].is_ascii_digit() {
+                n -= 1;
+            } else if n > 2 && a[n - 3] == FULL_WIDTH && letter(a, n - 3).0.is_ascii_digit() {
+                n -= 3;
+            } else {
+                break;
+            }
         }
     }
     n
@@ -343,12 +354,67 @@ std::thread_local! { pub(crate) static COMPARES: std::cell::Cell<usize> = const 
 #[cfg(test)]
 std::thread_local! { static COMPARED_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
-/// Where a byte sorts in `natural_cmp`: letters in either case together,
-/// and a separator before everything, so a folder's files come before those
-/// of a folder whose name goes on past it ("Chapter 1/" before
-/// "Chapter 1.5/"), the same with "\\" on Windows.
-fn natural_rank(c: u8) -> u8 {
-    if c == b'/' || (cfg!(windows) && c == b'\\') { 0 } else { c.to_ascii_lowercase() }
+/// The byte every full-width letter, digit and sign starts with in UTF-8.
+const FULL_WIDTH: u8 = 0xEF;
+
+/// The letter of `s` at `i` and how many bytes it takes: a full-width one
+/// ("１", "Ａ") as its ASCII letter, anything else a byte at a time.
+fn letter(s: &[u8], i: usize) -> (u8, usize) {
+    match s[i..] {
+        [FULL_WIDTH, 0xBC, c @ 0x81..=0xBF, ..] => (c - 0x60, 3),
+        [FULL_WIDTH, 0xBD, c @ 0x80..=0x9E, ..] => (c - 0x20, 3),
+        [0xE3, 0x80, 0x80, ..] => (b' ', 3),
+        [c, ..] => (c, 1),
+        [] => (0, 0),
+    }
+}
+
+/// Where the letter of `s` at `i` sorts in `natural_cmp`, and its length:
+/// letters in either case together, and a separator before everything, so a
+/// folder's files come before those of a folder whose name goes on past it
+/// ("Chapter 1/" before "Chapter 1.5/"), the same with "\\" on Windows. A
+/// full-width slash is part of a name.
+fn natural_rank(s: &[u8], i: usize) -> (u8, usize) {
+    match letter(s, i) {
+        (b'/', 1) => (0, 1),
+        (b'\\', 1) if cfg!(windows) => (0, 1),
+        (c, len) => (c.to_ascii_lowercase(), len),
+    }
+}
+
+/// The digits of `s` from `i` on, half-width or full-width: where the ones
+/// after the leading zeros start, how many those are, how many there are in
+/// all, and where they end.
+fn digit_run(s: &[u8], mut i: usize) -> (usize, usize, usize, usize) {
+    let (mut start, mut count, mut all) = (i, 0, 0);
+    while i < s.len() {
+        let (c, len) = letter(s, i);
+        if !c.is_ascii_digit() {
+            break;
+        }
+        i += len;
+        all += 1;
+        if count == 0 && c == b'0' {
+            start = i;
+        } else {
+            count += 1;
+        }
+    }
+    (start, count, all, i)
+}
+
+/// Which of two runs of `count` digits, from `i` in `a` and `j` in `b`, is
+/// the larger number.
+fn cmp_digits(a: &[u8], mut i: usize, b: &[u8], mut j: usize, count: usize) -> std::cmp::Ordering {
+    for _ in 0..count {
+        let ((x, dx), (y, dy)) = (letter(a, i), letter(b, j));
+        if x != y {
+            return x.cmp(&y);
+        }
+        i += dx;
+        j += dy;
+    }
+    std::cmp::Ordering::Equal
 }
 
 fn natural_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
@@ -359,34 +425,48 @@ fn natural_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     let (mut i, mut j) = (0, 0);
     while i < a.len() && j < b.len() {
-        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
-            let si = i;
-            while i < a.len() && a[i].is_ascii_digit() {
-                i += 1;
+        let (x, y) = (a[i], b[j]);
+        if x.is_ascii_digit() && y.is_ascii_digit() {
+            let run = |s: &[u8]| s.iter().take_while(|c| c.is_ascii_digit()).count();
+            let (end_a, end_b) = (i + run(&a[i..]), j + run(&b[j..]));
+            // A full-width digit may go on with either number.
+            if a.get(end_a) != Some(&FULL_WIDTH) && b.get(end_b) != Some(&FULL_WIDTH) {
+                // By value: drop leading zeros, then length, then digits.
+                // Ties on value fall back to the shorter run.
+                let (na, nb) = (&a[i..end_a], &b[j..end_b]);
+                let ta = &na[na.iter().take_while(|&&c| c == b'0').count()..];
+                let tb = &nb[nb.iter().take_while(|&&c| c == b'0').count()..];
+                let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb)).then_with(|| na.len().cmp(&nb.len()));
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+                (i, j) = (end_a, end_b);
+                continue;
             }
-            let sj = j;
-            while j < b.len() && b[j].is_ascii_digit() {
-                j += 1;
-            }
-            // Compare digit runs by value: drop leading zeros, then length,
-            // then digits. Ties on value fall back to the shorter run.
-            let (na, nb) = (&a[si..i], &b[sj..j]);
-            let ta = &na[na.iter().take_while(|&&c| c == b'0').count()..];
-            let tb = &nb[nb.iter().take_while(|&&c| c == b'0').count()..];
-            let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb)).then_with(|| na.len().cmp(&nb.len()));
+        } else if x == y && x < 0x80 {
+            i += 1;
+            j += 1;
+            continue;
+        }
+        let ((ca, la), (cb, lb)) = (natural_rank(a, i), natural_rank(b, j));
+        if ca.is_ascii_digit() && cb.is_ascii_digit() {
+            // As above, in either width.
+            let (si, na, all_a, end_a) = digit_run(a, i);
+            let (sj, nb, all_b, end_b) = digit_run(b, j);
+            let ord = na.cmp(&nb).then_with(|| cmp_digits(a, si, b, sj, na)).then_with(|| all_a.cmp(&all_b));
             if ord != Ordering::Equal {
                 return ord;
             }
+            (i, j) = (end_a, end_b);
+        } else if ca != cb {
+            return ca.cmp(&cb);
         } else {
-            let (ca, cb) = (natural_rank(a[i]), natural_rank(b[j]));
-            if ca != cb {
-                return ca.cmp(&cb);
-            }
-            i += 1;
-            j += 1;
+            i += la;
+            j += lb;
         }
     }
-    (a.len() - i).cmp(&(b.len() - j)).then_with(|| a.cmp(b))
+    // One name goes on past the other, or they differ only in case or width.
+    (i < a.len()).cmp(&(j < b.len())).then_with(|| a.cmp(b))
 }
 
 #[cfg(test)]
@@ -615,6 +695,57 @@ mod tests {
         assert_eq!(c("x", "x"), Equal);
         // A folder's files stay together: "a/z" sorts before "a_b/a".
         assert_eq!(c("a/z.jpg", "a/zz.jpg"), Less);
+    }
+
+    /// Full-width digits and letters, as Japanese names have them, sort with
+    /// the half-width ones: "第１０話" after "第２話" and after "第3話".
+    #[test]
+    fn full_width_numbers_compare_by_value_too() {
+        let c = |a: &str, b: &str| natural_cmp(Path::new(a), Path::new(b));
+        assert_eq!(c("第２話.cbz", "第１０話.cbz"), Less);
+        assert_eq!(c("第3話.cbz", "第１０話.cbz"), Less);
+        assert_eq!(c("第２話.cbz", "第10話.cbz"), Less);
+        assert_eq!(c("第１2話.cbz", "第1３話.cbz"), Less, "one number, in both widths");
+        assert_eq!(c("第００２話.cbz", "第１０話.cbz"), Less);
+        assert_eq!(c("Ｖｏｌ．９", "vol.10"), Less);
+        assert_eq!(c("vol.9", "ＶＯＬ．１０"), Less);
+        assert_eq!(c("作品　９", "作品 10"), Less, "the full-width space");
+        // Two names of one value are still two files.
+        assert_ne!(c("第２話", "第2話"), Equal);
+        assert_eq!(c("第２話", "第2話"), c("第2話", "第２話").reverse());
+        // A full-width slash is a letter of the name, not a folder.
+        assert_eq!(c("a/z.jpg", "a／b.jpg"), Less);
+    }
+
+    /// Any names sort one way only, however they are compared, and the
+    /// bytes skipped at the start change nothing.
+    #[test]
+    fn mixed_widths_keep_one_order() {
+        let parts = ["", "1", "１", "２", "10", "１０", "０", "a", "Ａ", "話", "　", " ", "／", "/", "ー"];
+        let mut names = Vec::new();
+        for lead in ["", "本", "p１", "pppppp", "ppppppp第"] {
+            for a in parts {
+                for b in parts {
+                    names.push(format!("{lead}{a}{b}"));
+                }
+            }
+        }
+        names.sort();
+        names.dedup();
+        let c = |a: &str, b: &str| natural_cmp(Path::new(a), Path::new(b));
+        for a in &names {
+            for b in &names {
+                let order = c(a, b);
+                assert_eq!(order, super::natural_bytes(a.as_bytes(), b.as_bytes()), "{a:?} and {b:?}");
+                assert_eq!(order, c(b, a).reverse(), "{a:?} and {b:?}");
+                assert_eq!(order == Equal, a == b, "{a:?} and {b:?}");
+            }
+        }
+        let mut sorted = names.clone();
+        sorted.sort_by(|a, b| c(a, b));
+        for (k, a) in sorted.iter().enumerate() {
+            assert!(sorted[k + 1..].iter().all(|b| c(a, b) == Less), "{a:?} before all that follow");
+        }
     }
 
     #[test]
