@@ -198,7 +198,6 @@ info-clipped = Света { $high } · Тени { $low }
 tip-prev = Назад
 tip-next = Вперёд
 tip-more = Ещё
-tip-slideshow = Слайд-шоу
 tip-fade = Плавная смена снимков в слайд-шоу (все панели)
 tip-tracks = Субтитры и звуковые дорожки
 tip-speed = Скорость воспроизведения

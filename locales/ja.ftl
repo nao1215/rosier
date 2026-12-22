@@ -194,7 +194,6 @@ info-clipped = 白飛び { $high } · 黒つぶれ { $low }
 tip-prev = 前へ
 tip-next = 次へ
 tip-more = その他
-tip-slideshow = スライドショー
 tip-fade = スライドショーで画像をふわっと切り替える（全ペイン）
 tip-tracks = 字幕と音声トラック
 tip-speed = 再生速度

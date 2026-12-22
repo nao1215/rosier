@@ -146,37 +146,25 @@ pub fn open(path: &Path) -> Result<Connection> {
 
 /// Brings a database made by an older rosier up to `SCHEMA`.
 fn migrate(conn: &Connection) -> Result<()> {
-    let has_ns: bool =
-        conn.query_row("SELECT COUNT(*) FROM pragma_table_info('item') WHERE name = 'mtime_ns'", [], |r| {
-            r.get::<_, i64>(0).map(|n| n > 0)
-        })?;
-    if !has_ns {
-        conn.execute_batch("ALTER TABLE item ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0")?;
-    }
+    add_column(conn, "item", "mtime_ns")?;
     // Whether the source's files were last seen on a device of its own (a
     // mount point), so an empty folder left there reads as a drive out.
-    let has_mounted: bool =
-        conn.query_row("SELECT COUNT(*) FROM pragma_table_info('source') WHERE name = 'mounted'", [], |r| {
-            r.get::<_, i64>(0).map(|n| n > 0)
-        })?;
-    if !has_mounted {
-        conn.execute_batch("ALTER TABLE source ADD COLUMN mounted INTEGER NOT NULL DEFAULT 0")?;
-    }
+    add_column(conn, "source", "mounted")?;
     // Folders added in private mode, forgotten when rosier quits or, after
     // a crash, at the next start.
-    let has_private: bool =
-        conn.query_row("SELECT COUNT(*) FROM pragma_table_info('source') WHERE name = 'private'", [], |r| {
-            r.get::<_, i64>(0).map(|n| n > 0)
+    add_column(conn, "source", "private")?;
+    // Books read to their end.
+    add_column(conn, "watch", "finished")
+}
+
+/// Adds the integer `column`, 0 in every row, to a `table` made without it.
+fn add_column(conn: &Connection, table: &str, column: &str) -> Result<()> {
+    let has: bool =
+        conn.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)", [table, column], |r| {
+            r.get(0)
         })?;
-    if !has_private {
-        conn.execute_batch("ALTER TABLE source ADD COLUMN private INTEGER NOT NULL DEFAULT 0")?;
-    }
-    let has_finished: bool =
-        conn.query_row("SELECT COUNT(*) FROM pragma_table_info('watch') WHERE name = 'finished'", [], |r| {
-            r.get::<_, i64>(0).map(|n| n > 0)
-        })?;
-    if !has_finished {
-        conn.execute_batch("ALTER TABLE watch ADD COLUMN finished INTEGER NOT NULL DEFAULT 0")?;
+    if !has {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"))?;
     }
     Ok(())
 }

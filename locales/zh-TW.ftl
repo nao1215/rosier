@@ -194,7 +194,6 @@ info-clipped = 高光 { $high } · 暗部 { $low }
 tip-prev = 上一個
 tip-next = 下一個
 tip-more = 更多
-tip-slideshow = 投影片
 tip-fade = 投影片播放時圖片淡入淡出（所有窗格）
 tip-tracks = 字幕與音軌
 tip-speed = 播放速度

@@ -5482,7 +5482,6 @@ dependencies = [
  "sys-locale",
  "tar",
  "turbojpeg-sys",
- "unic-langid",
  "unicode-normalization",
  "unicode-segmentation",
  "winresource",

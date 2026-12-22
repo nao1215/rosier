@@ -197,7 +197,6 @@ info-clipped = Hautes lumières { $high } · Ombres { $low }
 tip-prev = Précédent
 tip-next = Suivant
 tip-more = Plus
-tip-slideshow = Diaporama
 tip-fade = Fondu entre les images du diaporama (tous les panneaux)
 tip-tracks = Sous-titres et pistes audio
 tip-speed = Vitesse de lecture

@@ -71,6 +71,22 @@ fn picture(path: &Path, w: u32, h: u32, seed: u8) {
     img.save(path).unwrap();
 }
 
+/// A gray PNG picture, `w` by `h`.
+fn png(w: u32, h: u32, gray: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    image::RgbImage::from_pixel(w, h, image::Rgb([gray; 3]))
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    out
+}
+
+/// Writes a comic at `path` with `pages` named 01.png, 02.png and so on.
+fn comic(path: &Path, pages: impl Iterator<Item = Vec<u8>>) {
+    let pages: Vec<(String, Vec<u8>)> = pages.enumerate().map(|(k, d)| (format!("{:02}.png", k + 1), d)).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    crate::book::tests::zip_of(path, &files);
+}
+
 /// A library folder: `trip/` with JPEGs, `trip/day2/` with one, `pngs/`
 /// with PNGs, and an unreadable file at the top.
 fn library(root: &Path) -> PathBuf {
@@ -2099,17 +2115,9 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
     // Five tall pages: the cover alone, then 2-3, then 4-5.
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
-    let pages: Vec<(String, Vec<u8>)> = (1..=5).map(|k| (format!("{k:02}.png"), page(k * 40))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let page = |v: u8| png(60, 90, v);
     let path = dir.join("vol1.cbz");
-    crate::book::tests::zip_of(&path, &files);
+    comic(&path, (1..=5).map(|k| page(k * 40)));
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -2232,19 +2240,10 @@ fn a_wide_page_stands_alone_and_shift_b_moves_the_pairs(cx: &mut TestAppContext)
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let page = |w: u32| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(w, 90, image::Rgb([90, 90, 90]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
+    let page = |w: u32| png(w, 90, 90);
     // 0 | 1-2 | 3 (wide) | 4-5 | 6.
-    let pages: Vec<(String, Vec<u8>)> =
-        (1..=7).map(|k| (format!("{k:02}.png"), page(if k == 4 { 120 } else { 60 }))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
     let path = dir.join("vol.cbz");
-    crate::book::tests::zip_of(&path, &files);
+    comic(&path, (1..=7).map(|k| page(if k == 4 { 120 } else { 60 })));
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -2299,19 +2298,10 @@ fn shift_b_past_wide_pages_moves_the_next_pair_in_both_panes(cx: &mut TestAppCon
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let page = |w: u32| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(w, 90, image::Rgb([90, 90, 90]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
+    let page = |w: u32| png(w, 90, 90);
     // 0 | 1 (wide) | 2 (wide) | 3-4 | 5.
-    let pages: Vec<(String, Vec<u8>)> =
-        (1..=6).map(|k| (format!("{k:02}.png"), page(if k == 2 || k == 3 { 120 } else { 60 }))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
     let path = dir.join("vol.cbz");
-    crate::book::tests::zip_of(&path, &files);
+    comic(&path, (1..=6).map(|k| page(if k == 2 || k == 3 { 120 } else { 60 })));
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -2340,10 +2330,7 @@ fn d_marks_no_page_before_it_shows(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let mut page = Vec::new();
-    image::RgbImage::from_pixel(60, 90, image::Rgb([90, 90, 90]))
-        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
-        .unwrap();
+    let page = png(60, 90, 90);
     let names: Vec<String> = (1..=30).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
     let path = dir.join("long.cbz");
@@ -2369,10 +2356,7 @@ fn d_bookmarks_a_page_and_the_list_goes_back_to_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let mut page = Vec::new();
-    image::RgbImage::from_pixel(60, 90, image::Rgb([90, 90, 90]))
-        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
-        .unwrap();
+    let page = png(60, 90, 90);
     let names: Vec<String> = (1..=6).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
     let path = dir.join("vol.cbz");
@@ -2420,10 +2404,7 @@ fn a_broken_page_leaves_the_other_page_of_its_spread(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let mut page = Vec::new();
-    image::RgbImage::from_pixel(60, 90, image::Rgb([80, 80, 80]))
-        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
-        .unwrap();
+    let page = png(60, 90, 80);
     let files: [(&str, &[u8]); 4] =
         [("01.png", &page), ("02.png", b"not a picture"), ("03.png", &page), ("04.png", &page)];
     crate::book::tests::zip_of(&dir.join("vol.cbz"), &files);
@@ -2443,10 +2424,7 @@ fn a_broken_page_leaves_the_other_page_of_its_spread(cx: &mut TestAppContext) {
 fn an_open_book_follows_its_file_when_the_library_changes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
-    let mut page = Vec::new();
-    image::RgbImage::from_pixel(120, 60, image::Rgb([80, 80, 80]))
-        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
-        .unwrap();
+    let page = png(120, 60, 80);
     let files: [(&str, &[u8]); 3] = [("01.png", &page), ("02.png", &page), ("03.png", &page)];
     std::fs::create_dir_all(&dir).unwrap();
     crate::book::tests::zip_of(&dir.join("zz.cbz"), &files);
@@ -2505,13 +2483,7 @@ fn the_library_selects_what_the_viewer_showed_after_a_rescan(cx: &mut TestAppCon
 fn a_tall_last_page_is_read_through_only_at_its_end(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
-    let png = |w: u32, ht: u32| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(w, ht, image::Rgb([90, 90, 90]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
+    let png = |w: u32, ht: u32| png(w, ht, 90);
     let (short, tall) = (png(60, 90), png(60, 1200));
     std::fs::create_dir_all(&dir).unwrap();
     crate::book::tests::zip_of(&dir.join("t.cbz"), &[("01.png", &short), ("02.png", &short), ("03.png", &tall)]);
@@ -2543,18 +2515,11 @@ fn a_tall_last_page_is_read_through_only_at_its_end(cx: &mut TestAppContext) {
 fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
-    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let page = |v: u8| png(60, 90, v);
     std::fs::create_dir_all(&dir).unwrap();
-    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
-    crate::book::tests::zip_of(&dir.join("b.cbz"), &files);
+    for name in ["a.cbz", "b.cbz"] {
+        comic(&dir.join(name), (1..=6).map(|k| page(k * 30)));
+    }
     h.update(|r, cx| r.rescan(cx));
     let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     let b = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
@@ -2576,17 +2541,9 @@ fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
 fn a_book_taken_off_continue_watching_stays_off_until_a_page_turns(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
-    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let page = |v: u8| png(60, 90, v);
     std::fs::create_dir_all(&dir).unwrap();
-    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
+    comic(&dir.join("a.cbz"), (1..=6).map(|k| page(k * 30)));
     h.update(|r, cx| r.rescan(cx));
     let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
@@ -2609,18 +2566,11 @@ fn a_book_taken_off_continue_watching_stays_off_until_a_page_turns(cx: &mut Test
 fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
-    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let page = |v: u8| png(60, 90, v);
     std::fs::create_dir_all(&dir).unwrap();
-    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
-    crate::book::tests::zip_of(&dir.join("b.cbz"), &files);
+    for name in ["a.cbz", "b.cbz"] {
+        comic(&dir.join(name), (1..=6).map(|k| page(k * 30)));
+    }
     h.update(|r, cx| r.rescan(cx));
     let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     let b = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
@@ -2667,17 +2617,9 @@ fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
 fn home_in_a_book_moved_by_a_rescan_stays_at_the_cover(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
-    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let page = |v: u8| png(60, 90, v);
     std::fs::create_dir_all(&dir).unwrap();
-    crate::book::tests::zip_of(&dir.join("m.cbz"), &files);
+    comic(&dir.join("m.cbz"), (1..=6).map(|k| page(k * 30)));
     h.update(|r, cx| r.rescan(cx));
     let path = dir.join("m.cbz").canonicalize().unwrap();
     let b = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -2702,18 +2644,11 @@ fn home_in_a_book_moved_by_a_rescan_stays_at_the_cover(cx: &mut TestAppContext) 
 fn a_book_left_at_once_from_its_end_counts_as_read(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
-    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let page = |v: u8| png(60, 90, v);
     std::fs::create_dir_all(&dir).unwrap();
-    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
-    crate::book::tests::zip_of(&dir.join("b.cbz"), &files);
+    for name in ["a.cbz", "b.cbz"] {
+        comic(&dir.join(name), (1..=6).map(|k| page(k * 30)));
+    }
     h.update(|r, cx| r.rescan(cx));
     let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
@@ -2732,18 +2667,11 @@ fn a_book_left_at_once_from_its_end_counts_as_read(cx: &mut TestAppContext) {
 fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
-    let pages: Vec<(String, Vec<u8>)> = (1..=6).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let page = |v: u8| png(60, 90, v);
     std::fs::create_dir_all(&dir).unwrap();
-    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
-    crate::book::tests::zip_of(&dir.join("b.cbz"), &files);
+    for name in ["a.cbz", "b.cbz"] {
+        comic(&dir.join(name), (1..=6).map(|k| page(k * 30)));
+    }
     h.update(|r, cx| r.rescan(cx));
     let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     let b = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
@@ -2785,10 +2713,7 @@ fn a_book_opened_in_private_keeps_out_of_the_session_when_its_view_changes(cx: &
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let mut page = Vec::new();
-    image::RgbImage::from_pixel(60, 90, image::Rgb([80, 80, 80]))
-        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
-        .unwrap();
+    let page = png(60, 90, 80);
     let names: Vec<String> = (1..=6).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
     crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
@@ -2808,10 +2733,7 @@ fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let mut page = Vec::new();
-    image::RgbImage::from_pixel(60, 90, image::Rgb([80, 80, 80]))
-        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
-        .unwrap();
+    let page = png(60, 90, 80);
     let names: Vec<String> = (1..=12).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
     crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
@@ -2873,10 +2795,7 @@ fn a_pane_opened_in_private_mode_stays_private(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let mut page = Vec::new();
-    image::RgbImage::from_pixel(60, 90, image::Rgb([80, 80, 80]))
-        .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png)
-        .unwrap();
+    let page = png(60, 90, 80);
     let names: Vec<String> = (1..=12).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
     crate::book::tests::zip_of(&dir.join("secret.cbz"), &files);
@@ -3032,17 +2951,9 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
+    let page = |v: u8| png(60, 90, v);
     let book = |name: &str, n: u8| {
-        let pages: Vec<(String, Vec<u8>)> = (1..=n).map(|k| (format!("{k:02}.png"), page(k * 20))).collect();
-        let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
-        crate::book::tests::zip_of(&dir.join(name), &files);
+        comic(&dir.join(name), (1..=n).map(|k| page(k * 20)));
     };
     book("vol1.cbz", 2);
     book("vol2.cbz", 5);
@@ -3090,13 +3001,7 @@ fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let png = |w: u32, h: u32| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(w, h, image::Rgb([90, 90, 90]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
+    let png = |w: u32, h: u32| png(w, h, 90);
     let (tall, wide) = (png(60, 90), png(120, 90));
     let path = dir.join("w.cbz");
     crate::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &wide), ("3.png", &tall), ("4.png", &tall)]);
@@ -3133,13 +3038,7 @@ fn the_first_half_of_a_wide_last_page_keeps_the_place(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let png = |w: u32, h: u32| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(w, h, image::Rgb([90, 90, 90]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
+    let png = |w: u32, h: u32| png(w, h, 90);
     let (tall, wide) = (png(60, 90), png(120, 90));
     let path = dir.join("end.cbz");
     crate::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &tall), ("3.png", &wide)]);
@@ -3207,17 +3106,9 @@ fn the_end_of_a_book_goes_on_to_the_next_volume(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
+    let page = |v: u8| png(60, 90, v);
     let book = |name: &str, n: u8| {
-        let pages: Vec<(String, Vec<u8>)> = (1..=n).map(|k| (format!("{k:02}.png"), page(k * 20))).collect();
-        let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
-        crate::book::tests::zip_of(&dir.join(name), &files);
+        comic(&dir.join(name), (1..=n).map(|k| page(k * 20)));
     };
     // Largest first, the list puts another book between vol1 and vol2.
     book("vol1.cbz", 6);
@@ -3370,17 +3261,9 @@ fn ctrl_plus_makes_a_column_of_pages_wider(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(60, 90, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
-    let pages: Vec<(String, Vec<u8>)> = (1..=12).map(|k| (format!("{k:02}.png"), page(k * 20))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let page = |v: u8| png(60, 90, v);
     for name in ["a.cbz", "b.cbz"] {
-        crate::book::tests::zip_of(&dir.join(name), &files);
+        comic(&dir.join(name), (1..=12).map(|k| page(k * 20)));
     }
     let path = dir.join("a.cbz").canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -3435,17 +3318,9 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
     // Eight short wide pages: a few on screen at once, not all.
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(120, 60, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
-    let pages: Vec<(String, Vec<u8>)> = (1..=8).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let page = |v: u8| png(120, 60, v);
     let path = dir.join("long.cbz");
-    crate::book::tests::zip_of(&path, &files);
+    comic(&path, (1..=8).map(|k| page(k * 30)));
     picture(&dir.join("zz_after.jpg"), 40, 40, 3);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -3722,10 +3597,7 @@ fn a_pinch_zooms_the_picture_the_column_and_the_tiles(cx: &mut TestAppContext) {
 fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
-    let mut png = Vec::new();
-    image::RgbImage::from_pixel(60, 90, image::Rgb([90, 90, 90]))
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .unwrap();
+    let png = png(60, 90, 90);
     // Where the filter for books and the check on the first tile are drawn.
     // (gpui's debug_bounds is empty in a release build, which the CI tests.)
     let top = h.read(|r| r.titlebar_h);
@@ -4490,13 +4362,7 @@ fn two_pages_in_a_folder_leave_a_book_among_them_alone(cx: &mut TestAppContext) 
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/mixed");
     picture(&dir.join("a.jpg"), 40, 60, 1);
-    let page = {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(60, 90, image::Rgb([90, 90, 90]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
+    let page = png(60, 90, 90);
     let book = dir.join("b.cbz");
     crate::book::tests::zip_of(&book, &[("01.png", &page), ("02.png", &page)]);
     picture(&dir.join("c.jpg"), 40, 60, 2);
@@ -5814,17 +5680,9 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    let page = |v: u8| {
-        let mut out = Vec::new();
-        image::RgbImage::from_pixel(120, 60, image::Rgb([v, v, v]))
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
-            .unwrap();
-        out
-    };
-    let pages: Vec<(String, Vec<u8>)> = (1..=8).map(|k| (format!("{k:02}.png"), page(k * 30))).collect();
-    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let page = |v: u8| png(120, 60, v);
     let path = dir.join("long.cbz");
-    crate::book::tests::zip_of(&path, &files);
+    comic(&path, (1..=8).map(|k| page(k * 30)));
     picture(&dir.join("zz_after.jpg"), 40, 40, 3);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));

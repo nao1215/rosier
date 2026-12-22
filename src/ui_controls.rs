@@ -257,20 +257,8 @@ impl Rosier {
             // bar to drag), then off. Lit while on.
             let on = pane.ab.is_some();
             core.push(
-                div()
-                    .id(("ab", ix))
+                text_button(("ab", ix))
                     .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.ab"))))
-                    .flex_none()
-                    .h(px(28.0))
-                    .min_w(px(40.0))
-                    .px_2()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .text_sm()
-                    .hover(|s| s.bg(gpui::rgba(0xffffff30)))
                     .text_color(if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
                     .child("A-B")
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_ab(ix, cx)))
@@ -283,21 +271,9 @@ impl Rosier {
             }
             let open = self.speed_menu == Some(ix);
             sound.push(
-                div()
-                    .id(("speed", ix))
+                text_button(("speed", ix))
                     .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.speed"))))
-                    .flex_none()
-                    .h(px(28.0))
-                    .min_w(px(40.0))
-                    .px_2()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .text_sm()
                     .when(open, |d| d.bg(gpui::rgba(0xffffff26)))
-                    .hover(|s| s.bg(gpui::rgba(0xffffff30)))
                     .text_color(if pane.speed != 1.0 { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
                     .child(format!("{}×", pane.speed))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
@@ -907,6 +883,23 @@ impl Rosier {
             p.seek(f);
         }
     }
+}
+
+/// A button in the player bar that shows text: A-B, the speed.
+fn text_button(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .h(px(28.0))
+        .min_w(px(40.0))
+        .px_2()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .cursor_pointer()
+        .text_sm()
+        .hover(|s| s.bg(gpui::rgba(0xffffff30)))
 }
 
 /// Which parts of the player bar fit a pane `w` wide: the slideshow's (and
