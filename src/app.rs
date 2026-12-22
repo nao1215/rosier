@@ -770,7 +770,19 @@ impl Rosier {
             this.open_when_found = Some((f, 0));
         }
         this.load_library(folders, cx);
+        this.show_early(cx);
         this
+    }
+
+    /// Shows the picture decoded since rosier started (see `Early`) from the
+    /// first frame on, alone in its list. The rest of its folder comes with
+    /// the library. Waiting for the database and the folder's list first cost
+    /// one or two frames.
+    fn show_early(&mut self, cx: &mut Context<Self>) {
+        let Some((file, _)) = self.open_when_found.clone().filter(|_| self.early.is_some()) else { return };
+        let Some(entry) = crate::media::entry(file.clone(), || std::fs::metadata(&file).ok()) else { return };
+        let index = crate::library::Index::build(&[], crate::library::visit_entries(vec![entry]));
+        self.replace_library(|lib| lib.set_index(index), cx);
     }
 
     /// What to remember of this run (see `session`).
