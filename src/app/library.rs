@@ -217,6 +217,7 @@ impl Rosier {
                         total.missing += s.missing;
                         total.changed_ids.extend(s.changed_ids);
                         total.replaced.extend(s.replaced);
+                        total.replaced_ids.extend(s.replaced_ids);
                         total.renamed.extend(s.renamed);
                         if let Some(issue) = SourceIssue::of(&src.path, s.unreadable) {
                             issues.insert(src.id, issue);
@@ -264,6 +265,15 @@ impl Rosier {
                         for p in &total.replaced {
                             crate::turn::forget(p);
                             this.lib.bookmarks.remove(p);
+                        }
+                        // A new file under a deleted one's name may have its
+                        // id: it starts without the old one's marks.
+                        this.lib.forget_ids(&total.replaced_ids);
+                        for id in &total.replaced_ids {
+                            this.probe_failed.remove(id);
+                            this.pages_failed.remove(id);
+                            this.watch_unsaved.remove(id);
+                            this.heat_unsaved.remove(id);
                         }
                         for id in &total.changed_ids {
                             // Its thumbnails too: one rewritten within the

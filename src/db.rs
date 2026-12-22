@@ -342,6 +342,9 @@ pub struct SyncStats {
     /// Files deleted while their folder was there and made again under the
     /// same name. Their turns and bookmarks are forgotten with them.
     pub replaced: Vec<PathBuf>,
+    /// The ids of the files `replaced` dropped. SQLite may give the new
+    /// file the same id, so what is kept in memory by id is dropped too.
+    pub replaced_ids: Vec<i64>,
     /// Files renamed in case only on a folder that ignores case, from and
     /// to. Their turns and bookmarks go with them.
     pub renamed: Vec<(PathBuf, PathBuf)>,
@@ -528,6 +531,7 @@ fn sync_source_on(
                 forget_turn.execute([path_blob(&e.path)])?;
                 forget_bookmarks.execute([path_blob(&e.path)])?;
                 stats.replaced.push(e.path.clone());
+                stats.replaced_ids.push(*id);
                 found = None;
             }
             match found {
@@ -1066,6 +1070,27 @@ mod tests {
         assert!(ratings(&c).unwrap().is_empty(), "the new picture has no stars");
         assert!(turns(&c).unwrap().is_empty(), "nor the old one's turn");
         assert!(bookmarks(&c).unwrap().is_empty(), "nor its bookmarks");
+    }
+
+    /// The id of a file dropped for a new one under its name is given back,
+    /// as SQLite may give the new file that id.
+    #[test]
+    fn a_replaced_file_gives_back_its_id() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("ComfyUI_00001_.png"), b"first").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        std::fs::remove_file(folder.join("ComfyUI_00001_.png")).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        std::fs::write(folder.join("ComfyUI_00001_.png"), b"another picture").unwrap();
+        let stats = sync_source(&mut c, &src).unwrap();
+        assert_eq!(stats.replaced_ids, vec![id]);
+        // The last id freed: the new file has it again.
+        assert_eq!(present_items(&c).unwrap()[0].id, id);
     }
 
     #[test]
