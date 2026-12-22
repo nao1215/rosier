@@ -73,6 +73,31 @@ pub fn is_webp(data: &[u8]) -> bool {
     data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP"
 }
 
+/// What decoding the still WebP `data` to a long side of `min_long` holds,
+/// for the heavy gate: a lossless one decodes its whole picture before it
+/// scales, a lossy one only the rows it scales. 0 for an animated one or
+/// one libwebp cannot read (left to the decode after).
+pub fn webp_cost(data: &[u8], min_long: u32) -> u64 {
+    use libwebp_sys as w;
+    // SAFETY: libwebp reads `data` within its length into the zeroed
+    // features it fills.
+    let f = unsafe {
+        let mut f: w::WebPBitstreamFeatures = std::mem::zeroed();
+        if w::WebPGetFeatures(data.as_ptr(), data.len(), &mut f) != w::VP8StatusCode::VP8_STATUS_OK {
+            return 0;
+        }
+        f
+    };
+    if f.has_animation != 0 {
+        return 0;
+    }
+    let (fw, fh) = (f.width.max(1) as u32, f.height.max(1) as u32);
+    let out = crate::pixels::fit_size(fw, fh, min_long);
+    let px = |(w, h): (u32, u32)| u64::from(w) * u64::from(h) * 4;
+    // 1 is lossy; 0 (mixed) is taken as lossless.
+    if f.format == 1 { px(out) * 2 } else { px((fw, fh)) * 2 + px(out) }
+}
+
 /// A still WebP (None for an animated one, which the animation decoder
 /// plays), decoded by libwebp with threads and scaled down while decoding
 /// so its longer side is at least `min_long` (never enlarged): 2.8 times
