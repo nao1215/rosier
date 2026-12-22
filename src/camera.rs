@@ -118,10 +118,12 @@ fn exposure_line(
     }
     if let Some((n, d)) = time {
         let secs = n as f64 / d as f64;
-        parts.push(if secs >= 1.0 || n == 0 {
+        // 1/250 s, but 0.6 s, which no 1/n is near.
+        let below = (1.0 / secs).round();
+        parts.push(if secs >= 1.0 || n == 0 || (secs * below - 1.0).abs() > 0.05 {
             format!("{} s", trim(secs))
         } else {
-            format!("1/{} s", (1.0 / secs).round() as u64)
+            format!("1/{below} s")
         });
     }
     if let Some(iso) = iso {
@@ -141,6 +143,27 @@ fn trim(v: f64) -> String {
 
 /// Days from 1970-01-01 to the given date (proleptic Gregorian), after
 /// Howard Hinnant's `days_from_civil`.
+/// The time `t`, in seconds since 1970, as a clock here showed it, counted
+/// as [`taken`] counts a camera's.
+pub fn on_local_clock(t: i64) -> i64 {
+    let time = t as libc::time_t;
+    // SAFETY: both only read `time` and fill `tm`, whose fields are numbers
+    // and, on Unix, a pointer to a name that is not used here.
+    let tm = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        #[cfg(unix)]
+        let filled = !libc::localtime_r(&time, &mut tm).is_null();
+        #[cfg(windows)]
+        let filled = libc::localtime_s(&mut tm, &time) == 0;
+        if !filled {
+            return t;
+        }
+        tm
+    };
+    let days = days_from_civil(i64::from(tm.tm_year) + 1900, i64::from(tm.tm_mon) + 1, i64::from(tm.tm_mday));
+    days * 86_400 + i64::from(tm.tm_hour) * 3600 + i64::from(tm.tm_min) * 60 + i64::from(tm.tm_sec)
+}
+
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
@@ -186,7 +209,35 @@ pub(crate) mod tests {
         assert_eq!(exposure_line(None, Some((0, 1)), None, None).as_deref(), Some("0 s"));
         // 1/3 s rounds to a whole denominator.
         assert_eq!(exposure_line(Some((8, 1)), Some((10, 30)), None, None).as_deref(), Some("f/8 · 1/3 s"));
+        // No whole fraction is near these.
+        for (time, says) in [((3, 10), "0.3 s"), ((4, 10), "0.4 s"), ((6, 10), "0.6 s"), ((10, 13), "0.8 s")] {
+            assert_eq!(exposure_line(None, Some(time), None, None).as_deref(), Some(says));
+        }
+        for (time, says) in [((1, 2), "1/2 s"), ((10, 40), "1/4 s"), ((10, 125), "1/13 s"), ((1, 8000), "1/8000 s")] {
+            assert_eq!(exposure_line(None, Some(time), None, None).as_deref(), Some(says));
+        }
         assert_eq!(exposure_line(None, None, None, None), None);
+    }
+
+    /// A photo and a video of the same moment sort together: the photo has
+    /// the camera's clock, the video only its file time in UTC. Nine hours
+    /// lay between them in Japan.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_time_counts_as_the_camera_would_have_written_it() {
+        let dir = std::env::temp_dir().join(format!("rosier-clock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // In winter and in summer, which can differ by an hour.
+        for t in [1_704_110_400, 1_719_835_200] {
+            let out = std::process::Command::new("date")
+                .args(["-d", &format!("@{t}"), "+%Y:%m:%d %H:%M:%S"])
+                .output()
+                .unwrap();
+            let path = dir.join("photo.jpg");
+            std::fs::write(&path, jpeg_taken_at(String::from_utf8(out.stdout).unwrap().trim())).unwrap();
+            assert_eq!(taken(&path), Some(on_local_clock(t)));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
