@@ -233,6 +233,9 @@ pub const GUTTER: f32 = 8.0;
 pub const SIDEBAR_W: f32 = 240.0;
 /// How narrow and how wide the sidebar can be dragged.
 pub const SIDEBAR_MIN: f32 = 200.0;
+
+/// The info panel's width in a pane wide enough for it.
+pub const INFO_W: f32 = 260.0;
 pub const SIDEBAR_MAX: f32 = 520.0;
 /// A sidebar dragged narrower than this (past SIDEBAR_MIN) closes when let go.
 pub const SIDEBAR_CLOSE: f32 = 120.0;

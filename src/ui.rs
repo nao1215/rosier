@@ -108,6 +108,18 @@ pub fn glass_sheen(radius: f32) -> Div {
     ))
 }
 
+/// A `glass` bar that floats over the panes. A press, the wheel or a pinch on
+/// it stays on it, where it went on to the pane under the bar and gave that
+/// pane the focus. It is not occluded, as the pane and the top of the window
+/// keep their hover, which keeps the bar up.
+pub fn floating_bar(radius: f32) -> Div {
+    glass(radius)
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_scroll(|_, _, cx| cx.stop_propagation())
+        .on_pinch(|_, _, cx| cx.stop_propagation())
+        .child(glass_sheen(radius))
+}
+
 /// The dimmed layer over the whole window behind a dialog. Nothing under it
 /// hears the pointer or the wheel. The caller adds what a click on it does.
 pub fn modal_backdrop(id: &'static str) -> Stateful<Div> {

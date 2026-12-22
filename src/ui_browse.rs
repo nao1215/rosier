@@ -140,6 +140,10 @@ impl Rosier {
                         move |bounds, _, window, _| {
                             // Around the tile under the pointer: it stays put.
                             let resize = move |factor: f32, at: gpui::Point<gpui::Pixels>, app: &mut gpui::App| {
+                                // Its bounds say nothing of a dialog over it.
+                                if zoom_view.read_with(app, |this, _| this.dialog_open()).unwrap_or(true) {
+                                    return;
+                                }
                                 let _ = zoom_view.update(app, |this, cx| {
                                     this.resize_tiles(
                                         factor,
@@ -389,7 +393,7 @@ impl Rosier {
         // A press outside both panels closes the menu. Set on one panel,
         // it closed the menu before a click on the other picked a color.
         let panel = panel.id("folder-menu-panels").on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-            this.menu_closed_by(ev);
+            this.menu_closed_by(ev, "folder-menu");
             this.folder_menu = None;
             cx.notify();
         }));
@@ -869,7 +873,7 @@ impl Rosier {
                             .when(self.lang_menu, |b| b.bg(theme::raised_active()))
                             .child(icon(Icon::Languages, 16.0, theme::text_dim()))
                             .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
-                                let closed = this.click_closed_a_menu(ev);
+                                let closed = this.click_closed(ev, "lang-menu");
                                 this.lang_menu = !this.lang_menu && !closed;
                                 cx.notify();
                             })),
@@ -889,7 +893,7 @@ impl Rosier {
                     .flex()
                     .flex_col()
                     .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                        this.menu_closed_by(ev);
+                        this.menu_closed_by(ev, "lang-menu");
                         this.lang_menu = false;
                         cx.notify();
                     }))
@@ -1151,6 +1155,7 @@ impl Rosier {
                                     if phase != gpui::DispatchPhase::Bubble
                                         || ev.button != MouseButton::Left
                                         || !bounds.contains(&ev.position)
+                                        || view.read_with(app, |this, _| this.dialog_open()).unwrap_or(true)
                                     {
                                         return;
                                     }

@@ -48,10 +48,19 @@ impl Rosier {
         // Opened from the top bar: hangs below it; from the player bar: above.
         let d = if below_top_bar { d.top(px(52.0)).right(px(0.0)) } else { d.right(px(48.0)).bottom(px(PILL_H + 8.0)) };
         d.w(px(w)).p_1().flex().flex_col().on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
-            this.menu_closed_by(ev);
+            this.menu_closed_by(ev, id);
             close(this);
             cx.notify();
         }))
+    }
+
+    /// The tallest a list over pane `ix`'s player bar gets before it scrolls:
+    /// what the pane leaves room for, clear of the top bar in a pane along
+    /// the top.
+    fn list_max_h(&self, ix: usize) -> gpui::Pixels {
+        let (_, y, _, h) = self.panes[ix].rect;
+        let top = if y == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
+        px((h - 16.0 - PILL_H - 8.0 - top).clamp(96.0, 320.0))
     }
 
     /// The "…" menu of a narrow player bar: the controls the bar has no
@@ -228,6 +237,8 @@ impl Rosier {
         let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
         let current = pane.speed;
         self.menu_panel("speed-menu", ix, 120.0, false, cx, |this| this.speed_menu = None)
+            .max_h(self.list_max_h(ix))
+            .overflow_y_scroll()
             .children(pane::SPEEDS.into_iter().enumerate().map(|(k, s)| {
                 menu_row(format!("speed-{ix}-{k}").into(), format!("{s}×"), s == current).on_click(cx.listener(
                     move |this, _, _, cx| {
@@ -251,7 +262,7 @@ impl Rosier {
             |k: &'static str| div().px_2().pt_1().pb_0p5().text_xs().text_color(theme::text_faint()).child(t(k));
         let mut menu = self
             .menu_panel("track-menu", ix, 240.0, false, cx, |this| this.track_menu = None)
-            .max_h(px(320.0))
+            .max_h(self.list_max_h(ix))
             .overflow_y_scroll();
         let audio: Vec<&Track> = tracks.iter().filter(|t| t.kind == TrackKind::Audio).collect();
         if audio.len() > 1 {

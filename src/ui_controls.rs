@@ -278,7 +278,7 @@ impl Rosier {
                     .child(format!("{}×", pane.speed))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         this.bar_more = None;
-                        this.toggle_menu(ev, ix, |r| &mut r.speed_menu, cx);
+                        this.toggle_menu(ev, ix, "speed-menu", |r| &mut r.speed_menu, cx);
                     }))
                     .into_any_element(),
             );
@@ -397,7 +397,7 @@ impl Rosier {
                 toggle_btn(format!("tracks-{ix}").into(), Icon::Captions, open, Some("tip.tracks"))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         this.bar_more = None;
-                        this.toggle_menu(ev, ix, |r| &mut r.track_menu, cx);
+                        this.toggle_menu(ev, ix, "track-menu", |r| &mut r.track_menu, cx);
                     }))
                     .into_any_element(),
             );
@@ -465,7 +465,7 @@ impl Rosier {
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         this.speed_menu = None;
                         this.track_menu = None;
-                        this.toggle_menu(ev, ix, |r| &mut r.bar_more, cx);
+                        this.toggle_menu(ev, ix, "more-menu", |r| &mut r.bar_more, cx);
                     }))
                     .into_any_element(),
             );
@@ -679,11 +679,15 @@ impl Rosier {
     /// "LIVE" in the corner of a motion photo: plays its motion again.
     pub(crate) fn live_chip(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let playing = self.panes[ix].motion.is_some();
+        // Clear of the bar along the top, and of the info panel below that.
+        let top = if self.panes[ix].rect.1 == 0.0 { 52.0 + theme::GUTTER } else { 16.0 };
+        let right = if self.show_info { theme::INFO_W + 2.0 * theme::GUTTER } else { 16.0 };
         div()
             .id(("live", ix))
             .absolute()
-            .top_4()
-            .right_4()
+            .top(px(top))
+            .right(px(right))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .px_2()
             .py_1()
             .flex()
@@ -940,7 +944,8 @@ impl Rosier {
         v.push(
             tb("top-fit".into(), Icon::Fit, self.fit_menu == Some(ix), "tip.fit")
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                    this.toggle_menu(ev, ix, |r| &mut r.fit_menu, cx);
+                    this.top_more = false;
+                    this.toggle_menu(ev, ix, "fit-menu", |r| &mut r.fit_menu, cx);
                 }))
                 .into_any_element(),
         );
@@ -955,7 +960,7 @@ impl Rosier {
                 tb("top-book".into(), Icon::Book, on, "tip.book")
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         this.top_more = false;
-                        this.toggle_menu(ev, ix, |r| &mut r.book_menu, cx);
+                        this.toggle_menu(ev, ix, "book-menu", |r| &mut r.book_menu, cx);
                         if this.book_menu == Some(ix) {
                             this.make_bookmark_thumbs(ix, cx);
                         }

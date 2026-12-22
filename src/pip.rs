@@ -25,8 +25,8 @@ pub struct PipView {
     rosier: Entity<Rosier>,
     /// Pointer over the window, and when it last moved: the bar shows while
     /// both hold and hides after controls_idle(), like the main player.
-    hovered: bool,
-    moved_at: std::time::Instant,
+    pub(crate) hovered: bool,
+    pub(crate) moved_at: std::time::Instant,
     /// Takes the keys while the window has the focus.
     focus: gpui::FocusHandle,
 }
@@ -196,7 +196,6 @@ impl Render for PipView {
             .justify_center()
             .gap_1()
             .px_2()
-            .when(!show_bar, |d| d.opacity(0.0))
             .child(crate::ui::glass_sheen(20.0))
             .child(
                 round("pip-prev", Icon::Prev)
@@ -234,7 +233,6 @@ impl Render for PipView {
             .bg(gpui::rgba(0x16161ab8))
             .border_1()
             .border_color(gpui::rgba(0xffffff1f))
-            .when(!show_bar, |d| d.opacity(0.0))
             .child(round("pip-exit", Icon::Close).on_click(|_, window, _| window.remove_window()));
 
         div()
@@ -272,7 +270,12 @@ impl Render for PipView {
             .bg(gpui::black())
             .children(grid_rows)
             // No title bar: drag anywhere to move, double-click to close.
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
+            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                // gpui's test windows cannot be moved.
+                if !cfg!(test) {
+                    window.start_window_move();
+                }
+            })
             .on_click(|ev, window, _| {
                 if ev.click_count() == 2 {
                     window.remove_window();
@@ -292,8 +295,9 @@ impl Render for PipView {
                         window.start_window_resize(ResizeEdge::BottomRight);
                     }),
             )
-            .child(bar)
-            .child(close)
+            // Faded out they are not there, as the window is moved from where
+            // they were too.
+            .when(show_bar, |d| d.child(bar).child(close))
     }
 }
 

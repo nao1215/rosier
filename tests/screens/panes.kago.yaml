@@ -2,6 +2,7 @@
 # on it; an empty chosen pane (the new one) has neither, so nothing covers
 # its "Choose from library".
 version: '1'
+vars_from: displays.kago-vars.yaml
 suite:
   name: panes
 app:
@@ -53,3 +54,39 @@ scenarios:
       - move: [640, 300]
       - wait: {delay: 400ms}
       - shot: top-chosen
+
+  # Four panes: the bar at the top lies over the upper two and acts on the
+  # chosen one, here the lower right. Its fit menu stretches that picture,
+  # the others stay as they are, and the choice stays where it was.
+  - name: four-panes-fit
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: right
+      - key: right
+      - key: enter
+      - key: '4'
+      - wait: {delay: 400ms}
+      # "Choose from library" in each empty pane, then a picture.
+      - click: [960, 255]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [890, 200]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [320, 646]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [1140, 200]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [960, 646]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [390, 450]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [554, "${top} + 30"]
+      - wait: {delay: 400ms}
+      - shot: fit-menu
+      - click: [720, "${top} + 145"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # Off the bar, so no tooltip is in the shot.
+      - move: [30, 300]
+      - wait: {delay: 400ms}
+      - shot: lower-right-stretched
