@@ -1034,13 +1034,19 @@ impl Library {
             Scope::Favorites => self.favorite_entries(),
             Scope::Rated => self.rated_entries(),
             Scope::Continue => self.continue_entries(),
-            Scope::Folder(p) if subfolders == Subfolders::Included => self
-                .dirs
-                .iter()
-                .filter(|(d, _)| d.starts_with(p))
-                .flat_map(|(_, files)| files.iter().copied())
-                .filter(|&i| self.listed(i))
-                .collect(),
+            Scope::Folder(p) if subfolders == Subfolders::Included => {
+                let mut v: Vec<usize> = self
+                    .dirs
+                    .iter()
+                    .filter(|(d, _)| d.starts_with(p))
+                    .flat_map(|(_, files)| files.iter().copied())
+                    .filter(|&i| self.listed(i))
+                    .collect();
+                // In the library's order: the map of folders gives another
+                // on each rescan, and the sorts below keep ties as they come.
+                v.sort_unstable();
+                v
+            }
             Scope::Folder(p) => self.own_files(p),
             // Shown again from here: it stays in the list until it changes.
             Scope::Hidden => {
@@ -1214,6 +1220,21 @@ pub(crate) mod tests {
         let mut lib = Library::default();
         lib.replace(sources, index, vec![5, 2], Vec::new());
         lib
+    }
+
+    /// Files of the same date under a folder and its subfolders keep one
+    /// order, the library's: they came in the order of a map of folders,
+    /// another on each rescan, and the sort by date kept it.
+    #[test]
+    fn ties_under_subfolders_keep_the_library_order() {
+        let mut items: Vec<Entry> =
+            (0..8).map(|k| entry(k + 1, &format!("/p/f{k}/x.jpg"), Kind::Image, 10, 7)).collect();
+        items.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
+        let sources = vec![Source { id: 1, path: "/p".into() }];
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, items), Vec::new(), Vec::new());
+        let shown = lib.shown(&Scope::Folder("/p".into()), Subfolders::Included, KindFilter::All, SortBy::Date, None);
+        assert_eq!(shown, (0..8).collect::<Vec<_>>());
     }
 
     fn ids(lib: &Library, v: &[usize]) -> Vec<i64> {
