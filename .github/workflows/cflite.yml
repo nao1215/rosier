@@ -8,6 +8,16 @@ on:
       - src/formats.rs
       - src/icc.rs
       - src/heif.rs
+      - src/anim.rs
+      - src/crop.rs
+      - src/exif_block.rs
+      - src/jxl.rs
+      - src/meta.rs
+      - src/orient.rs
+      - src/pixels.rs
+      - src/pngscale.rs
+      - src/query.rs
+      - src/resize.rs
       - fuzz/**
       - .clusterfuzzlite/**
       - .github/workflows/cflite.yml
