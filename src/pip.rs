@@ -202,10 +202,11 @@ impl Render for PipView {
                 round("pip-prev", Icon::Prev)
                     .on_click(act(|this, ix, cx| this.advance(ix, this.screen_step(ix, false), cx))),
             )
-            .child(
-                round("pip-play", if playing { Icon::Pause } else { Icon::Play })
-                    .on_click(act(|this, ix, _| this.panes[ix].play_pause())),
-            )
+            .child(round("pip-play", if playing { Icon::Pause } else { Icon::Play }).on_click(act(|this, ix, _| {
+                if let Some(p) = this.panes.get_mut(ix) {
+                    p.play_pause();
+                }
+            })))
             .child(
                 round("pip-next", Icon::Next)
                     .on_click(act(|this, ix, cx| this.advance(ix, this.screen_step(ix, true), cx))),

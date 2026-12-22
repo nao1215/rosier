@@ -808,7 +808,8 @@ impl Rosier {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, ev: &MouseDownEvent, _, _| {
-                    let p = &mut this.panes[ix];
+                    // A pane just removed (see `set_focus`).
+                    let Some(p) = this.panes.get_mut(ix) else { return };
                     if p.can_pan() {
                         p.drag = Some((f32::from(ev.position.x), f32::from(ev.position.y)));
                         log::info!(
