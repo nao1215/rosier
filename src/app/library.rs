@@ -1,17 +1,38 @@
 //! Loading and replacing the library, including its early single-image result.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
 use super::{Rosier, Screen};
-use crate::library::{Index, Library, SourceIssue};
+use crate::library::{Index, Library, Scope, SourceIssue};
 use crate::media::Kind;
 use crate::render_images::drop_images;
 use crate::{db, i18n, watch};
 
 impl Rosier {
+    /// The grid goes from a folder renamed or deleted outside to the
+    /// nearest one above it that is still there. It stayed on "Nothing here
+    /// matches" otherwise, after a restart too.
+    fn leave_gone_folder(&mut self) {
+        let Scope::Folder(dir) = &self.scope else { return };
+        // While the library is being read its list is not whole yet.
+        if !self.loaded || self.lib.holds_folder(dir) {
+            return;
+        }
+        // The library's own folder stays, empty or not.
+        let Some(source) = self.lib.sources.iter().find(|s| dir.starts_with(&s.path)) else { return };
+        let there = |d: &&Path| *d == source.path || self.lib.holds_folder(d);
+        if let Some(to) = dir.ancestors().find(there).map(PathBuf::from)
+            && to != *dir
+        {
+            self.scope = Scope::Folder(to);
+            self.lib.lingering.clear();
+            self.selected = None;
+        }
+    }
+
     /// Registers `add` as sources, shows the indexed files right away, then
     /// rescans every source in the background.
     pub(super) fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -523,6 +544,7 @@ impl Rosier {
                 self.prefetch(ix, cx);
             }
         }
+        self.leave_gone_folder();
         self.recompute_shown();
         // Every file the viewer showed went and nothing took its place (its
         // folder is empty now): the library, not a pane loading forever.

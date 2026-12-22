@@ -211,7 +211,8 @@ impl Rosier {
             self.toggle_private(cx);
             return;
         }
-        if key == "b" && shortcut(mods) {
+        // The first screen has no sidebar to hide.
+        if key == "b" && shortcut(mods) && self.screen != Screen::Onboarding {
             self.sidebar_visible = !self.sidebar_visible;
             self.side_cursor = None;
             cx.notify();
@@ -238,6 +239,15 @@ impl Rosier {
             return;
         }
         let f = self.focused;
+        // An empty pane plays nothing: what these set went unseen and held
+        // for the picture chosen next.
+        let plays = matches!(
+            key,
+            "space" | "s" | "m" | "r" | "z" | "=" | "+" | "-" | "<" | ">" | "," | "." | "backspace" | "[" | "]"
+        );
+        if self.screen == Screen::Split && plays && self.panes[f].current().is_none() {
+            return;
+        }
         match (self.screen, key) {
             (Screen::Browse, "right" | "l") => self.step_selection(1),
             (Screen::Browse, "left" | "h") => self.step_selection(-1),

@@ -1263,9 +1263,8 @@ impl Rosier {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(POSITION_NOTE).await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(p) = this.panes.get_mut(ix)
-                    && p.note.is_some_and(|(shown, _, _)| shown == at)
-                {
+                // Found by its note: the pane may have moved (see `set_split`).
+                if let Some(p) = this.panes.iter_mut().find(|p| p.note.is_some_and(|(shown, _, _)| shown == at)) {
                     p.note = None;
                     cx.notify();
                 }
@@ -1367,6 +1366,10 @@ impl Rosier {
         if p.items.is_empty() {
             return;
         }
+        // The only item, by hand: nowhere to go. Loaded again it lost its
+        // zoom, and a video its tracks and A-B loop. One that failed to
+        // open is tried again, and a slideshow plays its one video again.
+        let stays = p.items.len() == 1 && p.book.is_none() && !p.auto_step && p.error.is_none();
         // Vertical scroll moves most of a pane down or up; past either end,
         // the next or previous item.
         if let Some((_, n)) = self.strip_at(ix) {
@@ -1376,6 +1379,9 @@ impl Rosier {
             // Moved, even if only up to the end: stay there; already at the
             // end: on to the next item.
             if !self.scroll_strip(ix, delta as f32 * h * 0.85, cx) || at(&self.panes[ix]) != before {
+                return;
+            }
+            if stays {
                 return;
             }
             let p = &mut self.panes[ix];
@@ -1388,6 +1394,9 @@ impl Rosier {
                 (false, false) => p.pos = n - 1,
             }
             self.load_current(ix, cx);
+            return;
+        }
+        if stays {
             return;
         }
         let p = &mut self.panes[ix];
@@ -2035,8 +2044,8 @@ impl Rosier {
     /// How much wider than usual pane `ix`'s column is (1: as usual).
     pub(crate) fn strip_scale(&self, ix: usize) -> f32 {
         let p = &self.panes[ix];
-        match p.strip_scale {
-            Some((key, s)) if key == p.book.as_ref().map(|b| b.0) => s,
+        match &p.strip_scale {
+            Some((book, s)) if book.as_deref() == p.book.as_ref().and_then(|b| self.lib.path(b.0)) => *s,
             _ => 1.0,
         }
     }
@@ -2052,7 +2061,7 @@ impl Rosier {
         let max = Self::strip_max(w, cw);
         let now = self.strip_scale(ix).clamp(crate::strip::MIN_SCALE, max);
         let to = (now * factor).clamp(crate::strip::MIN_SCALE, max);
-        let key = self.panes[ix].book.as_ref().map(|b| b.0);
+        let key = self.panes[ix].book.as_ref().and_then(|b| self.lib.path(b.0)).map(PathBuf::from);
         self.panes[ix].strip_scale = Some((key, to));
         if (to - now).abs() < 1e-4 {
             return;
@@ -2291,6 +2300,7 @@ impl Rosier {
             if e.kind != Kind::Image
                 || p.strip.iter().any(|s| s.path == e.path && sharp(s))
                 || p.strip_loading.contains(&e.path)
+                || p.strip_failed.contains(&e.path)
             {
                 continue;
             }
@@ -2331,7 +2341,17 @@ impl Rosier {
                     };
                     let p = &mut this.panes[ix];
                     p.strip_loading.retain(|q| *q != path);
-                    let Ok(page) = res else { return };
+                    let Ok(page) = res else {
+                        p.strip_failed.push(path.clone());
+                        // Nothing to show around here: the pane says why
+                        // it is black, until a page further on is read.
+                        if p.strip.is_empty() && p.strip_loading.is_empty() {
+                            p.error = Some(cannot_open(&path));
+                            cx.notify();
+                        }
+                        return;
+                    };
+                    p.error = None;
                     p.aspects.insert(path, page.full.1 as f32 / page.full.0.max(1) as f32);
                     if this.strip_at(ix).is_none() {
                         drop_images(vec![page.image], cx);
