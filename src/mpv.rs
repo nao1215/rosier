@@ -40,6 +40,14 @@ struct MpvRenderParam {
     data: *mut c_void,
 }
 
+/// How long a grab waits for a file to open in the helper; the caller
+/// waits longer (see `helper::deadline`), so this one's error comes back.
+pub(crate) const GRAB_WAIT: Duration = Duration::from_secs(15);
+
+/// How long reading a video's length waits for it in the helper (see
+/// `GRAB_WAIT`).
+pub(crate) const PROBE_WAIT: Duration = Duration::from_secs(10);
+
 const PARAM_INVALID: c_int = 0;
 const PARAM_API_TYPE: c_int = 1;
 const PARAM_SW_SIZE: c_int = 17;
@@ -680,7 +688,7 @@ fn grab_once(
         }
     }
     p.load_file(path)?;
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + GRAB_WAIT;
     // Wait until the paused player has sought to `start`: a frame ready
     // before that is from the beginning of the file.
     loop {
@@ -768,7 +776,7 @@ fn probe_duration_inner(path: &std::path::Path) -> Result<f64> {
     let p =
         Player::new(&[("pause", "yes"), ("audio", "no"), ("sid", "no"), ("hwdec", "no"), ("vd-lavc-threads", "1")])?;
     p.load_file(path)?;
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + PROBE_WAIT;
     while Instant::now() < deadline {
         if let Some(d) = p.get_f64("duration").filter(|d| *d > 0.0) {
             return Ok(d);
