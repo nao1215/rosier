@@ -238,6 +238,9 @@ impl Rosier {
             .iter()
             .map(|&(k, i)| {
                 let side = size(k);
+                // By file, as on the grid's tiles: a rescan can land between
+                // the drawing and the click.
+                let file: std::rc::Rc<std::path::Path> = self.lib.entries[i].path.as_path().into();
                 let x = centre_x(k) - side / 2.0;
                 let thumb = self.thumbs.get(i).map(|image| {
                     let sz = image.size(0);
@@ -263,6 +266,11 @@ impl Rosier {
                     .when(k != cur, |d| d.opacity(0.85))
                     .children(thumb)
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        let Some(i) = this.lib.find(&file) else { return };
+                        // `k` first: a list may hold a file twice.
+                        let items = &this.panes[ix].items;
+                        let at = if items.get(k) == Some(&i) { Some(k) } else { items.iter().position(|&n| n == i) };
+                        let Some(k) = at else { return };
                         if this.panes[ix].pos != k {
                             // A jump by the user, like a key: shown at once, no fade.
                             this.panes[ix].jump(k);
