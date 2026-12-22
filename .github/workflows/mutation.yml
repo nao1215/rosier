@@ -73,6 +73,7 @@ jobs:
               *) return "${status}" ;;
             esac
           }
+          mkdir -p mutants
           mutate --shard "${{ matrix.shard }}/8" -o mutants/first -- --bin rosier -- \
             library:: pane:: session:: anim:: grid:: thumbcache:: media:: orient::
           missed="$(python3 scripts/mutation_score.py mutants/first/mutants.out --missed-regex)"

@@ -463,6 +463,25 @@ mod tests {
         assert_eq!(l.span(0), (0.0, 300.0));
     }
 
+    /// A row takes one more picture only when squeezing it in changes the
+    /// tiles less than stretching the row without it does. Each tile has a
+    /// gap that does not stretch, which decides here.
+    #[test]
+    fn a_row_takes_one_more_only_when_that_changes_it_less() {
+        let rows = |width| justify(3, &[0, 1, 2], |_| 1.0, width, 100.0, 8.0).rows;
+        assert_eq!(rows(245.0), vec![vec![0, 1], vec![2]]);
+        assert_eq!(rows(246.0), vec![vec![0, 1, 2]]);
+        // A width between two pixels: the row ends on the one inside.
+        let l = justify(3, &[0, 1, 2], |_| 1.0, 244.6, 100.0, 8.0);
+        assert_eq!(l.span(1).0 + l.span(1).1, 244.0);
+        // Narrower than a gap, a tile keeps a pixel.
+        let l = justify(2, &[0, 1], |_| 1.0, 5.0, 100.0, 8.0);
+        assert_eq!(slots(&l)[0], [(0.0, 9.0)]);
+        // A long strip gets a third of the height, no less.
+        let l = justify(1, &[0], |_| 0.01, 900.0, 100.0, 8.0);
+        assert!((l.span(0).1 - (92.0 / 3.0 + 8.0)).abs() < 1.0, "{:?}", l.span(0));
+    }
+
     #[test]
     fn square_rows_follow_a_new_pitch() {
         let mut l = build(4, &[0, 1, 2, 3], 2, 100.0);
