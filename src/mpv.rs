@@ -659,7 +659,10 @@ fn grab_once(
         .map(<[u8]>::to_vec);
     let as_stored = match icc {
         Some(_) => ",format=primaries=bt.709:gamma=bt.1886",
-        None if is_heif && tone.is_none() => ",format=gamma=bt.1886",
+        // Another curve (linear, gamma 2.8) is mpv's to convert.
+        None if is_heif && tone.is_none() && heif_meta.as_ref().is_none_or(|h| h.usual_curve()) => {
+            ",format=gamma=bt.1886"
+        }
         None => "",
     };
     let with_tone = |vf: &str| format!("{}{as_stored}", with_tone(vf)).trim_start_matches(',').to_string();

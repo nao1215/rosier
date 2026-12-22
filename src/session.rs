@@ -64,7 +64,16 @@ pub fn write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     // One of its own for each rosier: two may run on one library, and with
     // the same name one moved the other's half-written file into place.
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    let moved = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path));
+    let write = || {
+        use std::io::Write as _;
+        let mut new = std::fs::File::options();
+        new.write(true).create(true).truncate(true);
+        // For this user alone: it names the files last opened.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+        new.open(&tmp)?.write_all(text.as_bytes())
+    };
+    let moved = write().and_then(|()| std::fs::rename(&tmp, path));
     if moved.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -473,6 +482,11 @@ mod tests {
         super::write(&path, "scope favorites\n").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "scope favorites\n");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing beside it");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
         // Another rosier's file being written is left alone.
         let other = path.with_extension("tmp");
         std::fs::write(&other, "sco").unwrap();

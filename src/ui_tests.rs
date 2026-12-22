@@ -6922,6 +6922,86 @@ fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut Te
     });
 }
 
+/// "Add folder" in private mode, on a folder around the library's own. It is
+/// added for good, as outside private mode, and the library's files keep
+/// their stars after a restart.
+#[gpui::test]
+fn a_folder_picked_in_private_mode_around_the_library_keeps_its_stars(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let photo = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.set_rating(i, 5, cx));
+    let parent = h.read(|r| r.lib.sources[0].path.parent().unwrap().to_path_buf());
+    h.update(|r, cx| {
+        r.toggle_private(cx);
+        r.folders_picked(vec![parent.clone()], cx);
+    });
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.sources[0].path == parent).then_some(())).is_some());
+    let db = h.read(|r| r.db_path.clone());
+    // What a next start does.
+    let c = crate::db::open(&db).unwrap();
+    crate::db::forget_private_sources(&c).unwrap();
+    drop(c);
+    let mut h = h.restart(cx);
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).expect("the photo is still there");
+    assert_eq!(h.read(|r| r.lib.rating(i)), 5);
+}
+
+/// A folder another rosier on the same library shows in private mode is not
+/// listed here, at the start or after a rescan.
+#[gpui::test]
+fn a_folder_private_in_another_rosier_is_not_shown(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let secret = h._dir.0.join("Secret");
+    picture(&secret.join("s.png"), 20, 20, 1);
+    let file = secret.canonicalize().unwrap().join("s.png");
+    let db = h.read(|r| r.db_path.clone());
+    let mut c = crate::db::open(&db).unwrap();
+    crate::db::add_source_in(&c, &secret, true).unwrap();
+    let src = crate::db::sources(&c).unwrap().into_iter().find(|s| file.starts_with(&s.path)).unwrap();
+    crate::db::sync_source(&mut c, &src).unwrap();
+    let new = h.read(|r| r.lib.sources[0].path.join("trip/new.jpg"));
+    picture(&new, 20, 20, 2);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&new)).is_some());
+    let seen = |r: &Rosier| (r.lib.sources.len(), r.lib.find(&file).is_some());
+    assert_eq!(h.read(seen), (1, false), "after a rescan");
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.find(&new).is_some()).then_some(())).is_some());
+    assert_eq!(h.read(seen), (1, false), "at the start");
+    // Added here outside private mode, it is the library's.
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
+    assert!(h.wait_for(|r| r.lib.find(&file)).is_some());
+}
+
+/// The bookmarks of a book opened in private mode are drawn in its menu and
+/// leave no picture in the cache.
+#[gpui::test]
+fn bookmarks_made_in_private_mode_leave_no_thumbnail(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("private-marks.cbz"));
+    let page = {
+        let b = crate::pixels::Bgra { width: 40, height: 60, pixels: vec![90; 40 * 60 * 4] };
+        crate::turbo::encode(&b, 90).unwrap()
+    };
+    crate::book::tests::zip_of(&path, &[("0.jpg", &page), ("1.jpg", &page)]);
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| {
+        r.toggle_private(cx);
+        r.open(i, cx);
+    });
+    assert!(h.wait_frame(0));
+    let marks = std::collections::BTreeSet::from([0]);
+    h.update(|r, cx| {
+        r.lib.bookmarks.insert(path.clone(), marks.into_iter().collect());
+        r.make_bookmark_thumbs(0, cx);
+    });
+    assert!(h.wait_for(|r| r.bookmark_thumbs.values().any(Option::is_some).then_some(())).is_some(), "it is drawn");
+    let entry = h.read(|r| crate::book::page_entry(&r.lib.entries[r.lib.find(&path).unwrap()], "0.jpg"));
+    assert!(crate::thumb::cached(&entry, 96).is_none(), "and not kept");
+}
+
 /// Two folders, one of which cannot be saved to the database. The other's
 /// new file shows, with the error, instead of staying in the database alone.
 #[gpui::test]

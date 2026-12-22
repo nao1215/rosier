@@ -1647,9 +1647,12 @@ impl Rosier {
             return;
         }
         self.bookmark_thumbs.insert(entry.path.clone(), None);
+        // In private mode the picture stays in memory.
+        let keep = !self.private && !self.panes[ix].opened_private;
         cx.spawn(async move |this, cx| {
             let work = entry.clone();
-            let made = cx.background_executor().spawn(async move { crate::thumb::make(&work, 96).ok() }).await;
+            let made =
+                cx.background_executor().spawn(async move { crate::thumb::make_kept(&work, 96, keep).ok() }).await;
             let image = made.and_then(crate::render_images::to_render_image);
             let _ = this.update(cx, |this, cx| {
                 this.bookmark_thumbs.insert(entry.path, image);

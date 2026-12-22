@@ -803,10 +803,15 @@ impl Library {
 
     /// Where file `i` of `old`, the list before this one, is now. By its id,
     /// in one step. The path is compared too, as an id can go to another
-    /// file, and is searched for when it does not match.
+    /// file, and is searched for when it does not match. A file renamed in
+    /// case only (Photo.jpg to PHOTO.jpg) kept its id.
     pub fn moved(&self, old: &[Entry], i: usize) -> Option<usize> {
         let was = old.get(i)?;
-        self.find_id(was.id).filter(|&k| self.entries[k].path == was.path).or_else(|| self.find(&was.path))
+        let same_id = self.find_id(was.id);
+        same_id.filter(|&k| self.entries[k].path == was.path).or_else(|| self.find(&was.path)).or_else(|| {
+            let fold = |p: &Path| p.to_string_lossy().to_lowercase();
+            same_id.filter(|&k| fold(&self.entries[k].path) == fold(&was.path))
+        })
     }
 
     /// Index of the entry with item id `id`, if it is in the library.
@@ -1334,6 +1339,19 @@ pub(crate) mod tests {
         lib.touched.insert(-1);
         lib.apply(Snapshot { favorites: vec![1, 2, 3], ..snapshot(&sources, items) });
         assert_eq!(lib.favorites, vec![1, 3, 5, 4, -1]);
+    }
+
+    /// Photo.jpg renamed PHOTO.jpg kept its id, and is the same file. Another
+    /// file under the id is not.
+    #[test]
+    fn a_file_renamed_in_case_only_is_followed() {
+        let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+        let old = vec![entry(1, "/a/Photo.jpg", Kind::Image, 1, 1), entry(2, "/a/z.jpg", Kind::Image, 1, 1)];
+        let mut lib = Library::default();
+        let now = vec![entry(2, "/a/0.jpg", Kind::Image, 1, 1), entry(1, "/a/PHOTO.jpg", Kind::Image, 1, 1)];
+        lib.replace(sources.clone(), Index::build(&sources, now), vec![], vec![]);
+        assert_eq!(lib.moved(&old, 0), Some(1));
+        assert_eq!(lib.moved(&old, 1), None);
     }
 
     /// Sorting reads each file's date once, and only of what the search

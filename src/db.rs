@@ -295,6 +295,11 @@ pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()
         }
         return Ok(());
     }
+    // Not a private folder around one of the library's: it would take that
+    // one's files over, and forgetting it would forget their stars.
+    if private && existing.iter().any(|s| s.path.starts_with(&path) && !is_private(&tx, s.id)) {
+        return Ok(());
+    }
     tx.execute(
         "INSERT INTO source (path, added, private) VALUES (?1, ?2, ?3)",
         params![path_blob(&path), now(), private as i64],
@@ -307,6 +312,19 @@ pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()
     }
     tx.commit()?;
     Ok(())
+}
+
+fn is_private(conn: &Connection, source: i64) -> bool {
+    conn.query_row("SELECT private FROM source WHERE id = ?1", [source], |r| r.get::<_, i64>(0)).is_ok_and(|p| p != 0)
+}
+
+/// The folders another rosier on this database added in private mode: those
+/// marked so and not among `own`. They are shown in that one alone. Shown
+/// here too, their thumbnails and names were kept.
+pub fn private_elsewhere(conn: &Connection, own: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut st = conn.prepare("SELECT path FROM source WHERE private != 0")?;
+    let all = st.query_map([], |r| Ok(blob_path(r.get(0)?)))?.collect::<Result<Vec<_>, _>>()?;
+    Ok(all.into_iter().filter(|p| !own.contains(p)).collect())
 }
 
 /// Every file that the last scans found, sorted by path.
@@ -483,6 +501,13 @@ fn sync_source_on(
     // rosier on the same library (opened twice) can add the same new file
     // between a read and the writes, which then failed on the duplicate.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    // Taken out of the library meanwhile, by another rosier. Its id may be
+    // another folder's by now, whose files are not these.
+    let still: Option<Vec<u8>> =
+        tx.query_row("SELECT path FROM source WHERE id = ?1", [src.id], |r| r.get(0)).optional()?;
+    if still.is_none_or(|p| p != path_blob(&src.path)) {
+        return Ok(SyncStats::default());
+    }
     // Not there at all (a drive taken out): its files keep their marks
     // for when it is back, edited elsewhere or not. A mount point the drive
     // left empty (/mnt/nas, WSL's /mnt/d) is a folder still: its files were
@@ -812,10 +837,10 @@ pub fn shapes(conn: &Connection) -> Result<HashMap<i64, (u32, u32)>> {
 }
 
 /// True in SQL while item `?1` is still the version read, given as its size
-/// (`?2`), mtime (`?3`) and nanoseconds (`?4`); `Entry::same_version` says
-/// the same of two entries.
+/// (`?2`), mtime (`?3`), nanoseconds (`?4`) and path (`?5`), as an id can go
+/// to another file. `Entry::same_version` says the same of two entries.
 const STILL_THAT_FILE: &str = "EXISTS (SELECT 1 FROM item WHERE id = ?1 AND size = ?2 AND mtime = ?3 \
-     AND (mtime_ns = ?4 OR mtime_ns = 0 OR ?4 = 0))";
+     AND (mtime_ns = ?4 OR mtime_ns = 0 OR ?4 = 0) AND path = ?5)";
 
 /// Keeps the width and height of the picture `read`, as it was when they
 /// were read, while the item is still that file. A scan may have found it
@@ -823,10 +848,18 @@ const STILL_THAT_FILE: &str = "EXISTS (SELECT 1 FROM item WHERE id = ?1 AND size
 pub fn set_shape_if_unchanged(conn: &Connection, read: &Entry, wh: (u32, u32)) -> Result<bool> {
     let n = conn
         .prepare_cached(&format!(
-            "INSERT INTO shape (item_id, w, h) SELECT ?1, ?5, ?6 WHERE {STILL_THAT_FILE} \
+            "INSERT INTO shape (item_id, w, h) SELECT ?1, ?6, ?7 WHERE {STILL_THAT_FILE} \
              ON CONFLICT(item_id) DO UPDATE SET w = excluded.w, h = excluded.h"
         ))?
-        .execute(params![read.id, read.size as i64, read.mtime as i64, read.mtime_ns, wh.0, wh.1])?;
+        .execute(params![
+            read.id,
+            read.size as i64,
+            read.mtime as i64,
+            read.mtime_ns,
+            path_blob(&read.path),
+            wh.0,
+            wh.1
+        ])?;
     Ok(n > 0)
 }
 
@@ -834,10 +867,10 @@ pub fn set_shape_if_unchanged(conn: &Connection, read: &Entry, wh: (u32, u32)) -
 pub fn set_taken_if_unchanged(conn: &Connection, read: &Entry, at: i64) -> Result<bool> {
     let n = conn
         .prepare_cached(&format!(
-            "INSERT INTO taken (item_id, at) SELECT ?1, ?5 WHERE {STILL_THAT_FILE} \
+            "INSERT INTO taken (item_id, at) SELECT ?1, ?6 WHERE {STILL_THAT_FILE} \
              ON CONFLICT(item_id) DO UPDATE SET at = excluded.at"
         ))?
-        .execute(params![read.id, read.size as i64, read.mtime as i64, read.mtime_ns, at])?;
+        .execute(params![read.id, read.size as i64, read.mtime as i64, read.mtime_ns, path_blob(&read.path), at])?;
     Ok(n > 0)
 }
 
@@ -845,10 +878,17 @@ pub fn set_taken_if_unchanged(conn: &Connection, read: &Entry, at: i64) -> Resul
 pub fn set_duration_if_unchanged(conn: &Connection, read: &Entry, duration: f64) -> Result<bool> {
     let n = conn
         .prepare_cached(&format!(
-            "INSERT INTO watch (item_id, duration) SELECT ?1, ?5 WHERE {STILL_THAT_FILE} \
+            "INSERT INTO watch (item_id, duration) SELECT ?1, ?6 WHERE {STILL_THAT_FILE} \
              ON CONFLICT(item_id) DO UPDATE SET duration = excluded.duration"
         ))?
-        .execute(params![read.id, read.size as i64, read.mtime as i64, read.mtime_ns, duration])?;
+        .execute(params![
+            read.id,
+            read.size as i64,
+            read.mtime as i64,
+            read.mtime_ns,
+            path_blob(&read.path),
+            duration
+        ])?;
     Ok(n > 0)
 }
 
@@ -963,21 +1003,23 @@ pub fn forget_private_sources(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Forgets the private source at `path`, and what is kept by path under it
-/// (turns, a book's bookmarks, view and pages set alone). A folder removed
-/// by hand keeps those for when it is added again; one looked at in private
-/// mode leaves nothing.
+/// Forgets the private source stored as `path`, and what is kept by path for
+/// it and under it (turns, a book's bookmarks, view and pages set alone). A
+/// folder removed by hand keeps those for when it is added again; one looked
+/// at in private mode leaves nothing. A folder that is the library's by now
+/// (added in another rosier, or a folder around it was) stays as it is.
 pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
-    let path = crate::media::canonical_or_original(path);
     // Together with the source: the next start finds what is left to forget
     // by the source's row alone.
     all_or_nothing(conn, || {
-        forget_source(conn, &path)?;
-        let inside = path.join("");
+        if sources(conn)?.iter().any(|s| path.starts_with(&s.path) && !is_private(conn, s.id)) {
+            return Ok(());
+        }
+        forget_source(conn, path)?;
         for table in ["turn", "bookmark", "book_layout", "book_shift"] {
             conn.execute(
-                &format!("DELETE FROM {table} WHERE substr(path, 1, length(?1)) = ?1"),
-                params![path_blob(&inside)],
+                &format!("DELETE FROM {table} WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2"),
+                params![path_blob(path), path_blob(&path.join(""))],
             )?;
         }
         Ok(())
@@ -1568,6 +1610,83 @@ mod tests {
         assert_eq!(sources(&c).unwrap().len(), 1);
     }
 
+    /// A private folder around one of the library's: the library's own files
+    /// and their stars outlive it.
+    #[test]
+    fn a_private_folder_around_the_librarys_takes_nothing_with_it() {
+        let (d, mut c) = tmpdb();
+        let trip = d.0.join("photos/trip");
+        std::fs::create_dir_all(&trip).unwrap();
+        std::fs::write(trip.join("a.jpg"), b"x").unwrap();
+        add_source(&c, &trip).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_rating(&c, id, 5).unwrap();
+        add_source_in(&c, &d.0.join("photos"), true).unwrap();
+        forget_private_sources(&c).unwrap();
+        assert_eq!(sources(&c).unwrap().iter().map(|s| s.id).collect::<Vec<_>>(), vec![src.id]);
+        assert_eq!(ratings(&c).unwrap().get(&id), Some(&5));
+    }
+
+    /// One rosier quits after another made its private folder the library's.
+    #[test]
+    fn a_private_folder_made_the_librarys_elsewhere_stays() {
+        let (d, c) = tmpdb();
+        let folder = d.0.join("secret");
+        std::fs::create_dir_all(&folder).unwrap();
+        let stored = crate::media::canonical_or_original(&folder);
+        add_source_in(&c, &folder, true).unwrap();
+        assert_eq!(private_elsewhere(&c, &[]).unwrap(), vec![stored.clone()]);
+        assert!(private_elsewhere(&c, std::slice::from_ref(&stored)).unwrap().is_empty());
+        add_source(&c, &folder).unwrap();
+        assert!(private_elsewhere(&c, &[]).unwrap().is_empty());
+        forget_private_source(&c, &stored).unwrap();
+        assert_eq!(sources(&c).unwrap().len(), 1);
+    }
+
+    /// The view set for the folder itself goes too, and not that of a folder
+    /// whose name only starts the same.
+    #[test]
+    fn a_private_folder_leaves_no_view_of_its_own() {
+        let (d, c) = tmpdb();
+        let folder = d.0.join("secret");
+        std::fs::create_dir_all(&folder).unwrap();
+        add_source_in(&c, &folder, true).unwrap();
+        let stored = crate::media::canonical_or_original(&folder);
+        let beside = stored.with_file_name("secrets");
+        for p in [&stored, &stored.join("a.cbz"), &beside] {
+            set_layout(&c, p, Some(1)).unwrap();
+        }
+        forget_private_sources(&c).unwrap();
+        assert_eq!(layouts(&c).unwrap().into_keys().collect::<Vec<_>>(), vec![beside]);
+    }
+
+    /// A folder taken out while it was scanned, and another added under its
+    /// id: what the scan found is not written to that one.
+    #[test]
+    fn a_scan_is_not_written_to_the_folder_that_took_the_id() {
+        let (d, mut c) = tmpdb();
+        let (a, b) = (d.0.join("a"), d.0.join("b"));
+        for f in [&a, &b] {
+            std::fs::create_dir_all(f).unwrap();
+        }
+        std::fs::write(a.join("a.jpg"), b"x").unwrap();
+        add_source(&c, &a).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        let (db, other) = (d.0.join("t.db"), b.clone());
+        AFTER_SCAN.with(|h| {
+            h.set(Some(Box::new(move || {
+                let c = open(&db).unwrap();
+                remove_source(&c, 1).unwrap();
+                add_source(&c, &other).unwrap();
+            })))
+        });
+        assert!(sync_source(&mut c, &src).unwrap().is_empty());
+        assert_eq!(sources(&c).unwrap()[0].id, src.id, "the id is used again");
+        assert!(present_items(&c).unwrap().is_empty());
+    }
+
     /// Forgetting a private folder that fails halfway is tried again at the
     /// next start, which finds the folder by its row.
     #[test]
@@ -1604,6 +1723,11 @@ mod tests {
         assert!(!set_taken_if_unchanged(&c, &before, 1).unwrap());
         assert!(!set_duration_if_unchanged(&c, &before, 1.0).unwrap());
         assert!(shapes(&c).unwrap().is_empty() && taken(&c).unwrap().is_empty() && watch(&c).unwrap().is_empty());
+        // Another file under the id, of the same size and time.
+        let other = Entry { path: folder.join("b.jpg"), ..now.clone() };
+        assert!(!set_shape_if_unchanged(&c, &other, (1, 1)).unwrap());
+        assert!(!set_taken_if_unchanged(&c, &other, 1).unwrap());
+        assert!(!set_duration_if_unchanged(&c, &other, 1.0).unwrap());
         // The file as it is, and one whose nanoseconds are not known.
         for read in [now.clone(), Entry { mtime_ns: 0, ..now }] {
             assert!(set_shape_if_unchanged(&c, &read, (2, 2)).unwrap());
