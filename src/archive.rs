@@ -294,9 +294,14 @@ impl Archive {
                     // cores.
                     let threads = if whole { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
                     reader.set_thread_count(threads as u32);
+                    // The pages decoded before are decoded again with the
+                    // rest: let them go first rather than hold both.
+                    if whole {
+                        *solid = None;
+                    }
                     let mut got = std::collections::HashMap::new();
                     let mut past = None;
-                    reader.for_each_entries(|e, r| {
+                    reader.for_each_entries_with_decision(|e, r| {
                         if !e.is_directory {
                             let mut data = Vec::with_capacity(e.size as usize);
                             r.read_to_end(&mut data)?;
@@ -307,7 +312,13 @@ impl Archive {
                             }
                             got.insert(e.name.clone(), data);
                         }
-                        Ok(whole || past.is_none_or(|n| n < SOLID_AHEAD))
+                        // Stop, not only skip the rest of this block: a 7z
+                        // of several blocks would go on to the next one.
+                        Ok(if whole || past.is_none_or(|n| n < SOLID_AHEAD) {
+                            sevenz_rust2::EntryDecision::Continue
+                        } else {
+                            sevenz_rust2::EntryDecision::Stop
+                        })
                     })?;
                     let all = got.len() == count;
                     *solid = Some((got, all));
@@ -565,6 +576,30 @@ mod tests {
         assert_eq!(decoded(&a), (1 + SOLID_AHEAD, false), "a tile's page comes from the first pass");
         assert_eq!(a.read("09.jpg", u64::MAX).unwrap(), pages[9].1);
         assert_eq!(decoded(&a), (10, true), "a page past them decodes the whole book");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A 7z of two solid blocks: the first read stops in the first block and
+    /// does not go on to decode the second.
+    #[test]
+    fn a_first_read_of_a_two_block_7z_stops_in_the_first_block() {
+        let dir = std::env::temp_dir().join(format!("rosier-twoblock7z-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("two.cb7");
+        let pages: Vec<(String, Vec<u8>)> =
+            (0..20).map(|k| (format!("{k:02}.jpg"), (0..4000).map(|i| (i * 7 + k) as u8).collect())).collect();
+        let mut w = sevenz_rust2::ArchiveWriter::create(&path).unwrap();
+        for block in pages.chunks(10) {
+            let entries = block.iter().map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n)).collect();
+            let readers = block.iter().map(|(_, d)| sevenz_rust2::SourceReader::new(d.as_slice())).collect();
+            w.push_archive_entries(entries, readers).unwrap();
+        }
+        w.finish().unwrap();
+        let mut a = Archive::open(&path).unwrap();
+        assert_eq!(a.read("00.jpg", u64::MAX).unwrap(), pages[0].1);
+        let Inner::SevenZ { solid: Some((got, all)), .. } = &a.0 else { panic!("a solid 7z") };
+        assert!(!all && !got.contains_key("10.jpg"), "the second block is left: {:?}", got.keys());
+        assert_eq!(a.read("15.jpg", u64::MAX).unwrap(), pages[15].1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
