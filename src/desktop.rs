@@ -48,10 +48,16 @@ fn packaged() -> bool {
 /// this binary.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn program() -> std::io::Result<PathBuf> {
-    match std::env::var_os("APPIMAGE") {
-        Some(p) if !p.is_empty() => Ok(PathBuf::from(p)),
-        _ => std::env::current_exe(),
-    }
+    let exe = std::env::current_exe()?;
+    Ok(started_by(exe, std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR")))
+}
+
+/// `program` for the binary `exe`. The variables are also there when another
+/// program's AppImage started this rosier, which then is not in its mount.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn started_by(exe: PathBuf, image: Option<std::ffi::OsString>, mount: Option<std::ffi::OsString>) -> PathBuf {
+    let ours = mount.is_some_and(|m| !m.is_empty() && exe.starts_with(m));
+    image.filter(|p| ours && !p.is_empty()).map_or(exe, PathBuf::from)
 }
 
 /// Adds rosier to the app menu (or Start menu) for this user.
@@ -628,6 +634,20 @@ mod open_with_tests {
             values.iter().all(|(k, n, _)| !(k.starts_with(r"Software\Classes\.") && n.is_empty())),
             "an extension's default value is the user's choice"
         );
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[test]
+    fn the_menu_entry_starts_rosiers_own_appimage_alone() {
+        let some = |s: &str| Some(std::ffi::OsString::from(s));
+        let inside = PathBuf::from("/tmp/.mount_rosier/usr/bin/rosier");
+        assert_eq!(
+            started_by(inside, some("/home/u/rosier.AppImage"), some("/tmp/.mount_rosier")),
+            Path::new("/home/u/rosier.AppImage")
+        );
+        let plain = PathBuf::from("/home/u/bin/rosier");
+        assert_eq!(started_by(plain.clone(), some("/home/u/Files.AppImage"), some("/tmp/.mount_Files")), plain);
+        assert_eq!(started_by(plain.clone(), None, None), plain);
     }
 
     #[test]

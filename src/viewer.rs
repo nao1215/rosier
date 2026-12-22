@@ -104,10 +104,11 @@ impl Rosier {
         }
         let path = entry.path.clone();
         let generation = p.generation;
+        let keep = !self.private && !p.opened_private;
         cx.spawn(async move |this, cx| {
             let clip = cx
                 .background_executor()
-                .spawn(async move { crate::motion::find(&path).and_then(|c| crate::motion::playable(&path, &c)) })
+                .spawn(async move { crate::motion::find(&path).and_then(|c| crate::motion::playable(&path, &c, keep)) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.

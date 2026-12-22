@@ -7002,6 +7002,80 @@ fn bookmarks_made_in_private_mode_leave_no_thumbnail(cx: &mut TestAppContext) {
     assert!(crate::thumb::cached(&entry, 96).is_none(), "and not kept");
 }
 
+/// A motion photo opened in private mode leaves no copy of its video in the
+/// cache.
+#[gpui::test]
+fn a_motion_photo_opened_in_private_mode_leaves_no_video(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let mp4 = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4")).unwrap();
+    let path = h.read(|r| r.lib.sources[0].path.join("PXL_private.MP.jpg"));
+    std::fs::write(&path, crate::motion::tests::pixel_motion_photo(&mp4)).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| {
+        r.toggle_private(cx);
+        r.open(i, cx);
+    });
+    assert!(h.wait_frame(0));
+    h.settle();
+    let clip = crate::motion::find(&path).unwrap();
+    assert_eq!(crate::motion::playable(&path, &clip, false), None, "no copy was made");
+    crate::motion::playable(&path, &clip, true).expect("one is made outside private mode");
+}
+
+/// Menus left open as what they belong to goes: the keys work all the same.
+#[gpui::test]
+fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    // The top bar's "…" in a window made wide, and menus of the viewer once
+    // the library shows.
+    h.update(|r, cx| {
+        r.top_more = true;
+        cx.notify();
+    });
+    h.settle();
+    assert!(!h.read(|r| r.menu_open()), "the window is not narrow");
+    h.update(|r, cx| {
+        r.bar_more = Some(0);
+        r.fit_menu = Some(0);
+        r.go_browse(None, cx);
+    });
+    h.settle();
+    assert!(!h.read(|r| r.menu_open()));
+    // The bar's "…" over a video that ends.
+    h.update(|r, cx| {
+        r.go_split(cx);
+        r.bar_more = Some(0);
+        r.vol_open = Some(0);
+        r.slider_held = Some("vol-0".into());
+        let playing = r.panes[0].generation;
+        r.on_video(0, playing, crate::video::Msg::Ended, cx);
+        assert!(r.bar_more.is_none() && r.vol_open.is_none() && r.slider_held.is_none());
+    });
+}
+
+/// A slider held in a pane that goes (1 pressed while dragging) lets go at
+/// the next move, and what is still sent to the pane does nothing.
+#[gpui::test]
+fn a_slider_held_in_a_pane_that_goes_lets_go(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.slider_held = Some("seek-1".into());
+        r.set_split(1, cx);
+        r.seek_pane(1, 0.5);
+        r.seek_pane_by(1, 5.0);
+    });
+    h.settle();
+    h.cx.simulate_mouse_move(point(px(300.0), px(300.0)), None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.slider_held.is_none()));
+}
+
 /// Two folders, one of which cannot be saved to the database. The other's
 /// new file shows, with the error, instead of staying in the database alone.
 #[gpui::test]

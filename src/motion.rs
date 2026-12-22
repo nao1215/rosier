@@ -170,8 +170,9 @@ fn is_mp4_at(f: &mut std::fs::File, at: u64) -> bool {
 }
 
 /// A file mpv can play for `clip` of the picture at `path`: the companion
-/// itself, or the embedded part copied once into the cache.
-pub fn playable(path: &Path, clip: &Clip) -> Option<PathBuf> {
+/// itself, or the embedded part copied once into the cache. Not `keep`
+/// (private mode), only a copy already there: none is left behind.
+pub fn playable(path: &Path, clip: &Clip, keep: bool) -> Option<PathBuf> {
     match clip {
         Clip::File(p) => Some(p.clone()),
         Clip::Embedded { start, len } => {
@@ -182,6 +183,9 @@ pub fn playable(path: &Path, clip: &Clip) -> Option<PathBuf> {
             let dir = crate::dirs::cache_root().join("motion");
             let out = dir.join(format!("{:016x}.mp4", h.finish()));
             if !out.is_file() {
+                if !keep {
+                    return None;
+                }
                 std::fs::create_dir_all(&dir).ok()?;
                 let mut f = std::fs::File::open(path).ok()?;
                 f.seek(SeekFrom::Start(*start)).ok()?;
@@ -255,7 +259,7 @@ pub(crate) mod tests {
         std::fs::write(&samsung, &sam).unwrap();
         assert_eq!(find(&samsung), Some(Clip::Embedded { start: sstart, len: mp4.len() as u64 }));
         // The embedded video is copied out once, byte for byte.
-        let out = playable(&pixel, &find(&pixel).unwrap()).unwrap();
+        let out = playable(&pixel, &find(&pixel).unwrap(), true).unwrap();
         assert_eq!(std::fs::read(&out).unwrap(), mp4);
         // iPhone: a MOV of the same name beside the still.
         let still = dir.join("IMG_0001.JPG");

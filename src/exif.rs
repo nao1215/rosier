@@ -64,7 +64,58 @@ fn read_with(path: &Path, lenient: bool) -> Option<exif::Exif> {
         return partial(reader.read_raw(jpeg_exif(&mut r)?));
     }
     r.rewind().ok()?;
-    partial(reader.read_from_container(&mut r))
+    // Chunk by chunk: the reader below takes a file whole, which for every
+    // PNG and WebP of a library read tens of GB to find they have no date.
+    match chunked_exif(&mut r) {
+        Some(found) => partial(reader.read_raw(found?)),
+        None => {
+            r.rewind().ok()?;
+            partial(reader.read_from_container(&mut r))
+        }
+    }
+}
+
+/// The Exif block of the PNG or WebP `r` is at the start of, if it has one.
+/// The pixels are skipped, not read. None for another format.
+fn chunked_exif(r: &mut (impl Read + Seek)) -> Option<Option<Vec<u8>>> {
+    let mut head = [0; 12];
+    r.read_exact(&mut head).ok()?;
+    let png = head.starts_with(b"\x89PNG\r\n\x1a\n");
+    if !png && !(head.starts_with(b"RIFF") && head.ends_with(b"WEBP")) {
+        return None;
+    }
+    if png {
+        r.seek(std::io::SeekFrom::Start(8)).ok()?;
+    }
+    let mut next = || -> Option<Option<Vec<u8>>> {
+        let mut h = [0; 8];
+        r.read_exact(&mut h).ok()?;
+        // PNG says the length (big-endian) and then the name, and has a
+        // checksum after the data. WebP has the name first, and an even length.
+        let (name, len, after) = if png {
+            (&h[4..], u32::from_be_bytes([h[0], h[1], h[2], h[3]]), 4)
+        } else {
+            let len = u32::from_le_bytes([h[4], h[5], h[6], h[7]]);
+            (&h[..4], len, i64::from(len & 1))
+        };
+        if matches!(name, b"eXIf" | b"EXIF") {
+            let mut data = Vec::new();
+            r.by_ref().take(u64::from(len)).read_to_end(&mut data).ok()?;
+            if data.starts_with(b"Exif\0\0") {
+                data.drain(..6);
+            }
+            return Some(Some(data));
+        }
+        r.seek(std::io::SeekFrom::Current(i64::from(len) + after)).ok()?;
+        Some(None)
+    };
+    Some(loop {
+        match next() {
+            Some(Some(found)) => break Some(found),
+            Some(None) => {}
+            None => break None,
+        }
+    })
 }
 
 /// The Exif block (after "Exif\0\0") of the JPEG `r` is at the start of,
@@ -433,5 +484,64 @@ pub(crate) mod tests {
         assert_eq!(exif(&moved), None);
         assert_eq!(exif(&with[..app1 + 10]), None, "cut short");
         assert_eq!(exif(&[0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x01]), None, "length below 2");
+    }
+
+    /// A PNG's and a WebP's date is found without reading their pixels.
+    #[test]
+    fn a_png_or_webp_is_searched_without_reading_its_pixels() {
+        struct Counted(std::io::Cursor<Vec<u8>>, usize);
+        impl Read for Counted {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let n = self.0.read(buf)?;
+                self.1 += n;
+                Ok(n)
+            }
+        }
+        impl Seek for Counted {
+            fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+                self.0.seek(to)
+            }
+        }
+        let png = |chunks: &[(&[u8; 4], Vec<u8>)]| {
+            let mut d = b"\x89PNG\r\n\x1a\n".to_vec();
+            for (name, data) in chunks {
+                d.extend_from_slice(&(data.len() as u32).to_be_bytes());
+                d.extend_from_slice(*name);
+                d.extend_from_slice(data);
+                d.extend_from_slice(&[0; 4]);
+            }
+            d
+        };
+        let webp = |chunks: &[(&[u8; 4], Vec<u8>)]| {
+            let mut d = b"RIFF\0\0\0\0WEBP".to_vec();
+            for (name, data) in chunks {
+                d.extend_from_slice(*name);
+                d.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                d.extend_from_slice(data);
+                d.resize(d.len().next_multiple_of(2), 0);
+            }
+            d
+        };
+        let pixels = || vec![7u8; (4 << 20) + 1];
+        for (data, want) in [
+            (
+                png(&[
+                    (b"IHDR", vec![0; 13]),
+                    (b"IDAT", pixels()),
+                    (b"eXIf", b"II*\0date".to_vec()),
+                    (b"IEND", vec![]),
+                ]),
+                true,
+            ),
+            (png(&[(b"IHDR", vec![0; 13]), (b"IDAT", pixels()), (b"IEND", vec![])]), false),
+            (webp(&[(b"VP8 ", pixels()), (b"EXIF", b"Exif\0\0II*\0date".to_vec())]), true),
+            (webp(&[(b"VP8 ", pixels())]), false),
+        ] {
+            let mut r = Counted(std::io::Cursor::new(data), 0);
+            let found = chunked_exif(&mut r).expect("a format it knows");
+            assert_eq!(found, want.then(|| b"II*\0date".to_vec()));
+            assert!(r.1 < 200, "{} bytes read", r.1);
+        }
+        assert_eq!(chunked_exif(&mut std::io::Cursor::new(b"II*\0 a TIFF of its own".to_vec())), None);
     }
 }

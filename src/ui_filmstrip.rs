@@ -268,7 +268,7 @@ impl Rosier {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let Some(i) = this.lib.find(&file) else { return };
                         // `k` first: a list may hold a file twice.
-                        let items = &this.panes[ix].items;
+                        let Some(items) = this.panes.get(ix).map(|p| &p.items) else { return };
                         let at = if items.get(k) == Some(&i) { Some(k) } else { items.iter().position(|&n| n == i) };
                         let Some(k) = at else { return };
                         if this.panes[ix].pos != k {

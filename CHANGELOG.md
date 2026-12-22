@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Video thumbnails are made 20% faster and each video helper holds 10 to 20 MB less, because rosier no longer starts mpv's built-in scripts, which it never used.
 - Sorting by date taken and searching are faster in a large library. A sort looks each date up once, and only for the files the search matches. While the dates of a new folder are read, the grid is sorted again at most twice a second, where it was after every 256 files.
 - A rescan holds the window up less. A pane opened from a long list follows its files without searching for each path, and the thumbnails of edited files are deleted in the background.
+- Reading the date taken of a PNG or WebP skips its pixels. Every one was read whole when a folder was added.
 
 ### Fixed
 
@@ -76,8 +77,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A click on a tile or a filmstrip picture just as a rescan finishes acts on the file you clicked. Before, it could open, hide or mark the file next to it.
 - A Photoshop file with a saved selection shows whole. The selection was taken for transparency, so parts of the picture were missing. A Photoshop file's color profile (Display P3, Adobe RGB) is now used too.
 - HEIC and AVIF pictures show their own colors. Their shadows came out too light (30 of 255 as 41), and a Display P3 photo, as iPhones take them, looked dull when only its color profile said so. Their thumbnails are made once more.
-- Private mode leaves less behind. The pictures in the list of a book's bookmarks are no longer written to the thumbnail cache, the page view set for a folder dropped in private mode is forgotten with it, and a second rosier on the same library does not list that folder.
+- Private mode leaves less behind. The pictures in the list of a book's bookmarks and the video inside a motion photo are no longer written to the cache (such a photo shows as a still in private mode), the page view set for a folder dropped in private mode is forgotten with it, and a second rosier on the same library does not list that folder.
 - A picture renamed in case only (Photo.jpg to PHOTO.jpg) while it is open stays open. Before, the pane went on to another file.
+- A menu left open while its button went away (a video ending, full screen, leaving the viewer) no longer keeps the keys until Esc is pressed.
+- Pressing 1 while dragging the seek bar or the volume of the second pane no longer closes rosier.
+- A key that turns something on and off, such as F11 or P, acts once when it is held down.
+- A picture with a very long made-up ComfyUI graph in it no longer closes rosier.
+- On Linux, a rosier started from another program's AppImage adds itself to the app menu, where it added that program.
 - When one library folder cannot be saved during a rescan, the new files of the others show, with the error. Before, they stayed out of the library until rosier was started again.
 - A length, size or date read from a file just before another program wrote over it within the same second is no longer kept for the new file.
 - Taking a large folder out of the library no longer reads every favorite once per file in it.
