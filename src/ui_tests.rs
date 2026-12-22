@@ -3587,6 +3587,428 @@ fn a_pinch_zooms_the_picture_the_column_and_the_tiles(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.strip_scale(0)) < narrow);
 }
 
+/// With four panes the bar at the top lies over the upper two, and acts on
+/// the focused one. A press on its fit button went on to the pane under it,
+/// which took the focus, so the lower panes could never be set.
+#[gpui::test]
+fn the_top_bar_acts_on_the_focused_pane_whichever_it_lies_over(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.set_split(4, cx));
+    let shown = h.read(|r| r.shown.clone());
+    for ix in 0..4 {
+        h.update(|r, cx| r.play_in_pane(ix, shown[ix + 1], cx));
+    }
+    let width = h.cx.update(|window, _| f32::from(window.viewport_size().width));
+    let y = h.read(|r| r.titlebar_h) + 30.0;
+    for ix in 0..4 {
+        h.cx.simulate_mouse_move(point(px(width / 2.0), px(y)), None, Modifiers::none());
+        // The fit button is the second of the bar, after the layout. Left of
+        // the bar a click is on the pane there, so the focus is set each time.
+        let opens = (0..60).map(|k| width / 2.0 - 240.0 + 8.0 * k as f32).find(|x| {
+            h.update(|r, cx| {
+                r.set_focus(ix);
+                cx.notify();
+            });
+            h.cx.simulate_click(point(px(*x), px(y)), Modifiers::none());
+            h.settle();
+            h.read(|r| r.fit_menu.is_some())
+        });
+        assert!(opens.is_some(), "pane {ix}: the fit button");
+        assert_eq!(h.read(|r| (r.focused, r.fit_menu)), (ix, Some(ix)), "the press stays on the bar");
+        // The wheel over it does not step the pane under it either.
+        let before: Vec<_> = h.read(|r| r.panes.iter().map(|p| p.current()).collect());
+        h.cx.simulate_event(gpui::ScrollEvent {
+            position: point(px(opens.unwrap()), px(y)),
+            delta: gpui::ScrollDelta::Lines(point(0.0, -3.0)),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        });
+        assert_eq!(h.read(|r| r.panes.iter().map(|p| p.current()).collect::<Vec<_>>()), before);
+        assert_eq!(h.read(|r| r.focused), ix, "the wheel stays on the bar");
+        h.update(|r, cx| {
+            r.fit_menu = None;
+            r.show_info = false;
+            cx.notify();
+        });
+        // The details button at the right end lies over the second pane.
+        h.cx.simulate_click(point(px(width - 34.0), px(y)), Modifiers::none());
+        h.settle();
+        assert_eq!(h.read(|r| (r.show_info, r.focused)), (true, ix), "the details of the focused pane");
+        h.update(|r, cx| {
+            r.show_info = false;
+            cx.notify();
+        });
+    }
+}
+
+/// The left button pressed and let go at `at`, the `count`th time in a row.
+fn press(h: &mut Harness, at: gpui::Point<gpui::Pixels>, count: usize) {
+    let (button, modifiers) = (gpui::MouseButton::Left, Modifiers::none());
+    h.cx.simulate_event(gpui::MouseDownEvent {
+        button,
+        position: at,
+        modifiers,
+        click_count: count,
+        first_mouse: false,
+    });
+    h.cx.simulate_event(gpui::MouseUpEvent { button, position: at, modifiers, click_count: count });
+    h.settle();
+}
+
+/// `lines` of the wheel at `at`.
+fn wheel(h: &mut Harness, at: gpui::Point<gpui::Pixels>, lines: f32, modifiers: Modifiers) {
+    h.cx.simulate_event(gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Lines(point(0.0, lines)),
+        modifiers,
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    h.settle();
+}
+
+/// Pane 0's filmstrip, over the thumbnail two after the one shown.
+fn over_the_strip(h: &mut Harness) -> gpui::Point<gpui::Pixels> {
+    let ((x0, y0, w, ph), pos, n) = h.read(|r| (r.panes[0].rect, r.panes[0].pos, r.panes[0].items.len()));
+    let slots = crate::ui_filmstrip::strip_slots(w, n);
+    let (centre, _, _) = crate::ui_filmstrip::strip_window(pos, n, slots, 0.0);
+    let top = h.read(|r| r.titlebar_h);
+    point(px(x0 + w / 2.0 + ((pos + 2) as f32 - centre) * 62.0), px(top + y0 + ph - 108.0))
+}
+
+/// The filmstrip faded out takes no click. The second click of a double
+/// click on a tile landed on it, and another picture opened.
+#[gpui::test]
+fn a_hidden_filmstrip_takes_no_click(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    assert!(!h.read(|r| r.controls_visible(0)));
+    let pos = h.read(|r| r.panes[0].pos);
+    let at = over_the_strip(&mut h);
+    press(&mut h, at, 1);
+    assert_eq!(h.read(|r| r.panes[0].pos), pos);
+}
+
+/// A file dropped on what lies over a pane goes to the pane, and the side
+/// buttons of the mouse work there too.
+#[gpui::test]
+fn drops_and_side_buttons_work_over_the_filmstrip(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let strip = over_the_strip(&mut h);
+    h.cx.simulate_mouse_move(point(strip.x, strip.y - px(200.0)), None, Modifiers::none());
+    h.settle();
+    h.cx.simulate_mouse_move(strip, None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.strip_x.is_some()), "over the strip");
+    let first = h.read(|r| r.panes[0].current());
+    let (button, modifiers) = (gpui::MouseButton::Navigate(gpui::NavigationDirection::Forward), Modifiers::none());
+    h.cx.simulate_event(gpui::MouseDownEvent {
+        button,
+        position: strip,
+        modifiers,
+        click_count: 1,
+        first_mouse: false,
+    });
+    h.cx.simulate_event(gpui::MouseUpEvent { button, position: strip, modifiers, click_count: 1 });
+    h.settle();
+    assert_ne!(h.read(|r| r.panes[0].current()), first, "the side button");
+    let other = h.read(|r| r.lib.path(*r.panes[0].items.last().unwrap()).unwrap().to_path_buf());
+    let strip = over_the_strip(&mut h);
+    h.cx.simulate_mouse_move(strip, None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.strip_x.is_some()), "over the strip again");
+    let shows = |r: &Rosier| r.panes[0].current().and_then(|i| r.lib.path(i)) == Some(other.as_path());
+    assert!(!h.read(shows));
+    let paths = gpui::ExternalPaths(vec![other.clone()].into());
+    h.cx.simulate_event(gpui::FileDropEvent::Entered { position: strip, paths });
+    h.settle();
+    h.cx.simulate_event(gpui::FileDropEvent::Submit { position: strip });
+    assert!(h.wait_for(|r| shows(r).then_some(())).is_some(), "the file dropped");
+}
+
+/// In a narrow window the fit menu opened from "…" replaces it. Left open,
+/// "…" lay over the menu's first row.
+#[gpui::test]
+fn the_fit_menu_replaces_the_narrow_more_menu(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.cx.simulate_resize(gpui::size(px(480.0), px(700.0)));
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.top_more = true;
+        cx.notify();
+    });
+    h.settle();
+    let y = h.read(|r| r.titlebar_h) + 81.0;
+    let opened = (0..40).map(|k| 100.0 + 8.0 * k as f32).find(|x| {
+        h.update(|r, cx| {
+            r.top_more = true;
+            cx.notify();
+        });
+        press(&mut h, point(px(*x), px(y)), 1);
+        h.read(|r| r.fit_menu.is_some())
+    });
+    assert!(opened.is_some(), "the fit button");
+    assert!(!h.read(|r| r.top_more));
+}
+
+/// The focus moved by the wheel closes the menus of the pane it left. They
+/// went on acting on that pane, or kept the keys without being drawn.
+#[gpui::test]
+fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter 2");
+    assert!(h.wait_frame(0));
+    let second = h.read(|r| r.shown[2]);
+    h.update(|r, cx| r.play_in_pane(1, second, cx));
+    assert!(h.wait_frame(1));
+    h.update(|r, cx| {
+        r.set_focus(0);
+        r.fit_menu = Some(0);
+        r.bar_more = Some(0);
+        cx.notify();
+    });
+    let (x, y, w, ph) = h.read(|r| r.panes[1].rect);
+    let at = point(px(x + w / 2.0), px(h.read(|r| r.titlebar_h) + y + ph * 0.6));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    wheel(&mut h, at, -1.0, Modifiers::none());
+    assert_eq!(h.read(|r| r.focused), 1);
+    assert_eq!(h.read(|r| (r.fit_menu, r.bar_more)), (None, None));
+    assert!(!h.read(|r| r.menu_open()), "the keys are back");
+}
+
+/// Pressing another menu's button with one open opens that one. It took a
+/// second press.
+#[gpui::test]
+fn another_menus_button_opens_it_at_once(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let width = h.cx.update(|window, _| f32::from(window.viewport_size().width));
+    let y = h.read(|r| r.titlebar_h) + 30.0;
+    h.cx.simulate_mouse_move(point(px(width / 2.0), px(y)), None, Modifiers::none());
+    let at = |h: &mut Harness, open: fn(&Rosier) -> bool| {
+        (0..60)
+            .map(|k| width / 2.0 - 240.0 + 8.0 * k as f32)
+            .find(|x| {
+                h.update(|r, cx| {
+                    r.close_menus();
+                    cx.notify();
+                });
+                press(h, point(px(*x), px(y)), 1);
+                h.read(open)
+            })
+            .expect("the button")
+    };
+    let fit = at(&mut h, |r| r.fit_menu.is_some());
+    let book = at(&mut h, |r| r.book_menu.is_some());
+    h.update(|r, cx| {
+        r.close_menus();
+        cx.notify();
+    });
+    press(&mut h, point(px(fit), px(y)), 1);
+    press(&mut h, point(px(book), px(y)), 1);
+    assert_eq!(h.read(|r| (r.fit_menu, r.book_menu)), (None, Some(0)), "one press");
+    press(&mut h, point(px(book), px(y)), 1);
+    assert_eq!(h.read(|r| (r.fit_menu, r.book_menu)), (None, None), "its own button closes it");
+}
+
+/// Two quick presses in the info panel stay there. The second was a double
+/// click on the pane, which went full screen.
+#[gpui::test]
+fn two_presses_in_the_info_panel_do_not_go_full_screen(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter i");
+    assert!(h.wait_frame(0));
+    let (x0, y0, w, _) = h.read(|r| r.panes[0].rect);
+    let at = point(px(x0 + w - 100.0), px(h.read(|r| r.titlebar_h) + y0 + 90.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    let full = |h: &mut Harness| h.cx.update(|window, _| window.is_fullscreen());
+    press(&mut h, at, 1);
+    press(&mut h, at, 2);
+    assert!(!full(&mut h), "in the panel");
+    let beside = point(px(x0 + w / 3.0), at.y + px(60.0));
+    press(&mut h, beside, 1);
+    press(&mut h, beside, 2);
+    assert!(full(&mut h), "on the picture it does");
+}
+
+/// With a dialog over the library, the wheel with Ctrl, a pinch and a press
+/// at the scroll bar's place leave the tiles behind it alone.
+#[gpui::test]
+fn the_grid_behind_a_dialog_hears_nothing(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let size = h.cx.update(|window, _| window.viewport_size());
+    let at = point(size.width / 2.0, size.height / 2.0);
+    let ctrl = if cfg!(target_os = "macos") { Modifiers::command() } else { Modifiers::control() };
+    h.update(|r, cx| {
+        r.tile_size = crate::theme::TILE_MAX;
+        r.show_help = true;
+        cx.notify();
+    });
+    h.settle();
+    let tile = h.read(|r| r.tile_size);
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    wheel(&mut h, at, -3.0, ctrl);
+    h.cx.simulate_event(gpui::PinchEvent { position: at, delta: -0.2, ..Default::default() });
+    assert_eq!(h.read(|r| r.tile_size), tile);
+    for k in 0..12 {
+        let bar = point(size.width - px(8.0 + 2.0 * k as f32), size.height / 2.0);
+        h.cx.simulate_mouse_down(bar, gpui::MouseButton::Left, Modifiers::none());
+        assert_eq!(h.read(|r| r.scroll_drag), None, "{k}");
+        h.cx.simulate_mouse_up(bar, gpui::MouseButton::Left, Modifiers::none());
+        h.update(|r, cx| {
+            r.show_help = true;
+            cx.notify();
+        });
+    }
+    h.update(|r, cx| {
+        r.show_help = false;
+        cx.notify();
+    });
+    wheel(&mut h, at, -3.0, ctrl);
+    assert!(h.read(|r| r.tile_size) < tile, "without the dialog it does");
+}
+
+/// The bar and the × of picture in picture take no press while they are
+/// faded out, where the window is moved.
+#[gpui::test]
+fn faded_out_pip_buttons_take_no_press(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.keys("p");
+    let handle = h.read(|r| r.pip.unwrap());
+    let mut pip = VisualTestContext::from_window(handle.into(), cx);
+    pip.run_until_parked();
+    let size = pip.update(|window, _| window.viewport_size());
+    let shown = h.read(|r| r.panes[0].current());
+    let mut presses = vec![point(size.width - px(22.0), px(22.0))];
+    presses.extend((0..20).map(|k| point(size.width / 2.0 - px(100.0 - 10.0 * k as f32), size.height - px(28.0))));
+    for at in presses {
+        // The pointer has rested there until the bar went.
+        pip.simulate_mouse_move(at, None, Modifiers::none());
+        h.cx.update(|_, cx| {
+            handle.update(cx, |pip, _, cx| {
+                assert!(pip.hovered);
+                pip.moved_at = Instant::now() - Duration::from_secs(60);
+                cx.notify();
+            })
+        })
+        .unwrap();
+        pip.run_until_parked();
+        pip.simulate_event(gpui::MouseDownEvent {
+            button: gpui::MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        pip.simulate_event(gpui::MouseUpEvent {
+            button: gpui::MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+        });
+        pip.run_until_parked();
+        assert!(h.read(|r| r.pip.is_some()), "{at:?} closed it");
+        assert_eq!(h.read(|r| (r.panes[0].current(), r.screen)), (shown, Screen::Split), "{at:?}");
+    }
+}
+
+/// LIVE on a motion photo is clear of the bar at the top right, and a press
+/// on it plays the motion and nothing else.
+#[gpui::test]
+fn live_plays_the_motion_and_nothing_else(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let mp4 = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4")).unwrap();
+    let path = h.read(|r| r.lib.sources[0].path.join("PXL_live.MP.jpg"));
+    std::fs::write(&path, crate::motion::tests::pixel_motion_photo(&mp4)).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_for(|r| r.panes[0].has_motion.then_some(())).is_some());
+    let (x0, y0, w, _) = h.read(|r| r.panes[0].rect);
+    let top = h.read(|r| r.titlebar_h);
+    // Down the right edge, where the chip is, until a press plays it.
+    let mut played = false;
+    for k in 0..14 {
+        h.update(|r, cx| {
+            r.panes[0].motion = None;
+            r.show_info = false;
+            cx.notify();
+        });
+        let at = point(px(x0 + w - 40.0), px(top + y0 + 16.0 + 6.0 * k as f32));
+        h.cx.simulate_mouse_move(at, None, Modifiers::none());
+        press(&mut h, at, 1);
+        let (motion, info) = h.read(|r| (r.panes[0].motion.is_some(), r.show_info));
+        assert!(!(motion && info), "{k}: LIVE is not the details button");
+        played |= motion;
+    }
+    assert!(played, "LIVE can be pressed");
+}
+
+/// The speed menu of an upper pane of four stays below the bar at the top.
+/// Its first row lay under the layout button, which opened over it.
+#[gpui::test]
+fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    h.cx.simulate_resize(gpui::size(px(1280.0), px(764.0)));
+    let films = h._dir.0.join("Pictures/films");
+    std::fs::create_dir_all(&films).unwrap();
+    let movie = films.canonicalize().unwrap().join("movie.mkv");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv"), &movie).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&movie)).unwrap();
+    h.update(|r, cx| {
+        r.set_split(4, cx);
+        r.play_in_pane(0, i, cx);
+    });
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.set_focus(0);
+        r.speed_menu = Some(0);
+        cx.notify();
+    });
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    let top = h.read(|r| r.titlebar_h);
+    let pill = (w - 24.0).clamp(120.0, 840.0);
+    let x = x0 + (w + pill) / 2.0 - 48.0 - 40.0;
+    // The top row, wherever the menu starts, scrolled to its beginning.
+    let middle = point(px(x), px(top + y0 + ph / 2.0));
+    h.cx.simulate_mouse_move(middle, None, Modifiers::none());
+    wheel(&mut h, middle, 50.0, Modifiers::none());
+    assert_eq!(h.read(|r| r.speed_menu), Some(0));
+    let row = (0..40).map(|k| 4.0 + 6.0 * k as f32).find(|y| {
+        let at = point(px(x), px(top + y0 + y));
+        h.cx.simulate_mouse_move(at, None, Modifiers::none());
+        h.settle();
+        assert!(!h.read(|r| r.layout_open && r.speed_menu.is_some() && *y > 56.0), "the layout over the speeds");
+        h.update(|r, cx| {
+            r.layout_open = false;
+            r.speed_menu = Some(0);
+            cx.notify();
+        });
+        press(&mut h, at, 1);
+        h.read(|r| r.panes[0].speed == 0.25)
+    });
+    assert!(row.is_some(), "0.25x can be picked");
+}
+
 /// A book whose last page cannot be shown is not finished. One finished in
 /// picture in picture gets its check at once in the library under it.
 #[gpui::test]

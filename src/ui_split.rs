@@ -186,13 +186,15 @@ impl Rosier {
                 .absolute()
                 .top(px(top))
                 .right(px(theme::GUTTER))
-                .w(px(260.0f32.min(w - 2.0 * theme::GUTTER).max(120.0)))
+                .w(px(theme::INFO_W.min(w - 2.0 * theme::GUTTER).max(120.0)))
                 // In a short pane (four on a laptop) the prompts and the
                 // histogram run past the bottom: the panel scrolls, and the
                 // wheel over it scrolls the panel, not to the next picture.
                 .max_h(px((pane.rect.3 - top - theme::GUTTER).max(80.0)))
                 .overflow_y_scroll()
                 .on_scroll(|_, _, cx| cx.stop_propagation())
+                // Two quick presses in it were a double click on the pane.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .p_3()
                 .flex()
                 .flex_col()
@@ -506,7 +508,7 @@ impl Rosier {
                 .when(self.top_more, |d| d.bg(theme::raised_hover()))
                 .child(icon(Icon::More, 16.0, if self.top_more { theme::accent() } else { theme::text_dim() }))
                 .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
-                    let closed = this.click_closed_a_menu(ev);
+                    let closed = this.click_closed(ev, "top-more");
                     this.fit_menu = None;
                     this.book_menu = None;
                     this.top_more = !this.top_more && !closed;
@@ -526,7 +528,7 @@ impl Rosier {
                 .gap_1()
                 .children(more)
                 .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                    this.menu_closed_by(ev);
+                    this.menu_closed_by(ev, "top-more");
                     this.top_more = false;
                     cx.notify();
                 }))
@@ -534,14 +536,13 @@ impl Rosier {
 
         // Floating glass toolbar, shown with the pane controls or while the
         // pointer is near the top.
-        let toolbar = crate::ui::glass(theme::R_PANEL)
+        let toolbar = crate::ui::floating_bar(theme::R_PANEL)
             .flex()
             .flex_row()
             .items_center()
             .gap_2()
             .h(px(theme::TOOLBAR_H - 8.0))
             .px_2()
-            .child(crate::ui::glass_sheen(theme::R_PANEL))
             .child(self.layout_button(cx))
             .when(!narrow, |d| d.child(div().w(px(1.0)).h(px(20.0)).bg(theme::line())))
             .children(view_settings)
@@ -597,12 +598,11 @@ impl Rosier {
                             d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
                         })
                         .child(
-                            crate::ui::glass(theme::R_PANEL)
+                            crate::ui::floating_bar(theme::R_PANEL)
                                 .flex()
                                 .items_center()
                                 .h(px(theme::TOOLBAR_H - 8.0))
                                 .px_2()
-                                .child(crate::ui::glass_sheen(theme::R_PANEL))
                                 // Private mode: nothing watched here is kept.
                                 .when(self.private, |d| {
                                     d.child(
@@ -638,12 +638,11 @@ impl Rosier {
                         d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
                     })
                     .child(
-                        crate::ui::glass(theme::R_PANEL)
+                        crate::ui::floating_bar(theme::R_PANEL)
                             .flex()
                             .items_center()
                             .h(px(theme::TOOLBAR_H - 8.0))
                             .px_2()
-                            .child(crate::ui::glass_sheen(theme::R_PANEL))
                             .child(
                                 button("split-back")
                                     .tooltip(crate::ui::tip(t("tool.view.grid")))

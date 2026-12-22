@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, Entity, FocusHandle, ListAlignment, ListOffset, ListState, MouseButton, NavigationDirection,
-    PathPromptOptions, RenderImage, Window, div, prelude::*, px,
+    Context, Entity, FocusHandle, ListAlignment, ListOffset, ListState, MouseButton, PathPromptOptions, RenderImage,
+    Window, div, prelude::*, px,
 };
 
 mod folder_colors;
@@ -457,7 +457,7 @@ pub struct Rosier {
     /// Where the press that last closed a menu from outside went down.
     /// A press on the menu's own button closes it that way first; its
     /// click must not open it again.
-    menu_closed_at: Option<gpui::Point<gpui::Pixels>>,
+    menu_closed_at: Option<(gpui::Point<gpui::Pixels>, &'static str)>,
     pub(crate) pointer_moved_at: Instant,
     /// Whether controls were drawn in the last frame (for the idle timer).
     pub(crate) controls_shown: bool,
@@ -2898,22 +2898,22 @@ impl Rosier {
         self.play_in_pane(ix, i, cx);
     }
 
-    /// A menu's button: opens the menu `slot` names for pane `ix`, or
-    /// closes it (also when this very press already closed it).
+    /// A menu's button: opens the menu called `name`, kept in `slot`, for
+    /// pane `ix`, or closes it (also when this very press already closed it).
     pub(crate) fn toggle_menu(
         &mut self,
         ev: &gpui::ClickEvent,
         ix: usize,
+        name: &'static str,
         slot: fn(&mut Self) -> &mut Option<usize>,
         cx: &mut Context<Self>,
     ) {
-        let closed = self.click_closed_a_menu(ev);
+        let closed = self.click_closed(ev, name);
         let open = slot(self);
         *open = if *open == Some(ix) || closed { None } else { Some(ix) };
         cx.notify();
     }
 
-    /// A menu closed by a press outside it notes where the press went down.
     /// Whether a menu is open: language, folder colors, book layout, fit,
     /// speed or tracks.
     pub(crate) fn menu_open(&self) -> bool {
@@ -2968,15 +2968,17 @@ impl Rosier {
         open
     }
 
-    pub(crate) fn menu_closed_by(&mut self, ev: &gpui::MouseDownEvent) {
-        self.menu_closed_at = Some(ev.position);
+    /// The menu called `name` closed by `ev`, a press outside it, which may
+    /// be on its own button (see `click_closed`).
+    pub(crate) fn menu_closed_by(&mut self, ev: &gpui::MouseDownEvent, name: &'static str) {
+        self.menu_closed_at = Some((ev.position, name));
     }
 
-    /// Whether `ev`, a click on a menu's button, is the press that just
-    /// closed that menu: the click then leaves it closed.
-    pub(crate) fn click_closed_a_menu(&mut self, ev: &gpui::ClickEvent) -> bool {
+    /// Whether `ev`, a click on the button of the menu called `name`, is the
+    /// press that just closed that menu: the click then leaves it closed.
+    pub(crate) fn click_closed(&mut self, ev: &gpui::ClickEvent, name: &'static str) -> bool {
         let closed = self.menu_closed_at.take();
-        matches!(ev, gpui::ClickEvent::Mouse(m) if Some(m.down.position) == closed)
+        matches!(ev, gpui::ClickEvent::Mouse(m) if Some((m.down.position, name)) == closed)
     }
 
     /// I: opens or closes the info panel in every pane.
@@ -3318,6 +3320,25 @@ impl Rosier {
     /// sends mouse events to the frame before).
     pub(crate) fn set_focus(&mut self, i: usize) {
         self.focused = i.min(self.panes.len().saturating_sub(1));
+        // The menus of the pane it left close: they went on acting on that
+        // pane, or were not drawn and still kept the keys.
+        for menu in [
+            &mut self.fit_menu,
+            &mut self.book_menu,
+            &mut self.speed_menu,
+            &mut self.track_menu,
+            &mut self.bar_more,
+            &mut self.stars_open,
+            &mut self.vol_open,
+        ] {
+            menu.take_if(|ix| *ix != self.focused);
+        }
+    }
+
+    /// Whether a dialog covers the window: the shortcuts, the sponsor page or
+    /// the question before a folder is taken out.
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.show_help || self.show_sponsor || self.confirm_remove.is_some()
     }
 
     /// The speaker button or M: mutes pane `ix`, or lets it be heard again.
@@ -3635,7 +3656,7 @@ impl Render for Rosier {
         let browse = self.screen == Screen::Browse;
         // The language may have changed since the box was made. A dialog
         // over the library keeps the box from taking clicks and text.
-        let covered = self.show_help || self.show_sponsor || self.confirm_remove.is_some();
+        let covered = self.dialog_open();
         self.search.update(cx, |s, _| {
             s.set_placeholder(i18n::t("search.placeholder").into());
             s.set_enabled(!covered);
@@ -3669,14 +3690,7 @@ impl Render for Rosier {
         let root = root.child(crate::optrace::input_layer());
         root.track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
-            .on_mouse_down(
-                MouseButton::Navigate(NavigationDirection::Back),
-                cx.listener(|this, _, _, cx| this.nav_button(false, cx)),
-            )
-            .on_mouse_down(
-                MouseButton::Navigate(NavigationDirection::Forward),
-                cx.listener(|this, _, _, cx| this.nav_button(true, cx)),
-            )
+            .child(self.side_buttons(cx))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
                 this.pointer_seen(cx);

@@ -279,7 +279,9 @@ impl Rosier {
                     }))
             })
             .collect();
-        Some(
+        // Faded out it is not there at all: the thumbnails took clicks meant
+        // for the pane, the second one of a double click on a tile too.
+        visible.then(|| {
             div()
                 .id(("filmstrip", ix))
                 .absolute()
@@ -287,11 +289,14 @@ impl Rosier {
                 .bottom(px(bottom))
                 .w(px(glass_w))
                 .h(px(height))
-                .when(!visible, |d| d.opacity(0.0))
-                // Only while it shows: hidden, it must leave the pane under
-                // it alone. Its clicks are for the strip, not that pane (in a
+                // A file dropped on it is for the pane, which does not hear
+                // of it under the strip.
+                .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
+                    this.dropped(paths.paths(), Some(ix), cx);
+                }))
+                // Its clicks are for the strip, not the pane under it (in a
                 // split view that pane would become the chosen one).
-                .when(visible, |d| {
+                .map(|d| {
                     d.occlude()
                         .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
                             // In the area's own x (it starts at origin_x).
@@ -349,8 +354,8 @@ impl Rosier {
                         .overflow_hidden()
                         .child(div().relative().left(px(-4.0)).size_full().children(items)),
                 )
-                .into_any_element(),
-        )
+                .into_any_element()
+        })
     }
 }
 

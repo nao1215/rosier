@@ -16,6 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On Windows, the volume could close the moment its knob was let go off to the side (#322). The last moves of a drag can arrive after the button comes up, and rosier took them for the pointer moving on.
 - Your place in a video or book, when it changed while a folder was being added or read again, no longer goes back to the earlier one on its tile and in Continue watching.
+- With several panes, a press on the bar at the top or on the details button no longer gives the focus to the pane under it. With four panes the fit and book menus kept acting on the upper two. The wheel and a double click on the bar stay on it too.
+- The filmstrip takes no click while it is faded out. The second click of a double click on a tile could land on it and open another picture.
+- A file dropped on the filmstrip opens in its pane, and the side buttons of the mouse work over the filmstrip and open menus.
+- Moving to another pane with the wheel closes the menus of the pane left behind. Some went on acting on it, and others kept the keys without being shown.
+- With one menu open, the button of another opens that one at the first press.
+- In a narrow window, the first row of the fit menu is no longer covered by the "…" menu it was opened from.
+- LIVE on a motion photo sits below the bar at the top, which covered part of it, and a press on it no longer opens the details or goes full screen.
+- The speed and track menus of an upper pane stay clear of the bar at the top and scroll when the pane is short.
+- Two quick presses in the details panel no longer go full screen.
+- In picture in picture, the buttons take no press while they are faded out.
+- Ctrl + wheel, a pinch and a press on the scroll bar no longer reach the tiles behind an open dialog.
+
 
 ## [0.16.0] - 2026-12-22
 

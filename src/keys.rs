@@ -29,6 +29,32 @@ impl Rosier {
         }
     }
 
+    /// Listens for the side buttons over the whole window. On the root they
+    /// were not heard over the filmstrip or an open menu, which keep the
+    /// pointer from what is under them.
+    pub(crate) fn side_buttons(&self, cx: &mut Context<Self>) -> impl gpui::IntoElement + use<> {
+        use gpui::Styled as _;
+        let view = cx.entity().downgrade();
+        gpui::canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, _, app| {
+                    let gpui::MouseButton::Navigate(to) = ev.button else { return };
+                    if phase == gpui::DispatchPhase::Bubble {
+                        let forward = to == gpui::NavigationDirection::Forward;
+                        let _ = view.update(app, |this, cx| {
+                            if !this.dialog_open() {
+                                this.nav_button(forward, cx);
+                            }
+                        });
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+    }
+
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
         let mods = &ev.keystroke.modifiers;
@@ -52,7 +78,7 @@ impl Rosier {
         // Letters typed in the search box are its text, not shortcuts.
         // The box handles its own keys (Esc, Enter) before this.
         // A dialog opened while the box had the keys takes them back.
-        let covered = self.show_help || self.show_sponsor || self.confirm_remove.is_some();
+        let covered = self.dialog_open();
         if self.search.read(cx).is_focused(window) {
             if covered {
                 window.focus(&self.focus, cx);
