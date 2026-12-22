@@ -7,7 +7,7 @@ The specs in `tests/screens` drive rosier with real keyboard and mouse input and
 To run them locally, install kago and its compositor:
 
 ```sh
-go install github.com/nao1215/kago/cmd/kago@v0.14.0
+go install github.com/nao1215/kago/cmd/kago@v0.16.1
 ```
 
 ```sh
