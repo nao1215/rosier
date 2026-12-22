@@ -183,19 +183,26 @@ impl Archive {
         Ok(Self(Inner::Zip(zip::ZipArchive::new(src)?)))
     }
 
-    /// The files besides this one it was read with, or that it waits for:
-    /// a RAR set's later volumes, and the next one when it is missing.
-    /// How many pages from the first one can be read without decoding the
-    /// whole book: a solid 7z decodes a few files on its first read (see
-    /// SOLID_AHEAD) and the whole block for any after them. None: any page
-    /// reads on its own.
-    pub(crate) fn cheap_pages(&self) -> Option<usize> {
-        match &self.0 {
-            Inner::SevenZ { reader, .. } if reader.archive().is_solid => Some(1 + SOLID_AHEAD),
-            _ => None,
+    /// The files that read without decoding the whole book once `first`
+    /// has been read: a solid 7z's first read decodes the files up to it and
+    /// SOLID_AHEAD after it, in the order stored (see `picture`), and one
+    /// past the cap of a kept book (SOLID_MAX) keeps none, so only `first`
+    /// is cheap there. None: any file reads on its own.
+    pub(crate) fn cheap_names(&self, first: &str) -> Option<Vec<String>> {
+        let Inner::SevenZ { reader, names, .. } = &self.0 else { return None };
+        if !reader.archive().is_solid {
+            return None;
         }
+        let total: u64 = reader.archive().files.iter().map(|f| f.size).fold(0, u64::saturating_add);
+        let Some(at) = names.iter().position(|(shown, _)| shown == first) else { return Some(vec![first.to_owned()]) };
+        if total > SOLID_MAX {
+            return Some(vec![first.to_owned()]);
+        }
+        Some(names.iter().take(at + 1 + SOLID_AHEAD).map(|(shown, _)| shown.clone()).collect())
     }
 
+    /// The files besides this one it was read with, or that it waits for:
+    /// a RAR set's later volumes, and the next one when it is missing.
     pub(crate) fn other_files(&self) -> &[crate::rarset::Stamp] {
         match &self.0 {
             Inner::Rar { others, .. } => others,
@@ -605,8 +612,11 @@ mod tests {
         w.push_archive_entries(entries, readers).unwrap();
         w.finish().unwrap();
         let mut a = Archive::open(&path).unwrap();
-        let cheap = a.cheap_pages().unwrap();
-        for (name, data) in &pages[..cheap] {
+        assert_eq!(a.read("00.jpg", u64::MAX).unwrap(), pages[0].1);
+        let cheap = a.cheap_names("00.jpg").unwrap();
+        assert_eq!(cheap.len(), 1 + SOLID_AHEAD);
+        for name in &cheap {
+            let data = &pages.iter().find(|(n, _)| n == name).unwrap().1;
             assert_eq!(&a.read(name, u64::MAX).unwrap(), data);
         }
         let Inner::SevenZ { solid: Some((_, all)), .. } = &a.0 else { panic!("a solid 7z") };
@@ -614,7 +624,35 @@ mod tests {
         // A ZIP's pages each read on their own.
         let zip = dir.join("plain.cbz");
         crate::book::tests::zip_of(&zip, &[("1.jpg", b"one")]);
-        assert_eq!(Archive::open(&zip).unwrap().cheap_pages(), None);
+        assert_eq!(Archive::open(&zip).unwrap().cheap_names("1.jpg"), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The files a solid 7z's first read keeps follow the order stored, not
+    /// the pages' order: with a ComicInfo.xml among them, the fifth page is
+    /// not one of them, and reading it decoded the whole book.
+    #[test]
+    fn the_cheap_names_of_a_solid_7z_follow_the_order_stored() {
+        let dir = std::env::temp_dir().join(format!("rosier-cheaporder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("solid.cb7");
+        let mut files: Vec<(String, Vec<u8>)> =
+            vec![("00.jpg".into(), vec![1; 500]), ("ComicInfo.xml".into(), b"<x/>".to_vec())];
+        files.extend((1..10).map(|k| (format!("{k:02}.jpg"), vec![k as u8; 500])));
+        let mut w = sevenz_rust2::ArchiveWriter::create(&path).unwrap();
+        let entries = files.iter().map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n)).collect();
+        let readers = files.iter().map(|(_, d)| sevenz_rust2::SourceReader::new(d.as_slice())).collect();
+        w.push_archive_entries(entries, readers).unwrap();
+        w.finish().unwrap();
+        let mut a = Archive::open(&path).unwrap();
+        a.read("00.jpg", u64::MAX).unwrap();
+        let cheap = a.cheap_names("00.jpg").unwrap();
+        assert!(!cheap.contains(&"04.jpg".to_string()), "{cheap:?}");
+        for name in cheap.iter().filter(|n| n.ends_with(".jpg")) {
+            a.read(name, u64::MAX).unwrap();
+        }
+        let Inner::SevenZ { solid: Some((_, all)), .. } = &a.0 else { panic!("a solid 7z") };
+        assert!(!all, "no read past the first one's files decoded the whole book");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

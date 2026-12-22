@@ -1328,10 +1328,10 @@ impl Rosier {
                 // the texture atlas, which showed as a line of another
                 // picture's color along the tile's edge (and differed from
                 // one Mesa build to the next). The tile clips the overscan.
-                // A book flipping under the pointer shows each page whole:
-                // its square frames would lose a wide page's sides in a
-                // narrow justified tile. (A square tile fits them as is.)
-                let whole = self.justified && playing.is_some() && entry.kind == Kind::Book;
+                // A book flipping under the pointer shows each page whole,
+                // in either layout: covered, a page as tall as its frame lost
+                // the overscan's 2 px at its edges.
+                let whole = playing.is_some() && entry.kind == Kind::Book;
                 let scale = tile_scale(tile_w, side, w, h, whole);
                 let (iw, ih) = (w * scale, h * scale);
                 let pic = img(image.clone()).w(px(iw)).h(px(ih)).flex_none();
