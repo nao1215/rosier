@@ -10,6 +10,7 @@
 
 #![cfg(target_os = "linux")]
 
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -42,7 +43,11 @@ const ENTRY: [&str; 3] = ["src/main.rs", "src/cli.rs", "src/bench.rs"];
 /// its parts belong together and may use each other.
 static SHIPPED: LazyLock<PathBuf> = LazyLock::new(|| {
     let from = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let to = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shipped");
+    // Not in Cargo's target directory, which ArchUnitRust leaves out when
+    // CARGO_TARGET_DIR names it. One place for each checkout.
+    let mut checkout = std::hash::DefaultHasher::new();
+    from.hash(&mut checkout);
+    let to = std::env::temp_dir().join(format!("rosier-architecture-{:016x}", checkout.finish()));
     let _ = std::fs::remove_dir_all(&to);
     std::fs::create_dir_all(to.join("src")).unwrap();
     let main = without_tests(&std::fs::read_to_string(from.join("src/main.rs")).unwrap());
