@@ -68,6 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A turned picture's thumbnail stays turned. Before, it could come back unturned if it was being made at the moment the picture was turned.
 - A window that opens under a resting pointer no longer starts the video or book tile under it. It waits until the pointer moves.
 - Closing a video that played to its end no longer holds the window still for about 0.2 seconds while mpv shuts down.
+- Settings changed while a file from outside the library is shown, such as the light scheme or the tile size, are saved. Before, nothing of that run was saved. The panes from before still come back at the next start.
 
 ## [0.15.0] - 2026-12-21
 
