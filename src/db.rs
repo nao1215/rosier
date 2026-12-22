@@ -148,6 +148,15 @@ fn migrate(conn: &Connection) -> Result<()> {
     if !has_ns {
         conn.execute_batch("ALTER TABLE item ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0")?;
     }
+    // Whether the source's files were last seen on a device of its own (a
+    // mount point), so an empty folder left there reads as a drive out.
+    let has_mounted: bool =
+        conn.query_row("SELECT COUNT(*) FROM pragma_table_info('source') WHERE name = 'mounted'", [], |r| {
+            r.get::<_, i64>(0).map(|n| n > 0)
+        })?;
+    if !has_mounted {
+        conn.execute_batch("ALTER TABLE source ADD COLUMN mounted INTEGER NOT NULL DEFAULT 0")?;
+    }
     Ok(())
 }
 
@@ -382,13 +391,53 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
     sync_source_with(conn, src, cfg!(any(windows, target_os = "macos")))
 }
 
+/// Whether `dir` is on another device than its parent folder: a mount
+/// point with its drive in. None where that cannot be told (not Unix).
+fn own_device(dir: &Path) -> Option<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let parent = dir.parent()?;
+        Some(std::fs::metadata(dir).ok()?.dev() != std::fs::metadata(parent).ok()?.dev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
 /// [`sync_source`] on a folder whose names ignore case (`ignore_case`) or not.
 fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> Result<SyncStats> {
+    sync_source_on(conn, src, ignore_case, &own_device)
+}
+
+/// [`sync_source_with`], with `own_device` telling whether a folder is a
+/// mount point with its drive in (see `own_device`).
+fn sync_source_on(
+    conn: &mut Connection,
+    src: &Source,
+    ignore_case: bool,
+    own_device: &dyn Fn(&Path) -> Option<bool>,
+) -> Result<SyncStats> {
     let scan = media::scan(&src.path);
     let scanned = &scan.entries;
     // Not there at all (a drive taken out): its files keep their marks
-    // for when it is back, edited elsewhere or not.
-    let source_there = src.path.is_dir();
+    // for when it is back, edited elsewhere or not. A mount point the drive
+    // left empty (/mnt/nas, WSL's /mnt/d) is a folder still: its files were
+    // last seen on a device of its own, and it is on its parent's now. A
+    // folder emptied by hand stays on its device, and its files are gone.
+    let mounted_before: bool =
+        conn.query_row("SELECT mounted FROM source WHERE id = ?1", [src.id], |r| r.get::<_, i64>(0)).unwrap_or(0) != 0;
+    let mount_now = own_device(&src.path);
+    let unmounted = scanned.is_empty() && mounted_before && mount_now == Some(false);
+    let source_there = src.path.is_dir() && !unmounted;
+    if !scanned.is_empty()
+        && let Some(m) = mount_now
+        && m != mounted_before
+    {
+        conn.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, m as i64])?;
+    }
     let mut known: HashMap<Vec<u8>, (i64, Entry, i64)> = HashMap::new();
     {
         let mut st =
@@ -1111,6 +1160,39 @@ mod tests {
         std::fs::write(d.0.join("offline/photo.jpg"), b"edited elsewhere").unwrap();
         std::fs::rename(d.0.join("offline"), &folder).unwrap();
         sync_source(&mut c, &src).unwrap();
+        assert_eq!(present_items(&c).unwrap()[0].id, id);
+        assert_eq!(favorites(&c).unwrap(), vec![id]);
+        assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    /// A mount point left empty while its drive is out (/mnt/nas, WSL's
+    /// /mnt/d) is a folder still: its files are out, not deleted, and keep
+    /// their marks when they come back edited. (Seen through `own_device`:
+    /// mounted, the folder is on a device of its own; unmounted, on its
+    /// parent's.)
+    #[test]
+    fn a_files_marks_survive_an_empty_mount_point() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("nas");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        let mounted = |_: &Path| Some(true);
+        let unmounted = |_: &Path| Some(false);
+        sync_source_on(&mut c, &src, false, &mounted).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_favorite(&c, id, true).unwrap();
+        set_rating(&c, id, 4).unwrap();
+        // Unmounted: the folder stays, empty.
+        std::fs::rename(&folder, d.0.join("drive")).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(sync_source_on(&mut c, &src, false, &unmounted).unwrap().missing, 1);
+        // Edited on another computer, then mounted again.
+        std::fs::write(d.0.join("drive/photo.jpg"), b"edited elsewhere").unwrap();
+        std::fs::remove_dir(&folder).unwrap();
+        std::fs::rename(d.0.join("drive"), &folder).unwrap();
+        sync_source_on(&mut c, &src, false, &mounted).unwrap();
         assert_eq!(present_items(&c).unwrap()[0].id, id);
         assert_eq!(favorites(&c).unwrap(), vec![id]);
         assert_eq!(ratings(&c).unwrap()[&id], 4);
