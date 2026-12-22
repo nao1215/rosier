@@ -110,6 +110,9 @@ pub fn dimensions(data: &[u8]) -> Result<(u32, u32)> {
     Ok((w as u32, ht as u32))
 }
 
+/// The most bytes a decoded JPEG may take (`thumb::MAX_DECODED_BYTES`).
+const MAX_BYTES: u64 = 1 << 30;
+
 /// Decodes `data` at the smallest libjpeg-turbo scale (n/8) whose longer side
 /// is still at least `min_long_side`, so the caller only does a small final
 /// resize. Pass `u32::MAX` to decode at full size.
@@ -121,7 +124,13 @@ pub fn decode_scaled(data: &[u8], min_long_side: u32) -> Result<Bgra> {
     let sw = (w * num + 7) / 8;
     let sh = (ht * num + 7) / 8;
     let pitch = sw * 4;
-    let mut pixels = vec![0u8; (pitch * sh) as usize];
+    // Worked out wide: in 32 bits it went wrong past about 61,500 pixels a
+    // side. Past 1 GB, as the other decoders, it is refused.
+    let bytes = pitch as u64 * sh as u64;
+    if bytes > MAX_BYTES {
+        bail!("jpeg decode: {sw}x{sh} is too large");
+    }
+    let mut pixels = vec![0u8; bytes as usize];
     let rc = unsafe {
         tjDecompress2(
             h.0,
@@ -180,6 +189,22 @@ pub fn encode(b: &Bgra, quality: u8) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    /// A JPEG whose header says it is huge is refused before its pixels are
+    /// held: the size was worked out in 32 bits and went wrong past about
+    /// 61,500 pixels a side.
+    #[test]
+    fn a_jpeg_of_huge_size_is_refused() {
+        let b = Bgra { width: 8, height: 8, pixels: vec![100; 8 * 8 * 4] };
+        let mut jpeg = encode(&b, 90).unwrap();
+        // The frame header (SOF0: FF C0, length, precision, then height
+        // and width): 30,000 pixels square.
+        let at = jpeg.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+        jpeg[at + 5..at + 7].copy_from_slice(&30000u16.to_be_bytes());
+        jpeg[at + 7..at + 9].copy_from_slice(&30000u16.to_be_bytes());
+        let err = decode_scaled(&jpeg, u32::MAX).err().expect("refused").to_string();
+        assert!(err.contains("too large"), "{err}");
+    }
+
     use super::*;
 
     #[test]
