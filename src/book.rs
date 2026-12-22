@@ -334,16 +334,22 @@ fn wide_pages_inner(
     // its own, so the pages turned to meanwhile do not wait for it.
     let mut swept = std::collections::HashMap::new();
     if budget.is_none() && lock(&outer).is_ok_and(|a| a.starts_over()) {
-        let mut stopped = false;
-        let read = crate::archive::Archive::open(path).and_then(|mut a| {
-            a.each_file(PAGE_MAX, &mut |name, data| {
-                stopped = !go_on(known.len());
-                if !stopped && is_page(name) {
-                    swept.insert(name.to_owned(), upright_size(data).is_some_and(|(w, h)| w > h));
-                }
-                !stopped
+        let mut stopped = !go_on(known.len());
+        let read = if stopped {
+            Ok(())
+        } else {
+            crate::archive::Archive::open(path).and_then(|mut a| {
+                let mut on = || {
+                    stopped = !go_on(known.len());
+                    !stopped
+                };
+                a.each_file(PAGE_MAX, &mut on, &mut |name, data| {
+                    if is_page(name) {
+                        swept.insert(name.to_owned(), upright_size(data).is_some_and(|(w, h)| w > h));
+                    }
+                })
             })
-        });
+        };
         if stopped {
             return (vec![false; pages.len()], Some(known.len()));
         }
@@ -1182,8 +1188,10 @@ pub(crate) mod tests {
         let wide = wide_pages_rest(&path, &list, &wide[..1], &|| true).unwrap();
         assert_eq!(wide.iter().position(|&w| w), Some(19));
         assert_eq!(BLOCK_PASSES.get(), 2);
-        // The book closed: it stops.
+        // The book closed: it stops, before it decodes anything.
+        BLOCK_PASSES.set(0);
         assert_eq!(wide_pages_rest(&path, &list, &wide[..1], &|| false), None);
+        assert_eq!(BLOCK_PASSES.get(), 0);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -2285,6 +2285,16 @@ impl Rosier {
         if glass_changed {
             self.refresh_glass(ix, cx);
         }
+        // Pages known to be broken and nothing else around here: said again,
+        // as reading a page elsewhere took the error away.
+        let p = &mut self.panes[ix];
+        if let Some((e, _)) = want.first()
+            && p.strip.is_empty()
+            && p.strip_loading.is_empty()
+            && want.iter().all(|(e, _)| p.strip_failed.contains(&e.path))
+        {
+            p.error = Some(cannot_open(&e.path));
+        }
         for (e, kw) in want {
             let p = &mut self.panes[ix];
             // Wide enough for the column; a tall page needs a longer side.

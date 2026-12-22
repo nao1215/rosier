@@ -3667,10 +3667,15 @@ fn the_grid_leaves_a_folder_that_is_gone(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.lib.find(&src.join("trip/day3/late.jpg"))).is_some());
     assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(src.join("trip")));
     assert_eq!(h.read(|r| r.shown.len()), 7);
+    // The next one up has files only in its folders: shown with "own files
+    // only", as the folder left was, it would be empty.
+    h.update(|r, _| r.subfolders = Subfolders::Excluded);
     std::fs::remove_dir_all(src.join("trip")).unwrap();
+    std::fs::remove_file(src.join("broken.jpg")).unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&src.join("trip/day3/late.jpg")).is_none().then_some(())).is_some());
     assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(src));
+    assert_eq!(h.read(|r| r.shown.len()), 3);
 }
 
 /// The note over the right pane, which `1` then moves to the front, stayed
@@ -3766,6 +3771,25 @@ fn a_column_tries_a_broken_page_once_and_says_when_all_are(cx: &mut TestAppConte
     h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
     assert!(h.wait_for(|r| r.panes[0].error.as_ref().map(|_| ())).is_some());
     assert!(!h.update(|r, _| r.pane_layers(0, 800.0, 600.0).1), "the reason shows in place of the column");
+}
+
+/// Back at pages known to be broken, the column says so again: the error
+/// went when a page in between was read, and nothing set it anew.
+#[gpui::test]
+fn a_column_says_again_that_its_pages_are_broken(cx: &mut TestAppContext) {
+    let dir = TempDir::new("broken-end");
+    let src = dir.0.join("Pictures");
+    let pages = (0..12).map(|k| if k == 0 { png(60, 90, 40) } else { b"not a picture".to_vec() });
+    comic(&src.join("vol.cbz"), pages);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    open_named(&mut h, "vol.cbz");
+    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    for _ in 0..2 {
+        h.keys("end");
+        assert!(h.wait_for(|r| r.panes[0].error.as_ref().map(|_| ())).is_some(), "at the end");
+        h.keys("home");
+        assert!(h.wait_for(|r| (r.panes[0].error.is_none() && !r.panes[0].strip.is_empty()).then_some(())).is_some());
+    }
 }
 
 /// The first screen has no sidebar: Ctrl+B there hid it unseen, and the
