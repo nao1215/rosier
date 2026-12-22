@@ -5358,6 +5358,17 @@ fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestApp
 }
 
 #[test]
+fn a_paused_video_asks_for_no_redraw() {
+    use crate::app::video_moved;
+    // Paused: the same place, length and volume tick after tick.
+    assert!(!video_moved((12.5, 60.0), (12.5, 60.0), 0.8, 0.8));
+    // Playing, its length read, or its volume turned: a redraw.
+    assert!(video_moved((12.5, 60.0), (12.7, 60.0), 0.8, 0.8));
+    assert!(video_moved((0.0, 0.0), (0.0, 60.0), 0.8, 0.8));
+    assert!(video_moved((12.5, 60.0), (12.5, 60.0), 0.8, 0.5));
+}
+
+#[test]
 fn a_long_book_flips_through_twelve_pages_from_the_cover_to_the_last() {
     assert_eq!(crate::app::flip_pages(3), vec![0, 1, 2]);
     let picks = crate::app::flip_pages(100);

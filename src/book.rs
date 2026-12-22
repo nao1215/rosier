@@ -76,10 +76,18 @@ fn take_unused(open: &mut Vec<Opened>, now: Instant, shown: &[std::path::PathBuf
     unused
 }
 
+#[cfg(test)]
+std::thread_local! { pub(crate) static OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 /// The book at `path`, or with `inner` the book of that name inside it.
 fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
     let md = std::fs::metadata(path).with_context(|| format!("open {}", path.display()))?;
     let key: Key = (path.to_path_buf(), md.len(), md.modified().ok(), inner.unwrap_or_default().to_owned());
+    if let Some(a) =
+        HELD.with(|h| h.borrow().as_ref().filter(|(k, a)| *k == key && !a.is_poisoned()).map(|(_, a)| a.clone()))
+    {
+        return Ok(a);
+    }
     let found = OPEN
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -101,6 +109,8 @@ fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
     }
     // Opened with the cache let go: a book inside a book opens the outer one
     // through it first.
+    #[cfg(test)]
+    OPENS.set(OPENS.get() + 1);
     let (archive, others) = match inner {
         None => {
             let archive = Archive::open(path)?;
@@ -125,6 +135,30 @@ fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
         open.remove(0);
     }
     Ok(a)
+}
+
+std::thread_local! {
+    /// The book this thread holds open (see `hold`).
+    static HELD: std::cell::RefCell<Option<(Key, Shared)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with the book at `path` kept open for this thread: what `f`
+/// reads of it comes from one opening, even when other books push it out of
+/// the few kept open (OPEN_MAX) meanwhile. A tile reads the page list, then
+/// the cover, and 28 thumbnail workers on a 32-thread PC share 4 places.
+pub(crate) fn hold<T>(path: &Path, f: impl FnOnce() -> T) -> T {
+    let held = open(path, None).ok().and_then(|a| Some((key_of(path, None)?, a)));
+    let before = HELD.with(|h| h.replace(held));
+    let out = f();
+    HELD.with(|h| h.replace(before));
+    out
+}
+
+/// What `open` keeps a book under: its path, size and time, and the book
+/// inside it, if any.
+fn key_of(path: &Path, inner: Option<&str>) -> Option<Key> {
+    let md = std::fs::metadata(path).ok()?;
+    Some((path.to_path_buf(), md.len(), md.modified().ok(), inner.unwrap_or_default().to_owned()))
 }
 
 /// The other files the open book at `path` (or `inner` in it) was read
@@ -360,8 +394,10 @@ pub fn page_entry(book: &crate::media::Entry, name: &str) -> crate::media::Entry
     }
 }
 
-/// Reads a file, or a page of a book given as `<book path>/<page name>`.
-pub(crate) fn read_picture(path: &Path) -> std::io::Result<Picture> {
+/// Reads a file, or a page of a book given as `<book path>/<page name>`. A
+/// drawn page (a PDF's) is drawn with its shorter side `short` pixels when
+/// given, for a tile, and at the viewer's size when not.
+pub(crate) fn read_picture_at(path: &Path, short: Option<u32>) -> std::io::Result<Picture> {
     let err = match std::fs::read(path) {
         Ok(d) => return Ok(Picture::Encoded(d)),
         Err(e) => e,
@@ -373,7 +409,7 @@ pub(crate) fn read_picture(path: &Path) -> std::io::Result<Picture> {
             let name = name.to_string_lossy().replace('\\', "/");
             // A half of a wide page reads the whole page (decoding cuts it).
             let name = half_of(&name).map_or(name.as_str(), |(_, page)| page);
-            return read_page(book, name).map_err(std::io::Error::other);
+            return read_page(book, name, short).map_err(std::io::Error::other);
         }
     }
     Err(err)
@@ -381,25 +417,25 @@ pub(crate) fn read_picture(path: &Path) -> std::io::Result<Picture> {
 
 #[cfg(test)]
 pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
-    read_picture(path).map(Picture::into_bytes)
+    read_picture_at(path, None).map(Picture::into_bytes)
 }
 
 /// The picture on page `name` of the book at `path`.
-fn read_page(path: &Path, name: &str) -> Result<Picture> {
-    crate::decoder::guard(&path.join(name), || read_page_inner(path, name))
+fn read_page(path: &Path, name: &str, short: Option<u32>) -> Result<Picture> {
+    crate::decoder::guard(&path.join(name), || read_page_inner(path, name, short))
 }
 
-fn read_page_inner(path: &Path, name: &str) -> Result<Picture> {
+fn read_page_inner(path: &Path, name: &str, short: Option<u32>) -> Result<Picture> {
     // A page of a book inside this one: "<inner book>/<page>".
     for (k, _) in name.match_indices('/') {
         let (inner, page) = (&name[..k], &name[k + 1..]);
         if is_book(Path::new(inner))
             && let Ok(a) = open(path, Some(inner))
         {
-            return lock(&a)?.picture(page, PAGE_MAX);
+            return lock(&a)?.picture_at(page, PAGE_MAX, short);
         }
     }
-    lock(&open(path, None)?)?.picture(name, PAGE_MAX)
+    lock(&open(path, None)?)?.picture_at(name, PAGE_MAX, short)
 }
 
 /// The text of member `name`, if it is there and small.
@@ -1126,6 +1162,45 @@ pub(crate) mod tests {
         assert!(read(&pdf.join("0004.bmp")).is_err());
     }
 
+    /// A PDF page read for a tile is drawn at the tile's size, not at the
+    /// viewer's 2400 px: a vector page took about 14 times the pixels.
+    #[test]
+    fn a_pdf_page_for_a_tile_is_drawn_at_the_tile_size() {
+        let dir = dir();
+        let pdf = dir.path().join("comic.pdf");
+        pdf_sized(&pdf, 1, (100, 150));
+        let page = pdf.join("0001.bmp");
+        let size = |p: Picture| match p {
+            Picture::Rendered(px) => (u32::from(px.width()), u32::from(px.height())),
+            Picture::Encoded(_) => panic!("a drawn page"),
+        };
+        let (w, h) = size(read_picture_at(&page, Some(129)).unwrap());
+        assert!((129..=131).contains(&w.min(h)), "tile page {w}x{h}");
+        let (w, h) = size(read_picture_at(&page, None).unwrap());
+        // The viewer's size: the 2400 px long side, here held to 8 times
+        // this small page.
+        assert!(w.min(h) >= 4 * 129, "viewer page {w}x{h}");
+    }
+
+    /// A tile reads a book's page list and its cover from one opening,
+    /// even when other books push it out of the open ones between the two
+    /// (28 thumbnail workers share 4 places on a 32-thread PC).
+    #[test]
+    fn a_held_book_is_not_opened_again_when_pushed_out() {
+        let dir = dir();
+        let book = dir.path().join("comic.cbz");
+        zip_of(&book, &[("1.jpg", b"one"), ("2.jpg", b"two")]);
+        let before = OPENS.get();
+        let cover = hold(&book, || {
+            let pages = pages(&book).unwrap();
+            // Other books take every place meanwhile.
+            OPEN.lock().unwrap().clear();
+            read(&book.join(&pages[0])).unwrap()
+        });
+        assert_eq!(cover, b"one");
+        assert_eq!(OPENS.get() - before, 1, "opened once");
+    }
+
     #[test]
     fn pdf_viewer_and_cover_match_the_bmp_without_writing_it() {
         use crate::{archive::BMP_WRITES, media::Kind, thumb};
@@ -1143,10 +1218,13 @@ pub(crate) mod tests {
         let actual = thumb::decode_first(&page, 317).unwrap();
         let cover = thumb::make(&book, 129).unwrap();
         assert_eq!(actual.full, expected.full);
-        for (actual, expected) in [(actual.image, expected.image), (cover, tile)] {
-            assert_eq!((actual.width, actual.height), (expected.width, expected.height));
-            assert!(actual.pixels == expected.pixels);
-        }
+        assert_eq!((actual.image.width, actual.image.height), (expected.image.width, expected.image.height));
+        assert!(actual.image.pixels == expected.image.pixels);
+        // The cover is drawn at the tile's size rather than scaled down from
+        // the viewer's: the same size, and nearly the same pixels.
+        assert_eq!((cover.width, cover.height), (tile.width, tile.height));
+        let diff: u64 = cover.pixels.iter().zip(&tile.pixels).map(|(a, b)| a.abs_diff(*b) as u64).sum();
+        assert!(diff / (cover.pixels.len() as u64) < 8, "mean difference {}", diff / cover.pixels.len() as u64);
         assert_eq!(BMP_WRITES.get() - writes, 0);
     }
 
@@ -1381,7 +1459,7 @@ pub(crate) mod tests {
         assert!(result.is_err());
         assert!(archive.is_poisoned());
         assert_eq!(pages(&path).unwrap(), ["page.jpg"]);
-        assert_eq!(read_page(&path, "page.jpg").unwrap().into_bytes(), b"page");
+        assert_eq!(read_page(&path, "page.jpg", None).unwrap().into_bytes(), b"page");
         assert!(!open(&path, None).unwrap().is_poisoned());
     }
 
@@ -1400,13 +1478,13 @@ pub(crate) mod tests {
             ],
         );
         assert_eq!(pages(&p).unwrap(), ["p2.jpg", "p10.jpg", "sub/p1.PNG"]);
-        assert_eq!(read_page(&p, "p2.jpg").unwrap().into_bytes(), b"y");
+        assert_eq!(read_page(&p, "p2.jpg", None).unwrap().into_bytes(), b"y");
         assert_eq!(read(&p.join("sub/p1.PNG")).unwrap(), b"v", "a page read through its virtual path");
         assert!(read(&p.join("missing.jpg")).is_err());
         // The archive changed on disk: its new directory is read.
         zip_of(&p, &[("only.jpg", b"new one")]);
         assert_eq!(pages(&p).unwrap(), ["only.jpg"]);
-        assert_eq!(read_page(&p, "only.jpg").unwrap().into_bytes(), b"new one");
+        assert_eq!(read_page(&p, "only.jpg", None).unwrap().into_bytes(), b"new one");
         let empty = d.path().join("text.zip");
         zip_of(&empty, &[("a.txt", b"z")]);
         assert!(pages(&empty).is_err());
