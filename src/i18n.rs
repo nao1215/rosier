@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -87,7 +88,14 @@ fn from_code(v: &str) -> Option<usize> {
     Some(LANGS.iter().position(|(c, _, _)| *c == code).unwrap_or(0))
 }
 
+#[cfg(not(test))]
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
+// Each test thread has its own: a test that picks Japanese changed the
+// notes another test, running beside it, compared in English.
+#[cfg(test)]
+thread_local! {
+    static CURRENT_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// Picks the starting language: the choice saved from the sidebar, then the
 /// system's: LANGUAGE (a `:` list, as gettext reads it), LC_ALL,
@@ -136,11 +144,18 @@ fn from_env(var: impl Fn(&str) -> Option<String>) -> Option<usize> {
 
 /// Index into LANGS of the language in use.
 pub fn current() -> usize {
+    #[cfg(test)]
+    return CURRENT_HERE.get();
+    #[cfg(not(test))]
     CURRENT.load(Ordering::Relaxed)
 }
 
 pub fn set(lang: usize) {
-    CURRENT.store(lang.min(LANGS.len() - 1), Ordering::Relaxed);
+    let lang = lang.min(LANGS.len() - 1);
+    #[cfg(test)]
+    CURRENT_HERE.set(lang);
+    #[cfg(not(test))]
+    CURRENT.store(lang, Ordering::Relaxed);
 }
 
 /// Looks up `key` in language `lang` (an index into LANGS), falling back
