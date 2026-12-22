@@ -6754,6 +6754,75 @@ fn a_rescan_keeps_a_shuffled_folders_order(cx: &mut TestAppContext) {
     assert!(list.contains(&added), "shuffle off has the new file: {list:?}");
 }
 
+/// Presses the left button at `at`, then lets it go right after a rescan
+/// that took the file `gone` out, before the window is drawn again.
+fn click_across_a_rescan(h: &mut Harness, at: gpui::Point<gpui::Pixels>, gone: i64) {
+    h.cx.simulate_mouse_down(at, gpui::MouseButton::Left, Modifiers::none());
+    let view = h.view.clone();
+    h.cx.update(|window, cx| {
+        view.update(cx, |r, cx| {
+            r.replace_library(
+                |lib| {
+                    let left = lib.entries.iter().filter(|e| e.id != gone).cloned().collect();
+                    lib.set_index(crate::library::Index::build(&lib.sources, left));
+                },
+                cx,
+            )
+        });
+        let up = gpui::MouseUpEvent {
+            button: gpui::MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+        };
+        window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
+    });
+    h.settle();
+}
+
+/// A click on a tile as a rescan takes away a file listed before it opens
+/// the file that was clicked, not the one now at its place in the list.
+#[gpui::test]
+fn a_click_as_a_rescan_lands_opens_the_file_clicked(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let size = h.cx.update(|window, _| window.viewport_size());
+    let at = point(size.width / 2.0, size.height / 3.0);
+    h.cx.simulate_click(at, Modifiers::none());
+    h.settle();
+    let clicked = h.read(|r| r.selected.and_then(|i| r.lib.path(i)).map(Path::to_path_buf)).expect("a tile is there");
+    h.update(|r, cx| r.go_browse(None, cx));
+    let (first, place) = h.read(|r| (r.lib.entries[0].id, r.lib.find(&clicked).unwrap()));
+    assert!(place > 0, "a file is listed before it");
+    click_across_a_rescan(&mut h, at, first);
+    let opened = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(opened, Some(clicked));
+}
+
+/// The same on the filmstrip.
+#[gpui::test]
+fn a_filmstrip_click_as_a_rescan_lands_shows_the_file_clicked(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let ((x0, y0, w, ph), pos, n) = h.read(|r| (r.panes[0].rect, r.panes[0].pos, r.panes[0].items.len()));
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
+    h.settle();
+    let slots = crate::ui_filmstrip::strip_slots(w, n);
+    let (centre, _, _) = crate::ui_filmstrip::strip_window(pos, n, slots, 0.0);
+    let k = pos + 2;
+    let at = point(px(x0 + w / 2.0 + (k as f32 - centre) * 62.0), px(y0 + ph - 108.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    h.settle();
+    let (clicked, gone) = h.read(|r| {
+        let items = &r.panes[0].items;
+        (r.lib.entries[items[k]].path.clone(), r.lib.entries[items[0]].id)
+    });
+    assert!(pos > 0, "a file is listed before the one shown");
+    click_across_a_rescan(&mut h, at, gone);
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(clicked));
+}
+
 /// A drive not plugged in at start and plugged in while the library is on
 /// screen is read: its files show without opening anything.
 #[gpui::test]

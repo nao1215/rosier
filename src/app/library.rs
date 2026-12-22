@@ -437,7 +437,6 @@ impl Rosier {
             .iter()
             .map(|p| p.listed.then(|| p.items.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect()))
             .collect();
-        // A shuffled list's own order, to go back to with shuffle off.
         // The random order of a pane going through its folder, made again
         // from the folder by the rescan below.
         let old_random: Vec<Option<Vec<PathBuf>>> = self
@@ -448,6 +447,7 @@ impl Rosier {
                     .then(|| p.items.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect())
             })
             .collect();
+        // A shuffled list's own order, to go back to with shuffle off.
         let mut old_unshuffled: Vec<Option<Vec<PathBuf>>> = self
             .panes
             .iter()

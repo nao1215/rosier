@@ -1315,6 +1315,10 @@ impl Rosier {
     /// heart when it is a favorite.
     fn tile(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let entry = &self.lib.entries[i];
+        // What a click acts on. A rescan can land after the tiles were drawn
+        // and before the click is delivered, which leaves `i` to another
+        // file, so the listeners look the file up again.
+        let file: std::rc::Rc<Path> = entry.path.as_path().into();
         let side = self.cell_w - theme::TILE_GAP;
         let tile_w = if self.justified { (self.rows.span(i).1 - theme::TILE_GAP).max(1.0) } else { side };
         // A video under the resting pointer plays in place of its still.
@@ -1418,12 +1422,16 @@ impl Rosier {
                 if is_fav { theme::media_accent_hover() } else { gpui::rgba(0xffffffe0) },
             ))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                // The heart's tile becomes the selected one, so the keys
-                // pressed next (Ctrl+5) act on it too.
-                this.select(i);
-                this.toggle_favorite(i, cx);
+            .on_click(cx.listener({
+                let file = file.clone();
+                move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    let Some(i) = this.lib.find(&file) else { return };
+                    // The heart's tile becomes the selected one, so the keys
+                    // pressed next (Ctrl+5) act on it too.
+                    this.select(i);
+                    this.toggle_favorite(i, cx);
+                }
             }));
         // Eye, left of the heart: on hover, or always (crossed out) on a
         // hidden file; click hides the file from the library or shows it
@@ -1442,9 +1450,14 @@ impl Rosier {
             .when(!is_hidden, |d| d.opacity(0.0).group_hover("tile", |s| s.opacity(1.0)))
             .child(icon(if is_hidden { Icon::EyeOff } else { Icon::Eye }, 14.0, gpui::rgba(0xffffffe0)))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_hidden(i, cx);
+            .on_click(cx.listener({
+                let file = file.clone();
+                move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(i) = this.lib.find(&file) {
+                        this.toggle_hidden(i, cx);
+                    }
+                }
             }));
         // ×, left of the eye, in Continue watching only, on hover. A click
         // takes the file off the list.
@@ -1464,9 +1477,14 @@ impl Rosier {
                 .tooltip(crate::ui::tip(t("tip.drop-continue")))
                 .child(icon(Icon::Close, 14.0, gpui::rgba(0xffffffe0)))
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.drop_from_continue(i, cx);
+                .on_click(cx.listener({
+                    let file = file.clone();
+                    move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(i) = this.lib.find(&file) {
+                            this.drop_from_continue(i, cx);
+                        }
+                    }
                 }))
         });
         // A hidden file shows dimmed while it is still in the grid.
@@ -1543,6 +1561,7 @@ impl Rosier {
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 // Click plays the file in the pane being picked for, or else
                 // in the focused pane.
+                let Some(i) = this.lib.find(&file) else { return };
                 this.selected = Some(i);
                 this.side_cursor = None;
                 this.open(i, cx);
