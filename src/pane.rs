@@ -1019,8 +1019,9 @@ impl Pane {
         let (ux, uy) = ((at.0 - self.pan.0) / old, (at.1 - self.pan.1) / old);
         self.zoom = new;
         self.pan = if new <= 1.0 { (0.0, 0.0) } else { (at.0 - ux * new, at.1 - uy * new) };
-        if (new - 1.0).abs() < 0.04 {
-            // Snap back to exactly "fit" when passing through it.
+        if (new - 1.0).abs() < 0.04 && (new - 1.0).abs() < (old - 1.0).abs() {
+            // Snap back to exactly "fit" on the way to it. Not on the way
+            // out, or the small steps of a pinch would never leave it.
             self.reset_view();
         }
         // The long side the picture is drawn at on screen, in pixels.

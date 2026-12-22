@@ -2030,7 +2030,7 @@ impl Rosier {
     }
 
     /// How much wider than usual pane `ix`'s column is (1: as usual).
-    fn strip_scale(&self, ix: usize) -> f32 {
+    pub(crate) fn strip_scale(&self, ix: usize) -> f32 {
         let p = &self.panes[ix];
         match p.strip_scale {
             Some((key, s)) if key == p.book.as_ref().map(|b| b.0) => s,

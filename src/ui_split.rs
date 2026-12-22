@@ -14,7 +14,28 @@ use crate::pane;
 use crate::ui::{button, icon, primary_button};
 use crate::{grid, theme};
 
+/// How many times larger one step of a pinch makes things.
+pub(crate) fn pinch_factor(delta: f32) -> f32 {
+    (1.0 + delta).clamp(0.5, 2.0)
+}
+
 impl Rosier {
+    /// Ctrl + wheel or a pinch over pane `ix`: its picture `factor` times as
+    /// large around `at` in the window. A video stays as it is.
+    fn zoom_under(&mut self, ix: usize, factor: f32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        if self.panes[ix].sphere.is_some() {
+            // A sphere's camera sees narrower (closer) or wider.
+            self.zoom_sphere(ix, Some(1.0 / factor), cx);
+        } else if self.panes[ix].video.is_some() {
+        } else if self.strip_at(ix).is_some() {
+            // A column of pages grows or shrinks instead.
+            self.zoom_strip(ix, factor, cx);
+        } else {
+            let at = from_pane_center(at, self.panes[ix].rect, self.titlebar_h);
+            self.zoom_pane(ix, factor, at, cx);
+        }
+    }
+
     /// Listens to the whole window for a pan drag in pane `ix`: element
     /// listeners hear the pointer only while it is over the element, not
     /// over the filmstrip or the controls on top of it.
@@ -775,21 +796,9 @@ impl Rosier {
                 }
                 if crate::keys::shortcut(&ev.modifiers) {
                     let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
-                    // A sphere's camera sees narrower (closer) or wider.
-                    if dy != 0.0 && this.panes[ix].sphere.is_some() {
-                        this.zoom_sphere(ix, Some(if dy > 0.0 { 1.0 / 1.15 } else { 1.15 }), cx);
-                        return;
+                    if dy != 0.0 {
+                        this.zoom_under(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, ev.position, cx);
                     }
-                    if dy == 0.0 || this.panes[ix].video.is_some() {
-                        return;
-                    }
-                    // A column of pages grows or shrinks instead.
-                    if this.strip_at(ix).is_some() {
-                        this.zoom_strip(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, cx);
-                        return;
-                    }
-                    let at = from_pane_center(ev.position, this.panes[ix].rect, this.titlebar_h);
-                    this.zoom_pane(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, at, cx);
                     return;
                 }
                 // A column of pages scrolls with the wheel.
@@ -808,6 +817,20 @@ impl Rosier {
                     // Wheel up (away from the user) goes back.
                     this.advance(ix, -n as isize, cx);
                 }
+            }))
+            // Two fingers on a touchpad zoom as Ctrl + wheel does.
+            .on_pinch(cx.listener(move |this, ev: &gpui::PinchEvent, _, cx| {
+                if ix >= this.panes.len() {
+                    return;
+                }
+                if this.focused != ix {
+                    this.set_focus(ix);
+                    cx.notify();
+                }
+                // What the fingers scrolled on the way into the pinch is not
+                // the start of a step to the next picture.
+                this.wheel_rest = 0.0;
+                this.zoom_under(ix, pinch_factor(ev.delta), ev.position, cx);
             }))
             .on_mouse_down(
                 MouseButton::Left,

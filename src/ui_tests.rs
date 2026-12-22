@@ -3658,6 +3658,49 @@ fn the_volume_closes_when_the_pointer_moves_on(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.vol_open), None);
 }
 
+/// A pinch on a touchpad comes as many small steps. Over a picture they add
+/// up to a zoom around the pointer, from fit too, and over the library to
+/// larger tiles. In vertical scroll the column grows.
+#[gpui::test]
+fn a_pinch_zooms_the_picture_the_column_and_the_tiles(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let pinch = |h: &mut Harness, at: gpui::Point<gpui::Pixels>, delta: f32| {
+        h.cx.simulate_mouse_move(at, None, Modifiers::none());
+        for _ in 0..30 {
+            h.cx.simulate_event(gpui::PinchEvent { position: at, delta, ..Default::default() });
+        }
+        h.settle();
+    };
+    let tile = h.read(|r| r.tile_size);
+    pinch(&mut h, point(px(600.0), px(300.0)), 0.01);
+    let larger = h.read(|r| r.tile_size);
+    assert!(larger > tile * 1.2, "{tile} to {larger}");
+    // Over the sidebar nothing changes, as with the wheel.
+    pinch(&mut h, point(px(80.0), px(300.0)), 0.01);
+    assert_eq!(h.read(|r| r.tile_size), larger);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let (x, y, w, ht) = h.read(|r| r.panes[0].rect);
+    let top = h.read(|r| r.titlebar_h);
+    let at = point(px(x + w * 0.75), px(top + y + ht / 2.0));
+    let (item, page) = h.read(|r| (r.panes[0].current(), r.panes[0].page));
+    pinch(&mut h, at, 0.01);
+    let zoom = h.read(|r| r.panes[0].zoom);
+    assert!((zoom - 1.01f32.powi(30)).abs() < 0.01, "{zoom}");
+    assert!(h.read(|r| r.panes[0].pan.0) < 0.0, "the point under the pointer stays");
+    assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].page)), (item, page), "no step to another picture");
+    // Back through fit, which holds it, and on to smaller.
+    pinch(&mut h, at, -0.01);
+    let zoom = h.read(|r| r.panes[0].zoom);
+    assert!((0.95..=1.0).contains(&zoom), "{zoom}");
+    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    h.settle();
+    let narrow = h.read(|r| r.strip_scale(0));
+    pinch(&mut h, at, -0.01);
+    assert!(h.read(|r| r.strip_scale(0)) < narrow);
+}
+
 /// The filter for books shows in a library that has some. A book read to its
 /// end has a check on its tile, and a click on the check takes it off while a
 /// pane still stands on the last page.
