@@ -72,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A video that ends while its seek bar is held lets go of the bar. Before, the next video took over the drag, and menus stopped closing when the pointer moved away.
 - A shuffled folder read as pages keeps its order through a rescan, with files new to the folder at its end. Before, a rescan put a pane opened from the file manager back in the folder's order.
 - A click on a tile or a filmstrip picture just as a rescan finishes acts on the file you clicked. Before, it could open, hide or mark the file next to it.
+- A Photoshop file with a saved selection shows whole. The selection was taken for transparency, so parts of the picture were missing. A Photoshop file's color profile (Display P3, Adobe RGB) is now used too.
 
 ## [0.15.0] - 2026-12-21
 
