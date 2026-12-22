@@ -1322,7 +1322,11 @@ impl Rosier {
                 // the texture atlas, which showed as a line of another
                 // picture's color along the tile's edge (and differed from
                 // one Mesa build to the next). The tile clips the overscan.
-                let scale = ((tile_w + 4.0) / w).max((side + 4.0) / h);
+                // A book flipping under the pointer shows each page whole:
+                // its square frames would lose a wide page's sides in a
+                // narrow justified tile. (A square tile fits them as is.)
+                let whole = self.justified && playing.is_some() && entry.kind == Kind::Book;
+                let scale = tile_scale(tile_w, side, w, h, whole);
                 let (iw, ih) = (w * scale, h * scale);
                 let pic = img(image.clone()).w(px(iw)).h(px(ih)).flex_none();
                 if self.justified {
@@ -1611,5 +1615,25 @@ mod own_order_tests {
         assert_eq!(own_order(&Scope::Favorites), "tool.sort.added");
         assert_eq!(own_order(&Scope::Rated), "tool.sort.stars");
         assert_eq!(own_order(&Scope::Continue), "tool.sort.recent");
+    }
+}
+
+/// How much a picture `w` x `h` is scaled in a tile `tile_w` x `side`: to
+/// cover it, 2 px over on every side, or with `whole` to fit inside it.
+pub(crate) fn tile_scale(tile_w: f32, side: f32, w: f32, h: f32, whole: bool) -> f32 {
+    if whole { (tile_w / w).min(side / h) } else { ((tile_w + 4.0) / w).max((side + 4.0) / h) }
+}
+
+#[cfg(test)]
+mod tile_scale_tests {
+    use super::tile_scale;
+
+    #[test]
+    fn a_flipping_page_fits_a_narrow_tile_and_a_cover_fills_it() {
+        // A square frame in a tile half as wide as tall.
+        let fit = tile_scale(100.0, 200.0, 400.0, 400.0, true);
+        assert!(400.0 * fit <= 100.0, "fits the width");
+        let cover = tile_scale(100.0, 200.0, 400.0, 400.0, false);
+        assert!(400.0 * cover >= 204.0, "covers the height, 2 px over");
     }
 }
