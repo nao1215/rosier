@@ -436,6 +436,35 @@ mod tests {
         }
     }
 
+    /// What the text says wins over the settings it is read on top of, also
+    /// where it says the usual.
+    #[test]
+    fn the_usual_settings_are_read_over_others() {
+        let other = Session {
+            scope: Scope::Rated,
+            kind: KindFilter::Books,
+            sort: SortBy::Size,
+            sort_dir: Some(Dir::Asc),
+            light: Some(true),
+            ..base()
+        };
+        let s = Session::parse("scope all\nkind all\nsort name\nsort-dir desc\nscheme dark\n", other);
+        assert_eq!((s.scope, s.kind, s.sort), (Scope::All, KindFilter::All, SortBy::Name));
+        assert_eq!((s.sort_dir, s.light), (Some(Dir::Desc), Some(false)));
+    }
+
+    #[test]
+    fn repeat_one_and_stop_at_end_come_back() {
+        let read = |line: &str| {
+            let s = Session::parse(&format!("pane favorites\n{line}\n"), base());
+            let p = s.panes[0].as_ref().unwrap().preferences;
+            (p.repeat_one, p.stop_at_end)
+        };
+        assert_eq!(read("repeat-one 1"), (true, false));
+        assert_eq!(read("stop-at-end 1"), (false, true));
+        assert_eq!(read("repeat-one 0\nstop-at-end 0"), (false, false));
+    }
+
     #[test]
     fn a_sort_saved_without_a_direction_runs_as_before() {
         let s = Session::parse("sort size\n", base());

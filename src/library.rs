@@ -1636,6 +1636,7 @@ pub(crate) mod tests {
         lib.apply(read);
         assert!(!lib.is_finished(0), "the mark taken off");
         assert!(lib.is_finished(1), "the mark put on");
+        assert_eq!(lib.duration(1), Some(20.0), "the pages counted here");
         assert_eq!(lib.duration(2), Some(8.0), "what only the read knew");
     }
 
@@ -2095,6 +2096,9 @@ pub(crate) mod tests {
                 "{kind:?}"
             );
         }
+        // Only the photo `b` is hidden.
+        let hidden = [KindFilter::All, KindFilter::Photos, KindFilter::Videos].map(|k| lib.list_counts(k).hidden);
+        assert_eq!(hidden, [1, 1, 0]);
     }
 
     #[test]

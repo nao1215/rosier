@@ -1997,6 +1997,7 @@ mod tests {
     fn media_is_fitted_and_centered() {
         // 2:1 media in a square: full width, centered vertically.
         assert_eq!(fit_rect(200.0, 100.0, 100.0, 100.0), (0.0, 25.0, 100.0, 50.0));
+        assert_eq!(fit_rect(100.0, 200.0, 100.0, 100.0), (25.0, 0.0, 50.0, 100.0), "a tall one, across");
         // 200x100 in a 100x100 pane, 2 screen pixels per layout pixel.
         let b = |f| base_rect(f, 200.0, 100.0, 100.0, 100.0, (200, 100), 2.0);
         assert_eq!(b(Fit::Contain), (0.0, 25.0, 100.0, 50.0), "whole picture");
@@ -2081,5 +2082,185 @@ mod tests {
         assert_eq!(drag_ab(ab, true, 99.0, 60.0), (0.0, 60.0), "not past the end");
         assert_eq!(drag_ab((10.0, 20.0), false, 25.0, 60.0), (19.5, 20.0), "A stops short of B");
         assert_eq!(drag_ab((10.0, 20.0), true, 5.0, 60.0), (10.0, 10.5), "B stops short of A");
+    }
+
+    /// A pane 800x400 on a 1x screen with a `frame` sized picture decoded
+    /// from a file of `full`.
+    fn showing(frame: (u32, u32), full: (u32, u32)) -> Pane {
+        let mut p = pane(1);
+        p.rect = (0.0, 0.0, 800.0, 400.0);
+        p.px_size = (800, 400);
+        p.full = full;
+        p.shown = Some(0);
+        p.decoded_long = frame.0.max(frame.1);
+        let pixels = vec![0; (frame.0 * frame.1 * 4) as usize];
+        p.frame =
+            crate::render_images::to_render_image(crate::pixels::Bgra { width: frame.0, height: frame.1, pixels });
+        p
+    }
+
+    /// The same, with two frames: an animation.
+    fn animated(frame: (u32, u32), full: (u32, u32)) -> Pane {
+        let one = || image::Frame::new(image::RgbaImage::new(frame.0, frame.1));
+        Pane { frame: Some(Arc::new(RenderImage::new(vec![one(), one()]))), ..showing(frame, full) }
+    }
+
+    #[test]
+    fn cut_outs_are_drawn_only_when_the_file_has_more_to_show() {
+        let zoomed_in = |frame, full, zoom| Pane { zoom, ..showing(frame, full) };
+        assert!(!zoomed_in((800, 400), (4000, 2000), 1.0).wants_detail(), "decoded as large as it is drawn");
+        assert!(zoomed_in((800, 400), (4000, 2000), 1.5).wants_detail());
+        assert!(!zoomed_in((800, 400), (800, 400), 1.5).wants_detail(), "the file has no more");
+        // On a 2x screen it is drawn at twice the pixels.
+        let mut dense = showing((800, 400), (4000, 2000));
+        dense.px_size = (1600, 800);
+        assert!(dense.wants_detail());
+        // Nothing loaded, or something a cut-out would cover.
+        let mut p = zoomed_in((800, 400), (4000, 2000), 4.0);
+        p.shown = None;
+        assert!(!p.wants_detail(), "the next picture is still being read");
+        let mut p = zoomed_in((800, 400), (4000, 2000), 4.0);
+        p.sphere = Some(crate::sphere::MODES[0]);
+        assert!(!p.wants_detail(), "a panorama");
+        assert!(!Pane { zoom: 4.0, ..animated((800, 400), (4000, 2000)) }.wants_detail(), "an animation");
+    }
+
+    #[test]
+    fn small_pictures_are_enlarged_crisply_only_when_zoomed_in() {
+        let at = |full: (u32, u32), zoom| Pane { zoom, ..showing(full, full) }.enlarged();
+        assert!(!at((100, 50), 1.0), "fitted, it stays smooth however small");
+        assert!(at((100, 50), 1.5));
+        assert!(!at((800, 400), 1.9));
+        assert!(at((800, 400), 2.0), "two screen pixels for one of the picture's");
+        assert!(!at((200, 400), 1.9) && at((200, 400), 2.0), "a tall one goes by its height");
+        assert!(!Pane { zoom: 4.0, ..animated((100, 50), (100, 50)) }.enlarged(), "an animation");
+        assert!(!at((0, 0), 4.0) && !Pane { zoom: 4.0, ..Pane::empty() }.enlarged());
+    }
+
+    #[test]
+    fn zoom_asks_for_the_size_the_picture_is_drawn_at() {
+        // Fitted, a tall picture is 200x400 in the pane; twice that on a 2x
+        // screen.
+        let mut p = showing((200, 400), (1000, 2000));
+        p.px_size = (1600, 800);
+        assert_eq!(p.zoom_by(2.0, (0.0, 0.0)), Some(1600));
+        // Before the picture's size or the pane's is known, by the pane.
+        let mut p = showing((800, 400), (0, 0));
+        assert_eq!(p.zoom_by(2.0, (0.0, 0.0)), Some(1600));
+        let mut p = showing((400, 200), (4000, 2000));
+        p.rect = (0.0, 0.0, 0.0, 0.0);
+        assert_eq!(p.zoom_by(2.0, (0.0, 0.0)), Some(1600));
+        // At the limit nothing changes, so nothing is asked for.
+        let mut p = showing((800, 400), (4000, 2000));
+        p.zoom = 16.0;
+        assert_eq!(p.zoom_by(2.0, (0.0, 0.0)), None);
+    }
+
+    #[test]
+    fn zoom_keeps_the_point_under_the_pointer_in_both_directions() {
+        let mut p = showing((800, 400), (4000, 2000));
+        let at = (120.0, -60.0);
+        let under = |p: &Pane| ((at.0 - p.pan.0) / p.zoom, (at.1 - p.pan.1) / p.zoom);
+        p.zoom_by(2.0, at);
+        assert_eq!((p.zoom, p.pan), (2.0, (-120.0, 60.0)));
+        p.pan = (40.0, 16.0);
+        let before = under(&p);
+        p.zoom_by(2.0, at);
+        assert_eq!((p.zoom, under(&p)), (4.0, before));
+        p.zoom_by(0.5, at);
+        assert_eq!((p.zoom, p.pan), (2.0, (40.0, 16.0)), "and back");
+    }
+
+    #[test]
+    fn what_reaches_past_the_pane_grows_with_the_zoom() {
+        let mut p = showing((800, 400), (4000, 2000));
+        assert_eq!(p.overflow(), (0.0, 0.0));
+        p.zoom = 3.0;
+        assert_eq!(p.overflow(), (800.0, 400.0));
+        // Fill, over on one side only: it can be dragged that way.
+        let fill = |full| Pane { fit: Fit::Cover, ..showing((800, 400), full) };
+        assert_eq!(fill((4000, 1000)).overflow(), (400.0, 0.0));
+        assert!(fill((4000, 1000)).can_pan() && fill((1000, 1000)).can_pan());
+        assert!(!fill((4000, 2000)).can_pan());
+    }
+
+    #[test]
+    fn actual_size_is_fitted_until_the_size_is_known() {
+        let actual = |full, scale| base_rect(Fit::Actual, 200.0, 100.0, 100.0, 100.0, full, scale);
+        let fitted = fit_rect(200.0, 100.0, 100.0, 100.0);
+        assert_eq!(actual((0, 0), 1.0), fitted);
+        assert_eq!(actual((200, 100), 0.0), fitted);
+        assert_eq!(actual((200, 100), 1.0), (-50.0, 0.0, 200.0, 100.0));
+        // A tall picture zoomed and moved down.
+        assert_eq!(zoomed((25.0, 0.0, 50.0, 100.0), 100.0, 100.0, 2.0, (0.0, 30.0)), (0.0, -20.0, 100.0, 200.0));
+    }
+
+    #[test]
+    fn a_picture_without_a_size_has_no_visible_part() {
+        let part = |full, dw, dh| visible_part(full, (0.0, 0.0, dw, dh), 100.0, 100.0, 1.0, false);
+        assert!(part((10, 10), 50.0, 50.0).is_some());
+        assert!(part((0, 10), 50.0, 50.0).is_none() && part((10, 0), 50.0, 50.0).is_none());
+        assert!(part((10, 10), 0.0, 50.0).is_none() && part((10, 10), 50.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn shuffle_remembers_the_last_thousand() {
+        let mut rng = Rng(3);
+        let mut p = pane(50);
+        p.shuffle = true;
+        let mut seen = Vec::new();
+        for _ in 0..1200 {
+            seen.push(p.pos);
+            p.step(1, &mut rng);
+        }
+        assert_eq!(p.shuffle_back, seen[200..]);
+    }
+
+    #[test]
+    fn shuffle_going_back_passes_over_what_is_gone_or_on_screen() {
+        let mut rng = Rng(3);
+        let mut p = pane(5);
+        p.shuffle = true;
+        p.pos = 2;
+        p.shuffle_back = vec![4, 5, 9, 2];
+        p.step(-1, &mut rng);
+        assert_eq!(p.pos, 4);
+        // With nothing to go back to, any other item, and never the same.
+        for _ in 0..200 {
+            let before = p.pos;
+            p.shuffle_back.clear();
+            p.step(-1, &mut rng);
+            assert!(p.pos < 5 && p.pos != before);
+        }
+    }
+
+    #[test]
+    fn the_next_step_is_picked_anew_after_a_reset() {
+        let mut p = pane(5);
+        p.shuffle = true;
+        p.upcoming = Some(3);
+        assert_eq!(p.peek_next(&mut Rng(1)), Some(3));
+        p.upcoming_reset();
+        assert_eq!(p.upcoming, None);
+    }
+
+    #[test]
+    fn decoded_pictures_are_taken_once_and_only_when_sharp_enough() {
+        let mut p = pane(6);
+        p.keep(Ready { long: 100, ..ready(1) });
+        assert!(p.take_ready(1, 101).is_none() && p.take_ready(2, 1).is_none());
+        assert!(p.take_ready(1, 100).is_some());
+        assert!(p.take_ready(1, 100).is_none(), "taken already");
+        // Three pictures are kept and two book views; the oldest goes.
+        for entry in 0..READY_MAX {
+            assert!(p.keep(ready(entry)).is_empty());
+        }
+        assert_eq!(p.keep(ready(5)).len(), 1);
+        assert!(!p.is_ready(0) && p.is_ready(1) && p.is_ready(5));
+        let key = |k: usize| (vec![PathBuf::from(k.to_string())], false, 1, false);
+        assert!(p.keep_book_ready(key(0), ready(0)).is_empty() && p.keep_book_ready(key(1), ready(1)).is_empty());
+        assert_eq!(p.keep_book_ready(key(1), ready(1)).len(), 1, "a newer copy replaces the older");
+        assert_eq!(p.keep_book_ready(key(2), ready(2)).len(), 1);
+        assert!(p.take_book_ready(&key(0)).is_none() && p.take_book_ready(&key(1)).is_some());
     }
 }
