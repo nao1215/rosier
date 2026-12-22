@@ -1309,6 +1309,89 @@ pub(crate) mod tests {
         assert!(again[1].id < 0 && again[1].id != again[0].id);
     }
 
+    /// A tile's shape in the justified grid: what the file says, turned as
+    /// the user turned it, and a usual one until that is known.
+    #[test]
+    fn a_shape_comes_from_the_file_and_follows_the_turn() {
+        let sources = vec![Source { id: 1, path: PathBuf::from("/shapes") }];
+        let items = vec![
+            entry(1, "/shapes/1.jpg", Kind::Image, 1, 1),
+            entry(2, "/shapes/2.mp4", Kind::Video, 1, 1),
+            entry(3, "/shapes/3.cbz", Kind::Book, 1, 1),
+            entry(4, "/shapes/4.jpg", Kind::Image, 1, 1),
+        ];
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
+        assert_eq!([lib.shape(0), lib.shape(1), lib.shape(9)], [1.0, 16.0 / 9.0, 1.0]);
+        assert!((0.70..0.71).contains(&lib.shape(2)), "a book's page");
+        assert_eq!(lib.without_shape().iter().map(|e| e.id).collect::<Vec<_>>(), [1, 4], "pictures only");
+        // A header that gives no size leaves the usual one.
+        for unread in [(0, 0), (0, 5), (5, 0)] {
+            lib.shapes.insert(1, unread);
+            assert_eq!(lib.shape(0), 1.0);
+        }
+        assert_eq!(lib.without_shape().iter().map(|e| e.id).collect::<Vec<_>>(), [4], "read already");
+        // The thumbnail then says it, once.
+        assert!(!lib.learn_shape(0, (0, 200)) && !lib.learn_shape(0, (300, 0)) && !lib.learn_shape(9, (3, 2)));
+        assert!(lib.learn_shape(0, (300, 200)));
+        assert_eq!(lib.shape(0), 1.5);
+        assert!(!lib.learn_shape(0, (100, 200)), "known already");
+        assert_eq!(lib.shape(0), 1.5);
+        assert!(!lib.learn_shape(3, (300, 300)), "a square looks as it did");
+        assert_eq!(lib.shapes.get(&4), Some(&(300, 300)));
+        // Turned by the user, the sides swap, and a thumbnail comes turned.
+        crate::turn::turn(Path::new("/shapes/1.jpg"), 1);
+        assert!((lib.shape(0) - 200.0 / 300.0).abs() < 1e-6);
+        lib.shapes.remove(&1);
+        assert!(lib.learn_shape(0, (200, 300)));
+        assert_eq!(lib.shapes.get(&1), Some(&(300, 200)), "kept as the file has it");
+        crate::turn::forget(Path::new("/shapes/1.jpg"));
+        lib.shapes.insert(1, (300, 100));
+        assert_eq!(lib.shape(0), 3.0);
+    }
+
+    /// Ten seconds from either end, or the last twentieth of a long video,
+    /// count as not started or watched.
+    #[test]
+    fn a_place_is_kept_only_away_from_both_ends() {
+        let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+        let kept_at = |pos: f64, dur: f64| {
+            let mut lib = Library::default();
+            let items = vec![entry(1, "/a/1.mp4", Kind::Video, 1, 1)];
+            lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
+            lib.record(0, 30.0, 0.0, 1);
+            assert_eq!(lib.duration(0), None, "a length of 0 is not known yet");
+            lib.record(0, pos, dur, 2);
+            lib.resume_at(0)
+        };
+        assert_eq!(kept_at(9.9, 100.0), None);
+        assert_eq!(kept_at(10.0, 100.0), Some(10.0));
+        assert_eq!(kept_at(89.0, 100.0), Some(89.0));
+        assert_eq!(kept_at(90.0, 100.0), None);
+        assert_eq!(kept_at(949.0, 1000.0), Some(949.0));
+        assert_eq!(kept_at(950.0, 1000.0), None);
+    }
+
+    /// Where playback went is counted in the stretch of the video it is in.
+    #[test]
+    fn watched_seconds_go_to_their_stretch() {
+        let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
+        let mut lib = Library::default();
+        let items = vec![entry(1, "/a/1.mp4", Kind::Video, 1, 1)];
+        lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
+        let dur = 2.0 * HEAT_BINS as f64;
+        for (pos, dur, secs) in [(1.0, 0.0, 1.0), (1.0, dur, 0.0), (-1.0, dur, 1.0), (dur, dur, 1.0)] {
+            assert_eq!(lib.add_watched(0, pos, dur, secs), None);
+        }
+        assert_eq!(lib.add_watched(0, 0.5, dur, 2.0), Some(1));
+        lib.add_watched(0, 7.0, dur, 4.0);
+        lib.add_watched(0, 7.5, dur, 1.0);
+        lib.add_watched(0, dur - 0.1, dur, 3.0);
+        let bins = &lib.heat[&1];
+        assert_eq!((bins[0], bins[3], bins[HEAT_BINS - 1]), (2.0, 5.0, 3.0));
+        assert_eq!(bins.iter().sum::<f32>(), 10.0);
+    }
+
     /// Folders looked at are held once each, read anew, merged and let go
     /// one by one.
     #[test]

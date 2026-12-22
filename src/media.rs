@@ -391,6 +391,43 @@ fn natural_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
 
 #[cfg(test)]
 mod tests {
+    /// A file is the same version while its size and time are. A part of a
+    /// second that was never read is no difference.
+    #[test]
+    fn a_version_is_a_size_and_a_time() {
+        let e = |size, mtime, mtime_ns| super::Entry {
+            id: 1,
+            path: "a.jpg".into(),
+            kind: super::Kind::Image,
+            size,
+            mtime,
+            mtime_ns,
+        };
+        assert!(e(5, 7, 3).same_version(&e(5, 7, 3)));
+        assert!(e(5, 7, 0).same_version(&e(5, 7, 3)) && e(5, 7, 3).same_version(&e(5, 7, 0)));
+        assert!(!e(5, 7, 3).same_version(&e(5, 7, 4)));
+        assert!(!e(5, 7, 0).same_version(&e(5, 8, 0)));
+        assert!(!e(5, 7, 0).same_version(&e(6, 7, 0)));
+    }
+
+    #[test]
+    fn a_scan_leaves_hidden_folders_and_rosiers_own_out() {
+        let root = Path::new("/photos/.album");
+        assert!(!super::scan_leaves_out(root, Path::new("/photos/.album/trip/1.jpg")), "the root itself was chosen");
+        assert!(super::scan_leaves_out(root, Path::new("/photos/.album/.cache/1.jpg")));
+        assert!(super::scan_leaves_out(root, Path::new("/photos/.album/trip/.1.jpg")));
+        let own = super::own_dirs();
+        assert_eq!(own.len(), 2);
+        for dir in &own {
+            assert!(dir.is_absolute());
+            // From above, rosier's folder is left out. Chosen itself, it is
+            // read. (On Windows the cache lies in the data folder.)
+            let above = dir.ancestors().find(|d| !super::in_own_dirs(d, &own)).unwrap();
+            assert!(super::scan_leaves_out(above, &dir.join("thumb.jpg")));
+            assert!(!super::scan_leaves_out(dir, &dir.join("thumb.jpg")));
+        }
+    }
+
     /// A folder's files come before those of a folder whose name goes on
     /// past it ("Chapter 1/" before "Chapter 1.5/", "Trip/" before
     /// "Trip2/"): a separator sorts before every other character, on every
