@@ -670,6 +670,41 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// A ZIP member whose header says it is small, its data a bomb that
+    /// inflates far past that: reading fails once past the size its header
+    /// gives (the zip crate checks it), instead of inflating all of it into
+    /// memory.
+    #[test]
+    fn a_zip_member_larger_than_its_header_says_stops_at_the_limit() {
+        use std::io::Write as _;
+        let mut zip = Vec::new();
+        {
+            let mut w = zip::ZipWriter::new(std::io::Cursor::new(&mut zip));
+            let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            w.start_file("p.jpg", opts).unwrap();
+            w.write_all(&vec![0u8; 10 << 20]).unwrap();
+            w.finish().unwrap();
+        }
+        // The uncompressed size, 10 MB, written as 100 in both headers.
+        let real = (10u32 << 20).to_le_bytes();
+        let mut patched = 0;
+        for at in 0..zip.len() - 4 {
+            if zip[at..at + 4] == real {
+                zip[at..at + 4].copy_from_slice(&100u32.to_le_bytes());
+                patched += 1;
+            }
+        }
+        assert!(patched >= 2, "both headers patched ({patched})");
+        let dir = std::env::temp_dir().join(format!("rosier-zipbomb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bomb.cbz");
+        std::fs::write(&path, &zip).unwrap();
+        let mut a = Archive::open(&path).unwrap();
+        let err = a.read("p.jpg", 1000).unwrap_err().to_string();
+        assert!(err.contains("larger than its declared"), "{err}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// A solid 7z's pages a tile flips through all come from its first
     /// read: none of them decodes the whole book.
     #[test]
