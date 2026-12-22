@@ -276,6 +276,10 @@ fn link_id(link: &serde_json::Value) -> Option<String> {
     id.as_str().map(str::to_string).or_else(|| id.as_u64().map(|n| n.to_string()))
 }
 
+// How many nodes this thread looked at for their texts, for the tests.
+#[cfg(test)]
+std::thread_local! { static WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 /// The texts a link leads back to, each node visited once.
 fn texts(nodes: &serde_json::Map<String, serde_json::Value>, link: &serde_json::Value) -> Vec<String> {
     let mut out = Vec::new();
@@ -302,6 +306,8 @@ fn text_of(
     }
     let Some(id) = link_id(link) else { return };
     let slot = link.get(1).and_then(|v| v.as_u64()).unwrap_or(0);
+    #[cfg(test)]
+    WALKED.set(WALKED.get() + 1);
     if !seen.insert((id.clone(), slot)) {
         return;
     }
@@ -516,9 +522,9 @@ mod tests {
         }
         nodes.push(r#""40": {"inputs": {"text": "deep"}}"#.to_string());
         let graph = format!("{{{}}}", nodes.join(","));
-        let t = std::time::Instant::now();
+        WALKED.set(0);
         let _ = comfyui(&graph);
-        assert!(t.elapsed() < std::time::Duration::from_secs(1), "{:?}", t.elapsed());
+        assert!((40..1000).contains(&WALKED.get()), "{} nodes looked at", WALKED.get());
     }
 
     #[test]

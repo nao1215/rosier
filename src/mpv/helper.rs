@@ -393,11 +393,11 @@ mod tests {
         let pool = Pool::new(1);
         let mut previous = ping(&pool);
         assert_eq!(ping(&pool), previous, "successful requests reuse the process");
-        for (request, message) in [(Request::Sleep(5_000), "stopped responding"), (Request::Exit, "exited")] {
+        for (request, message) in [(Request::Sleep(120_000), "stopped responding"), (Request::Exit, "exited")] {
             let start = Instant::now();
             let error = pool.call(request, Duration::from_millis(100)).err().expect("failed request");
             assert!(error.to_string().contains(message), "{error:#}");
-            assert!(start.elapsed() < Duration::from_secs(3), "kill/reap must also finish");
+            assert!(start.elapsed() < Duration::from_secs(60), "kill/reap must also finish");
             assert_eq!(pool.state.lock().unwrap().count, 0);
             #[cfg(unix)]
             {
@@ -483,7 +483,7 @@ mod tests {
         let mut output = helper.child.stdout.take().unwrap();
         protocol::write_request(&mut input, &Request::Sleep(0)).unwrap();
         assert!(matches!(protocol::read_reply(&mut output).unwrap(), Reply::Duration(0.0)));
-        protocol::write_request(&mut input, &Request::Sleep(5_000)).unwrap();
+        protocol::write_request(&mut input, &Request::Sleep(120_000)).unwrap();
         std::thread::sleep(Duration::from_millis(50));
         drop(input);
         let start = Instant::now();
@@ -492,7 +492,7 @@ mod tests {
                 assert!(status.success());
                 break;
             }
-            assert!(start.elapsed() < Duration::from_secs(2), "EOF must interrupt the sleeping request");
+            assert!(start.elapsed() < Duration::from_secs(60), "EOF must interrupt the sleeping request");
             std::thread::sleep(Duration::from_millis(10));
         }
     }

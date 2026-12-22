@@ -362,6 +362,10 @@ fn extent(j: &[u8]) -> Option<(u32, u32, usize)> {
     extent_within(j, &mut unbounded)
 }
 
+// How many bytes of coded data this thread read through, for the tests.
+#[cfg(test)]
+std::thread_local! { static CODED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 /// `extent`, reading at most `budget` bytes of coded data, which it takes
 /// off `budget`. A JPEG left unfinished when it runs out is None.
 fn extent_within(j: &[u8], budget: &mut usize) -> Option<(u32, u32, usize)> {
@@ -406,6 +410,8 @@ fn extent_within(j: &[u8], budget: &mut usize) -> Option<(u32, u32, usize)> {
                     let rest = j.get(k..)?;
                     let found = rest.iter().position(|&b| b == 0xFF);
                     let read = found.map_or(rest.len(), |n| n + 1);
+                    #[cfg(test)]
+                    CODED.set(CODED.get() + read);
                     let Some(left) = budget.checked_sub(read) else {
                         *budget = 0;
                         return None;
@@ -745,9 +751,9 @@ pub(crate) mod tests {
         data.extend_from_slice(&[0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 0x3F, 0]);
         data.resize(data.len() + (2 << 20), 0);
         data.extend_from_slice(&[0xFF, 0x01, 0, 0, 0, 0xFF, 0xD9]);
-        let started = std::time::Instant::now();
+        CODED.set(0);
         assert_eq!(largest_jpeg(&data), None);
-        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+        assert!(CODED.get() <= 3 * data.len(), "{} bytes read of a file of {}", CODED.get(), data.len());
     }
 
     #[test]
@@ -759,9 +765,9 @@ pub(crate) mod tests {
             [&[0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0][..], &[0xFF, 0xDA, 0, 2, 1, 2, 3]].concat();
         let mut data = one.repeat(256);
         data.resize(data.len() + (8 << 20), 0);
-        let started = std::time::Instant::now();
+        CODED.set(0);
         assert_eq!(largest_jpeg(&data), None);
-        assert!(started.elapsed() < std::time::Duration::from_millis(500), "{:?}", started.elapsed());
+        assert_eq!(CODED.get(), 0, "no end of image, so nothing is read");
     }
 
     #[test]
