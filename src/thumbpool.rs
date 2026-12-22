@@ -31,6 +31,19 @@ fn make_heavy<T>(size: u64, make: impl FnOnce() -> T) -> T {
     make()
 }
 
+/// Whether making `e`'s thumbnail holds its whole file in memory, so it
+/// waits for room in `READ_BUDGET`: a picture, and a PDF book, read whole
+/// when it opens. Videos and the pictures mpv decodes are read by mpv, a
+/// frame at a time, and other books a page at a time.
+fn reads_whole(e: &Entry) -> bool {
+    use crate::media::Kind;
+    match e.kind {
+        Kind::Image => !e.decoded_by_mpv(),
+        Kind::Book => crate::media::ext_lower(&e.path).is_some_and(|x| x == "pdf"),
+        Kind::Video => false,
+    }
+}
+
 /// How many heavy workers run beside `light` light ones.
 fn heavy_workers(light: usize) -> usize {
     light.max(MIN_HEAVY_WORKERS)
@@ -235,10 +248,7 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
                 continue;
             }
         }
-        // Videos and the pictures mpv decodes are read by mpv, a frame at a
-        // time, so they hold no whole file here.
-        let reads_whole = heavy && job.entry.kind == crate::media::Kind::Image && !job.entry.decoded_by_mpv();
-        let image = if reads_whole {
+        let image = if heavy && reads_whole(&job.entry) {
             make_heavy(job.entry.size, || thumb::make_kept(&job.entry, job.side, job.keep).ok())
         } else {
             thumb::make_kept(&job.entry, job.side, job.keep).ok()
@@ -301,6 +311,22 @@ mod tests {
             i += 1;
         }
         assert!(pool.shared.collects.load(Ordering::SeqCst) > 0, "workers woken every 200 ms never collected");
+    }
+
+    /// A PDF book is read whole when it opens: its tile waits for room in
+    /// the budget as a picture's does. 28 workers each holding a PDF of a few
+    /// hundred MB took gigabytes.
+    #[test]
+    fn a_pdf_books_tile_waits_for_room_in_the_budget() {
+        let mut e = job(0).entry;
+        e.path = "/p/scan.pdf".into();
+        e.kind = crate::media::Kind::Book;
+        assert!(reads_whole(&e), "a PDF book");
+        e.path = "/p/comic.cbz".into();
+        assert!(!reads_whole(&e), "a ZIP reads a page at a time");
+        e.path = "/p/a.png".into();
+        e.kind = crate::media::Kind::Image;
+        assert!(reads_whole(&e));
     }
 
     #[test]
