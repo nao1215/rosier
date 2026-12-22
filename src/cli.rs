@@ -203,6 +203,10 @@ pub fn database_lock(db: &Path, shared: bool) -> Result<File> {
 /// The viewer's share of the lock, held while it runs. It waits for a
 /// command that is writing; if the lock file cannot be used at all (a
 /// read-only folder), the viewer runs without it rather than not at all.
+///
+/// The first viewer on the database also forgets the folders one before it
+/// added in private mode and left there, killed before it could. Not a
+/// second one, as they may be the first's, still shown in it.
 pub fn viewer_lock(db: &Path) -> Option<File> {
     let open = || -> Result<File> {
         let path = lock_path(db)?;
@@ -216,6 +220,12 @@ pub fn viewer_lock(db: &Path) -> Option<File> {
             return None;
         }
     };
+    if db.exists() && file.try_lock().is_ok() {
+        if let Err(e) = crate::db::open(db).and_then(|c| crate::db::forget_private_sources(&c)) {
+            log::warn!("forgetting the folders of a private session: {e:#}");
+        }
+        let _ = file.unlock();
+    }
     match file.try_lock_shared() {
         Ok(()) => return Some(file),
         Err(TryLockError::WouldBlock) => eprintln!("rosier: waiting for a running rosier command to finish"),
@@ -697,6 +707,24 @@ mod tests {
         assert_eq!(exit_code(&database_lock(&db, false).unwrap_err()), 4);
         drop(held);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_the_first_viewer_forgets_a_private_folder_left_behind() {
+        let root = std::env::temp_dir().join(format!("rosier-viewer-private-{}", std::process::id()));
+        let db = root.join("rosier.db");
+        std::fs::create_dir_all(root.join("secret")).unwrap();
+        let conn = crate::db::open(&db).unwrap();
+        let first = viewer_lock(&db).unwrap();
+        crate::db::add_source_in(&conn, &root.join("secret"), true).unwrap();
+        let second = viewer_lock(&db).unwrap();
+        assert_eq!(crate::db::sources(&conn).unwrap().len(), 1, "the first viewer still shows it");
+        // Both gone without quitting: the next start forgets it.
+        drop((first, second));
+        let _next = viewer_lock(&db).unwrap();
+        assert!(crate::db::sources(&conn).unwrap().is_empty());
+        drop(conn);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

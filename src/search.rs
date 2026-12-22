@@ -46,7 +46,8 @@ pub fn fold(s: &str) -> String {
             c => out.extend(c.to_lowercase()),
         }
     }
-    out
+    // Again, for the letters composed in lower case alone (ǰ has no capital).
+    if out.is_ascii() { out } else { out.nfc().collect() }
 }
 
 /// The most words a search looks for.
@@ -723,6 +724,7 @@ mod tests {
     /// a combining mark) matches the word typed composed, and the other way.
     #[test]
     fn decomposed_names_match_composed_words() {
+        assert_eq!(super::fold("J\u{30C}"), super::fold("j\u{30C}"), "composed in lower case alone");
         let names = ["か\u{3099}いこく", "Cafe\u{301}", "ポスター"];
         for (word, name) in [("がい", names[0]), ("café", names[1]), ("ホ\u{309A}ス", names[2])] {
             assert!(Query::new(word).matches(&fold(name)), "{word} in {name}");
