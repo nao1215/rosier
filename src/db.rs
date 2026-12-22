@@ -391,6 +391,13 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
     sync_source_with(conn, src, cfg!(any(windows, target_os = "macos")))
 }
 
+#[cfg(test)]
+std::thread_local! {
+    /// Run once by the next sync right after its scan of the disk: another
+    /// rosier syncing in between, in the tests.
+    static AFTER_SCAN: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
 /// Whether `dir` is on another device than its parent folder: a mount
 /// point with its drive in. None where that cannot be told (not Unix).
 fn own_device(dir: &Path) -> Option<bool> {
@@ -422,13 +429,21 @@ fn sync_source_on(
 ) -> Result<SyncStats> {
     let scan = media::scan(&src.path);
     let scanned = &scan.entries;
+    #[cfg(test)]
+    if let Some(hook) = AFTER_SCAN.with(|h| h.take()) {
+        hook();
+    }
+    // What the database knows is read with the write lock held: another
+    // rosier on the same library (opened twice) can add the same new file
+    // between a read and the writes, which then failed on the duplicate.
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     // Not there at all (a drive taken out): its files keep their marks
     // for when it is back, edited elsewhere or not. A mount point the drive
     // left empty (/mnt/nas, WSL's /mnt/d) is a folder still: its files were
     // last seen on a device of its own, and it is on its parent's now. A
     // folder emptied by hand stays on its device, and its files are gone.
     let mounted_before: bool =
-        conn.query_row("SELECT mounted FROM source WHERE id = ?1", [src.id], |r| r.get::<_, i64>(0)).unwrap_or(0) != 0;
+        tx.query_row("SELECT mounted FROM source WHERE id = ?1", [src.id], |r| r.get::<_, i64>(0)).unwrap_or(0) != 0;
     let mount_now = own_device(&src.path);
     let unmounted = scanned.is_empty() && mounted_before && mount_now == Some(false);
     let source_there = src.path.is_dir() && !unmounted;
@@ -436,12 +451,12 @@ fn sync_source_on(
         && let Some(m) = mount_now
         && m != mounted_before
     {
-        conn.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, m as i64])?;
+        tx.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, m as i64])?;
     }
     let mut known: HashMap<Vec<u8>, (i64, Entry, i64)> = HashMap::new();
     {
         let mut st =
-            conn.prepare("SELECT id, path, kind, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
+            tx.prepare("SELECT id, path, kind, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
         let rows = st.query_map([src.id], |r| Ok((r.get::<_, Vec<u8>>(1)?, (entry_row(r)?, r.get::<_, i64>(6)?))))?;
         for row in rows {
             let (path, (e, missing)) = row?;
@@ -457,7 +472,6 @@ fn sync_source_on(
     // A name still on disk as it was is that file's own, even where a
     // volume tells case apart after all (case-sensitive APFS).
     let on_disk: HashSet<&[u8]> = scanned.iter().map(|e| path_blob(&e.path)).collect();
-    let tx = conn.transaction()?;
     {
         let mut insert = tx.prepare(
             "INSERT INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
@@ -1196,6 +1210,55 @@ mod tests {
         assert_eq!(present_items(&c).unwrap()[0].id, id);
         assert_eq!(favorites(&c).unwrap(), vec![id]);
         assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    /// Two rosiers on one library (opened twice from the file manager)
+    /// both find a new file: the one that writes second found it known by
+    /// then, and its rescan failed on the duplicate path.
+    #[test]
+    fn two_rosiers_finding_the_same_new_file_both_sync() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"a").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        std::fs::write(folder.join("new.jpg"), b"new").unwrap();
+        let (db, other_src) = (d.0.join("t.db"), src.clone());
+        AFTER_SCAN.with(|h| {
+            h.set(Some(Box::new(move || {
+                let mut other = open(&db).unwrap();
+                sync_source(&mut other, &other_src).unwrap();
+            })))
+        });
+        sync_source(&mut c, &src).unwrap();
+        assert_eq!(present_items(&c).unwrap().len(), 2);
+    }
+
+    /// A sync while another rosier writes waits for it, instead of failing
+    /// at once with "database is locked" (rusqlite waits up to 5 s).
+    #[test]
+    fn a_sync_waits_for_another_rosiers_write() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"a").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        let db = d.0.join("t.db");
+        let (held, release) = std::sync::mpsc::channel::<()>();
+        let writer = std::thread::spawn(move || {
+            let mut other = open(&db).unwrap();
+            let tx = other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+            held.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            tx.commit().unwrap();
+        });
+        release.recv().unwrap();
+        sync_source(&mut c, &src).unwrap();
+        writer.join().unwrap();
+        assert_eq!(present_items(&c).unwrap().len(), 1);
     }
 
     #[test]
