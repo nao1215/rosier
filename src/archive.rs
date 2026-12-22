@@ -89,9 +89,9 @@ const PDF_SIDE_MAX: f32 = 16384.0;
 const SOLID_MAX: u64 = 512 << 20;
 
 /// How many files past the one asked for the first read of a solid 7z
-/// decodes, when that is not all of them: a tile's pages (the cover and the
-/// three after it) then come from the one pass, and the whole book is not
-/// decoded, and held, only to draw its tile. The first file not among them
+/// decodes, when that is not all of them: the whole book is not decoded,
+/// and held, only to draw its cover's tile, and the first pages a tile
+/// flips through come from the same pass. The first file not among them
 /// decodes the whole block.
 const SOLID_AHEAD: usize = 4;
 

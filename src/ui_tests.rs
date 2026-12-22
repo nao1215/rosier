@@ -5191,6 +5191,78 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
 }
 
+#[gpui::test]
+fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/books");
+    std::fs::create_dir_all(&dir).unwrap();
+    let book = dir.canonicalize().unwrap().join("comic.cbz");
+    // Three pages of three colors, to tell which one shows.
+    let colors = [[0u8, 0, 220], [0, 200, 0], [220, 0, 0]];
+    let pages: Vec<(String, Vec<u8>)> = colors
+        .iter()
+        .enumerate()
+        .map(|(k, bgr)| {
+            let mut px = Vec::new();
+            for _ in 0..40 * 60 {
+                px.extend_from_slice(&[bgr[0], bgr[1], bgr[2], 255]);
+            }
+            let b = crate::pixels::Bgra { width: 40, height: 60, pixels: px };
+            (format!("{k}.jpg"), crate::turbo::encode(&b, 95).unwrap())
+        })
+        .collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    crate::book::tests::zip_of(&book, &files);
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
+    h.update(|r, cx| r.hover_tile(Some(i), 96, cx));
+    assert!(h.read(|r| r.tile_play.is_none()), "not at once");
+    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    // The middle pixel of the page on show, as B, G, R.
+    let middle = |h: &mut Harness| {
+        h.read(|r| {
+            let image = r.tile_play.as_ref().filter(|tp| tp.entry == i)?.frame.as_ref()?.clone();
+            let bytes = image.as_bytes(0)?;
+            let k = (48 * 96 + 48) * 4;
+            Some([bytes[k], bytes[k + 1], bytes[k + 2]])
+        })
+    };
+    let mut seen = Vec::new();
+    for _ in 0..400 {
+        h.settle();
+        if let Some(px) = middle(&mut h) {
+            let k = colors.iter().position(|c| (0..3).all(|j| (c[j] as i32 - px[j] as i32).abs() < 30));
+            if seen.last() != Some(&k) {
+                seen.push(k);
+            }
+            if seen.len() >= 4 {
+                break;
+            }
+        }
+        h.cx.executor().advance_clock(crate::app::TILE_FLIP_PAGE / 5);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The cover, the next pages in turn, then the cover again.
+    assert_eq!(seen, vec![Some(0), Some(1), Some(2), Some(0)], "pages shown in turn");
+    // The page is whole in the tile: clear at the sides of a tall page.
+    let corner = h.read(|r| {
+        let image = r.tile_play.as_ref()?.frame.as_ref()?.clone();
+        image.as_bytes(0).map(|b| b[3])
+    });
+    assert_eq!(corner, Some(0), "clear beside the page");
+    h.update(|r, cx| r.hover_tile(None, 0, cx));
+    assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
+}
+
+#[test]
+fn a_long_book_flips_through_twelve_pages_from_the_cover_to_the_last() {
+    assert_eq!(crate::app::flip_pages(3), vec![0, 1, 2]);
+    let picks = crate::app::flip_pages(100);
+    assert_eq!(picks.len(), 12);
+    assert_eq!((picks[0], picks[11]), (0, 99));
+    assert!(picks.windows(2).all(|w| w[0] < w[1]));
+}
+
 /// A rescan asked for while one runs (the file watcher does this) used to
 /// find the database already up to date and leave the new file out of the
 /// library until something else changed.

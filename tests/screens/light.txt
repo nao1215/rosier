@@ -5,6 +5,7 @@
 # scenarios, renamed <scenario>-light, and ROSIER_APPEARANCE=light; their
 # images go under __screens__/<display>/<scenario>-light.
 book book
+bookflip bookflip
 bookmarks bookmarks
 bookresume book-resume book-resume-read-through book-resume-vertical-end
 controls volume
