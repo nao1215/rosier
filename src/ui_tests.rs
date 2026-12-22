@@ -4091,6 +4091,23 @@ fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppCon
     .unwrap_or_else(|| panic!("the playhead stays past B ({a}..{b})"));
 }
 
+/// A video that ends while its seek bar is held lets go of it: the next
+/// one took over the drag, and a menu no longer closed when the pointer
+/// moved away. The bar is no longer drawn, so the button let go is never
+/// heard there.
+#[gpui::test]
+fn a_video_ending_under_a_held_seek_bar_lets_go_of_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let generation = h.read(|r| r.panes[0].generation);
+    h.update(|r, cx| {
+        r.slider_held = Some("seek-0".into());
+        r.on_video(0, generation, crate::video::Msg::Ended, cx);
+    });
+    assert_eq!(h.read(|r| r.slider_held.clone()), None);
+}
+
 #[gpui::test]
 fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {

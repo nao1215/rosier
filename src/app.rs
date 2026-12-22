@@ -3071,6 +3071,15 @@ impl Rosier {
         // The pane may have moved (1 pane kept from a split): found by generation.
         let ix = self.pane_of(generation).unwrap_or(ix);
         let Some(pane) = self.panes.get_mut(ix).filter(|p| p.generation == generation) else { return false };
+        // Its seek bar and A-B marks are gone with it: one held lets go,
+        // as the button let go is never heard there.
+        if matches!(msg, Msg::Ended | Msg::Failed)
+            && self.slider_held.as_ref().is_some_and(|h| {
+                h.as_ref() == format!("seek-{ix}") || h.as_ref() == format!("ab-a-{ix}") || h.as_ref() == format!("ab-b-{ix}")
+            })
+        {
+            self.slider_held = None;
+        }
         match msg {
             Msg::Frame {
                 image: b,
