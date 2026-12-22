@@ -21,10 +21,13 @@ use crate::theme;
 
 /// `s` as the search compares it. Letters go to lower case, full-width
 /// Latin letters and digits to their ASCII forms, and `\` to `/`, so a
-/// Windows path matches a query typed with either.
+/// Windows path matches a query typed with either. Letters written with a
+/// combining mark are composed first, so a name from macOS ("が" as "か"
+/// and the mark) matches the word typed.
 pub fn fold(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization as _;
     let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
+    for c in s.nfc() {
         let c = match c {
             // Full-width ASCII (Ａ, ｂ, ３), which an IME left in
             // full-width mode types.
@@ -716,6 +719,16 @@ impl Render for SearchInput {
 
 #[cfg(test)]
 mod tests {
+    /// A name written decomposed (macOS, a ZIP made there: "が" as "か" and
+    /// a combining mark) matches the word typed composed, and the other way.
+    #[test]
+    fn decomposed_names_match_composed_words() {
+        let names = ["か\u{3099}いこく", "Cafe\u{301}", "ポスター"];
+        for (word, name) in [("がい", names[0]), ("café", names[1]), ("ホ\u{309A}ス", names[2])] {
+            assert!(Query::new(word).matches(&fold(name)), "{word} in {name}");
+        }
+    }
+
     use super::*;
 
     #[test]
