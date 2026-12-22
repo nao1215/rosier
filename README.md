@@ -29,9 +29,9 @@ Recorded on Linux, at the speed it happened.
 
 ![Seconds from launching with a folder of 20,000 photos to its first screen of thumbnails, first time and again: rosier 0.21 and 0.10; nsxiv 0.17 and 0.16; pqiv 11.93 and 11.89; feh shows nothing within 180 s; qimgv 0.86 and 0.54; Gwenview 1.79 and 1.76; imv, qView, geeqie and Loupe have no thumbnail grid](docs/images/bench-folder.png)
 
-![Memory in MB at its peak while opening a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 736, 755, 790; nsxiv 50, 202, 119; imv 87, 245, 138; pqiv 124, 500, 144; feh 54, 201, 112; qimgv 120, 267, cannot open HEIC; qView 329, 505, 612; geeqie 263, 329, 273; Gwenview 199, 334, 253; Loupe 431, 470, 373](docs/images/bench-memory.png)
+![Memory in MB at its peak while opening a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 368, 335, 418; nsxiv 53, 204, 109; imv 98, 252, 146; pqiv 110, 518, 167; feh 54, 202, 110; qimgv 129, 277, cannot open HEIC; qView 336, 515, 608; geeqie 275, 363, 284; Gwenview 239, 353, 231; Loupe 454, 456, 413](docs/images/bench-memory.png)
 
-rosier uses more memory than the others: it decodes the pictures beside the one shown ahead of time (here a 50 MP JPEG, a HEIC and an AVIF), so the next one appears at once.
+rosier uses more memory than the lightest viewers because it decodes the next picture ahead of time, so that one appears at once.
 
 <details>
 <summary>How this was measured</summary>
@@ -86,11 +86,11 @@ More from the same machine:
 |:--|:--|
 | Panes | 1, 2 or 4, each with its own folder, slideshow, shuffle, sound and mute; fit, fill, stretch or actual size; zoom and pan in sync on request |
 | Pictures | JPEG (also .jfif, .jpe), PNG (also .apng), GIF and WebP, animated or not; BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, Netpbm (PBM, PGM, PPM, PNM, PAM, PFM), TGA, ICO, QOI, DDS (DXT1, DXT3, DXT5), OpenEXR and Radiance HDR (tone-mapped), JPEG 2000, camera RAW (CR2, CR3, NEF, NRW, ARW, DNG, ORF, RW2, RAF, PEF, SRW: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant. AVIF, HEIC and JPEG XL are read through libmpv, as videos are. HDR pictures (PQ, HLG) are tone-mapped. The info panel shows the histogram and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI); O marks clipped highlights and shadows |
-| Books | Comic archives (ZIP, CBZ, RAR, CBR, 7z, CB7, TAR, CBT, also volumes kept in one archive), picture EPUBs and PDFs, with JPEG, PNG, GIF, WebP, BMP or TIFF (.tif) pages: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too |
+| Books | Comic archives (ZIP, CBZ, RAR, CBR, 7z, CB7, TAR, CBT, also volumes kept in one archive), picture EPUBs and PDFs, with JPEG, PNG, GIF, WebP, BMP or TIFF (.tif) pages: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too. Rest the pointer on a book's tile to flip through its pages |
 | Video | MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters; volume up to 150% for quiet videos |
 | 360° and VR180 | 360° and 180° pictures and videos, looked around in on a flat screen: drag to turn, Ctrl + wheel to see closer. 3D files (side by side, top and bottom) show one eye. Photo Sphere pictures and videos named for VR players (`_180_LR`, `_360_TB`) open this way; V switches |
 | Picks up where you left off | Panes, library view, where you stopped in each video, and the page you reached in each book (Continue watching, where a × takes one off; near the start or the end, it starts over) |
-| Library | Sort by name, date taken, date modified or size, either way (click the button again); square tiles, or pictures kept in shape and packed into rows; favorites, stars (1 to 5), hidden folders and files, new files appear while it runs, drag and drop |
+| Library | A search box that narrows the tiles as you type; sort by name, date taken, date modified or size, either way (click the button again); square tiles, or pictures kept in shape and packed into rows; favorites, stars (1 to 5), hidden folders and files, new files appear while it runs, drag and drop |
 | Sidebar | A folder tree, library folders included, each closing and opening; colors on folders (red to gray, several to a folder; Finder tags on macOS, read and written); a right-click opens a folder in Finder, File Explorer or the file manager; drag its edge to make it wider or narrower |
 | Light and dark | Following the system, or light or dark picked with the appearance button in the status bar; the viewer stays dark |
 | Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
@@ -243,7 +243,7 @@ cargo install rosier
 <details>
 <summary>Verifying a release</summary>
 
-From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.15.0`):
+From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.16.0`):
 
 ```sh
 sha256sum --ignore-missing --check checksums.txt
@@ -297,7 +297,7 @@ rosier info
 
 ```text
 FIELD            VALUE
-version          0.15.0
+version          0.16.0
 os               linux
 architecture     x86_64
 database         /home/you/.local/share/rosier/rosier.db
@@ -323,17 +323,26 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | PgUp, PgDn | Page up, down, the view with the selection | Previous, next (a screen in vertical scroll); chapters for a video that has them |
 | Home, End | First, last | First, last (top, end in vertical scroll) |
 | Enter | Open (on the first screen: add a folder, then open) | |
-| Tab | Keys to the sidebar or back to the tiles; in the sidebar ↑ ↓ move, → opens, ← closes, Enter shows the folder, C opens its colors | |
+| Tab | Keys to the sidebar or back to the tiles; in the sidebar ↑ ↓ move, → opens, ← closes, Enter shows the folder, C opens its colors | Next pane |
+| Ctrl + F | Search | |
+| Ctrl + B | Show or hide the sidebar | |
+| F | Favorite | Favorite |
 | Space | | Play, pause, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the speaker ±5 volume |
 | Ctrl + wheel | Tile size | Zoom; column width in vertical scroll (also Ctrl + −, +) |
 | Ctrl + 1 to 5, Ctrl + 0 | Stars, none | Stars, none |
 | 0 | | Chosen fit or actual size |
+| Ctrl + R | | Turn the picture (with Shift, back) |
 | M | | Mute or unmute the pane |
 | Z | | Keep zoom for the next picture |
-| B | | Book view: one page or two |
+| B | | Book view: one page or two (Shift + B shifts the pairs by a page) |
+| D | | Bookmark the page |
+| R | | Shuffle, play in order, loop or repeat one |
+| −, + | | Slideshow interval |
 | Y | | Zoom and pan all panes together |
 | I | | Info: camera, lens, exposure, date taken |
+| O | | Mark clipped highlights and shadows |
+| V | | 360° or 180° view |
 | `[` `]` | | Back or forward 10 s |
 | `,` `.` | | One frame back or forward |
 | `<` `>` | | Slower, faster (Backspace: normal) |
@@ -341,6 +350,8 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | 1, 2, 4 | Panes | Panes |
 | P | Picture in picture | Picture in picture (Space, ←, → work in its window) |
 | F11 | Full screen | Full screen |
+| Ctrl + Shift + N | Private mode, which keeps no history | Private mode |
+| Esc | | Back to the library |
 
 ## License
 
