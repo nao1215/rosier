@@ -7,8 +7,7 @@ edition = "2024"
 [package.metadata]
 cargo-fuzz = true
 
-# The parsers rosier runs on untrusted bytes, compiled from src/ as they are
-# (src/formats.rs, src/icc.rs) next to a stand-in for src/turbo.rs's Bgra.
+# The parsers rosier runs on untrusted bytes, compiled from src/ as they are.
 [dependencies]
 libfuzzer-sys = "0.4"
 anyhow = "1.0.105"
@@ -16,6 +15,10 @@ image = "0.25.10"
 resvg = { version = "0.51.0", default-features = false, features = ["text", "system-fonts"] }
 libwebp-sys = "0.14"
 moxcms = "0.9"
+fast_image_resize = "6.2.0"
+kamadak-exif = "0.6"
+png = "0.18"
+unicode-normalization = "0.1"
 
 [lib]
 path = "src/lib.rs"
@@ -46,6 +49,27 @@ bench = false
 [[bin]]
 name = "heif"
 path = "fuzz_targets/heif.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "exif"
+path = "fuzz_targets/exif.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pictures"
+path = "fuzz_targets/pictures.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "query"
+path = "fuzz_targets/query.rs"
 test = false
 doc = false
 bench = false
