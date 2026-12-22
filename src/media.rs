@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+pub(crate) use crate::exts::{JPEG, ext_lower};
+
 /// Resolves a path's identity when it exists, retaining the original on error.
 pub fn canonical_or_original(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
@@ -80,10 +82,6 @@ const MPV_IMAGES: [&str; 5] = ["avif", "heic", "heif", "jxl", "pfm"];
 /// first bytes, P1 to P7).
 pub(crate) const NETPBM: [&str; 5] = ["pbm", "pgm", "ppm", "pnm", "pam"];
 
-/// A JPEG's extensions: .jfif is what browsers on Windows long saved
-/// downloads as, and .jpe an old short form.
-pub(crate) const JPEG: [&str; 4] = ["jpg", "jpeg", "jpe", "jfif"];
-
 /// The other pictures, which the image crate reads, or rosier itself (SVG
 /// and PSD).
 const STILL: [&str; 21] = [
@@ -103,10 +101,6 @@ const ARCHIVE: [&str; 4] = ["zip", "rar", "7z", "tar"];
 /// .m2ts, AVCHD), DVD-era MPEG and Ogg Theora among them.
 const VIDEO: [&str; 15] =
     ["mp4", "mkv", "avi", "mov", "webm", "m4v", "ts", "wmv", "flv", "m2ts", "mts", "mpg", "mpeg", "3gp", "ogv"];
-
-pub(crate) fn ext_lower(path: &Path) -> Option<String> {
-    Some(path.extension()?.to_str()?.to_ascii_lowercase())
-}
 
 /// The extensions rosier offers to open from the file manager ("Open with"
 /// on Windows). They are every one it shows except `ARCHIVE`.

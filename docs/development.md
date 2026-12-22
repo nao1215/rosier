@@ -1,5 +1,19 @@
 # Development
 
+## Which modules may use which
+
+`src` has three layers, and `tests/architecture.rs` checks them with [ArchUnitRust](https://github.com/LukasNiessen/ArchUnitRust) on every `cargo test` on Linux.
+
+| Layer | Files | May use |
+|:--|:--|:--|
+| Parts | every file not listed below | other parts, but not in a circle, and not gpui |
+| Screen | `app`, `viewer`, `pane`, `ui*` and the others in `SCREEN` | parts, other screen files and gpui |
+| Entry | `main`, `cli`, `bench` | everything |
+
+A new file counts as a part. One that draws is named `ui_*.rs` or added to `SCREEN` in the test. Code inside `#[cfg(test)]` may use anything.
+
+When the test fails, move the shared code down to a part instead of adding the file to `SCREEN`, unless the file really draws.
+
 ## Screenshot tests
 
 The specs in `tests/screens` drive rosier with real keyboard and mouse input and compare each shot with the approved image in `tests/screens/__screens__`. They run with [kago](https://github.com/nao1215/kago). The **Screenshots** workflow runs them on every pull request in three places, each with its own images: X11 and Wayland on a headless Linux compositor with software rendering (`linux-x11-*`, `linux-wayland-*`), and the desktop of a macOS runner (`macos-*`). `tests/screens/displays.kago-vars.yaml` holds the one coordinate that differs between them, where rosier's content starts below its title bar. `titlebar.kago.yaml` clicks the buttons rosier draws in its title bar, which only X11 has, and runs there only.

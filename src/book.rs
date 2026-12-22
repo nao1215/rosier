@@ -772,7 +772,7 @@ pub fn join_pages(mut pages: Vec<crate::pixels::Bgra>, rtl: bool) -> crate::pixe
                 return p;
             }
             let w = ((p.width as u64 * h as u64) / p.height.max(1) as u64).max(1) as u32;
-            crate::thumb::cut(&p, [0.0, 0.0, 1.0, 1.0], (w, h), false).unwrap_or(p)
+            crate::resize::cut(&p, [0.0, 0.0, 1.0, 1.0], (w, h), false).unwrap_or(p)
         })
         .collect();
     let w: u32 = pages.iter().map(|p| p.width).sum();

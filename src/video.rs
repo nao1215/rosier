@@ -30,7 +30,7 @@ pub enum Msg {
 /// A running video. Dropping it stops playback and frees the player.
 pub struct Video {
     #[cfg(feature = "devtools")]
-    pub trace: Arc<crate::optrace::VideoTrace>,
+    pub trace: Arc<crate::vtrace::VideoTrace>,
     /// Let go of on a thread of its own (see `Drop`).
     player: std::mem::ManuallyDrop<Arc<Player>>,
     stop: Arc<AtomicBool>,
@@ -106,7 +106,7 @@ impl Video {
         let filters = Arc::new(Mutex::new(Filters::default()));
         let (tx, rx) = async_channel::bounded(2);
         #[cfg(feature = "devtools")]
-        let trace = Arc::new(crate::optrace::VideoTrace::default());
+        let trace = Arc::new(crate::vtrace::VideoTrace::default());
         {
             let (player, stop, target, glass, filters) =
                 (player.clone(), stop.clone(), target.clone(), glass.clone(), filters.clone());
@@ -349,7 +349,7 @@ fn run(
     glass: &AtomicBool,
     filters: &Mutex<Filters>,
     tx: &async_channel::Sender<Msg>,
-    #[cfg(feature = "devtools")] trace: &crate::optrace::VideoTrace,
+    #[cfg(feature = "devtools")] trace: &crate::vtrace::VideoTrace,
 ) {
     let mut hdr = Hdr::Unchecked;
     // The first frame always brings its strip: a video that starts paused
@@ -359,7 +359,7 @@ fn run(
     let mut restarted_at: Option<Instant> = None;
     let mut nudged = false;
     #[cfg(feature = "devtools")]
-    let mut epochs = crate::optrace::VideoEpochs::default();
+    let mut epochs = crate::vtrace::VideoEpochs::default();
     while !stop.load(Relaxed) {
         // With loop-file the file restarts without ending, so these only
         // come when playback really finished or failed.

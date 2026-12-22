@@ -4490,7 +4490,7 @@ fn sorting_by_date_taken_reads_the_photos_dates(cx: &mut TestAppContext) {
         ("b_first.jpg", "2019:01:01 08:00:00"),
         ("c_middle.jpg", "2021:07:15 18:30:00"),
     ] {
-        std::fs::write(dir.join(name), crate::exif::tests::jpeg_taken_at(stamp)).unwrap();
+        std::fs::write(dir.join(name), crate::camera::tests::jpeg_taken_at(stamp)).unwrap();
     }
     let dir = dir.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -4608,7 +4608,7 @@ fn the_info_panel_follows_a_scrolled_column(cx: &mut TestAppContext) {
     let dir = h._dir.0.join("Pictures/shots");
     std::fs::create_dir_all(&dir).unwrap();
     for (k, day) in ["01", "02", "03"].iter().enumerate() {
-        let jpeg = crate::exif::tests::jpeg_taken_at(&format!("2016:02:{day} 10:33:36"));
+        let jpeg = crate::camera::tests::jpeg_taken_at(&format!("2016:02:{day} 10:33:36"));
         std::fs::write(dir.join(format!("{k}.jpg")), jpeg).unwrap();
     }
     let first = dir.join("0.jpg").canonicalize().unwrap();
@@ -4637,9 +4637,9 @@ fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
     let dir = h._dir.0.join("Pictures/camera");
     std::fs::create_dir_all(&dir).unwrap();
     let shot = dir.join("shot.jpg");
-    std::fs::write(&shot, crate::exif::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
+    std::fs::write(&shot, crate::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
     // Another picture between the old date and the new one.
-    std::fs::write(dir.join("mid.jpg"), crate::exif::tests::jpeg_taken_at("2018:05:05 05:05:05")).unwrap();
+    std::fs::write(dir.join("mid.jpg"), crate::camera::tests::jpeg_taken_at("2018:05:05 05:05:05")).unwrap();
     let path = shot.canonicalize().unwrap();
     let mid = dir.join("mid.jpg").canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -4658,7 +4658,7 @@ fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
     };
     let before = h.read(|r| order(r, &path, &mid));
     // Another program sets another date (and the file's size changes).
-    let mut edited = crate::exif::tests::jpeg_taken_at("2020:07:08 09:10:11");
+    let mut edited = crate::camera::tests::jpeg_taken_at("2020:07:08 09:10:11");
     edited.extend_from_slice(&[0u8; 16]);
     std::fs::write(&shot, edited).unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -4673,7 +4673,7 @@ fn the_info_panel_reads_what_the_camera_recorded(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/camera");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("shot.jpg"), crate::exif::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
+    std::fs::write(dir.join("shot.jpg"), crate::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
     let path = dir.join("shot.jpg").canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();

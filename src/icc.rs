@@ -21,12 +21,32 @@ pub fn embedded(data: &[u8]) -> Option<Vec<u8>> {
         return riff_chunk(&data[12..], b"ICCP").map(<[u8]>::to_vec);
     }
     if data.starts_with(b"8BPS") {
-        return crate::formats::psd_profile(data).map(<[u8]>::to_vec);
+        return psd_profile(data).map(<[u8]>::to_vec);
     }
     use image::ImageDecoder as _;
     let mut decoder =
         image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?.into_decoder().ok()?;
     decoder.icc_profile().ok().flatten()
+}
+
+/// The color profile among a Photoshop file's image resources.
+fn psd_profile(d: &[u8]) -> Option<&[u8]> {
+    let len = |d: &[u8], at: usize| Some(u32::from_be_bytes(d.get(at..at + 4)?.try_into().ok()?) as usize);
+    let resources = d.get(26..)?.get(4 + len(d, 26)?..)?;
+    let mut rest = resources.get(4..)?.get(..len(resources, 0)?)?;
+    while rest.starts_with(b"8BIM") {
+        let id = rest.get(4..6)?;
+        // The name, a length byte and the letters, and then the data, each
+        // padded to an even length.
+        let at = 6 + (*rest.get(6)? as usize + 1).next_multiple_of(2);
+        let n = len(rest, at)?;
+        let body = rest.get(at + 4..)?;
+        if id == 1039u16.to_be_bytes() {
+            return body.get(..n);
+        }
+        rest = body.get(n.checked_next_multiple_of(2)?..)?;
+    }
+    None
 }
 
 /// Joins the "ICC_PROFILE" APP2 segments of a JPEG, in their numbered order.

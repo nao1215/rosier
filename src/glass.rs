@@ -134,7 +134,7 @@ fn bilinear(src: &Bgra, (w, h): (u32, u32)) -> Bgra {
 /// Blur a tiny version of the selection, then expand it on the background
 /// executor before uploading the library backdrop.
 pub fn ambient(b: &Bgra, size: (u32, u32)) -> Bgra {
-    let small = crate::thumb::fit(b.clone(), 24).unwrap_or_else(|_| b.clone());
+    let small = crate::resize::fit(b.clone(), 24).unwrap_or_else(|_| b.clone());
     let mut px = small.pixels;
     for _ in 0..3 {
         blur_axis(&mut px, small.width, small.height, true);

@@ -12,7 +12,6 @@ use anyhow::{Context, Result, bail};
 
 use crate::pixels::Bgra;
 
-#[path = "protocol.rs"]
 mod protocol;
 use protocol::{Reply, Request};
 
@@ -138,7 +137,7 @@ fn keep_out_of_dock() {
 /// reader watches EOF even while a decoder is stuck in native code: closing
 /// the app's pipes terminates the entire helper, including native threads.
 pub(crate) fn run() -> Result<()> {
-    crate::trim_memory();
+    crate::memory::trim();
     #[cfg(target_os = "macos")]
     keep_out_of_dock();
     let (tx, rx) = mpsc::sync_channel(1);
