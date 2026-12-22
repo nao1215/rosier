@@ -43,7 +43,6 @@ sys-locale = "0.3.2"
 # libjpeg-turbo from source (cmake + nasm) and link it statically, so the
 # shipped binaries need no libturbojpeg on the user's system.
 turbojpeg-sys = { version = "1.2.0", default-features = false, features = ["cmake", "pkg-config"], optional = true }
-unic-langid = "0.9.6"
 libc = "0.2.189"
 notify = "9"
 resvg = { version = "0.51.0", default-features = false, features = ["text", "system-fonts"] }

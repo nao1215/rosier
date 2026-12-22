@@ -15,6 +15,7 @@ use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::media::Kind;
 use crate::ui::{DrawnAs, button, glass, glass_sheen, icon, segment, segmented};
+use crate::ui_menus::menu_row;
 use crate::{grid, theme};
 
 /// A folder's colors after its name, as dots: the ones the sidebar shows,
@@ -892,64 +893,15 @@ impl Rosier {
                         this.lang_menu = false;
                         cx.notify();
                     }))
-                    .child({
-                        // First: follow the system.
-                        let on = self.lang_system;
-                        div()
-                            .id("lang-system")
-                            .h(px(theme::ROW_H))
-                            .px_2()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .rounded(px(theme::R_SMALL))
-                            .text_sm()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme::raised_hover()))
-                            .child(
-                                div()
-                                    .w(px(16.0))
-                                    .flex_none()
-                                    .when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
-                            )
-                            .child(
-                                div()
-                                    .flex_grow_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(if on { theme::text() } else { theme::text_dim() })
-                                    .child(t("lang.system")),
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.follow_system_language(cx)))
-                    })
+                    // First: follow the system.
+                    .child(
+                        menu_row("lang-system".into(), t("lang.system").into(), self.lang_system)
+                            .on_click(cx.listener(|this, _, _, cx| this.follow_system_language(cx))),
+                    )
                     .child(div().my_1().h(px(1.0)).bg(theme::line()))
                     .children(crate::i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
-                        let i_on = i == cur && !self.lang_system;
-                        div()
-                            .id(("lang", i))
-                            .h(px(theme::ROW_H))
-                            .px_2()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .rounded(px(theme::R_SMALL))
-                            .text_sm()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme::raised_hover()))
-                            .child(
-                                div()
-                                    .w(px(16.0))
-                                    .flex_none()
-                                    .when(i_on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))),
-                            )
-                            .child(
-                                div()
-                                    .flex_grow_1()
-                                    .text_color(if i_on { theme::text() } else { theme::text_dim() })
-                                    .child(*name),
-                            )
+                        let on = i == cur && !self.lang_system;
+                        menu_row(format!("lang-{i}").into(), (*name).into(), on)
                             .on_click(cx.listener(move |this, _, _, cx| this.set_language(i, cx)))
                     }))
             }))

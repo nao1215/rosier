@@ -197,7 +197,6 @@ info-clipped = Highlights { $high } · Shadows { $low }
 tip-prev = Previous
 tip-next = Next
 tip-more = More
-tip-slideshow = Slideshow
 tip-fade = Cross-fade between pictures in a slideshow (all panes)
 tip-tracks = Subtitles and audio tracks
 tip-speed = Playback speed
