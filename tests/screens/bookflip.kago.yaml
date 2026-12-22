@@ -49,3 +49,21 @@ scenarios:
       # The pointer goes back to the title bar: on Windows and macOS it stays
       # where it was for the next spec, whose first tile plays under it.
       - move: [900, 12]
+  # In the justified layout a book's tile is as narrow as its cover: the
+  # square pages it flips through show whole, not cut at the sides.
+  - name: bookflip-justified
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The layout buttons, left of the appearance button: square, then
+      # justified.
+      - click: [786, 774]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [330, "${top} + 175"]
+      - move: [332, "${top} + 177"]
+      - wait: {delay: 1500ms}
+      - shot: flip
+      - move: [900, 12]
