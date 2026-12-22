@@ -10,7 +10,7 @@ name: Screenshots
 # When a change is meant, approve the new images on this runner image, not
 # locally (fonts and rendering differ between machines):
 #   gh workflow run screens.yml --ref <branch> -f approve=true [-f spec=<name>]
-# Each display's specs are split over three jobs. Every job uploads
+# Each display's specs are split over several jobs. Every job uploads
 # "screens-approved-<display>-<shard>", whose content mirrors the repository
 # (tests/screens/__screens__/...), plus deleted-files.txt naming the images the
 # approval dropped. Look at the images, then copy them into the branch:
@@ -44,15 +44,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.approve && 'approve' || 'check' }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: always
-  TURBOJPEG_SOURCE: vendor
-  TURBOJPEG_STATIC: "1"
-  # The approved shots are of the dark scheme; runners report light or no
-  # preference. The light copies of the specs (tests/screens/light.txt) set
-  # ROSIER_APPEARANCE=light in their own app env.
-  ROSIER_APPEARANCE: dark
-
 jobs:
   # Decides whether the code changed. The workflow runs on every pull
   # request so the check below always reports, and the heavy jobs skip
@@ -68,6 +59,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          # The paths changed are all it reads: no file contents.
+          filter: blob:none
 
       - name: Look at the changed paths
         id: diff
@@ -86,288 +79,37 @@ jobs:
 
   # The same specs on X11 (rosier under Xwayland on labwc, its own title
   # bar), on Wayland (rosier native on sway, which keeps the decorations:
-  # no title bar of rosier's) and on macOS (the runner's own desktop, rosier's
-  # title bar around the system's traffic lights) and on Windows (the runner's
-  # interactive desktop, rosier's own title bar). Each keeps its images under
-  # __screens__/linux-<display>-<size>, __screens__/macos-<size> or
-  # __screens__/windows-<size>.
-  #
-  # The specs of a display are split over three jobs (shards), which run at
-  # the same time: one job took 13 to 19 minutes for all of them.
+  # no title bar of rosier's) and on Windows (the runner's interactive
+  # desktop, rosier's own title bar), each split over four jobs
+  # (screens-run.yml). Each keeps its images under
+  # __screens__/linux-<display>-<size> or __screens__/windows-<size>.
   screens:
-    name: screens (${{ matrix.display }} ${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.os }}
-    # macOS and Windows build without the Linux cache and run every scenario
-    # on the one desktop they have.
-    timeout-minutes: ${{ (matrix.display == 'macos' || matrix.display == 'windows') && 60 || 40 }}
-    defaults:
-      run:
-        shell: bash
-    strategy:
-      fail-fast: false
-      matrix:
-        display: [x11, wayland, macos, windows]
-        # One spec, when approving one, needs only one job.
-        shard: ${{ fromJSON(inputs.spec && '[1]' || '[1, 2, 3]') }}
-        include:
-          - {display: x11, os: ubuntu-latest}
-          - {display: wayland, os: ubuntu-latest}
-          # Pinned: the approved images belong to this runner image.
-          - {display: macos, os: macos-15}
-          - {display: windows, os: windows-2025}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/screens-run.yml
+    with:
+      displays: '["x11", "wayland", "windows"]'
+      shards: 4
+      shard-list: "[1, 2, 3, 4]"
+      approve: ${{ inputs.approve == true }}
+      spec: ${{ inputs.spec || '' }}
 
-      - name: Restore downloaded packages
-        if: runner.os == 'Linux'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/rosier-apt
-          key: apt-${{ runner.arch }}-${{ github.run_id }}
-          restore-keys: apt-${{ runner.arch }}-
-
-      - name: Set up the build
-        id: setup
-        uses: ./.github/actions/setup-build
-
-      - name: Save downloaded packages
-        if: runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.setup.outputs.new-packages == 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/rosier-apt
-          key: apt-${{ runner.arch }}-${{ github.run_id }}
-
-      # Reads the test job's cache (same dependencies, same release
-      # profile) and saves none of its own, to stay inside the 10 GB the
-      # repository's caches may take.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: release-test-2
-          save-if: false
-
-      # The build runs in the background while kago, mpv and the display
-      # are set up, and "Build" below waits for it. rosier loads libmpv when
-      # it runs, so the build needs none of them.
-      - name: Start the build
-        run: |
-          # shellcheck disable=SC2016 # the inner bash expands them
-          nohup bash -c 'cargo build --release --locked --features devtools,vendored-turbojpeg > "${RUNNER_TEMP}/build.log" 2>&1; echo $? > "${RUNNER_TEMP}/build.status.tmp"; mv "${RUNNER_TEMP}/build.status.tmp" "${RUNNER_TEMP}/build.status"' > /dev/null 2>&1 &
-          echo $! > "${RUNNER_TEMP}/build.pid"
-
-      # kago and its headless compositor (labwc, Xwayland, lavapipe). Noto CJK:
-      # the language menu and the Japanese screen need it.
-      - name: Install kago, the compositor and CJK fonts
-        if: runner.os == 'Linux'
-        uses: nao1215/setup-kago@c033488363765e10b38bf4ad265ec3cad51962d4 # v0.2.0
-        with:
-          version: v0.16.0
-          packages: fonts-noto-cjk${{ matrix.display == 'wayland' && ' sway' || '' }}
-
-      - name: Install kago (macOS and Windows)
-        if: runner.os != 'Linux'
-        uses: nao1215/setup-kago@c033488363765e10b38bf4ad265ec3cad51962d4 # v0.2.0
-        with:
-          version: v0.16.0
-
-      # macOS still needs Go to run kago's displaymode program below.
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: runner.os == 'macOS'
-        with:
-          go-version: stable
-          cache: false
-
-      # mpv plays the videos. The runner starts at 1024x768, smaller than the
-      # 1280x800 window and its title bar; displaymode sets 1920x1080 at
-      # scale 1 for good.
-      - name: Install mpv and enlarge the display (macOS)
-        if: runner.os == 'macOS'
-        env:
-          KAGO_VERSION: v0.16.0
-        run: |
-          brew install mpv
-          go run "github.com/nao1215/kago/internal/dev/displaymode@${KAGO_VERSION}" 1920 1080
-
-      # The runner's desktop starts at 1024x768, smaller than the
-      # 1280x800 window and its title bar, and Windows keeps a window inside
-      # the screen; it is set to 1920x1080 (kago needs 100% scale, which the
-      # runner has). The specs' commands are POSIX shell, and kago runs
-      # them with cmd.exe on Windows unless KAGO_SHELL names another shell.
-      - name: Enlarge the display (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          echo 'KAGO_SHELL=C:\Program Files\Git\bin\bash.exe' >> "${GITHUB_ENV}"
-          powershell -NoProfile -Command 'Set-DisplayResolution -Width 1920 -Height 1080 -Force'
-          powershell -NoProfile -Command 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::PrimaryScreen.Bounds'
-
-      # libmpv-2.dll beside rosier.exe, where rosier looks first, as in the
-      # release zip. Fetched after the cache: when Cargo.lock no longer
-      # matches the cached key, rust-cache deletes the loose files in
-      # target/release, and the library with them.
-      - name: Fetch libmpv (Windows)
-        if: runner.os == 'Windows'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: packaging/windows/fetch-libmpv.sh target/release
-
-      - name: Build
-        run: |
-          pid=$(cat "${RUNNER_TEMP}/build.pid")
-          until [ -f "${RUNNER_TEMP}/build.status" ]; do
-            if ! kill -0 "${pid}" 2>/dev/null && [ ! -f "${RUNNER_TEMP}/build.status" ]; then
-              cat "${RUNNER_TEMP}/build.log"
-              echo "::error::the background build stopped without a result"
-              exit 1
-            fi
-            sleep 2
-          done
-          cat "${RUNNER_TEMP}/build.log"
-          exit "$(cat "${RUNNER_TEMP}/build.status")"
-
-      # titlebar.kago.yaml clicks the buttons of rosier's own title bar, which
-      # only X11 has (macOS keeps its traffic lights instead). ROSIER_BIN uses
-      # forward slashes, which both kago and the specs' shell take on Windows.
-      - name: Point the specs at rosier
-        run: |
-          bin="${GITHUB_WORKSPACE}/target/release/rosier"
-          if [ "${RUNNER_OS}" = Windows ]; then bin=$(cygpath -m "${bin}.exe"); fi
-          echo "ROSIER_BIN=${bin}" >> "${GITHUB_ENV}"
-
-      - name: Pick the specs
-        id: specs
-        env:
-          ONLY: ${{ inputs.spec }}
-          DISPLAY_KIND: ${{ matrix.display }}
-          SHARD: ${{ matrix.shard }}
-          EVENT: ${{ github.event_name }}
-        # tests/screens/shards.txt names each spec's shard; a spec it does
-        # not list goes by its place in name order, every third to a shard.
-        run: |
-          if [ -z "${ONLY}" ]; then
-            skip=titlebar.kago.yaml
-            if [ "${DISPLAY_KIND}" = x11 ]; then skip=none; fi
-            paths=$(find tests/screens -maxdepth 1 -name '*.kago.yaml' ! -name "${skip}" | sort |
-              awk -v s="${SHARD}" '
-                FNR == NR { if ($0 !~ /^#/ && NF == 2) shard[$1] = $2; next }
-                { name = $0; sub(/.*\//, "", name); sub(/\.kago\.yaml$/, "", name)
-                  n = (name in shard) ? shard[name] : (FNR - 1) % 3 + 1
-                  if (n == s) print }' tests/screens/shards.txt - | tr '\n' ' ')
-            # The light-scheme copies of this shard's specs (tests/screens/light.txt).
-            # They replay whole scenarios, about a third of a job's time. A
-            # pull request runs them on Linux only, as the light scheme
-            # changes colors, not what differs between systems. Pushes to
-            # main and approvals run them everywhere.
-            light=
-            if [ "${EVENT}" != pull_request ] || [ "${RUNNER_OS}" = Linux ]; then
-              # shellcheck disable=SC2086
-              light=$(bash scripts/screens/light-specs.sh ${paths})
-            fi
-            echo "paths=${paths} ${light}" >> "${GITHUB_OUTPUT}"
-          elif [ "${ONLY}" = titlebar ] && [ "${DISPLAY_KIND}" != x11 ]; then
-            echo "::error::the titlebar spec runs on X11 only"
-            exit 1
-          elif [ -f "tests/screens/${ONLY}.kago.yaml" ]; then
-            light=$(bash scripts/screens/light-specs.sh "tests/screens/${ONLY}.kago.yaml")
-            echo "paths=tests/screens/${ONLY}.kago.yaml ${light}" >> "${GITHUB_OUTPUT}"
-          else
-            echo "::error::no spec named ${ONLY}"
-            exit 1
-          fi
-
-      # One scenario at a time, as on a desktop: the timed steps (tooltips,
-      # the controls fading) do not share the CPU with another rosier.
-      # On macOS since gpui 0.3, input sometimes changes nothing and a
-      # different scenario fails each run (#284), so a macOS failure only
-      # warns and uploads its images. Make it count again once a gpui
-      # release has the Metal drawable fix (zed-industries/gpui#728).
-      - name: Compare with the approved images
-        id: compare
-        if: ${{ !inputs.approve }}
-        continue-on-error: ${{ matrix.display == 'macos' }}
-        env:
-          SPECS: ${{ steps.specs.outputs.paths }}
-          DISPLAY_KIND: ${{ matrix.display }}
-        run: |
-          read -ra specs <<< "${SPECS}"
-          args=(--parallel 1)
-          if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
-          # macOS failed now and then as if a key had come seconds late
-          # (2026-12-18: bookresume, overwritten, sphere): every step's
-          # timeline is kept, so the next failure shows when each key went
-          # out and when the window changed. Windows too: a drag in the
-          # sphere spec came to rosier with one move at the screen's (0, 0),
-          # and the timeline shows where kago saw the pointer then.
-          if [ "${RUNNER_OS}" = macOS ] || [ "${RUNNER_OS}" = Windows ]; then args+=(--debug-steps); fi
-          # A spec stopped by a runner fault runs once more (see the script).
-          status=0
-          kago run "${args[@]}" --artifacts-dir screens "${specs[@]}" || status=$?
-          bash scripts/screens/kago-retry.sh screens "${status}" run "${args[@]}" -- "${specs[@]}"
-
-      - name: Report the macOS failure (#284)
-        if: ${{ steps.compare.outcome == 'failure' }}
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: echo "::warning::macOS screenshots differ (#284); see the screens-macos-${SHARD} artifact"
-
-      - name: Approve new images
-        if: ${{ inputs.approve }}
-        env:
-          SPECS: ${{ steps.specs.outputs.paths }}
-          DISPLAY_KIND: ${{ matrix.display }}
-        run: |
-          read -ra specs <<< "${SPECS}"
-          args=(--parallel 1)
-          if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
-          status=0
-          kago snapshot update "${args[@]}" --artifacts-dir screens "${specs[@]}" || status=$?
-          bash scripts/screens/kago-retry.sh screens "${status}" snapshot update "${args[@]}" -- "${specs[@]}"
-
-      # The images the approval added, changed or dropped, laid out as in the
-      # repository.
-      # Also after a failed scenario: the others' images are approved.
-      - name: Collect the approved images
-        if: ${{ inputs.approve && !cancelled() }}
-        run: |
-          out="${RUNNER_TEMP}/approved"
-          mkdir -p "${out}"
-          git ls-files -z --modified --others --exclude-standard -- tests/screens/__screens__ |
-            while IFS= read -r -d '' file; do
-              if [ -e "${file}" ]; then
-                mkdir -p "${out}/$(dirname "${file}")"
-                cp -- "${file}" "${out}/${file}"
-              fi
-            done
-          git ls-files --deleted -- tests/screens/__screens__ > "${out}/deleted-files.txt"
-          [ -s "${out}/deleted-files.txt" ] || rm "${out}/deleted-files.txt"
-          find "${out}" -type f | sort
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ inputs.approve && !cancelled() }}
-        with:
-          name: screens-approved-${{ matrix.display }}-${{ matrix.shard }}
-          path: ${{ runner.temp }}/approved
-          # Nothing to upload means the approval matched the committed images.
-          if-no-files-found: warn
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ failure() || steps.compare.outcome == 'failure' }}
-        with:
-          name: screens-${{ matrix.display }}-${{ matrix.shard }}
-          path: screens
-          if-no-files-found: ignore
-
-      # Each scenario's and step's time, kept after a pass too, so the specs
-      # can be split over the shards by what they take on each system.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !inputs.approve && !cancelled() }}
-        with:
-          name: screens-times-${{ matrix.display }}-${{ matrix.shard }}
-          path: screens/report.json
-          retention-days: 14
-          if-no-files-found: ignore
+  # macOS (the runner's own desktop, rosier's title bar around the system's
+  # traffic lights, images under __screens__/macos-<size>) on three jobs, as
+  # a plan runs at most five macOS jobs at once. Since gpui 0.3 its input
+  # sometimes changes nothing (#284), so it only warns, and "screens ok"
+  # does not wait for it. Put it back with the others once a gpui release
+  # has the Metal drawable fix (zed-industries/gpui#728).
+  screens-macos:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/screens-run.yml
+    with:
+      displays: '["macos"]'
+      shards: 3
+      shard-list: "[1, 2, 3]"
+      approve: ${{ inputs.approve == true }}
+      spec: ${{ inputs.spec || '' }}
 
   # The check the branch rule requires (see rust.yml).
   screens-ok:

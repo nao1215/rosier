@@ -75,12 +75,10 @@ jobs:
       - name: Set up the build
         uses: ./.github/actions/setup-build
 
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: release-${{ matrix.target }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
+      # No cargo cache: the six release targets took 6.6 GB of the
+      # repository's 10 GB, which pushed out the caches pull requests wait
+      # on (the screenshot build and the apt packages). Nothing waits on
+      # these builds but main's Release Smoke and a release.
       - name: Build
         run: cargo build --release --locked --features vendored-turbojpeg
 
@@ -270,12 +268,10 @@ jobs:
       - name: Set up the build
         uses: ./.github/actions/setup-build
 
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: release-${{ matrix.target }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
+      # No cargo cache: the six release targets took 6.6 GB of the
+      # repository's 10 GB, which pushed out the caches pull requests wait
+      # on (the screenshot build and the apt packages). Nothing waits on
+      # these builds but main's Release Smoke and a release.
       - name: Build
         run: cargo build --release --locked --features vendored-turbojpeg
 

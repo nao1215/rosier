@@ -60,6 +60,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          # The paths changed are all it reads: no file contents.
+          filter: blob:none
 
       - name: Is this a release pull request
         id: release

@@ -104,20 +104,21 @@ jobs:
       # One release build with coverage counters serves the unit tests and
       # the screenshot specs (a debug build is too slow for them); each
       # process writes its counts when it exits, and the report merges them.
-      # The specs run under kago snapshot update, which plays every step and
-      # compares nothing: screens.yml checks the images. With nothing timed
-      # to compare, they run several at a time (kago's default, half the
-      # runner's CPUs); one at a time they took 20 of the job's 36 minutes.
+      # The tests build rosier with devtools, as the specs need it, so the
+      # binary they leave is the one the specs run: a second build with
+      # other features took 2 minutes. The specs run under kago snapshot
+      # update, which plays every step and compares nothing: screens.yml
+      # checks the images. With nothing timed to compare, they run four at a
+      # time; one at a time they took 20 of the job's 36 minutes.
       - name: Measure unit test and screenshot coverage
         run: |
           source <(cargo llvm-cov show-env --export-prefix)
           cargo llvm-cov clean --workspace
-          cargo test --release --locked --features vendored-turbojpeg
-          cargo build --release --locked --features devtools,vendored-turbojpeg
+          cargo test --release --locked --features devtools,vendored-turbojpeg
           ROSIER_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/rosier")"
           export ROSIER_BIN
           status=0
-          kago snapshot update --artifacts-dir screens tests/screens || status=$?
+          kago snapshot update --parallel 4 --artifacts-dir screens tests/screens || status=$?
           bash scripts/screens/kago-retry.sh screens "${status}" snapshot update -- tests/screens
           # bench.rs is the devtools measuring command, not part of rosier.
           ignore='src/bench\.rs$'
