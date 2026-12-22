@@ -66,10 +66,12 @@ runs:
         # Some runners reach the mirror at a few kB/s (the same packages
         # take 3 s on another). An attempt that stalls is stopped and run
         # again, the second time from archive.ubuntu.com; what was already
-        # downloaded stays in ${debs}.
+        # downloaded stays in ${debs}. 150 s: a normal install, from the
+        # cache or a working mirror, takes well under a minute, and waiting
+        # 480 s on a slow mirror made two runs in ten 8 minutes longer.
         install() {
           for attempt in 1 2 3; do
-            if timeout 480 sudo apt-get install -y --no-install-recommends \
+            if timeout 150 sudo apt-get install -y --no-install-recommends \
               -o Dir::Cache::Archives="${debs}" -o APT::Keep-Downloaded-Packages=true \
               -o Acquire::http::Timeout=30 -o Acquire::Retries=3 "$@"; then
               return 0
