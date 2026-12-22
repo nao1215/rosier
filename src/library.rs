@@ -524,6 +524,10 @@ pub struct Library {
     /// database read arrived: a read taken before the change keeps them as
     /// they are now (see `apply`).
     touched: HashSet<i64>,
+    /// Files whose place, or whether they are finished, changed since then.
+    /// Kept apart from `touched`: the first files show before their marks
+    /// are read, so a place noted then says nothing about their stars.
+    noted: HashSet<i64>,
     /// When pictures were taken (0: no date in the file), by item id.
     pub taken: HashMap<i64, i64>,
     /// Width and height of pictures as shown, for the justified grid, by
@@ -619,6 +623,13 @@ impl Library {
         s.favorites
             .extend(self.favorites.iter().filter(|&&id| kept(id) && touched.contains(&id) && !read.contains(&id)));
         keep_ids(&mut self.ratings, &mut s.ratings);
+        // So do places. A length only the read has is taken.
+        for id in std::mem::take(&mut self.noted) {
+            if let Some(&now) = self.watch.get(&id) {
+                let read = s.watch.entry(id).or_default();
+                *read = Watch { duration: now.duration.or(read.duration), ..now };
+            }
+        }
         keep_ids(&mut self.watch, &mut s.watch);
         keep_ids(&mut self.heat, &mut s.heat);
         keep_ids(&mut self.taken, &mut s.taken);
@@ -1002,6 +1013,7 @@ impl Library {
         }
         w.position = position;
         w.at = now;
+        self.noted.insert(id);
         Some((id, *w))
     }
 
@@ -1013,6 +1025,7 @@ impl Library {
         let id = self.entries.get(i)?.id;
         let w = self.watch.get_mut(&id).filter(|w| w.position > 0.0)?;
         w.position = 0.0;
+        self.noted.insert(id);
         Some((id, *w))
     }
 
@@ -1051,6 +1064,7 @@ impl Library {
         w.duration = Some(pages as f64);
         w.position = position;
         w.at = now;
+        self.noted.insert(id);
         Some((id, *w))
     }
 
@@ -1065,6 +1079,7 @@ impl Library {
         let id = self.entries.get(i)?.id;
         let w = self.watch.get_mut(&id).filter(|w| w.finished)?;
         w.finished = false;
+        self.noted.insert(id);
         Some((id, *w))
     }
 
@@ -1407,6 +1422,27 @@ pub(crate) mod tests {
         };
         assert_eq!(count(""), (1000, 1000));
         assert_eq!(count("099"), (11, 11), "0099 and 0990 to 0999");
+    }
+
+    /// Where reading stopped and which books are finished, changed while the
+    /// library was read, stay too.
+    #[test]
+    fn places_noted_while_the_library_was_read_stay_when_it_arrives() {
+        let sources = vec![Source { id: 1, path: "/b".into() }];
+        let items =
+            || (1..=3).map(|k| entry(k, &format!("/b/vol{k}.cbz"), Kind::Book, 60, k as u64)).collect::<Vec<_>>();
+        let mut lib = Library::default();
+        let done = Watch { duration: Some(20.0), position: 0.0, at: 1, finished: true };
+        lib.apply(Snapshot { watch: HashMap::from([(1, done)]), ..snapshot(&sources, items()) });
+        // Read before the changes below, with the third book's pages counted.
+        let counted = Watch { duration: Some(8.0), ..Default::default() };
+        let read = Snapshot { watch: HashMap::from([(1, done), (3, counted)]), ..snapshot(&sources, items()) };
+        lib.unfinish(0).unwrap();
+        lib.record_page(1, 19, 20, 19, true, 2).unwrap();
+        lib.apply(read);
+        assert!(!lib.is_finished(0), "the mark taken off");
+        assert!(lib.is_finished(1), "the mark put on");
+        assert_eq!(lib.duration(2), Some(8.0), "what only the read knew");
     }
 
     #[test]

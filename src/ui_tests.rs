@@ -3145,10 +3145,7 @@ fn the_end_of_a_book_goes_on_to_the_next_volume(cx: &mut TestAppContext) {
     // Its end was only stepped back onto: vol1 was read to it above, but
     // with that mark off it does not come back until a page before is seen.
     assert!(h.read(|r| r.lib.is_finished(v1)));
-    h.update(|r, _| {
-        r.lib.unfinish(v1);
-        r.dropped_places.clear();
-    });
+    h.update(|r, _| r.lib.unfinish(v1));
     h.update(|r, cx| r.tick(cx));
     assert!(!h.read(|r| r.lib.is_finished(v1)), "stepped back onto its end");
     h.keys("right");
@@ -3633,8 +3630,37 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     h.cx.simulate_click(check, Modifiers::none());
     h.settle();
     assert_eq!(h.read(|r| r.screen), Screen::Browse, "the click does not open the book");
-    h.update(|r, cx| r.tick(cx));
+    h.update(|r, _| r.note_book_pages(1));
     assert!(!h.read(|r| r.lib.is_finished(a)), "the pane on the last page does not put it back");
+    // Nor does it with another pane at another page of the book.
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(1, a, cx);
+    });
+    assert!(h.wait_for(|r| r.panes[1].book.is_some().then_some(())).is_some());
+    h.update(|r, _| r.lib.record_page(a, 2, 3, 2, true, 1));
+    h.update(|r, cx| r.unfinish(a, cx));
+    for _ in 0..2 {
+        h.update(|r, _| r.note_book_pages(1));
+    }
+    assert!(!h.read(|r| r.lib.is_finished(a)), "two panes, one on the last page");
+    h.update(|r, cx| r.set_split(1, cx));
+    // A book of one page opened again is read again.
+    let one = path.with_file_name("one.cbz");
+    comic(&one, std::iter::once(png.clone()));
+    h.update(|r, cx| r.rescan(cx));
+    let one = h.wait_for(|r| r.lib.find(&one)).unwrap();
+    for time in ["first", "after the mark was taken off"] {
+        h.update(|r, cx| r.play_in_pane(0, one, cx));
+        assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.0 == one).then_some(())).is_some());
+        h.settle();
+        h.update(|r, _| r.note_book_pages(1));
+        assert!(h.read(|r| r.lib.is_finished(one)), "{time}");
+        h.update(|r, cx| r.unfinish(one, cx));
+        h.update(|r, _| r.note_book_pages(1));
+        assert!(!h.read(|r| r.lib.is_finished(one)), "{time}");
+    }
+    let a = h.read(|r| r.lib.find(&path)).unwrap();
     // In private mode nothing is noted.
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.play_in_pane(0, a, cx));
