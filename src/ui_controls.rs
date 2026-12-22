@@ -111,6 +111,19 @@ fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: Option<
     div().absolute().top_0().left_0().size_full().children(ridge).children(notches).children(span).into_any_element()
 }
 
+/// How far from the right edge of a pane `w` wide LIVE sits: left of the
+/// info panel when that shows, which can leave no room for it.
+fn live_right(w: f32, info: bool) -> Option<f32> {
+    if !info {
+        return Some(16.0);
+    }
+    let right = theme::INFO_W + 2.0 * theme::GUTTER;
+    (w - right >= LIVE_ROOM).then_some(right)
+}
+
+/// The width LIVE takes, in any language, with a gutter.
+const LIVE_ROOM: f32 = 80.0;
+
 impl Rosier {
     /// Five stars on the control bar of pane `ix`: clicking the nth gives
     /// the shown file n stars, clicking its own rating again takes it away.
@@ -677,12 +690,13 @@ impl Rosier {
     }
 
     /// "LIVE" in the corner of a motion photo: plays its motion again.
-    pub(crate) fn live_chip(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    /// None while the info panel covers the width of a narrow pane.
+    pub(crate) fn live_chip(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let playing = self.panes[ix].motion.is_some();
         // Clear of the bar along the top, and of the info panel below that.
         let top = if self.panes[ix].rect.1 == 0.0 { 52.0 + theme::GUTTER } else { 16.0 };
-        let right = if self.show_info { theme::INFO_W + 2.0 * theme::GUTTER } else { 16.0 };
-        div()
+        let right = live_right(self.panes[ix].rect.2, self.show_info)?;
+        let chip = div()
             .id(("live", ix))
             .absolute()
             .top(px(top))
@@ -705,8 +719,8 @@ impl Rosier {
                 if this.panes.get(ix).is_some_and(|p| p.motion.is_none()) {
                     this.start_motion(ix, cx);
                 }
-            }))
-            .into_any_element()
+            }));
+        Some(chip.into_any_element())
     }
 
     /// The volume of video pane `ix`, standing over its speaker button and
@@ -1039,5 +1053,13 @@ mod tests {
         let core_and_marks = 16.0 + 108.0 + 60.0 + 36.0 + 44.0 + 24.0;
         assert_eq!(bar_fits(false, false, core_and_marks), (false, false));
         assert_eq!(bar_fits(false, false, core_and_marks + MORE_W), (false, true));
+    }
+
+    #[test]
+    fn live_leaves_a_narrow_pane_to_the_info_panel() {
+        assert_eq!(super::live_right(256.0, false), Some(16.0));
+        assert_eq!(super::live_right(256.0, true), None);
+        assert_eq!(super::live_right(300.0, true), None);
+        assert!(super::live_right(640.0, true).is_some_and(|r| r > 260.0 && r < 560.0));
     }
 }
