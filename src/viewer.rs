@@ -161,10 +161,14 @@ impl Rosier {
     /// book's pages grouped anew): opened in private mode or not as it was
     /// before, whatever the mode is now.
     pub(crate) fn reload_current(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let private = self.panes[ix].opened_private;
+        let (private, item) = (self.panes[ix].opened_private, self.panes[ix].current());
         self.panes[ix].shown = None;
         self.load_current(ix, cx);
-        self.panes[ix].opened_private = private;
+        // Another item now (a folder's spread starting elsewhere) is one
+        // shown in the mode it is now.
+        if self.panes[ix].current() == item {
+            self.panes[ix].opened_private = private;
+        }
     }
 
     /// Shows `panes[ix].items[pos]`: decodes an image, or starts a video.

@@ -930,7 +930,11 @@ impl Rosier {
         for ix in 0..self.panes.len() {
             let p = &self.panes[ix];
             if p.frame.is_none() && p.video.is_none() && p.error.is_none() && p.current().is_some() {
+                // One still loading what it opened in private mode stays
+                // private.
+                let private = p.opened_private;
                 self.load_current(ix, cx);
+                self.panes[ix].opened_private |= private;
             }
         }
     }
@@ -2065,14 +2069,10 @@ impl Rosier {
 
     /// Forgets a source folder (the files on disk are untouched).
     pub(crate) fn remove_source(&mut self, id: i64, cx: &mut Context<Self>) {
-        if let Some(src) = self.lib.sources.iter().find(|s| s.id == id) {
-            if matches!(&self.scope, Scope::Folder(p) if p.starts_with(&src.path)) {
-                self.scope = Scope::All;
-            }
-            // Gone already, so quitting must not take away the folder if it
-            // is added again outside private mode.
-            let path = src.path.clone();
-            self.private_sources.retain(|d| *d != path);
+        if let Some(src) = self.lib.sources.iter().find(|s| s.id == id)
+            && matches!(&self.scope, Scope::Folder(p) if p.starts_with(&src.path))
+        {
+            self.scope = Scope::All;
         }
         self.change_db(move |conn| db::remove_source(conn, id), cx);
     }
