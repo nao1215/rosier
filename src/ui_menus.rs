@@ -232,7 +232,9 @@ impl Rosier {
                 menu_row(format!("speed-{ix}-{k}").into(), format!("{s}×"), s == current).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.speed_menu = None;
-                        this.panes[ix].set_speed(s);
+                        if let Some(p) = this.panes.get_mut(ix) {
+                            p.set_speed(s);
+                        }
                         cx.notify();
                     },
                 ))

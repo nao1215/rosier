@@ -308,7 +308,8 @@ fn text_of(
     let slot = link.get(1).and_then(|v| v.as_u64()).unwrap_or(0);
     #[cfg(test)]
     WALKED.set(WALKED.get() + 1);
-    if !seen.insert((id.clone(), slot)) {
+    // No real graph has this many, and each one deeper takes stack.
+    if seen.len() > 2000 || !seen.insert((id.clone(), slot)) {
         return;
     }
     let Some(inputs) = nodes.get(&id).and_then(|n| n["inputs"].as_object()) else { return };
@@ -525,6 +526,16 @@ mod tests {
         WALKED.set(0);
         let _ = comfyui(&graph);
         assert!((40..1000).contains(&WALKED.get()), "{} nodes looked at", WALKED.get());
+    }
+
+    /// A made-up graph, one long chain, deeper than the stack goes.
+    #[test]
+    fn a_very_long_chain_of_nodes_is_given_up_on() {
+        let mut nodes = vec![
+            r#""0": {"class_type": "KSampler", "inputs": {"positive": ["1", 0], "negative": ["1", 0]}}"#.to_string(),
+        ];
+        nodes.extend((1..200_000).map(|k| format!(r#""{k}": {{"inputs": {{"a": ["{}", 0]}}}}"#, k + 1)));
+        let _ = comfyui(&format!("{{{}}}", nodes.join(",")));
     }
 
     #[test]

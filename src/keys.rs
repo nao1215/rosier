@@ -75,6 +75,13 @@ impl Rosier {
             self.focus_search(window, cx);
             return;
         }
+        // Keys that turn something on and off act once for each press. Held
+        // down they repeat, and flipped it back and forth.
+        const TOGGLES: [&str; 19] =
+            ["f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a"];
+        if ev.is_held && TOGGLES.contains(&key) {
+            return;
+        }
         // The remove dialog takes the keys while it is open: Enter removes,
         // Esc keeps the folder, the rest do nothing behind it.
         if self.confirm_remove.is_some() {
@@ -88,6 +95,8 @@ impl Rosier {
         if key == "f11"
             || (key == "escape" && window.is_fullscreen() && !self.show_help && !self.show_sponsor && !self.menu_open())
         {
+            // A menu may have no place in the other layout.
+            self.close_menus();
             window.toggle_fullscreen();
             cx.notify();
             return;

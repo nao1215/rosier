@@ -2896,6 +2896,28 @@ impl Rosier {
             || self.top_more
     }
 
+    /// Closes the menus the screen, `width` wide, has no place for. Left
+    /// open and not drawn, a menu kept every key but Esc.
+    pub(crate) fn close_undrawn_menus(&mut self, width: f32) {
+        // The folder and language menus belong to the library's sidebar (the
+        // language's to the first screen too), the others to the viewer.
+        if self.screen != Screen::Browse {
+            self.folder_menu = None;
+        }
+        if self.screen == Screen::Split {
+            self.lang_menu = false;
+        } else {
+            self.fit_menu = None;
+            self.book_menu = None;
+            self.speed_menu = None;
+            self.track_menu = None;
+            self.bar_more = None;
+        }
+        if self.screen != Screen::Split || width >= crate::ui_split::NARROW_W {
+            self.top_more = false;
+        }
+    }
+
     /// Closes every open menu. Returns whether one was open.
     pub(crate) fn close_menus(&mut self) -> bool {
         let open = self.menu_open();
@@ -3109,6 +3131,13 @@ impl Rosier {
             })
         {
             self.slider_held = None;
+        }
+        // So are its volume and what the bar's "…" holds.
+        if matches!(msg, Msg::Ended | Msg::Failed) {
+            let volume = format!("vol-{ix}");
+            self.slider_held.take_if(|h| h.as_ref() == volume);
+            self.vol_open.take_if(|open| *open == ix);
+            self.bar_more.take_if(|open| *open == ix);
         }
         match msg {
             Msg::Frame {
@@ -3553,10 +3582,7 @@ impl Render for Rosier {
         if self.screen != Screen::Browse && self.search.read(cx).is_focused(window) {
             window.focus(&self.focus, cx);
         }
-        // The folder menu belongs to the sidebar, which only the library shows.
-        if self.screen != Screen::Browse {
-            self.folder_menu = None;
-        }
+        self.close_undrawn_menus(f32::from(window.viewport_size().width));
         if self.screen == Screen::Split {
             self.refresh_tones(cx);
         }
@@ -3606,7 +3632,16 @@ impl Render for Rosier {
                 cx.listener(|this, _, _, cx| this.nav_button(true, cx)),
             )
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
-            .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, cx| this.pointer_seen(cx)))
+            .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
+                this.pointer_seen(cx);
+                // A slider or a button no longer drawn does not hear the
+                // button let go.
+                if ev.pressed_button != Some(MouseButton::Left)
+                    && (this.slider_held.take().is_some() | this.interval_held.take().is_some())
+                {
+                    cx.notify();
+                }
+            }))
             .relative()
             .size_full()
             .flex()

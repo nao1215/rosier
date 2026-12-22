@@ -765,6 +765,10 @@ impl Rosier {
             // pane under the wheel becomes the focused one, as with a click,
             // so the keys pressed next act on the pane just moved.
             .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
+                // Drawn before the panes were made fewer.
+                if ix >= this.panes.len() {
+                    return;
+                }
                 if this.focused != ix {
                     this.set_focus(ix);
                     cx.notify();
@@ -1007,7 +1011,7 @@ pub(crate) fn notches(rest: &mut f32, delta: &gpui::ScrollDelta) -> i32 {
 /// a browser scrolls.
 const STRIP_LINE_PX: f32 = 40.0;
 /// Narrower windows get a top bar with the layout and full screen only.
-const NARROW_W: f32 = 720.0;
+pub(crate) const NARROW_W: f32 = 720.0;
 
 /// Touchpad travel that counts as one wheel notch.
 const WHEEL_NOTCH_PX: f32 = 60.0;

@@ -231,7 +231,8 @@ impl Rosier {
                 .into_any_element(),
             round_btn(format!("play-{ix}").into(), if playing { Icon::Pause } else { Icon::Play }, 18.0, "help.play")
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.panes[ix].play_pause();
+                    let Some(p) = this.panes.get_mut(ix) else { return };
+                    p.play_pause();
                     cx.notify();
                 }))
                 .into_any_element(),
@@ -326,8 +327,10 @@ impl Rosier {
                 step_btn(format!("{name}-{ix}").into(), ic, "help.interval")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // A press that repeated has stepped enough.
-                        if !this.interval_repeated {
-                            this.panes[ix].step_interval(dir);
+                        if !this.interval_repeated
+                            && let Some(p) = this.panes.get_mut(ix)
+                        {
+                            p.step_interval(dir);
                         }
                         cx.notify();
                     }))
@@ -719,7 +722,7 @@ impl Rosier {
             .child(icon(Icon::Play, 10.0, if playing { theme::accent().into() } else { gpui::white() }))
             .child(t("motion.live"))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if this.panes[ix].motion.is_none() {
+                if this.panes.get(ix).is_some_and(|p| p.motion.is_none()) {
                     this.start_motion(ix, cx);
                 }
             }))
@@ -760,7 +763,11 @@ impl Rosier {
                 Some(mark.into_any_element()),
                 true,
                 cx,
-                move |this, f| this.panes[ix].set_volume(f * MAX_VOLUME),
+                move |this, f| {
+                    if let Some(p) = this.panes.get_mut(ix) {
+                        p.set_volume(f * MAX_VOLUME);
+                    }
+                },
             ))
             .into_any_element()
     }
@@ -770,7 +777,7 @@ impl Rosier {
         cx.stop_propagation();
         let n = notches(&mut self.wheel_rest, &ev.delta);
         if n != 0 {
-            let p = &mut self.panes[ix];
+            let Some(p) = self.panes.get_mut(ix) else { return };
             p.set_volume(p.volume + 5.0 * n as f64);
             cx.notify();
         }
@@ -889,11 +896,16 @@ impl Rosier {
 
     /// Seeks video pane `ix` by `secs` (negative goes back).
     pub(crate) fn seek_pane_by(&mut self, ix: usize, secs: f64) {
-        self.panes[ix].seek_by(secs);
+        if let Some(p) = self.panes.get_mut(ix) {
+            p.seek_by(secs);
+        }
     }
 
+    /// Seeks video pane `ix` to the fraction `f` of its length.
     pub(crate) fn seek_pane(&mut self, ix: usize, f: f64) {
-        self.panes[ix].seek(f);
+        if let Some(p) = self.panes.get_mut(ix) {
+            p.seek(f);
+        }
     }
 }
 
