@@ -438,6 +438,16 @@ impl Rosier {
             .map(|p| p.listed.then(|| p.items.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect()))
             .collect();
         // A shuffled list's own order, to go back to with shuffle off.
+        // The random order of a pane going through its folder, made again
+        // from the folder by the rescan below.
+        let old_random: Vec<Option<Vec<PathBuf>>> = self
+            .panes
+            .iter()
+            .map(|p| {
+                (!p.listed && p.unshuffled.is_some())
+                    .then(|| p.items.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect())
+            })
+            .collect();
         let mut old_unshuffled: Vec<Option<Vec<PathBuf>>> = self
             .panes
             .iter()
@@ -478,6 +488,21 @@ impl Rosier {
             drop_images(self.panes[ix].clear_ready(), cx);
             let kept = kept.map(|paths| paths.iter().filter_map(|p| self.lib.find(p)).collect());
             let moved = self.refresh_pane_items(ix, current, kept);
+            if let Some(order) = &old_random[ix] {
+                // The order made stays, the files new to the folder at its
+                // end; shuffle off goes back to the folder's order now.
+                let p = &mut self.panes[ix];
+                let list = std::mem::take(&mut p.items);
+                let on = list.get(p.pos).copied();
+                let set: std::collections::HashSet<usize> = list.iter().copied().collect();
+                let mut items: Vec<usize> =
+                    order.iter().filter_map(|f| self.lib.find(f)).filter(|k| set.contains(k)).collect();
+                let kept: std::collections::HashSet<usize> = items.iter().copied().collect();
+                items.extend(list.iter().copied().filter(|k| !kept.contains(k)));
+                p.pos = on.and_then(|c| items.iter().position(|&k| k == c)).unwrap_or(0);
+                p.items = items;
+                p.unshuffled = Some(list);
+            }
             if let Some(order) = old_unshuffled[ix].take() {
                 let items: std::collections::HashSet<usize> = self.panes[ix].items.iter().copied().collect();
                 let order = order.iter().filter_map(|p| self.lib.find(p)).filter(|k| items.contains(k)).collect();

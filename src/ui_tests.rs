@@ -6717,6 +6717,43 @@ fn regression_a_rescan_keeps_a_shuffled_lists_order(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), Some(order), "shuffle off goes back to the list");
 }
 
+/// The same for a pane that goes through its folder (a file opened from
+/// the file manager): a rescan made its random order again in the
+/// folder's order, the next pages no longer the ones shown before. A file
+/// new to the folder joins at the end, and shuffle off brings it in its
+/// place.
+#[gpui::test]
+fn a_rescan_keeps_a_shuffled_folders_order(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let img = h.wait_for(|r| r.lib.find(&src.join("trip/img_3.jpg")).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(img, cx));
+    let shuffled = h.update(|r, _| {
+        let folder = r.lib.items_for(r.panes[0].source.as_ref().unwrap());
+        let p = &mut r.panes[0];
+        p.items = folder;
+        p.pos = p.items.iter().position(|&k| k == img).unwrap();
+        p.listed = false;
+        p.shuffle = true;
+        p.unshuffled = Some(p.items.clone());
+        p.items.reverse();
+        p.items.iter().filter_map(|&k| r.lib.path(k)).map(Path::to_path_buf).collect::<Vec<_>>()
+    });
+    let added = src.join("trip/img_9.jpg");
+    picture(&added, 20, 20, 9);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&added).filter(|_| !r.indexing)).is_some());
+    h.settle();
+    let names = |h: &mut Harness, items: fn(&crate::pane::Pane) -> Vec<usize>| {
+        h.read(|r| items(&r.panes[0]).iter().filter_map(|&k| r.lib.path(k)).map(Path::to_path_buf).collect::<Vec<_>>())
+    };
+    let now = names(&mut h, |p| p.items.clone());
+    assert_eq!(now[..shuffled.len()], shuffled[..], "the order made stays");
+    assert_eq!(now.last(), Some(&added), "the new file at the end");
+    let list = names(&mut h, |p| p.unshuffled.clone().unwrap_or_default());
+    assert!(list.contains(&added), "shuffle off has the new file: {list:?}");
+}
+
 /// A drive not plugged in at start and plugged in while the library is on
 /// screen is read: its files show without opening anything.
 #[gpui::test]
