@@ -136,15 +136,20 @@ impl Heif {
     }
 
     /// Whether the picture has a screen's usual curve: sRGB, that of BT.709
-    /// and its kin, or none said. Not a linear one, say.
-    pub fn usual_curve(&self) -> bool {
+    /// and its kin, or none said. Not a linear one, say. Of what `plan`
+    /// shows, as `profile`.
+    pub fn usual_curve(&self, plan: &Plan) -> bool {
         let of = |id: u32| {
             self.item(id)?.properties.iter().find_map(|p| match *p {
                 Property::Transfer(t) => Some(t),
                 _ => None,
             })
         };
-        let said = of(self.primary).or_else(|| of(*self.grid.as_ref()?.tiles.first()?));
+        let picked = plan.vid.and_then(|v| self.items.iter().find(|i| i.vid == Some(v)));
+        let said = picked
+            .and_then(|i| of(i.id))
+            .or_else(|| of(self.primary))
+            .or_else(|| of(*self.grid.as_ref()?.tiles.first()?));
         said.is_none_or(|t| matches!(t, 1 | 2 | 6 | 11..=15))
     }
 
@@ -668,7 +673,7 @@ mod tests {
         let curve = |transfer: Option<u16>| {
             let properties = transfer.into_iter().map(Property::Transfer).collect();
             let item = Item { id: 1, kind: *b"av01", vid: Some(1), properties };
-            Heif { primary: 1, items: vec![item], grid: None, thumbnails: vec![] }.usual_curve()
+            Heif { primary: 1, items: vec![item], grid: None, thumbnails: vec![] }.usual_curve(&Plan::default())
         };
         assert!(curve(None) && curve(Some(13)) && curve(Some(1)));
         assert!(!curve(Some(8)) && !curve(Some(5)), "linear and gamma 2.8 are converted");

@@ -106,7 +106,14 @@ fn chunked_exif(r: &mut (impl Read + Seek)) -> Option<Option<Vec<u8>>> {
             }
             return Some(Some(data));
         }
-        r.seek(std::io::SeekFrom::Current(i64::from(len) + after)).ok()?;
+        let skip = i64::from(len) + after;
+        if skip > 4096 {
+            r.seek(std::io::SeekFrom::Current(skip)).ok()?;
+        } else {
+            // A seek drops what the reader has buffered, and a file of many
+            // small chunks was read again for each.
+            std::io::copy(&mut r.by_ref().take(skip as u64), &mut std::io::sink()).ok()?;
+        }
         Some(None)
     };
     Some(loop {

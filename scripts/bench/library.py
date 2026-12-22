@@ -70,8 +70,7 @@ def main():
     started = []
 
     def clean_up():
-        """However the run ends: keeps what was measured and leaves nothing running."""
-        json.dump(results, open(out, "w"), indent=1)
+        """However the run ends: leaves nothing running."""
         for p in started:
             try:
                 os.killpg(p.pid, signal.SIGKILL)
@@ -79,6 +78,9 @@ def main():
                 pass
             p.wait()
         comp.kill()
+
+    def save():
+        json.dump(results, open(out, "w"), indent=1)
 
     comp, xd, wenv = bench.start_compositor()
     atexit.register(clean_up)
@@ -150,6 +152,7 @@ def main():
         results[name] = {"seconds": seconds and round(seconds, 2), "peak_mb": round(peak[0]),
                          "after_10s_mb": after and round(after), "alive": p.poll() is None}
         print(f"{name}: {results[name]}", file=sys.stderr)
+        save()
         if seconds is None:
             sys.exit(f"{name} did not settle")
 
@@ -173,6 +176,7 @@ def main():
         os.killpg(p.pid, signal.SIGKILL)
     os.remove(f"{work}/busy.quit")
     scan("rescan")
+    save()
 
     if book:
         t0 = time.monotonic()

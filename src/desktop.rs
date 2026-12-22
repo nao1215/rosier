@@ -441,7 +441,8 @@ mod imp {
         std::fs::write(&exe, b"").unwrap();
         let lnk = write_shortcut_at(dir.join("Rosier.lnk"), &exe).unwrap();
         let said = powershell(&format!(
-            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut({}); $s.TargetPath; $s.WorkingDirectory",
+            "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+             $s = (New-Object -ComObject WScript.Shell).CreateShortcut({}); $s.TargetPath; $s.WorkingDirectory",
             ps_quote(&lnk.display().to_string())
         ))
         .unwrap();

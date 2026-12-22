@@ -284,7 +284,7 @@ std::thread_local! { static WALKED: std::cell::Cell<usize> = const { std::cell::
 fn texts(nodes: &serde_json::Map<String, serde_json::Value>, link: &serde_json::Value) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    text_of(nodes, link, &mut seen, &mut out);
+    text_of(nodes, link, &mut seen, 0, &mut out);
     out
 }
 
@@ -295,6 +295,7 @@ fn text_of(
     nodes: &serde_json::Map<String, serde_json::Value>,
     link: &serde_json::Value,
     seen: &mut std::collections::HashSet<(String, u64)>,
+    depth: usize,
     out: &mut Vec<String>,
 ) {
     if let Some(s) = link.as_str() {
@@ -308,8 +309,8 @@ fn text_of(
     let slot = link.get(1).and_then(|v| v.as_u64()).unwrap_or(0);
     #[cfg(test)]
     WALKED.set(WALKED.get() + 1);
-    // No real graph has this many, and each one deeper takes stack.
-    if seen.len() > 2000 || !seen.insert((id.clone(), slot)) {
+    // No real graph is this deep, and each step takes stack.
+    if depth > 1000 || !seen.insert((id.clone(), slot)) {
         return;
     }
     let Some(inputs) = nodes.get(&id).and_then(|n| n["inputs"].as_object()) else { return };
@@ -318,19 +319,19 @@ fn text_of(
         ["text", "text_g", "text_l", "prompt"].iter().filter_map(|k| inputs.get(*k)).collect();
     if !own.is_empty() {
         for v in own {
-            text_of(nodes, v, seen, out);
+            text_of(nodes, v, seen, depth + 1, out);
         }
         return;
     }
     if let (Some(pos), Some(neg)) = (inputs.get("positive"), inputs.get("negative")) {
-        text_of(nodes, if slot == 1 { neg } else { pos }, seen, out);
+        text_of(nodes, if slot == 1 { neg } else { pos }, seen, depth + 1, out);
         return;
     }
     // Otherwise every linked input, in name order.
     let mut keys: Vec<&String> = inputs.keys().filter(|k| inputs[*k].is_array()).collect();
     keys.sort();
     for k in keys {
-        text_of(nodes, &inputs[k], seen, out);
+        text_of(nodes, &inputs[k], seen, depth + 1, out);
     }
 }
 
