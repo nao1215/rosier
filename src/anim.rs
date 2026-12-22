@@ -56,6 +56,9 @@ pub fn first(data: &[u8], max_long: u32) -> Result<Option<(Bgra, (u32, u32))>> {
 /// WebP or PNG.
 fn frames_of(data: &[u8]) -> Result<Option<(image::Frames<'_>, f64)>> {
     use image::ImageDecoder as _;
+    // The screen and one frame, which a GIF can say is larger than that.
+    let mut limits = image::Limits::no_limits();
+    limits.max_alloc = Some(2 * BUDGET_BYTES as u64);
     let cursor = Cursor::new(data);
     // A decoder keeps a canvas of the full size whatever the frames are
     // fitted to: past the budget the file shows as a still, whose decode
@@ -63,10 +66,11 @@ fn frames_of(data: &[u8]) -> Result<Option<(image::Frames<'_>, f64)>> {
     let over = |(w, h): (u32, u32)| w as usize * h as usize * 4 > BUDGET_BYTES;
     Ok(Some(match image::guess_format(data) {
         Ok(image::ImageFormat::Gif) => {
-            let d = image::codecs::gif::GifDecoder::new(cursor)?;
+            let mut d = image::codecs::gif::GifDecoder::new(cursor)?;
             if over(d.dimensions()) {
                 return Ok(None);
             }
+            d.set_limits(limits)?;
             (d.into_frames(), GIF_FLOOR_MS)
         }
         Ok(image::ImageFormat::WebP) => {
@@ -277,6 +281,21 @@ pub(crate) mod tests {
         data[8..10].copy_from_slice(&8000u16.to_le_bytes());
         assert!(first(&data, 512).unwrap().is_none());
         assert!(decode(&data, 512).unwrap().is_none());
+    }
+
+    /// A frame that says it is larger than its small screen: 14,335 x 65,288
+    /// took 3.7 GB before its data was looked at. Found by fuzzing.
+    #[test]
+    fn a_gif_frame_of_made_up_size_is_refused_before_memory_is_taken() {
+        let mut data = gif(2, 16, 16, 10);
+        let frame = data.iter().position(|&b| b == 0x2c).unwrap();
+        data[frame + 5..frame + 7].copy_from_slice(&14_335u16.to_le_bytes());
+        data[frame + 7..frame + 9].copy_from_slice(&65_288u16.to_le_bytes());
+        for error in [decode(&data, 512).err(), first(&data, 512).err()] {
+            let error = error.expect("refused");
+            let kind = error.downcast_ref::<image::ImageError>();
+            assert!(matches!(kind, Some(image::ImageError::Limits(_))), "{error:?}");
+        }
     }
 
     /// An animation cut short (a download stopped) plays the frames it has,
