@@ -14,6 +14,39 @@ use anyhow::{Context as _, Result, bail};
 pub(crate) trait Source: Read + Seek + Send {}
 impl<T: Read + Seek + Send> Source for T {}
 
+/// A part of a file, read as a file of its own.
+struct Span {
+    file: std::fs::File,
+    at: u64,
+    size: u64,
+    /// Where in the part `file` stands.
+    pos: u64,
+}
+
+impl Read for Span {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.size.saturating_sub(self.pos).min(buf.len() as u64) as usize;
+        let n = self.file.read(&mut buf[..left])?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Span {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let pos = match to {
+            SeekFrom::Start(n) => Some(n),
+            SeekFrom::End(n) => self.size.checked_add_signed(n),
+            SeekFrom::Current(n) => self.pos.checked_add_signed(n),
+        };
+        let pos = pos.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        let start = self.at.checked_add(pos).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        self.file.seek(SeekFrom::Start(start))?;
+        self.pos = pos;
+        Ok(pos)
+    }
+}
+
 pub(crate) struct Archive(Inner);
 
 pub(crate) enum Picture {
@@ -134,6 +167,27 @@ impl Archive {
     /// An archive held in memory, such as one inside another.
     pub(crate) fn from_bytes(data: Vec<u8>) -> Result<Self> {
         Self::from_source(Box::new(Cursor::new(data)))
+    }
+
+    /// The archive that lies in the `size` bytes at `at` of the file at
+    /// `path` (see `span`).
+    pub(crate) fn open_span(path: &Path, (at, size): (u64, u64)) -> Result<Self> {
+        let mut file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+        file.seek(SeekFrom::Start(at))?;
+        Self::from_source(Box::new(std::io::BufReader::new(Span { file, at, size, pos: 0 })))
+    }
+
+    /// Where file `name` lies in the archive's own file and how long it is,
+    /// if it is stored there as it is: in a TAR, or unpacked in a ZIP.
+    pub(crate) fn span(&mut self, name: &str) -> Option<(u64, u64)> {
+        match &mut self.0 {
+            Inner::Zip(z) => {
+                let f = z.by_index(zip_index(z, name).ok()?).ok()?;
+                (f.compression() == zip::CompressionMethod::Stored).then_some((f.data_start()?, f.size()))
+            }
+            Inner::Tar { files, .. } => files.iter().find(|f| f.name == name).map(|f| (f.at, f.size)),
+            _ => None,
+        }
     }
 
     fn from_source(mut src: Box<dyn Source>) -> Result<Self> {
