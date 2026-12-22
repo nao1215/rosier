@@ -896,7 +896,7 @@ impl Rosier {
         if column || !layers.is_empty() {
             root = root.children(layers.iter().map(|l| l.element(1.0, (0.0, 0.0))));
             if !column && pane.has_motion {
-                root = root.child(self.live_chip(ix, cx));
+                root = root.children(self.live_chip(ix, cx));
             }
             // A book's bookmark, as in Kindle: a ribbon hanging from the
             // top edge of the pages, at the corner the book opens from (the
