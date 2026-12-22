@@ -483,6 +483,8 @@ pub struct Rosier {
     /// The slider the left button went down on and is still held: it
     /// follows the pointer anywhere in the window until let go.
     pub(crate) slider_held: Option<gpui::SharedString>,
+    /// When a slider was last let go (see `DRAG_TAIL`).
+    pub(crate) slider_let_go: Option<Instant>,
     /// The star under the pointer in the open row: the rating a click gives.
     pub(crate) star_hover: Option<u8>,
     /// The layout menu under the top bar's layout button is open.
@@ -706,6 +708,7 @@ impl Rosier {
             stars_open: None,
             vol_open: None,
             slider_held: None,
+            slider_let_go: None,
             star_hover: None,
             layout_open: false,
             interval_held: None,
@@ -2553,6 +2556,18 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Takes the mark of a finished book off book `i`. A pane still on its
+    /// last page does not put it back.
+    pub(crate) fn unfinish(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some((id, w)) = self.lib.unfinish(i) else { return };
+        self.watch_unsaved.remove(&id);
+        if let Some(p) = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|(b, _)| *b == i)) {
+            self.dropped_places.insert(id, p.orig_page(p.page) as f64);
+        }
+        self.save(Mark::Watch(id, w));
+        cx.notify();
+    }
+
     // ---- Thumbnails ----------------------------------------------------
 
     /// Switches thumbnail resolution (after a tile resize or a move to a screen
@@ -3465,6 +3480,15 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Lets go of the slider held, if one is. Returns whether one was.
+    pub(crate) fn let_go_of_slider(&mut self) -> bool {
+        let held = self.slider_held.take().is_some();
+        if held {
+            self.slider_let_go = Some(Instant::now());
+        }
+        held
+    }
+
     /// Records pointer movement over pane `ix`.
     pub(crate) fn pointer_moved(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
         let was = ix.map(|i| self.controls_visible(i)).unwrap_or(false);
@@ -3472,7 +3496,9 @@ impl Rosier {
         // Over a pane, away from the layout button and its menu.
         // Not while a slider is dragged: the volume stays up when the pointer
         // strays off it.
-        if self.slider_held.is_none() && (self.layout_open || self.stars_open.is_some() || self.vol_open.is_some()) {
+        // Nor by a move of that drag handed over after the button came up.
+        let dragging = self.slider_held.is_some() || self.slider_let_go.is_some_and(|at| at.elapsed() < DRAG_TAIL);
+        if !dragging && (self.layout_open || self.stars_open.is_some() || self.vol_open.is_some()) {
             self.layout_open = false;
             self.stars_open = None;
             self.vol_open = None;
@@ -3649,7 +3675,7 @@ impl Render for Rosier {
                 // A slider or a button no longer drawn does not hear the
                 // button let go.
                 if ev.pressed_button != Some(MouseButton::Left)
-                    && (this.slider_held.take().is_some() | this.interval_held.take().is_some())
+                    && (this.let_go_of_slider() | this.interval_held.take().is_some())
                 {
                     cx.notify();
                 }
@@ -3680,6 +3706,10 @@ impl Render for Rosier {
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
     }
 }
+
+/// How long after a slider is let go a move still counts as part of its
+/// drag. Windows can hand over the last moves after the button came up.
+const DRAG_TAIL: Duration = Duration::from_millis(150);
 
 /// Whether item `id`, taken off Continue watching at a place kept in
 /// `dropped`, still stands there at `at` (within a second, or on the same

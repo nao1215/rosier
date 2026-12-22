@@ -102,7 +102,9 @@ scenarios:
       - shot: home-after-file-added
 
   # End, and at once on past the book: it was read to its end, so it is
-  # not listed to go on with and its tile has no bar.
+  # not listed to go on with, and its tile has a check and no bar. The
+  # filter for books leaves the book alone in the grid. A click on the
+  # check takes it off.
   - name: book-resume-read-through
     steps:
       - click: [900, 12]
@@ -120,6 +122,14 @@ scenarios:
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: library-read-through
+      - click: [220, "${top} + 43"]
+      - move: [900, 500]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: books-only
+      - click: [316, "${top} + 35"]
+      - move: [900, 500]
+      - wait: {delay: 300ms}
+      - shot: check-taken-off
 
   # Vertical scroll to the end of the column: read to its end too.
   - name: book-resume-vertical-end

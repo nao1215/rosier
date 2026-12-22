@@ -54,7 +54,9 @@ CREATE TABLE IF NOT EXISTS watch (
     duration REAL,
     position REAL NOT NULL DEFAULT 0,
     -- When the position was saved (seconds since the epoch).
-    at       INTEGER NOT NULL DEFAULT 0
+    at       INTEGER NOT NULL DEFAULT 0,
+    -- 1 once a book was read to its end.
+    finished INTEGER NOT NULL DEFAULT 0
 );
 -- Seconds watched in each stretch of a video (little-endian f32s).
 CREATE TABLE IF NOT EXISTS heat (
@@ -169,6 +171,13 @@ fn migrate(conn: &Connection) -> Result<()> {
     if !has_private {
         conn.execute_batch("ALTER TABLE source ADD COLUMN private INTEGER NOT NULL DEFAULT 0")?;
     }
+    let has_finished: bool =
+        conn.query_row("SELECT COUNT(*) FROM pragma_table_info('watch') WHERE name = 'finished'", [], |r| {
+            r.get::<_, i64>(0).map(|n| n > 0)
+        })?;
+    if !has_finished {
+        conn.execute_batch("ALTER TABLE watch ADD COLUMN finished INTEGER NOT NULL DEFAULT 0")?;
+    }
     Ok(())
 }
 
@@ -259,6 +268,8 @@ pub struct Watch {
     pub duration: Option<f64>,
     pub position: f64,
     pub at: i64,
+    /// A book read to its end, also while it is read again.
+    pub finished: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -894,9 +905,10 @@ pub fn set_duration_if_unchanged(conn: &Connection, read: &Entry, duration: f64)
 
 /// Length and stopping point of every video rosier has seen.
 pub fn watch(conn: &Connection) -> Result<HashMap<i64, Watch>> {
-    let mut st = conn.prepare("SELECT item_id, duration, position, at FROM watch")?;
-    let rows =
-        st.query_map([], |r| Ok((r.get(0)?, Watch { duration: r.get(1)?, position: r.get(2)?, at: r.get(3)? })))?;
+    let mut st = conn.prepare("SELECT item_id, duration, position, at, finished FROM watch")?;
+    let rows = st.query_map([], |r| {
+        Ok((r.get(0)?, Watch { duration: r.get(1)?, position: r.get(2)?, at: r.get(3)?, finished: r.get(4)? }))
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -910,14 +922,15 @@ pub fn set_duration(conn: &Connection, item_id: i64, duration: f64) -> Result<()
     Ok(())
 }
 
-/// Saves where the user is in a video (0 once it was watched to the end).
+/// Saves where the user is in a video or a book (0 at its end), and whether
+/// the book was read to its end.
 pub fn set_position(conn: &Connection, item_id: i64, w: &Watch) -> Result<()> {
     conn.execute(
-        "INSERT INTO watch (item_id, duration, position, at) VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO watch (item_id, duration, position, at, finished) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(item_id) DO UPDATE SET
              duration = COALESCE(excluded.duration, watch.duration),
-             position = excluded.position, at = excluded.at",
-        params![item_id, w.duration, w.position, w.at],
+             position = excluded.position, at = excluded.at, finished = excluded.finished",
+        params![item_id, w.duration, w.position, w.at, w.finished],
     )?;
     Ok(())
 }
@@ -1090,7 +1103,7 @@ mod tests {
         let id = present_items(&c).unwrap()[0].id;
         set_favorite(&c, id, true).unwrap();
         set_rating(&c, id, 4).unwrap();
-        set_position(&c, id, &Watch { duration: Some(60.0), position: 12.0, at: 7 }).unwrap();
+        set_position(&c, id, &Watch { duration: Some(60.0), position: 12.0, at: 7, ..Default::default() }).unwrap();
         set_heat(&c, id, &[1.0, 2.0]).unwrap();
         std::fs::write(parent.join("b.jpg"), b"b").unwrap();
         add_source(&c, &parent).unwrap();
@@ -1580,7 +1593,11 @@ mod tests {
                     assert_eq!(watch(&c).unwrap()[&7].position, 30.0);
                 }
                 // The columns added since can be written.
-                c.execute_batch("UPDATE source SET mounted = 1, private = 0; UPDATE item SET mtime_ns = 5").unwrap();
+                c.execute_batch(
+                    "UPDATE source SET mounted = 1, private = 0; UPDATE item SET mtime_ns = 5;
+                     UPDATE watch SET finished = 1",
+                )
+                .unwrap();
             }
         }
     }
@@ -1781,7 +1798,7 @@ mod tests {
         let src = sources(&c).unwrap().remove(0);
         sync_source(&mut c, &src).unwrap();
         let id = present_items(&c).unwrap()[0].id;
-        set_position(&c, id, &Watch { duration: Some(60.0), position: 30.0, at: 1 }).unwrap();
+        set_position(&c, id, &Watch { duration: Some(60.0), position: 30.0, at: 1, ..Default::default() }).unwrap();
         set_heat(&c, id, &[1.0, 2.0]).unwrap();
         // Unchanged, or back from a drive taken out: kept.
         sync_source(&mut c, &src).unwrap();
@@ -1961,13 +1978,13 @@ mod tests {
         let ids: Vec<i64> = present_items(&c).unwrap().iter().map(|e| e.id).collect();
         set_duration(&c, ids[0], 120.0).unwrap();
         // A position saved without a length keeps the one already known.
-        set_position(&c, ids[0], &Watch { duration: None, position: 30.0, at: 7 }).unwrap();
-        set_position(&c, ids[1], &Watch { duration: Some(60.0), position: 12.5, at: 9 }).unwrap();
+        set_position(&c, ids[0], &Watch { duration: None, position: 30.0, at: 7, finished: false }).unwrap();
+        set_position(&c, ids[1], &Watch { duration: Some(60.0), position: 12.5, at: 9, finished: true }).unwrap();
         // And a length read later keeps the position.
         set_duration(&c, ids[1], 61.0).unwrap();
         let w = watch(&c).unwrap();
-        assert_eq!(w[&ids[0]], Watch { duration: Some(120.0), position: 30.0, at: 7 });
-        assert_eq!(w[&ids[1]], Watch { duration: Some(61.0), position: 12.5, at: 9 });
+        assert_eq!(w[&ids[0]], Watch { duration: Some(120.0), position: 30.0, at: 7, finished: false });
+        assert_eq!(w[&ids[1]], Watch { duration: Some(61.0), position: 12.5, at: 9, finished: true });
         set_heat(&c, ids[0], &[0.0, 1.5, 3.25]).unwrap();
         assert_eq!(heat(&c).unwrap()[&ids[0]], vec![0.0, 1.5, 3.25]);
         remove_source(&c, src.id).unwrap();

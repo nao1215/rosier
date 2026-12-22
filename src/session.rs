@@ -112,7 +112,7 @@ impl Session {
                 }
             }
         }
-        put("kind", ["all", "photos", "videos"][self.kind as usize]);
+        put("kind", ["all", "photos", "videos", "books"][self.kind as usize]);
         put("sort", ["name", "date", "size", "taken"][self.sort as usize]);
         if let Some(dir) = self.sort_dir {
             put("sort-dir", if dir == Dir::Asc { "asc" } else { "desc" });
@@ -203,6 +203,7 @@ impl Session {
                 ("kind", "all") => s.kind = KindFilter::All,
                 ("kind", "photos") => s.kind = KindFilter::Photos,
                 ("kind", "videos") => s.kind = KindFilter::Videos,
+                ("kind", "books") => s.kind = KindFilter::Books,
                 ("sort", "name") => s.sort = SortBy::Name,
                 ("sort", "date") => s.sort = SortBy::Date,
                 ("sort", "taken") => s.sort = SortBy::Taken,
@@ -421,6 +422,7 @@ mod tests {
                 (KindFilter::All, SortBy::Name, Some(Dir::Asc)),
                 (KindFilter::Photos, SortBy::Taken, Some(Dir::Desc)),
                 (KindFilter::Videos, SortBy::Size, Some(Dir::Asc)),
+                (KindFilter::Books, SortBy::Name, None),
             ] {
                 let s = Session { scope: scope.clone(), kind, sort, sort_dir, ..base() };
                 assert_eq!(Session::parse(&s.to_text(), base()), s);

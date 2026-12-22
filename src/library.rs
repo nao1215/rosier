@@ -49,6 +49,7 @@ pub enum KindFilter {
     All,
     Photos,
     Videos,
+    Books,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -109,13 +110,14 @@ const HEAT_BINS: usize = 100;
 /// starts from the beginning next time.
 const RESUME_MARGIN: f64 = 10.0;
 
-/// How many files a sidebar row holds: all of them, and the pictures and
-/// videos among them, so the counts follow the photo / video filter.
+/// How many files a sidebar row holds: all of them, and the pictures,
+/// videos and books among them, so the counts follow the kind filter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     pub all: usize,
     pub photos: usize,
     pub videos: usize,
+    pub books: usize,
 }
 
 impl Counts {
@@ -124,6 +126,7 @@ impl Counts {
             KindFilter::All => self.all,
             KindFilter::Photos => self.photos,
             KindFilter::Videos => self.videos,
+            KindFilter::Books => self.books,
         }
     }
 
@@ -132,7 +135,7 @@ impl Counts {
         match kind {
             Kind::Image => self.photos += 1,
             Kind::Video => self.videos += 1,
-            Kind::Book => {}
+            Kind::Book => self.books += 1,
         }
     }
 
@@ -141,7 +144,7 @@ impl Counts {
         match kind {
             Kind::Image => self.photos = self.photos.saturating_sub(1),
             Kind::Video => self.videos = self.videos.saturating_sub(1),
-            Kind::Book => {}
+            Kind::Book => self.books = self.books.saturating_sub(1),
         }
     }
 }
@@ -151,6 +154,7 @@ impl std::ops::AddAssign for Counts {
         self.all += other.all;
         self.photos += other.photos;
         self.videos += other.videos;
+        self.books += other.books;
     }
 }
 
@@ -842,18 +846,23 @@ impl Library {
         Some((id, on))
     }
 
-    /// How many of the entries `v` the photo / video filter `kind` keeps.
+    /// Whether the library holds a book.
+    pub fn has_books(&self) -> bool {
+        self.source_counts.iter().any(|c| c.books > 0)
+    }
+
+    /// How many of the entries `v` the kind filter `kind` keeps.
     fn count_kind(&self, v: impl Iterator<Item = usize>, kind: KindFilter) -> usize {
         match kind {
             KindFilter::All => v.count(),
             KindFilter::Photos => v.filter(|&i| self.entries[i].kind == Kind::Image).count(),
             KindFilter::Videos => v.filter(|&i| self.entries[i].kind == Kind::Video).count(),
+            KindFilter::Books => v.filter(|&i| self.entries[i].kind == Kind::Book).count(),
         }
     }
 
-    /// How many files each list of the sidebar holds under the photo /
-    /// video filter `kind`, without building the lists. The sidebar asks on
-    /// every frame.
+    /// How many files each list of the sidebar holds under the kind filter
+    /// `kind`, without building the lists. The sidebar asks on every frame.
     pub fn list_counts(&self, kind: KindFilter) -> ListCounts {
         ListCounts {
             favorites: self.count_kind(self.favorite_iter(), kind),
@@ -1016,21 +1025,39 @@ impl Library {
 
     /// Notes that book entry `i` of `pages` pages shows `page` first, where
     /// `last` is the first page of its last view. On the first page nothing
-    /// is kept; on the last view it counts as read and opens at its start
-    /// next time. Returns the item id and what to save, when that changed.
+    /// is kept; on the last view it counts as read, for good, and opens at
+    /// its start next time. Returns the item id and what to save, when that
+    /// changed.
     pub fn record_page(&mut self, i: usize, page: usize, pages: usize, last: usize, now: i64) -> Option<(i64, Watch)> {
         if pages == 0 {
             return None;
         }
         let id = self.entries.get(i)?.id;
         let w = self.watch.entry(id).or_default();
-        let position = if page >= last { 0.0 } else { page as f64 };
-        if w.position == position && (position == 0.0 || w.duration == Some(pages as f64)) {
+        let read = page >= last;
+        let position = if read { 0.0 } else { page as f64 };
+        let finished = w.finished || read;
+        if w.position == position && w.finished == finished && (position == 0.0 || w.duration == Some(pages as f64)) {
             return None;
         }
+        w.finished = finished;
         w.duration = Some(pages as f64);
         w.position = position;
         w.at = now;
+        Some((id, *w))
+    }
+
+    /// Whether entry `i`, a book, was read to its end.
+    pub fn is_finished(&self, i: usize) -> bool {
+        self.entries.get(i).and_then(|e| self.watch.get(&e.id)).is_some_and(|w| w.finished)
+    }
+
+    /// Takes the mark of a finished book off entry `i`. Returns the item id
+    /// and what to save, or None when it had none.
+    pub fn unfinish(&mut self, i: usize) -> Option<(i64, Watch)> {
+        let id = self.entries.get(i)?.id;
+        let w = self.watch.get_mut(&id).filter(|w| w.finished)?;
+        w.finished = false;
         Some((id, *w))
     }
 
@@ -1166,6 +1193,7 @@ impl Library {
             KindFilter::All => true,
             KindFilter::Photos => e[i].kind == Kind::Image,
             KindFilter::Videos => e[i].kind == Kind::Video,
+            KindFilter::Books => e[i].kind == Kind::Book,
         });
         // Before the sort, which then has only what matches to put in order.
         self.search(&mut shown, query);
@@ -1279,7 +1307,7 @@ pub(crate) mod tests {
             lib.hidden.insert(id);
             lib.taken.insert(id, 9);
             lib.shapes.insert(id, (2, 1));
-            lib.watch.insert(id, Watch { duration: Some(60.0), position: 30.0, at: 1 });
+            lib.watch.insert(id, Watch { duration: Some(60.0), position: 30.0, at: 1, ..Default::default() });
             lib.heat.insert(id, vec![1.0]);
         }
         let path = |n: &str| PathBuf::from(format!("/scan-changes/{n}"));
@@ -1540,6 +1568,54 @@ pub(crate) mod tests {
         assert_eq!(lib.record_page(book, 3, 0, 0, 5), None, "a book with no pages is not kept");
     }
 
+    /// A book read to its end is marked, and stays marked while it is read
+    /// again, until the mark is taken off.
+    #[test]
+    fn a_book_read_to_its_end_is_marked_until_the_mark_is_taken_off() {
+        let sources = vec![Source { id: 1, path: "/b".into() }];
+        let items = vec![entry(6, "/b/vol1.cbz", Kind::Book, 60, 6), entry(7, "/b/vol2.cbz", Kind::Book, 60, 7)];
+        let index = Index::build(&sources, items);
+        let mut lib = Library::default();
+        lib.replace(sources, index, Vec::new(), Vec::new());
+        let (one, two) = (0, 1);
+        lib.record_page(one, 7, 20, 19, 1).unwrap();
+        assert!(!lib.is_finished(one), "part way");
+        assert_eq!(lib.unfinish(one), None);
+        let (_, w) = lib.record_page(one, 19, 20, 19, 2).unwrap();
+        assert!(w.finished && lib.is_finished(one) && !lib.is_finished(two));
+        assert_eq!(lib.record_page(one, 19, 20, 19, 3), None, "the last page again: nothing new to save");
+        let (_, w) = lib.record_page(one, 4, 20, 19, 4).unwrap();
+        assert!(w.finished, "read again");
+        assert_eq!(lib.progress(one), Some(0.2));
+        let (id, w) = lib.unfinish(one).unwrap();
+        assert_eq!((id, w.finished, w.position), (6, false, 4.0), "the place stays");
+        assert!(!lib.is_finished(one));
+        // Two pages side by side are the first view and the last.
+        let (_, w) = lib.record_page(two, 0, 2, 0, 5).unwrap();
+        assert!(w.finished, "a book of one view");
+    }
+
+    #[test]
+    fn books_can_be_shown_alone() {
+        let sources = vec![Source { id: 1, path: "/b".into() }];
+        let items = vec![
+            entry(6, "/b/a.jpg", Kind::Image, 60, 6),
+            entry(7, "/b/b.mp4", Kind::Video, 60, 7),
+            entry(8, "/b/c.cbz", Kind::Book, 60, 8),
+        ];
+        let index = Index::build(&sources, items);
+        let mut lib = Library::default();
+        lib.replace(sources, index, Vec::new(), Vec::new());
+        assert!(lib.has_books());
+        assert_eq!(
+            ids(&lib, &lib.shown(&Scope::All, Subfolders::Included, KindFilter::Books, SortBy::Name, None)),
+            [8]
+        );
+        assert_eq!(lib.source_counts[0].of(KindFilter::Books), 1);
+        assert_eq!(lib.count_kind(0..3, KindFilter::Books), 1);
+        assert!(!sample().has_books());
+    }
+
     #[test]
     fn a_file_taken_off_continue_keeps_its_length() {
         let mut lib = sample();
@@ -1742,7 +1818,7 @@ pub(crate) mod tests {
         lib.set_rating(b, 4);
         lib.set_rating(clip, 3);
         lib.toggle_hidden(b);
-        for kind in [KindFilter::All, KindFilter::Photos, KindFilter::Videos] {
+        for kind in [KindFilter::All, KindFilter::Photos, KindFilter::Videos, KindFilter::Books] {
             assert_eq!(
                 lib.list_counts(kind),
                 ListCounts {
@@ -1815,10 +1891,10 @@ pub(crate) mod tests {
         let lib = sample();
         assert_eq!(
             lib.source_counts,
-            vec![Counts { all: 4, photos: 3, videos: 1 }, Counts { all: 1, photos: 0, videos: 1 }]
+            vec![Counts { all: 4, photos: 3, videos: 1, books: 0 }, Counts { all: 1, photos: 0, videos: 1, books: 0 }]
         );
-        let trip = Counts { all: 3, photos: 2, videos: 1 };
-        let day2 = Counts { all: 1, photos: 1, videos: 0 };
+        let trip = Counts { all: 3, photos: 2, videos: 1, books: 0 };
+        let day2 = Counts { all: 1, photos: 1, videos: 0, books: 0 };
         assert_eq!(
             lib.side_folders[0],
             vec![
