@@ -88,6 +88,12 @@ impl Rosier {
             (4096, 4096),
         );
         cx.defer_in(window, move |this, _, cx| {
+            // A tile scrolled out of sight gets no pointer-leave: a video
+            // playing or a book flipping there stops here.
+            let off = |i: Option<usize>| i.is_some_and(|i| !this.thumbs.visible.contains(&i));
+            if off(this.tile_hovered) || off(this.tile_play.as_ref().map(|tp| tp.entry)) {
+                this.hover_tile(None, (0, 0), cx);
+            }
             this.want_rows_ahead();
             this.flush_wanted();
             this.count_pages(cx);
@@ -1520,11 +1526,14 @@ impl Rosier {
             .when(matches!(entry.kind, Kind::Video | Kind::Book), |d| {
                 d.hover_listener_mode(HoverListenerMode::InputModalityIndependent).on_hover(cx.listener(
                     move |this, hovered: &bool, _, cx| {
-                        let side_px = (side * 2.0).min(640.0) as u32;
+                        // Twice the tile in physical pixels, 640 at most
+                        // on the longer side.
+                        let k = 2.0f32.min(640.0 / tile_w.max(side).max(1.0));
+                        let px = ((tile_w * k) as u32, (side * k) as u32);
                         if *hovered {
-                            this.hover_tile(Some(i), side_px, cx);
+                            this.hover_tile(Some(i), px, cx);
                         } else if this.tile_hovered == Some(i) {
-                            this.hover_tile(None, 0, cx);
+                            this.hover_tile(None, (0, 0), cx);
                         }
                     },
                 ))

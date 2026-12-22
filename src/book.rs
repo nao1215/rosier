@@ -142,6 +142,13 @@ fn lock(a: &Shared) -> Result<std::sync::MutexGuard<'_, Archive>> {
 
 /// The pages of the book at `path`, in reading order: an EPUB's spine, or
 /// the archive's pictures in natural name order.
+/// How many of the book's first pages read without decoding all of it (a
+/// solid 7z: see `Archive::cheap_pages`); None for a book whose every page
+/// reads on its own.
+pub fn cheap_pages(path: &Path) -> Option<usize> {
+    lock(&open(path, None).ok()?).ok()?.cheap_pages()
+}
+
 pub fn pages(path: &Path) -> Result<Vec<String>> {
     crate::decoder::guard(path, || pages_inner(path))
 }
