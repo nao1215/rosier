@@ -614,6 +614,21 @@ impl Library {
         }
     }
 
+    /// Forgets what is kept by id for `ids`: files dropped for new ones
+    /// under their names, whose ids SQLite may give the new files.
+    pub fn forget_ids(&mut self, ids: &[i64]) {
+        let ids: HashSet<i64> = ids.iter().copied().collect();
+        self.favorites.retain(|id| !ids.contains(id));
+        self.favorite_set.retain(|id| !ids.contains(id));
+        self.hidden.retain(|id| !ids.contains(id));
+        self.lingering.retain(|id| !ids.contains(id));
+        self.ratings.retain(|id, _| !ids.contains(id));
+        self.taken.retain(|id, _| !ids.contains(id));
+        self.shapes.retain(|id, _| !ids.contains(id));
+        self.watch.retain(|id, _| !ids.contains(id));
+        self.heat.retain(|id, _| !ids.contains(id));
+    }
+
     pub fn replace(&mut self, sources: Vec<Source>, index: Index, favorites: Vec<i64>, excluded: Vec<PathBuf>) {
         self.sources = sources;
         self.favorites = favorites;
@@ -1503,6 +1518,24 @@ pub(crate) mod tests {
         let kept: Vec<Entry> = lib.entries.iter().filter(|e| e.id != 5).cloned().collect();
         lib.set_index(Index::build(&lib.sources, kept));
         assert_eq!(ids(&lib, &lib.favorite_entries()), vec![2]);
+        assert_eq!(lib.favorites, vec![5, 2]);
+    }
+
+    /// A file dropped for a new one under its name gives its id away: the
+    /// new file, which SQLite may give the same id, starts with no marks.
+    #[test]
+    fn forgotten_ids_lose_their_marks() {
+        let mut lib = sample();
+        let a = lib.find(Path::new("/p/a.jpg")).unwrap();
+        let id = lib.entries[a].id;
+        lib.toggle_favorite(a);
+        lib.ratings.insert(id, 4);
+        lib.hidden.insert(id);
+        lib.shapes.insert(id, (3, 2));
+        lib.forget_ids(&[id]);
+        assert!(!lib.is_favorite(a) && !lib.favorites.contains(&id));
+        assert!(!lib.ratings.contains_key(&id) && !lib.hidden.contains(&id) && !lib.shapes.contains_key(&id));
+        // Others keep theirs.
         assert_eq!(lib.favorites, vec![5, 2]);
     }
 
