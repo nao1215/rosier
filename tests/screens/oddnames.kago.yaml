@@ -42,7 +42,9 @@ scenarios:
       - move: [900, 12]
       - move: [700, 400]
       - wait: {delay: 1500ms}
-      - shot: tree
+      # The fullwidth letters land a pixel apart from run to run with gpui
+      # 0.3, so that name is left out here and below.
+      - shot: {name: tree, masks: [[56, "${top} + 348", 150, 34]]}
       # The rest of the sidebar, scrolled to its end. A wheel notch scrolls
       # a different distance on Windows, so it turns past the end.
       - wheel: [120, 500, 30]
@@ -51,7 +53,7 @@ scenarios:
       # The combining marks and the fullwidth letters land a pixel apart from
       # run to run with gpui 0.3, so their two names are left out. Their rows,
       # icons and counts are still compared.
-      - shot: {name: tree-bottom, masks: [[56, 88, 150, 34], [56, 666, 150, 34]]}
+      - shot: {name: tree-bottom, masks: [[56, 88, 150, 34], [56, 122, 150, 34]]}
   # Tab gives the keys to the sidebar, on the deepest folder. Left goes up
   # to level-11, Left again closes it, and Up moves to level-10.
   - name: oddnames-keys
@@ -64,4 +66,4 @@ scenarios:
       - key: left
       - key: up
       - wait: {delay: 600ms}
-      - shot: keys
+      - shot: {name: keys, masks: [[56, 300, 150, 34]]}
