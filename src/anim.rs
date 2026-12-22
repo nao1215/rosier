@@ -87,7 +87,13 @@ fn decode_within(data: &[u8], max_long: u32, budget: usize) -> Result<Option<Ani
     let mut out: Vec<(Bgra, Duration)> = Vec::new();
     let (mut long, mut bytes, mut full) = (max_long, 0, (0, 0));
     for frame in frames.take(MAX_FRAMES) {
-        let frame = frame?;
+        // Cut short (a download stopped): the frames read so far play, if
+        // they are an animation; one frame alone is left to the still decode.
+        let frame = match frame {
+            Ok(f) => f,
+            Err(_) if out.len() >= 2 => break,
+            Err(e) => return Err(e.into()),
+        };
         let delay = shown_for(frame.delay(), floor_ms);
         let buf = frame.into_buffer();
         full = buf.dimensions();
@@ -266,5 +272,15 @@ pub(crate) mod tests {
         data[8..10].copy_from_slice(&8000u16.to_le_bytes());
         assert!(first(&data, 512).unwrap().is_none());
         assert!(decode(&data, 512).unwrap().is_none());
+    }
+
+    /// An animation cut short (a download stopped) plays the frames it has,
+    /// instead of showing as a still of its first.
+    #[test]
+    fn an_animation_cut_short_plays_the_frames_it_has() {
+        let data = gif(5, 16, 16, 10);
+        let cut = &data[..data.len() * 3 / 4];
+        let a = decode(cut, 64).unwrap().expect("an animation");
+        assert!(a.frames.len() >= 2, "{} frames", a.frames.len());
     }
 }
