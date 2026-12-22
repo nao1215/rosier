@@ -88,8 +88,8 @@ jobs:
           path: mutants
           if-no-files-found: ignore
 
+  # Only when every shard finished: the score of some of them is no baseline.
   score:
-    if: ${{ !cancelled() }}
     needs: shard
     runs-on: ubuntu-latest
     timeout-minutes: 10
