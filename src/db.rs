@@ -913,7 +913,6 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<()> {
     }
 }
 
-/// Forgets the source at `path` (as `add_source` stores it), if there is one.
 /// Marks the source at `path` as added in private mode (`on`), or as the
 /// library's for good.
 pub fn set_private(conn: &Connection, path: &Path, on: bool) -> Result<()> {
@@ -1346,8 +1345,10 @@ mod tests {
             add_source(&c, f).unwrap();
         }
         set_private(&c, &private, true).unwrap();
-        let book = private.join("comic.cbz");
-        set_turn(&c, &private.join("a.jpg"), 1).unwrap();
+        // The files are kept by the path the folder is scanned under.
+        let inside = crate::media::canonical_or_original(&private);
+        let book = inside.join("comic.cbz");
+        set_turn(&c, &inside.join("a.jpg"), 1).unwrap();
         set_bookmark(&c, &book, 3, true).unwrap();
         set_layout(&c, &book, Some(1)).unwrap();
         // The next start.
