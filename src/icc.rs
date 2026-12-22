@@ -3,8 +3,8 @@
 //! is converted to sRGB, the space the window is drawn in. Without this,
 //! wide-gamut pictures look dull and their hues drift.
 //!
-//! The profile is read from JPEG (APP2), PNG (iCCP), WebP (ICCP) and TIFF;
-//! the conversion is moxcms (pure Rust, already in the build through the
+//! The profile is read from JPEG (APP2), PNG (iCCP), WebP (ICCP), TIFF and
+//! Photoshop files (image resource 1039); the conversion is moxcms (pure Rust, already in the build through the
 //! image crate). Pictures without a profile, or whose profile already is
 //! sRGB, are left as they are.
 
@@ -19,6 +19,9 @@ pub fn embedded(data: &[u8]) -> Option<Vec<u8>> {
     }
     if data.len() > 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP" {
         return riff_chunk(&data[12..], b"ICCP").map(<[u8]>::to_vec);
+    }
+    if data.starts_with(b"8BPS") {
+        return crate::formats::psd_profile(data).map(<[u8]>::to_vec);
     }
     use image::ImageDecoder as _;
     let mut decoder =

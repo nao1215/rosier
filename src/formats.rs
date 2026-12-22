@@ -186,14 +186,16 @@ pub fn decode_psd(d: &[u8]) -> Result<Bgra> {
     let mut at = 26;
     at = skip(at, be32(at), 4)?;
     at = skip(at, be32(at), 4)?;
+    let (layers, field) = (at, if psb { 8 } else { 4 });
     at = if psb { skip(at, be64(at), 8)? } else { skip(at, be32(at), 4)? };
+    let transparent = psd_is_transparent(&d[layers + field..at], psb);
     let compression = be16(at).ok_or_else(short)?;
     at += 2;
     // Planes: one per channel, `height` scanlines each, 1 or 2 bytes a
     // sample. Only the color planes and the alpha after them are read.
     let bps = depth / 8;
     let row_len = width * bps;
-    let alpha = channels > colors;
+    let alpha = channels > colors && transparent;
     let rows = height * (colors + usize::from(alpha));
     let size = rows * row_len;
     // The file must be able to hold what its header claims before anything
@@ -238,7 +240,66 @@ pub fn decode_psd(d: &[u8]) -> Result<Bgra> {
         };
         pixels.extend_from_slice(&[b, g, r, if alpha { sample(colors, i) } else { 255 }]);
     }
-    Ok(Bgra { width: width as u32, height: height as u32, pixels })
+    Ok(crate::icc::correct(d, Bgra { width: width as u32, height: height as u32, pixels }))
+}
+
+/// Whether the channel after the colors is the picture's transparency: the
+/// layer count in `section` (layers and masks, after its length) is
+/// negative. Otherwise it is a selection saved with the picture.
+fn psd_is_transparent(section: &[u8], psb: bool) -> bool {
+    /// A length of `n` bytes at the start of `d`, and what follows it.
+    fn length(d: &[u8], n: usize) -> Option<(usize, &[u8])> {
+        let (len, rest) = d.split_at_checked(n)?;
+        Some((len.iter().fold(0usize, |v, &b| v << 8 | b as usize), rest))
+    }
+    let negative = |d: &[u8]| d.first().is_some_and(|b| b & 0x80 != 0);
+    let wide = if psb { 8 } else { 4 };
+    let found = || -> Option<bool> {
+        let (len, rest) = length(section, wide)?;
+        if len > 0 {
+            return Some(negative(rest));
+        }
+        // 16-bit files have no layer info there. Their layers are in a block
+        // of their own, after the mask info.
+        let (mask, rest) = length(rest, 4)?;
+        let mut rest = rest.get(mask..)?;
+        while rest.starts_with(b"8BIM") || rest.starts_with(b"8B64") {
+            let key = rest.get(4..8)?;
+            // The blocks with a wide length in a PSB, by the format's list.
+            let big: [&[u8]; 13] = [
+                b"LMsk", b"Lr16", b"Lr32", b"Layr", b"Mt16", b"Mt32", b"Mtrn", b"Alph", b"FMsk", b"lnk2", b"FEid",
+                b"FXid", b"PxSD",
+            ];
+            let (len, body) = length(&rest[8..], if psb && big.contains(&key) { 8 } else { 4 })?;
+            if key == b"Lr16" {
+                return Some(len > 0 && negative(body));
+            }
+            // Padded to a multiple of 4.
+            rest = body.get(len.checked_next_multiple_of(4)?..)?;
+        }
+        None
+    };
+    found().unwrap_or(false)
+}
+
+/// The color profile among a Photoshop file's image resources.
+pub fn psd_profile(d: &[u8]) -> Option<&[u8]> {
+    let len = |d: &[u8], at: usize| Some(u32::from_be_bytes(d.get(at..at + 4)?.try_into().ok()?) as usize);
+    let resources = d.get(26..)?.get(4 + len(d, 26)?..)?;
+    let mut rest = resources.get(4..)?.get(..len(resources, 0)?)?;
+    while rest.starts_with(b"8BIM") {
+        let id = rest.get(4..6)?;
+        // The name, a length byte and the letters, and then the data, each
+        // padded to an even length.
+        let at = 6 + (*rest.get(6)? as usize + 1).next_multiple_of(2);
+        let n = len(rest, at)?;
+        let body = rest.get(at + 4..)?;
+        if id == 1039u16.to_be_bytes() {
+            return body.get(..n);
+        }
+        rest = body.get(n.checked_next_multiple_of(2)?..)?;
+    }
+    None
 }
 
 /// Unpacks one PackBits scanline into `out`; a broken line leaves the rest 0.
@@ -759,6 +820,57 @@ pub(crate) mod tests {
         }
         psd[24..26].copy_from_slice(&[0, 4]);
         assert!(decode_psd(&psd).is_err(), "CMYK");
+    }
+
+    /// A 1x1 RGB Photoshop file with a fourth channel, `extra`, and these
+    /// image resources and layers and masks.
+    fn psd_of(extra: u8, resources: &[u8], layers: &[u8]) -> Vec<u8> {
+        let mut d = b"8BPS\0\x01\0\0\0\0\0\0\0\x04\0\0\0\x01\0\0\0\x01\0\x08\0\x03".to_vec();
+        d.extend_from_slice(&[0; 4]); // no color mode data
+        for section in [resources, layers] {
+            d.extend_from_slice(&(section.len() as u32).to_be_bytes());
+            d.extend_from_slice(section);
+        }
+        d.extend_from_slice(&[0, 0, 200, 30, 30, extra]); // raw
+        d
+    }
+
+    /// The fourth channel is the picture's transparency only where the file
+    /// says so, with a negative layer count. Otherwise it is a selection
+    /// saved in Photoshop, and the picture is opaque.
+    #[test]
+    fn a_selection_saved_in_a_photoshop_file_is_not_its_transparency() {
+        let alpha = |layers: &[u8]| decode_psd(&psd_of(0, &[], layers)).unwrap().pixels[3];
+        let counted = |n: i16| [&[0, 0, 0, 2][..], &n.to_be_bytes()].concat();
+        assert_eq!(alpha(&[]), 255, "flattened, with a saved selection");
+        assert_eq!(alpha(&counted(1)), 255, "layers over a background, with a saved selection");
+        assert_eq!(alpha(&counted(-1)), 0, "transparent");
+        // A 16-bit file keeps its layers in a block after the (empty) layer
+        // info and mask info.
+        let deep = |n: i16| [&[0; 8][..], b"8BIMLr16\0\0\0\x02", &n.to_be_bytes(), &[0, 0]].concat();
+        assert_eq!(alpha(&deep(1)), 255);
+        assert_eq!(alpha(&deep(-1)), 0);
+        // Cut short anywhere: an error, never a panic.
+        let whole = psd_of(0, &[], &deep(-1));
+        for n in 0..whole.len() {
+            assert!(decode_psd(&whole[..n]).is_err(), "cut at {n}");
+        }
+    }
+
+    #[test]
+    fn a_photoshop_files_color_profile_is_read() {
+        let block = |id: u16, name: &[u8], body: &[u8]| {
+            let mut b = [b"8BIM", &id.to_be_bytes()[..], name, &(body.len() as u32).to_be_bytes(), body].concat();
+            b.resize(b.len().next_multiple_of(2), 0);
+            b
+        };
+        // Another resource first, with a name and an odd length.
+        let resources = [block(1005, b"\x02ab\0", &[1, 2, 3]), block(1039, &[0, 0], b"profile")].concat();
+        assert_eq!(crate::icc::embedded(&psd_of(255, &resources, &[])).as_deref(), Some(&b"profile"[..]));
+        assert_eq!(crate::icc::embedded(&psd_of(255, &[], &[])), None);
+        let p3 = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+        let b = decode_psd(&psd_of(255, &block(1039, &[0, 0], &p3), &[])).unwrap();
+        assert!(b.pixels[2] > 200, "a Display P3 red is redder in sRGB: {:?}", b.pixels);
     }
 
     /// Found by fuzzing: a 52-byte file whose header claims 255 channels of
