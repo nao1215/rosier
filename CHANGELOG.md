@@ -43,6 +43,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - rosier lets go of folders opened from outside once no pane shows them, so opening many keeps memory flat.
 - Holding Left in shuffle keeps the steps to go forward again at 1,000, as the steps back already were. Before, they grew without bound.
 - With a system language of Traditional Chinese written with both script and region (`zh_Hant_TW`), rosier shows Traditional Chinese. It showed Simplified Chinese before.
+- When a drive mounted inside a library folder is unplugged on Linux or macOS, its files keep their stars and favorites until it comes back. Before, the empty mount point counted as all of them deleted.
+- Pages of a ZIP, RAR or 7z book whose names start at the root (`/01.jpg`) or a drive (`C:\01.jpg`) load as pages of the book.
+- With rosier open twice on one library, a new file no longer stops the second one's rescan.
+- A new file under a deleted file's name no longer shows the old file's stars, favorite or hidden state until rosier restarts.
+- A click or wheel turn on a pane that was just closed no longer reaches past the panes left, and the keys no longer go to it.
+- Folders added in private mode are forgotten at the next start even after a crash, with their turned pictures and bookmarks. Thumbnails of what is looked at in private mode are no longer written to disk.
+- A folder's files sort before those of a folder whose name goes on past it (`a` before `a b`).
+- PDF pages, GIF and WebP animations and JPEG pictures whose header claims a huge size are refused instead of taking gigabytes.
+- A still WebP picture and a PDF book's tile wait for memory as other large files do, so many lossless WebP comic pages or scanned PDFs no longer decode all at once.
+- Ctrl+S, Ctrl+C, Ctrl+I and Command+H no longer start a slideshow, turn the subtitles, show the info or go back as if the letter alone was pressed. A letter held with Ctrl, Command or Alt does nothing unless it is a shortcut of its own.
+- A picture opened while the search box had the keys takes them. Before, Esc, the arrows and Space did nothing until a click.
+- Files with the same date in different subfolders keep one order between loads.
+- The session is written whole or not at all, so quitting during a save no longer leaves it broken.
+- A video next to a picture of the same name counts as that picture's Live Photo only when the video says so. Before, any such video was hidden behind the picture.
+- Names written in decomposed Unicode (as macOS writes them) match the words typed in the search.
+- The grid stays where it is while dates taken are still being read, when Continue changes, and when the tile size changes. Before, it went back to the top.
+- A picture saved into a library folder a moment ago and dropped on rosier opens at once. Before, it waited for the next rescan, or did not open where no file event came.
+- A picture in a hidden folder of a library folder (`.thumbs`), opened from the file manager, opens and stays open. Before, the next scan dropped it.
+- Stars, favorites and hidden files set while the library is still loading stay. Before, they went back off on screen until rosier restarted.
+- A GIF, WebP or PNG animation cut short plays the frames it has instead of showing only its first.
+- Book pages saved as `.tiff`, `.jpe` or `.jfif` are listed.
+- A video that is slow to open no longer makes rosier restart its video helper.
+- A turned picture's thumbnail stays turned. Before, it could come back unturned if it was being made at the moment the picture was turned.
+- A window that opens under a resting pointer no longer starts the video or book tile under it. It waits until the pointer moves.
 
 ## [0.15.0] - 2026-12-21
 
