@@ -59,7 +59,31 @@ fn companion(path: &Path) -> Option<PathBuf> {
     if !matches!(ext.as_str(), "heic" | "heif" | "jpg" | "jpeg") {
         return None;
     }
-    ["MOV", "mov"].into_iter().map(|e| path.with_extension(e)).find(|p| p.is_file())
+    ["MOV", "mov"].into_iter().map(|e| path.with_extension(e)).find(|p| p.is_file() && pairs_with_a_still(p))
+}
+
+/// Whether the MOV at `path` carries the identifier a Live Photo's video
+/// shares with its still, in the metadata at its start or end. A video of
+/// its own beside a picture of the same name (its poster, a frame saved
+/// from it) has none and stays a video.
+fn pairs_with_a_still(path: &Path) -> bool {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    const KEY: &[u8] = b"com.apple.quicktime.content.identifier";
+    const SPAN: u64 = 1 << 20;
+    let Ok(mut f) = std::fs::File::open(path) else { return false };
+    let len = f.metadata().map_or(0, |m| m.len());
+    let mut head = Vec::new();
+    if f.by_ref().take(SPAN).read_to_end(&mut head).is_err() {
+        return false;
+    }
+    if find_bytes(&head, KEY).is_some() {
+        return true;
+    }
+    let mut tail = Vec::new();
+    len > SPAN
+        && f.seek(SeekFrom::Start(len.saturating_sub(SPAN).max(SPAN))).is_ok()
+        && f.read_to_end(&mut tail).is_ok()
+        && find_bytes(&tail, KEY).is_some()
 }
 
 /// Whether a still at `path` stands beside a `.mov` of the same name, so the
@@ -67,6 +91,7 @@ fn companion(path: &Path) -> Option<PathBuf> {
 pub fn is_live_video(path: &Path) -> bool {
     crate::media::ext_lower(path).is_some_and(|e| e == "mov")
         && ["HEIC", "heic", "JPG", "jpg", "JPEG", "jpeg"].into_iter().any(|e| path.with_extension(e).is_file())
+        && pairs_with_a_still(path)
 }
 
 /// The video's length from the end of the file, as the XMP says: Google's
@@ -207,7 +232,11 @@ pub(crate) mod tests {
         let still = dir.join("IMG_0001.JPG");
         image::RgbImage::new(4, 4).save_with_format(&still, image::ImageFormat::Jpeg).unwrap();
         assert_eq!(find(&still), None, "a plain photo");
-        std::fs::write(dir.join("IMG_0001.MOV"), &mp4).unwrap();
+        // A Live Photo's MOV carries the identifier that pairs it with its
+        // still.
+        let mut live = mp4.clone();
+        live.extend_from_slice(b"com.apple.quicktime.content.identifier");
+        std::fs::write(dir.join("IMG_0001.MOV"), &live).unwrap();
         assert_eq!(find(&still), Some(Clip::File(dir.join("IMG_0001.MOV"))));
         assert!(is_live_video(&dir.join("IMG_0001.MOV")));
         assert!(!is_live_video(&dir.join("other.mov")));
@@ -220,6 +249,12 @@ pub(crate) mod tests {
             .collect();
         assert!(names.contains(&"IMG_0001.JPG".to_string()) && names.contains(&"clip.mov".to_string()));
         assert!(!names.contains(&"IMG_0001.MOV".to_string()), "{names:?}");
+        // A video of its own beside a picture of the same name (its poster,
+        // a frame saved from it) is no Live Photo: both are listed.
+        image::RgbImage::new(4, 4).save_with_format(dir.join("trailer.jpg"), image::ImageFormat::Jpeg).unwrap();
+        std::fs::write(dir.join("trailer.mov"), &mp4).unwrap();
+        assert!(!is_live_video(&dir.join("trailer.mov")));
+        assert_eq!(find(&dir.join("trailer.jpg")), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
