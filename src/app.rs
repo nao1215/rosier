@@ -1616,7 +1616,7 @@ impl Rosier {
                         let _ = c.execute_batch("BEGIN");
                         for (e, d) in batch.iter().filter(|(e, _)| crate::library::kept(e.id)) {
                             if let Some(d) = d {
-                                let _ = db::set_duration_if_unchanged(c, e.id, *d, e.size, e.mtime);
+                                let _ = db::set_duration_if_unchanged(c, e, *d);
                             }
                         }
                         let _ = c.execute_batch("COMMIT");
@@ -1689,7 +1689,7 @@ impl Rosier {
                             &path,
                             batch,
                             |e| crate::exif::taken(&e.path).unwrap_or(0),
-                            |conn, e, at| db::set_taken_if_unchanged(conn, e.id, *at, e.size, e.mtime),
+                            |conn, e, at| db::set_taken_if_unchanged(conn, e, *at),
                         )
                     })
                     .await;
@@ -1793,7 +1793,7 @@ impl Rosier {
                             &path,
                             batch,
                             |e| thumb::header_shape(e).unwrap_or((0, 0)),
-                            |conn, e, wh| db::set_shape_if_unchanged(conn, e.id, *wh, e.size, e.mtime),
+                            |conn, e, wh| db::set_shape_if_unchanged(conn, e, *wh),
                         )
                     })
                     .await;
@@ -1881,7 +1881,7 @@ impl Rosier {
                         todo,
                         |e| crate::book::pages(&e.path).map(|pages| pages.len()).ok(),
                         |conn, e, n| match n {
-                            Some(n) if keep => db::set_duration_if_unchanged(conn, e.id, *n as f64, e.size, e.mtime),
+                            Some(n) if keep => db::set_duration_if_unchanged(conn, e, *n as f64),
                             _ => Ok(false),
                         },
                     )

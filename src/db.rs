@@ -85,9 +85,6 @@ CREATE TABLE IF NOT EXISTS book_layout (
     path BLOB PRIMARY KEY,
     bits INTEGER NOT NULL
 );
--- Pages of a book the user set alone in a spread, shifting the pairs after
--- them (comma separated, from 0); kept for the file of that size and
--- modification time only.
 -- Pictures the user turned, in quarter turns clockwise (1 to 3).
 CREATE TABLE IF NOT EXISTS turn (
     path    BLOB PRIMARY KEY,
@@ -99,6 +96,9 @@ CREATE TABLE IF NOT EXISTS bookmark (
     page INTEGER NOT NULL,
     PRIMARY KEY (path, page)
 );
+-- Pages of a book the user set alone in a spread, shifting the pairs after
+-- them (comma separated, from 0); kept for the file of that size and
+-- modification time only.
 CREATE TABLE IF NOT EXISTS book_shift (
     path  BLOB PRIMARY KEY,
     size     INTEGER NOT NULL,
@@ -124,6 +124,9 @@ CREATE TABLE IF NOT EXISTS playlist_item (
     position    INTEGER NOT NULL,
     PRIMARY KEY (playlist_id, item_id)
 );
+-- Deleting an item looks its rows here up by item alone. Without this, a
+-- folder taken out read every favorite once per file in it.
+CREATE INDEX IF NOT EXISTS playlist_item_item ON playlist_item(item_id);
 ";
 
 /// Opens the database at `path`, creating it and its tables if needed.
@@ -270,17 +273,36 @@ pub fn sources(conn: &Connection) -> Result<Vec<Source>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Registers `path` as a source (no-op if already registered).
 /// Adds `path` as a source, unless a source already holds it (then its
 /// files are already in the library).
 pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
+    add_source_as(conn, path, None)
+}
+
+/// Adds `path` as a source from the window, in private mode or not. A folder
+/// new to the library in private mode is marked, so a crash does not leave
+/// it in for good (see `forget_private_sources`). One added outside private
+/// mode is the library's from then on. The folder and its mark are saved
+/// together or not at all.
+pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()> {
+    add_source_as(conn, path, Some(private))
+}
+
+fn add_source_as(conn: &Connection, path: &Path, private: Option<bool>) -> Result<()> {
     let path = crate::media::canonical_or_original(path);
     let tx = conn.unchecked_transaction()?;
     let existing = sources(&tx)?;
     if existing.iter().any(|s| path.starts_with(&s.path)) {
+        if private == Some(false) {
+            tx.execute("UPDATE source SET private = 0 WHERE path = ?1", [path_blob(&path)])?;
+            tx.commit()?;
+        }
         return Ok(());
     }
-    tx.execute("INSERT INTO source (path, added) VALUES (?1, ?2)", params![path_blob(&path), now()])?;
+    tx.execute(
+        "INSERT INTO source (path, added, private) VALUES (?1, ?2, ?3)",
+        params![path_blob(&path), now(), private.unwrap_or(false) as i64],
+    )?;
     let parent = tx.last_insert_rowid();
     // Keep item ids: favorites, ratings and playback history refer to them.
     for child in existing.iter().filter(|s| s.path.starts_with(&path)) {
@@ -364,6 +386,22 @@ pub struct SyncStats {
 }
 
 impl SyncStats {
+    /// Adds what another source's sync changed. Every field is named, so one
+    /// added later is not left out here.
+    pub fn add(&mut self, other: SyncStats) {
+        let SyncStats { changed_ids, added, changed, missing, unreadable, replaced, replaced_ids, renamed, backfilled } =
+            other;
+        self.changed_ids.extend(changed_ids);
+        self.added += added;
+        self.changed += changed;
+        self.missing += missing;
+        self.unreadable += unreadable;
+        self.replaced.extend(replaced);
+        self.replaced_ids.extend(replaced_ids);
+        self.renamed.extend(renamed);
+        self.backfilled += backfilled;
+    }
+
     pub fn is_empty(&self) -> bool {
         // Unreadable paths alone change nothing in the index.
         self.added == 0 && self.changed == 0 && self.missing == 0 && self.backfilled == 0 && self.renamed.is_empty()
@@ -777,30 +815,44 @@ pub fn shapes(conn: &Connection) -> Result<HashMap<i64, (u32, u32)>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Keeps a picture's width and height read from the file at `size` and
-/// `mtime`, while the item is still that file (as `set_taken_if_unchanged`).
-pub fn set_shape_if_unchanged(conn: &Connection, item_id: i64, wh: (u32, u32), size: u64, mtime: u64) -> Result<bool> {
+/// True in SQL while item `?1` is still the version read, given as its size
+/// (`?2`), mtime (`?3`) and nanoseconds (`?4`); `Entry::same_version` says
+/// the same of two entries.
+const STILL_THAT_FILE: &str = "EXISTS (SELECT 1 FROM item WHERE id = ?1 AND size = ?2 AND mtime = ?3 \
+     AND (mtime_ns = ?4 OR mtime_ns = 0 OR ?4 = 0))";
+
+/// Keeps the width and height of the picture `read`, as it was when they
+/// were read, while the item is still that file. A scan may have found it
+/// edited since. Returns whether they were kept, as the two below do.
+pub fn set_shape_if_unchanged(conn: &Connection, read: &Entry, wh: (u32, u32)) -> Result<bool> {
     let n = conn
-        .prepare_cached(
-            "INSERT INTO shape (item_id, w, h) SELECT ?1, ?2, ?3 WHERE EXISTS \
-         (SELECT 1 FROM item WHERE id = ?1 AND size = ?4 AND mtime = ?5) \
-         ON CONFLICT(item_id) DO UPDATE SET w = excluded.w, h = excluded.h",
-        )?
-        .execute(params![item_id, wh.0, wh.1, size as i64, mtime as i64])?;
+        .prepare_cached(&format!(
+            "INSERT INTO shape (item_id, w, h) SELECT ?1, ?5, ?6 WHERE {STILL_THAT_FILE} \
+             ON CONFLICT(item_id) DO UPDATE SET w = excluded.w, h = excluded.h"
+        ))?
+        .execute(params![read.id, read.size as i64, read.mtime as i64, read.mtime_ns, wh.0, wh.1])?;
     Ok(n > 0)
 }
 
-/// `set_taken` for a date read from the file at `size` and `mtime`. It is
-/// kept only while the item is still that file (a scan may have found it edited
-/// since, and forgotten the date). Returns whether it was kept.
-pub fn set_taken_if_unchanged(conn: &Connection, item_id: i64, at: i64, size: u64, mtime: u64) -> Result<bool> {
+/// `set_shape_if_unchanged` for the date a picture was taken.
+pub fn set_taken_if_unchanged(conn: &Connection, read: &Entry, at: i64) -> Result<bool> {
     let n = conn
-        .prepare_cached(
-            "INSERT INTO taken (item_id, at) SELECT ?1, ?2 WHERE EXISTS \
-         (SELECT 1 FROM item WHERE id = ?1 AND size = ?3 AND mtime = ?4) \
-         ON CONFLICT(item_id) DO UPDATE SET at = excluded.at",
-        )?
-        .execute(params![item_id, at, size as i64, mtime as i64])?;
+        .prepare_cached(&format!(
+            "INSERT INTO taken (item_id, at) SELECT ?1, ?5 WHERE {STILL_THAT_FILE} \
+             ON CONFLICT(item_id) DO UPDATE SET at = excluded.at"
+        ))?
+        .execute(params![read.id, read.size as i64, read.mtime as i64, read.mtime_ns, at])?;
+    Ok(n > 0)
+}
+
+/// `set_shape_if_unchanged` for a video's length or a book's page count.
+pub fn set_duration_if_unchanged(conn: &Connection, read: &Entry, duration: f64) -> Result<bool> {
+    let n = conn
+        .prepare_cached(&format!(
+            "INSERT INTO watch (item_id, duration) SELECT ?1, ?5 WHERE {STILL_THAT_FILE} \
+             ON CONFLICT(item_id) DO UPDATE SET duration = excluded.duration"
+        ))?
+        .execute(params![read.id, read.size as i64, read.mtime as i64, read.mtime_ns, duration])?;
     Ok(n > 0)
 }
 
@@ -820,26 +872,6 @@ pub fn set_duration(conn: &Connection, item_id: i64, duration: f64) -> Result<()
         params![item_id, duration],
     )?;
     Ok(())
-}
-
-/// `set_duration` for a length read from the file at `size` and `mtime`. It
-/// is kept only while the item is still that file. Returns whether it was
-/// kept.
-pub fn set_duration_if_unchanged(
-    conn: &Connection,
-    item_id: i64,
-    duration: f64,
-    size: u64,
-    mtime: u64,
-) -> Result<bool> {
-    let n = conn
-        .prepare_cached(
-            "INSERT INTO watch (item_id, duration) SELECT ?1, ?2 WHERE EXISTS \
-         (SELECT 1 FROM item WHERE id = ?1 AND size = ?3 AND mtime = ?4) \
-         ON CONFLICT(item_id) DO UPDATE SET duration = excluded.duration",
-        )?
-        .execute(params![item_id, duration, size as i64, mtime as i64])?;
-    Ok(n > 0)
 }
 
 /// Saves where the user is in a video (0 once it was watched to the end).
@@ -915,6 +947,7 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<()> {
 
 /// Marks the source at `path` as added in private mode (`on`), or as the
 /// library's for good.
+#[cfg(test)]
 pub fn set_private(conn: &Connection, path: &Path, on: bool) -> Result<()> {
     let path = crate::media::canonical_or_original(path);
     conn.execute("UPDATE source SET private = ?2 WHERE path = ?1", params![path_blob(&path), on as i64])?;
@@ -940,15 +973,31 @@ pub fn forget_private_sources(conn: &Connection) -> Result<()> {
 /// mode leaves nothing.
 pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
     let path = crate::media::canonical_or_original(path);
-    forget_source(conn, &path)?;
-    let inside = path.join("");
-    for table in ["turn", "bookmark", "book_layout", "book_shift"] {
-        conn.execute(
-            &format!("DELETE FROM {table} WHERE substr(path, 1, length(?1)) = ?1"),
-            params![path_blob(&inside)],
-        )?;
+    // Together with the source: the next start finds what is left to forget
+    // by the source's row alone.
+    all_or_nothing(conn, || {
+        forget_source(conn, &path)?;
+        let inside = path.join("");
+        for table in ["turn", "bookmark", "book_layout", "book_shift"] {
+            conn.execute(
+                &format!("DELETE FROM {table} WHERE substr(path, 1, length(?1)) = ?1"),
+                params![path_blob(&inside)],
+            )?;
+        }
+        Ok(())
+    })
+}
+
+/// Runs `f` so that its changes are all saved, or none when it fails. A
+/// savepoint, which also works inside a caller's transaction.
+fn all_or_nothing(conn: &Connection, f: impl FnOnce() -> Result<()>) -> Result<()> {
+    conn.execute_batch("SAVEPOINT all_or_nothing")?;
+    let done = f();
+    if done.is_err() {
+        conn.execute_batch("ROLLBACK TO all_or_nothing")?;
     }
-    Ok(())
+    conn.execute_batch("RELEASE all_or_nothing")?;
+    done
 }
 
 #[cfg(test)]
@@ -958,7 +1007,7 @@ pub fn remove_source_at(conn: &Connection, path: &Path) -> Result<()> {
 
 /// Forgets the source stored as `path`, if there is one.
 fn forget_source(conn: &Connection, path: &Path) -> Result<()> {
-    let forget = || -> Result<()> {
+    all_or_nothing(conn, || {
         if conn.execute("DELETE FROM source WHERE path = ?1", [path_blob(path)])? > 0 {
             // The folders in it: their paths go on after its own and a separator.
             let inside = path.join("");
@@ -974,15 +1023,7 @@ fn forget_source(conn: &Connection, path: &Path) -> Result<()> {
             )?;
         }
         Ok(())
-    };
-    // Both or neither. A savepoint also works inside a caller's transaction.
-    conn.execute_batch("SAVEPOINT forget_source")?;
-    let forgotten = forget();
-    if forgotten.is_err() {
-        conn.execute_batch("ROLLBACK TO forget_source")?;
-    }
-    conn.execute_batch("RELEASE forget_source")?;
-    forgotten
+    })
 }
 
 #[cfg(test)]
@@ -1374,10 +1415,10 @@ mod tests {
         let src = sources(&c).unwrap().remove(0);
         sync_source(&mut c, &src).unwrap();
         let e = present_items(&c).unwrap().remove(0);
-        assert!(set_shape_if_unchanged(&c, e.id, (40, 30), e.size, e.mtime).unwrap());
+        assert!(set_shape_if_unchanged(&c, &e, (40, 30)).unwrap());
         assert_eq!(shapes(&c).unwrap().get(&e.id), Some(&(40, 30)));
         // Read from another version of the file: not kept.
-        assert!(!set_shape_if_unchanged(&c, e.id, (1, 1), e.size + 1, e.mtime).unwrap());
+        assert!(!set_shape_if_unchanged(&c, &Entry { size: e.size + 1, ..e.clone() }, (1, 1)).unwrap());
         assert_eq!(shapes(&c).unwrap().get(&e.id), Some(&(40, 30)));
         // Rewritten (another size): read again.
         std::fs::write(folder.join("photo.jpg"), b"xy").unwrap();
@@ -1454,6 +1495,128 @@ mod tests {
         assert_eq!(stats.is_empty(), ns == 0);
         assert_eq!(taken(&c).unwrap().get(&id), Some(&5), "kept");
         assert_eq!(present_items(&c).unwrap()[0].mtime_ns, ns);
+    }
+
+    /// Databases made by released versions, the first and the last, with a
+    /// folder, a file and what the user did to it. All of it is there once
+    /// this version has opened them, and a start does not take the folder
+    /// for one added in private mode.
+    #[test]
+    fn a_released_versions_database_keeps_everything() {
+        for (version, schema) in [
+            ("0.1.0", include_str!("../tests/fixtures/schema-v0.1.0.sql")),
+            ("0.15.0", include_str!("../tests/fixtures/schema-v0.15.0.sql")),
+        ] {
+            let d = tempdir::Dir::new();
+            let path = d.0.join("old.db");
+            {
+                let c = Connection::open(&path).unwrap();
+                c.execute_batch(schema).unwrap();
+                c.execute_batch(
+                    "INSERT INTO source (id, path, added) VALUES (3, x'2f61', 1);
+                     INSERT INTO item (id, source_id, path, kind, size, mtime) VALUES (7, 3, x'2f612f62', 1, 10, 20);
+                     INSERT INTO playlist (id, name, created) VALUES (1, 'favorites', 1);
+                     INSERT INTO playlist_item (playlist_id, item_id, position) VALUES (1, 7, 0);",
+                )
+                .unwrap();
+                if version != "0.1.0" {
+                    c.execute_batch(
+                        "INSERT INTO rating (item_id, stars) VALUES (7, 4);
+                         INSERT INTO watch (item_id, duration, position, at) VALUES (7, 60, 30, 5);",
+                    )
+                    .unwrap();
+                }
+            }
+            for start in ["first", "second"] {
+                let c = open(&path).unwrap_or_else(|e| panic!("{version}, {start} start: {e:#}"));
+                forget_private_sources(&c).unwrap();
+                let found = sources(&c).unwrap();
+                assert_eq!(found.len(), 1, "{version}, {start} start");
+                assert_eq!((found[0].id, found[0].path.as_path()), (3, Path::new("/a")));
+                assert_eq!(present_items(&c).unwrap()[0].id, 7);
+                assert_eq!(favorites(&c).unwrap(), vec![7]);
+                if version != "0.1.0" {
+                    assert_eq!(ratings(&c).unwrap()[&7], 4);
+                    assert_eq!(watch(&c).unwrap()[&7].position, 30.0);
+                }
+                // The columns added since can be written.
+                c.execute_batch("UPDATE source SET mounted = 1, private = 0; UPDATE item SET mtime_ns = 5").unwrap();
+            }
+        }
+    }
+
+    /// The disk fills or rosier is killed between adding a private folder
+    /// and marking it: it is not there, or it is marked.
+    #[test]
+    fn a_private_folder_is_never_added_without_its_mark() {
+        let (d, c) = tmpdb();
+        let private = d.0.join("secret");
+        std::fs::create_dir_all(&private).unwrap();
+        c.execute_batch(
+            "CREATE TRIGGER full BEFORE UPDATE OF private ON source BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        )
+        .unwrap();
+        let _ = add_source_in(&c, &private, true);
+        c.execute_batch("DROP TRIGGER full").unwrap();
+        forget_private_sources(&c).unwrap();
+        assert!(sources(&c).unwrap().is_empty(), "left in the library for good");
+        // The library's own folder, added again in private mode, stays its.
+        add_source_in(&c, &private, false).unwrap();
+        add_source_in(&c, &private, true).unwrap();
+        forget_private_sources(&c).unwrap();
+        assert_eq!(sources(&c).unwrap().len(), 1);
+    }
+
+    /// Forgetting a private folder that fails halfway is tried again at the
+    /// next start, which finds the folder by its row.
+    #[test]
+    fn a_private_folder_half_forgotten_is_forgotten_at_the_next_start() {
+        let (d, c) = tmpdb();
+        let private = d.0.join("secret");
+        std::fs::create_dir_all(&private).unwrap();
+        add_source_in(&c, &private, true).unwrap();
+        let book = crate::media::canonical_or_original(&private).join("comic.cbz");
+        set_bookmark(&c, &book, 3, true).unwrap();
+        c.execute_batch("CREATE TRIGGER full BEFORE DELETE ON bookmark BEGIN SELECT RAISE(ABORT, 'disk full'); END;")
+            .unwrap();
+        assert!(forget_private_sources(&c).is_err());
+        c.execute_batch("DROP TRIGGER full").unwrap();
+        forget_private_sources(&c).unwrap();
+        assert!(sources(&c).unwrap().is_empty() && bookmarks(&c).unwrap().is_empty());
+    }
+
+    /// An answer read from the file as it was before it was written over in
+    /// the same second at the same size.
+    #[test]
+    fn an_answer_for_the_file_of_a_moment_ago_is_not_kept() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        c.execute_batch("UPDATE item SET mtime_ns = 500").unwrap();
+        let now = present_items(&c).unwrap().remove(0);
+        let before = Entry { mtime_ns: 400, ..now.clone() };
+        assert!(!set_shape_if_unchanged(&c, &before, (1, 1)).unwrap());
+        assert!(!set_taken_if_unchanged(&c, &before, 1).unwrap());
+        assert!(!set_duration_if_unchanged(&c, &before, 1.0).unwrap());
+        assert!(shapes(&c).unwrap().is_empty() && taken(&c).unwrap().is_empty() && watch(&c).unwrap().is_empty());
+        // The file as it is, and one whose nanoseconds are not known.
+        for read in [now.clone(), Entry { mtime_ns: 0, ..now }] {
+            assert!(set_shape_if_unchanged(&c, &read, (2, 2)).unwrap());
+            assert!(set_taken_if_unchanged(&c, &read, 2).unwrap());
+            assert!(set_duration_if_unchanged(&c, &read, 2.0).unwrap());
+        }
+    }
+
+    #[test]
+    fn an_items_favorites_are_found_without_reading_them_all() {
+        let (_d, c) = tmpdb();
+        let plan: String =
+            c.query_row("EXPLAIN QUERY PLAN DELETE FROM playlist_item WHERE item_id = 1", [], |r| r.get(3)).unwrap();
+        assert!(plan.contains("SEARCH"), "{plan}");
     }
 
     #[test]
