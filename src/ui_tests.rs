@@ -3729,9 +3729,9 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     // Where the filter for books and the check on the first tile are drawn.
     // (gpui's debug_bounds is empty in a release build, which the CI tests.)
     let top = h.read(|r| r.titlebar_h);
-    // Without a title bar of its own rosier has the search box in a row over
-    // the tiles.
-    let (books, check) = (point(px(220.0), px(top + 43.0)), point(px(316.0), px(top + 69.0)));
+    // The tiles start at the same height with a title bar and without, where
+    // the search box takes a row over them.
+    let (books, check) = (point(px(220.0), px(top + 43.0)), point(px(316.0), px(70.0)));
     assert!(!h.read(|r| r.lib.has_books()));
     h.cx.simulate_click(books, Modifiers::none());
     h.settle();
