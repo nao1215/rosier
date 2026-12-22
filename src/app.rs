@@ -3075,7 +3075,9 @@ impl Rosier {
         // as the button let go is never heard there.
         if matches!(msg, Msg::Ended | Msg::Failed)
             && self.slider_held.as_ref().is_some_and(|h| {
-                h.as_ref() == format!("seek-{ix}") || h.as_ref() == format!("ab-a-{ix}") || h.as_ref() == format!("ab-b-{ix}")
+                h.as_ref() == format!("seek-{ix}")
+                    || h.as_ref() == format!("ab-a-{ix}")
+                    || h.as_ref() == format!("ab-b-{ix}")
             })
         {
             self.slider_held = None;

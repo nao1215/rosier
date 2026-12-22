@@ -70,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Closing a video that played to its end no longer holds the window still for about 0.2 seconds while mpv shuts down.
 - Settings changed while a file from outside the library is shown, such as the light scheme or the tile size, are saved. Before, nothing of that run was saved. The panes from before still come back at the next start.
 - A video that ends while its seek bar is held lets go of the bar. Before, the next video took over the drag, and menus stopped closing when the pointer moved away.
+- A shuffled folder read as pages keeps its order through a rescan, with files new to the folder at its end. Before, a rescan put a pane opened from the file manager back in the folder's order.
 
 ## [0.15.0] - 2026-12-21
 
