@@ -529,6 +529,11 @@ pub struct Rosier {
     /// The video tile under the pointer in the library, playing muted once
     /// the pointer has rested on it: its entry, the player, the newest frame.
     pub(crate) tile_play: Option<TilePlay>,
+    /// The pointer has moved over the window since it opened. Until then a
+    /// tile it happens to rest on (the window opened under it) does not
+    /// play or flip: `hover_waiting` keeps that tile's size for when it does.
+    pub(crate) pointer_moved: bool,
+    hover_waiting: Option<(u32, u32)>,
     /// The library tile under the pointer, if it is a video.
     pub(crate) tile_hovered: Option<usize>,
     /// Counts tile hovers, so a late start for a tile already left is dropped.
@@ -716,6 +721,9 @@ impl Rosier {
             dropped_places: HashMap::new(),
             heat_unsaved: HashSet::new(),
             tile_play: None,
+            // The tests drive the hover by hand, with no pointer.
+            pointer_moved: cfg!(test),
+            hover_waiting: None,
             tile_hovered: None,
             tile_hover_seq: 0,
             track_menu: None,
@@ -1179,7 +1187,14 @@ impl Rosier {
         }
         let i = i.filter(|&i| self.lib.entries.get(i).is_some_and(|e| matches!(e.kind, Kind::Video | Kind::Book)));
         self.tile_hovered = i;
+        self.hover_waiting = None;
         let Some(i) = i else { return };
+        // A window opened under the pointer starts no video or book under
+        // it: it waits until the pointer moves (see `pointer_seen`).
+        if !self.pointer_moved {
+            self.hover_waiting = Some(px);
+            return;
+        }
         let seq = self.tile_hover_seq;
         let path = self.lib.entries[i].path.clone();
         cx.spawn(async move |this, cx| {
@@ -1199,6 +1214,18 @@ impl Rosier {
             });
         })
         .detach();
+    }
+
+    /// The pointer moved over the window: from now on a tile under it plays
+    /// or flips, the one it rests on first.
+    pub(crate) fn pointer_seen(&mut self, cx: &mut Context<Self>) {
+        if self.pointer_moved {
+            return;
+        }
+        self.pointer_moved = true;
+        if let (Some(i), Some(px)) = (self.tile_hovered, self.hover_waiting.take()) {
+            self.hover_tile(Some(i), px, cx);
+        }
     }
 
     fn start_tile_play(&mut self, i: usize, side_px: u32, cx: &mut Context<Self>) {
@@ -3500,6 +3527,7 @@ impl Render for Rosier {
                 cx.listener(|this, _, _, cx| this.nav_button(true, cx)),
             )
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
+            .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, cx| this.pointer_seen(cx)))
             .relative()
             .size_full()
             .flex()

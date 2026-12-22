@@ -5319,6 +5319,44 @@ fn a_book_with_no_readable_page_stops_flipping(cx: &mut TestAppContext) {
     assert!(stopped, "gave up on the book");
 }
 
+/// A window opened under the pointer does not start the video under it:
+/// it waits until the pointer moves. On the screenshot runners' desktop the
+/// pointer left by the spec before sometimes rested on the first tile, a
+/// video, which played on and the screen never settled.
+#[gpui::test]
+fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/books");
+    std::fs::create_dir_all(&dir).unwrap();
+    let book = dir.canonicalize().unwrap().join("comic.cbz");
+    let page = {
+        let b = crate::pixels::Bgra { width: 40, height: 60, pixels: vec![200; 40 * 60 * 4] };
+        crate::turbo::encode(&b, 90).unwrap()
+    };
+    crate::book::tests::zip_of(&book, &[("0.jpg", &page), ("1.jpg", &page)]);
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
+    h.update(|r, cx| {
+        r.pointer_moved = false;
+        r.hover_tile(Some(i), (96, 96), cx);
+    });
+    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    h.settle();
+    assert!(h.read(|r| r.tile_play.is_none()), "nothing starts under a still pointer");
+    h.update(|r, cx| r.pointer_seen(cx));
+    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    let mut started = false;
+    for _ in 0..200 {
+        h.settle();
+        started = h.read(|r| r.tile_play.as_ref().is_some_and(|tp| tp.entry == i));
+        if started {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(started, "it starts once the pointer moves");
+}
+
 #[test]
 fn a_long_book_flips_through_twelve_pages_from_the_cover_to_the_last() {
     assert_eq!(crate::app::flip_pages(3), vec![0, 1, 2]);
