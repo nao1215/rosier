@@ -41,6 +41,16 @@ pub fn tag_names() -> Vec<String> {
 /// `tag_names`, and sets the folder's label to match. A tag list rosier
 /// cannot read is left as it is.
 pub fn change(dir: &Path, change: Change, names: &[String]) -> io::Result<()> {
+    change_with(dir, change, names, set_label)
+}
+
+/// `change`, with what sets the label given.
+fn change_with(
+    dir: &Path,
+    change: Change,
+    names: &[String],
+    set_label: impl Fn(&Path, u8) -> io::Result<()>,
+) -> io::Result<()> {
     // One change at a time: each reads the folder's tags before it writes.
     static CHANGING: Mutex<()> = Mutex::new(());
     let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
@@ -411,6 +421,20 @@ mod tests {
         assert!(change(&dir, Change::Put(Color::Green), &english()).is_err());
         assert_eq!(stored_tags(&dir), ["Red\n6", "Blue\n4"]);
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The tags are written and the label is not: the tags go back, byte for
+    /// byte, or away where there were none.
+    #[test]
+    fn tags_go_back_when_the_label_cannot_be_set() {
+        let dir = scratch("undo");
+        let full = |_: &Path, _: u8| Err(io::Error::other("disk full"));
+        assert!(change_with(&dir, Change::Put(Color::Green), &english(), full).is_err());
+        assert_eq!(attribute(&dir, TAGS).unwrap(), None);
+        set_attribute(&dir, TAGS, RED_BLUE).unwrap();
+        assert!(change_with(&dir, Change::Put(Color::Green), &english(), full).is_err());
+        assert_eq!(attribute(&dir, TAGS).unwrap().as_deref(), Some(RED_BLUE));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

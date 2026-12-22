@@ -393,6 +393,10 @@ mod imp {
 
     fn write_shortcut(exe: &std::path::Path) -> anyhow::Result<PathBuf> {
         let lnk = shortcut_path().ok_or_else(|| anyhow::anyhow!("cannot find the Start menu folder"))?;
+        write_shortcut_at(lnk, exe)
+    }
+
+    fn write_shortcut_at(lnk: PathBuf, exe: &std::path::Path) -> anyhow::Result<PathBuf> {
         let dir = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
         // WScript.Shell makes .lnk files without any extra dependency. The
         // icon comes from the exe's own resources.
@@ -405,15 +409,42 @@ mod imp {
             icon = ps_quote(&format!("{},0", exe.display())),
             desc = ps_quote(crate::i18n::t("app.description")),
         );
-        // The viewer has let go of its console (close_own_console), so
-        // powershell, a console program, would get a window of its own.
+        powershell(&script)?;
+        Ok(lnk)
+    }
+
+    /// Runs `script` and gives what it printed. The viewer has let go of its
+    /// console (close_own_console), so powershell, a console program, would
+    /// get a window of its own.
+    fn powershell(script: &str) -> anyhow::Result<String> {
         use std::os::windows::process::CommandExt;
         let out = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .output()?;
         anyhow::ensure!(out.status.success(), "powershell: {}", String::from_utf8_lossy(&out.stderr));
-        Ok(lnk)
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn the_shortcut_opens_this_program_from_its_own_folder() {
+        let dir = std::env::temp_dir().join(format!("rosier it's a menu {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("rosier.exe");
+        std::fs::write(&exe, b"").unwrap();
+        let lnk = write_shortcut_at(dir.join("Rosier.lnk"), &exe).unwrap();
+        let said = powershell(&format!(
+            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut({}); $s.TargetPath; $s.WorkingDirectory",
+            ps_quote(&lnk.display().to_string())
+        ))
+        .unwrap();
+        // The temporary folder can be named in its short form (RUNNER~1),
+        // which the shortcut may spell out.
+        let real = |p: &std::path::Path| std::fs::canonicalize(p).unwrap();
+        let lines: Vec<PathBuf> = said.lines().map(|l| real(l.trim().as_ref())).collect();
+        assert_eq!(lines, [real(&exe), real(&dir)]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn register_open_with(exe: &std::path::Path) -> std::io::Result<()> {
