@@ -993,10 +993,15 @@ impl Library {
         (self.shape(i) - before).abs() > 0.01
     }
 
-    /// When entry `i` was taken, or else when it was last modified.
+    /// When entry `i` was taken, or else when it was last modified, both as
+    /// a clock where it happened showed it.
     fn taken_or_modified(&self, i: usize) -> i64 {
         let e = &self.entries[i];
-        self.taken.get(&e.id).copied().filter(|&t| t != 0).unwrap_or(e.mtime as i64)
+        self.taken
+            .get(&e.id)
+            .copied()
+            .filter(|&t| t != 0)
+            .unwrap_or_else(|| crate::camera::on_local_clock(e.mtime as i64))
     }
 
     /// The video's length in seconds, once known.
@@ -2014,7 +2019,8 @@ pub(crate) mod tests {
         let mut lib = sample();
         // mtimes: a 3, b 1, c.mp4 2, d 5, clip 4. b was taken last, d has
         // no date (0) and sorts by its mtime.
-        lib.taken = HashMap::from([(1, 100), (2, 900), (4, 0)]);
+        let clock = crate::camera::on_local_clock;
+        lib.taken = HashMap::from([(1, clock(100)), (2, clock(900)), (4, 0)]);
         let order = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Taken, None);
         assert_eq!(ids(&lib, &order), vec![2, 1, 4, 5, 3]);
         assert_eq!(

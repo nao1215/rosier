@@ -73,7 +73,7 @@ pub fn parse(name: &str, args: &[OsString]) -> Result<Command> {
             Some("--json") if !literal && matches!(name, "list" | "scan" | "info") => command.json = true,
             Some("--dry-run") if !literal && name == "remove" => command.dry_run = true,
             _ if !literal && arg.as_encoded_bytes().starts_with(b"-") => {
-                return Err(argument(format!("unknown option: {}", escape(&arg.to_string_lossy()))));
+                return Err(argument(format!("unknown option: {}", escape(&arg.to_string_lossy(), false))));
             }
             _ => command.paths.push(arg.into()),
         }
@@ -265,6 +265,8 @@ fn gui_running(db: &Path) -> Result<bool> {
 #[derive(Debug, Clone, PartialEq)]
 enum Value {
     String(String),
+    /// Whole in the JSON, as people write it in a table.
+    Path(PathBuf),
     Number(u64),
     Bool(bool),
     Null,
@@ -284,7 +286,8 @@ impl From<String> for Value {
 impl Value {
     fn json(&self) -> String {
         match self {
-            Self::String(s) => format!("\"{}\"", escape(s)),
+            Self::String(s) => format!("\"{}\"", escape(s, true)),
+            Self::Path(p) => format!("\"{}\"", escape(&p.to_string_lossy(), true)),
             Self::Number(n) => n.to_string(),
             Self::Bool(b) => b.to_string(),
             Self::Null => "null".into(),
@@ -300,7 +303,8 @@ impl Value {
     }
     fn cell(&self) -> String {
         match self {
-            Self::String(s) => escape(s),
+            Self::String(s) => escape(s, false),
+            Self::Path(p) => escape(&crate::media::shown(p), false),
             Self::Null => "-".into(),
             _ => self.json(),
         }
@@ -309,13 +313,15 @@ impl Value {
 
 /// JSON strings and table cells share one encoder; control characters never
 /// reach the terminal, including DEL and C1 controls (valid JSON Unicode escapes).
-fn escape(s: &str) -> String {
+/// A table leaves quotes and backslashes alone, so a path in it can be
+/// copied into the next command.
+fn escape(s: &str, json: bool) -> String {
     use std::fmt::Write;
     let mut out = String::new();
     for c in s.chars() {
         match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
+            '"' if json => out.push_str("\\\""),
+            '\\' if json => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
@@ -328,7 +334,7 @@ fn escape(s: &str) -> String {
     out
 }
 fn path_value(p: &Path) -> Value {
-    Value::String(p.to_string_lossy().into_owned())
+    Value::Path(p.to_path_buf())
 }
 fn number(n: i64) -> Value {
     Value::Number(n as u64)
@@ -394,7 +400,13 @@ fn cache_usage(root: &Path) -> Result<(u64, u64)> {
     };
     for entry in entries {
         let entry = entry?;
-        let md = entry.metadata()?; // DirEntry metadata does not follow symlinks.
+        // DirEntry metadata does not follow symlinks. A viewer at work
+        // renames what it has just written.
+        let md = match entry.metadata() {
+            Ok(md) => md,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        };
         if md.is_dir() {
             let sub = cache_usage(&entry.path())?;
             count.0 += sub.0;
@@ -483,7 +495,7 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
             .paths
             .iter()
             .map(|p| {
-                anyhow::ensure!(p.metadata()?.is_dir(), "not a directory: {}", escape(&p.to_string_lossy()));
+                anyhow::ensure!(p.metadata()?.is_dir(), "not a directory: {}", escape(&crate::media::shown(p), false));
                 Ok(p.canonicalize()?)
             })
             .collect::<Result<Vec<_>>>()?
@@ -534,7 +546,7 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
                         if stats.unreadable > 0 {
                             eprintln!(
                                 "rosier: {}: could not read {} folders or files; their items were left as they were",
-                                escape(&s.path.to_string_lossy()),
+                                escape(&crate::media::shown(&s.path), false),
                                 stats.unreadable
                             );
                         }
@@ -549,7 +561,11 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
                     }),
                     Err(e) => {
                         out.code = out.code.max(exit_code(&e));
-                        eprintln!("rosier: {}: {}", escape(&s.path.to_string_lossy()), escape(&format!("{e:#}")));
+                        eprintln!(
+                            "rosier: {}: {}",
+                            escape(&crate::media::shown(&s.path), false),
+                            escape(&format!("{e:#}"), false)
+                        );
                         out.rows.push(vec![
                             path_value(&s.path),
                             Value::Null,
@@ -583,7 +599,7 @@ pub fn run(command: &Command) -> u8 {
 
 pub fn report_error(error: &anyhow::Error, json: bool) -> u8 {
     let code = exit_code(error);
-    eprintln!("rosier: {}", escape(&format!("{error:#}")));
+    eprintln!("rosier: {}", escape(&format!("{error:#}"), false));
     if json {
         println!(
             "{}",
@@ -673,6 +689,13 @@ mod tests {
         out.rows.push(vec!["a\nb".into(), Value::Number(2)]);
         assert_eq!(out.table(), "PATH  PRESENT\na\\nb  2\n");
         assert_eq!(out.json().json(), "[{\"path\":\"a\\nb\",\"present\":2}]");
+        // A path in the table can be copied into the next command. In the
+        // JSON it is escaped, as JSON is.
+        let mut out = Output::new(&["path"]);
+        out.rows.push(vec![path_value(Path::new(r"\\?\C:\Photos"))]);
+        let shown = if cfg!(windows) { r"C:\Photos" } else { r"\\?\C:\Photos" };
+        assert_eq!(out.table(), format!("PATH\n{shown}\n"));
+        assert_eq!(out.json().json(), r#"[{"path":"\\\\?\\C:\\Photos"}]"#);
         assert_eq!(Output::new(&["path", "present"]).json().json(), "[]");
     }
 
