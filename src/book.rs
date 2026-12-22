@@ -32,8 +32,8 @@ fn is_page(name: &str) -> bool {
 
 use crate::archive::{Archive, Picture};
 
-/// A book inside a book larger than this is left out: it is read into
-/// memory whole.
+/// A packed book inside a book larger than this is left out: it is read
+/// into memory whole. One stored as it is is read where it lies.
 const INNER_MAX: u64 = 512 << 20;
 
 /// Archives opened lately, newest last, with when each was last read, so
@@ -77,7 +77,11 @@ fn take_unused(open: &mut Vec<Opened>, now: Instant, shown: &[std::path::PathBuf
 }
 
 #[cfg(test)]
-std::thread_local! { pub(crate) static OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+std::thread_local! {
+    pub(crate) static OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How often this thread read a book inside a book whole.
+    static INNER_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// The book at `path`, or with `inner` the book of that name inside it.
 fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
@@ -122,8 +126,16 @@ fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
         Some(name) => {
             let outer = open(path, None)?;
             let mut outer = lock(&outer)?;
-            let data = outer.read(name, INNER_MAX)?;
-            let archive = Archive::from_bytes(data).with_context(|| format!("open {name} in {}", path.display()))?;
+            let lies = outer.span(name).and_then(|span| Archive::open_span(path, span).ok());
+            let archive = match lies {
+                Some(archive) => archive,
+                None => {
+                    #[cfg(test)]
+                    INNER_READS.set(INNER_READS.get() + 1);
+                    let data = outer.read(name, INNER_MAX)?;
+                    Archive::from_bytes(data).with_context(|| format!("open {name} in {}", path.display()))?
+                }
+            };
             (archive, outer.other_files().to_vec())
         }
     };
@@ -182,8 +194,6 @@ fn lock(a: &Shared) -> Result<std::sync::MutexGuard<'_, Archive>> {
     a.lock().map_err(|_| anyhow::anyhow!("archive decoder previously failed"))
 }
 
-/// The pages of the book at `path`, in reading order: an EPUB's spine, or
-/// the archive's pictures in natural name order.
 /// The book's pages that read without decoding all of it once its first
 /// page `first` has been read (a solid 7z: see `Archive::cheap_names`);
 /// None for a book whose every page reads on its own.
@@ -191,11 +201,21 @@ pub fn cheap_pages(path: &Path, first: &str) -> Option<Vec<String>> {
     lock(&open(path, None).ok()?).ok()?.cheap_names(first)
 }
 
+/// The pages of the book at `path`, in reading order: an EPUB's spine, or
+/// the archive's pictures in natural name order.
 pub fn pages(path: &Path) -> Result<Vec<String>> {
-    crate::decoder::guard(path, || pages_inner(path))
+    crate::decoder::guard(path, || pages_inner(path, false))
 }
 
-fn pages_inner(path: &Path) -> Result<Vec<String>> {
+/// The first of `pages`, its cover. Of the books inside the book, only the
+/// one it is in is opened.
+pub fn first_page(path: &Path) -> Result<String> {
+    crate::decoder::guard(path, || pages_inner(path, true)).map(|mut v| v.swap_remove(0))
+}
+
+/// The book's pages, or with `cover` those of the first of its parts to
+/// have any.
+fn pages_inner(path: &Path, cover: bool) -> Result<Vec<String>> {
     let (names, order) = book_pages(&open(path, None)?)?;
     if let Some(order) = order {
         if order.is_empty() {
@@ -204,20 +224,20 @@ fn pages_inner(path: &Path) -> Result<Vec<String>> {
         return Ok(order);
     }
     // Each picture alone, each book inside with its pages, in name order.
-    let mut groups: Vec<(&str, Vec<String>)> = Vec::new();
-    for n in &names {
+    let mut parts: Vec<&String> = names.iter().filter(|n| is_page(n) || is_book(Path::new(n))).collect();
+    parts.sort_by(|a, b| crate::media::natural_cmp(Path::new(a), Path::new(b)));
+    let mut v: Vec<String> = Vec::new();
+    for n in parts {
         if is_page(n) {
-            groups.push((n, vec![n.clone()]));
-        } else if is_book(Path::new(n)) {
-            let inner = open(path, Some(n)).and_then(|a| book_pages(&a));
-            if let Ok((inner_names, inner_order)) = inner {
-                let pages = inner_order.unwrap_or_else(|| sorted_pages(inner_names));
-                groups.push((n, pages.into_iter().map(|p| format!("{n}/{p}")).collect()));
-            }
+            v.push(n.clone());
+        } else if let Ok((inner_names, inner_order)) = open(path, Some(n)).and_then(|a| book_pages(&a)) {
+            let pages = inner_order.unwrap_or_else(|| sorted_pages(inner_names));
+            v.extend(pages.into_iter().map(|p| format!("{n}/{p}")));
+        }
+        if cover && !v.is_empty() {
+            break;
         }
     }
-    groups.sort_by(|a, b| crate::media::natural_cmp(Path::new(a.0), Path::new(b.0)));
-    let v: Vec<String> = groups.into_iter().flat_map(|(_, pages)| pages).collect();
     if v.is_empty() {
         bail!("no pictures in the archive");
     }
@@ -1567,6 +1587,48 @@ pub(crate) mod tests {
         assert_eq!(read(&outer.join("v10.cbz/p1.jpg")).unwrap(), b"10a");
         assert_eq!(read(&outer.join("cover.jpg")).unwrap(), b"c");
         assert!(read(&outer.join("v1.cbz/p3.jpg")).is_err());
+    }
+
+    /// The list of a set of volumes read each volume into memory, and the
+    /// tile did so for the cover alone. Stored as they are, the volumes are
+    /// opened where they lie. A packed one is read, for the cover only the
+    /// first of them.
+    #[test]
+    fn books_inside_a_book_are_read_only_when_they_must_be() {
+        let d = dir();
+        let vol = |k: u8| {
+            let p = d.path().join("v.cbz");
+            zip_of(&p, &[("p1.jpg", &[k, 1]), ("p2.jpg", &[k, 2])]);
+            std::fs::read(&p).unwrap()
+        };
+        let (v1, v2, v3) = (vol(1), vol(2), vol(3));
+        let files: [(&str, &[u8]); 4] = [("v3.cbz", &v3), ("v1.cbz", &v1), ("note.txt", b"n"), ("v2.cbz", &v2)];
+        let (zip, tar, rar) = (d.path().join("set.zip"), d.path().join("set.tar"), d.path().join("set.cbr"));
+        zip_of(&zip, &files);
+        tar_of(&tar, &files);
+        rar_of(&rar, &files);
+        // One with something before it, as a self-extracting ZIP has.
+        let sfx = d.path().join("sfx.zip");
+        std::fs::write(&sfx, [vec![7u8; 1000], std::fs::read(&zip).unwrap()].concat()).unwrap();
+        for (path, reads) in [(&zip, 0), (&tar, 0), (&sfx, 0), (&rar, 1)] {
+            hold(path, || {
+                INNER_READS.set(0);
+                assert_eq!(first_page(path).unwrap(), "v1.cbz/p1.jpg");
+                assert_eq!(INNER_READS.get(), reads, "{}", path.display());
+                let list = pages(path).unwrap();
+                assert_eq!(list.len(), 6, "{}", path.display());
+                assert_eq!(read(&path.join("v3.cbz/p2.jpg")).unwrap(), [3, 2]);
+                assert_eq!(INNER_READS.get() > 0, reads > 0, "{}", path.display());
+            });
+        }
+        // A volume without pictures is passed over for the cover too.
+        let text = d.path().join("text.zip");
+        zip_of(&text, &[("a.txt", b"t")]);
+        let text = std::fs::read(&text).unwrap();
+        zip_of(&zip, &[("v0.zip", &text), ("v1.cbz", &v1)]);
+        assert_eq!(first_page(&zip).unwrap(), "v1.cbz/p1.jpg");
+        zip_of(&zip, &[("v0.zip", &text)]);
+        assert!(first_page(&zip).is_err() && pages(&zip).is_err());
     }
 
     /// Writes the books of the formats screen spec into

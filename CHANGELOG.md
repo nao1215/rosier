@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The details show exposures such as 0.6 s and 0.8 s as they are, not as 1/2 s and 1/1 s.
 - On Windows, the tables of `rosier list`, `info`, `add` and `scan` print paths as you type them, without doubled backslashes and `\\?\`. The JSON is as before.
 - `rosier info` no longer fails when the viewer finishes a thumbnail at that moment.
+- A ZIP or TAR of whole volumes (CBZ files in one ZIP, say) is listed without reading the volumes, if they are not packed again. A 1.3 GB set of ten took about 9 s and 580 MB of memory to list here, and now 0.01 s and 11 MB. The tile of any such set opens only the volume with its cover.
 
 
 ## [0.16.0] - 2026-12-22

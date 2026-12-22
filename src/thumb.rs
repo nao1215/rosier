@@ -558,10 +558,9 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
                 .or_else(|_| crate::mpv::grab_frame(&e.path, "0", side * 2))?
         }
         // A book's tile is its cover.
-        // Its page list and the cover from one opening of the book.
+        // Its page's name and the cover from one opening of the book.
         Kind::Book => crate::book::hold(&e.path, || {
-            let pages = crate::book::pages(&e.path)?;
-            let cover = crate::book::page_entry(e, pages.first().map_or("", String::as_str));
+            let cover = crate::book::page_entry(e, &crate::book::first_page(&e.path)?);
             decode_for_square(&cover, side)
         })?,
     };
