@@ -67,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A video that is slow to open no longer makes rosier restart its video helper.
 - A turned picture's thumbnail stays turned. Before, it could come back unturned if it was being made at the moment the picture was turned.
 - A window that opens under a resting pointer no longer starts the video or book tile under it. It waits until the pointer moves.
+- Closing a video that played to its end no longer holds the window still for about 0.2 seconds while mpv shuts down.
 
 ## [0.15.0] - 2026-12-21
 
