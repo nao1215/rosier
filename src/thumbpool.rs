@@ -130,12 +130,12 @@ impl Pool {
     pub fn set_wanted(&self, jobs: Vec<Job>) {
         let mut st = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         st.wanted = jobs.iter().enumerate().map(|(rank, j)| (j.key(), rank)).collect();
-        st.light = jobs.into_iter().collect();
         // Heavy work waiting for a slot is kept only if still wanted, and in
         // the new order, so after a Page Down the tiles on screen go before
         // the rows ahead of the page left.
         let State { heavy, wanted, .. } = &mut *st;
         rerank(heavy, wanted);
+        st.light = not_waiting(jobs, heavy);
         drop(st);
         self.shared.light_cv.notify_all();
         self.shared.heavy_cv.notify_all();
@@ -193,6 +193,14 @@ fn next(shared: &Shared, heavy: bool) -> Job {
 fn rerank(heavy: &mut VecDeque<Job>, wanted: &HashMap<(usize, u32, u64), usize>) {
     heavy.retain(|j| wanted.contains_key(&j.key()));
     heavy.make_contiguous().sort_by_key(|j| wanted[&j.key()]);
+}
+
+/// The `jobs` for the light workers: not those already handed on to the heavy
+/// ones. A light worker looked for each of them again in the cache on the
+/// disk, for every thumbnail that came in.
+fn not_waiting(jobs: Vec<Job>, heavy: &VecDeque<Job>) -> VecDeque<Job> {
+    let waiting: HashSet<_> = heavy.iter().map(Job::key).collect();
+    jobs.into_iter().filter(|j| !waiting.contains(&j.key())).collect()
 }
 
 /// Puts `job` among the heavy jobs by its place in the UI's order, so a tile
@@ -274,6 +282,15 @@ mod tests {
             mtime_ns: 0,
         };
         Job { i, entry, side: 320, epoch: 1, keep: true }
+    }
+
+    #[test]
+    fn work_handed_to_the_heavy_workers_is_not_looked_for_again() {
+        let heavy: VecDeque<Job> = [job(2), job(4)].into();
+        let light = not_waiting((0..6).map(job).collect(), &heavy);
+        assert_eq!(light.iter().map(|j| j.i).collect::<Vec<_>>(), vec![0, 1, 3, 5]);
+        // A new size of the same picture is other work.
+        assert_eq!(not_waiting(vec![Job { side: 512, ..job(2) }], &heavy).len(), 1);
     }
 
     fn order(heavy: &VecDeque<Job>) -> Vec<usize> {

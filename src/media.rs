@@ -345,6 +345,8 @@ fn natural_prefix(a: &[u8], b: &[u8]) -> usize {
 }
 
 #[cfg(test)]
+std::thread_local! { pub(crate) static COMPARES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+#[cfg(test)]
 std::thread_local! { static COMPARED_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 /// Where a byte sorts in `natural_cmp`: letters in either case together,
@@ -356,6 +358,8 @@ fn natural_rank(c: u8) -> u8 {
 }
 
 fn natural_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
+    #[cfg(test)]
+    COMPARES.set(COMPARES.get() + 1);
     #[cfg(test)]
     COMPARED_BYTES.set(a.len());
     use std::cmp::Ordering;

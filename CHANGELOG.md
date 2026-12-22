@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On the first screen, a click on the drop area opens the folder picker. "Add folder…" shows only once a folder is listed, to add more. The buttons no longer show an Enter key, though Enter still presses them, and the drop area says just "Drop folders here or click to choose them", clear of its dashed edge. A picture or video dropped there no longer adds its whole folder. The first screen takes folders only.
 - A file opened from the file manager, or dropped on the window, from a folder outside the library is only shown. The arrow keys go through the other files of its folder (not its subfolders), and the library no longer takes the folder in, with everything under it. Nothing of it is kept. Stars, a video's place and the session leave no trace once rosier closes, and the folder is not watched. To keep a folder, add it with "Add folder…" or drop the folder itself.
 - Video thumbnails are made 20% faster and each video helper holds 10 to 20 MB less, because rosier no longer starts mpv's built-in scripts, which it never used.
+- Sorting by date taken and searching are faster in a large library. A sort looks each date up once, and only for the files the search matches. While the dates of a new folder are read, the grid is sorted again at most twice a second, where it was after every 256 files.
+- A rescan holds the window up less. A pane opened from a long list follows its files without searching for each path, and the thumbnails of edited files are deleted in the background.
 
 ### Fixed
 
@@ -75,8 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Photoshop file with a saved selection shows whole. The selection was taken for transparency, so parts of the picture were missing. A Photoshop file's color profile (Display P3, Adobe RGB) is now used too.
 - When one library folder cannot be saved during a rescan, the new files of the others show, with the error. Before, they stayed out of the library until rosier was started again.
 - A length, size or date read from a file just before another program wrote over it within the same second is no longer kept for the new file.
-- Two rosier windows open on one library no longer write the session through the same temporary file, which could leave a cut-off one.
 - Taking a large folder out of the library no longer reads every favorite once per file in it.
+- Resizing the tiles with Ctrl and the wheel just as a rescan finishes keeps the tile under the pointer in place.
 
 ## [0.15.0] - 2026-12-21
 

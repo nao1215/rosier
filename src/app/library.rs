@@ -192,6 +192,7 @@ impl Rosier {
         let (db_path, sources, stale) = (self.db_path.clone(), self.lib.sources.clone(), self.index_stale);
         let looked = self.looked.clone();
         let looked_bg = looked.clone();
+        let entries = self.lib.entries.clone();
         let scanned: Vec<(i64, PathBuf)> = sources.iter().map(|s| (s.id, s.path.clone())).collect();
         let watch_ready = self.watch.as_ref().map(watch::Watch::ready);
         let away = self.watch.as_ref().map(watch::Watch::away);
@@ -231,6 +232,15 @@ impl Rosier {
                             issues.insert(src.id, issue);
                         }
                         total.add(s);
+                    }
+                    // An edited file's thumbnails: one rewritten within the
+                    // same second at the same size has the same name in the
+                    // cache, and the old picture would be shown for it. Here
+                    // and not where the result arrives, as each file has 24
+                    // names to delete.
+                    if !total.changed_ids.is_empty() {
+                        let edited: std::collections::HashSet<i64> = total.changed_ids.iter().copied().collect();
+                        entries.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
                     }
                     let index = if total.is_empty() && !stale {
                         None
@@ -289,13 +299,6 @@ impl Rosier {
                             this.heat_unsaved.remove(id);
                         }
                         for id in &total.changed_ids {
-                            // Its thumbnails too: one rewritten within the
-                            // same second at the same size has the same
-                            // name in the cache, and the old picture would
-                            // be shown for it.
-                            if let Some(e) = this.lib.find_id(*id).map(|i| &this.lib.entries[i]) {
-                                crate::thumb::forget(e);
-                            }
                             this.lib.taken.remove(id);
                             this.lib.shapes.remove(id);
                             this.lib.watch.remove(id);
@@ -432,61 +435,47 @@ impl Rosier {
         // The file each pane is on, as it was, to tell one written over.
         let old_wanted: Vec<Option<crate::media::Entry>> =
             self.panes.iter().map(|p| p.current().and_then(|i| self.lib.entries.get(i)).cloned()).collect();
-        let old_items: Vec<Option<Vec<PathBuf>>> = self
-            .panes
-            .iter()
-            .map(|p| p.listed.then(|| p.items.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect()))
-            .collect();
-        // The random order of a pane going through its folder, made again
-        // from the folder by the rescan below.
-        let old_random: Vec<Option<Vec<PathBuf>>> = self
-            .panes
-            .iter()
-            .map(|p| {
-                (!p.listed && p.unshuffled.is_some())
-                    .then(|| p.items.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect())
-            })
-            .collect();
-        // A shuffled list's own order, to go back to with shuffle off.
-        let mut old_unshuffled: Vec<Option<Vec<PathBuf>>> = self
-            .panes
-            .iter()
-            .map(|p| {
-                let order = p.unshuffled.as_ref().filter(|_| p.listed)?;
-                Some(order.iter().filter_map(|&k| self.lib.path(k)).map(PathBuf::from).collect())
-            })
-            .collect();
-        let old_selected = self.selected.and_then(|i| self.lib.path(i)).map(PathBuf::from);
         // The tile at the top of the grid, so a rescan landing mid-scroll
         // (Page Down through a folder still being read) leaves the view
         // where it was instead of back at the top.
-        let old_top = self.anchor_at(1.0, 0.0).and_then(|(i, frac, _)| Some((self.lib.path(i)?.to_path_buf(), frac)));
+        let old_top = self.anchor_at(1.0, 0.0).map(|(i, frac, _)| (i, frac));
         let old_scroll = self.scroll_top();
         let old = self.lib.entries.clone();
         update(&mut self.lib);
+        // Where the files of the old list are now, by their old places.
+        let lib = &self.lib;
+        let moved = |v: &[usize]| -> Vec<usize> { v.iter().filter_map(|&i| lib.moved(&old, i)).collect() };
+        let kept: Vec<Option<Vec<usize>>> = self.panes.iter().map(|p| p.listed.then(|| moved(&p.items))).collect();
+        // The random order of a pane going through its folder, made again
+        // from the folder below.
+        let old_random: Vec<Option<Vec<usize>>> =
+            self.panes.iter().map(|p| (!p.listed && p.unshuffled.is_some()).then(|| moved(&p.items))).collect();
+        // A shuffled list's own order, to go back to with shuffle off.
+        let mut old_unshuffled: Vec<Option<Vec<usize>>> =
+            self.panes.iter().map(|p| p.unshuffled.as_ref().filter(|_| p.listed).map(|order| moved(order))).collect();
+        // The tile to keep in place: the one tiles were just resized around,
+        // if the rows are still to be built for that, or the topmost.
+        let anchor = self.resize_anchor.take().or(old_top.map(|(i, frac)| (i, frac, 0.0)));
+        self.resize_anchor = anchor.and_then(|(i, frac, y)| Some((self.lib.moved(&old, i)?, frac, y)));
         if self.resize_anchor.is_none() {
-            match old_top.and_then(|(p, frac)| Some((self.lib.find(&p)?, frac))) {
-                Some((i, frac)) => self.resize_anchor = Some((i, frac, 0.0)),
-                None => self.scroll_keep = Some(old_scroll),
-            }
+            self.scroll_keep = Some(old_scroll);
         }
         // Thumbnails follow their files to their new places; a file that
         // changed on disk gets a new one.
         let lib = &self.lib;
         let gone = self.thumbs.remap(|i| {
             let e = &old[i];
-            let k = lib.find(&e.path)?;
+            let k = lib.moved(&old, i)?;
             lib.entries[k].same_version(e).then_some(k)
         });
         log::info!("thumbnails: rescan let {} go", gone.len());
         drop_images(gone, cx);
-        self.selected = old_selected.and_then(|p| self.lib.find(&p));
+        self.selected = self.selected.and_then(|i| self.lib.moved(&old, i));
         let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
         let showed_something = old_current.iter().any(Option::is_some);
-        for (ix, ((current, kept), wanted)) in old_current.into_iter().zip(old_items).zip(old_wanted).enumerate() {
+        for (ix, ((current, kept), wanted)) in old_current.into_iter().zip(kept).zip(old_wanted).enumerate() {
             let shown = self.panes[ix].shown.and_then(|i| old.get(i)).cloned();
             drop_images(self.panes[ix].clear_ready(), cx);
-            let kept = kept.map(|paths| paths.iter().filter_map(|p| self.lib.find(p)).collect());
             let moved = self.refresh_pane_items(ix, current, kept);
             if let Some(order) = &old_random[ix] {
                 // The order made stays, the files new to the folder at its
@@ -495,8 +484,7 @@ impl Rosier {
                 let list = std::mem::take(&mut p.items);
                 let on = list.get(p.pos).copied();
                 let set: std::collections::HashSet<usize> = list.iter().copied().collect();
-                let mut items: Vec<usize> =
-                    order.iter().filter_map(|f| self.lib.find(f)).filter(|k| set.contains(k)).collect();
+                let mut items: Vec<usize> = order.iter().copied().filter(|k| set.contains(k)).collect();
                 let kept: std::collections::HashSet<usize> = items.iter().copied().collect();
                 items.extend(list.iter().copied().filter(|k| !kept.contains(k)));
                 p.pos = on.and_then(|c| items.iter().position(|&k| k == c)).unwrap_or(0);
@@ -505,7 +493,7 @@ impl Rosier {
             }
             if let Some(order) = old_unshuffled[ix].take() {
                 let items: std::collections::HashSet<usize> = self.panes[ix].items.iter().copied().collect();
-                let order = order.iter().filter_map(|p| self.lib.find(p)).filter(|k| items.contains(k)).collect();
+                let order = order.into_iter().filter(|k| items.contains(k)).collect();
                 self.panes[ix].unshuffled = Some(order);
             }
             let p = &mut self.panes[ix];
