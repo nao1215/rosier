@@ -1945,25 +1945,30 @@ pub(crate) mod tests {
     #[ignore]
     fn search_takes_little_time_over_200k_files() {
         use crate::query::Query;
-        let mut items: Vec<Entry> = (0..200_000)
-            .map(|i| {
-                let path = format!("/lib/Series {:03}/Volume {:02}/IMG_{i:06}.jpg", i / 1000, (i / 50) % 20);
-                entry(i as i64 + 1, &path, Kind::Image, 1, 1)
-            })
-            .collect();
-        items.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
-        let sources = vec![Source { id: 1, path: "/lib".into() }];
-        let started = std::time::Instant::now();
-        let index = Index::build(&sources, items);
-        println!("index built in {:?}", started.elapsed());
-        let mut lib = Library::default();
-        lib.replace(sources, index, Vec::new(), Vec::new());
-        for text in ["s", "se", "series 1", "series 123 volume 07", "img_1999", "zzz"] {
+        for (series, volume, texts) in [
+            ("Series", "Volume", ["s", "se", "series 1", "series 123 volume 07", "img_1999", "zzz"]),
+            ("シリーズ", "第巻", ["し", "シリ", "シリーズ 1", "しりーず 123 第巻 07", "img_1999", "ん"]),
+        ] {
+            let mut items: Vec<Entry> = (0..200_000)
+                .map(|i| {
+                    let path = format!("/lib/{series} {:03}/{volume} {:02}/IMG_{i:06}.jpg", i / 1000, (i / 50) % 20);
+                    entry(i as i64 + 1, &path, Kind::Image, 1, 1)
+                })
+                .collect();
+            items.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
+            let sources = vec![Source { id: 1, path: "/lib".into() }];
             let started = std::time::Instant::now();
-            let mut v = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Name, None);
-            let listed = started.elapsed();
-            lib.search(&mut v, &Query::new(text));
-            println!("{text:?}: {} found, list {listed:?}, search {:?}", v.len(), started.elapsed() - listed);
+            let index = Index::build(&sources, items);
+            println!("index built in {:?}", started.elapsed());
+            let mut lib = Library::default();
+            lib.replace(sources, index, Vec::new(), Vec::new());
+            for text in texts {
+                let started = std::time::Instant::now();
+                let mut v = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Name, None);
+                let listed = started.elapsed();
+                lib.search(&mut v, &Query::new(text));
+                println!("{text:?}: {} found, list {listed:?}, search {:?}", v.len(), started.elapsed() - listed);
+            }
         }
     }
 
