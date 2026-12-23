@@ -2558,7 +2558,7 @@ impl Rosier {
                     }
                     keep
                 });
-                if self.refresh_pane_items(ix, cur, kept) {
+                if self.refresh_pane_items(ix, cur, None, kept) {
                     self.panes[ix].shown = None;
                     self.load_current(ix, cx);
                 }
@@ -2854,15 +2854,25 @@ impl Rosier {
 
     /// Rebuilds pane `ix`'s list after the library changed: from its source,
     /// or for a list opened from the library the files of `kept` still
-    /// there. The pane stays on `current`; when that is gone, on what took
-    /// its place. Returns whether the pane now shows another file.
-    fn refresh_pane_items(&mut self, ix: usize, current: Option<PathBuf>, kept: Option<Vec<usize>>) -> bool {
+    /// there. The pane stays on `current`; when that is gone, on `next`, the
+    /// first file after it that is still there, or on what took its place.
+    /// Returns whether the pane now shows another file.
+    fn refresh_pane_items(
+        &mut self,
+        ix: usize,
+        current: Option<PathBuf>,
+        next: Option<usize>,
+        kept: Option<Vec<usize>>,
+    ) -> bool {
         let Some(source) = self.panes[ix].source.clone() else { return false };
         let items = match kept {
             Some(items) if self.panes[ix].listed => items,
             _ => self.lib.items_for(&source),
         };
         let found = current.as_ref().and_then(|p| items.iter().position(|&k| self.lib.entries[k].path == *p));
+        if let Some(at) = next.filter(|_| found.is_none()).and_then(|n| items.iter().position(|&k| k == n)) {
+            self.panes[ix].pos = at;
+        }
         self.panes[ix].replace_items(items, found, current.is_some())
     }
 

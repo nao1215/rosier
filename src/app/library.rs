@@ -460,7 +460,8 @@ impl Rosier {
             aside.follow(lib, &old);
         }
         // Where a pane goes on when its file went: at the next one there.
-        let next: Vec<usize> = self.panes.iter().map(|p| moved(&p.items[..p.pos.min(p.items.len())]).len()).collect();
+        let next = |p: &crate::pane::Pane| p.items.get(p.pos..)?.iter().find_map(|&i| lib.moved(&old, i));
+        let next: Vec<Option<usize>> = self.panes.iter().map(next).collect();
         // The random order of a pane going through its folder, made again
         // from the folder below.
         let old_random: Vec<Option<Vec<usize>>> =
@@ -491,8 +492,7 @@ impl Rosier {
         for (ix, ((current, kept), wanted)) in old_current.into_iter().zip(kept).zip(old_wanted).enumerate() {
             let shown = self.panes[ix].shown.and_then(|i| old.get(i)).cloned();
             drop_images(self.panes[ix].clear_ready(), cx);
-            self.panes[ix].pos = next[ix];
-            let moved = self.refresh_pane_items(ix, current, kept);
+            let moved = self.refresh_pane_items(ix, current, next[ix], kept);
             if let Some(order) = &old_random[ix] {
                 // The order made stays, the files new to the folder at its
                 // end; shuffle off goes back to the folder's order now.

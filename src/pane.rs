@@ -553,7 +553,11 @@ impl Pane {
                 // At its very end it would be over as it opens.
                 there.then(|| at.min(length - 1.0).max(0.0))
             }
-            (None, None) => (self.back_at.is_none()).then_some(0.0),
+            // A picture may be in a column. A book still opening has no place.
+            (None, None) => {
+                let picture = path.as_deref().and_then(crate::media::kind_of) == Some(crate::media::Kind::Image);
+                (picture && self.back_at.is_none()).then_some(0.0)
+            }
         };
         // Without one it is still opening, and goes where it was to go.
         if let (Some(path), Some(at)) = (path, at) {
@@ -1040,6 +1044,9 @@ impl Pane {
         let (pos, dur) = self.time;
         if let Some(v) = &self.video {
             v.seek(secs);
+            if let Some(back) = &mut self.back_at {
+                back.at = (back.at + secs).max(0.0);
+            }
             self.time.0 = (pos + secs).clamp(0.0, dur.max(0.0));
             self.leave_ab_past(self.time.0);
         }
@@ -1051,6 +1058,9 @@ impl Pane {
             && dur > 0.0
         {
             v.seek_to(f * dur);
+            if let Some(back) = &mut self.back_at {
+                back.at = f * dur;
+            }
             self.time.0 = f * dur;
             self.leave_ab_past(self.time.0);
         }

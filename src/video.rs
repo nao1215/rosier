@@ -225,7 +225,9 @@ impl Video {
         drop(f);
         // Paused, mpv keeps the frame it has until asked for it again; a
         // seek to where it is brings it through the new filters.
-        if self.player.get_flag("pause") == Some(true) {
+        // The first frame comes through them by itself, and a seek waiting
+        // for it goes on to another place.
+        if self.player.get_flag("pause") == Some(true) && !self.shared.moves.waiting() {
             let at = self.player.get_string("time-pos").unwrap_or_else(|| "0".into());
             self.shared.moves.run(&self.player, &["seek", &at, "absolute+exact"]);
         }
@@ -371,6 +373,11 @@ impl Moves {
             Some(w) => w.push(command.iter().map(|s| s.to_string()).collect()),
             None => _ = player.command(command),
         }
+    }
+
+    /// Whether the first frame is still to come.
+    fn waiting(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).is_some()
     }
 
     /// The first frame is there: does what was asked for, in order.
