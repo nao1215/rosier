@@ -5123,6 +5123,8 @@ fn a_page_step_from_a_lone_video_moves_the_panes_in_sync(cx: &mut TestAppContext
         r.play_in_pane(1, film, cx);
         r.set_focus(1);
     });
+    // Paused: played to its end on a slow computer, it starts over.
+    h.keys("space");
     assert!(h.wait_frame(1));
     h.update(|r, _| r.panes[1].time.1 = 2.0);
     let state = |h: &mut Harness| h.read(|r| (r.panes[0].pos, r.panes[1].generation));
