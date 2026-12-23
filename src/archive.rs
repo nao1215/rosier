@@ -5,9 +5,12 @@
 //! PDF pages go to the viewer as rendered pixels. Byte-oriented readers get a BMP.
 
 use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
+
+use crate::solid::Solid;
 
 /// A source of bytes an archive reads from: the file, or the bytes of an
 /// archive held inside another.
@@ -63,6 +66,8 @@ impl Picture {
     }
 }
 
+type SevenZ = sevenz_rust2::ArchiveReader<Box<dyn Source>>;
+
 enum Inner {
     Zip(zip::ZipArchive<Box<dyn Source>>),
     Rar {
@@ -77,13 +82,17 @@ enum Inner {
         others: Vec<crate::rarset::Stamp>,
     },
     SevenZ {
-        reader: Box<sevenz_rust2::ArchiveReader<Box<dyn Source>>>,
+        /// None once the thread that decodes a solid one has it.
+        reader: Option<Box<SevenZ>>,
         /// Each file's name with "/" between folders, and as stored (some
         /// tools store "\\").
         names: Vec<(String, String)>,
-        /// A solid 7z's files decoded so far, and whether that is all of
-        /// them (see `SOLID_AHEAD`).
-        solid: Option<(std::collections::HashMap<String, Vec<u8>>, bool)>,
+        /// The size of each file, by its stored name.
+        sizes: std::collections::HashMap<String, u64>,
+        /// The size of a solid one's files together.
+        solid_size: Option<u64>,
+        /// A solid one's files decoded so far (see `SOLID_AHEAD`).
+        solid: Option<Solid>,
     },
     Tar {
         src: Box<dyn Source>,
@@ -153,13 +162,16 @@ const SOLID_SOON: u64 = 1 << 20;
 thread_local! {
     /// How often this thread decoded a solid block from its start.
     pub(crate) static BLOCK_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Holds the next thread this one starts to decode a solid 7z, once it
+    /// has its first file, until something is sent.
+    pub(crate) static PAUSE: std::cell::Cell<Option<std::sync::mpsc::Receiver<()>>> = const { std::cell::Cell::new(None) };
 }
 
 /// How many files past the one asked for the first read of a solid 7z
 /// decodes, when that is not all of them: the whole book is not decoded,
 /// and held, only to draw its cover's tile, and the first pages a tile
 /// flips through come from the same pass. The first file not among them
-/// decodes the whole block.
+/// has a thread decode the rest.
 const SOLID_AHEAD: usize = 4;
 
 impl Archive {
@@ -229,7 +241,11 @@ impl Archive {
                 .collect();
             let shown = unique(stored.iter().map(|n| tar_name(n.as_bytes()).unwrap_or_default()));
             let names = shown.into_iter().zip(stored).collect();
-            return Ok(Self(Inner::SevenZ { reader: Box::new(reader), names, solid: None }));
+            let files = &reader.archive().files;
+            let sizes = files.iter().map(|f| (f.name.clone(), f.size)).collect();
+            let total = || files.iter().map(|f| f.size).fold(0, u64::saturating_add);
+            let solid_size = reader.archive().is_solid.then(total);
+            return Ok(Self(Inner::SevenZ { reader: Some(Box::new(reader)), names, sizes, solid_size, solid: None }));
         }
         // A TAR's mark is in its first header, at byte 257: "ustar\0"
         // (POSIX) or "ustar  \0" (GNU). Checked before the PDF: a TAR whose
@@ -299,9 +315,8 @@ impl Archive {
 
     /// The size of a solid 7z's files together. None for any other archive.
     fn solid_size(&self) -> Option<u64> {
-        let Inner::SevenZ { reader, .. } = &self.0 else { return None };
-        let archive = reader.archive();
-        archive.is_solid.then(|| archive.files.iter().map(|f| f.size).fold(0, u64::saturating_add))
+        let Inner::SevenZ { solid_size, .. } = &self.0 else { return None };
+        *solid_size
     }
 
     /// Gives `take` the name and bytes of every file of a 7z, in the order
@@ -313,7 +328,7 @@ impl Archive {
         go_on: &mut dyn FnMut() -> bool,
         take: &mut dyn FnMut(&str, &[u8]),
     ) -> Result<()> {
-        let Inner::SevenZ { reader, names, .. } = &mut self.0 else { bail!("not a 7z") };
+        let Inner::SevenZ { reader: Some(reader), names, .. } = &mut self.0 else { bail!("not a 7z") };
         #[cfg(test)]
         BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
         // Half of the cores: the book is being read meanwhile.
@@ -335,6 +350,59 @@ impl Archive {
             Ok(true)
         })?;
         Ok(())
+    }
+
+    /// Has file `name` of a solid 7z small enough to keep decoded, or on its
+    /// way. The first read decodes up to it and a few past it. A later one
+    /// not among them has a thread decode the rest. Returns what to wait for
+    /// before the file can be read, best without holding the archive.
+    /// None: it reads at once, as any other archive's.
+    pub(crate) fn decode_solid(&mut self, name: &str) -> Result<Option<crate::solid::Wait>> {
+        let Inner::SevenZ { reader, names, solid_size, solid, .. } = &mut self.0 else { return Ok(None) };
+        if solid_size.is_none_or(|total| total > SOLID_MAX) {
+            return Ok(None);
+        }
+        let stored = stored_name(names, name)?;
+        let Some(solid) = solid else {
+            let reader = reader.as_mut().context("the 7z is being decoded")?;
+            *solid = Some(first_files(reader, stored)?);
+            return Ok(None);
+        };
+        if !solid.started
+            && !solid.has(stored)
+            && let Some(mut reader) = reader.take()
+        {
+            #[cfg(test)]
+            BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
+            #[cfg(test)]
+            let mut pause = PAUSE.take();
+            // With threads, LZMA2 decodes the block ahead of what is read.
+            reader.set_thread_count(std::thread::available_parallelism().map_or(1, |n| n.get()) as u32);
+            solid.start(move |sink| {
+                reader.for_each_entries_with_decision(|e, r| {
+                    // What is passed over is decoded all the same, to reach
+                    // the files after it.
+                    if e.is_directory {
+                        return Ok(sevenz_rust2::EntryDecision::Continue);
+                    }
+                    match sink.wants(&e.name) {
+                        ControlFlow::Break(()) => return Ok(sevenz_rust2::EntryDecision::Stop),
+                        ControlFlow::Continue(false) => return Ok(sevenz_rust2::EntryDecision::Continue),
+                        ControlFlow::Continue(true) => {}
+                    }
+                    let mut data = Vec::with_capacity(e.size as usize);
+                    r.read_to_end(&mut data)?;
+                    sink.put(e.name.clone(), data);
+                    #[cfg(test)]
+                    if let Some(pause) = pause.take() {
+                        let _ = pause.recv();
+                    }
+                    Ok(sevenz_rust2::EntryDecision::Continue)
+                })?;
+                Ok(())
+            });
+        }
+        Ok(solid.wait_for(stored))
     }
 
     /// The files besides this one it was read with, or that it waits for:
@@ -435,66 +503,20 @@ impl Archive {
                 };
                 data.with_context(|| format!("{name} holds no data"))?
             }
-            Inner::SevenZ { reader, names, solid } => {
-                let Some((_, name)) = names.iter().find(|(shown, _)| shown == name) else {
-                    bail!("no {name} in the archive");
-                };
-                let files = &reader.archive().files;
-                let size = files.iter().find(|f| &f.name == name).map_or(0, |f| f.size);
-                if size > max {
+            Inner::SevenZ { names, sizes, .. } => {
+                let stored = stored_name(names, name)?.to_owned();
+                if sizes.get(&stored).is_some_and(|&size| size > max) {
                     bail!("{name} is too large");
                 }
-                let total: u64 = files.iter().map(|f| f.size).sum();
-                let count = files.iter().filter(|f| !f.is_directory).count();
-                let have = solid.as_ref().is_some_and(|(got, all)| *all || got.contains_key(name.as_str()));
-                if !have && reader.archive().is_solid && total <= SOLID_MAX {
-                    // The first read stops a few files past this one; a
-                    // later one not among them decodes them all.
-                    let whole = solid.is_some();
-                    // With threads, LZMA2 decodes the block ahead of what is
-                    // read, so stopping early saves nothing: the first pass
-                    // runs on one, the whole block on as many as there are
-                    // cores.
-                    let threads = if whole { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
-                    reader.set_thread_count(threads as u32);
-                    // The pages decoded before are decoded again with the
-                    // rest: let them go first rather than hold both.
-                    if whole {
-                        *solid = None;
-                    }
-                    #[cfg(test)]
-                    BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
-                    let mut got = std::collections::HashMap::new();
-                    let mut past = None;
-                    reader.for_each_entries_with_decision(|e, r| {
-                        if !e.is_directory {
-                            let mut data = Vec::with_capacity(e.size as usize);
-                            r.read_to_end(&mut data)?;
-                            if &e.name == name {
-                                past = Some(0);
-                            } else if let Some(n) = past.as_mut() {
-                                *n += 1;
-                            }
-                            got.insert(e.name.clone(), data);
-                        }
-                        // Stop, not only skip the rest of this block: a 7z
-                        // of several blocks would go on to the next one.
-                        Ok(if whole || past.is_none_or(|n| n < SOLID_AHEAD) {
-                            sevenz_rust2::EntryDecision::Continue
-                        } else {
-                            sevenz_rust2::EntryDecision::Stop
-                        })
-                    })?;
-                    let all = got.len() == count;
-                    *solid = Some((got, all));
-                }
-                match solid.as_ref().and_then(|(got, _)| got.get(name.as_str())) {
-                    Some(data) => data.clone(),
-                    None => {
+                self.decode_solid(name)?;
+                match &mut self.0 {
+                    Inner::SevenZ { solid: Some(solid), .. } => solid.take(&stored)?,
+                    Inner::SevenZ { reader: Some(reader), .. } => {
                         #[cfg(test)]
                         BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
-                        reader.read_file(name)?
+                        reader.read_file(&stored)?
                     }
+                    _ => bail!("{name} cannot be read"),
                 }
             }
             Inner::Tar { src, files } => tar_file(src, files, name, max, u64::MAX)?,
@@ -508,6 +530,51 @@ impl Archive {
             }
         };
         Ok(Picture::Encoded(data))
+    }
+}
+
+/// The name in a 7z of the file listed as `name`.
+fn stored_name<'a>(names: &'a [(String, String)], name: &str) -> Result<&'a str> {
+    let found = names.iter().find(|(shown, _)| shown == name);
+    found.map(|(_, stored)| stored.as_str()).with_context(|| format!("no {name} in the archive"))
+}
+
+/// The files of a solid 7z up to `name` and `SOLID_AHEAD` past it. Those
+/// before a damaged one are kept.
+fn first_files(reader: &mut SevenZ, name: &str) -> Result<Solid> {
+    #[cfg(test)]
+    BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
+    let count = reader.archive().files.iter().filter(|f| !f.is_directory).count();
+    // With threads, LZMA2 decodes the block ahead of what is read, so
+    // stopping early would save nothing.
+    reader.set_thread_count(1);
+    let mut got = std::collections::HashMap::new();
+    let mut past = None;
+    let done = reader.for_each_entries_with_decision(|e, r| {
+        if !e.is_directory {
+            let mut data = Vec::with_capacity(e.size as usize);
+            r.read_to_end(&mut data)?;
+            if e.name == name {
+                past = Some(0);
+            } else if let Some(n) = past.as_mut() {
+                *n += 1;
+            }
+            got.insert(e.name.clone(), data);
+        }
+        // Stop, not only skip the rest of this block: a 7z of several
+        // blocks would go on to the next one.
+        Ok(if past.is_none_or(|n| n < SOLID_AHEAD) {
+            sevenz_rust2::EntryDecision::Continue
+        } else {
+            sevenz_rust2::EntryDecision::Stop
+        })
+    });
+    match done {
+        Err(e) if !got.contains_key(name) => Err(e.into()),
+        _ => {
+            let all = got.len() == count;
+            Ok(Solid::new(got, all))
+        }
     }
 }
 
@@ -783,7 +850,7 @@ mod tests {
         w.push_archive_entries(entries, readers).unwrap();
         w.finish().unwrap();
         let decoded = |a: &Archive| match &a.0 {
-            Inner::SevenZ { solid: Some((got, all)), .. } => (got.len(), *all),
+            Inner::SevenZ { solid: Some(solid), .. } => solid.decoded(),
             _ => (0, false),
         };
         let mut a = Archive::open(&path).unwrap();
@@ -792,7 +859,7 @@ mod tests {
         assert_eq!(a.read("03.jpg", u64::MAX).unwrap(), pages[3].1);
         assert_eq!(decoded(&a), (1 + SOLID_AHEAD, false), "a tile's page comes from the first pass");
         assert_eq!(a.read("09.jpg", u64::MAX).unwrap(), pages[9].1);
-        assert_eq!(decoded(&a), (10, true), "a page past them decodes the whole book");
+        assert_eq!(decoded(&a).0, 10, "a page past them decodes the whole book");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -870,8 +937,8 @@ mod tests {
             let data = &pages.iter().find(|(n, _)| n == name).unwrap().1;
             assert_eq!(&a.read(name, u64::MAX).unwrap(), data);
         }
-        let Inner::SevenZ { solid: Some((_, all)), .. } = &a.0 else { panic!("a solid 7z") };
-        assert!(!all, "the whole book was not decoded");
+        let Inner::SevenZ { solid: Some(solid), .. } = &a.0 else { panic!("a solid 7z") };
+        assert!(!solid.started, "the whole book was not decoded");
         // A ZIP's pages each read on their own.
         let zip = dir.join("plain.cbz");
         crate::book::tests::zip_of(&zip, &[("1.jpg", b"one")]);
@@ -902,8 +969,8 @@ mod tests {
         for name in cheap.iter().filter(|n| n.ends_with(".jpg")) {
             a.read(name, u64::MAX).unwrap();
         }
-        let Inner::SevenZ { solid: Some((_, all)), .. } = &a.0 else { panic!("a solid 7z") };
-        assert!(!all, "no read past the first one's files decoded the whole book");
+        let Inner::SevenZ { solid: Some(solid), .. } = &a.0 else { panic!("a solid 7z") };
+        assert!(!solid.started, "no read past the first one's files decoded the whole book");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -925,8 +992,8 @@ mod tests {
         w.finish().unwrap();
         let mut a = Archive::open(&path).unwrap();
         assert_eq!(a.read("00.jpg", u64::MAX).unwrap(), pages[0].1);
-        let Inner::SevenZ { solid: Some((got, all)), .. } = &a.0 else { panic!("a solid 7z") };
-        assert!(!all && !got.contains_key("10.jpg"), "the second block is left: {:?}", got.keys());
+        let Inner::SevenZ { solid: Some(solid), .. } = &a.0 else { panic!("a solid 7z") };
+        assert!(!solid.started && !solid.has("10.jpg"), "the second block is left: {:?}", solid.decoded());
         assert_eq!(a.read("15.jpg", u64::MAX).unwrap(), pages[15].1);
         std::fs::remove_dir_all(dir).unwrap();
     }
