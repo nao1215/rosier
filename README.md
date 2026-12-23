@@ -88,7 +88,7 @@ More from the same machine:
 |:--|:--|
 | Panes | 1, 2 or 4, each with its own folder, slideshow, shuffle, sound and mute; fit, fill, stretch or actual size; zoom and pan in sync on request |
 | Pictures | JPEG (also .jfif, .jpe), PNG (also .apng), GIF and WebP, animated or not; BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, Netpbm (PBM, PGM, PPM, PNM, PAM, PFM), TGA, ICO, QOI, DDS (DXT1, DXT3, DXT5), OpenEXR and Radiance HDR (tone-mapped), JPEG 2000, camera RAW (CR2, CR3, NEF, NRW, ARW, DNG, ORF, RW2, RAF, PEF, SRW: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant. AVIF, HEIC and JPEG XL are read through libmpv, as videos are. HDR pictures (PQ, HLG) are tone-mapped. The info panel shows the histogram and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI); O marks clipped highlights and shadows |
-| Books | Comic archives (ZIP, CBZ, RAR, CBR, 7z, CB7, TAR, CBT, also volumes kept in one archive), picture EPUBs and PDFs, with JPEG, PNG, GIF, WebP, BMP or TIFF (.tif) pages: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too. Rest the pointer on a book's tile to flip through its pages; a check marks the comics, EPUBs and PDFs you have finished |
+| Books | Comic archives (ZIP, CBZ, RAR, CBR, 7z, CB7, TAR, CBT, also volumes kept in one archive), picture EPUBs and PDFs, with JPEG, PNG, GIF, WebP, BMP or TIFF (.tif) pages: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too. A magnifier for small lettering while the right mouse button or X is held, over photos as well. Rest the pointer on a book's tile to flip through its pages; a check marks the comics, EPUBs and PDFs you have finished |
 | Video | MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters; volume up to 150% for quiet videos |
 | 360° and VR180 | 360° and 180° pictures and videos, looked around in on a flat screen: drag to turn, Ctrl + wheel to see closer. 3D files (side by side, top and bottom) show one eye. Photo Sphere pictures and videos named for VR players (`_180_LR`, `_360_TB`) open this way; V switches |
 | Picks up where you left off | Panes, library view, where you stopped in each video, and the page you reached in each book (Continue watching, where a × takes one off; near the start or the end, it starts over) |
@@ -334,6 +334,7 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | Ctrl + wheel, or a pinch on a touchpad | Tile size | Zoom; column width in vertical scroll (also Ctrl + −, +) |
 | Ctrl + 1 to 5, Ctrl + 0 | Stars, none | Stars, none |
 | 0 | | Chosen fit or actual size |
+| X or the right mouse button, held | | Magnifier around the pointer (the wheel changes how much) |
 | Ctrl + R | | Turn the picture (with Shift, back) |
 | M | | Mute or unmute the pane |
 | Z | | Keep zoom for the next picture |

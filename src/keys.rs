@@ -5,6 +5,7 @@ use gpui::{Context, KeyDownEvent, Window};
 use crate::app::{Rosier, Screen};
 use crate::i18n;
 use crate::mpv::TrackKind;
+use crate::viewer::loupe::HeldBy;
 
 /// How far Up and Down move a vertical scroll: a part of the pane's height.
 const ARROW_SCROLL: f32 = 0.15;
@@ -47,6 +48,32 @@ impl Rosier {
                                 this.nav_button(forward, cx);
                             }
                         });
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+    }
+
+    /// Listens over the whole window for the magnifier's pointer and for the
+    /// right button let go, wherever that is.
+    pub(crate) fn loupe_follower(&self, cx: &mut Context<Self>) -> impl gpui::IntoElement + use<> {
+        use gpui::Styled as _;
+        let view = cx.entity().downgrade();
+        gpui::canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let moved = view.clone();
+                window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, app| {
+                    if phase == gpui::DispatchPhase::Bubble {
+                        let _ = moved
+                            .update(app, |this, cx| this.loupe_moved(ev.position, ev.pressed_button.is_some(), cx));
+                    }
+                });
+                window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, app| {
+                    if phase == gpui::DispatchPhase::Bubble && ev.button == gpui::MouseButton::Right {
+                        let _ = view.update(app, |this, cx| this.loupe_down(HeldBy::Button, cx));
                     }
                 });
             },
@@ -103,8 +130,8 @@ impl Rosier {
         }
         // Keys that turn something on and off act once for each press. Held
         // down they repeat, and flipped it back and forth.
-        const TOGGLES: [&str; 19] =
-            ["f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a"];
+        const TOGGLES: [&str; 20] =
+            ["f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a", "x"];
         if ev.is_held && TOGGLES.contains(&key) {
             return;
         }
@@ -285,6 +312,8 @@ impl Rosier {
             (Screen::Split, "i") => self.toggle_info(cx),
             (Screen::Split, "o") if !mods.modified() => self.toggle_clipping(cx),
             (Screen::Split, "y") => self.toggle_sync_view(cx),
+            // The magnifier, up until X is let go.
+            (Screen::Split, "x") if !mods.modified() => self.loupe_at(window.mouse_position(), HeldBy::Key, cx),
             (Screen::Split, "v") if !mods.modified() => self.cycle_sphere(self.focused, cx),
             (Screen::Split, "escape") => self.go_browse(None, cx),
             (Screen::Split, "tab") => self.set_focus((f + 1) % self.panes.len()),

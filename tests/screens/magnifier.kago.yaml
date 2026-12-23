@@ -1,0 +1,63 @@
+# The magnifier over two pages side by side, near their middle and in the
+# window's corner, where it stays inside the pane and still shows the page's
+# corner. kago presses keys and buttons but cannot hold them, so a file
+# beside ROSIER_BUSY_FILE puts it up (see report_busy).
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: magnifier
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/vol1.cbz
+      from: library/volumes/vol1.cbz
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: magnifier
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      # Pages 2-3 (read right to left).
+      - key: left
+      - move: [900, 12]
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - exec: {command: 'echo busy > busy && echo 690 330 > busy.magnify', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: pages
+      # Esc goes to the library and takes it away. Back on the page, the
+      # corner.
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: enter
+      - move: [900, 12]
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - exec: {command: 'echo busy > busy && echo 1100 770 > busy.magnify', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: corner

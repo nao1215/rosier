@@ -4492,6 +4492,163 @@ fn a_pan_drag_follows_the_pointer_over_the_filmstrip(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].drag.is_none()), "let go over the strip");
 }
 
+/// A page 800x1200: grey, with stripes 4 pixels wide that a page drawn
+/// small loses.
+fn striped_page() -> Vec<u8> {
+    let img = image::RgbImage::from_fn(800, 1200, |x, _| image::Rgb([if x / 4 % 2 == 0 { 0 } else { 255 }; 3]));
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+    out
+}
+
+impl Harness {
+    /// Presses the right button in the middle of pane 0 and waits for the
+    /// magnifier to have all it shows.
+    fn magnify(&mut self) -> (f32, f32) {
+        let (x, y, w, h) = self.read(|r| r.panes[0].rect);
+        let at = (x + w / 2.0, y + h / 2.0 + self.read(|r| r.titlebar_h));
+        self.cx.simulate_mouse_move(point(px(at.0), px(at.1)), None, Modifiers::none());
+        self.cx.simulate_mouse_down(point(px(at.0), px(at.1)), gpui::MouseButton::Right, Modifiers::none());
+        assert!(self.loupe_done(), "the magnifier is up");
+        at
+    }
+
+    fn loupe_done(&mut self) -> bool {
+        self.wait_for(|r| (r.loupe.as_ref()?.shown.is_some() && !r.loupe_busy()).then_some(())).is_some()
+    }
+
+    /// The darkest and the lightest blue the magnifier shows along a line
+    /// through its middle, and how often that line crosses between them.
+    fn loupe_line(&mut self) -> (u8, u8, usize) {
+        self.read(|r| {
+            let image = r.loupe.as_ref().unwrap().shown.as_ref().unwrap().0.clone();
+            let size = image.size(0);
+            let (w, h) = (i32::from(size.width) as usize, i32::from(size.height) as usize);
+            let row = &image.as_bytes(0).unwrap()[h / 2 * w * 4..(h / 2 + 1) * w * 4];
+            let v: Vec<u8> = row.chunks(4).map(|p| p[0]).collect();
+            let turns = v.windows(2).filter(|p| (p[0] < 128) != (p[1] < 128)).count();
+            (*v.iter().min().unwrap(), *v.iter().max().unwrap(), turns)
+        })
+    }
+}
+
+/// The right button held over a page shows what is under the pointer
+/// larger and sharp, following it, until the button comes up (#325).
+#[gpui::test]
+fn the_right_button_magnifies_a_page_while_held(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = striped_page();
+    let path = dir.join("one.cbz");
+    crate::book::tests::zip_of(&path, &[("1.png", &page), ("2.png", &page), ("3.png", &page)]);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    let at_page = |h: &mut Harness| h.read(|r| (r.panes[0].page, r.panes[0].zoom, r.panes[0].pan));
+    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
+    let spread = crate::book::Layout { spread: true, ..single };
+    let column = crate::book::Layout { vertical: true, ..single };
+    for (name, layout) in [("a page", single), ("two pages", spread), ("a column", column)] {
+        h.update(|r, cx| {
+            r.set_layout(0, Some(layout), cx);
+            r.go_to_page(0, 1, cx);
+        });
+        assert!(
+            h.wait_for(|r| (r.panes[0].on_screen() || !r.panes[0].strip.is_empty()).then_some(())).is_some(),
+            "{name}"
+        );
+        let before = at_page(&mut h);
+        let at = h.magnify();
+        let (dark, light, turns) = h.loupe_line();
+        assert!(dark < 60 && light > 195, "{name}: the stripes are sharp ({dark} to {light})");
+        assert!(turns > 10, "{name}: {turns}");
+        // It follows the pointer and keeps to the pane.
+        let place = |h: &mut Harness| h.read(|r| r.loupe.as_ref().unwrap().shown.as_ref().unwrap().1);
+        let first = place(&mut h);
+        let right = Some(gpui::MouseButton::Right);
+        h.cx.simulate_mouse_move(point(px(at.0 + 60.0), px(at.1 + 40.0)), right, Modifiers::none());
+        assert!(h.loupe_done());
+        assert_ne!(place(&mut h), first, "{name}: it follows");
+        // The wheel changes how much larger, and turns no page.
+        let zoom = h.read(|r| r.loupe_zoom);
+        h.cx.simulate_event(gpui::ScrollEvent {
+            position: point(px(at.0), px(at.1)),
+            delta: gpui::ScrollDelta::Lines(point(0.0, 1.0)),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        });
+        assert!(h.loupe_done());
+        assert!(h.read(|r| r.loupe_zoom) > zoom, "{name}");
+        h.cx.simulate_mouse_up(point(px(at.0), px(at.1)), gpui::MouseButton::Right, Modifiers::none());
+        h.settle();
+        assert!(h.read(|r| r.loupe.is_none()), "{name}: gone with the button");
+        assert_eq!(at_page(&mut h), before, "{name}: the page is as it was");
+        h.update(|r, _| r.loupe_zoom = zoom);
+    }
+}
+
+/// A PDF page is drawn again for the magnifier, with more pixels than the
+/// pane has of it, and a photo is read at the size it needs.
+#[gpui::test]
+fn the_magnifier_reads_the_page_again_for_its_size(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/slides.pdf");
+    crate::book::tests::pdf_of(&path, 2);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    let long = |i: &gpui::RenderImage| i32::from(i.size(0).width).max(i32::from(i.size(0).height));
+    let drawn = h.read(|r| long(r.panes[0].frame.as_ref().unwrap()));
+    h.magnify();
+    let read = h.read(|r| r.loupe.as_ref().unwrap().source_sizes());
+    assert!(read.len() == 1 && read[0] >= drawn * 2, "{read:?} for a page drawn at {drawn}");
+}
+
+/// X does the same for as long as it is down. A page turned meanwhile shows
+/// in it, and leaving the viewer takes it away.
+#[gpui::test]
+fn x_holds_the_magnifier_up(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    let (x, y, w, ph) = h.read(|r| r.panes[0].rect);
+    h.cx.simulate_mouse_move(point(px(x + w / 2.0), px(y + ph / 2.0)), None, Modifiers::none());
+    let press = |h: &mut Harness, down: bool| {
+        let keystroke = gpui::Keystroke::parse("x").unwrap();
+        if down {
+            h.cx.simulate_event(gpui::KeyDownEvent { keystroke, is_held: false, prefer_character_input: false });
+        } else {
+            h.cx.simulate_event(gpui::KeyUpEvent { keystroke });
+        }
+        h.settle();
+    };
+    press(&mut h, true);
+    assert!(h.loupe_done(), "up while X is down");
+    // A move with no button pressed keeps it.
+    h.cx.simulate_mouse_move(point(px(x + w / 2.0 + 20.0), px(y + ph / 2.0)), None, Modifiers::none());
+    assert!(h.loupe_done());
+    let before = h.read(|r| r.loupe.as_ref().unwrap().shown.as_ref().unwrap().0.id);
+    h.keys("right");
+    h.update(|r, cx| r.tick(cx));
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    h.update(|r, cx| r.tick(cx));
+    assert!(h.loupe_done(), "still up on the next picture");
+    assert_ne!(h.read(|r| r.loupe.as_ref().unwrap().shown.as_ref().unwrap().0.id), before);
+    press(&mut h, false);
+    assert!(h.read(|r| r.loupe.is_none()), "gone with the key");
+    press(&mut h, true);
+    assert!(h.loupe_done());
+    h.keys("escape");
+    assert!(h.read(|r| r.loupe.is_none()), "not over the library");
+}
+
 /// A video whose name ends in a bare `_360` or `_180` opens looked around
 /// in only when it has the shape of a VR video (#309): an ordinary 360p one
 /// was bent. Paused or not, the frame after the first shows it so.

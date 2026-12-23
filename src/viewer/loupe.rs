@@ -1,0 +1,482 @@
+//! The magnifier: while the right button or X is held over a picture or a
+//! page, a box around the pointer shows it larger. What it shows is decoded
+//! again for its size, so small lettering comes out sharp and a PDF page is
+//! drawn anew instead of its pixels blown up.
+
+use std::sync::Arc;
+
+use gpui::{Context, RenderImage};
+
+use super::decode::decode_pages_zoomed;
+use crate::app::{Rosier, Screen};
+use crate::media::Entry;
+use crate::pixels::Bgra;
+use crate::render_images::{clear_image, swap_image, to_render_image};
+use crate::thumb;
+
+/// Its share of the pane's width, and the least and most that makes in
+/// layout pixels: about a speech bubble on a page fitted to the window,
+/// whether that is a quarter of a small one or a 4K screen.
+const SHARE: f32 = 0.32;
+const WIDTHS: (f32, f32) = (360.0, 900.0);
+/// Its height, as a share of its width.
+const TALL: f32 = 2.0 / 3.0;
+/// The least it stays from the pane's edges.
+const INSET: f32 = 12.0;
+/// How much larger it shows what is under it: at first, one notch of the
+/// wheel, and the ends.
+pub(crate) const FIRST_ZOOM: f32 = 2.0;
+const NOTCH: f32 = 1.25;
+const ZOOMS: (f32, f32) = (1.25, 8.0);
+
+/// A place in a pane: x, y, width and height in layout pixels.
+type Rect = (f32, f32, f32, f32);
+/// The same in a picture, in pixels.
+type Pixels = (u32, u32, u32, u32);
+
+/// What holds the magnifier up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HeldBy {
+    Button,
+    Key,
+}
+
+/// The magnifier while it is up.
+pub(crate) struct Loupe {
+    pub(crate) pane: usize,
+    held_by: HeldBy,
+    /// The pointer, from the pane's corner.
+    at: (f32, f32),
+    /// What it last cut and where that goes in the pane. The box moves with
+    /// it, so a slow cut never shows the wrong place.
+    pub(crate) shown: Option<(Arc<RenderImage>, Rect)>,
+    /// The pictures and pages under it, decoded for its size.
+    sources: Vec<Source>,
+    /// The one being decoded.
+    loading: Option<String>,
+    /// What the cut on screen, or the one under way, was made for.
+    cut_for: Option<Wanted>,
+    busy: bool,
+    again: bool,
+}
+
+#[cfg(test)]
+impl Loupe {
+    /// The long side of each picture read for it.
+    pub(crate) fn source_sizes(&self) -> Vec<i32> {
+        let long = |i: &Arc<RenderImage>| i32::from(i.size(0).width).max(i32::from(i.size(0).height));
+        self.sources.iter().filter_map(|s| s.image.as_ref().map(long)).collect()
+    }
+}
+
+/// A picture, or the pages of a view joined, decoded for the magnifier.
+struct Source {
+    name: String,
+    /// The long side it was asked at.
+    long: u32,
+    /// None when it could not be read again: what the pane drew is used.
+    image: Option<Arc<RenderImage>>,
+    /// Smaller than asked: all the file has.
+    whole: bool,
+}
+
+/// One picture the pane draws: where, what of, and how to read it again.
+struct Part {
+    rect: Rect,
+    drawn: Option<Arc<RenderImage>>,
+    from: From,
+}
+
+enum From {
+    File(Box<Entry>),
+    View { pages: Vec<Entry>, rtl: bool, crop: bool },
+}
+
+impl From {
+    /// Names what is read, as it is shown: turned by the user, cut.
+    fn name(&self) -> String {
+        let file = |e: &Entry| format!("{:?} {}", e.path, crate::turn::of(&e.path));
+        match self {
+            From::File(e) => file(e),
+            From::View { pages, rtl, crop } => {
+                format!("{rtl} {crop} {}", pages.iter().map(file).collect::<Vec<_>>().join(" "))
+            }
+        }
+    }
+
+    /// How many pages share the width.
+    fn across(&self) -> f32 {
+        match self {
+            From::File(_) => 1.0,
+            From::View { pages, .. } => pages.len().max(1) as f32,
+        }
+    }
+
+    fn read(&self, long: u32) -> anyhow::Result<Arc<RenderImage>> {
+        match self {
+            From::File(e) => to_render_image(thumb::decode_zoomed(e, long)?.image)
+                .ok_or_else(|| anyhow::anyhow!("cannot draw the picture")),
+            From::View { pages, rtl, crop } => Ok(decode_pages_zoomed(pages, *rtl, long, *crop)?.image),
+        }
+    }
+}
+
+/// A cut to make: the pictures (by address) with their places, the part of
+/// the pane it shows and its size in screen pixels.
+#[derive(Clone, PartialEq, Debug)]
+struct Wanted {
+    pieces: Vec<(usize, Rect)>,
+    area: Rect,
+    size: (u32, u32),
+}
+
+/// Where the magnifier goes in a `w`x`h` pane with the pointer `at`: around
+/// it, but inside the pane.
+fn place(at: (f32, f32), w: f32, h: f32) -> Rect {
+    let wide = (w * SHARE).clamp(WIDTHS.0, WIDTHS.1).round();
+    let bw = wide.min(w - 2.0 * INSET).max(1.0);
+    let bh = (wide * TALL).round().min(h - 2.0 * INSET).max(1.0);
+    let along = |at: f32, b: f32, len: f32| (at - b / 2.0).min(len - INSET - b).max(INSET.min((len - b) / 2.0));
+    (along(at.0, bw, w), along(at.1, bh, h), bw, bh)
+}
+
+/// The part of the pane the magnifier at `b` shows `zoom` times as large.
+/// The point under the pointer stays under it, also where the box is held
+/// back by the pane's edge, so the corners of a page can be reached.
+fn area(b: Rect, at: (f32, f32), zoom: f32) -> Rect {
+    (at.0 - (at.0 - b.0) / zoom, at.1 - (at.1 - b.1) / zoom, b.2 / zoom, b.3 / zoom)
+}
+
+/// What of a picture at `rect` lies in `area`: as fractions of the picture
+/// [x0, y0, x1, y1], and where that goes in a box of `size` pixels (x, y,
+/// width, height). None when none of it does.
+fn piece(rect: Rect, area: Rect, size: (u32, u32)) -> Option<([f32; 4], Pixels)> {
+    let (x0, x1) = (rect.0.max(area.0), (rect.0 + rect.2).min(area.0 + area.2));
+    let (y0, y1) = (rect.1.max(area.1), (rect.1 + rect.3).min(area.1 + area.3));
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let frac = |v: f32, from: f32, len: f32| ((v - from) / len).clamp(0.0, 1.0);
+    let n = [frac(x0, rect.0, rect.2), frac(y0, rect.1, rect.3), frac(x1, rect.0, rect.2), frac(y1, rect.1, rect.3)];
+    // Both ends are rounded, so two pages side by side leave no gap.
+    let px = |v: f32, from: f32, len: f32, of: u32| ((v - from) / len * of as f32).round().clamp(0.0, of as f32) as u32;
+    let (l, r) = (px(x0, area.0, area.2, size.0), px(x1, area.0, area.2, size.0));
+    let (t, b) = (px(y0, area.1, area.3, size.1), px(y1, area.1, area.3, size.1));
+    (r > l && b > t && n[2] > n[0] && n[3] > n[1]).then_some((n, (l, t, r - l, b - t)))
+}
+
+/// Draws what `area` holds of `pieces` into a picture of `size`. Outside
+/// them it is black, as the pane is.
+fn draw(pieces: &[(Arc<RenderImage>, Rect)], area: Rect, size: (u32, u32)) -> Bgra {
+    let mut out =
+        Bgra { width: size.0, height: size.1, pixels: [0, 0, 0, 255].repeat(size.0 as usize * size.1 as usize) };
+    for (image, rect) in pieces {
+        let Some((n, (x, y, w, h))) = piece(*rect, area, size) else { continue };
+        let of = image.size(0);
+        let of = (i32::from(of.width) as u32, i32::from(of.height) as u32);
+        let Some(Ok(cut)) = image.as_bytes(0).map(|b| crate::resize::cut_from(of, b, n, (w, h), false)) else {
+            continue;
+        };
+        let row = w as usize * 4;
+        for line in 0..h as usize {
+            let to = ((y as usize + line) * size.0 as usize + x as usize) * 4;
+            out.pixels[to..to + row].copy_from_slice(&cut.pixels[line * row..(line + 1) * row]);
+        }
+    }
+    out
+}
+
+impl Rosier {
+    /// Puts the magnifier up in pane `ix` with the pointer `at` (from the
+    /// pane's corner), if it shows a still picture or pages.
+    pub(crate) fn loupe_up(&mut self, ix: usize, at: (f32, f32), held_by: HeldBy, cx: &mut Context<Self>) {
+        if self.loupe.is_some() || self.screen != Screen::Split || self.dialog_open() || self.menu_open() {
+            return;
+        }
+        if self.loupe_parts(ix).is_empty() {
+            return;
+        }
+        self.loupe = Some(Loupe {
+            pane: ix,
+            held_by,
+            at,
+            shown: None,
+            sources: Vec::new(),
+            loading: None,
+            cut_for: None,
+            busy: false,
+            again: false,
+        });
+        self.update_loupe(cx);
+        cx.notify();
+    }
+
+    /// As `loupe_up`, in the pane under `at` (window coordinates).
+    pub(crate) fn loupe_at(&mut self, at: gpui::Point<gpui::Pixels>, held_by: HeldBy, cx: &mut Context<Self>) {
+        let (x, y) = (f32::from(at.x), f32::from(at.y) - self.titlebar_h);
+        let inside = |r: Rect| (r.0..r.0 + r.2).contains(&x) && (r.1..r.1 + r.3).contains(&y);
+        if let Some(ix) = self.panes.iter().position(|p| inside(p.rect)) {
+            let (px, py, ..) = self.panes[ix].rect;
+            self.loupe_up(ix, (x - px, y - py), held_by, cx);
+        }
+    }
+
+    /// Takes the magnifier `held_by` holds up away.
+    pub(crate) fn loupe_down(&mut self, held_by: HeldBy, cx: &mut Context<Self>) {
+        if self.loupe.as_ref().is_some_and(|l| l.held_by == held_by) {
+            self.close_loupe(cx);
+        }
+    }
+
+    pub(crate) fn close_loupe(&mut self, cx: &mut Context<Self>) {
+        if let Some(loupe) = self.loupe.take() {
+            clear_image(loupe.shown.map(|s| s.0), cx);
+            // The controls stay away until the pointer moves on its own.
+            cx.notify();
+        }
+    }
+
+    /// The pointer moved to `at`, in window coordinates.
+    pub(crate) fn loupe_moved(&mut self, at: gpui::Point<gpui::Pixels>, button: bool, cx: &mut Context<Self>) {
+        let top = self.titlebar_h;
+        let Some(loupe) = self.loupe.as_mut() else { return };
+        // The button was let go where the window did not hear of it.
+        if loupe.held_by == HeldBy::Button && !button {
+            self.close_loupe(cx);
+            return;
+        }
+        let Some((x, y, w, h)) = self.panes.get(loupe.pane).map(|p| p.rect) else { return };
+        let at = (f32::from(at.x) - x, f32::from(at.y) - top - y);
+        loupe.at = (at.0.clamp(0.0, w), at.1.clamp(0.0, h));
+        self.update_loupe(cx);
+    }
+
+    /// The wheel turned `notches` over the magnifier: larger away from the
+    /// user, smaller towards them. Returns whether it is up.
+    pub(crate) fn loupe_wheel(&mut self, delta: &gpui::ScrollDelta, cx: &mut Context<Self>) -> bool {
+        let Some(ix) = self.loupe.as_ref().map(|l| l.pane) else { return false };
+        let n = crate::ui_split::notches(&mut self.wheel_rest, delta);
+        if n != 0 {
+            self.loupe_zoom = (self.loupe_zoom * NOTCH.powi(n)).clamp(ZOOMS.0, ZOOMS.1);
+            let text = format!("{}×", (self.loupe_zoom * 10.0).round() / 10.0);
+            self.note_key(ix, text, cx);
+            self.update_loupe(cx);
+            cx.notify();
+        }
+        true
+    }
+
+    /// The still pictures pane `ix` draws. None for a video, an animation,
+    /// a view looked around in and a pane with nothing to show.
+    fn loupe_parts(&self, ix: usize) -> Vec<Part> {
+        let Some(p) = self.panes.get(ix) else { return Vec::new() };
+        if p.video.is_some() || p.sphere.is_some() || p.error.is_some() || p.source.is_none() {
+            return Vec::new();
+        }
+        if let Some((_, pages)) = self.strip_pages(ix) {
+            let images = pages.into_iter().filter_map(|(rect, k)| {
+                let e = self.strip_entry(ix, k)?;
+                let drawn = p.strip.iter().find(|s| s.path == e.path).map(|s| s.image.clone());
+                Some(Part { rect, drawn, from: From::File(Box::new(e)) })
+            });
+            return images.collect();
+        }
+        let Some(frame) = p.frame.as_ref().filter(|f| f.frame_count() == 1 && p.on_screen()) else {
+            return Vec::new();
+        };
+        let from = match self.book_view(ix) {
+            Some((pages, rtl)) => From::View { pages, rtl, crop: self.crop_margins },
+            None => {
+                let Some(e) = p.current().and_then(|i| self.lib.entries.get(i)) else { return Vec::new() };
+                From::File(Box::new(e.clone()))
+            }
+        };
+        let of = frame.size(0);
+        let fit = p.base(i32::from(of.width) as f32, i32::from(of.height) as f32);
+        let rect = crate::pane::zoomed(fit, p.rect.2, p.rect.3, p.zoom, p.pan);
+        vec![Part { rect, drawn: Some(frame.clone()), from }]
+    }
+
+    /// Cuts what the magnifier shows now, if that changed, and decodes what
+    /// lies under it for its size. Until that is done, it shows what the
+    /// pane drew, enlarged.
+    pub(crate) fn update_loupe(&mut self, cx: &mut Context<Self>) {
+        let Some(loupe) = &self.loupe else { return };
+        let parts = self.loupe_parts(loupe.pane);
+        if parts.is_empty() || self.screen != Screen::Split {
+            self.close_loupe(cx);
+            return;
+        }
+        let p = &self.panes[loupe.pane];
+        let (_, _, w, h) = p.rect;
+        let scale = p.px_size.0 as f32 / w.max(1.0);
+        let zoom = self.loupe_zoom;
+        let b = place(loupe.at, w, h);
+        let area = area(b, loupe.at, zoom);
+        let size = (((b.2 * scale).round() as u32).max(1), ((b.3 * scale).round() as u32).max(1));
+        let Some(loupe) = self.loupe.as_mut() else { return };
+        let mut pieces = Vec::new();
+        let mut read = None;
+        let mut names = Vec::new();
+        for part in parts {
+            let name = part.from.name();
+            names.push(name.clone());
+            if piece(part.rect, area, size).is_none() {
+                continue;
+            }
+            let (_, _, pw, ph) = part.rect;
+            let need = (ph.max(pw / part.from.across()) * scale * zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
+            let have = loupe.sources.iter().find(|s| s.name == name);
+            if have.is_none_or(|s| !s.whole && s.long < need) && read.is_none() {
+                // A little more, so turning the wheel up does not read it
+                // again at every notch.
+                read = Some((name, (need + need / 4).min(crate::pane::WHOLE_MAX), part.from));
+            }
+            if let Some(image) = have.and_then(|s| s.image.clone()).or(part.drawn) {
+                pieces.push((image, part.rect));
+            }
+        }
+        loupe.sources.retain(|s| names.contains(&s.name));
+        if let Some((name, long, from)) = read.filter(|_| loupe.loading.is_none()) {
+            loupe.loading = Some(name.clone());
+            cx.spawn(async move |this, cx| {
+                let res = cx.background_executor().spawn(async move { from.read(long) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    // Let go meanwhile, or up again for another picture.
+                    let Some(loupe) = this.loupe.as_mut().filter(|l| l.loading.as_ref() == Some(&name)) else { return };
+                    loupe.loading = None;
+                    let image = res.ok();
+                    let whole = image.as_ref().is_none_or(|i| {
+                        let of = i.size(0);
+                        (i32::from(of.width).max(i32::from(of.height)) as u32) < long
+                    });
+                    loupe.sources.retain(|s| s.name != name);
+                    loupe.sources.push(Source { name, long, image, whole });
+                    this.update_loupe(cx);
+                });
+            })
+            .detach();
+        }
+        let wanted = Wanted { pieces: pieces.iter().map(|(i, r)| (Arc::as_ptr(i) as usize, *r)).collect(), area, size };
+        if loupe.cut_for.as_ref() == Some(&wanted) {
+            return;
+        }
+        if loupe.busy {
+            loupe.again = true;
+            return;
+        }
+        loupe.busy = true;
+        loupe.cut_for = Some(wanted.clone());
+        cx.spawn(async move |this, cx| {
+            let image = cx.background_executor().spawn(async move { to_render_image(draw(&pieces, area, size)) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(loupe) = this.loupe.as_mut().filter(|l| l.cut_for.as_ref() == Some(&wanted)) else {
+                    clear_image(image, cx);
+                    return;
+                };
+                loupe.busy = false;
+                if let Some(image) = image {
+                    let mut slot = loupe.shown.take().map(|s| s.0);
+                    swap_image(&mut slot, image, cx);
+                    loupe.shown = slot.map(|i| (i, b));
+                }
+                if std::mem::take(&mut loupe.again) {
+                    this.update_loupe(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Whether the magnifier still has something to read or draw.
+    #[cfg(any(test, feature = "devtools"))]
+    pub(crate) fn loupe_busy(&self) -> bool {
+        self.loupe.as_ref().is_some_and(|l| l.busy || l.again || l.loading.is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_stays_around_the_pointer_and_inside_the_pane() {
+        assert_eq!(place((750.0, 500.0), 1500.0, 1000.0), (510.0, 340.0, 480.0, 320.0));
+        assert_eq!(place((0.0, 0.0), 1500.0, 1000.0), (12.0, 12.0, 480.0, 320.0));
+        assert_eq!(place((1500.0, 1000.0), 1500.0, 1000.0), (1008.0, 668.0, 480.0, 320.0));
+        // It grows with the pane, within limits.
+        let size = |w, h| (place((0.0, 0.0), w, h).2, place((0.0, 0.0), w, h).3);
+        assert_eq!((size(640.0, 400.0), size(3840.0, 2160.0)), ((360.0, 240.0), (900.0, 600.0)));
+        // A small pane: as large as it has room for.
+        assert_eq!(place((10.0, 190.0), 300.0, 200.0), (12.0, 12.0, 276.0, 176.0));
+        let tiny = place((5.0, 5.0), 10.0, 10.0);
+        assert!(tiny.2 >= 1.0 && tiny.0 >= 0.0 && tiny.0 + tiny.2 <= 10.0, "{tiny:?}");
+    }
+
+    #[test]
+    fn the_point_under_the_pointer_stays_under_it() {
+        for at in [(800.0, 500.0), (0.0, 0.0), (1590.0, 3.0), (1600.0, 1000.0)] {
+            for zoom in [1.25, 2.0, 8.0] {
+                let b = place(at, 1600.0, 1000.0);
+                let a = area(b, at, zoom);
+                assert_eq!((a.2 * zoom, a.3 * zoom), (b.2, b.3));
+                let shown = ((at.0 - a.0) * zoom + b.0, (at.1 - a.1) * zoom + b.1);
+                assert!((shown.0 - at.0).abs() < 1e-2 && (shown.1 - at.1).abs() < 1e-2, "{at:?} at {zoom}: {shown:?}");
+            }
+        }
+        // So the page's very corner shows with the pointer on it.
+        let a = area(place((0.0, 0.0), 1600.0, 1000.0), (0.0, 0.0), 2.0);
+        assert!(a.0 > 0.0 && a.0 <= INSET);
+    }
+
+    #[test]
+    fn a_picture_is_cut_where_the_box_covers_it() {
+        let size = (100, 100);
+        // The left half of the box is over the right end of the picture.
+        let got = piece((0.0, 0.0, 200.0, 100.0), (150.0, 0.0, 100.0, 100.0), size);
+        assert_eq!(got, Some(([0.75, 0.0, 1.0, 1.0], (0, 0, 50, 100))));
+        assert_eq!(piece((0.0, 0.0, 200.0, 100.0), (200.0, 0.0, 100.0, 100.0), size), None);
+        assert_eq!(piece((0.0, 0.0, 200.0, 100.0), (0.0, 100.0, 100.0, 100.0), size), None);
+        // Two pages meeting between pixels leave none out and none twice.
+        let area = (0.0, 0.0, 33.0, 10.0);
+        let (_, a) = piece((0.0, 0.0, 10.1, 10.0), area, size).unwrap();
+        let (_, b) = piece((10.1, 0.0, 30.0, 10.0), area, size).unwrap();
+        assert_eq!((a.0, a.0 + a.2, b.0 + b.2), (0, b.0, 100));
+    }
+
+    #[test]
+    fn pages_side_by_side_are_drawn_on_black() {
+        let page = |v: u8| {
+            let pixels = [v, v, v, 255].repeat(4);
+            to_render_image(Bgra { width: 2, height: 2, pixels }).unwrap()
+        };
+        let pieces = [(page(10), (0.0, 0.0, 10.0, 10.0)), (page(200), (10.0, 0.0, 10.0, 10.0))];
+        let b = draw(&pieces, (5.0, -5.0, 10.0, 10.0), (10, 10));
+        let at = |x: usize, y: usize| b.pixels[(y * 10 + x) * 4..(y * 10 + x) * 4 + 4].to_vec();
+        assert_eq!(at(2, 2), [0, 0, 0, 255], "above the pages");
+        assert_eq!(at(2, 7), [10, 10, 10, 255]);
+        assert_eq!(at(7, 7), [200, 200, 200, 255]);
+    }
+
+    /// How long the reading and one cut take, on the file in LOUPE_BENCH.
+    #[test]
+    #[ignore = "a measurement"]
+    fn bench_reading_and_cutting() {
+        let path = std::path::PathBuf::from(std::env::var_os("LOUPE_BENCH").unwrap());
+        let e = crate::media::entry(path.clone(), || path.metadata().ok()).unwrap();
+        for long in [2700, 5400] {
+            let from = From::File(Box::new(e.clone()));
+            let t = std::time::Instant::now();
+            let image = from.read(long).unwrap();
+            let read = t.elapsed();
+            let size = image.size(0);
+            let rect = (0.0, 0.0, 1000.0, 1000.0 * i32::from(size.height) as f32 / i32::from(size.width) as f32);
+            let t = std::time::Instant::now();
+            for k in 0..20 {
+                draw(&[(image.clone(), rect)], (100.0 + k as f32, 100.0, 307.0, 205.0), (614, 410));
+            }
+            println!("{long}: {size:?} read {read:?}, one cut {:?}", t.elapsed() / 20);
+        }
+    }
+}

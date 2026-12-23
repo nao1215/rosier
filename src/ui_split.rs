@@ -741,7 +741,7 @@ impl Rosier {
 
     fn render_pane(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         // Idle over playing media: hide the pointer with the controls.
-        if self.hover_pane == Some(ix) && !self.controls_visible(ix) {
+        if self.hover_pane == Some(ix) && !self.controls_visible(ix) && self.loupe.is_none() {
             crate::pointer::hide(cx);
         }
         let pane = &self.panes[ix];
@@ -763,6 +763,7 @@ impl Rosier {
             .overflow_hidden()
             .bg(gpui::black())
             .when(pane.can_pan(), |d| d.cursor_grab())
+            .when(self.loupe.is_some(), |d| d.cursor(gpui::CursorStyle::Crosshair))
             .when(self.split() > 1, |d| d.border_1().border_color(theme::stage()))
             .on_mouse_down(
                 MouseButton::Left,
@@ -771,6 +772,16 @@ impl Rosier {
                         this.set_focus(ix);
                         cx.notify();
                     }
+                }),
+            )
+            // Held, the right button magnifies what is under the pointer.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    if ix < this.panes.len() && this.focused != ix {
+                        this.set_focus(ix);
+                    }
+                    this.loupe_at(ev.position, crate::viewer::loupe::HeldBy::Button, cx);
                 }),
             )
             .on_click(cx.listener(|_, ev: &gpui::ClickEvent, window, cx| {
@@ -787,6 +798,9 @@ impl Rosier {
             .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
                 // Drawn before the panes were made fewer.
                 if ix >= this.panes.len() {
+                    return;
+                }
+                if this.loupe_wheel(&ev.delta, cx) {
                     return;
                 }
                 if this.focused != ix {
@@ -967,6 +981,10 @@ impl Rosier {
                 None => div().text_color(theme::text_faint()).child(t("pane.loading")),
             };
             root = root.child(div().absolute().size_full().flex().items_center().justify_center().child(body));
+        }
+
+        if let Some((image, b)) = self.loupe.as_ref().filter(|l| l.pane == ix).and_then(|l| l.shown.as_ref()) {
+            root = root.child(magnifier(image, *b));
         }
 
         // Where a step by hand landed, for a moment: below the top bar, so
@@ -1168,6 +1186,36 @@ impl Rosier {
         }
         (layers, false)
     }
+}
+
+/// The magnifier: `image` in a frame, with a shadow on the page under it.
+fn magnifier(image: &std::sync::Arc<gpui::RenderImage>, (x, y, w, h): (f32, f32, f32, f32)) -> gpui::Div {
+    let round = px(theme::R_PANEL);
+    div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(w))
+        .h(px(h))
+        .rounded(round)
+        .shadow(vec![gpui::BoxShadow {
+            color: gpui::hsla(0.0, 0.0, 0.0, 0.6),
+            offset: gpui::point(px(0.0), px(10.0)),
+            blur_radius: px(36.0),
+            spread_radius: px(0.0),
+            inset: false,
+        }])
+        .child(img(image.clone()).absolute().top_0().left_0().size_full().rounded(round))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .rounded(round)
+                .border_1()
+                .border_color(gpui::rgba(0xffffffb0)),
+        )
 }
 
 fn focus_ring() -> gpui::Div {

@@ -131,6 +131,7 @@ help-bookmark = Marcar a página
 help-turn = Girar a imagem (Shift: voltar)
 help-private = Modo privado: sem histórico
 help-zoomreset = Ajustar ao painel ou tamanho real
+help-magnify = Lupa enquanto pressionada (ou o botão direito)
 help-lockview = Manter o zoom na próxima imagem
 help-info = Dados do arquivo (Exif)
 help-clipping = Mostrar realces e sombras estourados

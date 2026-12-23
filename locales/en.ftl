@@ -131,6 +131,7 @@ help-bookmark = Bookmark the page
 help-turn = Turn the picture (Shift: back)
 help-private = Private mode: keep no history
 help-zoomreset = Fit to pane or actual size
+help-magnify = Magnifier while held (or the right button)
 help-lockview = Keep zoom for the next picture
 help-info = File details (Exif)
 help-clipping = Show clipped highlights and shadows

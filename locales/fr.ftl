@@ -131,6 +131,7 @@ help-bookmark = Marquer la page
 help-turn = Faire pivoter l’image (Maj : retour)
 help-private = Mode privé : aucun historique
 help-zoomreset = Ajuster au volet ou taille réelle
+help-magnify = Loupe tant que la touche est enfoncée (ou le bouton droit)
 help-lockview = Garder le zoom pour l'image suivante
 help-info = Infos du fichier (Exif)
 help-clipping = Montrer les hautes lumières et ombres écrêtées

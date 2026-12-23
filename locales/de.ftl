@@ -131,6 +131,7 @@ help-bookmark = Lesezeichen setzen
 help-turn = Bild drehen (Umschalt: zurück)
 help-private = Privater Modus: kein Verlauf
 help-zoomreset = An Bereich anpassen oder Originalgröße
+help-magnify = Lupe, solange gedrückt (oder rechte Maustaste)
 help-lockview = Zoom für das nächste Bild behalten
 help-info = Dateiinfos (Exif)
 help-clipping = Beschnittene Lichter und Schatten zeigen

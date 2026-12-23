@@ -4,6 +4,7 @@
 //! pane's picture live here; the library, sessions and input stay in app.rs.
 
 mod decode;
+pub(crate) mod loupe;
 
 use decode::{decode_pages, decode_pages_zoomed, decode_ready};
 
@@ -1985,6 +1986,8 @@ impl Rosier {
 /// A page of a column on screen: its left, top, width and height, and its
 /// picture once decoded.
 pub(crate) type StripShown = (f32, f32, f32, f32, Option<Arc<RenderImage>>);
+/// The place of a page of the column (x, y, width, height) and its number.
+type StripPage = ((f32, f32, f32, f32), usize);
 
 /// Vertical scroll: the pages of a book one under another (strip.rs), or
 /// in a spread two side by side in each row, the cover alone.
@@ -2121,6 +2124,18 @@ impl Rosier {
     /// The pages pane `ix` shows in its column: where each sits, how big,
     /// and the picture once decoded; and the column's width.
     pub(crate) fn strip_visible(&self, ix: usize) -> Option<(f32, Vec<StripShown>)> {
+        let (cw, pages) = self.strip_pages(ix)?;
+        let strip = &self.panes[ix].strip;
+        let image = |k| {
+            let e = self.strip_entry(ix, k)?;
+            strip.iter().find(|s| s.path == e.path).map(|s| s.image.clone())
+        };
+        Some((cw, pages.into_iter().map(|((x, y, w, h), k)| (x, y, w, h, image(k))).collect()))
+    }
+
+    /// Where the pages of the column in pane `ix` are now, with their
+    /// numbers, and the column's width.
+    fn strip_pages(&self, ix: usize) -> Option<(f32, Vec<StripPage>)> {
         let (rows, row, cw, pw) = self.strip_rows(ix)?;
         let (_, n) = self.strip_at(ix)?;
         let p = &self.panes[ix];
@@ -2135,12 +2150,8 @@ impl Rosier {
             let row_w: f32 = in_row.iter().map(|&k| self.strip_width(ix, k, pw)).sum();
             let mut x = (w - row_w) / 2.0;
             for k in in_row {
-                let image = self
-                    .strip_entry(ix, k)
-                    .and_then(|e| p.strip.iter().find(|s| s.path == e.path))
-                    .map(|s| s.image.clone());
                 let kw = self.strip_width(ix, k, pw);
-                pages.push((x, y, kw, self.strip_height(ix, k, kw), image));
+                pages.push(((x, y, kw, self.strip_height(ix, k, kw)), k));
                 x += kw;
             }
         }

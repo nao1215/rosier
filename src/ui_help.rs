@@ -38,6 +38,7 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["Wheel"], "help.prevnext"),
     (&["Ctrl", "Wheel"], "help.zoom"),
     (&["0"], "help.zoomreset"),
+    (&["X"], "help.magnify"),
     (&["Z"], "help.lockview"),
     (&["Ctrl", "R"], "help.turn"),
     (&["Ctrl", "Shift", "N"], "help.private"),
@@ -78,7 +79,7 @@ type Rows = Vec<Row>;
 /// The player's rows that only pictures and books use: a video takes these
 /// keys for chapters and volume, has no first or last, and does not zoom.
 fn picture_only(row: &Row) -> bool {
-    matches!(row.1, "help.firstlast" | "help.scroll" | "help.zoom" | "help.zoomreset")
+    matches!(row.1, "help.firstlast" | "help.scroll" | "help.zoom" | "help.zoomreset" | "help.magnify")
         || (row.1 == "help.prevnext" && row.0 == ["PgUp", "PgDn"])
 }
 
