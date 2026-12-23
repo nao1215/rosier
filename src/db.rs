@@ -1042,12 +1042,17 @@ pub fn set_excluded(conn: &Connection, path: &Path, hidden: bool) -> Result<()> 
 
 /// Forgets a source, its files (and their playlist entries) and the colors
 /// of its folders. The folder on disk is untouched.
-pub fn remove_source(conn: &Connection, id: i64) -> Result<()> {
+/// Returns the ids of the files that went with it, missing ones too. SQLite
+/// gives them to the next files that come in.
+pub fn remove_source(conn: &Connection, id: i64) -> Result<HashSet<i64>> {
     let path = conn.query_row("SELECT path FROM source WHERE id = ?1", [id], |r| r.get(0)).optional()?;
-    match path {
-        Some(path) => forget_source(conn, &blob_path(path)),
-        None => Ok(()),
-    }
+    let Some(path) = path else { return Ok(HashSet::new()) };
+    let ids = conn
+        .prepare("SELECT id FROM item WHERE source_id = ?1")?
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    forget_source(conn, &blob_path(path))?;
+    Ok(ids)
 }
 
 /// Marks the source at `path` as added in private mode (`on`), or as the
@@ -1919,6 +1924,31 @@ mod tests {
         assert_eq!(c.query_row("SELECT mtime_ns FROM item", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
         drop(c);
         open(&path).expect("opens again once migrated");
+    }
+
+    #[test]
+    fn removing_a_source_tells_the_ids_that_went() {
+        let dir = std::env::temp_dir().join(format!("rosier-removed-ids-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for f in ["a/1.jpg", "a/2.jpg", "b/1.jpg"] {
+            std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        let mut c = open(&dir.join("t.db")).unwrap();
+        for d in ["a", "b"] {
+            add_source(&c, &dir.join(d)).unwrap();
+        }
+        let all = sources(&c).unwrap();
+        for s in &all {
+            sync_source(&mut c, s).unwrap();
+        }
+        let a = all.into_iter().find(|s| s.path.ends_with("a")).unwrap();
+        // One gone from disk still has its row, and its id.
+        std::fs::remove_file(dir.join("a/2.jpg")).unwrap();
+        sync_source(&mut c, &a).unwrap();
+        assert_eq!(remove_source(&c, a.id).unwrap().len(), 2);
+        assert!(remove_source(&c, a.id).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

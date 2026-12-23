@@ -1107,15 +1107,17 @@ impl Rosier {
 
     /// Forgets a source folder (the files on disk are untouched).
     pub(crate) fn remove_source(&mut self, id: i64, cx: &mut Context<Self>) {
-        if let Some(path) = self.lib.sources.iter().find(|s| s.id == id).map(|s| s.path.clone()) {
-            if matches!(&self.scope, Scope::Folder(p) if p.starts_with(&path)) {
-                self.scope = Scope::All;
-            }
-            let stays = self.lib.source_removed(&path);
-            self.watch_unsaved.retain(|id, _| stays(id));
-            self.heat_unsaved.retain(stays);
+        if let Some(src) = self.lib.sources.iter().find(|s| s.id == id)
+            && matches!(&self.scope, Scope::Folder(p) if p.starts_with(&src.path))
+        {
+            self.scope = Scope::All;
         }
-        self.change_db(move |conn| db::remove_source(conn, id), cx);
+        let gone = |this: &mut Self, ids: HashSet<i64>| {
+            this.lib.source_removed(&ids);
+            this.watch_unsaved.retain(|id, _| !ids.contains(id));
+            this.heat_unsaved.retain(|id| !ids.contains(id));
+        };
+        self.change_db(move |conn| db::remove_source(conn, id), gone, cx);
     }
 
     /// Whether pane `ix` shows its current item, so stars and favorites given

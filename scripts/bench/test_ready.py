@@ -1,4 +1,4 @@
-import os, subprocess, sys, tempfile, unittest
+import os, subprocess, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ready
@@ -30,15 +30,31 @@ class Ready(unittest.TestCase):
                 self.assertEqual(len(wrong), 1)
                 self.assertIn(said, wrong[0])
 
-    def test_only_programs_not_started_here_count(self):
-        before = {1: (0, "init", 5.0), 10: (1, "bench", 1.0), 20: (1, "render", 3.0)}
-        after = {1: (0, "init", 5.0), 10: (1, "bench", 2.0), 11: (10, "viewer", 4.0), 12: (11, "helper", 4.0),
-                 20: (1, "render", 5.5), 21: (20, "render", 1.0)}
-        self.assertEqual(ready.others(before, after, 10), [(2.5, "render"), (1.0, "render")])
+    def test_the_tree_holds_all_that_was_started_here(self):
+        procs = {(1, 0): (0, "init", 5.0, 0.0), (10, 1): (1, "bench", 2.0, 1.5), (11, 2): (10, "viewer", 4.0, 0.5),
+                 (12, 3): (11, "helper", 3.0, 0.0), (20, 1): (1, "render", 9.0, 0.0)}
+        self.assertEqual(ready.tree(procs, 10), {(10, 1), (11, 2), (12, 3)})
+        self.assertEqual(ready.own(procs, 10), 11.0)
 
-    def test_a_process_id_used_again_does_not_count_backwards(self):
-        before = {20: (1, "old", 90.0)}
-        self.assertEqual(ready.others(before, {20: (1, "new", 1.0)}, 10), [])
+    def test_a_program_that_changed_its_name_still_counts(self):
+        before = {(20, 7): (1, "sh", 1.0, 0.0), (21, 7): (1, "idle", 3.0, 0.0), (22, 1): (1, "old", 90.0, 0.0)}
+        after = {(20, 7): (1, "render", 3.0, 0.0), (21, 7): (1, "idle", 3.0, 0.0), (22, 9): (1, "new", 1.0, 0.0)}
+        self.assertEqual(ready.largest(before, after, 10), ["render", "new"])
+
+    def test_a_name_cut_inside_a_character_is_read(self):
+        with tempfile.TemporaryDirectory() as proc:
+            os.mkdir(f"{proc}/7")
+            with open(f"{proc}/7/stat", "wb") as f:
+                f.write(b"7 (a" + "あああああ".encode()[:14] + b") S 1 " + b"0 " * 9 + b"100 50 200 100 0 0 0 0 42 0")
+            (key, (parent, _, cpu, waited)), = ready.processes(proc).items()
+            self.assertEqual((key, parent, cpu * ready.TICKS, waited * ready.TICKS), ((7, 42), 1, 150, 300))
+
+    def test_a_clock_that_cannot_be_read_is_not_a_low_one(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(f"{root}/devices/system/cpu/cpu0/cpufreq")
+            with open(f"{root}/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", "w") as f:
+                f.write("5000")
+            self.assertIsNone(ready.state(root)["clock_capped"])
 
     def test_the_state_is_read_from_the_system(self):
         with tempfile.TemporaryDirectory() as root:
@@ -61,19 +77,26 @@ class Ready(unittest.TestCase):
 
     def test_a_program_started_here_is_not_seen_as_another(self):
         spin = "import time\nt = time.monotonic()\nwhile time.monotonic() - t < 1: pass"
-        before = ready.processes()
+        start = ready.processes()
+        # One waited for, so gone at the end, and one still there.
+        subprocess.run([sys.executable, "-c", spin])
         p = subprocess.Popen([sys.executable, "-c", spin + "\ntime.sleep(5)"])
         try:
-            import time
             time.sleep(1.5)
-            after = ready.processes()
-            self.assertGreater(after[p.pid][2], 0.3)
-            mine = sum(u for u, _ in ready.others(before, after, os.getpid()))
-            all_of_it = sum(u for u, _ in ready.others(before, after, -1))
-            self.assertGreater(all_of_it - mine, 0.3)
+            now = ready.processes()
+            self.assertGreater(ready.own(now, os.getpid()) - ready.own(start, os.getpid()), 0.8)
         finally:
             p.kill()
             p.wait()
+
+    def test_an_orphan_of_a_killed_group_does_not_stay(self):
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import ctypes, os, signal, subprocess, time, ready\n"
+                "ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)\n"
+                "p = subprocess.Popen(['sh', '-c', 'sleep 60 & wait'], start_new_session=True)\n"
+                "time.sleep(0.3); os.killpg(p.pid, signal.SIGKILL); p.wait(); ready.reap(p.pid)\n"
+                "print(len(ready.tree(ready.processes(), os.getpid())))")
+        out = subprocess.run([sys.executable, "-c", code, os.path.dirname(ready.__file__)], capture_output=True, text=True)
+        self.assertEqual(out.stdout.strip(), "1", out.stderr)
 
 
 if __name__ == "__main__":

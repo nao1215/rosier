@@ -141,6 +141,7 @@ def run_once(cmd, path, xd, wenv, settle=2.0, limit=120.0, home=None):
     except ProcessLookupError:
         pass
     p.wait()
+    ready.reap(p.pid)
     time.sleep(0.5)
     if not keep:
         shutil.rmtree(home, ignore_errors=True)

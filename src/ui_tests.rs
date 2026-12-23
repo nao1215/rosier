@@ -5945,6 +5945,21 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
     }
 }
 
+/// A folder that could not be taken out keeps what is not saved yet.
+#[gpui::test]
+fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (source, item) = h.read(|r| (r.lib.sources[0].id, r.lib.entries[0].id));
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
+    h.update(|r, cx| {
+        r.watch_unsaved.insert(item, crate::db::Watch::default());
+        r.remove_source(source, cx);
+    });
+    assert!(h.wait_for(|r| r.sync_note.as_ref().map(|_| ())).is_some(), "the failure is said");
+    assert!(h.read(|r| r.watch_unsaved.contains_key(&item)));
+}
+
 /// A pane whose last file went shows none: the place it had in the list
 /// before is another file's by then.
 #[gpui::test]

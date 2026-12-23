@@ -68,10 +68,11 @@ def main():
             sys.exit(f"Stopped at {name}: other programs used {watch.cpus} CPUs meanwhile")
 
     def scan(name):
-        t0 = time.monotonic()
         with ready.Watch() as other:
+            t0 = time.monotonic()
             subprocess.run([binary, "scan"], env=env, stdout=subprocess.DEVNULL, check=True)
-        results[name] = {"seconds": round(time.monotonic() - t0, 2)}
+            took = time.monotonic() - t0
+        results[name] = {"seconds": round(took, 2)}
         undisturbed(name, other)
 
     subprocess.run([binary, "add", *folders], env=env, stdout=subprocess.DEVNULL, check=True)
@@ -92,6 +93,7 @@ def main():
             except ProcessLookupError:
                 pass
             p.wait()
+            ready.reap(p.pid)
         comp.kill()
 
     comp, xd, wenv = bench.start_compositor()
@@ -153,9 +155,9 @@ def main():
 
         watcher = threading.Thread(target=watch)
         watcher.start()
-        t0 = t0 or time.monotonic()
         try:
             with ready.Watch() as other:
+                t0 = t0 or time.monotonic()
                 seconds = (act() if act else None) or still(p, t0)
         finally:
             done.set()
