@@ -179,11 +179,12 @@ def reached(root="/sys", seconds=1.0):
         while time.monotonic() < until:
             for _ in range(200_000):
                 pass
-            clocks.append(int(read(f"{root}/devices/system/cpu/cpu{cpu}/cpufreq/scaling_cur_freq") or 0))
+            if now := read(f"{root}/devices/system/cpu/cpu{cpu}/cpufreq/scaling_cur_freq"):
+                clocks.append(int(now))
     finally:
         os.sched_setaffinity(0, allowed)
     # The middle one: it takes a moment to get there.
-    return round(sorted(clocks)[len(clocks) // 2] / int(top), 2)
+    return round(sorted(clocks)[len(clocks) // 2] / int(top), 2) if clocks else None
 
 
 def power_profile():

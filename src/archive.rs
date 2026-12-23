@@ -279,7 +279,10 @@ impl Archive {
             // is copied over and over.
             let size = src.seek(SeekFrom::End(0))?;
             src.rewind()?;
-            let mut data = Vec::with_capacity(size as usize + 1);
+            let mut data = Vec::new();
+            // A damaged book can say more than there is room for: it grows
+            // as it is read then.
+            let _ = data.try_reserve_exact(usize::try_from(size).unwrap_or(0));
             src.read_to_end(&mut data)?;
             data.drain(..at);
             let pdf = parse_pdf(data)?;

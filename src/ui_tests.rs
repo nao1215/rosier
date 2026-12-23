@@ -5968,8 +5968,8 @@ fn a_book_waits_only_for_the_sizes_it_shows_first(cx: &mut TestAppContext) {
     let src = library(&dir.0);
     let (tall, wide) = (png(40, 60, 1), png(60, 40, 2));
     comic(&src.join("a.cbz"), [&tall, &tall, &tall, &wide, &tall, &tall].map(|p| p.clone()).into_iter());
-    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
-    let i = h.read(|r| r.lib.find(&src.join("a.cbz")).unwrap());
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let i = h.wait_for(|r| r.lib.find(&r.lib.sources[0].path.join("a.cbz"))).unwrap();
     assert_eq!(h.read(|r| r.sizes_to_open(0, i)), 1, "the cover alone");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));

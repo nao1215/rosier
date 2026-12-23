@@ -61,6 +61,7 @@ class Ready(unittest.TestCase):
             with open(f"{root}/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", "w") as f:
                 f.write("5000")
             self.assertIsNone(ready.state(root)["clock_capped"])
+            self.assertIsNone(ready.reached(root, 0.05))
 
     def test_the_state_is_read_from_the_system(self):
         with tempfile.TemporaryDirectory() as root:
@@ -97,6 +98,8 @@ class Ready(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("systemd-run"), "needs systemd")
     def test_a_child_nobody_waited_for_counts_as_the_benchmarks(self):
+        if subprocess.run(["systemd-run", "--user", "--scope", "-q", "true"], capture_output=True).returncode:
+            self.skipTest("no user systemd to make a scope")
         # `sh` ends without waiting for a child in a session of its own.
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import os, shutil, subprocess, time, ready\n"
                 "ready.look = lambda: dict.fromkeys(('governors', 'clock_capped', 'power_profile', 'clock_reached',"
@@ -111,9 +114,9 @@ class Ready(unittest.TestCase):
             f.flush()
             env = {k: v for k, v in os.environ.items() if k != "BENCH_SCOPE"}
             out = subprocess.run([sys.executable, f.name, os.path.dirname(ready.__file__)], capture_output=True, text=True, env=env)
-        scoped, spent = out.stdout.split() or self.skipTest(f"no user systemd: {out.stderr[-200:]}")
-        if scoped == "True":
-            self.assertGreater(float(spent), 0.7)
+        scoped, spent = out.stdout.split()
+        self.assertEqual(scoped, "True")
+        self.assertGreater(float(spent), 0.7)
 
     def test_an_orphan_of_a_killed_group_does_not_stay(self):
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import ctypes, os, signal, subprocess, time, ready\n"
