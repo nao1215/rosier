@@ -15,6 +15,7 @@ use gpui::{
 mod folder_colors;
 mod library;
 mod sidebar;
+mod split;
 
 pub(crate) use folder_colors::FolderMenu;
 
@@ -546,6 +547,9 @@ pub struct Rosier {
     /// are not the library's, and rosier does not list, watch or save them
     /// (`library::with_visit`).
     pub(crate) looked: crate::library::Looked,
+    /// The panes taken away by a smaller split, by their place in it, to
+    /// come back when there are that many again. Forgotten on quit.
+    pub(super) set_aside: std::collections::BTreeMap<usize, split::SetAside>,
     /// The command line's picture, decoding since startup (see `Early`).
     pub(crate) early: Option<crate::viewer::Early>,
     /// The session as last written, so it is written only when it changes.
@@ -755,6 +759,7 @@ impl Rosier {
             session_files_gone: false,
             open_when_found: None,
             looked: Default::default(),
+            set_aside: Default::default(),
             early,
             saved_session: String::new(),
             ticks: 0,
@@ -937,7 +942,7 @@ impl Rosier {
         self.crop_margins = s.crop_margins;
         self.split_wide = s.split_wide;
         self.split_side = s.split_side;
-        self.panes = (0..s.split).map(|_| Pane::empty()).collect();
+        self.panes = (0..s.split).map(Pane::at_place).collect();
         self.focused = s.focused.min(s.split - 1);
     }
 
@@ -1028,11 +1033,9 @@ impl Rosier {
         for ix in 0..self.panes.len() {
             let p = &self.panes[ix];
             if p.frame.is_none() && p.video.is_none() && p.error.is_none() && p.current().is_some() {
-                // One still loading what it opened in private mode stays
-                // private.
-                let private = p.opened_private;
-                self.load_current(ix, cx);
-                self.panes[ix].opened_private |= private;
+                // Opened in private mode or not as it was: one still loading,
+                // back from the last session or from being set aside.
+                self.reload_current(ix, cx);
             }
         }
     }
@@ -3297,73 +3300,6 @@ impl Rosier {
     /// How many panes the player shows: 1, 2 or 4.
     pub(crate) fn split(&self) -> usize {
         self.panes.len()
-    }
-
-    pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
-        // The pane it is over may go, or another take its number.
-        self.close_loupe(cx);
-        // Back to one pane: the one being looked at stays (moved to the
-        // front), not the first. Its loads and its video follow it, found by
-        // generation; menus open on either pane close.
-        let f = self.focused;
-        if n == 1 && f > 0 && self.panes.get(f).is_some_and(|p| p.source.is_some()) {
-            self.panes.swap(0, f);
-            self.close_menus();
-            self.stars_open = None;
-            self.vol_open = None;
-            self.hover_pane = None;
-            self.bar_hover = None;
-            self.interval_held = None;
-            self.open_when_found = match self.open_when_found.take() {
-                Some((what, ix)) if ix == f => Some((what, 0)),
-                Some((_, 0)) | None => None,
-                other => other,
-            };
-            self.set_focus(0);
-        }
-        for slot in [
-            &mut self.fit_menu,
-            &mut self.book_menu,
-            &mut self.speed_menu,
-            &mut self.track_menu,
-            &mut self.bar_more,
-            &mut self.stars_open,
-            &mut self.vol_open,
-            &mut self.picking_for,
-            &mut self.hover_pane,
-        ] {
-            if slot.is_some_and(|ix| ix >= n) {
-                *slot = None;
-            }
-        }
-        if self.interval_held.is_some_and(|(ix, _, _)| ix >= n) {
-            self.interval_held = None;
-        }
-        if self.open_when_found.as_ref().is_some_and(|(_, ix)| *ix >= n) {
-            self.open_when_found = None;
-        }
-        for mut p in self.panes.drain(n.min(self.panes.len())..) {
-            drop_images(p.take_images(), cx);
-        }
-        while self.panes.len() < n {
-            let mut p = Pane::empty();
-            // In sync, a new pane starts with what the others share.
-            if let Some(settings) = self.settings_shared.filter(|_| self.sync_settings) {
-                p.take_settings(settings);
-            }
-            self.panes.push(p);
-        }
-        if self.focused >= n {
-            self.set_focus(0);
-        }
-        // Point at the first empty pane so the next pick fills it.
-        if let Some(empty) = self.panes.iter().position(|p| p.source.is_none()) {
-            self.set_focus(empty);
-        }
-        self.screen = Screen::Split;
-        self.load_waiting_panes(cx);
-        self.resume_videos();
-        cx.notify();
     }
 
     /// Moves keyboard focus to pane `i`. Every pane keeps its own sound.

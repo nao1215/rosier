@@ -105,6 +105,13 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 400ms}
       - shot: all-stepped
+      # One pane and four again: the other three come back in their places.
+      - key: '1'
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: '4'
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 400ms}
+      - shot: panes-back
 
   # Space in the empty pane plays nothing. The picture chosen for it then
   # is still there after the five seconds of a slide, its bar on "play".

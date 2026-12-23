@@ -4826,6 +4826,145 @@ fn a_step_in_sync_moves_every_pane(cx: &mut TestAppContext) {
     assert_eq!(at(&mut h), (2, 1), "off again");
 }
 
+/// Four panes on four pictures, each with a fit of its own; pane 2 focused.
+fn four_panes(h: &mut Harness) {
+    use crate::pane::Fit;
+    open_named(h, "img_0.jpg");
+    h.update(|r, cx| {
+        let items = r.panes[0].items.clone();
+        r.set_split(4, cx);
+        for (ix, fit) in [Fit::Contain, Fit::Cover, Fit::Stretch, Fit::Actual].into_iter().enumerate() {
+            r.play_in_pane(ix, items[ix], cx);
+            r.panes[ix].fit = fit;
+        }
+        r.set_focus(2);
+    });
+    for ix in 0..4 {
+        assert!(h.wait_frame(ix));
+    }
+}
+
+/// What each pane shows (its file's name) and how.
+fn on_panes(h: &mut Harness) -> Vec<(String, crate::pane::Fit)> {
+    h.read(|r| {
+        let name = |p: &crate::pane::Pane| {
+            let file = p.current().and_then(|i| r.lib.path(i)).and_then(|p| p.file_name());
+            file.map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        };
+        r.panes.iter().map(|p| (name(p), p.fit)).collect()
+    })
+}
+
+/// Fewer panes and then more again: the ones away come back where they
+/// were, on their pictures and with their settings. The one looked at alone
+/// goes back to its own place, on the picture it went on to.
+#[gpui::test]
+fn panes_come_back_when_there_are_more_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    four_panes(&mut h);
+    let four = on_panes(&mut h);
+    h.keys("2");
+    assert_eq!(on_panes(&mut h), four[..2]);
+    h.keys("4");
+    assert_eq!(on_panes(&mut h), four, "4, 2, 4");
+    for ix in 0..4 {
+        assert!(h.wait_frame(ix), "pane {ix} shows its picture");
+    }
+
+    h.update(|r, _| r.set_focus(2));
+    h.keys("1");
+    assert_eq!(on_panes(&mut h), four[2..3]);
+    h.keys("right");
+    let mut moved = four.clone();
+    moved[2] = on_panes(&mut h).remove(0);
+    assert_ne!(moved, four);
+    h.keys("4");
+    assert_eq!(on_panes(&mut h), moved, "4, 1, 4");
+    assert_eq!(h.read(|r| r.focused), 2, "still on the one looked at");
+
+    // By way of two: pane 2 has no place there and stands in the first.
+    h.keys("1 2");
+    assert_eq!(on_panes(&mut h), [moved[2].clone(), moved[1].clone()]);
+    h.keys("4");
+    assert_eq!(on_panes(&mut h), moved, "4, 1, 2, 4");
+}
+
+/// A pane away follows its files through a rescan, and one whose files are
+/// all gone comes back empty.
+#[gpui::test]
+fn panes_away_follow_the_library(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    four_panes(&mut h);
+    let four = on_panes(&mut h);
+    let file =
+        |h: &mut Harness, ix: usize| h.read(|r| r.lib.path(r.panes[ix].current().unwrap()).unwrap().to_path_buf());
+    let last = file(&mut h, 3);
+    // Pane 0 is on trip/day2/late.jpg, the others in trip.
+    let dir = file(&mut h, 1).parent().unwrap().to_path_buf();
+    h.update(|r, _| r.set_focus(0));
+    h.keys("1");
+    let first = file(&mut h, 0);
+    std::fs::copy(&first, dir.join("a_new.jpg")).unwrap();
+    std::fs::remove_file(&last).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&dir.join("a_new.jpg"))).is_some());
+    h.keys("4");
+    let now = on_panes(&mut h);
+    assert_eq!(now[..3], four[..3]);
+    assert!(!now[3].0.is_empty() && now[3].0 != four[3].0, "what took its place: {}", now[3].0);
+    assert_eq!(now[3].1, four[3].1);
+
+    h.keys("1");
+    std::fs::rename(&dir, h._dir.0.join("elsewhere")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&first).is_none().then_some(())).is_some());
+    h.update(|r, cx| r.set_split(4, cx));
+    assert!(h.read(|r| r.panes.iter().all(|p| p.source.is_none())));
+}
+
+/// A pane that was opened in private mode stays out of the session after it
+/// was away, and one that was not stays in it. A slideshow goes on.
+#[gpui::test]
+fn panes_come_back_private_and_playing_as_they_were(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    four_panes(&mut h);
+    h.update(|r, cx| {
+        let i = r.panes[3].current().unwrap();
+        r.panes[1].slideshow = true;
+        r.toggle_private(cx);
+        r.play_in_pane(3, i, cx);
+        r.set_focus(0);
+    });
+    h.keys("1 4");
+    let state = |r: &Rosier| r.panes.iter().map(|p| (p.opened_private, p.slideshow)).collect::<Vec<_>>();
+    let want = [(false, false), (false, true), (false, false), (true, false)];
+    assert_eq!(h.read(state), want, "in private mode");
+    h.update(|r, cx| r.toggle_private(cx));
+    h.keys("1 4");
+    assert_eq!(h.read(state), want);
+    assert_eq!(
+        h.read(|r| r.session().panes.iter().map(Option::is_some).collect::<Vec<_>>()),
+        [true, true, true, false]
+    );
+}
+
+/// In sync, a pane coming back takes what the others were set to meanwhile.
+#[gpui::test]
+fn a_pane_coming_back_in_sync_takes_the_settings(cx: &mut TestAppContext) {
+    use crate::pane::Fit;
+    let mut h = Harness::open(cx, true);
+    four_panes(&mut h);
+    h.keys("e 1");
+    h.update(|r, cx| {
+        r.panes[0].fit = Fit::Actual;
+        cx.notify();
+    });
+    h.settle();
+    h.keys("4");
+    h.settle();
+    assert!(h.read(|r| r.panes.iter().all(|p| p.fit == Fit::Actual)));
+}
+
 /// Page Down over the only video of a folder moves nothing there, but the
 /// panes in sync with it still go on.
 #[gpui::test]

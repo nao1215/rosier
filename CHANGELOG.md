@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Holding the right mouse button or X over a picture or a page shows what is under the pointer larger, for small lettering and fine print (#325). It follows the pointer, and the wheel changes how much larger it is. The picture is read again for it at the size it needs, so text is as sharp as the file has it, and a PDF page is drawn anew. It works with two pages side by side and in vertical scroll, but not over videos, animations and 360° views.
 - Sync settings, in the menu of the layout button (or E), gives what you set for one pane to all of them. That covers how pictures fit, the zoom lock, the play order, the slideshow interval, the volume and the speed. Going to the next or previous picture, or to the first or last, moves all of them too, each from where it is (#317). Muting and playing stay each pane's own, and a slideshow moves only its own pane. It is kept for the next start.
 - P or Esc closes the picture-in-picture window when it has the keys (#319).
+- The search finds a name however it is written (#312). Hiragana, katakana and half-width katakana match each other, and punctuation and spaces make no difference, so `abc123` finds `ABC-123`. A word after a hyphen (`-raw`) leaves out the files that have it.
+
+### Changed
+
+- When you go down to fewer panes and up again, the ones that went come back in their places with their pictures and settings. The pane you looked at alone keeps the picture you went on to. rosier forgets the panes that went when it quits.
 
 ### Fixed
 

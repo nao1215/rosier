@@ -56,6 +56,10 @@ impl Rosier {
                 Some(crate::library::PaneSource::Folder(d)) => Some(d.clone()),
                 _ => None,
             })
+            .chain(self.set_aside.values().filter_map(|a| match &a.source {
+                crate::library::PaneSource::Folder(d) => Some(d.clone()),
+                _ => None,
+            }))
             .collect();
         // The folder of the file waiting to open stays, read again with the
         // ids it had (another file of a folder looked at, dropped on it).
@@ -455,6 +459,9 @@ impl Rosier {
         let lib = &self.lib;
         let moved = |v: &[usize]| -> Vec<usize> { v.iter().filter_map(|&i| lib.moved(&old, i)).collect() };
         let kept: Vec<Option<Vec<usize>>> = self.panes.iter().map(|p| p.listed.then(|| moved(&p.items))).collect();
+        for aside in self.set_aside.values_mut() {
+            aside.follow(|i| lib.moved(&old, i));
+        }
         // The random order of a pane going through its folder, made again
         // from the folder below.
         let old_random: Vec<Option<Vec<usize>>> =
