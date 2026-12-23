@@ -33,6 +33,14 @@ Recorded on Linux, at the speed it happened.
 
 rosier uses more memory than the lightest viewers because it decodes the next picture ahead of time, so that one appears at once.
 
+### Comics too
+
+![Seconds until the first page of a 200-page book shows, as CBZ, CBR, CB7 and PDF: Rosier 0.10, 0.12, 0.12, 0.12; YACReader 0.24, 0.23, 0.23, 0.30; MComix 0.35, 0.35, 0.39, 0.72; OpenComic 0.93, 0.93, 1.00, 1.20](docs/images/bench-comics-open.png)
+
+![Peak memory in MB while reading the same book, as CBZ, CBR, CB7 and PDF: Rosier 152, 141, 321, 263; YACReader 445, 445, 440, 668; MComix 127, 125, 268, 154; OpenComic 710, 711, 715, 1630](docs/images/bench-comics-memory.png)
+
+[All the numbers and how they were measured](docs/comic-viewers.md)
+
 <details>
 <summary>How this was measured</summary>
 
