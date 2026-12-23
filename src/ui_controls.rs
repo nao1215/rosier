@@ -240,7 +240,7 @@ impl Rosier {
         let (left_tip, right_tip) = if rtl { ("tip.next", "tip.prev") } else { ("tip.prev", "tip.next") };
         let mut core: Vec<AnyElement> = vec![
             round_btn(format!("prev-{ix}").into(), Icon::Prev, 16.0, left_tip)
-                .on_click(cx.listener(move |this, _, _, cx| this.advance(ix, this.screen_step(ix, false), cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.step_by_hand(ix, this.screen_step(ix, false), cx)))
                 .into_any_element(),
             round_btn(format!("play-{ix}").into(), if playing { Icon::Pause } else { Icon::Play }, 18.0, "help.play")
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -250,7 +250,7 @@ impl Rosier {
                 }))
                 .into_any_element(),
             round_btn(format!("next-{ix}").into(), Icon::Next, 16.0, right_tip)
-                .on_click(cx.listener(move |this, _, _, cx| this.advance(ix, this.screen_step(ix, true), cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.step_by_hand(ix, this.screen_step(ix, true), cx)))
                 .into_any_element(),
         ];
         let mut slides: Vec<AnyElement> = Vec::new();

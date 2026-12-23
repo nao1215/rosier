@@ -805,7 +805,8 @@ impl Rosier {
     }
 
     /// "Sync settings" in the layout menu, or E: what is set for one pane
-    /// goes to all of them. Turned on, they take the chosen pane's.
+    /// goes to all of them, and a step by hand moves them all (see
+    /// `step_by_hand`). Turned on, they take the chosen pane's settings.
     pub(crate) fn toggle_sync_settings(&mut self, cx: &mut Context<Self>) {
         self.sync_settings = !self.sync_settings;
         self.settings_shared = None;
@@ -821,25 +822,28 @@ impl Rosier {
     }
 
     /// Whether a pane was set apart from the others since the settings were
-    /// last shared.
+    /// last shared. Empty panes alone have nothing to share.
     pub(crate) fn settings_differ(&self) -> bool {
         self.sync_settings
             && self.panes.len() > 1
+            && self.panes.iter().any(|p| p.source.is_some())
             && self.panes.iter().any(|p| Some(p.shared_settings()) != self.settings_shared)
     }
 
     /// With the settings in sync, gives those of the pane just set to the
     /// others. The chosen pane is asked first, as it is the one set by hand.
+    /// An empty pane only takes them: chosen for the next picture, it gave
+    /// its defaults to the others.
     pub(crate) fn share_settings(&mut self, cx: &mut Context<Self>) {
         if !self.settings_differ() {
             return;
         }
-        let set = |p: &crate::pane::Pane| Some(p.shared_settings()) != self.settings_shared;
+        let set = |p: &crate::pane::Pane| p.source.is_some() && Some(p.shared_settings()) != self.settings_shared;
         let focused = self.focused;
-        let from = if set(&self.panes[focused]) { focused } else { self.panes.iter().position(set).unwrap_or(focused) };
-        let settings = self.panes[from].shared_settings();
+        let from = if set(&self.panes[focused]) { Some(focused) } else { self.panes.iter().position(set) };
+        let Some(settings) = from.map(|ix| self.panes[ix].shared_settings()).or(self.settings_shared) else { return };
         self.settings_shared = Some(settings);
-        for ix in (0..self.panes.len()).filter(|&ix| ix != from) {
+        for ix in (0..self.panes.len()).filter(|&ix| Some(ix) != from) {
             let p = &mut self.panes[ix];
             let before = p.shared_settings();
             if before == settings {
@@ -850,7 +854,7 @@ impl Rosier {
             // Pages side by side come in the new order (see
             // `cycle_play_order`).
             if filled && before.shuffle != settings.shuffle && p.layout.is_some() && p.book.is_none() {
-                self.load_current(ix, cx);
+                self.reload_current(ix, cx);
             }
             if before.fit != settings.fit {
                 self.set_fit(ix, settings.fit, cx);
@@ -1260,6 +1264,32 @@ impl Rosier {
         if let Some(image) = to_render_image(glass::backdrop(src, size)) {
             swap_image(&mut pane.glass, image, cx);
             cx.notify();
+        }
+    }
+
+    /// The panes a step by hand in pane `ix` moves: that one, or every pane
+    /// while the settings are in sync.
+    fn stepped_with(&self, ix: usize) -> std::ops::Range<usize> {
+        match self.sync_settings && ix < self.panes.len() {
+            true => 0..self.panes.len(),
+            false => ix..ix + 1,
+        }
+    }
+
+    /// A step the user takes in pane `ix`, with a key, the wheel or a
+    /// button. In sync, every pane goes on (or back) by one of its own
+    /// steps, whichever way its book reads. The slideshow and a video
+    /// played to its end call `advance`, as each pane keeps its own time.
+    pub(crate) fn step_by_hand(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
+        for i in self.stepped_with(ix) {
+            self.advance(i, delta, cx);
+        }
+    }
+
+    /// Home and End in pane `ix`, or in every pane while in sync.
+    pub(crate) fn end_by_hand(&mut self, ix: usize, end: bool, cx: &mut Context<Self>) {
+        for i in self.stepped_with(ix) {
+            self.go_to_end(i, end, cx);
         }
     }
 
@@ -1914,7 +1944,7 @@ impl Rosier {
         let was = p.shuffle;
         p.next_mode(video);
         if p.shuffle != was && p.layout.is_some() && p.book.is_none() {
-            self.load_current(ix, cx);
+            self.reload_current(ix, cx);
         }
         cx.notify();
     }

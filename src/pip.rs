@@ -199,7 +199,7 @@ impl Render for PipView {
             .child(crate::ui::glass_sheen(20.0))
             .child(
                 round("pip-prev", Icon::Prev)
-                    .on_click(act(|this, ix, cx| this.advance(ix, this.screen_step(ix, false), cx))),
+                    .on_click(act(|this, ix, cx| this.step_by_hand(ix, this.screen_step(ix, false), cx))),
             )
             .child(round("pip-play", if playing { Icon::Pause } else { Icon::Play }).on_click(act(|this, ix, _| {
                 if let Some(p) = this.panes.get_mut(ix) {
@@ -208,7 +208,7 @@ impl Render for PipView {
             })))
             .child(
                 round("pip-next", Icon::Next)
-                    .on_click(act(|this, ix, cx| this.advance(ix, this.screen_step(ix, true), cx))),
+                    .on_click(act(|this, ix, cx| this.step_by_hand(ix, this.screen_step(ix, true), cx))),
             )
             .children(pane_buttons.map(|b| {
                 div()
@@ -541,8 +541,8 @@ impl Rosier {
         }
         match key {
             "space" => self.panes[ix].play_pause(),
-            "right" => self.advance(ix, self.screen_step(ix, true), cx),
-            "left" => self.advance(ix, self.screen_step(ix, false), cx),
+            "right" => self.step_by_hand(ix, self.screen_step(ix, true), cx),
+            "left" => self.step_by_hand(ix, self.screen_step(ix, false), cx),
             _ => return false,
         }
         cx.notify();
