@@ -125,14 +125,14 @@ jobs:
         if: runner.os == 'Linux'
         uses: nao1215/setup-kago@c033488363765e10b38bf4ad265ec3cad51962d4 # v0.2.0
         with:
-          version: v0.16.1
+          version: v0.16.2
           packages: fonts-noto-cjk${{ matrix.display == 'wayland' && ' sway' || '' }}
 
       - name: Install kago (macOS and Windows)
         if: runner.os != 'Linux'
         uses: nao1215/setup-kago@c033488363765e10b38bf4ad265ec3cad51962d4 # v0.2.0
         with:
-          version: v0.16.1
+          version: v0.16.2
 
       # macOS still needs Go to run kago's displaymode program below.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -147,7 +147,7 @@ jobs:
       - name: Install mpv and enlarge the display (macOS)
         if: runner.os == 'macOS'
         env:
-          KAGO_VERSION: v0.16.1
+          KAGO_VERSION: v0.16.2
         run: |
           brew install mpv
           go run "github.com/nao1215/kago/internal/dev/displaymode@${KAGO_VERSION}" 1920 1080
