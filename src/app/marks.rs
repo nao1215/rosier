@@ -1,0 +1,400 @@
+//! What the user marks and where they stop: stars, favorites, hidden files,
+//! the place in a video and the page of a book, each saved in the order given.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use gpui::Context;
+
+use super::{Mark, NOTE_SHOWN, Rosier, Screen, now_secs};
+use crate::library::Scope;
+use crate::pane::PaneSource;
+use crate::render_images::drop_images;
+use crate::{db, i18n};
+
+/// Whether the video pane `p` plays is still the file entry `i` lists, so
+/// where it is in it can be kept for that file. Written over since (a new
+/// export under its name), the old one plays on and its place is not the
+/// new file's.
+pub(super) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane, i: usize) -> bool {
+    match (&p.video_of, lib.entries.get(i)) {
+        (Some(was), Some(now)) => was.path == now.path && was.same_version(now),
+        _ => true,
+    }
+}
+
+/// The first page of the last spread or page of a book of `n` pages laid
+/// out as `l` (with the pages `alone` says stand alone).
+pub(super) fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) -> usize {
+    l.view_start_in(n.saturating_sub(1), alone)
+}
+
+/// Whether item `id`, taken off Continue watching at a place kept in
+/// `dropped`, still stands there at `at` (within a second, or on the same
+/// page), so its place is not noted again. Moved on, it counts again and
+/// the kept place is let go.
+pub(super) fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at: f64) -> bool {
+    let Some(id) = id else { return false };
+    let Some(&kept) = dropped.get(&id) else { return false };
+    if (at - kept).abs() < 1.0 {
+        return true;
+    }
+    dropped.remove(&id);
+    false
+}
+
+impl Rosier {
+    /// Gives the writer the places and watched parts not saved yet, after
+    /// the stars and favorites given before them; a save that fails says
+    /// so like theirs. Returns whether the grid lists them in a new order.
+    pub(crate) fn save_watch(&mut self) -> bool {
+        if self.watch_unsaved.is_empty() && self.heat_unsaved.is_empty() {
+            return false;
+        }
+        for (id, w) in std::mem::take(&mut self.watch_unsaved) {
+            self.save(Mark::Watch(id, w));
+        }
+        for id in std::mem::take(&mut self.heat_unsaved) {
+            if let Some(bins) = self.lib.heat.get(&id) {
+                self.save(Mark::Heat(id, bins.clone()));
+            }
+        }
+        let listed = self.scope == Scope::Continue;
+        if listed {
+            self.reshow();
+        }
+        listed
+    }
+
+    /// Quitting, or the window closing: saves where the videos are, if they
+    /// show (the player, or picture in picture). In the library they were
+    /// saved on the way out, and taking their place again would put back an
+    /// older one another rosier may have saved since.
+    pub(crate) fn save_video_places(&mut self) {
+        if self.screen == Screen::Split || self.pip.is_some() {
+            self.note_video_places();
+        }
+        self.save_watch();
+    }
+
+    /// Takes note of where each video is now, as the next tick would: for
+    /// leaving the player or quitting before that tick, or the save on the
+    /// timer, comes.
+    pub(crate) fn note_video_places(&mut self) {
+        if self.private {
+            return;
+        }
+        let now = now_secs();
+        for p in self.panes.iter().filter(|p| !p.opened_private) {
+            let (Some(v), Some(i)) = (&p.video, p.current()) else { continue };
+            let (pos, dur, _) = v.status();
+            if still_dropped(&mut self.dropped_places, self.lib.entries.get(i).map(|e| e.id), pos) {
+                continue;
+            }
+            // Not a file written over while the old one plays on (see
+            // `plays_listed`), whose place is the old video's.
+            if pos > 0.5
+                && plays_listed(&self.lib, p, i)
+                && let Some((id, w)) = self.lib.record(i, pos, dur, now)
+            {
+                self.watch_unsaved.insert(id, w);
+            }
+        }
+        self.note_book_pages(now);
+    }
+
+    /// Takes note of the page each open book is at, to open it there next
+    /// time: only once its remembered page was applied, so that one is not
+    /// lost before it shows. Returns whether anything changed, which the
+    /// library's tiles may show.
+    pub(crate) fn note_book_pages(&mut self, now: i64) -> bool {
+        if self.private {
+            return false;
+        }
+        let mut noted = false;
+        for ix in 0..self.panes.len() {
+            let p = &self.panes[ix];
+            let (Some((b, pages)), Some(l)) = (&p.book, p.layout) else { continue };
+            if !p.resumed || p.opened_private {
+                continue;
+            }
+            let (b, n, page) = (*b, pages.len(), p.page);
+            // In vertical scroll a book is read through when its column is
+            // scrolled to the end: that can leave a row before the last at
+            // the top, and a last page several screens tall at the top is
+            // not read yet. In the book's own page numbers (see
+            // Pane::page_orig). Otherwise it is decided on the pages shown:
+            // on the first half of a wide last page, the book's last page is
+            // not read yet though it is the page shown.
+            let read = if l.vertical { self.strip_at_end(ix) } else { page >= book_last(l, n, &self.alone(ix)) };
+            let (page, n) = (p.orig_page(page), p.orig_count());
+            if still_dropped(&mut self.dropped_places, self.lib.entries.get(b).map(|e| e.id), page as f64) {
+                continue;
+            }
+            self.panes[ix].end_seen &= read;
+            let finished = read && !self.panes[ix].end_seen && self.panes[ix].error.is_none();
+            let last = if read { page } else { usize::MAX };
+            if self.panes[ix].noted_page.replace((page, read, finished)) == Some((page, read, finished)) {
+                continue;
+            }
+            if let Some((id, w)) = self.lib.record_page(b, page, n, last, finished, now) {
+                self.watch_unsaved.insert(id, w);
+                noted = true;
+            }
+        }
+        noted
+    }
+
+    pub(crate) fn set_rating(&mut self, i: usize, stars: u8, cx: &mut Context<Self>) {
+        let Some((id, stars)) = self.lib.set_rating(i, stars) else { return };
+        if self.scope == Scope::Rated {
+            self.recompute_keeping_place();
+        }
+        self.save(Mark::Rating(id, stars));
+        cx.notify();
+    }
+
+    /// The file stars and favorites given in pane `ix` go to: the one on
+    /// screen, or none while the item stepped to has not shown yet (a key
+    /// pressed then would mark a file not seen).
+    pub(crate) fn mark_target(&self, ix: usize) -> Option<usize> {
+        self.mark_ready(ix).then(|| self.panes.get(ix)?.current()).flatten()
+    }
+
+    /// Starts the one writer of what the user marks or sets (stars,
+    /// favorites, hidden files, where videos stopped, turns, bookmarks and
+    /// book views): it saves them one after another in the order they were
+    /// made, so a quick
+    /// change of mind ends with the last one saved, and a save that fails
+    /// says so in the status bar instead of going unnoticed.
+    pub(super) fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<Mark> {
+        let (tx, rx) = async_channel::unbounded::<Mark>();
+        let (err_tx, err_rx) = async_channel::unbounded::<String>();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        cx.background_executor()
+            .spawn(async move {
+                let _done = done_tx;
+                let mut conn: Option<rusqlite::Connection> = None;
+                while let Ok(mark) = rx.recv().await {
+                    let saved = (|| -> anyhow::Result<()> {
+                        if conn.is_none() {
+                            conn = Some(db::open(&db_path)?);
+                        }
+                        let c = conn.as_ref().expect("opened above");
+                        match mark {
+                            Mark::Rating(id, stars) => db::set_rating(c, id, stars),
+                            Mark::Favorite(id, on) => db::set_favorite(c, id, on),
+                            Mark::Hidden(id, on) => db::set_hidden_item(c, id, on),
+                            Mark::Watch(id, w) => db::set_position(c, id, &w),
+                            Mark::Heat(id, bins) => db::set_heat(c, id, &bins),
+                            Mark::Turn(path, q) => db::set_turn(c, &path, q),
+                            Mark::Bookmarks(path, changes) => {
+                                changes.into_iter().try_for_each(|(k, on)| db::set_bookmark(c, &path, k, on))
+                            }
+                            Mark::Shift(path, shift) => db::set_shift(c, &path, &shift),
+                            Mark::Layout(path, bits) => db::set_layout(c, &path, bits),
+                        }
+                    })();
+                    if let Err(e) = saved {
+                        // Also on stderr: a save made while quitting has no
+                        // status bar left to show it.
+                        eprintln!("saving to the library failed: {e:#}");
+                        // Opened again for the next one: the database may
+                        // have been busy, or moved.
+                        conn = None;
+                        let _ = err_tx.send(format!("{e:#}")).await;
+                    }
+                }
+            })
+            .detach();
+        cx.spawn(async move |this, cx| {
+            while let Ok(error) = err_rx.recv().await {
+                let note = i18n::tf("status.save_error", &[("error", error)]);
+                if this.update(cx, |this, cx| this.save_failed(note, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        // Where the videos are now, given before the writer stops: here
+        // while the view lives, or from `Drop` where the window went first
+        // (closed from the system, as on Windows).
+        cx.on_app_quit(|this, _| {
+            this.save_video_places();
+            // The session too: it is written every second, and a change
+            // made just before quitting (the file shown, the split) was lost.
+            this.save_session();
+            this.forget_private_sources();
+            async {}
+        })
+        .detach();
+        // Quitting then waits for what was given to be saved (a few seconds
+        // at most, for a database another program keeps busy). Registered
+        // after the one above, so it runs after it; and on the app, not the
+        // view, so it runs even when the view is gone.
+        // (Not in tests: their background tasks only run between steps.)
+        let marks = tx.clone();
+        #[cfg(not(test))]
+        {
+            let app: &mut gpui::App = cx;
+            app.on_app_quit(move |_| {
+                marks.close();
+                let _ = done_rx.recv_timeout(std::time::Duration::from_secs(5));
+                async {}
+            })
+            .detach();
+        }
+        #[cfg(test)]
+        let _ = (marks, done_rx);
+        tx
+    }
+
+    /// A save failed: said in the library's status bar and over the viewer.
+    pub(super) fn save_failed(&mut self, note: String, cx: &mut Context<Self>) {
+        self.save_error = Some(note.clone());
+        self.flash_note(note.clone(), cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NOTE_SHOWN).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.save_error.as_ref() == Some(&note) {
+                    this.save_error = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Saves `mark`, unless it is about a file or folder only looked at
+    /// (opened from outside the library), which leaves nothing behind.
+    pub(crate) fn save(&self, mark: Mark) {
+        let held = |p: &std::path::Path| self.lib.sources.iter().any(|s| p.starts_with(&s.path));
+        let keep = match &mark {
+            Mark::Rating(id, _)
+            | Mark::Favorite(id, _)
+            | Mark::Hidden(id, _)
+            | Mark::Watch(id, _)
+            | Mark::Heat(id, _) => crate::library::kept(*id),
+            Mark::Turn(p, _) | Mark::Bookmarks(p, _) | Mark::Shift(p, _) | Mark::Layout(p, _) => held(p),
+        };
+        if keep {
+            let _ = self.marks.try_send(mark);
+        }
+    }
+
+    pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some((id, on)) = self.lib.toggle_favorite(i) else { return };
+        if self.scope == Scope::Favorites {
+            self.recompute_keeping_place();
+        }
+        if on && crate::library::kept(id) {
+            for aside in self.set_aside.values_mut() {
+                aside.made_favorite(i);
+            }
+        }
+        for ix in 0..self.panes.len() {
+            if self.panes[ix].source == Some(PaneSource::Favorites) {
+                let cur = self.current_path(&self.panes[ix]);
+                // Opened from the grid, the pane keeps the grid's filter and
+                // order: a favorite taken out leaves it, one put back comes
+                // last, as it does in the favorites.
+                let kept = self.panes[ix].listed.then(|| {
+                    let pane = &self.panes[ix];
+                    let mut keep: Vec<usize> =
+                        pane.items.iter().copied().filter(|&k| self.lib.is_favorite(k)).collect();
+                    // Not a file only looked at, which the favorites leave out.
+                    if on && crate::library::kept(id) && !keep.contains(&i) {
+                        keep.push(i);
+                    }
+                    keep
+                });
+                if self.refresh_pane_items(ix, cur, None, kept) {
+                    self.panes[ix].shown = None;
+                    self.load_current(ix, cx);
+                }
+                // The last favorite taken out: nothing is left to show, and
+                // its picture does not stay on as if still listed.
+                if self.panes[ix].items.is_empty() {
+                    let p = &mut self.panes[ix];
+                    let gone = p.take_images();
+                    p.video = None;
+                    p.source = None;
+                    drop_images(gone, cx);
+                }
+            }
+        }
+        if self.screen == Screen::Split && self.panes.iter().all(|p| p.current().is_none()) {
+            self.go_browse(None, cx);
+        }
+        self.save(Mark::Favorite(id, on));
+        cx.notify();
+    }
+
+    /// Hides tile `i` from the library, or shows it again. The tile stays
+    /// where it is until the grid changes list.
+    pub(crate) fn toggle_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some((id, on)) = self.lib.toggle_hidden(i) else { return };
+        self.save(Mark::Hidden(id, on));
+        cx.notify();
+    }
+
+    /// Takes entry `i` off Continue watching (its button on the tile). The
+    /// list shows without it at once.
+    pub(crate) fn drop_from_continue(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some((id, w)) = self.lib.forget_place(i) else { return };
+        self.watch_unsaved.remove(&id);
+        // Where a pane holding it stands, so that place is not noted again.
+        let video = self.panes.iter().filter(|p| p.current() == Some(i)).find_map(|p| p.video.as_ref());
+        let book = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|(b, _)| *b == i));
+        if let Some(v) = video {
+            self.dropped_places.insert(id, v.status().0);
+        } else if let Some(p) = book {
+            self.dropped_places.insert(id, p.orig_page(p.page) as f64);
+        }
+        self.save(Mark::Watch(id, w));
+        if self.scope == Scope::Continue {
+            self.reshow();
+        }
+        cx.notify();
+    }
+
+    /// Takes the mark of a finished book off book `i`. The panes that show it
+    /// do not put it back until another page of it is seen there, or it is
+    /// opened again.
+    pub(crate) fn unfinish(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some((id, w)) = self.lib.unfinish(i) else { return };
+        self.watch_unsaved.remove(&id);
+        for p in self.panes.iter_mut().filter(|p| p.book.as_ref().is_some_and(|(b, _)| *b == i)) {
+            p.end_seen = true;
+        }
+        self.save(Mark::Watch(id, w));
+        cx.notify();
+    }
+
+    /// Runs `change` on the database in the background, then reloads.
+    pub(super) fn change_db(
+        &mut self,
+        change: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let db_path = self.db_path.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { change(&db::open(&db_path)?) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(e) = res {
+                    this.sync_note = Some(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
+                }
+                this.load_library(Vec::new(), cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Hides a folder inside a source from the library, or shows it again.
+    pub(crate) fn set_hidden(&mut self, path: PathBuf, hidden: bool, cx: &mut Context<Self>) {
+        if hidden && matches!(&self.scope, Scope::Folder(p) if p.starts_with(&path)) {
+            self.scope = Scope::All;
+        }
+        self.change_db(move |conn| db::set_excluded(conn, &path, hidden), cx);
+    }
+}

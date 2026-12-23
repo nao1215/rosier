@@ -1,0 +1,229 @@
+//! The controls over the panes: when they show, what is held or rested on in
+//! them, and what they set.
+
+use std::time::{Duration, Instant};
+
+use gpui::Context;
+
+use super::{Rosier, controls_idle};
+use crate::i18n;
+use crate::render_images::{drop_images, to_render_image};
+
+/// How long after a slider is let go a move still counts as part of its
+/// drag. Windows can hand over the last moves after the button came up.
+const DRAG_TAIL: Duration = Duration::from_millis(150);
+
+impl Rosier {
+    /// The pointer is at `f` (0 to 1) over pane `ix`'s seek bar, or left it
+    /// (None). Grabs the frame there in the background, one at a time; the
+    /// latest spot is fetched once the one in flight is done.
+    pub(crate) fn hover_seek(&mut self, ix: usize, f: Option<f32>, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        p.seek_hover = f;
+        cx.notify();
+        let (Some(f), Some(i)) = (f, p.current()) else { return };
+        let dur = p.time.1;
+        if dur <= 0.0 || p.preview_busy {
+            return;
+        }
+        let secs = crate::pane::preview_second(f, dur);
+        let key = secs as u32;
+        if p.preview.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
+        p.preview_busy = true;
+        let path = self.lib.entries[i].path.clone();
+        let generation = p.generation;
+        #[cfg(test)]
+        let gate = {
+            self.test_seek_requests += 1;
+            self.test_gates.get("seek").cloned()
+        };
+        cx.spawn(async move |this, cx| {
+            let grabbed = cx
+                .background_executor()
+                .spawn(async move { crate::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) })
+                .await;
+            #[cfg(test)]
+            if let Some(gate) = gate {
+                let _ = gate.recv().await;
+            }
+            let _ = this.update(cx, |this, cx| {
+                let Some(ix) = this.pane_of(generation) else { return };
+                let p = &mut this.panes[ix];
+                p.preview_busy = false;
+                if let Some(image) = grabbed.ok().and_then(to_render_image)
+                    && let Some((_, old)) = p.preview.replace((key, image))
+                {
+                    drop_images(vec![old], cx);
+                }
+                // The pointer moved on while this one was grabbed.
+                let now = p.seek_hover;
+                if now.is_some_and(|f| crate::pane::preview_second(f, p.time.1) as u32 != key) {
+                    this.hover_seek(ix, now, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Picks an audio or subtitle track in pane `ix` (None: subtitles off).
+    pub(crate) fn set_track(
+        &mut self,
+        ix: usize,
+        kind: crate::mpv::TrackKind,
+        id: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(p) = self.panes.get_mut(ix)
+            && let Some(v) = &p.video
+        {
+            v.set_track(kind, id);
+            p.tracks = v.tracks();
+            if let Some([audio, sub]) = p.back_at.as_mut().and_then(|b| b.tracks.as_mut()) {
+                *(if kind == crate::mpv::TrackKind::Audio { audio } else { sub }) = id;
+            }
+        }
+        cx.notify();
+    }
+
+    /// The speaker button or M: mutes pane `ix`, or lets it be heard again.
+    pub(crate) fn toggle_mute(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        p.toggle_mute();
+        cx.notify();
+    }
+
+    /// C or A: the next subtitle (then none) or audio track of the video in
+    /// pane `ix`, said over the pane by name.
+    pub(crate) fn cycle_track(&mut self, ix: usize, kind: crate::mpv::TrackKind, cx: &mut Context<Self>) {
+        use crate::mpv::TrackKind;
+        let Some(p) = self.panes.get(ix) else { return };
+        let mut ids: Vec<Option<i64>> = p.tracks.iter().filter(|t| t.kind == kind).map(|t| Some(t.id)).collect();
+        if kind == TrackKind::Sub {
+            ids.push(None);
+        }
+        if ids.len() < 2 {
+            return;
+        }
+        let now = p.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
+        let at = ids.iter().position(|&id| id == now).unwrap_or(ids.len() - 1);
+        let next = ids[(at + 1) % ids.len()];
+        let name = match next.and_then(|id| p.tracks.iter().find(|t| t.kind == kind && t.id == id)) {
+            Some(tr) => crate::ui_menus::track_label(tr),
+            None => i18n::t("tracks.off").to_string(),
+        };
+        let what = i18n::t(if kind == TrackKind::Audio { "tracks.audio" } else { "tracks.subs" });
+        self.set_track(ix, kind, next, cx);
+        self.note_key(ix, format!("{what}: {name}"), cx);
+    }
+
+    /// Whether pane `ix` shows its controls: the pointer is over it and has
+    /// moved recently, or the user is dragging.
+    pub(crate) fn controls_visible(&self, ix: usize) -> bool {
+        // The page alone under the magnifier.
+        if self.loupe.is_some() {
+            return false;
+        }
+        // An open menu keeps its controls up.
+        self.pane_menu.is_some_and(|(at, _)| at == ix)
+            || self.stars_open == Some(ix)
+            || self.vol_open == Some(ix)
+            || self.top_more
+            // The pointer resting on the filmstrip (it may be scrolling it).
+            || self.strip_x.is_some() && self.hover_pane == Some(ix)
+            // Or on the bar: a button's tooltip must not vanish with it.
+            || self.bar_hover == Some(ix) && self.hover_pane == Some(ix)
+            || self.hover_pane == Some(ix)
+                && (self.pointer_moved_at.elapsed() < controls_idle()
+                    || self.panes.get(ix).is_some_and(|p| p.drag.is_some()))
+    }
+
+    /// The interval's - or + is held on pane `ix`: after a moment it keeps
+    /// stepping until let go.
+    pub(crate) fn hold_interval(&mut self, ix: usize, dir: i32, cx: &mut Context<Self>) {
+        // This press only: one let go and pressed again quickly is another.
+        let press = (ix, dir, Instant::now());
+        self.interval_held = Some(press);
+        self.interval_repeated = false;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+            loop {
+                let go = this
+                    .update(cx, |this, cx| {
+                        if this.interval_held != Some(press) {
+                            return false;
+                        }
+                        if let Some(p) = this.panes.get_mut(ix) {
+                            p.step_interval(dir);
+                        }
+                        this.interval_repeated = true;
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !go {
+                    break;
+                }
+                cx.background_executor().timer(std::time::Duration::from_millis(110)).await;
+            }
+        })
+        .detach();
+    }
+
+    /// Whether the player bar of pane `ix` shows. With several panes there
+    /// is one bar, for the chosen pane, up while any pane shows controls.
+    pub(crate) fn bar_visible(&self, ix: usize) -> bool {
+        if self.panes.len() > 1 {
+            self.controls_shown || self.pane_menu.is_some_and(|(at, _)| at == ix)
+        } else {
+            self.controls_visible(ix)
+        }
+    }
+
+    /// The pointer has rested as long as the controls wait, so they go now.
+    #[cfg(any(test, feature = "devtools"))]
+    pub(crate) fn rest_pointer(&mut self, cx: &mut Context<Self>) {
+        if let Some(t) = Instant::now().checked_sub(controls_idle()) {
+            self.pointer_moved_at = t;
+        }
+        cx.notify();
+    }
+
+    /// Lets go of the slider held, if one is. Returns whether one was.
+    pub(crate) fn let_go_of_slider(&mut self) -> bool {
+        let held = self.slider_held.take().is_some();
+        if held {
+            self.slider_let_go = Some(Instant::now());
+        }
+        held
+    }
+
+    /// Records pointer movement over pane `ix`.
+    pub(crate) fn pointer_moved(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
+        let was = ix.map(|i| self.controls_visible(i)).unwrap_or(false);
+        self.pointer_moved_at = Instant::now();
+        // Over a pane, away from the layout button and its menu.
+        // Not while a slider is dragged: the volume stays up when the pointer
+        // strays off it.
+        // Nor by a move of that drag handed over after the button came up.
+        let dragging = self.slider_held.is_some() || self.slider_let_go.is_some_and(|at| at.elapsed() < DRAG_TAIL);
+        if !dragging && (self.layout_open || self.stars_open.is_some() || self.vol_open.is_some()) {
+            self.layout_open = false;
+            self.stars_open = None;
+            self.vol_open = None;
+            self.star_hover = None;
+            cx.notify();
+        }
+        if ix.is_some() {
+            self.hover_pane = ix;
+        }
+        // The controls come up: the next frames bring their glass.
+        if let Some(v) = ix.and_then(|i| self.panes.get(i)).and_then(|p| p.video.as_ref()) {
+            v.want_glass(true);
+        }
+        if !was {
+            cx.notify();
+        }
+    }
+}

@@ -1,0 +1,223 @@
+//! What rosier remembers between runs: the session is saved as it changes,
+//! and the panes and the library's view come back at the next start. What is
+//! opened in private mode stays out of it.
+
+use std::path::PathBuf;
+
+use gpui::Context;
+
+use super::{Rosier, Screen};
+use crate::library::Scope;
+use crate::pane::{Pane, PaneSource};
+use crate::session::{PaneState, Session};
+use crate::{i18n, session, theme};
+
+impl Rosier {
+    /// What to remember of this run (see `session`).
+    pub(crate) fn session(&self) -> Session {
+        let panes = self
+            .panes
+            .iter()
+            .map(|p| {
+                // Nor a file only looked at, so the next start has no trace of it.
+                if p.opened_private || self.looking_at(p) {
+                    return None;
+                }
+                Some(PaneState {
+                    source: p.source.clone()?,
+                    file: self.current_path(p),
+                    listed: p.listed,
+                    preferences: p.preferences(),
+                })
+            })
+            .collect();
+        Session {
+            scope: self.public_scope.clone().unwrap_or_else(|| self.scope.clone()),
+            kind: self.kind,
+            sort: self.sort,
+            sort_dir: self.sort_dir,
+            tile_size: self.tile_size,
+            justified: self.justified,
+            sidebar: self.sidebar_visible,
+            light: self.scheme_choice,
+            sidebar_w: self.sidebar_w,
+            fade: self.fade,
+            sync_view: self.sync_view,
+            sync_settings: self.sync_settings,
+            crop_margins: self.crop_margins,
+            split_wide: self.split_wide,
+            split: self.panes.len(),
+            split_side: self.split_side,
+            in_player: self.screen == Screen::Split,
+            focused: self.focused,
+            panes,
+        }
+    }
+
+    /// Ctrl+Shift+N: private mode on or off. Going in, what was noted so
+    /// far is saved first. Coming out, a pane still showing what it opened
+    /// in private mode stays out of the record (see `Pane::opened_private`).
+    pub(crate) fn toggle_private(&mut self, cx: &mut Context<Self>) {
+        if !self.private {
+            self.note_video_places();
+            self.save_watch();
+            self.save_session();
+            // Kept from an earlier private spell if the list has not been
+            // changed in public since.
+            self.public_scope.get_or_insert_with(|| self.scope.clone());
+        }
+        self.private = !self.private;
+        // What is looked at in private mode leaves no thumbnail on disk.
+        self.thumbs.keep = !self.private;
+        let text = i18n::t(if self.private { "note.private_on" } else { "note.private_off" }).to_string();
+        match self.screen {
+            Screen::Split => self.note_key(self.focused, text, cx),
+            _ => self.flash_note(text, cx),
+        }
+        cx.notify();
+    }
+
+    /// Whether pane `p` shows a folder only looked at (see `looked`).
+    pub(crate) fn looking_at(&self, p: &Pane) -> bool {
+        let file = p.current().and_then(|i| self.lib.entries.get(i));
+        file.is_some_and(|e| !crate::library::kept(e.id))
+            || matches!(&p.source, Some(PaneSource::Folder(d)) if self.looked.has(d))
+    }
+
+    /// Writes the session when it changed since the last write. While a
+    /// pane shows a folder only looked at, the panes from before stay for
+    /// the next start, and only the settings are written.
+    pub(crate) fn save_session(&mut self) {
+        if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() || self.private {
+            return;
+        }
+        let mut now = self.session();
+        if self.panes.iter().any(|p| self.looking_at(p)) {
+            let before = Session::parse(&self.saved_session, self.session());
+            now.split = before.split;
+            now.split_side = before.split_side;
+            now.in_player = before.in_player;
+            now.focused = before.focused;
+            now.panes = before.panes;
+        }
+        let text = now.to_text();
+        if text != self.saved_session && session::write(&session::file(&self.db_path), &text).is_ok() {
+            self.saved_session = text;
+        }
+    }
+
+    /// The library settings of a session; the panes wait for the library.
+    pub(super) fn apply_view(&mut self, s: &Session) {
+        self.scope = s.scope.clone();
+        self.kind = s.kind;
+        self.sort = s.sort;
+        self.sort_dir = s.sort_dir;
+        self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
+        self.justified = s.justified;
+        self.sidebar_visible = s.sidebar;
+        self.scheme_choice = s.light;
+        self.sidebar_w = s.sidebar_w.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
+        self.fade = s.fade;
+        self.sync_view = s.sync_view;
+        self.sync_settings = s.sync_settings;
+        self.crop_margins = s.crop_margins;
+        self.split_wide = s.split_wide;
+        self.split_side = s.split_side;
+        self.panes = (0..s.split).map(Pane::at_place).collect();
+        self.focused = s.focused.min(s.split - 1);
+    }
+
+    /// Puts the last session's panes back once the library is read: each
+    /// on the file it showed, if that file is still there.
+    pub(super) fn restore_panes(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.restore.take() else { return };
+        if let Scope::Folder(p) = &self.scope
+            && !self.lib.sources.iter().any(|src| p.starts_with(&src.path))
+        {
+            self.scope = Scope::All;
+            self.recompute_shown();
+        }
+        if let Scope::Folder(dir) = self.scope.clone() {
+            self.reveal_folder(&dir);
+        }
+        // Back in the viewer only if a file it showed is still there: one
+        // moved or deleted meanwhile (often a picture opened from a file
+        // manager) opens the library instead. The index can still list it
+        // until the rescan, which left the viewer on "Loading" for good.
+        let still_there = !self.session_files_gone;
+        for (ix, state) in s.panes.into_iter().enumerate() {
+            let Some(state) = state else { continue };
+            if ix >= self.panes.len() {
+                continue;
+            }
+            // A pane opened from the library goes on through what the
+            // library lists (restored above with its filter and order), as
+            // long as its file is still in it; else through its source.
+            let entries = &self.lib.entries;
+            let at =
+                |items: &[usize]| state.file.as_ref().and_then(|f| items.iter().position(|&k| entries[k].path == *f));
+            let listed = state.listed && at(&self.shown).is_some();
+            let items = if listed { self.shown.clone() } else { self.lib.items_for(&state.source) };
+            if items.is_empty() {
+                continue;
+            }
+            let pos = at(&items).unwrap_or(0);
+            let pane = &mut self.panes[ix];
+            pane.pos = pos;
+            pane.items = items;
+            pane.unshuffled = None;
+            pane.listed = listed;
+            pane.source = Some(state.source);
+            pane.restore_preferences(state.preferences);
+            // What was playing comes back paused: a video starting by itself
+            // on launch is a surprise.
+            pane.paused = true;
+        }
+        if s.in_player && still_there && self.panes.iter().any(|p| p.source.is_some()) {
+            self.screen = Screen::Split;
+            self.load_waiting_panes(cx);
+        }
+    }
+
+    /// Checks, off the main thread, whether any file the last session showed
+    /// is still there. None is: the viewer is not restored, or if it already
+    /// was (the library read first), the library opens. Started before the
+    /// library is read, so the answer usually comes first.
+    pub(super) fn check_session_files(&mut self, s: &Session, cx: &mut Context<Self>) {
+        let files: Vec<PathBuf> = s.panes.iter().flatten().filter_map(|p| p.file.clone()).collect();
+        let check = files.clone();
+        cx.spawn(async move |this, cx| {
+            // With no file listed, none of them is gone.
+            let gone = cx
+                .background_executor()
+                .spawn(async move { !check.is_empty() && !check.iter().any(|f| f.exists()) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if !gone {
+                    return;
+                }
+                this.session_files_gone = true;
+                // Only while the viewer still shows what was restored: not
+                // once the user has opened something else.
+                let restored = this.panes.iter().all(|p| this.current_path(p).is_none_or(|f| files.contains(&f)));
+                if this.restore.is_none() && this.screen == Screen::Split && restored {
+                    this.go_browse(None, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Loads what panes restored from the last session show, the first time
+    /// the player is on screen.
+    pub(super) fn load_waiting_panes(&mut self, cx: &mut Context<Self>) {
+        for ix in 0..self.panes.len() {
+            let p = &self.panes[ix];
+            if p.frame.is_none() && p.video.is_none() && p.error.is_none() && p.current().is_some() {
+                // Opened in private mode or not as it was: one still loading,
+                // back from the last session or from being set aside.
+                self.reload_current(ix, cx);
+            }
+        }
+    }
+}
