@@ -1,0 +1,38 @@
+name: actionlint
+# Checks the workflows, and with shellcheck the scripts inside them.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install actionlint
+        env:
+          VERSION: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          file="${RUNNER_TEMP}/actionlint.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o "${file}" \
+            "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz"
+          echo "${SHA256}  ${file}" | sha256sum -c -
+          tar -xzf "${file}" -C "${RUNNER_TEMP}" actionlint
+      - name: Lint the workflows
+        run: |
+          shellcheck --version
+          "${RUNNER_TEMP}/actionlint" -color
