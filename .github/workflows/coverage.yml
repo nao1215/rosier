@@ -112,6 +112,7 @@ jobs:
       # time; one at a time they took 20 of the job's 36 minutes.
       - name: Measure unit test and screenshot coverage
         run: |
+          # shellcheck source=/dev/null
           source <(cargo llvm-cov show-env --export-prefix)
           cargo llvm-cov clean --workspace
           cargo test --release --locked --features devtools,vendored-turbojpeg

@@ -160,7 +160,7 @@ jobs:
       - name: Enlarge the display (Windows)
         if: runner.os == 'Windows'
         run: |
-          echo 'KAGO_SHELL=C:\Program Files\Git\bin\bash.exe' >> "${GITHUB_ENV}"
+          printf '%s\n' 'KAGO_SHELL=C:\Program Files\Git\bin\bash.exe' >> "${GITHUB_ENV}"
           powershell -NoProfile -Command 'Set-DisplayResolution -Width 1920 -Height 1080 -Force'
           powershell -NoProfile -Command 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::PrimaryScreen.Bounds'
 
