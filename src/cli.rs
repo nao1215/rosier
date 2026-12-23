@@ -699,6 +699,13 @@ mod tests {
         assert_eq!(Output::new(&["path", "present"]).json().json(), "[]");
     }
 
+    /// Gives a lock up as a quitting process does. Closing the file is not
+    /// enough here: a child process another test starts at that moment has
+    /// the file open too until it runs its program, and the lock with it.
+    fn release(lock: File) {
+        lock.unlock().unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn dangling_database_symlink_keeps_the_same_lock_after_creation() {
@@ -711,7 +718,7 @@ mod tests {
         std::fs::write(&db, []).unwrap();
         assert!(gui_running(&db).unwrap());
         assert_eq!(exit_code(&database_lock(&db, false).unwrap_err()), 4);
-        drop(guard);
+        release(guard);
         assert!(!gui_running(&alias).unwrap());
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -730,7 +737,7 @@ mod tests {
             lock
         });
         assert!(rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(), "waits while the command writes");
-        drop(writer);
+        release(writer);
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         let held = viewer.join().unwrap();
         assert!(held.is_some());
@@ -751,17 +758,18 @@ mod tests {
         let second = viewer_lock(&db).unwrap();
         assert_eq!(crate::db::sources(&conn).unwrap().len(), 1, "the first viewer still shows it");
         // Both gone without quitting: the next start forgets it.
-        drop((first, second));
+        release(first);
+        release(second);
         let next = viewer_lock(&db).unwrap();
         assert!(crate::db::sources(&conn).unwrap().is_empty());
-        drop(next);
+        release(next);
         // Also when a command is writing as it starts.
         crate::db::add_source_in(&conn, &root.join("secret"), true).unwrap();
         let writer = database_lock(&db, false).unwrap();
         let path = db.clone();
         let waiting = std::thread::spawn(move || viewer_lock(&path));
         std::thread::sleep(std::time::Duration::from_millis(100));
-        drop(writer);
+        release(writer);
         assert!(waiting.join().unwrap().is_some());
         assert!(crate::db::sources(&conn).unwrap().is_empty());
         drop(conn);
