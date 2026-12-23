@@ -11,6 +11,8 @@ use crate::app::{Rosier, Screen};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::mpv::TrackKind;
 
+mod random;
+
 #[gpui::test]
 fn tiled_planar_tiff_opened_directly_finishes(cx: &mut TestAppContext) {
     let dir = TempDir::new("planar-tiff-open");
