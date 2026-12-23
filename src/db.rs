@@ -1424,6 +1424,10 @@ mod tests {
             }
             add_source(&c, &photos).unwrap();
             let src = sources(&c).unwrap().remove(0);
+            // As the library has it: the temp folder is behind a link on
+            // macOS, and Windows gives the path in its verbatim form.
+            let photos = src.path.clone();
+            let nas = photos.join("nas");
             let sync = |c: &mut Connection, mounted: bool| {
                 let mut scan = media::scan(&src.path);
                 if mounted {
