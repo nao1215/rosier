@@ -193,6 +193,9 @@ pub struct Pane {
     /// video (V), and where the camera looks.
     pub sphere: Option<crate::sphere::Mode>,
     pub sphere_view: crate::sphere::View,
+    /// The mode the video's name gives only weakly, with the degrees it
+    /// says: taken at the first frame, if the video has the shape for it.
+    pub sphere_named: Option<(crate::sphere::Mode, u32)>,
     /// What the camera sees of a picture, made from `full_res`; for a
     /// video, mpv projects the frames.
     pub sphere_image: Option<Arc<RenderImage>>,
@@ -418,6 +421,7 @@ impl Pane {
             detail_again: false,
             sphere: None,
             sphere_view: crate::sphere::View::default(),
+            sphere_named: None,
             sphere_image: None,
             sphere_busy: false,
             sphere_again: false,
@@ -512,6 +516,7 @@ impl Pane {
         // Each item says for itself whether it is a sphere.
         self.sphere = None;
         self.sphere_view = crate::sphere::View::default();
+        self.sphere_named = None;
         self.sphere_busy = false;
         self.sphere_again = false;
         gone.extend(self.sphere_image.take());

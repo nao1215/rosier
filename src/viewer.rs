@@ -333,6 +333,9 @@ impl Rosier {
                         video.set_paused(pane.paused || hidden);
                         // A VR video named as such opens looked around in.
                         pane.sphere = crate::sphere::detect(&entry.path, true);
+                        if let Some(degrees) = crate::sphere::bare_number(&entry.path) {
+                            pane.sphere_named = pane.sphere.take().map(|mode| (mode, degrees));
+                        }
                         if let Some(mode) = pane.sphere {
                             let (w, h) = sphere_size(pane.px_size);
                             video.set_sphere(Some(&crate::sphere::video_filter(mode, pane.sphere_view, w, h)));
@@ -983,6 +986,7 @@ impl Rosier {
         if (p.shown.is_none() && p.video.is_none()) || p.book.is_some() || p.layout.is_some() {
             return;
         }
+        p.sphere_named = None;
         p.sphere = crate::sphere::Mode::next(p.sphere);
         p.sphere_view = crate::sphere::View::default();
         let text = crate::i18n::t(p.sphere.map_or("sphere.flat", |m| m.label_key())).to_string();
