@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A folder opened in private mode in book view stays out of the session when its play order (R) is changed after the mode ended.
+- Skipping ahead in a video before its first picture shows now waits for that picture. rosier said the video could not be opened, and sometimes crashed.
 - With zoom in sync (Y), going on quickly or back a page keeps the zoom. When all panes moved together, they could end up fitted again.
 - A slideshow no longer moves on at once when you come back from the library with 1, 2, 4 or P, or by choosing a picture for another pane.
 - With settings in sync, Home and End leave a video alone when it is already the first or last file. It was loaded again and lost its A-B loop and the tracks you had chosen.

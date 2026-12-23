@@ -33,12 +33,18 @@ pub struct Video {
     pub trace: Arc<crate::vtrace::VideoTrace>,
     /// Let go of on a thread of its own (see `Drop`).
     player: std::mem::ManuallyDrop<Arc<Player>>,
-    stop: Arc<AtomicBool>,
+    shared: Arc<Shared>,
+}
+
+/// What a video and the thread that draws it both look at.
+struct Shared {
+    stop: AtomicBool,
     /// Target size packed as (w << 32 | h), in physical pixels.
-    target: Arc<AtomicU64>,
+    target: AtomicU64,
     /// Whether the controls are up, so each frame needs its blurred strip.
-    glass: Arc<AtomicBool>,
-    filters: Arc<Mutex<Filters>>,
+    glass: AtomicBool,
+    filters: Mutex<Filters>,
+    moves: Moves,
 }
 
 /// The video filters in use, which mpv takes as one chain: tone mapping
@@ -100,25 +106,24 @@ impl Video {
         }
         let player = Arc::new(Player::new(&opts)?);
         player.load_file(path)?;
-        let stop = Arc::new(AtomicBool::new(false));
-        let target = Arc::new(AtomicU64::new((640u64 << 32) | 360));
-        let glass = Arc::new(AtomicBool::new(true));
-        let filters = Arc::new(Mutex::new(Filters::default()));
+        let shared = Arc::new(Shared {
+            stop: AtomicBool::new(false),
+            target: AtomicU64::new((640u64 << 32) | 360),
+            glass: AtomicBool::new(true),
+            filters: Mutex::default(),
+            moves: Moves::default(),
+        });
         let (tx, rx) = async_channel::bounded(2);
         #[cfg(feature = "devtools")]
         let trace = Arc::new(crate::vtrace::VideoTrace::default());
         {
-            let (player, stop, target, glass, filters) =
-                (player.clone(), stop.clone(), target.clone(), glass.clone(), filters.clone());
+            let (player, shared) = (player.clone(), shared.clone());
             #[cfg(feature = "devtools")]
             let trace = trace.clone();
             std::thread::Builder::new().name("rosier-video".into()).spawn(move || {
                 run(
                     &player,
-                    &stop,
-                    &target,
-                    &glass,
-                    &filters,
+                    &shared,
                     &tx,
                     #[cfg(feature = "devtools")]
                     &trace,
@@ -128,10 +133,7 @@ impl Video {
         Ok((
             Video {
                 player: std::mem::ManuallyDrop::new(player),
-                stop,
-                target,
-                glass,
-                filters,
+                shared,
                 #[cfg(feature = "devtools")]
                 trace,
             },
@@ -142,11 +144,11 @@ impl Video {
     /// Whether frames come with the blurred strip for the controls: only
     /// while they are shown (it costs 1.5 ms a frame at 4K).
     pub fn want_glass(&self, on: bool) {
-        self.glass.store(on, Relaxed);
+        self.shared.glass.store(on, Relaxed);
     }
 
     pub fn set_target(&self, w: u32, h: u32) {
-        self.target.store(((w.max(1) as u64) << 32) | h.max(1) as u64, Relaxed);
+        self.shared.target.store(((w.max(1) as u64) << 32) | h.max(1) as u64, Relaxed);
     }
 
     pub fn set_muted(&self, muted: bool) {
@@ -185,7 +187,7 @@ impl Video {
     pub fn step_chapter(&self, dir: i32) {
         #[cfg(feature = "devtools")]
         self.trace.request();
-        let _ = self.player.command(&["add", "chapter", &dir.to_string()]);
+        self.shared.moves.run(&self.player, &["add", "chapter", &dir.to_string()]);
     }
 
     /// The file's audio and subtitle tracks.
@@ -217,7 +219,7 @@ impl Video {
     /// Shows the video as a sphere looked around in (see `crate::sphere`),
     /// or flat again with None, after any HDR tone mapping.
     pub fn set_sphere(&self, filter: Option<&str>) {
-        let mut f = self.filters.lock().unwrap_or_else(|e| e.into_inner());
+        let mut f = self.shared.filters.lock().unwrap_or_else(|e| e.into_inner());
         f.sphere = filter.map(str::to_string);
         f.apply(&self.player);
         drop(f);
@@ -225,7 +227,7 @@ impl Video {
         // seek to where it is brings it through the new filters.
         if self.player.get_flag("pause") == Some(true) {
             let at = self.player.get_string("time-pos").unwrap_or_else(|| "0".into());
-            let _ = self.player.command(&["seek", &at, "absolute+exact"]);
+            self.shared.moves.run(&self.player, &["seek", &at, "absolute+exact"]);
         }
     }
 
@@ -240,7 +242,7 @@ impl Video {
 
     /// Shows the next (or previous) frame and pauses there.
     pub fn frame_step(&self, forward: bool) {
-        let _ = self.player.command(&[if forward { "frame-step" } else { "frame-back-step" }]);
+        self.shared.moves.run(&self.player, &[if forward { "frame-step" } else { "frame-back-step" }]);
     }
 
     /// Playback position, duration, and volume, for the controls.
@@ -268,20 +270,20 @@ impl Video {
     pub fn seek_to(&self, secs: f64) {
         #[cfg(feature = "devtools")]
         self.trace.request();
-        let _ = self.player.command(&["seek", &format!("{secs:.2}"), "absolute"]);
+        self.shared.moves.run(&self.player, &["seek", &format!("{secs:.2}"), "absolute"]);
     }
 
     /// Seeks by `secs` relative to the current position.
     pub fn seek(&self, secs: f64) {
         #[cfg(feature = "devtools")]
         self.trace.request();
-        let _ = self.player.command(&["seek", &format!("{secs}"), "relative"]);
+        self.shared.moves.run(&self.player, &["seek", &format!("{secs}"), "relative"]);
     }
 }
 
 impl Drop for Video {
     fn drop(&mut self) {
-        self.stop.store(true, Relaxed);
+        self.shared.stop.store(true, Relaxed);
         // The last share of the player shuts mpv down, which takes 0.2 s: a
         // video that played to its end has only this one left, and closing
         // it held the window that long. It goes on a thread of its own.
@@ -348,15 +350,45 @@ impl Hdr {
 /// it is asked again (see `run`).
 const FIRST_FRAME_NUDGE: Duration = Duration::from_millis(500);
 
+/// How long steps and seeks wait for a first frame once the file is open.
+const NO_FRAME: Duration = Duration::from_secs(1);
+
+/// The steps and seeks asked for before the first frame, which wait for it
+/// (None once it is there). mpv ends a file sought past its end before then
+/// as one with nothing to play, and crashes now and then.
+struct Moves(Mutex<Option<Vec<Vec<String>>>>);
+
+impl Default for Moves {
+    fn default() -> Self {
+        Moves(Mutex::new(Some(Vec::new())))
+    }
+}
+
+impl Moves {
+    fn run(&self, player: &Player, command: &[&str]) {
+        let mut waiting = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        match waiting.as_mut() {
+            Some(w) => w.push(command.iter().map(|s| s.to_string()).collect()),
+            None => _ = player.command(command),
+        }
+    }
+
+    /// The first frame is there: does what was asked for, in order.
+    fn start(&self, player: &Player) {
+        let mut waiting = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        for command in waiting.take().into_iter().flatten() {
+            let _ = player.command(&command.iter().map(String::as_str).collect::<Vec<_>>());
+        }
+    }
+}
+
 fn run(
     player: &Player,
-    stop: &AtomicBool,
-    target: &AtomicU64,
-    glass: &AtomicBool,
-    filters: &Mutex<Filters>,
+    shared: &Shared,
     tx: &async_channel::Sender<Msg>,
     #[cfg(feature = "devtools")] trace: &crate::vtrace::VideoTrace,
 ) {
+    let Shared { stop, target, glass, filters, moves } = shared;
     let mut hdr = Hdr::Unchecked;
     // The first frame always brings its strip: a video that starts paused
     // draws no other, and its controls would show without the glass.
@@ -402,6 +434,10 @@ fn run(
             let at = player.get_string("time-pos").unwrap_or_else(|| "0".into());
             let _ = player.command(&["seek", &at, "absolute+exact"]);
         }
+        // A file that shows no picture is not waited for longer.
+        if first && restarted_at.is_some_and(|t| t.elapsed() > NO_FRAME) {
+            moves.start(player);
+        }
         let ready = player.frame_ready();
         #[cfg(feature = "devtools")]
         let ready = ready || redraw;
@@ -423,7 +459,10 @@ fn run(
                     // or the controls would show without the glass.
                     let paused = player.get_flag("pause") == Some(true);
                     let strip = (glass.load(Relaxed) || first || paused).then(|| crate::glass::strip(&frame));
-                    first = false;
+                    if first {
+                        first = false;
+                        moves.start(player);
+                    }
                     _ = tx.force_send(Msg::Frame {
                         image: frame,
                         strip,
@@ -495,5 +534,56 @@ mod tests {
         let before = crate::mpv::DROPPED_HERE.get();
         drop(video);
         assert_eq!(crate::mpv::DROPPED_HERE.get(), before, "the player was shut down here");
+    }
+
+    /// Sought to its end or stepped before its first frame, a video ends
+    /// or goes on. mpv said there was nothing to play, which showed as a
+    /// file that cannot be opened, and now and then crashed.
+    #[test]
+    fn a_video_told_to_move_before_its_first_frame_does_not_fail() {
+        if !crate::mpv::can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
+        let moves: [fn(&Video); 5] = [
+            |v| v.seek(5.0),
+            |v| {
+                v.seek(5.0);
+                v.seek(-5.0);
+                v.set_paused(true);
+                v.set_paused(false);
+                v.seek_to(0.5);
+            },
+            |v| {
+                v.seek_to(0.5);
+                v.frame_step(true);
+                v.frame_step(true);
+                v.frame_step(false);
+            },
+            |v| v.frame_step(false),
+            |v| v.seek_to(100.0),
+        ];
+        // The first failed each time, some milliseconds after the file was read.
+        for (n, wait) in (0..20u64).map(|i| (0, i)).chain((1..5).map(|n| (n, 6))) {
+            let (video, rx) = Video::start(&clip, true, false, 0.0, 1.0, 0.0).unwrap();
+            // From the moment mpv has read the file, a little later each time.
+            while video.player.get_f64("duration").is_none() {
+                std::hint::spin_loop();
+            }
+            std::thread::sleep(Duration::from_micros(wait * 500));
+            moves[n](&video);
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                match rx.try_recv() {
+                    Ok(Msg::Ended) | Err(async_channel::TryRecvError::Closed) => break,
+                    Ok(Msg::Failed) => panic!("move {n} failed {wait} half ms after it was read"),
+                    // A late step may pause it (see `keep_playing`).
+                    _ => video.keep_playing(),
+                }
+                assert!(Instant::now() < deadline, "move {n} after {wait} half ms: never ended");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
     }
 }
