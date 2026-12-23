@@ -74,6 +74,8 @@ If the artifact holds `deleted-files.txt`, remove the images it names with `git 
 
 `scripts/bench/bench.py` compares opening files in different viewers using screenshots; `soak.py` exercises long sessions and samples memory. The **baseline bench** in `scripts/bench/ops/` measures rosier's GUI operations using timestamps inside the application. `rosier bench` remains the non-GUI scan/decode benchmark.
 
+`bench.py` and `library.py` refuse to run on a machine that would skew the times. `python3 scripts/bench/ready.py` says why. It looks at the CPU governor, the power profile, the CPU temperature, free memory, the GPU and what other programs use. A run disturbed by another program is thrown away and made again. The results keep the machine's state under `machine`. `BENCH_ANYWAY=1` measures all the same.
+
 ### Operation latency locally
 
 Build with devtools and install the headless dependencies:
@@ -139,6 +141,7 @@ Pure checks:
 
 ```sh
 python3 -m unittest discover -s scripts/bench/ops -v
+python3 -m unittest discover -s scripts/bench -v
 cargo test --release --locked --features devtools optrace::
 ```
 

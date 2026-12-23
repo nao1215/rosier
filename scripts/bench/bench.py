@@ -19,6 +19,10 @@ A run still changing (or still empty) after 30 s (a picture) or 180 s (a
 folder) is recorded as null; after two in a row that viewer's remaining runs
 are skipped.
 
+The machine is checked first (see ready.py), and its state is kept with the
+results as "machine". A run during which other programs used the CPU is thrown
+away and made again. After TRIES of them in a row the benchmark stops.
+
 Each run starts with empty viewer caches (thumbnails, databases), but the
 GPU driver's shader cache is shared by every run and filled by one untimed
 run of each viewer first: on a desktop it is kept between launches, and
@@ -31,9 +35,13 @@ Vulkan driver.
 import json, os, shutil, signal, subprocess, sys, tempfile, time
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ready
+
 B = os.environ.get("BENCH_DIR", os.getcwd())
 RUNTIME = os.path.join(tempfile.gettempdir(), "viewer-bench-runtime")
 SIZE = "1920x1080"
+TRIES = 3
 DRIVER_CACHE = os.path.join(B, "driver-cache")
 DBUS_CONF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dbus-session.conf")
 # The run's own session bus is not the viewer's memory.
@@ -141,13 +149,12 @@ def run_once(cmd, path, xd, wenv, settle=2.0, limit=120.0, home=None):
 def main():
     out, runs = sys.argv[1], int(sys.argv[2])
     cases = [c.split("|") for c in sys.argv[3:]]
-    load = os.getloadavg()[0]
-    if load > 1.5:
-        print(f"warning: load average {load:.1f} before the first run; other work will skew the times", flush=True)
+    machine = ready.require()
     comp, xd, wenv = start_compositor()
     results = json.load(open(out)) if os.path.exists(out) else {}
+    results["machine"] = machine
     times = [[] for _ in cases]
-    loads = [[] for _ in cases]
+    other = [[] for _ in cases]
     mems = [[] for _ in cases]
     # "-warm": one untimed run fills the caches, then every run reuses them.
     homes = [tempfile.mkdtemp(prefix="vb-warm-") if kind.endswith("-warm") else None for _, _, _, kind in cases]
@@ -165,16 +172,23 @@ def main():
             for i, ((name, cmd, path, kind), home) in enumerate(zip(cases, homes)):
                 if times[i][-2:] == [None, None]:
                     continue  # timed out twice in a row; the rest would as well
-                loads[i].append(round(os.getloadavg()[0], 2))
-                t, final, mem = run_once(cmd, path, xd, wenv, limit=180.0 if kind.startswith("folder") else 30.0, home=home)
+                for _ in range(TRIES):
+                    with ready.Watch() as watch:
+                        t, final, mem = run_once(cmd, path, xd, wenv, limit=180.0 if kind.startswith("folder") else 30.0, home=home)
+                    if not watch.disturbed:
+                        break
+                    print(name, kind, os.path.basename(path), k, f"thrown away: other programs used {watch.cpus} CPUs", flush=True)
+                else:
+                    sys.exit(f"Stopped: {TRIES} runs in a row were disturbed. The runs before them are in {out}.")
+                other[i].append(watch.cpus)
                 mems[i].append(mem)
                 times[i].append(None if t is None else round(t, 3))
                 if k == 0:
                     from PIL import Image
                     Image.fromarray(final.astype(np.uint8)).save(f"{B}/final-{name}-{kind}-{os.path.basename(path)}.png")
-                print(name, kind, os.path.basename(path), k, "timeout" if t is None else f"{t:.3f}", f"{mem} MB", f"load {loads[i][-1]}", flush=True)
+                print(name, kind, os.path.basename(path), k, "timeout" if t is None else f"{t:.3f}", f"{mem} MB", f"others {watch.cpus} CPUs", flush=True)
                 results.setdefault(kind, {}).setdefault(os.path.basename(path), {})[name] = times[i]
-                results.setdefault("load", {}).setdefault(kind, {}).setdefault(os.path.basename(path), {})[name] = loads[i]
+                results.setdefault("other_cpus", {}).setdefault(kind, {}).setdefault(os.path.basename(path), {})[name] = other[i]
                 results.setdefault("mem", {}).setdefault(kind, {}).setdefault(os.path.basename(path), {})[name] = mems[i]
                 json.dump(results, open(out, "w"), indent=1)
     finally:
