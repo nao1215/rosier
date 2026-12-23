@@ -211,6 +211,11 @@ jobs:
             echo "::warning::APK_SIGNING_KEY is not set: the Alpine packages are not signed"
             sign=
           fi
+          # The registry turns some pulls away ("toomanyrequests").
+          for wait in 20 60 120 0; do
+            docker pull -q "${IMAGE}" && break
+            sleep "${wait}"
+          done
           docker run --rm -e TAG -e ARCH -e "APK_SIGNING_KEY_FILE=${sign}" -v "${keydir}:/key:ro" \
             -e CARGO_PROFILE_RELEASE_LTO -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS \
             -v "${PWD}:/src" -w /src "${IMAGE}" sh -euc '
