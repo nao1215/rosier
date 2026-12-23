@@ -152,6 +152,9 @@ pub struct Scan {
     /// error). What is under them was not seen, which is not the same as
     /// gone: the index leaves those items as they were.
     pub unreadable: Vec<PathBuf>,
+    /// The folders below the scanned one where another drive is mounted
+    /// (`Photos/NAS`) and has files. Known on Unix only.
+    pub drives: Vec<PathBuf>,
 }
 
 impl Scan {
@@ -234,8 +237,9 @@ fn scan_with_metadata(
         Ok(md) if md.is_dir() => {}
         Ok(_) => return Scan::default(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Scan::default(),
-        Err(_) => return Scan { entries: Vec::new(), unreadable: vec![root.to_path_buf()] },
+        Err(_) => return Scan { unreadable: vec![root.to_path_buf()], ..Scan::default() },
     }
+    let root_device = root.metadata().ok().and_then(|md| device(&md));
     let skip = skip.to_vec();
     let walk = jwalk::WalkDir::new(root).skip_hidden(true).parallelism(walk_parallelism());
     let walk = match depth {
@@ -272,10 +276,21 @@ fn scan_with_metadata(
     // jwalk reads folders in parallel but hands back one folder's files on
     // one thread, so a folder of 20,000 photos made 20,000 metadata reads in
     // a row (most of a first scan). They run on every core instead.
+    let elsewhere = std::sync::Mutex::new(std::collections::HashMap::new());
     let read: Vec<Result<Entry, PathBuf>> = files
         .into_par_iter()
         .filter_map(|p| match metadata(&p) {
-            Ok(md) => entry(p, || Some(md)).map(Ok),
+            Ok(md) => {
+                if let Some(d) = device(&md).filter(|d| Some(*d) != root_device)
+                    && let Some(dir) = p.parent()
+                {
+                    let mut dirs = elsewhere.lock().unwrap_or_else(|e| e.into_inner());
+                    if !dirs.contains_key(dir) {
+                        dirs.insert(dir.to_path_buf(), d);
+                    }
+                }
+                entry(p, || Some(md)).map(Ok)
+            }
             // Deleted since the folder was listed: gone, not unreadable.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(_) => Some(Err(p)),
@@ -311,7 +326,44 @@ fn scan_with_metadata(
         }
     }
     entries.par_sort_by(|a, b| natural_cmp(&a.path, &b.path));
-    Scan { entries, unreadable }
+    let elsewhere = elsewhere.into_inner().unwrap_or_else(|e| e.into_inner());
+    let drives = drives_below(root, elsewhere, &|dir| std::fs::metadata(dir).ok().and_then(|md| device(&md)));
+    Scan { entries, unreadable, drives }
+}
+
+/// The device a file is on. None where that is not told (not Unix).
+fn device(md: &std::fs::Metadata) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        Some(md.dev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = md;
+        None
+    }
+}
+
+/// Where the drives are mounted that hold `dirs`, folders below `root` with
+/// the device each is on: the topmost folder on the same device.
+fn drives_below(
+    root: &Path,
+    dirs: std::collections::HashMap<PathBuf, u64>,
+    device_of: &dyn Fn(&Path) -> Option<u64>,
+) -> Vec<PathBuf> {
+    let mut drives: Vec<PathBuf> = Vec::new();
+    for (dir, device) in dirs {
+        let mut top = dir.as_path();
+        while let Some(up) = top.parent().filter(|p| *p != root && p.starts_with(root) && device_of(p) == Some(device))
+        {
+            top = up;
+        }
+        if top != root && !drives.iter().any(|d| d == top) {
+            drives.push(top.to_path_buf());
+        }
+    }
+    drives
 }
 
 /// Compares paths the way people count: "clip_2" before "clip_10".
@@ -746,6 +798,28 @@ mod tests {
         for (k, a) in sorted.iter().enumerate() {
             assert!(sorted[k + 1..].iter().all(|b| c(a, b) == Less), "{a:?} before all that follow");
         }
+    }
+
+    #[test]
+    fn a_drive_below_the_folder_is_found_where_it_is_mounted() {
+        let root = Path::new("/p");
+        // /p is device 1, /p/nas 2 and /p/nas/old/disk, inside it, 3.
+        let device_of = |d: &Path| {
+            Some(match d {
+                d if d.starts_with("/p/nas/old/disk") => 3,
+                d if d.starts_with("/p/nas") => 2,
+                _ => 1,
+            })
+        };
+        let found = |dirs: &[&str]| {
+            let dirs = dirs.iter().map(|d| (d.into(), device_of(Path::new(d)).unwrap())).collect();
+            let mut v = super::drives_below(root, dirs, &device_of);
+            v.sort();
+            v
+        };
+        assert_eq!(found(&["/p/nas/a/b", "/p/nas"]), [Path::new("/p/nas")]);
+        assert_eq!(found(&["/p/nas/old", "/p/nas/old/disk/x"]), [Path::new("/p/nas"), Path::new("/p/nas/old/disk")]);
+        assert!(found(&[]).is_empty());
     }
 
     #[test]

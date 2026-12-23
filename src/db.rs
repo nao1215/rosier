@@ -58,6 +58,13 @@ CREATE TABLE IF NOT EXISTS watch (
     -- 1 once a book was read to its end.
     finished INTEGER NOT NULL DEFAULT 0
 );
+-- Folders below a source where another drive was mounted when its files were
+-- last seen. While it is out, its files are away, not deleted.
+CREATE TABLE IF NOT EXISTS drive (
+    source_id INTEGER NOT NULL REFERENCES source(id) ON DELETE CASCADE,
+    path      BLOB NOT NULL,
+    PRIMARY KEY (source_id, path)
+);
 -- Seconds watched in each stretch of a video (little-endian f32s).
 CREATE TABLE IF NOT EXISTS heat (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
@@ -445,8 +452,8 @@ pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
 
 /// `item.missing` of a file deleted while its source folder was there.
 const GONE: i64 = 1;
-/// `item.missing` of a file whose source folder was not there (a drive
-/// taken out).
+/// `item.missing` of a file whose source folder, or the drive below it that
+/// has the file, was not there (a drive taken out).
 const OUT: i64 = 2;
 
 /// Rescans one source and reconciles the index with what is on disk.
@@ -479,18 +486,50 @@ fn own_device(dir: &Path) -> Option<bool> {
 
 /// [`sync_source`] on a folder whose names ignore case (`ignore_case`) or not.
 fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> Result<SyncStats> {
-    sync_source_on(conn, src, ignore_case, &own_device)
+    sync_scan(conn, src, ignore_case, media::scan(&src.path), &own_device)
 }
 
-/// [`sync_source_with`], with `own_device` telling whether a folder is a
-/// mount point with its drive in (see `own_device`).
-fn sync_source_on(
+/// Which of the drives seen below `src` are out now: nothing of theirs was
+/// found, and their folder is gone or on the device around it. Notes the
+/// drives `scan` found, for when they go.
+fn drives_out(
+    tx: &rusqlite::Transaction,
+    src: &Source,
+    scan: &media::Scan,
+    own_device: &dyn Fn(&Path) -> Option<bool>,
+) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    let known: Vec<PathBuf> = {
+        let mut st = tx.prepare("SELECT path FROM drive WHERE source_id = ?1")?;
+        let rows = st.query_map([src.id], |r| r.get(0))?;
+        rows.map(|r| r.map(blob_path)).collect::<Result<_, _>>()?
+    };
+    for d in &known {
+        if scan.drives.contains(d) || own_device(d) == Some(true) {
+            continue;
+        }
+        if scan.entries.iter().any(|e| e.path.starts_with(d)) {
+            // A plain folder with files of its own by now.
+            tx.execute("DELETE FROM drive WHERE source_id = ?1 AND path = ?2", params![src.id, path_blob(d)])?;
+        } else {
+            out.push(d.clone());
+        }
+    }
+    for d in scan.drives.iter().filter(|d| !known.contains(d)) {
+        tx.execute("INSERT INTO drive (source_id, path) VALUES (?1, ?2)", params![src.id, path_blob(d)])?;
+    }
+    Ok(out)
+}
+
+/// Reconciles the index with what `scan` found in `src`, `own_device`
+/// telling whether a folder is a mount point with its drive in.
+fn sync_scan(
     conn: &mut Connection,
     src: &Source,
     ignore_case: bool,
+    scan: media::Scan,
     own_device: &dyn Fn(&Path) -> Option<bool>,
 ) -> Result<SyncStats> {
-    let scan = media::scan(&src.path);
     let scanned = &scan.entries;
     #[cfg(test)]
     if let Some(hook) = AFTER_SCAN.with(|h| h.take()) {
@@ -523,6 +562,7 @@ fn sync_source_on(
     {
         tx.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, m as i64])?;
     }
+    let drives_out = drives_out(&tx, src, &scan, own_device)?;
     let mut known: HashMap<Vec<u8>, (i64, Entry, i64)> = HashMap::new();
     {
         let mut st =
@@ -632,10 +672,12 @@ fn sync_source_on(
         }
         // Whatever is left in `known` was not found on disk this time.
         let mut gone = tx.prepare("UPDATE item SET missing = ?2 WHERE id = ?1")?;
-        let how = if source_there { GONE } else { OUT };
         for (path, (id, _, missing)) in known {
+            let path = blob_path(path);
             // Not read this time (no permission, an I/O error) is not gone.
-            if missing == 0 && !scan.unseen(&blob_path(path)) {
+            if missing == 0 && !scan.unseen(&path) {
+                let out = !source_there || drives_out.iter().any(|d| path.starts_with(d));
+                let how = if out { OUT } else { GONE };
                 gone.execute([id, how])?;
                 stats.missing += 1;
             }
@@ -1348,22 +1390,85 @@ mod tests {
         let src = sources(&c).unwrap().remove(0);
         let mounted = |_: &Path| Some(true);
         let unmounted = |_: &Path| Some(false);
-        sync_source_on(&mut c, &src, false, &mounted).unwrap();
+        sync_scan(&mut c, &src, false, media::scan(&src.path), &mounted).unwrap();
         let id = present_items(&c).unwrap()[0].id;
         set_favorite(&c, id, true).unwrap();
         set_rating(&c, id, 4).unwrap();
         // Unmounted: the folder stays, empty.
         std::fs::rename(&folder, d.0.join("drive")).unwrap();
         std::fs::create_dir(&folder).unwrap();
-        assert_eq!(sync_source_on(&mut c, &src, false, &unmounted).unwrap().missing, 1);
+        assert_eq!(sync_scan(&mut c, &src, false, media::scan(&src.path), &unmounted).unwrap().missing, 1);
         // Edited on another computer, then mounted again.
         std::fs::write(d.0.join("drive/photo.jpg"), b"edited elsewhere").unwrap();
         std::fs::remove_dir(&folder).unwrap();
         std::fs::rename(d.0.join("drive"), &folder).unwrap();
-        sync_source_on(&mut c, &src, false, &mounted).unwrap();
+        sync_scan(&mut c, &src, false, media::scan(&src.path), &mounted).unwrap();
         assert_eq!(present_items(&c).unwrap()[0].id, id);
         assert_eq!(favorites(&c).unwrap(), vec![id]);
         assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    /// The same for a drive mounted at a folder inside the library folder
+    /// (Photos/NAS): out, whether its folder stays empty or goes with it,
+    /// its files are away. A file deleted beside it is gone all the same,
+    /// and so is one deleted from the drive while it is in.
+    #[test]
+    fn marks_survive_a_drive_inside_the_folder_going_out() {
+        for folder_stays in [true, false] {
+            let (d, mut c) = tmpdb();
+            let photos = d.0.join("photos");
+            let nas = photos.join("nas");
+            std::fs::create_dir_all(nas.join("2026")).unwrap();
+            for f in ["here.jpg", "nas/2026/a.jpg", "nas/b.jpg"] {
+                std::fs::write(photos.join(f), b"x").unwrap();
+            }
+            add_source(&c, &photos).unwrap();
+            let src = sources(&c).unwrap().remove(0);
+            let sync = |c: &mut Connection, mounted: bool| {
+                let mut scan = media::scan(&src.path);
+                if mounted {
+                    scan.drives = vec![nas.clone()];
+                }
+                let own = |p: &Path| p.exists().then_some(mounted && p == nas);
+                sync_scan(c, &src, false, scan, &own).unwrap()
+            };
+            sync(&mut c, true);
+            let ids: Vec<i64> = present_items(&c).unwrap().iter().map(|e| e.id).collect();
+            assert_eq!(ids.len(), 3);
+            for id in &ids {
+                set_rating(&c, *id, 4).unwrap();
+            }
+            // The drive goes out, and the file beside it is deleted.
+            std::fs::rename(&nas, d.0.join("drive")).unwrap();
+            if folder_stays {
+                std::fs::create_dir(&nas).unwrap();
+            }
+            std::fs::remove_file(photos.join("here.jpg")).unwrap();
+            assert_eq!(sync(&mut c, false).missing, 3);
+            // Both edited elsewhere, and all three are back.
+            std::fs::write(d.0.join("drive/2026/a.jpg"), b"edited elsewhere").unwrap();
+            std::fs::write(d.0.join("drive/b.jpg"), b"edited elsewhere").unwrap();
+            std::fs::write(photos.join("here.jpg"), b"another file").unwrap();
+            if folder_stays {
+                std::fs::remove_dir(&nas).unwrap();
+            }
+            std::fs::rename(d.0.join("drive"), &nas).unwrap();
+            sync(&mut c, true);
+            let rated = |c: &Connection| {
+                let stars = ratings(c).unwrap();
+                let items = present_items(c).unwrap();
+                let rated = items.iter().filter(|e| stars.contains_key(&e.id));
+                rated.map(|e| e.path.strip_prefix(&photos).unwrap().to_path_buf()).collect::<Vec<_>>()
+            };
+            assert_eq!(rated(&c), [Path::new("nas/2026/a.jpg"), Path::new("nas/b.jpg")], "stays: {folder_stays}");
+            // Deleted from the drive while it is in: another file under the
+            // name is a new one.
+            std::fs::remove_file(nas.join("b.jpg")).unwrap();
+            sync(&mut c, true);
+            std::fs::write(nas.join("b.jpg"), b"yet another").unwrap();
+            sync(&mut c, true);
+            assert_eq!(rated(&c), [Path::new("nas/2026/a.jpg")]);
+        }
     }
 
     /// Two rosiers on one library (opened twice from the file manager)
