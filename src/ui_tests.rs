@@ -4492,6 +4492,55 @@ fn a_pan_drag_follows_the_pointer_over_the_filmstrip(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].drag.is_none()), "let go over the strip");
 }
 
+/// A video whose name ends in a bare `_360` or `_180` opens looked around
+/// in only when it has the shape of a VR video (#309): an ordinary 360p one
+/// was bent. Paused or not, the frame after the first shows it so.
+#[gpui::test]
+fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/clips");
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let (flat, wide) = (root.join("fixtures/clip.webm"), root.join("screens/sphere/stage_180_LR.webm"));
+    for (from, name) in [(&flat, "DASH_360.webm"), (&wide, "city_360.webm"), (&flat, "flat_180_LR.webm")] {
+        std::fs::copy(from, dir.join(name)).unwrap();
+    }
+    let dir = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    use crate::sphere::Cover;
+    for paused in [false, true] {
+        for (name, cover) in [
+            ("DASH_360.webm", None),
+            ("city_360.webm", Some(Cover::Full)),
+            // Said plainly, it is VR whatever its shape.
+            ("flat_180_LR.webm", Some(Cover::Half)),
+        ] {
+            let path = dir.join(name);
+            let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+            h.update(|r, cx| {
+                r.play_in_pane(0, i, cx);
+                r.panes[0].paused = paused;
+                if let Some(v) = &r.panes[0].video {
+                    v.set_paused(paused);
+                }
+            });
+            assert!(
+                h.wait_for(|r| {
+                    let p = &r.panes[0];
+                    (p.shown_gen == p.generation && p.frame.is_some() && p.sphere_named.is_none()).then_some(())
+                })
+                .is_some(),
+                "{name} shows, paused: {paused}"
+            );
+            assert_eq!(h.read(|r| r.panes[0].sphere.map(|m| m.cover)), cover, "{name}, paused: {paused}");
+        }
+    }
+}
+
 /// A move that comes in at a point outside the window in the middle of a
 /// drag is left out: on the Windows runner one came at the screen's (0, 0)
 /// while the pointer itself stayed on its path, and the turn or pan

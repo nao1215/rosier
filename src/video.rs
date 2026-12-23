@@ -259,6 +259,12 @@ impl Video {
         Some(if self.player.rotation() % 180 == 90 { (h, w) } else { (w, h) })
     }
 
+    /// The size of the video itself, before any filter. None until mpv has
+    /// decoded a frame.
+    pub fn decoded_size(&self) -> Option<(u32, u32)> {
+        self.player.decoded_size()
+    }
+
     pub fn seek_to(&self, secs: f64) {
         #[cfg(feature = "devtools")]
         self.trace.request();

@@ -3186,6 +3186,16 @@ impl Rosier {
                 #[cfg(feature = "devtools")]
                 epoch,
             } => {
+                // Named like a VR video, and in the shape of one: this frame
+                // is flat still, and the next comes looked around in.
+                if let Some((mode, degrees)) = pane.sphere_named.take()
+                    && let Some(size) = pane.video.as_ref().and_then(crate::video::Video::decoded_size)
+                    && crate::sphere::shape_fits(degrees, size)
+                {
+                    pane.sphere = Some(mode);
+                    self.apply_sphere(ix, cx);
+                    return true;
+                }
                 // The frame before not drawn yet (no window drawing these
                 // panes): this one waits for it, in place of any that
                 // waited before. The first frame of an item always comes in.

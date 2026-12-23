@@ -260,6 +260,24 @@ pub fn detect(path: &Path, is_video: bool) -> Option<Mode> {
     from_xmp(&head)
 }
 
+/// The number a video's name ends in when that alone names its mode, as
+/// `city_360` does. It says it weakly: `DASH_360` and `clip_180` are as
+/// often the height of an ordinary video, so the shape has to bear it out
+/// (see `shape_fits`).
+pub fn bare_number(path: &Path) -> Option<u32> {
+    let stem = path.file_stem()?.to_str()?.to_ascii_lowercase();
+    [("_360", 360), ("_180", 180)]
+        .into_iter()
+        .find_map(|(end, n)| stem.strip_suffix(end).is_some_and(|rest| from_name(rest).is_none()).then_some(n))
+}
+
+/// Whether a video of `size` can be a 360° or 180° one (`degrees`): 2:1 for
+/// 360°, 1:1 or 2:1 for 180°.
+pub fn shape_fits(degrees: u32, size: (u32, u32)) -> bool {
+    let is = |ratio: f32| (size.0 as f32 / size.1.max(1) as f32 / ratio - 1.0).abs() < 0.03;
+    is(2.0) || (degrees == 180 && is(1.0))
+}
+
 /// Google's Photo Sphere XMP: `GPano:ProjectionType="equirectangular"`,
 /// as an attribute or an element.
 fn from_xmp(head: &[u8]) -> Option<Mode> {
@@ -449,6 +467,18 @@ mod tests {
         for name in ["dive_360_LR", "show_180_TB", "city_360", "stage_180_LR"] {
             assert!(MODES.contains(&from_name(name).unwrap()), "{name}");
         }
+    }
+
+    #[test]
+    fn a_bare_number_is_a_mode_only_in_the_shape_of_one() {
+        let fits = |name: &str, w, h| bare_number(Path::new(name)).is_none_or(|n| shape_fits(n, (w, h)));
+        assert!(!fits("DASH_360.mp4", 640, 360) && !fits("clip_180.mp4", 320, 180));
+        assert!(!fits("reel_360.mp4", 360, 640) && !fits("square_360.mp4", 360, 360));
+        assert!(fits("city_360.mp4", 3840, 1920) && fits("city_360.mp4", 4096, 2048));
+        assert!(fits("concert_180.mp4", 2880, 2880) && fits("concert_180.mp4", 5760, 2880));
+        // Said plainly, whatever the shape.
+        assert!(fits("trip_180_LR.mp4", 640, 360) && fits("dive 360 TB.mp4", 640, 360));
+        assert!(fits("vr180_LR_360.mp4", 640, 360) && fits("holiday.mp4", 640, 360));
     }
 
     #[test]
