@@ -107,7 +107,7 @@ fn check(r: &Rosier) {
             assert!(set.all(|s| s == first), "in sync, but the settings differ");
         }
     }
-    for menu in [r.fit_menu, r.book_menu, r.speed_menu, r.track_menu, r.bar_more, r.stars_open, r.vol_open] {
+    for menu in [r.pane_menu.map(|m| m.0), r.stars_open, r.vol_open] {
         assert!(menu.is_none_or(|ix| ix < r.panes.len()), "the menu of a pane that went");
     }
     assert!(r.selected.is_none_or(|i| i < files), "a file past the library's is selected");

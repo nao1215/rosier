@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{Entity, ListOffset, Modifiers, TestAppContext, VisualTestContext, point, px};
 
-use crate::app::{Rosier, Screen};
+use crate::app::{PaneMenu, Rosier, Screen};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::mpv::TrackKind;
 
@@ -3831,10 +3831,10 @@ fn the_top_bar_acts_on_the_focused_pane_whichever_it_lies_over(cx: &mut TestAppC
             });
             h.cx.simulate_click(point(px(*x), px(y)), Modifiers::none());
             h.settle();
-            h.read(|r| r.fit_menu.is_some())
+            h.read(|r| r.pane_menu.is_some_and(|m| m.1 == PaneMenu::Fit))
         });
         assert!(opens.is_some(), "pane {ix}: the fit button");
-        assert_eq!(h.read(|r| (r.focused, r.fit_menu)), (ix, Some(ix)), "the press stays on the bar");
+        assert_eq!(h.read(|r| (r.focused, r.pane_menu)), (ix, Some((ix, PaneMenu::Fit))), "the press stays on the bar");
         // The wheel over it does not step the pane under it either.
         let before: Vec<_> = h.read(|r| r.panes.iter().map(|p| p.current()).collect());
         h.cx.simulate_event(gpui::ScrollEvent {
@@ -3847,7 +3847,7 @@ fn the_top_bar_acts_on_the_focused_pane_whichever_it_lies_over(cx: &mut TestAppC
         assert_eq!(h.read(|r| r.panes.iter().map(|p| p.current()).collect::<Vec<_>>()), before);
         assert_eq!(h.read(|r| r.focused), ix, "the wheel stays on the bar");
         h.update(|r, cx| {
-            r.fit_menu = None;
+            r.pane_menu = None;
             r.show_info = false;
             cx.notify();
         });
@@ -3970,7 +3970,7 @@ fn the_fit_menu_replaces_the_narrow_more_menu(cx: &mut TestAppContext) {
             cx.notify();
         });
         press(&mut h, point(px(*x), px(y)), 1);
-        h.read(|r| r.fit_menu.is_some())
+        h.read(|r| r.pane_menu.is_some_and(|m| m.1 == PaneMenu::Fit))
     });
     assert!(opened.is_some(), "the fit button");
     assert!(!h.read(|r| r.top_more));
@@ -3988,8 +3988,7 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
     assert!(h.wait_frame(1));
     h.update(|r, cx| {
         r.set_focus(0);
-        r.fit_menu = Some(0);
-        r.bar_more = Some(0);
+        r.pane_menu = Some((0, PaneMenu::More));
         cx.notify();
     });
     let (x, y, w, ph) = h.read(|r| r.panes[1].rect);
@@ -3997,7 +3996,7 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     wheel(&mut h, at, -1.0, Modifiers::none());
     assert_eq!(h.read(|r| r.focused), 1);
-    assert_eq!(h.read(|r| (r.fit_menu, r.bar_more)), (None, None));
+    assert_eq!(h.read(|r| r.pane_menu), None);
     assert!(!h.read(|r| r.menu_open()), "the keys are back");
 }
 
@@ -4024,17 +4023,17 @@ fn another_menus_button_opens_it_at_once(cx: &mut TestAppContext) {
             })
             .expect("the button")
     };
-    let fit = at(&mut h, |r| r.fit_menu.is_some());
-    let book = at(&mut h, |r| r.book_menu.is_some());
+    let fit = at(&mut h, |r| r.pane_menu.is_some_and(|m| m.1 == PaneMenu::Fit));
+    let book = at(&mut h, |r| r.pane_menu.is_some_and(|m| m.1 == PaneMenu::Book));
     h.update(|r, cx| {
         r.close_menus();
         cx.notify();
     });
     press(&mut h, point(px(fit), px(y)), 1);
     press(&mut h, point(px(book), px(y)), 1);
-    assert_eq!(h.read(|r| (r.fit_menu, r.book_menu)), (None, Some(0)), "one press");
+    assert_eq!(h.read(|r| r.pane_menu), Some((0, PaneMenu::Book)), "one press");
     press(&mut h, point(px(book), px(y)), 1);
-    assert_eq!(h.read(|r| (r.fit_menu, r.book_menu)), (None, None), "its own button closes it");
+    assert_eq!(h.read(|r| r.pane_menu), None, "its own button closes it");
 }
 
 /// Two quick presses in the info panel stay there. The second was a double
@@ -4199,7 +4198,7 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
         r.set_focus(0);
-        r.speed_menu = Some(0);
+        r.pane_menu = Some((0, PaneMenu::Speed));
         cx.notify();
     });
     let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
@@ -4210,15 +4209,15 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
     let middle = point(px(x), px(top + y0 + ph / 2.0));
     h.cx.simulate_mouse_move(middle, None, Modifiers::none());
     wheel(&mut h, middle, 50.0, Modifiers::none());
-    assert_eq!(h.read(|r| r.speed_menu), Some(0));
+    assert_eq!(h.read(|r| r.pane_menu), Some((0, PaneMenu::Speed)));
     let row = (0..40).map(|k| 4.0 + 6.0 * k as f32).find(|y| {
         let at = point(px(x), px(top + y0 + y));
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
         h.settle();
-        assert!(!h.read(|r| r.layout_open && r.speed_menu.is_some() && *y > 56.0), "the layout over the speeds");
+        assert!(!h.read(|r| r.layout_open && r.pane_menu.is_some() && *y > 56.0), "the layout over the speeds");
         h.update(|r, cx| {
             r.layout_open = false;
-            r.speed_menu = Some(0);
+            r.pane_menu = Some((0, PaneMenu::Speed));
             cx.notify();
         });
         press(&mut h, at, 1);
@@ -4447,7 +4446,7 @@ fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
     for (open, name) in [(true, "bar"), (false, "top")] {
         h.update(|r, cx| {
             if open {
-                r.bar_more = Some(0);
+                r.pane_menu = Some((0, PaneMenu::More));
             } else {
                 r.top_more = true;
             }
@@ -6346,16 +6345,16 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     h.keys("down down up down");
     assert_eq!(h.read(|r| r.panes[0].volume), volume);
     // Esc with the menu open closes the menu and stays in the viewer.
-    h.update(|r, _| r.fit_menu = Some(0));
+    h.update(|r, _| r.pane_menu = Some((0, PaneMenu::Fit)));
     h.keys("escape");
-    assert_eq!(h.read(|r| (r.fit_menu, r.screen)), (None, Screen::Split));
+    assert_eq!(h.read(|r| (r.pane_menu, r.screen)), (None, Screen::Split));
     // The layout menu too.
     h.update(|r, _| r.layout_open = true);
     h.keys("escape");
     assert_eq!(h.read(|r| (r.layout_open, r.screen)), (false, Screen::Split));
     // A speed menu left set from a video that ended (a picture shows now) is
     // not open: the keys still work.
-    h.update(|r, _| r.speed_menu = Some(0));
+    h.update(|r, _| r.pane_menu = Some((0, PaneMenu::Speed)));
     let before = h.read(|r| r.panes[0].current());
     h.keys("right");
     assert_ne!(h.read(|r| r.panes[0].current()), before);
@@ -7369,7 +7368,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
 fn a_speed_chosen_from_the_menu_plays_the_videos_after_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, _| {
-        r.speed_menu = Some(0);
+        r.pane_menu = Some((0, PaneMenu::Speed));
         r.panes[0].set_speed(1.5);
     });
     assert_eq!(h.read(|r| r.panes[0].speed), 1.5);
@@ -7442,28 +7441,16 @@ fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
     h.update(|r, cx| {
         r.set_split(4, cx);
-        r.fit_menu = Some(3);
-        r.book_menu = Some(3);
-        r.speed_menu = Some(3);
-        r.track_menu = Some(3);
+        r.pane_menu = Some((3, PaneMenu::Fit));
         r.stars_open = Some(3);
         r.vol_open = Some(3);
         r.picking_for = Some(3);
         r.hover_pane = Some(3);
         r.set_split(1, cx);
         assert!(
-            [
-                r.fit_menu,
-                r.book_menu,
-                r.speed_menu,
-                r.track_menu,
-                r.stars_open,
-                r.vol_open,
-                r.picking_for,
-                r.hover_pane
-            ]
-            .iter()
-            .all(Option::is_none)
+            [r.pane_menu.map(|m| m.0), r.stars_open, r.vol_open, r.picking_for, r.hover_pane]
+                .iter()
+                .all(Option::is_none)
         );
     });
 }
@@ -8693,8 +8680,8 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     h.settle();
     assert!(!h.read(|r| r.menu_open()), "the window is not narrow");
     h.update(|r, cx| {
-        r.bar_more = Some(0);
-        r.fit_menu = Some(0);
+        r.pane_menu = Some((0, PaneMenu::More));
+        r.pane_menu = Some((0, PaneMenu::Fit));
         r.go_browse(None, cx);
     });
     h.settle();
@@ -8702,12 +8689,12 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     // The bar's "…" over a video that ends.
     h.update(|r, cx| {
         r.go_split(cx);
-        r.bar_more = Some(0);
+        r.pane_menu = Some((0, PaneMenu::More));
         r.vol_open = Some(0);
         r.slider_held = Some("vol-0".into());
         let playing = r.panes[0].generation;
         r.on_video(0, playing, crate::video::Msg::Ended, cx);
-        assert!(r.bar_more.is_none() && r.vol_open.is_none() && r.slider_held.is_none());
+        assert!(r.pane_menu.is_none() && r.vol_open.is_none() && r.slider_held.is_none());
     });
 }
 

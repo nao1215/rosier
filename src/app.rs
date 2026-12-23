@@ -14,8 +14,11 @@ use gpui::{
 
 mod folder_colors;
 mod library;
+mod menus;
 mod sidebar;
 mod split;
+
+pub(crate) use menus::PaneMenu;
 
 pub(crate) use folder_colors::FolderMenu;
 
@@ -411,10 +414,8 @@ pub struct Rosier {
     counting_pages: bool,
     /// Books whose pages could not be counted, not tried again this run.
     pages_failed: HashSet<i64>,
-    /// Pane whose book menu is open.
     /// Small pictures of bookmarked pages for the book menu, by page path.
     pub(crate) bookmark_thumbs: HashMap<PathBuf, Option<Arc<RenderImage>>>,
-    pub(crate) book_menu: Option<usize>,
     /// Zooming or panning one pane does the same in the others showing a
     /// picture (Y, or the link in the toolbar), to compare them side by side.
     pub(crate) sync_view: bool,
@@ -582,16 +583,10 @@ pub struct Rosier {
     pub(crate) tile_hovered: Option<usize>,
     /// Counts tile hovers, so a late start for a tile already left is dropped.
     tile_hover_seq: u64,
-    /// The pane whose audio and subtitle menu is open.
-    pub(crate) track_menu: Option<usize>,
-    /// The pane whose speed menu is open.
-    pub(crate) speed_menu: Option<usize>,
-    /// The pane whose narrow player bar has its "…" menu open.
-    pub(crate) bar_more: Option<usize>,
+    /// The pane whose menu is open, and which one.
+    pub(crate) pane_menu: Option<(usize, PaneMenu)>,
     /// The narrow top bar's "…" menu is open.
     pub(crate) top_more: bool,
-    /// The pane whose fit menu is open.
-    pub(crate) fit_menu: Option<usize>,
     /// Whether video lengths are being read in the background.
     pub(crate) probing: bool,
     /// Videos whose length could not be read, not tried again this run.
@@ -706,7 +701,6 @@ impl Rosier {
             show_clipping: false,
             counting_pages: false,
             pages_failed: HashSet::new(),
-            book_menu: None,
             bookmark_thumbs: HashMap::new(),
             sync_view: false,
             sync_settings: false,
@@ -782,11 +776,8 @@ impl Rosier {
             hover_waiting: None,
             tile_hovered: None,
             tile_hover_seq: 0,
-            track_menu: None,
-            speed_menu: None,
-            bar_more: None,
+            pane_menu: None,
             top_more: false,
-            fit_menu: None,
             probing: false,
             probe_failed: HashSet::new(),
             search,
@@ -2971,89 +2962,6 @@ impl Rosier {
         self.play_in_pane(ix, i, cx);
     }
 
-    /// A menu's button: opens the menu called `name`, kept in `slot`, for
-    /// pane `ix`, or closes it (also when this very press already closed it).
-    pub(crate) fn toggle_menu(
-        &mut self,
-        ev: &gpui::ClickEvent,
-        ix: usize,
-        name: &'static str,
-        slot: fn(&mut Self) -> &mut Option<usize>,
-        cx: &mut Context<Self>,
-    ) {
-        let closed = self.click_closed(ev, name);
-        let open = slot(self);
-        *open = if *open == Some(ix) || closed { None } else { Some(ix) };
-        cx.notify();
-    }
-
-    /// Whether a menu is open: language, folder colors, book layout, fit,
-    /// speed or tracks.
-    pub(crate) fn menu_open(&self) -> bool {
-        // The speed and track menus show only over a video: left set after
-        // the video ended (the next item a picture), they are not open.
-        let over_video = |m: Option<usize>| m.is_some_and(|ix| self.panes.get(ix).is_some_and(|p| p.video.is_some()));
-        self.lang_menu
-            || self.folder_menu.is_some()
-            || self.layout_open
-            || self.book_menu.is_some()
-            || self.fit_menu.is_some()
-            || over_video(self.speed_menu)
-            || over_video(self.track_menu)
-            || self.bar_more.is_some()
-            || self.top_more
-    }
-
-    /// Closes the menus the screen, `width` wide, has no place for. Left
-    /// open and not drawn, a menu kept every key but Esc.
-    pub(crate) fn close_undrawn_menus(&mut self, width: f32) {
-        // The folder and language menus belong to the library's sidebar (the
-        // language's to the first screen too), the others to the viewer.
-        if self.screen != Screen::Browse {
-            self.folder_menu = None;
-        }
-        if self.screen == Screen::Split {
-            self.lang_menu = false;
-        } else {
-            self.fit_menu = None;
-            self.book_menu = None;
-            self.speed_menu = None;
-            self.track_menu = None;
-            self.bar_more = None;
-        }
-        if self.screen != Screen::Split || width >= crate::ui_split::NARROW_W {
-            self.top_more = false;
-        }
-    }
-
-    /// Closes every open menu. Returns whether one was open.
-    pub(crate) fn close_menus(&mut self) -> bool {
-        let open = self.menu_open();
-        self.lang_menu = false;
-        self.folder_menu = None;
-        self.layout_open = false;
-        self.book_menu = None;
-        self.fit_menu = None;
-        self.speed_menu = None;
-        self.track_menu = None;
-        self.bar_more = None;
-        self.top_more = false;
-        open
-    }
-
-    /// The menu called `name` closed by `ev`, a press outside it, which may
-    /// be on its own button (see `click_closed`).
-    pub(crate) fn menu_closed_by(&mut self, ev: &gpui::MouseDownEvent, name: &'static str) {
-        self.menu_closed_at = Some((ev.position, name));
-    }
-
-    /// Whether `ev`, a click on the button of the menu called `name`, is the
-    /// press that just closed that menu: the click then leaves it closed.
-    pub(crate) fn click_closed(&mut self, ev: &gpui::ClickEvent, name: &'static str) -> bool {
-        let closed = self.menu_closed_at.take();
-        matches!(ev, gpui::ClickEvent::Mouse(m) if Some((m.down.position, name)) == closed)
-    }
-
     /// I: opens or closes the info panel in every pane.
     pub(crate) fn toggle_info(&mut self, cx: &mut Context<Self>) {
         self.show_info = !self.show_info;
@@ -3247,7 +3155,7 @@ impl Rosier {
             let volume = format!("vol-{ix}");
             self.slider_held.take_if(|h| h.as_ref() == volume);
             self.vol_open.take_if(|open| *open == ix);
-            self.bar_more.take_if(|open| *open == ix);
+            self.pane_menu.take_if(|open| *open == (ix, PaneMenu::More));
         }
         match msg {
             Msg::Frame {
@@ -3343,19 +3251,8 @@ impl Rosier {
     /// sends mouse events to the frame before).
     pub(crate) fn set_focus(&mut self, i: usize) {
         self.focused = i.min(self.panes.len().saturating_sub(1));
-        // The menus of the pane it left close: they went on acting on that
-        // pane, or were not drawn and still kept the keys.
-        for menu in [
-            &mut self.fit_menu,
-            &mut self.book_menu,
-            &mut self.speed_menu,
-            &mut self.track_menu,
-            &mut self.bar_more,
-            &mut self.stars_open,
-            &mut self.vol_open,
-        ] {
-            menu.take_if(|ix| *ix != self.focused);
-        }
+        let focused = self.focused;
+        self.close_over_panes(|ix| ix != focused);
     }
 
     /// Whether a dialog covers the window: the shortcuts, the sponsor page or
@@ -3465,16 +3362,9 @@ impl Rosier {
             return false;
         }
         // An open menu keeps its controls up.
-        [
-            self.track_menu,
-            self.speed_menu,
-            self.fit_menu,
-            self.book_menu,
-            self.stars_open,
-            self.vol_open,
-            self.bar_more,
-        ]
-        .contains(&Some(ix))
+        self.pane_menu.is_some_and(|(at, _)| at == ix)
+            || self.stars_open == Some(ix)
+            || self.vol_open == Some(ix)
             || self.top_more
             // The pointer resting on the filmstrip (it may be scrolling it).
             || self.strip_x.is_some() && self.hover_pane == Some(ix)
@@ -3521,8 +3411,7 @@ impl Rosier {
     /// is one bar, for the chosen pane, up while any pane shows controls.
     pub(crate) fn bar_visible(&self, ix: usize) -> bool {
         if self.panes.len() > 1 {
-            self.controls_shown
-                || [self.track_menu, self.speed_menu, self.fit_menu, self.book_menu, self.bar_more].contains(&Some(ix))
+            self.controls_shown || self.pane_menu.is_some_and(|(at, _)| at == ix)
         } else {
             self.controls_visible(ix)
         }

@@ -88,18 +88,14 @@ impl Rosier {
         // For the E2E shots where keys came in and changed nothing (macOS,
         // the library after a sidebar click): what could have held them.
         log::info!(
-            "key {key} on {:?}: help {} sponsor {} remove {} menus lang {} layout {} book {:?} fit {:?} speed {:?} track {:?} bar {:?} top {}",
+            "key {key} on {:?}: help {} sponsor {} remove {} menus lang {} layout {} pane {:?} top {}",
             self.screen,
             self.show_help,
             self.show_sponsor,
             self.confirm_remove.is_some(),
             self.lang_menu,
             self.layout_open,
-            self.book_menu,
-            self.fit_menu,
-            self.speed_menu,
-            self.track_menu,
-            self.bar_more,
+            self.pane_menu,
             self.top_more
         );
         // Letters typed in the search box are its text, not shortcuts.
