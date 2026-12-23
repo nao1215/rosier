@@ -99,6 +99,12 @@ scenarios:
       - move: [480, "${top} + 31"]
       - wait: {delay: 600ms}
       - shot: sync-menu
+      # In sync, Right moves every pane on by one, each from where it is.
+      - move: [30, 300]
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 400ms}
+      - shot: all-stepped
 
   # Space in the empty pane plays nothing. The picture chosen for it then
   # is still there after the five seconds of a slide, its bar on "play".

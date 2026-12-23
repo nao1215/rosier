@@ -4722,6 +4722,110 @@ fn settings_in_sync_go_to_every_pane(cx: &mut TestAppContext) {
     assert_eq!(fits(&mut h)[..2], [Fit::Cover, Fit::Actual], "off again");
 }
 
+/// An empty pane takes the settings of the others and never gives its own,
+/// also when it is the chosen one and nothing was shared yet: a layout made
+/// larger with sync on already, or one restored with an empty pane chosen.
+#[gpui::test]
+fn an_empty_pane_does_not_reset_the_others_in_sync(cx: &mut TestAppContext) {
+    use crate::pane::Fit;
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter e");
+    h.update(|r, cx| r.set_fit(0, Fit::Cover, cx));
+    let fits = |h: &mut Harness| h.read(|r| r.panes.iter().map(|p| p.fit).collect::<Vec<_>>());
+    h.keys("2");
+    assert_eq!(h.read(|r| r.focused), 1, "the empty pane is chosen");
+    assert_eq!(fits(&mut h), [Fit::Cover; 2]);
+    h.update(|r, cx| {
+        r.settings_shared = None;
+        r.panes[1] = crate::pane::Pane::empty();
+        cx.notify();
+    });
+    h.settle();
+    assert_eq!(fits(&mut h), [Fit::Cover; 2], "as after a restart");
+}
+
+/// Pages of a folder opened in private mode, shown again when the play
+/// order changes after the mode ended, stay out of the session, whether
+/// the order was changed in that pane or came from another in sync.
+#[gpui::test]
+fn a_folder_opened_in_private_and_shuffled_after_stays_out_of_the_session(cx: &mut TestAppContext) {
+    for sync in [false, true] {
+        let mut h = Harness::open(cx, true);
+        h.keys("right enter 2");
+        h.update(|r, cx| {
+            let i = r.panes[0].current().unwrap();
+            r.play_in_pane(1, i, cx);
+        });
+        h.keys("ctrl-shift-n");
+        h.update(|r, cx| {
+            let i = r.panes[1].current().unwrap();
+            r.play_in_pane(1, i, cx);
+            r.toggle_book(1, cx);
+        });
+        h.keys("ctrl-shift-n");
+        assert!(h.read(|r| !r.private && r.panes[1].layout.is_some() && r.panes[1].book.is_none()));
+        assert!(h.read(|r| r.session().panes[1].is_none()));
+        let ix = if sync {
+            h.keys("e");
+            0
+        } else {
+            1
+        };
+        h.update(|r, cx| {
+            r.set_focus(ix);
+            while !r.panes[ix].shuffle {
+                r.cycle_play_order(ix, cx);
+            }
+        });
+        h.settle();
+        assert!(h.read(|r| r.panes[1].shuffle), "sync {sync}");
+        assert!(h.read(|r| r.session().panes[1].is_none()), "not recorded, sync {sync}");
+    }
+}
+
+/// In sync, a step by hand moves every pane on by one from where it is. A
+/// slideshow moves only its own, and so does every step once sync is off.
+#[gpui::test]
+fn a_step_in_sync_moves_every_pane(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter 2");
+    h.update(|r, cx| {
+        let i = r.panes[0].current().unwrap();
+        r.play_in_pane(1, i, cx);
+        r.set_focus(0);
+    });
+    h.keys("home");
+    let n = h.read(|r| r.panes[0].items.len());
+    let m = h.read(|r| r.panes[1].items.len());
+    assert!(n > 4 && m > 2 && m != n, "lists of two lengths: {n} and {m}");
+    let at = |h: &mut Harness| h.read(|r| (r.panes[0].pos, r.panes[1].pos));
+    h.update(|r, cx| r.go_to_end(1, false, cx));
+    h.keys("right");
+    assert_eq!(at(&mut h), (1, 0), "each its own at first");
+    h.keys("e right");
+    assert_eq!(at(&mut h), (2, 1), "both on by one, still one apart");
+    h.keys("tab left");
+    assert_eq!(at(&mut h), (1, 0), "from either pane");
+    h.update(|r, cx| r.nav_button(true, cx));
+    assert_eq!(at(&mut h), (2, 1));
+    h.update(|r, cx| {
+        r.panes[0].auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert_eq!(at(&mut h), (3, 1), "a slideshow keeps its own time");
+    h.keys("end");
+    assert_eq!(at(&mut h), (n - 1, m - 1));
+    h.keys("home");
+    assert_eq!(at(&mut h), (0, 0));
+    // An empty pane has nothing to step.
+    h.keys("4");
+    h.update(|r, _| r.set_focus(0));
+    h.keys("right");
+    assert_eq!(at(&mut h), (1, 1));
+    h.keys("e right");
+    assert_eq!(at(&mut h), (2, 1), "off again");
+}
+
 /// X does the same for as long as it is down. A page turned meanwhile shows
 /// in it, and leaving the viewer takes it away.
 #[gpui::test]

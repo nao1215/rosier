@@ -86,7 +86,7 @@ More from the same machine:
 
 | | |
 |:--|:--|
-| Panes | 1, 2 or 4, each with its own folder, slideshow, shuffle, sound and mute; fit, fill, stretch or actual size; zoom and pan, or the settings, in sync on request |
+| Panes | 1, 2 or 4, each with its own folder, slideshow, shuffle, sound and mute; fit, fill, stretch or actual size; on request, zoom and pan in sync, and settings and steps in sync |
 | Pictures | JPEG (also .jfif, .jpe), PNG (also .apng), GIF and WebP, animated or not; BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, Netpbm (PBM, PGM, PPM, PNM, PAM, PFM), TGA, ICO, QOI, DDS (DXT1, DXT3, DXT5), OpenEXR and Radiance HDR (tone-mapped), JPEG 2000, camera RAW (CR2, CR3, NEF, NRW, ARW, DNG, ORF, RW2, RAF, PEF, SRW: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant. AVIF, HEIC and JPEG XL are read through libmpv, as videos are. HDR pictures (PQ, HLG) are tone-mapped. The info panel shows the histogram and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI); O marks clipped highlights and shadows |
 | Books | Comic archives (ZIP, CBZ, RAR, CBR, 7z, CB7, TAR, CBT, also volumes kept in one archive), picture EPUBs and PDFs, with JPEG, PNG, GIF, WebP, BMP or TIFF (.tif) pages: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too. A magnifier for small lettering while the right mouse button or X is held, over photos as well. Rest the pointer on a book's tile to flip through its pages; a check marks the comics, EPUBs and PDFs you have finished |
 | Video | MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters; volume up to 150% for quiet videos |
@@ -343,7 +343,7 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | R | | Shuffle, play in order, loop or repeat one |
 | −, + | | Slideshow interval |
 | Y | | Zoom and pan all panes together |
-| E | | Sync settings: what is set for one pane goes to all |
+| E | | Sync settings, so what is set for one pane goes to all and they step together |
 | I | | Info: camera, lens, exposure, date taken |
 | O | | Mark clipped highlights and shadows |
 | V | | 360° or 180° view |

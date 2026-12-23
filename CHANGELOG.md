@@ -9,11 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Holding the right mouse button or X over a picture or a page shows what is under the pointer larger, for small lettering and fine print (#325). It follows the pointer, and the wheel changes how much larger it is. The picture is read again for it at the size it needs, so text is as sharp as the file has it, and a PDF page is drawn anew. It works with two pages side by side and in vertical scroll, but not over videos, animations and 360° views.
-- Sync settings, in the menu of the layout button (or E), gives what you set for one pane to all of them. That covers how pictures fit, the zoom lock, the play order, the slideshow interval, the volume and the speed. Muting, playing and stepping stay each pane's own. It is kept for the next start.
+- Sync settings, in the menu of the layout button (or E), gives what you set for one pane to all of them. That covers how pictures fit, the zoom lock, the play order, the slideshow interval, the volume and the speed. Going to the next or previous picture, or to the first or last, moves all of them too, each from where it is (#317). Muting and playing stay each pane's own, and a slideshow moves only its own pane. It is kept for the next start.
 - P or Esc closes the picture-in-picture window when it has the keys (#319).
 
 ### Fixed
 
+- A folder opened in private mode in book view stays out of the session when its play order (R) is changed after the mode ended.
 - Zooming in on a PDF page draws it anew at that size. Past 2,400 pixels its text went soft.
 - A video whose name ends in `_360` or `_180` opens as a 360° or 180° one only when it also has the shape of one, 2:1 or, for 180°, 1:1 (#309). An ordinary `DASH_360.mp4` came out bent. Names that say more (`_180_LR`) work as before.
 - A file on a drive mounted inside a library folder (`Photos/NAS`) keeps its stars and its place in Favorites when it is edited while the drive is out (#307). rosier has to have seen the drive in once with this version. On Linux and macOS.

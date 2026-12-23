@@ -26,7 +26,7 @@ impl Rosier {
     /// the focused pane, forward to the next, whichever way a book reads.
     pub(crate) fn nav_button(&mut self, forward: bool, cx: &mut Context<Self>) {
         if self.screen == Screen::Split && self.panes.get(self.focused).is_some() {
-            self.advance(self.focused, if forward { 1 } else { -1 }, cx);
+            self.step_by_hand(self.focused, if forward { 1 } else { -1 }, cx);
         }
     }
 
@@ -321,8 +321,8 @@ impl Rosier {
             (Screen::Split, "escape") => self.go_browse(None, cx),
             (Screen::Split, "tab") => self.set_focus((f + 1) % self.panes.len()),
             // A book read right to left turns its pages the other way.
-            (Screen::Split, "right" | "l") => self.advance(f, self.screen_step(f, true), cx),
-            (Screen::Split, "left" | "h") => self.advance(f, self.screen_step(f, false), cx),
+            (Screen::Split, "right" | "l") => self.step_by_hand(f, self.screen_step(f, true), cx),
+            (Screen::Split, "left" | "h") => self.step_by_hand(f, self.screen_step(f, false), cx),
             // Images: Space starts the slideshow, then pauses/resumes it.
             // Video: play/pause.
             (Screen::Split, "space") => self.panes[f].play_pause(),
@@ -362,9 +362,9 @@ impl Rosier {
             // screen in vertical scroll), Home/End go to the first or last.
             // A playing video keeps them for chapters.
             (Screen::Split, "pageup" | "pagedown") if self.panes[f].video.is_none() => {
-                self.advance(f, if key == "pagedown" { 1 } else { -1 }, cx)
+                self.step_by_hand(f, if key == "pagedown" { 1 } else { -1 }, cx)
             }
-            (Screen::Split, "home" | "end") if self.panes[f].video.is_none() => self.go_to_end(f, key == "end", cx),
+            (Screen::Split, "home" | "end") if self.panes[f].video.is_none() => self.end_by_hand(f, key == "end", cx),
             // The volume is a video's: over a picture, Up and Down do nothing.
             (Screen::Split, "up" | "down") if self.panes[f].video.is_some() => {
                 let p = &mut self.panes[f];
@@ -418,7 +418,7 @@ impl Rosier {
                         }
                     }
                     Some(_) if p.time.1 <= 0.0 || p.items.len() < 2 => {}
-                    _ => self.advance(f, delta, cx),
+                    _ => self.step_by_hand(f, delta, cx),
                 }
             }
             (Screen::Split, "c" | "a") if self.panes[f].video.is_some() => {

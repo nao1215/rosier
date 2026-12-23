@@ -856,7 +856,7 @@ impl Rosier {
                 let n = notches(&mut this.wheel_rest, &ev.delta);
                 if n != 0 {
                     // Wheel up (away from the user) goes back.
-                    this.advance(ix, -n as isize, cx);
+                    this.step_by_hand(ix, -n as isize, cx);
                 }
             }))
             // Two fingers on a touchpad zoom as Ctrl + wheel does.
