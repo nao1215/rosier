@@ -532,10 +532,14 @@ pub struct Rosier {
     /// `ambient_for`'s thumbnail was not cached yet: try again when it is.
     ambient_missing: bool,
 
-    /// The last session, waiting for the library to put the panes back.
     /// Tests: rescans wait, to see what happens before the library notices.
     #[cfg(test)]
     pub(crate) hold_rescans: bool,
+    /// Columns glide only when a test moves them. gpui draws again at once in
+    /// tests, so a slideshow would glide to the end of its column in one step.
+    #[cfg(test)]
+    pub(crate) hold_glides: bool,
+    /// The last session, waiting for the library to put the panes back.
     pub(crate) restore: Option<Session>,
     /// The last session's files are all gone (checked in the background at
     /// start, as stat can block on a drive that is unplugged or asleep).
@@ -755,6 +759,8 @@ impl Rosier {
             ambient_missing: false,
             #[cfg(test)]
             hold_rescans: false,
+            #[cfg(test)]
+            hold_glides: false,
             restore: None,
             session_files_gone: false,
             open_when_found: None,
@@ -1141,6 +1147,7 @@ impl Rosier {
                     changed = true;
                 }
                 p.time = (pos, dur);
+                p.back_at.take_if(|b| b.reached(pos, dur));
                 // The video's own size, not the picture's before it.
                 if let Some(size) = v.source_size().filter(|&s| s != p.full) {
                     p.full = size;

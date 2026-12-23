@@ -1,102 +1,85 @@
 //! How many panes the player shows, and the panes a smaller split takes
 //! away: they come back, on their pictures, when there is room again.
 
+use std::path::Path;
+
 use gpui::Context;
 
 use super::{Rosier, Screen};
 use crate::library::{Library, PaneSource};
-use crate::pane::{BackAt, Pane};
-use crate::prefs::PanePreferences;
+use crate::media::Entry;
+use crate::pane::Pane;
 use crate::render_images::drop_images;
 
-/// What is kept of a pane taken away: what it was on and its settings. Its
-/// pictures and its video go.
-pub(crate) struct SetAside {
-    pub(super) source: PaneSource,
-    /// Entry indices, as in `Pane::items` (see `follow`).
-    items: Vec<usize>,
-    pos: usize,
-    listed: bool,
-    slideshow: bool,
-    paused: bool,
-    opened_private: bool,
-    folder_layout: Option<crate::book::Layout>,
-    preferences: PanePreferences,
-    back_at: Option<BackAt>,
-}
+/// A pane taken away, with its pictures and its video closed.
+pub(crate) struct SetAside(Pane);
 
 impl SetAside {
-    /// None for an empty pane.
-    fn of(p: &Pane, lib: &Library) -> Option<Self> {
+    /// None for an empty pane. Its images are taken already.
+    fn of(mut p: Pane, lib: &Library) -> Option<Self> {
+        p.source.as_ref()?;
         let path = p.current().and_then(|i| lib.path(i)).map(|path| path.to_path_buf());
-        let at = match (&p.book, &p.video) {
-            (Some(_), _) if p.resumed => Some(p.orig_page(p.page) as f64),
-            (_, Some(v)) => {
-                let (at, length, _) = v.status();
-                // At its very end it would be over as it opens.
-                Some(if length > 0.0 { at.min(length - 1.0).max(0.0) } else { at })
-            }
+        p.put_away(path);
+        Some(Self(p))
+    }
+
+    /// The folder it goes through, or None for the favorites.
+    pub(super) fn folder(&self) -> Option<&Path> {
+        match &self.0.source {
+            Some(PaneSource::Folder(dir)) => Some(dir),
             _ => None,
-        };
-        let back_at = match (path, at) {
-            (Some(path), Some(at)) => Some(BackAt { path, at, scroll: p.scroll, end_seen: p.end_seen }),
-            // Still opening.
-            _ => p.back_at.clone(),
-        };
-        Some(Self {
-            source: p.source.clone()?,
-            items: p.unshuffled.clone().unwrap_or_else(|| p.items.clone()),
-            pos: match (&p.unshuffled, p.current()) {
-                (Some(order), Some(on)) => order.iter().position(|&i| i == on).unwrap_or(0),
-                _ => p.pos,
-            },
-            listed: p.listed,
-            slideshow: p.slideshow,
-            paused: p.paused,
-            opened_private: p.opened_private,
-            folder_layout: p.folder_layout,
-            preferences: p.preferences(),
-            back_at,
-        })
-    }
-
-    /// The library changed: the same files, where `moved` says they are now.
-    pub(super) fn follow(&mut self, moved: impl Fn(usize) -> Option<usize>) {
-        let on = self.items.get(self.pos).and_then(|&i| moved(i));
-        self.items = self.items.iter().filter_map(|&i| moved(i)).collect();
-        if let Some(at) = on.and_then(|on| self.items.iter().position(|&i| i == on)) {
-            self.pos = at;
         }
     }
 
-    /// Puts it back into `p`: on its file, or on what took that one's place.
-    /// With no file left, `p` stays empty but for the settings.
-    fn put_back(self, p: &mut Pane, lib: &Library) {
-        p.restore_preferences(self.preferences);
-        p.folder_layout = self.folder_layout;
-        let on = self.items.get(self.pos).copied();
-        let mut items = self.items;
-        if !self.listed {
-            let now = lib.items_for(&self.source);
-            // A folder's list leaves out a hidden file opened from outside.
-            if self.source == PaneSource::Favorites || on.is_none_or(|on| now.contains(&on)) {
-                items = now;
+    /// The library changed from `old`: the same files, where they are now.
+    pub(super) fn follow(&mut self, lib: &Library, old: &[Entry]) {
+        let p = &mut self.0;
+        let moved = |v: &[usize]| -> Vec<usize> { v.iter().filter_map(|&i| lib.moved(old, i)).collect() };
+        let on = p.current().and_then(|i| lib.moved(old, i));
+        // Gone: the next file still there takes its place.
+        let next = moved(&p.items[..p.pos.min(p.items.len())]).len();
+        p.items = moved(&p.items);
+        p.unshuffled = p.unshuffled.as_deref().map(moved);
+        p.pos = on.and_then(|on| p.items.iter().position(|&i| i == on)).unwrap_or(next);
+        p.pos = p.pos.min(p.items.len().saturating_sub(1));
+        p.forget_shuffle_history();
+        p.upcoming_reset();
+        // Renamed in case only, it is the same file still.
+        if let (Some(back), Some(path)) = (&mut p.back_at, on.and_then(|i| lib.path(i))) {
+            back.path = path.to_path_buf();
+        }
+    }
+
+    /// The pane again, on its file or on what took that one's place. With no
+    /// file left it is empty but for the settings.
+    fn come_back(self, lib: &Library) -> Pane {
+        let mut p = self.0;
+        let on = p.current();
+        let favorites = p.source == Some(PaneSource::Favorites);
+        if p.listed && favorites {
+            p.items.retain(|&i| lib.is_favorite(i));
+            if let Some(order) = &mut p.unshuffled {
+                order.retain(|&i| lib.is_favorite(i));
             }
-        } else if self.source == PaneSource::Favorites {
-            items.retain(|&i| lib.is_favorite(i));
+        } else if !p.listed
+            && let Some(source) = &p.source
+        {
+            let now = lib.items_for(source);
+            // A folder's list leaves out a hidden file opened from outside.
+            if favorites || on.is_none_or(|on| now.contains(&on)) {
+                let order = std::mem::replace(&mut p.items, now);
+                if p.unshuffled.take().is_some() {
+                    p.keep_order(&order);
+                }
+            }
         }
-        if items.is_empty() {
-            return;
+        if p.items.is_empty() {
+            let mut empty = Pane::at_place(p.place);
+            empty.restore_preferences(p.preferences());
+            return empty;
         }
-        let at = on.and_then(|on| items.iter().position(|&i| i == on));
-        p.pos = at.unwrap_or(self.pos).min(items.len() - 1);
-        p.items = items;
-        p.source = Some(self.source);
-        p.listed = self.listed;
-        p.slideshow = self.slideshow;
-        p.paused = self.paused;
-        p.opened_private = self.opened_private;
-        p.back_at = self.back_at;
+        p.pos = on.and_then(|on| p.items.iter().position(|&i| i == on)).unwrap_or(p.pos.min(p.items.len() - 1));
+        p
     }
 }
 
@@ -149,11 +132,12 @@ impl Rosier {
             self.note_video_places();
         }
         for mut p in self.panes.split_off(n.min(self.panes.len())) {
-            match SetAside::of(&p, &self.lib) {
-                Some(aside) => self.set_aside.insert(p.place, aside),
-                None => self.set_aside.remove(&p.place),
-            };
             drop_images(p.take_images(), cx);
+            let place = p.place;
+            match SetAside::of(p, &self.lib) {
+                Some(aside) => self.set_aside.insert(place, aside),
+                None => self.set_aside.remove(&place),
+            };
         }
         if self.panes.len() < n {
             self.more_panes(n);
@@ -192,10 +176,8 @@ impl Rosier {
         }
         for (place, slot) in slots.into_iter().enumerate() {
             let p = slot.unwrap_or_else(|| {
-                let mut p = Pane::at_place(place);
-                if let Some(aside) = self.set_aside.remove(&place) {
-                    aside.put_back(&mut p, &self.lib);
-                }
+                let aside = self.set_aside.remove(&place);
+                let mut p = aside.map_or_else(|| Pane::at_place(place), |aside| aside.come_back(&self.lib));
                 // In sync, a new pane starts with what the others share.
                 if let Some(settings) = self.settings_shared.filter(|_| self.sync_settings) {
                     p.take_settings(settings);

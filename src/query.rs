@@ -35,6 +35,9 @@ pub fn fold(s: &str) -> String {
             // Greek sigma at the end of a word is the same letter.
             'ς' => out.push('σ'),
             // Each katakana is as far from its hiragana.
+            // Those with no hiragana of their own (ヷ) are the letter and the
+            // mark, which stay apart.
+            'ヷ'..='ヺ' => out.extend([['わ', 'ゐ', 'ゑ', 'を'][c as usize - 'ヷ' as usize], '\u{3099}']),
             'ァ'..='ヶ' | 'ヽ' | 'ヾ' => out.extend(char::from_u32(c as u32 - 0x60)),
             c => out.extend(c.to_lowercase()),
         }
@@ -60,7 +63,7 @@ fn slash(c: char) -> char {
     if c == '\\' { '/' } else { c }
 }
 
-/// Punctuation and spaces: Latin, the general ones (‐ – … “ ”) and CJK (、・「」
+/// The punctuation file names have, and spaces: Latin, the general ones (‐ – … “ ”) and CJK (、・「」
 /// 【】〜). Not the long vowel mark (ー), which is a letter, nor signs (★ ♪).
 fn left_out(c: char) -> bool {
     match c {
@@ -68,6 +71,9 @@ fn left_out(c: char) -> bool {
         c if c.is_ascii() => c.is_ascii_punctuation() || c.is_ascii_whitespace(),
         '¡' | '§' | '«' | '¶' | '·' | '»' | '¿' => true,
         '\u{2010}'..='\u{2027}' | '\u{2030}'..='\u{205E}' | '\u{2212}' => true,
+        // Armenian, Hebrew, Arabic, Indian and Ethiopic.
+        '՚'..='՟' | '־' | '׀' | '׃' | '׳' | '״' | '،' | '؍' | '؛'..='؟' | '٪'..='٭' | '۔' => true,
+        '।' | '॥' | '፡'..='፨' => true,
         '、'..='〃' | '〈'..='】' | '〔'..='〟' | '〰' | '゠' | '・' => true,
         c => c.is_whitespace(),
     }
@@ -153,6 +159,7 @@ mod tests {
         }
         assert_eq!(fold("ヴァガボンド"), fold("ｳﾞｧｶﾞﾎﾞﾝﾄﾞ"));
         assert_eq!(fold("ゔ"), fold("ヴ"));
+        assert!(Query::new("わ\u{3099}").matches(&fold("ヷ.jpg")) && Query::new("ﾜﾞ").matches(&fold("ヷ.jpg")));
         assert!(!Query::new("はは").matches(&fold("ぱぱ")), "the marks still count");
     }
 
@@ -167,6 +174,8 @@ mod tests {
             ("ＡＢＣ－１２３", "abc 123.mp4"),
             ("ドクタースランプ", "ドクター・スランプ.zip"),
             ("夏(1)", "夏【1】.jpg"),
+            ("abc123", "ABC،123.jpg"),
+            ("क ख", "क।ख.jpg"),
         ] {
             assert!(Query::new(text).matches(&fold(name)), "{text} in {name}");
         }

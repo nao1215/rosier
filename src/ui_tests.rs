@@ -5040,6 +5040,119 @@ fn a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[1].paused));
 }
 
+/// Away again before mpv has read the file, it still comes back there.
+#[gpui::test]
+fn a_video_put_away_twice_keeps_its_place(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let dir = TempDir::new("video-twice");
+    let src = library(&dir.0);
+    let film = src.join("films/long.webm");
+    std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens/replaced/long.webm"), &film).unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    open_named(&mut h, "img_0.jpg");
+    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("long.webm"))).unwrap();
+    h.keys("2");
+    h.update(|r, cx| {
+        r.toggle_private(cx);
+        r.play_in_pane(1, i, cx);
+    });
+    assert!(h.wait_frame(1));
+    h.keys("space tab");
+    h.update(|r, _| r.seek_pane_by(1, 30.0));
+    let at = |r: &Rosier| r.panes[1].video.as_ref().map(|v| v.status().0).filter(|&t| t > 5.0);
+    let was = h.wait_for(at).unwrap();
+    h.update(|r, cx| {
+        for n in [1, 2, 1, 2] {
+            r.set_split(n, cx);
+        }
+    });
+    let now = h.wait_for(at).expect("not from the start");
+    assert!((now - was).abs() < 1.5, "{was} s before, {now} s now");
+}
+
+/// A shuffled folder read as pages comes back in the order it was in, and
+/// off shuffle it has its own order again.
+#[gpui::test]
+fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    four_panes(&mut h);
+    let spread = crate::book::Layout { spread: true, vertical: false, ..Default::default() };
+    h.update(|r, cx| {
+        r.panes[1].shuffle = true;
+        r.set_layout(1, Some(spread), cx);
+        r.set_focus(0);
+    });
+    let orders = |r: &Rosier| (r.panes[1].items.clone(), r.panes[1].unshuffled.clone(), r.panes[1].pos);
+    let was = h.read(orders);
+    assert!(was.1.is_some());
+    h.keys("1 4");
+    assert_eq!(h.read(orders), was);
+}
+
+/// A column of tall pages comes back at the very place, a folder's too.
+/// Taken at guessed heights, the offset led to a later page.
+#[gpui::test]
+fn a_column_comes_back_where_it_was_scrolled(cx: &mut TestAppContext) {
+    for book in [true, false] {
+        let dir = TempDir::new("tall");
+        let src = library(&dir.0);
+        let tall = src.join("tall");
+        let page = tall.join("p0.png");
+        for k in 0..5u8 {
+            picture(&tall.join(format!("p{k}.png")), 60, 900, k * 40);
+        }
+        comic(&src.join("books/tall.cbz"), std::iter::repeat_n(std::fs::read(&page).unwrap(), 5));
+        let mut h = Harness::open_in(cx, dir, vec![src]);
+        let name = if book { "tall.cbz" } else { "p0.png" };
+        let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with(name))).unwrap();
+        h.update(|r, cx| {
+            r.set_split(2, cx);
+            r.play_in_pane(0, i, cx);
+        });
+        assert!(h.wait_frame(0));
+        h.update(|r, cx| r.play_in_pane(1, 0, cx));
+        h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+        assert!(h.wait_for(|r| (r.panes[0].strip.len() >= 2).then_some(())).is_some());
+        h.update(|r, cx| {
+            r.scroll_strip(0, 900.0, cx);
+            r.set_focus(1);
+        });
+        let at = |r: &Rosier| (r.panes[0].pos, r.panes[0].page, r.panes[0].scroll);
+        let was = h.read(at);
+        assert!(was.2 > 500.0, "{was:?}");
+        h.keys("1 2");
+        assert!(h.wait_for(|r| (!r.panes[0].strip.is_empty()).then_some(())).is_some());
+        assert_eq!(h.read(at), was, "book: {book}");
+    }
+}
+
+/// The file shown is deleted with one before it: the next one shows, not the
+/// one after that. In a pane on screen and in one that is away.
+#[gpui::test]
+fn the_next_file_takes_the_place_of_one_deleted_with_others(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_3.jpg");
+    let i = h.read(|r| r.panes[0].current().unwrap());
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(1, i, cx);
+        r.set_split(1, cx);
+    });
+    let dir = h.read(|r| r.lib.path(i).unwrap().parent().unwrap().to_path_buf());
+    for name in ["img_0.jpg", "img_3.jpg"] {
+        std::fs::remove_file(dir.join(name)).unwrap();
+    }
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&dir.join("img_0.jpg")).is_none().then_some(())).is_some());
+    h.keys("2");
+    let on = on_panes(&mut h);
+    assert_eq!((&*on[0].0, &*on[1].0), ("img_4.jpg", "img_4.jpg"));
+}
+
 /// With zoom and settings in sync, a step of every pane keeps the zoom. Each
 /// took the view of another that was just set back for its next picture.
 #[gpui::test]
