@@ -1,7 +1,7 @@
 //! Synchronous pixel preparation for the viewer.
 
 use crate::pane::Ready;
-use crate::render_images::{render_decoded, to_render_image};
+use crate::render_images::{render_shown, to_render_image};
 use crate::{glass, thumb};
 
 /// Decodes entry `i` for the viewer, with its glass strip.
@@ -11,7 +11,7 @@ pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyh
     let d = thumb::decode_first(e, long)?;
     let strip = glass::strip(&d.image);
     let (full, partial) = (d.full, d.more);
-    let image = render_decoded(d).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
+    let image = render_shown(d, long).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
     Ok(Ready { entry: i, long, image, strip, full, partial, complete: true })
 }
 
@@ -77,7 +77,8 @@ fn join_decoded_pages(results: Vec<anyhow::Result<thumb::Decoded>>, rtl: bool, l
     }
     let image = crate::book::join_pages(decoded, rtl);
     let strip = glass::strip(&image);
-    let image = to_render_image(image).ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
+    let image = to_render_image(crate::resize::roomy(image, full, long))
+        .ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
     Ok(Ready { entry: usize::MAX, long, image, strip, full, partial: false, complete: first_error.is_none() })
 }
 #[cfg(test)]

@@ -16,6 +16,29 @@ pub fn fit(b: Bgra, max_long: u32) -> Result<Bgra> {
     resize(&src, w, h)
 }
 
+/// From this long side a picture is drawn as it is: half a pixel of it is
+/// little on screen, and enlarging the pages of a comic would take several
+/// times their memory.
+const ROOM_ENOUGH: u32 = 512;
+
+/// `b` enlarged a whole number of times when it is under half of `long`,
+/// the longer side it is shown at. gpui packs small pictures side by side
+/// in one texture, and one drawn many times its size took in the pixels of
+/// the pictures next to it, half a pixel of its own deep. At half the size
+/// it is shown at, that is no more than a pixel on screen. One read smaller
+/// than the `full` picture is left: it is read again at the size needed.
+pub fn roomy(b: Bgra, full: (u32, u32), long: u32) -> Bgra {
+    let side = b.width.max(b.height).max(1);
+    let times = long.div_ceil(side.saturating_mul(2));
+    if times < 2 || side >= ROOM_ENOUGH || side < full.0.max(full.1) {
+        return b;
+    }
+    let larger = fast_image_resize::images::ImageRef::new(b.width, b.height, &b.pixels, PixelType::U8x4)
+        .map_err(anyhow::Error::from)
+        .and_then(|src| resize(&src, b.width * times, b.height * times));
+    larger.unwrap_or(b)
+}
+
 #[cfg(test)]
 std::thread_local! { static RESIZE_START: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
@@ -70,6 +93,29 @@ pub fn square(b: Bgra, side: u32) -> Result<Bgra> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A small picture comes at half the size it is shown at or more, in
+    /// its own colors up to the edges; one large enough is left alone.
+    #[test]
+    fn a_small_picture_gets_room_for_its_edges() {
+        let two = Bgra { width: 2, height: 1, pixels: vec![0, 0, 0, 255, 200, 200, 200, 255] };
+        let large = roomy(two, (2, 1), 100);
+        assert_eq!((large.width, large.height), (50, 25));
+        for row in large.pixels.chunks(50 * 4) {
+            assert!(row[..12 * 4].chunks(4).all(|p| p == [0, 0, 0, 255]), "the first half pixel is the first color");
+            assert!(row[38 * 4..].chunks(4).all(|p| p == [200, 200, 200, 255]));
+        }
+        for (long, side) in [(100, 50), (101, 100), (49, 50), (0, 50)] {
+            let b = roomy(Bgra { width: 50, height: 10, pixels: vec![9; 2000] }, (50, 10), long);
+            assert_eq!(b.width, side, "shown {long} wide");
+        }
+        let page = roomy(Bgra { width: 512, height: 1, pixels: vec![9; 2048] }, (512, 1), 3840);
+        assert_eq!(page.width, 512);
+        let part = roomy(Bgra { width: 50, height: 10, pixels: vec![9; 2000] }, (500, 100), 400);
+        assert_eq!(part.width, 50, "not all of the picture");
+        let none = roomy(Bgra { width: 0, height: 0, pixels: Vec::new() }, (0, 0), 100);
+        assert_eq!(none.width, 0);
+    }
 
     #[test]
     fn square_resizes_from_the_original_crop() {

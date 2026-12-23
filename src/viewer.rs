@@ -17,7 +17,7 @@ use gpui::{Context, RenderImage};
 use crate::app::{FADE, Rosier, Screen};
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneError, Ready};
-use crate::render_images::{clear_image, drop_images, render_decoded, swap_image, to_render_image};
+use crate::render_images::{clear_image, drop_images, render_shown, swap_image, to_render_image};
 use crate::video::Video;
 use crate::{db, glass, i18n, thumb};
 
@@ -1250,7 +1250,7 @@ impl Rosier {
                     match pages {
                         Some((pages, rtl)) => decode_pages_zoomed(&pages, rtl, need, crop).map(|r| r.image),
                         None => thumb::decode_zoomed(&entry, need)
-                            .and_then(|d| render_decoded(d).ok_or_else(|| anyhow::anyhow!("cannot draw"))),
+                            .and_then(|d| render_shown(d, need).ok_or_else(|| anyhow::anyhow!("cannot draw"))),
                     }
                 })
                 .await;
@@ -2457,7 +2457,8 @@ impl Rosier {
                         let d = thumb::decode_image(&e, long)?;
                         let glass = glass::strip(&d.image);
                         let (full, animated) = (d.full, d.more || !d.frames.is_empty());
-                        let image = to_render_image(d.image).ok_or_else(|| anyhow::anyhow!("cannot draw the page"))?;
+                        let image = to_render_image(crate::resize::roomy(d.image, d.full, long))
+                            .ok_or_else(|| anyhow::anyhow!("cannot draw the page"))?;
                         anyhow::Ok(crate::pane::StripPage { path: e.path, long, image, glass, full, animated })
                     })
                     .await;
