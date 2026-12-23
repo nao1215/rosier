@@ -5206,6 +5206,9 @@ fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) 
             let path = dir.join(name);
             let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
             h.update(|r, cx| {
+                // Again and again: on a slow computer the two seconds were
+                // over first, and the next video took the pane.
+                r.panes[0].repeat_one = true;
                 r.play_in_pane(0, i, cx);
                 r.panes[0].paused = paused;
                 if let Some(v) = &r.panes[0].video {
