@@ -240,6 +240,10 @@ pub struct Pane {
     /// First page of the view on screen, in `book`; `usize::MAX` asks for
     /// the last view (stepping back into a book).
     pub page: usize,
+    /// Where the pane was in its book or video before it was set aside (see
+    /// `app::split`), for when that opens again: the place the library notes
+    /// is none near an end, and none in private mode.
+    pub back_at: Option<BackAt>,
     /// Whether the open book's remembered page has been applied since it
     /// was entered: turning pages in it (Home too) is not taken back there.
     /// A flag, not the book's entry index, which a rescan can move.
@@ -293,6 +297,17 @@ pub struct Pane {
     /// whether it has reached the end and waits for the next beat.
     pub glided_at: Option<Instant>,
     pub glide_stopped: bool,
+}
+
+/// A place in a book or a video.
+#[derive(Clone)]
+pub struct BackAt {
+    pub path: PathBuf,
+    /// The page, in the book's own numbers (see `Pane::page_orig`), or the
+    /// second.
+    pub at: f64,
+    pub scroll: f32,
+    pub end_seen: bool,
 }
 
 /// A page decoded for vertical scroll.
@@ -445,6 +460,7 @@ impl Pane {
             book_orig: None,
             page_orig: Arc::default(),
             page: 0,
+            back_at: None,
             resumed: false,
             end_seen: false,
             has_motion: false,

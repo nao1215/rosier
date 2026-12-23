@@ -184,6 +184,7 @@ impl Rosier {
                 note.1 = None;
             }
         }
+        let view = self.synced_view(ix);
         let pane = &mut self.panes[ix];
         pane.opened_private = self.private;
         // Another item: the picture turned last is no longer the one to
@@ -194,7 +195,15 @@ impl Rosier {
         }
         let muted = pane.muted;
         let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
-        drop_images(pane.begin_item(video_next), cx);
+        let images = pane.begin_item(video_next);
+        drop_images(images, cx);
+        // In sync, it keeps the view it has with the others: when all of
+        // them step, none is left to take it from once its picture comes.
+        if let Some((zoom, pan)) = view.filter(|_| !video_next) {
+            let pane = &mut self.panes[ix];
+            (pane.zoom, pane.pan) = (zoom, pan);
+        }
+        let pane = &mut self.panes[ix];
         let generation = pane.generation;
         let Some(entry_ix) = pane.current() else { return };
         let entry = self.lib.entries[entry_ix].clone();
@@ -269,6 +278,7 @@ impl Rosier {
         match entry.kind {
             Kind::Book => pane.error = Some(cannot_open(&entry.path)),
             Kind::Image => {
+                pane.back_at = None;
                 let long = view_long(pane);
                 let early = self.early.take().filter(|e| e.path == entry.path);
                 if let Some(r) = pane.take_ready(entry_ix, long) {
@@ -324,7 +334,8 @@ impl Rosier {
             }
             Kind::Video => {
                 let looping = pane.repeat_one;
-                let start = self.lib.resume_at(entry_ix).unwrap_or(0.0);
+                let back = pane.back_at.take().filter(|b| b.path == entry.path).map(|b| b.at);
+                let start = back.or_else(|| self.lib.resume_at(entry_ix)).unwrap_or(0.0);
                 match Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start) {
                     Ok((video, rx)) => {
                         video.set_target(pane.px_size.0, pane.px_size.1);
@@ -1574,13 +1585,17 @@ impl Rosier {
             (true, None) => n - 1,
         };
         let p = &mut self.panes[ix];
-        if p.book.is_some() {
-            p.page = to;
-        } else {
-            p.pos = to;
-            p.page = 0;
+        // There already: loaded again, a video lost its tracks and A-B loop.
+        let at = if p.book.is_some() { p.page } else { p.pos };
+        if at != to || p.error.is_some() {
+            if p.book.is_some() {
+                p.page = to;
+            } else {
+                p.pos = to;
+                p.page = 0;
+            }
+            self.load_current(ix, cx);
         }
-        self.load_current(ix, cx);
         self.note_position(ix, None, cx);
     }
 
@@ -1873,7 +1888,11 @@ impl Rosier {
             // Entered at its start (not stepped back into from its end):
             // where reading stopped last time.
             if !p.resumed {
-                if p.page == 0
+                if let Some(back) = p.back_at.take().filter(|b| b.path == entry.path) {
+                    p.page = p.shown_page(back.at as usize);
+                    p.scroll = back.scroll;
+                    p.end_seen = back.end_seen;
+                } else if p.page == 0
                     && let Some(r) = self.lib.resume_page(i).filter(|&r| r < p.orig_count())
                 {
                     p.page = p.shown_page(r);

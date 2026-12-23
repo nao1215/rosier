@@ -5,7 +5,7 @@ use gpui::Context;
 
 use super::{Rosier, Screen};
 use crate::library::{Library, PaneSource};
-use crate::pane::Pane;
+use crate::pane::{BackAt, Pane};
 use crate::prefs::PanePreferences;
 use crate::render_images::drop_images;
 
@@ -22,11 +22,27 @@ pub(crate) struct SetAside {
     opened_private: bool,
     folder_layout: Option<crate::book::Layout>,
     preferences: PanePreferences,
+    back_at: Option<BackAt>,
 }
 
 impl SetAside {
     /// None for an empty pane.
-    fn of(p: &Pane) -> Option<Self> {
+    fn of(p: &Pane, lib: &Library) -> Option<Self> {
+        let path = p.current().and_then(|i| lib.path(i)).map(|path| path.to_path_buf());
+        let at = match (&p.book, &p.video) {
+            (Some(_), _) if p.resumed => Some(p.orig_page(p.page) as f64),
+            (_, Some(v)) => {
+                let (at, length, _) = v.status();
+                // At its very end it would be over as it opens.
+                Some(if length > 0.0 { at.min(length - 1.0).max(0.0) } else { at })
+            }
+            _ => None,
+        };
+        let back_at = match (path, at) {
+            (Some(path), Some(at)) => Some(BackAt { path, at, scroll: p.scroll, end_seen: p.end_seen }),
+            // Still opening.
+            _ => p.back_at.clone(),
+        };
         Some(Self {
             source: p.source.clone()?,
             items: p.unshuffled.clone().unwrap_or_else(|| p.items.clone()),
@@ -40,6 +56,7 @@ impl SetAside {
             opened_private: p.opened_private,
             folder_layout: p.folder_layout,
             preferences: p.preferences(),
+            back_at,
         })
     }
 
@@ -79,6 +96,7 @@ impl SetAside {
         p.slideshow = self.slideshow;
         p.paused = self.paused;
         p.opened_private = self.opened_private;
+        p.back_at = self.back_at;
     }
 }
 
@@ -127,11 +145,11 @@ impl Rosier {
             self.open_when_found = None;
         }
         if n < self.panes.len() {
-            // Where their videos and books are, to go on from there.
+            // Where their videos and books are, for Continue watching.
             self.note_video_places();
         }
         for mut p in self.panes.split_off(n.min(self.panes.len())) {
-            match SetAside::of(&p) {
+            match SetAside::of(&p, &self.lib) {
                 Some(aside) => self.set_aside.insert(p.place, aside),
                 None => self.set_aside.remove(&p.place),
             };
@@ -147,6 +165,7 @@ impl Rosier {
         if let Some(empty) = self.panes.iter().position(|p| p.source.is_none()) {
             self.set_focus(empty);
         }
+        self.count_slides_anew();
         self.screen = Screen::Split;
         self.load_waiting_panes(cx);
         self.resume_videos();

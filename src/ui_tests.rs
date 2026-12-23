@@ -4834,7 +4834,8 @@ fn four_panes(h: &mut Harness) {
         let items = r.panes[0].items.clone();
         r.set_split(4, cx);
         for (ix, fit) in [Fit::Contain, Fit::Cover, Fit::Stretch, Fit::Actual].into_iter().enumerate() {
-            r.play_in_pane(ix, items[ix], cx);
+            // Past trip/day2/late.jpg, which is alone in its folder.
+            r.play_in_pane(ix, items[ix + 1], cx);
             r.panes[ix].fit = fit;
         }
         r.set_focus(2);
@@ -4899,8 +4900,7 @@ fn panes_away_follow_the_library(cx: &mut TestAppContext) {
     let file =
         |h: &mut Harness, ix: usize| h.read(|r| r.lib.path(r.panes[ix].current().unwrap()).unwrap().to_path_buf());
     let last = file(&mut h, 3);
-    // Pane 0 is on trip/day2/late.jpg, the others in trip.
-    let dir = file(&mut h, 1).parent().unwrap().to_path_buf();
+    let dir = file(&mut h, 0).parent().unwrap().to_path_buf();
     h.update(|r, _| r.set_focus(0));
     h.keys("1");
     let first = file(&mut h, 0);
@@ -4963,6 +4963,140 @@ fn a_pane_coming_back_in_sync_takes_the_settings(cx: &mut TestAppContext) {
     h.keys("4");
     h.settle();
     assert!(h.read(|r| r.panes.iter().all(|p| p.fit == Fit::Actual)));
+}
+
+/// Opens a comic of six pages in pane 0 and a picture in pane 1.
+fn a_comic_and_a_picture(cx: &mut TestAppContext) -> Harness {
+    let dir = TempDir::new("comic-aside");
+    let src = library(&dir.0);
+    let page = std::fs::read(src.join("pngs/shot_0.png")).unwrap();
+    comic(&src.join("books/one.cbz"), std::iter::repeat_n(page, 6));
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with(name)));
+    let (book, other) = (find(&mut h, "one.cbz").unwrap(), find(&mut h, "img_1.jpg").unwrap());
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(0, book, cx);
+        r.play_in_pane(1, other, cx);
+    });
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    assert!(h.wait_frame(0) && h.wait_frame(1));
+    h
+}
+
+/// A book that was away comes back at its page, at its last one and in
+/// private mode too, where no place is noted.
+#[gpui::test]
+fn a_book_comes_back_at_the_page_it_was_on(cx: &mut TestAppContext) {
+    for private in [false, true] {
+        for end in [false, true] {
+            let mut h = a_comic_and_a_picture(cx);
+            h.update(|r, cx| {
+                if private {
+                    r.toggle_private(cx);
+                }
+                match end {
+                    true => r.go_to_end(0, true, cx),
+                    false => r.advance(0, 2, cx),
+                }
+                r.set_focus(1);
+            });
+            let page = h.read(|r| r.panes[0].page);
+            assert!(page > 0);
+            h.keys("1 2");
+            assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+            assert_eq!(h.read(|r| r.panes[0].page), page, "private: {private}, at the end: {end}");
+        }
+    }
+}
+
+/// So does a video, in its first seconds too, which are not noted.
+#[gpui::test]
+fn a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let dir = TempDir::new("video-aside");
+    let src = library(&dir.0);
+    let film = src.join("films/long.webm");
+    std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens/replaced/long.webm"), &film).unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    open_named(&mut h, "img_0.jpg");
+    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("long.webm"))).unwrap();
+    h.keys("2");
+    h.update(|r, cx| r.play_in_pane(1, i, cx));
+    assert!(h.wait_frame(1));
+    h.keys("space tab");
+    h.update(|r, _| r.seek_pane_by(1, 6.0));
+    let at = |r: &Rosier| r.panes[1].video.as_ref().map(|v| v.status().0).filter(|&t| t > 5.0);
+    let was = h.wait_for(at).expect("six seconds on");
+    h.keys("1 2");
+    let now = h.wait_for(at).expect("not from the start");
+    assert!((now - was).abs() < 1.5, "{was} s before, {now} s now");
+    assert!(h.read(|r| r.panes[1].paused));
+}
+
+/// With zoom and settings in sync, a step of every pane keeps the zoom. Each
+/// took the view of another that was just set back for its next picture.
+#[gpui::test]
+fn a_step_in_sync_keeps_the_zoom_in_sync(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    four_panes(&mut h);
+    h.keys("y e");
+    h.update(|r, cx| r.zoom_pane(0, 2.0, (0.0, 0.0), cx));
+    for key in ["right", "right", "left", "end", "home"] {
+        h.update(|r, cx| {
+            // Nothing decoded ahead, as on quick steps.
+            for p in &mut r.panes {
+                p.clear_ready();
+            }
+            match key {
+                "right" => r.step_by_hand(0, 1, cx),
+                "left" => r.step_by_hand(0, -1, cx),
+                _ => r.end_by_hand(0, key == "end", cx),
+            }
+        });
+        assert!(h.wait_for(|r| r.panes.iter().all(|p| p.on_screen()).then_some(())).is_some());
+        assert_eq!(h.read(|r| r.panes.iter().map(|p| p.zoom).collect::<Vec<_>>()), [2.0; 4], "{key}");
+    }
+}
+
+/// However the viewer comes back from the library, a slideshow counts from
+/// then: 1, 2 or 4, a picture chosen for another pane, or P.
+#[gpui::test]
+fn a_slideshow_counts_from_the_return_however_it_comes(cx: &mut TestAppContext) {
+    for way in ["2", "4", "choose", "p"] {
+        let mut h = Harness::open(cx, true);
+        four_panes(&mut h);
+        h.keys("2");
+        h.update(|r, _| r.panes[0].slideshow = true);
+        h.keys("escape");
+        let was = h.read(|r| r.panes[0].current());
+        h.update(|r, _| r.panes[0].shown_at = Instant::now() - Duration::from_secs(60));
+        match way {
+            "choose" => h.update(|r, cx| r.play_in_pane(1, 0, cx)),
+            _ => h.keys(way),
+        }
+        h.update(|r, cx| r.tick(cx));
+        assert_eq!(h.read(|r| r.panes[0].current()), was, "{way}");
+    }
+}
+
+/// Home and End leave alone a pane already there: loaded again, a video lost
+/// its tracks and A-B loop.
+#[gpui::test]
+fn an_end_already_reached_is_not_loaded_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    four_panes(&mut h);
+    h.keys("e");
+    for key in ["home", "end"] {
+        h.keys(key);
+        let before = h.read(|r| r.panes.iter().map(|p| p.generation).collect::<Vec<_>>());
+        h.keys(key);
+        assert_eq!(h.read(|r| r.panes.iter().map(|p| p.generation).collect::<Vec<_>>()), before, "{key}");
+    }
 }
 
 /// Page Down over the only video of a folder moves nothing there, but the
