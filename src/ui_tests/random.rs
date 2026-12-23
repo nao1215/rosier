@@ -4,9 +4,10 @@
 
 use super::*;
 use crate::library::PaneSource;
+use crate::media::Kind;
 use crate::pane::Rng;
 
-const KEYS: [&str; 57] = [
+const KEYS: [&str; 64] = [
     "right",
     "right",
     "right",
@@ -64,6 +65,13 @@ const KEYS: [&str; 57] = [
     "ctrl-shift-n",
     "a",
     "c",
+    "x",
+    "n",
+    ",",
+    ".",
+    "backspace",
+    "shift-tab",
+    "ctrl-a",
 ];
 
 /// Says the steps taken when the test fails, to go through them by hand.
@@ -90,7 +98,10 @@ fn check(r: &Rosier) {
         assert!(p.items.iter().all(|&i| i < files), "pane {ix} lists a file past the library's");
         assert_eq!(p.items.iter().collect::<HashSet<_>>().len(), p.items.len(), "pane {ix} lists a file twice");
         assert!(p.items.is_empty() || p.pos < p.items.len(), "pane {ix} at {} of {}", p.pos, p.items.len());
-        assert_eq!(p.source.is_some(), !p.items.is_empty(), "pane {ix} has a source or files, not both");
+        // Its last file found gone from disk, a pane says so and keeps its
+        // source until the rescan that follows.
+        let told = p.source.is_some() && p.error.is_some();
+        assert!(told || p.source.is_some() != p.items.is_empty(), "pane {ix} has a source or files, not both");
         assert!(p.shown.is_none_or(|i| i < files), "pane {ix} shows a file past the library's");
         assert!(p.book.as_ref().is_none_or(|(b, _)| Some(*b) == p.current()), "pane {ix} is in another file's book");
         if p.source == Some(PaneSource::Favorites) {
@@ -117,7 +128,7 @@ fn check(r: &Rosier) {
 /// A random step, and what it was.
 fn step(h: &mut Harness, rng: &mut Rng, made: &mut usize) -> String {
     let src = h._dir.0.join("Pictures");
-    match rng.below(40) {
+    match rng.below(64) {
         0..=2 => {
             let (pane, i) = (rng.below(4), rng.below(1000));
             h.update(|r, cx| {
@@ -227,12 +238,165 @@ fn step(h: &mut Harness, rng: &mut Rng, made: &mut usize) -> String {
             });
             "a slide's time".into()
         }
+        14 => {
+            // Written over with another picture, or a book with fewer pages.
+            let i = rng.below(1000);
+            let file = h.read(|r| r.lib.entries.get(i % r.lib.entries.len().max(1)).map(|e| (e.path.clone(), e.kind)));
+            let Some((path, kind)) = file else { return "nothing to write over".into() };
+            *made += 1;
+            match kind {
+                Kind::Image if crate::exts::ext_lower(&path).is_some_and(|e| e == "png") => {
+                    picture(&path, 30 + *made as u32 % 50, 40, *made as u8);
+                }
+                Kind::Book => comic(&path, std::iter::repeat_n(png(40, 60, *made as u8), 1 + *made % 4)),
+                _ => return "not written over".into(),
+            }
+            h.update(|r, cx| r.rescan(cx));
+            format!("wrote over {}", path.display())
+        }
+        15 | 16 => {
+            // Another rosier on the library reads the folders first.
+            let (db, sources) = h.read(|r| (r.db_path.clone(), r.lib.sources.clone()));
+            *made += 1;
+            picture(&src.join(format!("trip/other_{made}.png")), 25, 25, *made as u8);
+            if let Ok(mut conn) = crate::db::open(&db) {
+                for s in &sources {
+                    let _ = crate::db::sync_source(&mut conn, s);
+                }
+            }
+            h.update(|r, cx| r.rescan(cx));
+            "another rosier first".into()
+        }
+        17 | 18 => {
+            let i = rng.below(1000);
+            h.update(|r, cx| {
+                if !r.lib.entries.is_empty() {
+                    r.toggle_favorite(i % r.lib.entries.len(), cx);
+                }
+            });
+            format!("favorite {i}")
+        }
+        19 => {
+            h.update(|r, cx| r.toggle_split_wide(cx));
+            "split wide".into()
+        }
+        20 => {
+            let page = rng.below(5);
+            h.update(|r, cx| {
+                if r.panes[r.focused].book.is_some() {
+                    r.go_to_page(r.focused, page, cx);
+                }
+            });
+            format!("page {page}")
+        }
+        21 => {
+            let secs = [-30.0, -1.0, 0.5, 30.0][rng.below(4)];
+            h.update(|r, _| r.seek_pane_by(r.focused, secs));
+            format!("seek {secs}")
+        }
+        22 => {
+            // A whole folder goes, or gets another name.
+            let folder = src.join(["trip", "pngs", "new", "books", "clips"][rng.below(5)]);
+            *made += 1;
+            let what = if rng.below(3) == 0 {
+                let _ = std::fs::remove_dir_all(&folder);
+                "deleted"
+            } else {
+                let _ = std::fs::rename(&folder, src.join(format!("folder_{made}")));
+                "renamed"
+            };
+            h.update(|r, cx| r.rescan(cx));
+            format!("{what} {}", folder.display())
+        }
+        23 => {
+            // Out of the library, and back in it.
+            let gone = h.read(|r| r.lib.sources.first().map(|s| s.id));
+            if let Some(id) = gone {
+                h.update(|r, cx| r.remove_source(id, cx));
+            }
+            if rng.below(2) == 0 {
+                h.settle();
+            }
+            h.update(|r, cx| r.folders_picked(vec![src.clone()], cx));
+            h.settle();
+            "the folder taken out and put back".into()
+        }
+        24 | 25 => {
+            let (i, stars) = (rng.below(1000), rng.below(6) as u8);
+            h.update(|r, cx| {
+                if !r.lib.entries.is_empty() {
+                    r.set_rating(i % r.lib.entries.len(), stars, cx);
+                }
+            });
+            format!("{stars} stars for {i}")
+        }
+        26 | 27 => {
+            let (pane, quarters) = (rng.below(4), 1 + rng.below(3) as u8);
+            h.update(|r, cx| r.turn_picture(pane % r.panes.len(), quarters, cx));
+            format!("{pane} turned {quarters}")
+        }
+        28 => {
+            let i = rng.below(1000);
+            h.update(|r, cx| {
+                if !r.lib.entries.is_empty() {
+                    r.toggle_hidden(i % r.lib.entries.len(), cx);
+                }
+            });
+            format!("hide {i}")
+        }
+        29 => {
+            let side = [120, 200, 320][rng.below(3)];
+            h.update(|r, cx| r.set_thumb_side(side, cx));
+            format!("tiles of {side}")
+        }
+        30 | 31 => {
+            use crate::viewer::loupe::HeldBy;
+            let pane = rng.below(4);
+            let at = |r: &Rosier, part: f32| {
+                let (x, y, w, ph) = r.panes[pane % r.panes.len()].rect;
+                point(px(x + w * part), px(y + ph * part + r.titlebar_h))
+            };
+            h.update(|r, cx| {
+                if r.screen == Screen::Split {
+                    r.loupe_at(at(r, 0.5), HeldBy::Button, cx);
+                }
+            });
+            if rng.below(2) == 0 {
+                h.update(|r, cx| r.loupe_moved(at(r, 0.3), true, cx));
+            }
+            // Now and then something else is done with it still up.
+            let kept_up = rng.below(3) == 0;
+            if !kept_up {
+                h.update(|r, cx| r.loupe_down(HeldBy::Button, cx));
+            }
+            format!("magnifier on {pane}{}", if kept_up { ", kept up" } else { "" })
+        }
+        32 => {
+            h.update(|r, cx| r.cycle_play_order(r.focused, cx));
+            "play order".into()
+        }
+        33 => {
+            h.update(|r, cx| r.toggle_ab(r.focused, cx));
+            "a-b".into()
+        }
+        34 => {
+            h.update(|r, cx| r.cycle_sphere(r.focused, cx));
+            "around".into()
+        }
         _ => {
             let key = KEYS[rng.below(KEYS.len())];
             h.keys(key);
             key.into()
         }
     }
+}
+
+/// The clock stands still in a test unless it is moved. Pictures no longer
+/// shown wait five seconds before they are let go, so without this every one
+/// a walk ever showed stays in memory (2 GB after 600 steps).
+fn let_time_pass(h: &mut Harness) {
+    h.cx.executor().advance_clock(std::time::Duration::from_secs(6));
+    h.cx.run_until_parked();
 }
 
 fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
@@ -261,10 +425,18 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
             r.play_in_pane(ix, rng.below(r.lib.entries.len()), cx);
         }
     });
-    for _ in 0..steps {
-        let done = step(&mut h, &mut rng, &mut made);
+    for n in 1..=steps {
+        let done = if rng.below(60) == 0 {
+            h = h.restart(cx);
+            h.update(|r, _| r.hold_glides = true);
+            "restarted".into()
+        } else {
+            step(&mut h, &mut rng, &mut made)
+        };
         log.1.push(done);
-        h.read(check);
+        if n % 20 == 0 {
+            let_time_pass(&mut h);
+        }
         if std::env::var_os("ROSIER_RANDOM_SHOW").is_some() {
             let state = h.read(|r| {
                 let on: Vec<String> = r
@@ -282,13 +454,20 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
                             (p.error.is_some(), "error"),
                         ];
                         let more: Vec<&str> = more.into_iter().filter(|m| m.0).map(|m| m.1).collect();
-                        format!("{}:{}", kind.unwrap_or_default(), more.join("+"))
+                        let from = match &p.source {
+                            Some(PaneSource::Favorites) => "favorites",
+                            Some(PaneSource::Folder(_)) => "folder",
+                            None => "nothing",
+                        };
+                        let list = if p.listed { "the library's list" } else { from };
+                        format!("{}:{} of {} in {list}", kind.unwrap_or_default(), more.join("+"), p.items.len())
                     })
                     .collect();
                 format!("{:?} sync={} aside={} {on:?}", r.screen, r.sync_settings, r.set_aside.len())
             });
             println!("{:28} {state}", log.1.last().unwrap());
         }
+        h.read(check);
         if h.read(|r| r.screen == Screen::Onboarding) {
             break;
         }
@@ -310,7 +489,32 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     };
     let done = h.wait_for(|r| waiting(r).is_empty().then_some(())).is_some();
     assert!(done, "waits for its picture for good: {:?}", h.read(waiting));
+    let left = |r: &Rosier| r.panes.iter().position(|p| p.source.is_some() && p.items.is_empty());
+    let done = h.wait_for(|r| left(r).is_none().then_some(())).is_some();
+    assert!(done, "pane {:?} has a source and no files for good", h.read(left));
+    // The library lists what the database has.
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    let kept: HashSet<PathBuf> = crate::db::visible_items(&conn).unwrap().into_iter().map(|e| e.path).collect();
+    let here = |r: &Rosier| -> HashSet<PathBuf> {
+        r.lib.entries.iter().filter(|e| crate::library::kept(e.id)).map(|e| e.path.clone()).collect()
+    };
+    if h.wait_for(|r| (here(r) == kept).then_some(())).is_none() {
+        let now = h.read(here);
+        panic!("only here: {:?}, only in the database: {:?}", &now - &kept, &kept - &now);
+    }
+    let saved: HashSet<i64> = crate::db::favorites(&conn).unwrap().into_iter().collect();
+    // Files only looked at keep theirs until rosier quits.
+    let marked = |r: &Rosier| r.lib.favorites.iter().copied().filter(|&id| crate::library::kept(id)).collect();
+    if !h.read(|r| r.private) {
+        assert_eq!(h.read::<HashSet<i64>>(marked), saved, "favorites");
+        let mut stars = h.read(|r| r.lib.ratings.clone());
+        stars.retain(|&id, n| crate::library::kept(id) && *n > 0);
+        assert_eq!(stars, crate::db::ratings(&conn).unwrap(), "stars");
+    }
     h.read(check);
+    // Its pictures and videos go now, not with the last seed.
+    h.cx.update(|window, _| window.remove_window());
+    let_time_pass(&mut h);
 }
 
 #[gpui::test]
@@ -320,7 +524,9 @@ fn random_steps_leave_the_state_sound(cx: &mut TestAppContext) {
         let (a, b) = s.split_once('-')?;
         Some(a.parse::<u64>().ok()?..b.parse::<u64>().ok()?)
     });
+    // ROSIER_RANDOM_STEPS=1000 takes longer walks.
+    let steps = std::env::var("ROSIER_RANDOM_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
     for seed in seeds.unwrap_or(1..4) {
-        walk(cx, seed, 60);
+        walk(cx, seed, steps);
     }
 }
