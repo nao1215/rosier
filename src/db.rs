@@ -358,6 +358,18 @@ fn entry_row(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
     })
 }
 
+/// Sums over the files in the index. They differ once a file was added,
+/// changed or went, by this rosier or another one on the same library.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stamp([f64; 5]);
+
+/// The stamp of the files `present_items` lists, without reading them all in.
+pub fn stamp(conn: &Connection) -> Result<Stamp> {
+    let sums =
+        "SELECT COUNT(*) * 1.0, TOTAL(id), TOTAL(size), TOTAL(mtime), TOTAL(mtime_ns) FROM item WHERE missing = 0";
+    Ok(conn.query_row(sums, [], |r| Ok(Stamp([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?])))?)
+}
+
 /// Every file that the last scans found outside the hidden folders.
 pub fn visible_items(conn: &Connection) -> Result<Vec<Entry>> {
     let hidden = excluded(conn)?;

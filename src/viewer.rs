@@ -2322,7 +2322,12 @@ impl Rosier {
     /// glides (has not reached the end of its column).
     pub(crate) fn gliding(&self, ix: usize) -> bool {
         let p = &self.panes[ix];
-        p.slideshow && !p.paused && p.video.is_none() && !p.glide_stopped && self.strip_at(ix).is_some()
+        p.slideshow
+            && !p.paused
+            && p.video.is_none()
+            && !p.glide_stopped
+            && !self.magnified(ix)
+            && self.strip_at(ix).is_some()
     }
 
     /// One frame of a slideshow in vertical scroll: the column moves down

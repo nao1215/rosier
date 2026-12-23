@@ -4637,6 +4637,31 @@ fn the_magnifier_goes_with_its_pane(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.loupe.is_none()));
 }
 
+/// A slideshow waits while its picture is magnified, and goes on after.
+#[gpui::test]
+fn a_slideshow_waits_for_the_magnifier(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    let first = h.read(|r| r.panes[0].current());
+    h.keys("s");
+    assert!(h.read(|r| r.panes[0].slideshow));
+    let at = h.magnify();
+    let time_up = |h: &mut Harness| {
+        h.update(|r, cx| {
+            r.panes[0].shown_at = Instant::now() - Duration::from_secs(90);
+            r.tick(cx);
+        });
+        h.read(|r| r.panes[0].current())
+    };
+    assert_eq!(time_up(&mut h), first, "it moved on under the magnifier");
+    assert!(h.read(|r| r.loupe.is_some()));
+    h.cx.simulate_mouse_up(point(px(at.0), px(at.1)), gpui::MouseButton::Right, Modifiers::none());
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.panes[0].current()), first, "its time starts again");
+    assert_ne!(time_up(&mut h), first);
+}
+
 /// Held over a picture that is not decoded yet, it is away until the
 /// picture comes and then back.
 #[gpui::test]
@@ -8553,6 +8578,27 @@ fn a_folder_picked_in_private_mode_around_the_library_keeps_its_stars(cx: &mut T
     let mut h = h.restart(cx);
     let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).expect("the photo is still there");
     assert_eq!(h.read(|r| r.lib.rating(i)), 5);
+}
+
+/// A new file that another rosier on the same library put in the index
+/// first shows here too (#308).
+#[gpui::test]
+fn a_file_another_rosier_found_first_shows(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let before = h.read(|r| r.lib.entries.len());
+    h.update(|r, _| r.hold_rescans = true);
+    let file = h._dir.0.join("Pictures/trip/found_first.jpg");
+    picture(&file, 20, 20, 1);
+    // The other one scans first.
+    let (db, source) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].clone()));
+    let found = crate::db::sync_source(&mut crate::db::open(&db).unwrap(), &source).unwrap();
+    assert_eq!(found.added, 1);
+    h.update(|r, cx| {
+        r.hold_rescans = false;
+        r.rescan(cx);
+    });
+    let shown = h.wait_for(|r| (r.lib.entries.len() == before + 1).then_some(()));
+    assert!(shown.is_some(), "the file the other one found is missing here");
 }
 
 /// A folder another rosier on the same library shows in private mode is not
