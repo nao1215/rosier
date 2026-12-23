@@ -261,13 +261,6 @@ impl Player {
         let mut p = Player { api, h, rctx: ptr::null_mut() };
         let base = [
             ("vo", "libmpv"),
-            ("config", "no"),
-            ("terminal", "no"),
-            ("msg-level", "all=no"),
-            ("load-scripts", "no"),
-            ("ytdl", "no"),
-            ("osc", "no"),
-            ("input-default-bindings", "no"),
             // mpv goes by what a file holds, not by its name: a playlist
             // named clip.mp4 made it fetch the address in it, for a
             // thumbnail too. The first is for what mpv opens itself, the
@@ -275,7 +268,7 @@ impl Player {
             ("stream-lavf-o", LOCAL_ONLY),
             ("demuxer-lavf-o", LOCAL_ONLY),
         ];
-        for (k, v) in base.iter().chain(opts.iter()) {
+        for (k, v) in BARE.iter().chain(&base).chain(opts) {
             let (k, v) = (cstr(k), cstr(v));
             let rc = unsafe { (p.api.set_option_string)(p.h, k.as_ptr(), v.as_ptr()) };
             if rc < 0 {
@@ -879,6 +872,18 @@ fn pipewire_running() -> bool {
         .any(|dir| Path::new(&dir).join(name).exists())
 }
 
+/// mpv as a library alone: nothing of the user's own setup, no output on the
+/// terminal and no keys.
+const BARE: [(&str, &str); 7] = [
+    ("config", "no"),
+    ("terminal", "no"),
+    ("msg-level", "all=no"),
+    ("load-scripts", "no"),
+    ("ytdl", "no"),
+    ("osc", "no"),
+    ("input-default-bindings", "no"),
+];
+
 /// Keeps one silent mpv instance alive for the whole process.
 ///
 /// libmpv routes FFmpeg's log output through the first mpv instance. Once
@@ -910,18 +915,7 @@ fn quiet_logging(api: &'static Api) {
     KEEP.get_or_init(|| unsafe {
         let h = (api.create)();
         if !h.is_null() {
-            for (k, v) in [
-                ("config", "no"),
-                ("terminal", "no"),
-                ("msg-level", "all=no"),
-                ("load-scripts", "no"),
-                ("ytdl", "no"),
-                ("osc", "no"),
-                ("input-default-bindings", "no"),
-            ]
-            .into_iter()
-            .chain(NO_BUILT_IN_SCRIPTS)
-            {
+            for (k, v) in BARE.into_iter().chain(NO_BUILT_IN_SCRIPTS) {
                 let (k, v) = (cstr(k), cstr(v));
                 (api.set_option_string)(h, k.as_ptr(), v.as_ptr());
             }

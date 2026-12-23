@@ -169,15 +169,7 @@ impl Rosier {
         let upto = self.star_hover.unwrap_or(stars);
         let five = div().flex().flex_row().items_center().overflow_hidden().children((1..=5u8).map(|n| {
             let lit = n <= upto;
-            div()
-                .id(SharedString::from(format!("star-{ix}-{n}")))
-                .flex_none()
-                .size(px(22.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .cursor_pointer()
+            crate::ui::round_button(SharedString::from(format!("star-{ix}-{n}")), 22.0)
                 .child(icon(
                     if lit { Icon::StarFill } else { Icon::Star },
                     15.0,
