@@ -10,7 +10,7 @@ use gpui::{
     SharedString, canvas, div, img, prelude::*, px,
 };
 
-use crate::app::Rosier;
+use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::i18n::clock;
 use crate::i18n::{t, tf};
@@ -282,7 +282,7 @@ impl Rosier {
             if pane.speed != 1.0 && !bar_fits(is_video, has_tracks, w).0 {
                 core.push(div().flex_none().text_sm().child(format!("{}×", pane.speed)).into_any_element());
             }
-            let open = self.speed_menu == Some(ix);
+            let open = self.menu_of(ix, PaneMenu::Speed);
             sound.push(
                 text_button(("speed", ix))
                     .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.speed"))))
@@ -290,8 +290,7 @@ impl Rosier {
                     .text_color(if pane.speed != 1.0 { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
                     .child(format!("{}×", pane.speed))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        this.bar_more = None;
-                        this.toggle_menu(ev, ix, "speed-menu", |r| &mut r.speed_menu, cx);
+                        this.toggle_menu(ev, ix, PaneMenu::Speed, cx);
                     }))
                     .into_any_element(),
             );
@@ -405,12 +404,11 @@ impl Rosier {
             );
         }
         if is_video && has_tracks {
-            let open = self.track_menu == Some(ix);
+            let open = self.menu_of(ix, PaneMenu::Tracks);
             sound.push(
                 toggle_btn(format!("tracks-{ix}").into(), Icon::Captions, open, Some("tip.tracks"))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        this.bar_more = None;
-                        this.toggle_menu(ev, ix, "track-menu", |r| &mut r.track_menu, cx);
+                        this.toggle_menu(ev, ix, PaneMenu::Tracks, cx);
                     }))
                     .into_any_element(),
             );
@@ -431,7 +429,7 @@ impl Rosier {
                     .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         // Not under an open menu of the bar, which would cover it.
-                        let menu = [this.track_menu, this.speed_menu, this.bar_more].contains(&Some(ix));
+                        let menu = this.pane_menu.is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
                         if *hovered && !menu && this.vol_open != Some(ix) {
                             this.vol_open = Some(ix);
                             cx.notify();
@@ -471,14 +469,12 @@ impl Rosier {
             more.extend(slides);
             more.extend(sound);
         }
-        let more_open = self.bar_more == Some(ix) && !more.is_empty();
+        let more_open = self.menu_of(ix, PaneMenu::More) && !more.is_empty();
         if !more.is_empty() {
             row_items.push(
                 toggle_btn(format!("more-{ix}").into(), Icon::More, more_open, Some("tip.more"))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        this.speed_menu = None;
-                        this.track_menu = None;
-                        this.toggle_menu(ev, ix, "more-menu", |r| &mut r.bar_more, cx);
+                        this.toggle_menu(ev, ix, PaneMenu::More, cx);
                     }))
                     .into_any_element(),
             );
@@ -523,8 +519,8 @@ impl Rosier {
             .h(px(PILL_H))
             .when(!self.bar_visible(ix), |d| d.opacity(0.0))
             .child(row)
-            .children((self.track_menu == Some(ix) && is_video).then(|| self.track_menu_el(ix, cx)))
-            .children((self.speed_menu == Some(ix) && is_video).then(|| self.speed_menu_el(ix, cx)))
+            .children((self.menu_of(ix, PaneMenu::Tracks) && is_video).then(|| self.track_menu_el(ix, cx)))
+            .children((self.menu_of(ix, PaneMenu::Speed) && is_video).then(|| self.speed_menu_el(ix, cx)))
             .children(more_menu);
         // Centred across the area: grows to both sides alike.
         div().absolute().left_0().top(px(pill_top)).w(px(w)).flex().justify_center().child(pill).into_any_element()
@@ -956,10 +952,9 @@ impl Rosier {
         };
         let mut v: Vec<AnyElement> = Vec::new();
         v.push(
-            tb("top-fit".into(), Icon::Fit, self.fit_menu == Some(ix), "tip.fit")
+            tb("top-fit".into(), Icon::Fit, self.menu_of(ix, PaneMenu::Fit), "tip.fit")
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                    this.top_more = false;
-                    this.toggle_menu(ev, ix, "fit-menu", |r| &mut r.fit_menu, cx);
+                    this.toggle_menu(ev, ix, PaneMenu::Fit, cx);
                 }))
                 .into_any_element(),
         );
@@ -969,13 +964,12 @@ impl Rosier {
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_lock_view(ix, cx)))
                     .into_any_element(),
             );
-            let on = pane.layout.is_some() || self.book_menu == Some(ix);
+            let on = pane.layout.is_some() || self.menu_of(ix, PaneMenu::Book);
             v.push(
                 tb("top-book".into(), Icon::Book, on, "tip.book")
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        this.top_more = false;
-                        this.toggle_menu(ev, ix, "book-menu", |r| &mut r.book_menu, cx);
-                        if this.book_menu == Some(ix) {
+                        this.toggle_menu(ev, ix, PaneMenu::Book, cx);
+                        if this.menu_of(ix, PaneMenu::Book) {
                             this.make_bookmark_thumbs(ix, cx);
                         }
                     }))

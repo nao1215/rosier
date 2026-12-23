@@ -7,7 +7,7 @@ use gpui::{
     img, prelude::*, px,
 };
 
-use crate::app::Rosier;
+use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::pane;
@@ -516,8 +516,7 @@ impl Rosier {
                 .child(icon(Icon::More, 16.0, if self.top_more { theme::accent() } else { theme::text_dim() }))
                 .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
                     let closed = this.click_closed(ev, "top-more");
-                    this.fit_menu = None;
-                    this.book_menu = None;
+                    this.pane_menu.take_if(|(_, menu)| menu.below_top_bar());
                     this.top_more = !this.top_more && !closed;
                     cx.notify();
                 }))
@@ -581,15 +580,17 @@ impl Rosier {
                     .relative()
                     .when(
                         !self.controls_shown
-                            && self.fit_menu.is_none()
-                            && self.book_menu.is_none()
+                            && !self.pane_menu.is_some_and(|(_, menu)| menu.below_top_bar())
                             && !self.top_more
                             && !self.layout_open,
                         |d| d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0)),
                     )
                     .child(toolbar)
-                    .children(self.fit_menu.map(|ix| self.fit_menu_el(ix, cx)))
-                    .children(self.book_menu.map(|ix| self.book_menu_el(ix, cx)))
+                    .children(match self.pane_menu {
+                        Some((ix, PaneMenu::Fit)) => Some(self.fit_menu_el(ix, cx)),
+                        Some((ix, PaneMenu::Book)) => Some(self.book_menu_el(ix, cx)),
+                        _ => None,
+                    })
                     .children(more_menu),
             )
             // File details: apart, at the right; the panel opens below it.

@@ -126,12 +126,7 @@ impl Rosier {
         let f = self.focused;
         if n == 1 && f > 0 && self.panes.get(f).is_some_and(|p| p.source.is_some()) {
             self.panes.swap(0, f);
-            self.close_menus();
-            self.stars_open = None;
-            self.vol_open = None;
-            self.hover_pane = None;
-            self.bar_hover = None;
-            self.interval_held = None;
+            self.forget_over_panes();
             self.open_when_found = match self.open_when_found.take() {
                 Some((what, ix)) if ix == f => Some((what, 0)),
                 Some((_, 0)) | None => None,
@@ -139,27 +134,11 @@ impl Rosier {
             };
             self.set_focus(0);
         }
-        for slot in [
-            &mut self.fit_menu,
-            &mut self.book_menu,
-            &mut self.speed_menu,
-            &mut self.track_menu,
-            &mut self.bar_more,
-            &mut self.stars_open,
-            &mut self.vol_open,
-            &mut self.picking_for,
-            &mut self.hover_pane,
-        ] {
-            if slot.is_some_and(|ix| ix >= n) {
-                *slot = None;
-            }
-        }
-        if self.interval_held.is_some_and(|(ix, _, _)| ix >= n) {
-            self.interval_held = None;
-        }
-        if self.open_when_found.as_ref().is_some_and(|(_, ix)| *ix >= n) {
-            self.open_when_found = None;
-        }
+        self.close_over_panes(|ix| ix >= n);
+        self.picking_for.take_if(|ix| *ix >= n);
+        self.hover_pane.take_if(|ix| *ix >= n);
+        self.interval_held.take_if(|(ix, _, _)| *ix >= n);
+        self.open_when_found.take_if(|(_, ix)| *ix >= n);
         if n < self.panes.len() && (self.screen == Screen::Split || self.pip.is_some()) {
             // Where their videos and books are, for Continue watching. From
             // the library they were saved on the way out (see
@@ -226,13 +205,7 @@ impl Rosier {
         if let Some(ix) = focused.and_then(|generation| self.pane_of(generation))
             && ix != self.focused
         {
-            // The menus are the pane's that stood here.
-            self.close_menus();
-            self.stars_open = None;
-            self.vol_open = None;
-            self.hover_pane = None;
-            self.bar_hover = None;
-            self.interval_held = None;
+            self.forget_over_panes();
             self.set_focus(ix);
         }
     }

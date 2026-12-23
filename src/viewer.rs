@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use gpui::{Context, RenderImage};
 
-use crate::app::{FADE, Rosier, Screen};
+use crate::app::{FADE, PaneMenu, Rosier, Screen};
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneError, Ready};
 use crate::render_images::{clear_image, drop_images, render_shown, swap_image, to_render_image};
@@ -572,7 +572,7 @@ impl Rosier {
         let Some(p) = self.panes.get_mut(ix) else { return };
         p.fit = fit;
         p.reset_view();
-        self.fit_menu = None;
+        self.pane_menu.take_if(|(_, menu)| *menu == PaneMenu::Fit);
         // Actual size and fill can show more of a big picture than was
         // decoded: decode again and cut the full-size part as zooming does.
         let p = &self.panes[ix];
