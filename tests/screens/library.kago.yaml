@@ -87,6 +87,9 @@ scenarios:
         mods: [cmdorctrl]
       - wheel: [640, 400, -1]
         mods: [cmdorctrl]
+      # Off the tiles first: the one that comes under a resting pointer when
+      # the grid moves was drawn hovered now and then on Windows.
+      - move: [900, 12]
       - key: cmdorctrl-b
       - shot: sidebar-hidden
       - key: cmdorctrl-b
