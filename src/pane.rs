@@ -1301,6 +1301,12 @@ pub const WHOLE_MAX: u32 = 8192;
 pub struct Rng(u64);
 
 impl Rng {
+    /// The same numbers each time for the same `seed`.
+    #[cfg(test)]
+    pub fn of(seed: u64) -> Self {
+        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
     pub fn seeded() -> Self {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
         Rng(t | 1)
