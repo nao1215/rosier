@@ -5072,6 +5072,16 @@ fn a_video_put_away_twice_keeps_its_place(cx: &mut TestAppContext) {
     });
     let now = h.wait_for(at).expect("not from the start");
     assert!((now - was).abs() < 1.5, "{was} s before, {now} s now");
+    // Sent back by the user before it is there, it is to come back there.
+    let back = h.update(|r, cx| {
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+        r.seek_pane_by(1, -10.0);
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+        r.panes[1].back_at.as_ref().map(|b| b.at)
+    });
+    assert!(back.is_some_and(|at| (at - (was - 10.0)).abs() < 1.5), "{was} s less 10, {back:?}");
 }
 
 /// A shuffled folder read as pages comes back in the order it was in, and
@@ -5151,6 +5161,47 @@ fn the_next_file_takes_the_place_of_one_deleted_with_others(cx: &mut TestAppCont
     h.keys("2");
     let on = on_panes(&mut h);
     assert_eq!((&*on[0].0, &*on[1].0), ("img_4.jpg", "img_4.jpg"));
+    // With a new one before it as well, in the same rescan.
+    std::fs::remove_file(dir.join("img_1.jpg")).unwrap();
+    std::fs::remove_file(dir.join("img_4.jpg")).unwrap();
+    for name in ["img_00.jpg", "img_01.jpg", "img_02.jpg"] {
+        picture(&dir.join(name), 20, 20, 9);
+    }
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&dir.join("img_4.jpg")).is_none().then_some(())).is_some());
+    let on = on_panes(&mut h);
+    assert_eq!((&*on[0].0, &*on[1].0), ("img_5.jpg", "img_5.jpg"));
+}
+
+/// A book taken away before its pages are listed has no page to come back
+/// to but the one noted in the library.
+#[test]
+fn a_book_put_away_as_it_opens_notes_no_page() {
+    let mut p = crate::pane::Pane::at_place(0);
+    p.put_away(Some("/x/a.cbz".into()));
+    assert!(p.back_at.is_none());
+    p.put_away(Some("/x/a.png".into()));
+    assert!(p.back_at.is_some(), "a picture can be in a column");
+}
+
+/// The file of a pane that is away is deleted: the one that takes its place
+/// starts from its own beginning.
+#[gpui::test]
+fn a_place_goes_with_its_file(cx: &mut TestAppContext) {
+    let mut h = a_comic_and_a_picture(cx);
+    h.update(|r, cx| {
+        r.advance(0, 2, cx);
+        r.set_focus(1);
+        r.set_split(1, cx);
+    });
+    let path = h.read(|r| r.lib.entries.iter().find(|e| e.kind == crate::media::Kind::Book).unwrap().path.clone());
+    let other = path.with_file_name("zz_next.cbz");
+    std::fs::rename(&path, &other).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&other).and(r.lib.find(&path).is_none().then_some(()))).is_some());
+    h.keys("2");
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.panes[0].page), 0);
 }
 
 /// With zoom and settings in sync, a step of every pane keeps the zoom. Each

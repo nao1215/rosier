@@ -295,10 +295,11 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     }
     log.1.push("4 at the end".into());
     h.update(|r, cx| r.set_split(4, cx));
-    // A column of pages gets no new frame as it scrolls (see `busy_reason`).
+    // A column shows pages, and no frame of its own while its top one cannot
+    // be read.
     let waiting = |r: &Rosier| -> Vec<String> {
         let waits = |ix: usize, p: &crate::pane::Pane| {
-            p.current().is_some() && !p.on_screen() && (p.frame.is_none() || r.strip_at(ix).is_none())
+            p.current().is_some() && !p.on_screen() && (p.strip.is_empty() || r.strip_at(ix).is_none())
         };
         let mut out = Vec::new();
         for (ix, p) in r.panes.iter().enumerate().filter(|(ix, p)| waits(*ix, p)) {

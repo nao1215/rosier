@@ -44,9 +44,15 @@ impl SetAside {
         p.pos = p.pos.min(p.items.len().saturating_sub(1));
         p.forget_shuffle_history();
         p.upcoming_reset();
-        // Renamed in case only, it is the same file still.
-        if let (Some(back), Some(path)) = (&mut p.back_at, on.and_then(|i| lib.path(i))) {
-            back.path = path.to_path_buf();
+        match (&mut p.back_at, on.and_then(|i| lib.path(i))) {
+            // Renamed in case only, it is the same file still.
+            (Some(back), Some(path)) => back.path = path.to_path_buf(),
+            (None, Some(_)) => {}
+            // The place in the file gone is not one in the next.
+            (_, None) => {
+                p.back_at = None;
+                (p.page, p.scroll, p.resumed, p.end_seen) = (0, 0.0, false, false);
+            }
         }
     }
 
