@@ -258,6 +258,9 @@ pub struct Pane {
     /// The item on screen was opened in private mode: kept out of the
     /// session and the history until the pane opens another outside it.
     pub opened_private: bool,
+    /// Which pane of a split this is. Looked at alone it stands in the
+    /// first place, and goes back to its own when there are more again.
+    pub place: usize,
     /// The picture on screen is a motion photo (Pixel, Samsung, iPhone Live).
     pub has_motion: bool,
     /// Its motion playing over the still, and the latest frame of it.
@@ -362,6 +365,11 @@ impl Pane {
         images
     }
 
+    /// An empty pane, number `place` of a split.
+    pub fn at_place(place: usize) -> Self {
+        Pane { place, ..Self::empty() }
+    }
+
     pub fn empty() -> Self {
         let preferences = PanePreferences::default();
         Pane {
@@ -447,6 +455,7 @@ impl Pane {
             auto_step_next: false,
             went_round: None,
             opened_private: false,
+            place: 0,
             book_ready: Vec::new(),
             scroll: 0.0,
             strip: Vec::new(),
