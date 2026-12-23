@@ -5960,6 +5960,33 @@ fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.watch_unsaved.contains_key(&item)));
 }
 
+/// At its start a book waits for the size of what it shows first, and for no
+/// more. Further on, the pairs depend on the pages before.
+#[gpui::test]
+fn a_book_waits_only_for_the_sizes_it_shows_first(cx: &mut TestAppContext) {
+    let dir = TempDir::new("first-sizes");
+    let src = library(&dir.0);
+    let (tall, wide) = (png(40, 60, 1), png(60, 40, 2));
+    comic(&src.join("a.cbz"), [&tall, &tall, &tall, &wide, &tall, &tall].map(|p| p.clone()).into_iter());
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    let i = h.read(|r| r.lib.find(&src.join("a.cbz")).unwrap());
+    assert_eq!(h.read(|r| r.sizes_to_open(0, i)), 1, "the cover alone");
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    // The wide page is found out after the book shows, and stands alone.
+    assert!(h.wait_for(|r| r.panes[0].wide.get(3).copied().unwrap_or(false).then_some(())).is_some());
+    h.update(|r, cx| {
+        r.go_to_page(0, 3, cx);
+        let layout = crate::book::Layout { cover: false, ..r.panes[0].layout.unwrap() };
+        r.set_layout(0, Some(layout), cx);
+    });
+    h.settle();
+    assert_eq!(h.read(|r| (r.panes[0].page, r.sizes_to_open(0, i))), (3, usize::MAX));
+    h.update(|r, _| r.panes[0].page = 0);
+    h.update(|r, _| r.lib.watch.clear());
+    assert_eq!(h.read(|r| r.sizes_to_open(0, i)), 2, "a pair first");
+}
+
 /// A pane whose last file went shows none: the place it had in the list
 /// before is another file's by then.
 #[gpui::test]
@@ -8835,6 +8862,60 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
         let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
         assert_eq!(shown, Some(file.clone()));
         assert_eq!(h.read(|r| r.lib.rating(r.lib.find(&file).unwrap())), if outside { 0 } else { 4 });
+    }
+}
+
+/// A book rosier is started on is read from the start of the program on. One
+/// of the library opens where it was left all the same, in its layout.
+#[gpui::test]
+fn a_book_given_at_the_start_opens_where_it_was_left(cx: &mut TestAppContext) {
+    for (in_library, left_at) in [(false, 0), (true, 0), (true, 4)] {
+        let mut h = Harness::open(cx, true);
+        let src = h.read(|r| r.lib.sources[0].path.clone());
+        let folder = if in_library { src.join("shelf") } else { h._dir.0.canonicalize().unwrap().join("Downloads") };
+        let page = png(40, 60, 7);
+        for name in ["a.cbz", "b.cbz", "c.cbz"] {
+            comic(&folder.join(name), std::iter::repeat_n(page.clone(), 8));
+        }
+        let file = folder.join("b.cbz");
+        if in_library {
+            h.update(|r, cx| r.rescan(cx));
+            let i = h.wait_for(|r| r.lib.find(&file).filter(|_| !r.indexing)).unwrap();
+            h.update(|r, cx| r.play_in_pane(0, i, cx));
+            assert!(h.wait_frame(0));
+            let layout = crate::book::Layout { spread: false, ..Default::default() };
+            h.update(|r, cx| {
+                r.set_layout(0, Some(layout), cx);
+                r.go_to_page(0, left_at, cx);
+            });
+            assert!(h.wait_frame(0));
+            h.update(|r, _| r.save_watch());
+            h.settle();
+        }
+        let Harness { cx: mut old, _dir: dir, view } = h;
+        drop(view);
+        old.update(|window, _| window.remove_window());
+        old.run_until_parked();
+        let db_path = dir.0.join("data/rosier.db");
+        let args = vec![file.clone()];
+        let early = crate::viewer::Early::start(&args, &db_path);
+        assert!(early.is_some());
+        let window = cx.add_window(|_, cx| Rosier::new(db_path, args, early, cx));
+        let view = window.root(cx).unwrap();
+        let mut h = Harness { view, cx: VisualTestContext::from_window(window.into(), cx), _dir: dir };
+        assert!(h.wait_frame(0));
+        let here = |r: &Rosier| {
+            let p = &r.panes[0];
+            let book = p.book.as_ref().and_then(|(b, pages)| Some((r.lib.path(*b)?.to_path_buf(), pages.len())));
+            (book, p.page, p.layout.map(|l| l.spread))
+        };
+        let wanted = (Some((file.clone(), 8)), left_at, Some(!in_library));
+        assert_eq!(h.read(here), wanted, "in the library: {in_library}");
+        let around = h.wait_for(|r| (!r.indexing && r.loaded && r.panes[0].items.len() >= 3).then_some(()));
+        assert!(around.is_some(), "the rest of the folder comes");
+        h.settle();
+        assert_eq!(h.read(here), wanted, "still, with the folder around it");
+        assert!(h.read(|r| r.early.is_none() && r.early_page.is_none() && r.panes[0].frame.is_some()));
     }
 }
 

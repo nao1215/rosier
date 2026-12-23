@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A large CB7 packed as one block shows its first page without waiting for the whole book. A 175 MB one took 13 seconds or more and now takes 0.7, both drawn without a GPU. Pages can be read as soon as they are unpacked, and those before a damaged part stay readable.
+- A comic given on the command line or double-clicked shows its first page about twice as fast, in 0.10 to 0.12 seconds for CBZ, CBR, CB7 and PDF. rosier starts reading it before its window is up, and shows the first page before it knows the sizes of the others.
+- A large CB7 packed as one block no longer unpacks the whole book before its first page shows. A 175 MB one took more than 6 seconds. Pages before a damaged part stay readable.
 - When you go down to fewer panes and up again, the ones that went come back in their places with their pictures and settings. The pane you looked at alone keeps the picture you went on to. rosier forgets the panes that went when it quits.
 
 ### Fixed

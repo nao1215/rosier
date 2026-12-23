@@ -275,7 +275,11 @@ impl Archive {
         if !head.starts_with(b"PK")
             && let Some(at) = head.windows(4).position(|w| w == b"%PDF")
         {
-            let mut data = Vec::new();
+            // Room for all of it at once: grown as it is read, a 100 MB file
+            // is copied over and over.
+            let size = src.seek(SeekFrom::End(0))?;
+            src.rewind()?;
+            let mut data = Vec::with_capacity(size as usize + 1);
             src.read_to_end(&mut data)?;
             data.drain(..at);
             let pdf = parse_pdf(data)?;
@@ -354,19 +358,25 @@ impl Archive {
 
     /// Has file `name` of a solid 7z small enough to keep decoded, or on its
     /// way. The first read decodes up to it and a few past it. A later one
-    /// not among them has a thread decode the rest. Returns what to wait for
-    /// before the file can be read, best without holding the archive.
-    /// None: it reads at once, as any other archive's.
-    pub(crate) fn decode_solid(&mut self, name: &str) -> Result<Option<crate::solid::Wait>> {
+    /// not among them has a thread decode the rest. With `read_on`, as a book
+    /// opened to be read, the thread starts right away: its first page is
+    /// there after 0.04 s, not after the few past it too. Returns what to
+    /// wait for before the file can be read, best without holding the
+    /// archive. None: it reads at once, as any other archive's.
+    pub(crate) fn decode_solid(&mut self, name: &str, read_on: bool) -> Result<Option<crate::solid::Wait>> {
         let Inner::SevenZ { reader, names, solid_size, solid, .. } = &mut self.0 else { return Ok(None) };
         if solid_size.is_none_or(|total| total > SOLID_MAX) {
             return Ok(None);
         }
         let stored = stored_name(names, name)?;
-        let Some(solid) = solid else {
-            let reader = reader.as_mut().context("the 7z is being decoded")?;
-            *solid = Some(first_files(reader, stored)?);
-            return Ok(None);
+        let solid = match solid {
+            Some(solid) => solid,
+            None if read_on => solid.insert(Solid::new(Default::default(), false)),
+            None => {
+                let reader = reader.as_mut().context("the 7z is being decoded")?;
+                *solid = Some(first_files(reader, stored)?);
+                return Ok(None);
+            }
         };
         if !solid.started
             && !solid.has(stored)
@@ -511,7 +521,7 @@ impl Archive {
                 if sizes.get(&stored).is_some_and(|&size| size > max) {
                     bail!("{name} is too large");
                 }
-                self.decode_solid(name)?;
+                self.decode_solid(name, false)?;
                 match &mut self.0 {
                     Inner::SevenZ { solid: Some(solid), .. } => solid.take(&stored)?,
                     Inner::SevenZ { reader: Some(reader), .. } => {

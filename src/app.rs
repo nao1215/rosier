@@ -458,6 +458,8 @@ pub struct Rosier {
     pub(super) set_aside: std::collections::BTreeMap<usize, split::SetAside>,
     /// The command line's picture, decoding since startup (see `Early`).
     pub(crate) early: Option<crate::viewer::Early>,
+    /// The first page of the book opened from it, until the book shows.
+    pub(crate) early_page: Option<crate::viewer::EarlyPage>,
     /// The session as last written, so it is written only when it changes.
     saved_session: String,
     pub(crate) ticks: u32,
@@ -663,6 +665,7 @@ impl Rosier {
             looked: Default::default(),
             set_aside: Default::default(),
             early,
+            early_page: None,
             saved_session: String::new(),
             ticks: 0,
             watch_unsaved: HashMap::new(),
@@ -708,13 +711,31 @@ impl Rosier {
         this
     }
 
-    /// Shows the picture decoded since rosier started (see `Early`) from the
-    /// first frame on, alone in its list. The rest of its folder comes with
-    /// the library. Waiting for the database and the folder's list first cost
-    /// one or two frames.
+    /// Shows the picture or book decoded since rosier started (see `Early`)
+    /// from the first frame on, alone in its list. The rest of its folder
+    /// comes with the library. Waiting for the database and the folder's list
+    /// first cost one or two frames. A book in the library waits for it all
+    /// the same, to open where it was left.
     fn show_early(&mut self, cx: &mut Context<Self>) {
-        let Some((file, _)) = self.open_when_found.clone().filter(|_| self.early.is_some()) else { return };
-        let Some(entry) = crate::media::entry(file.clone(), || std::fs::metadata(&file).ok()) else { return };
+        let (Some(early), Some((file, _))) = (&self.early, &self.open_when_found) else { return };
+        let Some(outside) = early.outside() else { return self.show_alone(&file.clone(), cx) };
+        let file = file.clone();
+        cx.spawn(async move |this, cx| {
+            if outside.recv().await == Ok(true) {
+                let _ = this.update(cx, |this, cx| {
+                    let waits = this.open_when_found.as_ref().is_some_and(|(f, _)| *f == file);
+                    if waits && this.lib.entries.is_empty() {
+                        this.show_alone(&file, cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Shows `file`, waiting to open, as the only one there is.
+    fn show_alone(&mut self, file: &std::path::Path, cx: &mut Context<Self>) {
+        let Some(entry) = crate::media::entry(file.to_path_buf(), || std::fs::metadata(file).ok()) else { return };
         let index = crate::library::Index::build(&[], crate::library::visit_entries(vec![entry]));
         self.replace_library(|lib| lib.set_index(index), cx);
     }
