@@ -366,10 +366,13 @@ fn broken_books_are_refused_without_a_panic_or_a_hang() {
                 match crate::book::pages(path) {
                     Ok(names) => {
                         for n in names.iter().take(10) {
-                            problem = problem.or(crate::book::read_picture_at(&path.join(n), Some(64))
-                                .map_err(anyhow::Error::from)
-                                .err()
-                                .and_then(said));
+                            problem = problem.or(crate::book::read_picture_at(
+                                &path.join(n),
+                                crate::archive::PageSize::Short(64),
+                            )
+                            .map_err(anyhow::Error::from)
+                            .err()
+                            .and_then(said));
                         }
                     }
                     Err(e) => problem = said(e),
