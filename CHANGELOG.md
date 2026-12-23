@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A large CB7 packed as one block shows its first page without waiting for the whole book. A 175 MB one took 13 seconds or more and now takes 0.7, both drawn without a GPU. Pages can be read as soon as they are unpacked, and those before a damaged part stay readable.
 - When you go down to fewer panes and up again, the ones that went come back in their places with their pictures and settings. The pane you looked at alone keeps the picture you went on to. rosier forgets the panes that went when it quits.
 
 ### Fixed

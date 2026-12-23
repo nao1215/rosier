@@ -54,6 +54,7 @@ mod search;
 mod session;
 #[cfg(target_os = "linux")]
 mod software_gl;
+mod solid;
 mod sphere;
 mod strip;
 #[cfg(test)]

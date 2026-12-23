@@ -195,6 +195,16 @@ fn lock(a: &Shared) -> Result<std::sync::MutexGuard<'_, Archive>> {
     a.lock().map_err(|_| anyhow::anyhow!("archive decoder previously failed"))
 }
 
+/// Waits for `name` of a solid 7z to be decoded, leaving the archive to those
+/// who read other pages meanwhile. Any other archive's needs no wait. An
+/// error shows when it is read.
+fn wait_decoded(a: &Shared, name: &str) {
+    let wait = lock(a).ok().and_then(|mut a| a.decode_solid(name).ok().flatten());
+    if let Some(wait) = wait {
+        wait.wait();
+    }
+}
+
 /// The book's pages that read without decoding all of it once its first
 /// page `first` has been read (a solid 7z: see `Archive::cheap_names`);
 /// None for a book whose every page reads on its own.
@@ -400,6 +410,7 @@ fn wide_pages_inner(
             None => outer.clone(),
         };
         let member = inner.as_ref().map_or(name.as_str(), |(_, _, page)| page);
+        wait_decoded(&a, member);
         let Ok(mut a) = lock(&a) else {
             wide.push(false);
             continue;
@@ -500,10 +511,13 @@ fn read_page_inner(path: &Path, name: &str, size: PageSize) -> Result<Picture> {
         if is_book(Path::new(inner))
             && let Ok(a) = open(path, Some(inner))
         {
+            wait_decoded(&a, page);
             return lock(&a)?.picture_at(page, PAGE_MAX, size);
         }
     }
-    lock(&open(path, None)?)?.picture_at(name, PAGE_MAX, size)
+    let a = open(path, None)?;
+    wait_decoded(&a, name);
+    lock(&a)?.picture_at(name, PAGE_MAX, size)
 }
 
 /// The text of member `name`, if it is there and small.
@@ -1173,6 +1187,39 @@ pub(crate) mod tests {
         assert_eq!(wide_pages(&path, &pages(&path).unwrap()).1, None);
         std::fs::remove_dir_all(dir).unwrap();
         std::fs::remove_dir_all(small).unwrap();
+    }
+
+    /// Reading which pages of a large solid 7z are wide decodes all of it,
+    /// which starts as the book opens. The first page waited for all of that:
+    /// 6 s in a 175 MB book.
+    #[test]
+    fn a_page_of_a_solid_7z_does_not_wait_for_those_after_it() {
+        let (dir, path) = solid_book("solid-waits", 20, 200 << 10);
+        let list = pages(&path).unwrap();
+        hold(&path, || {
+            let (wide, unread) = wide_pages(&path, &list);
+            assert_eq!(unread, Some(5));
+            let (go, held) = std::sync::mpsc::channel();
+            let (reading, started) = std::sync::mpsc::channel();
+            std::thread::scope(|s| {
+                let rest = s.spawn(|| {
+                    crate::archive::PAUSE.set(Some(held));
+                    let on = || reading.send(()).is_ok();
+                    wide_pages_rest(&path, &list, &wide[..5], &on)
+                });
+                // Asked for the second page it reads, so past the first one
+                // decoded, after which the decoder is held.
+                started.recv().unwrap();
+                started.recv().unwrap();
+                for name in [&list[0], &list[4], &list[5]] {
+                    assert!(read_page(&path, name, PageSize::Viewer).is_ok(), "{name}");
+                }
+                assert!(!rest.is_finished());
+                go.send(()).unwrap();
+                assert_eq!(rest.join().unwrap().unwrap().iter().position(|&w| w), Some(19));
+            });
+        });
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// One too large to keep decoded started over at its first file for
