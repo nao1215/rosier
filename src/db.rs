@@ -358,6 +358,26 @@ fn entry_row(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
     })
 }
 
+/// The files the user has marked in any way.
+pub struct Marked {
+    ids: HashSet<i64>,
+    paths: HashSet<PathBuf>,
+}
+
+impl Marked {
+    pub fn has(&self, e: &Entry) -> bool {
+        self.ids.contains(&e.id) || self.paths.contains(&e.path)
+    }
+}
+
+/// Those with stars, favorites, hidden files, turns and bookmarks.
+pub fn marked(conn: &Connection) -> Result<Marked> {
+    let mut ids = hidden_items(conn)?;
+    ids.extend(favorites(conn)?);
+    ids.extend(ratings(conn)?.into_keys());
+    Ok(Marked { ids, paths: turns(conn)?.into_keys().chain(bookmarks(conn)?.into_keys()).collect() })
+}
+
 /// Sums over the files in the index. They differ once a file was added,
 /// changed or went, by this rosier or another one on the same library.
 #[derive(Clone, Copy, Debug, PartialEq)]

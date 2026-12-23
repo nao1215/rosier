@@ -123,6 +123,42 @@ fn a_film_another_rosier_found_written_over_starts_anew(cx: &mut TestAppContext)
     assert!(forgotten.is_some(), "it would start where the old one was");
 }
 
+/// A picture another rosier saw go, and another come under its name: the new
+/// one, which may have its id, has none of its marks here either. An edited
+/// one keeps them.
+#[gpui::test]
+fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
+    for replaced in [true, false] {
+        let mut h = Harness::open(cx, true);
+        // The last file put in, whose id is given out again.
+        let path = h.read(|r| r.lib.entries.iter().max_by_key(|e| e.id).unwrap().path.clone());
+        let i = h.read(|r| r.lib.find(&path)).unwrap();
+        let id = h.read(|r| r.lib.entries[i].id);
+        let (db, source) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].clone()));
+        let mut conn = crate::db::open(&db).unwrap();
+        crate::db::set_favorite(&conn, id, true).unwrap();
+        h.update(|r, cx| {
+            r.toggle_favorite(i, cx);
+            r.hold_rescans = true;
+        });
+        if replaced {
+            std::fs::remove_file(&path).unwrap();
+            crate::db::sync_source(&mut conn, &source).unwrap();
+        }
+        picture(&path, 77, 33, 200);
+        crate::db::sync_source(&mut conn, &source).unwrap();
+        h.update(|r, cx| {
+            r.hold_rescans = false;
+            r.rescan(cx);
+        });
+        let size = std::fs::metadata(&path).unwrap().len();
+        let read = |r: &Rosier| r.lib.find(&path).filter(|&i| r.lib.entries[i].size == size);
+        let i = h.wait_for(read).unwrap();
+        assert_eq!(h.read(|r| r.lib.entries[i].id), id, "the case this is about");
+        assert_eq!(h.read(|r| r.lib.is_favorite(i)), !replaced, "replaced: {replaced}");
+    }
+}
+
 /// Fewer panes asked for from the library: the place of a video there was
 /// saved on the way out, and another rosier may have saved a later one.
 #[gpui::test]

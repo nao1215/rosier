@@ -66,36 +66,44 @@ fn companion(path: &Path) -> Option<PathBuf> {
 /// carry the identifier of one Live Photo. A video of its own beside a
 /// picture of the same name (its poster, a frame saved from it) has none,
 /// and one beside another Live Photo's still, or a photo of another camera,
-/// has one the still has not. Read again only once a file changed, as every
-/// scan asks this of every Live Photo.
+/// has one the still has not.
 fn pairs(still: &Path, mov: &Path) -> bool {
-    type Stamp = (u64, Option<std::time::SystemTime>);
-    type Seen = std::collections::HashMap<(PathBuf, PathBuf), ([Stamp; 2], bool)>;
-    static SEEN: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
-    let stamp = |p: &Path| std::fs::metadata(p).ok().map(|md| (md.len(), md.modified().ok()));
-    let (Some(a), Some(b)) = (stamp(still), stamp(mov)) else { return false };
-    let now = [a, b];
-    let files = (still.to_path_buf(), mov.to_path_buf());
-    let seen = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(&(was, pairs)) = seen().as_ref().and_then(|s| s.get(&files))
-        && was == now
-    {
-        return pairs;
-    }
-    let Some(ids) = identifiers(mov) else { return false };
-    let pairs = !ids.is_empty() && still_has(still, &ids);
-    seen().get_or_insert_default().insert(files, (now, pairs));
-    pairs
+    let ids = once_read(mov, identifiers);
+    !ids.is_empty() && once_read(still, still_identifiers).iter().any(|id| ids.contains(id))
 }
 
-/// Whether the still at `path` carries one of `ids`: Apple's cameras write
-/// it into the maker's note of the Exif.
-fn still_has(path: &Path, ids: &[Vec<u8>]) -> bool {
-    let read = || Ok(crate::exif_block::read(path));
-    let Some(exif) = crate::decoder::guard(path, read).ok().flatten() else { return false };
-    let note = exif.get_field(exif::Tag::MakerNote, exif::In::PRIMARY);
-    let Some(exif::Value::Undefined(note, _)) = note.map(|f| &f.value) else { return false };
-    uuids(note).iter().any(|id| ids.contains(id))
+type Ids = std::sync::Arc<Vec<Vec<u8>>>;
+
+/// What `read` finds in the file at `path`, read again only once the file
+/// changed: every scan asks this of every Live Photo. A file that could not
+/// be read (None) has nothing for now, and is asked again.
+fn once_read(path: &Path, read: fn(&Path) -> Option<Vec<Vec<u8>>>) -> Ids {
+    type Stamp = (u64, Option<std::time::SystemTime>);
+    static SEEN: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, (Stamp, Ids)>>> =
+        std::sync::Mutex::new(None);
+    let Ok(md) = std::fs::metadata(path) else { return Ids::default() };
+    let now: Stamp = (md.len(), md.modified().ok());
+    let seen = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((was, ids)) = seen().as_ref().and_then(|s| s.get(path))
+        && *was == now
+    {
+        return ids.clone();
+    }
+    let Some(ids) = read(path).map(Ids::new) else { return Ids::default() };
+    seen().get_or_insert_default().insert(path.to_path_buf(), (now, ids.clone()));
+    ids
+}
+
+/// The identifiers in the still at `path`: Apple's cameras write one into
+/// the maker's note of the Exif. None if it could not be read.
+fn still_identifiers(path: &Path) -> Option<Vec<Vec<u8>>> {
+    std::fs::File::open(path).ok()?;
+    let exif = crate::decoder::guard(path, || Ok(crate::exif_block::read(path))).ok().flatten();
+    let note = exif.as_ref().and_then(|e| e.get_field(exif::Tag::MakerNote, exif::In::PRIMARY));
+    Some(match note.map(|f| &f.value) {
+        Some(exif::Value::Undefined(note, _)) => uuids(note),
+        _ => Vec::new(),
+    })
 }
 
 /// The UUIDs written out in `data` ("6F1C...-...", 36 letters).
@@ -127,13 +135,14 @@ fn identifiers(path: &Path) -> Option<Vec<Vec<u8>>> {
     if len <= SPAN || found.as_ref().is_some_and(|ids| !ids.is_empty()) {
         return Some(found.unwrap_or_default());
     }
-    // From a little before the end of the head when the two meet, for a key
-    // written across it.
-    let from = (len - SPAN).max(SPAN - KEY.len() as u64);
+    // With the key at the end of the head, its value is what follows. Else
+    // the end of the file, from a little before the end of the head when the
+    // two meet, for a key written across it.
+    let across = SPAN - KEY.len() as u64;
+    let from = if found.is_some() { across } else { (len - SPAN).max(across) };
     let mut tail = Vec::new();
     f.seek(SeekFrom::Start(from)).ok()?;
-    f.read_to_end(&mut tail).ok()?;
-    // A key near the end of the head has its value in what follows.
+    f.take(SPAN + KEY.len() as u64).read_to_end(&mut tail).ok()?;
     Some(if found.is_some() { uuids(&tail) } else { after_key(&tail).unwrap_or_default() })
 }
 
@@ -394,7 +403,7 @@ pub(crate) mod tests {
         let mut long = vec![0u8; 1 << 20];
         let at = long.len() - 45;
         long.splice(at.., mov(one)[fake_mp4().len()..].iter().copied());
-        long.extend_from_slice(&[0; 300]);
+        long.extend_from_slice(&vec![0; 3 << 20]);
         std::fs::write(dir.join("IMG_2.MOV"), &long).unwrap();
         std::fs::write(dir.join("IMG_2.JPG"), live_still(one)).unwrap();
         std::fs::write(dir.join("IMG_3.MOV"), &long).unwrap();

@@ -292,7 +292,18 @@ impl Rosier {
                             !own.contains(&e.id)
                                 && was.get(&e.id).is_some_and(|w| w.path == e.path && !w.same_version(e))
                         };
-                        total.changed_ids.extend(items.iter().filter(written_over).map(|e| e.id));
+                        let over: Vec<&crate::media::Entry> = items.iter().filter(written_over).collect();
+                        // One with no marks at all in the database may be a
+                        // new file under a deleted one's name and id, whose
+                        // marks went with it.
+                        if !over.is_empty() {
+                            let marked = db::marked(&conn)?;
+                            for e in over.iter().filter(|e| !marked.has(e)) {
+                                total.replaced_ids.push(e.id);
+                                total.replaced.push(e.path.clone());
+                            }
+                        }
+                        total.changed_ids.extend(over.iter().map(|e| e.id));
                         Some(Index::build(&sources, crate::library::with_visit(items, looking.entries())))
                     };
                     // An edited file's thumbnails: one rewritten within the
