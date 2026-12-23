@@ -128,6 +128,7 @@ help-bookmark = 쪽에 책갈피
 help-turn = 사진 돌리기 (Shift: 반대로)
 help-private = 비공개 모드: 기록 남기지 않기
 help-zoomreset = 창에 맞추기 / 실제 크기
+help-magnify = 누르고 있는 동안 돋보기 (오른쪽 버튼도 가능)
 help-lockview = 다음 사진에도 확대 유지
 help-info = 파일 정보 (Exif)
 help-clipping = 날아간 하이라이트와 뭉개진 섀도 표시

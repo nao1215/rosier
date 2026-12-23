@@ -128,6 +128,7 @@ help-bookmark = 为页面添加书签
 help-turn = 旋转图片（Shift：反向）
 help-private = 隐私模式：不留记录
 help-zoomreset = 适合窗格 / 实际大小
+help-magnify = 按住时显示放大镜（或按住右键）
 help-lockview = 切换图片时保持缩放
 help-info = 文件信息（Exif）
 help-clipping = 显示高光溢出和暗部死黑

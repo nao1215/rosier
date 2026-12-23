@@ -128,6 +128,7 @@ help-bookmark = ページに栞を挟む
 help-turn = 画像を回す（Shift で逆）
 help-private = プライベートモード（履歴を残さない）
 help-zoomreset = ペインに合わせる / 実寸
+help-magnify = 押している間、拡大鏡（右ボタンでも）
 help-lockview = 次の画像でも倍率と位置を保つ
 help-info = ファイルの情報（Exif）
 help-clipping = 白飛び・黒つぶれを表示

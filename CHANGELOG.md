@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Holding the right mouse button or X over a picture or a page shows what is under the pointer larger, for small lettering and fine print (#325). It follows the pointer, and the wheel changes how much larger it is. The picture is read again for it at the size it needs, so text is as sharp as the file has it, and a PDF page is drawn anew. It works with two pages side by side and in vertical scroll, but not over videos, animations and 360° views.
+
+### Fixed
+
+- Zooming in on a PDF page draws it anew at that size. Past 2,400 pixels its text went soft.
+- A video whose name ends in `_360` or `_180` opens as a 360° or 180° one only when it also has the shape of one, 2:1 or, for 180°, 1:1 (#309). An ordinary `DASH_360.mp4` came out bent. Names that say more (`_180_LR`) work as before.
+- A file on a drive mounted inside a library folder (`Photos/NAS`) keeps its stars and its place in Favorites when it is edited while the drive is out (#307). rosier has to have seen the drive in once with this version. On Linux and macOS.
+
 ## [0.17.0] - 2026-12-23
 
 ### Added

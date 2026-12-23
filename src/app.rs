@@ -25,6 +25,7 @@ use crate::render_images::{clear_image, drop_images, swap_image, to_render_image
 use crate::session::{PaneState, Session};
 use crate::thumbcache::{self, ThumbCache};
 use crate::video::{Msg, Video};
+use crate::viewer::loupe::HeldBy;
 use crate::{db, desktop, glass, grid, i18n, pip, session, theme, thumb, thumbpool, ui, watch};
 
 /// How long the pointer rests on a video or book tile before it starts
@@ -142,11 +143,24 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
         // writes "busy" to the busy file first, and the state is written
         // again after the rest, so a wait for "idle" waits for the rest.
         let rest = path.with_extension("rest");
+        // One ending in .magnify, holding a place in the window ("640 400"),
+        // puts the magnifier up there as X held does: the test runner
+        // presses keys and buttons but cannot hold them.
+        let magnify = path.with_extension("magnify");
         loop {
             cx.background_executor().timer(Duration::from_millis(100)).await;
             if quit.exists() {
                 cx.update(|cx| cx.quit());
                 return;
+            }
+            if let Ok(at) = std::fs::read_to_string(&magnify) {
+                let _ = std::fs::remove_file(&magnify);
+                let mut at = at.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
+                if let (Some(x), Some(y)) = (at.next(), at.next()) {
+                    let at = gpui::point(px(x), px(y));
+                    let _ = view.update(cx, |r, cx| r.loupe_at(at, HeldBy::Key, cx));
+                }
+                last = None;
             }
             if rest.exists() {
                 let _ = std::fs::remove_file(&rest);
@@ -454,6 +468,11 @@ pub struct Rosier {
     pub(crate) hover_pane: Option<usize>,
     /// Touchpad scrolling not yet worth a whole wheel notch.
     pub(crate) wheel_rest: f32,
+    /// The magnifier, while the right button or X holds it up, and how much
+    /// larger it shows things.
+    pub(crate) loupe: Option<crate::viewer::loupe::Loupe>,
+    pub(crate) loupe_zoom: f32,
+    window_was_active: bool,
     /// Where the press that last closed a menu from outside went down.
     /// A press on the menu's own button closes it that way first; its
     /// click must not open it again.
@@ -697,6 +716,9 @@ impl Rosier {
             private_sources: Vec::new(),
             hover_pane: None,
             wheel_rest: 0.0,
+            loupe: None,
+            loupe_zoom: crate::viewer::loupe::FIRST_ZOOM,
+            window_was_active: false,
             menu_closed_at: None,
             pointer_moved_at: Instant::now(),
             controls_shown: false,
@@ -1037,6 +1059,8 @@ impl Rosier {
 
     pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
         self.ticks = self.ticks.wrapping_add(1);
+        // A page turned or scrolled under the magnifier.
+        self.update_loupe(cx);
         if self.ticks.is_multiple_of(5) {
             self.save_session();
             // A book left open keeps its drive from being ejected.
@@ -1439,6 +1463,7 @@ impl Rosier {
             // whose edges resample differently.
             (self.panes.iter().any(crate::optrace::sharpening), "sharper picture"),
             (self.panes.iter().any(|p| p.sphere_busy || p.sphere_again), "sphere view"),
+            (self.loupe_busy(), "magnifier"),
         ]
         .into_iter()
         .find_map(|(on, why)| on.then_some(why))
@@ -3449,6 +3474,10 @@ impl Rosier {
     /// Whether pane `ix` shows its controls: the pointer is over it and has
     /// moved recently, or the user is dragging.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
+        // The page alone under the magnifier.
+        if self.loupe.is_some() {
+            return false;
+        }
         // An open menu keeps its controls up.
         [
             self.track_menu,
@@ -3660,6 +3689,13 @@ impl Render for Rosier {
         if self.screen != Screen::Split {
             self.let_go_of_strip();
         }
+        // The key or button let go over another window is not heard.
+        if self.loupe.is_some()
+            && (self.screen != Screen::Split || self.window_was_active && !window.is_window_active())
+        {
+            self.close_loupe(cx);
+        }
+        self.window_was_active = window.is_window_active();
         // The search box is drawn on the library only: a picture opened
         // while it had the keys (a drop, a click) would get none of them,
         // Esc and the arrows included, until a click.
@@ -3707,7 +3743,13 @@ impl Render for Rosier {
         let root = root.child(crate::optrace::input_layer());
         root.track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
+                if ev.keystroke.key == "x" {
+                    this.loupe_down(HeldBy::Key, cx);
+                }
+            }))
             .child(self.side_buttons(cx))
+            .child(self.loupe_follower(cx))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
                 this.pointer_seen(cx);
