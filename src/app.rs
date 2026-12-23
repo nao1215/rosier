@@ -2921,6 +2921,7 @@ impl Rosier {
         // With picture in picture open, the main window stays on the library
         // so the user can keep sending files to the PiP panes.
         if self.pip.is_none() {
+            self.count_slides_anew();
             self.screen = Screen::Split;
         }
         self.set_focus(ix);
@@ -3408,6 +3409,7 @@ impl Rosier {
                 me.update(cx, |this, cx| {
                     this.pip_opening = false;
                     if let Some(handle) = opened {
+                        this.count_slides_anew();
                         this.pip = Some(handle);
                         // Panes restored from the session and not shown yet
                         // load now, for picture in picture to show.
@@ -3604,14 +3606,21 @@ impl Rosier {
 
     pub(crate) fn go_split(&mut self, cx: &mut Context<Self>) {
         self.picking_for = None;
+        self.count_slides_anew();
         self.screen = Screen::Split;
-        // The time in the library does not count for a slideshow.
-        for p in &mut self.panes {
-            p.shown_at = std::time::Instant::now();
-        }
         self.load_waiting_panes(cx);
         self.resume_videos();
         cx.notify();
+    }
+
+    /// The panes are about to show again: the time they were out of sight in
+    /// the library does not count for a slideshow.
+    fn count_slides_anew(&mut self) {
+        if self.screen != Screen::Split && self.pip.is_none() {
+            for p in &mut self.panes {
+                p.shown_at = std::time::Instant::now();
+            }
+        }
     }
 }
 
