@@ -376,8 +376,11 @@ impl Archive {
             BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
             #[cfg(test)]
             let mut pause = PAUSE.take();
-            // With threads, LZMA2 decodes the block ahead of what is read.
-            reader.set_thread_count(std::thread::available_parallelism().map_or(1, |n| n.get()) as u32);
+            // On one thread the pages come at a steady pace. On more, none
+            // came before the first chunk was done, 2 s into a 175 MB book,
+            // and 7-Zip packs up to 128 MB as one chunk by default, which
+            // threads do not make faster.
+            reader.set_thread_count(1);
             solid.start(move |sink| {
                 reader.for_each_entries_with_decision(|e, r| {
                     // What is passed over is decoded all the same, to reach
