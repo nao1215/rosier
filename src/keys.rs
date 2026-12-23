@@ -393,7 +393,8 @@ impl Rosier {
             // A video's chapters; without chapters, the next or previous
             // file, as over a picture. Until mpv has read the file (no
             // duration yet), whether it has chapters is unknown: the key
-            // does nothing. A lone video has no other file to go to.
+            // does nothing. A lone video stays (see `advance`), and only the
+            // panes in sync with it go on.
             (Screen::Split, "pageup" | "pagedown") => {
                 let delta = if key == "pagedown" { 1 } else { -1 };
                 let p = &self.panes[f];
@@ -417,7 +418,7 @@ impl Rosier {
                             self.note_key(f, text, cx);
                         }
                     }
-                    Some(_) if p.time.1 <= 0.0 || p.items.len() < 2 => {}
+                    Some(_) if p.time.1 <= 0.0 => {}
                     _ => self.step_by_hand(f, delta, cx),
                 }
             }

@@ -4826,6 +4826,40 @@ fn a_step_in_sync_moves_every_pane(cx: &mut TestAppContext) {
     assert_eq!(at(&mut h), (2, 1), "off again");
 }
 
+/// Page Down over the only video of a folder moves nothing there, but the
+/// panes in sync with it still go on.
+#[gpui::test]
+fn a_page_step_from_a_lone_video_moves_the_panes_in_sync(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let dir = TempDir::new("lone-video");
+    let src = library(&dir.0).canonicalize().unwrap();
+    let films = src.join("films");
+    std::fs::create_dir_all(&films).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), films.join("only.webm"))
+        .unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    open_named(&mut h, "img_0.jpg");
+    let film = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("films/only.webm"))).unwrap();
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(1, film, cx);
+        r.set_focus(1);
+    });
+    assert!(h.wait_frame(1));
+    h.update(|r, _| r.panes[1].time.1 = 2.0);
+    let state = |h: &mut Harness| h.read(|r| (r.panes[0].pos, r.panes[1].generation));
+    let (pos, film) = state(&mut h);
+    h.keys("pagedown");
+    assert_eq!(state(&mut h), (pos, film), "alone, it has nowhere to go");
+    h.keys("e pagedown");
+    assert_eq!(state(&mut h), (pos + 1, film));
+    h.keys("pageup");
+    assert_eq!(state(&mut h), (pos, film));
+}
+
 /// X does the same for as long as it is down. A page turned meanwhile shows
 /// in it, and leaving the viewer takes it away.
 #[gpui::test]
