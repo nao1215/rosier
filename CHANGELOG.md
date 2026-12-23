@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-23
+
 ### Added
 
 - A button beside "Library" shows only the books (comic archives, EPUBs and PDFs), as the ones for photos and videos do (#323). It appears once the library has a book.
@@ -47,7 +49,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Thumbnails of videos no longer have a subtitle drawn into them, as those with a subtitle file beside them did. Those made before keep it until they are made again.
 - Full-width digits in names count as numbers in the sort order, as half-width ones do. 第１０話 came before 第２話, and now comes after it. Full-width letters sort with the plain ones. The pages in a book follow the same order.
 - With Crop margins on, the two pages of a spread keep one scale. Each was cut on its own, so a page with less on it was drawn larger than the one beside it.
-
 
 ## [0.16.0] - 2026-12-22
 
@@ -635,7 +636,8 @@ Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/nao1215/rosier/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/nao1215/rosier/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/nao1215/rosier/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/nao1215/rosier/compare/v0.13.0...v0.14.0
