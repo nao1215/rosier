@@ -108,6 +108,20 @@ struct TarFile {
 /// in its first bytes, past an EXIF block (with its thumbnail) at most.
 pub(crate) const HEAD_MAX: u64 = 256 << 10;
 
+/// The size to draw a PDF's page at. Pictures come as they are in the book.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PageSize {
+    /// For the viewer (`PDF_PAGE_PX`).
+    #[default]
+    Viewer,
+    /// For a tile: the shorter side this many pixels, but no larger than for
+    /// the viewer.
+    Short(u32),
+    /// Zoomed in: the longer side this many pixels, if that is larger than
+    /// for the viewer.
+    Long(u32),
+}
+
 /// The tallest a PDF page is drawn, in pixels: a full screen's height with
 /// room to zoom a little.
 const PDF_PAGE_PX: f32 = 2400.0;
@@ -392,12 +406,11 @@ impl Archive {
     }
 
     pub(crate) fn picture(&mut self, name: &str, max: u64) -> Result<Picture> {
-        self.picture_at(name, max, None)
+        self.picture_at(name, max, PageSize::Viewer)
     }
 
-    /// `picture`, with a PDF page drawn with its shorter side `short`
-    /// pixels when given (see `pdf_page`).
-    pub(crate) fn picture_at(&mut self, name: &str, max: u64, short: Option<u32>) -> Result<Picture> {
+    /// `picture`, with a PDF page drawn at `size`.
+    pub(crate) fn picture_at(&mut self, name: &str, max: u64, size: PageSize) -> Result<Picture> {
         let data = match &mut self.0 {
             Inner::Zip(z) => {
                 let mut f = z.by_index(zip_index(z, name)?)?;
@@ -491,7 +504,7 @@ impl Archive {
                     .and_then(|n| n.parse::<usize>().ok())
                     .filter(|k| (1..=*pages).contains(k))
                     .with_context(|| format!("no page {name} in the PDF"))?;
-                return pdf_page(pdf, k - 1, short).map(Picture::Rendered);
+                return pdf_page(pdf, k - 1, size).map(Picture::Rendered);
             }
         };
         Ok(Picture::Encoded(data))
@@ -640,9 +653,8 @@ fn pdf_page_name(k: usize) -> String {
     format!("{k:04}.bmp")
 }
 
-/// Page `k` (from 0) of `pdf`, drawn on white: for the viewer by default,
-/// or with its shorter side `short` pixels (a tile), never larger.
-fn pdf_page(pdf: &hayro::hayro_syntax::Pdf, k: usize, short: Option<u32>) -> Result<hayro::vello_cpu::Pixmap> {
+/// Page `k` (from 0) of `pdf`, drawn on white.
+fn pdf_page(pdf: &hayro::hayro_syntax::Pdf, k: usize, size: PageSize) -> Result<hayro::vello_cpu::Pixmap> {
     use hayro::{PixmapSettings, RenderCache, RenderSettings};
     let pages = pdf.pages();
     let page = pages.get(k).with_context(|| format!("no page {} in the PDF", k + 1))?;
@@ -655,8 +667,13 @@ fn pdf_page(pdf: &hayro::hayro_syntax::Pdf, k: usize, short: Option<u32>) -> Res
     let scale = (PDF_PAGE_PX / w.max(h)).max(PDF_PAGE_PX / 2.0 / w.min(h));
     // The side and pixel caps come last: a quarter at least gave a page
     // made up 100,000 points square 25,000 pixels a side.
-    let scale = scale.clamp(0.25, 8.0).min(PDF_SIDE_MAX / w.max(h)).min((PDF_PIXELS_MAX / (w * h)).sqrt());
-    let scale = short.map_or(scale, |s| scale.min(s as f32 / w.min(h)));
+    let most = (PDF_SIDE_MAX / w.max(h)).min((PDF_PIXELS_MAX / (w * h)).sqrt());
+    let scale = scale.clamp(0.25, 8.0).min(most);
+    let scale = match size {
+        PageSize::Viewer => scale,
+        PageSize::Short(s) => scale.min(s as f32 / w.min(h)),
+        PageSize::Long(l) => scale.max(l as f32 / w.max(h)).min(most),
+    };
     #[cfg(test)]
     PDF_PIXELS.set(PDF_PIXELS.get() + ((w * scale) as u64) * ((h * scale) as u64));
     let px = hayro::render(

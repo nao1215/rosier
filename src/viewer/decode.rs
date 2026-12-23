@@ -27,10 +27,30 @@ pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyh
 /// Decodes the pages of a book view and puts them side by side, each
 /// without its margins when `crop`.
 pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32, crop: bool) -> anyhow::Result<Ready> {
+    decode_pages_with(pages, rtl, long, crop, thumb::decode_image)
+}
+
+/// `decode_pages` for pages zoomed in on: a PDF's are drawn anew at `long`.
+pub(crate) fn decode_pages_zoomed(
+    pages: &[crate::media::Entry],
+    rtl: bool,
+    long: u32,
+    crop: bool,
+) -> anyhow::Result<Ready> {
+    decode_pages_with(pages, rtl, long, crop, thumb::decode_zoomed)
+}
+
+fn decode_pages_with(
+    pages: &[crate::media::Entry],
+    rtl: bool,
+    long: u32,
+    crop: bool,
+    decode: fn(&crate::media::Entry, u32) -> anyhow::Result<thumb::Decoded>,
+) -> anyhow::Result<Ready> {
     use rayon::prelude::*;
     // The pages of a spread decode side by side. A page that cannot be
     // read leaves the other shown; only when none can is it an error.
-    let mut results = pages.par_iter().map(|e| thumb::decode_image(e, long)).collect::<Vec<_>>();
+    let mut results = pages.par_iter().map(|e| decode(e, long)).collect::<Vec<_>>();
     if crop {
         crate::crop::trim(&mut results.iter_mut().flatten().map(|d| (&mut d.image, &mut d.full)).collect::<Vec<_>>());
     }

@@ -5,7 +5,7 @@
 
 mod decode;
 
-use decode::{decode_pages, decode_ready};
+use decode::{decode_pages, decode_pages_zoomed, decode_ready};
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1168,8 +1168,8 @@ impl Rosier {
                 .background_executor()
                 .spawn(async move {
                     match pages {
-                        Some((pages, rtl)) => decode_pages(&pages, rtl, need, crop).map(|r| r.image),
-                        None => thumb::decode_image(&entry, need)
+                        Some((pages, rtl)) => decode_pages_zoomed(&pages, rtl, need, crop).map(|r| r.image),
+                        None => thumb::decode_zoomed(&entry, need)
                             .and_then(|d| render_decoded(d).ok_or_else(|| anyhow::anyhow!("cannot draw"))),
                     }
                 })

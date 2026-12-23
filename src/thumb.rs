@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
+use crate::archive::PageSize;
 use crate::dirs::cache_root;
 use crate::media::{Entry, Kind};
 use crate::orient;
@@ -280,26 +281,31 @@ fn checker_under(b: &mut Bgra) {
 
 /// Decodes an image file so its longer side is at most `max_long`.
 pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
-    decode_with(e, max_long, true, None)
+    decode_with(e, max_long, true, PageSize::Viewer)
+}
+
+/// `decode_image` for a picture zoomed in on: a PDF page is drawn anew
+/// `max_long` pixels long, so its text stays sharp.
+pub fn decode_zoomed(e: &Entry, max_long: u32) -> Result<Decoded> {
+    decode_with(e, max_long, true, PageSize::Long(max_long))
 }
 
 /// Like `decode_image`, but an animated GIF, WebP or PNG gives only its first
 /// frame, with `more` set: a hundred frames take a second to decode, and
 /// the first one can show long before.
 pub fn decode_first(e: &Entry, max_long: u32) -> Result<Decoded> {
-    decode_with(e, max_long, false, None)
+    decode_with(e, max_long, false, PageSize::Viewer)
 }
 
 /// `decode_first` for a page a book's tile flips through, `long` pixels on
 /// its longer side at most: a PDF page is drawn near that size, not at the
 /// viewer's 2400 px.
 pub fn decode_first_for_tile(e: &Entry, long: u32) -> Result<Decoded> {
-    decode_with(e, long, false, Some(long))
+    decode_with(e, long, false, PageSize::Short(long))
 }
 
-/// `short`: a drawn page (a PDF's) is drawn with its shorter side that many
-/// pixels instead of at the viewer's size.
-fn decode_with(e: &Entry, max_long: u32, all_frames: bool, short: Option<u32>) -> Result<Decoded> {
+/// `page`: the size a drawn page (a PDF's) is drawn at.
+fn decode_with(e: &Entry, max_long: u32, all_frames: bool, page: PageSize) -> Result<Decoded> {
     // Half of a wide page: the page at twice the size, so the half cut from
     // it still has `max_long` across and is not enlarged on screen.
     let max_long = if half(e).is_some() { max_long.saturating_mul(2) } else { max_long };
@@ -309,7 +315,7 @@ fn decode_with(e: &Entry, max_long: u32, all_frames: bool, short: Option<u32>) -
         let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
         Decoded::still(image, full)
     } else {
-        let mut d = decode_still(e, DecodeFor::Viewer { max_long, all_frames, short })?;
+        let mut d = decode_still(e, DecodeFor::Viewer { max_long, all_frames, page })?;
         if d.frames.is_empty() && !d.more && may_be_transparent(e) {
             checker_under(&mut d.image);
         }
@@ -378,11 +384,11 @@ fn may_be_transparent(e: &Entry) -> bool {
 /// JPEG crops need enough pixels on the short side; only the viewer fits
 /// the final picture and tries animation decoding before the generic path.
 enum DecodeFor {
-    /// `short`: see `decode_with`.
+    /// `page`: see `decode_with`.
     Viewer {
         max_long: u32,
         all_frames: bool,
-        short: Option<u32>,
+        page: PageSize,
     },
     Square(u32),
 }
@@ -399,11 +405,11 @@ impl DecodeFor {
 
 fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
     // A tile's PDF page is drawn at the tile's size.
-    let short = match purpose {
-        DecodeFor::Square(side) => Some(side),
-        DecodeFor::Viewer { short, .. } => short,
+    let page = match purpose {
+        DecodeFor::Square(side) => PageSize::Short(side),
+        DecodeFor::Viewer { page, .. } => page,
     };
-    let picture = crate::book::read_picture_at(&e.path, short)?;
+    let picture = crate::book::read_picture_at(&e.path, page)?;
     // A decoder that panics (tiff 0.11.3 asserts on tiled TIFFs with
     // separate color planes) leaves this one file unreadable, nothing more.
     // mpv is no fallback there: FFmpeg decodes those files to black.
