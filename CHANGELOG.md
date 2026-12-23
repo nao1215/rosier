@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pictures that come in after you remove a folder from the library no longer get the favorites, stars and hidden marks of the folder's files. A new picture that got the hidden mark was missing from the library.
 - A folder opened in private mode in book view stays out of the session when its play order (R) is changed after the mode ended.
 - Skipping ahead in a video before its first picture shows now waits for that picture. rosier said the video could not be opened, and sometimes crashed.
 - With zoom in sync (Y), going on quickly or back a page keeps the zoom. When all panes moved together, they could end up fitted again.

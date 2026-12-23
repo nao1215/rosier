@@ -606,6 +606,17 @@ impl Library {
         self.reads = self.reads.saturating_sub(1);
     }
 
+    /// The marks of the files in the source at `path` go with it, those of
+    /// its files gone from disk before too. The next read has none of them,
+    /// and must not take the ones made here for newer: the numbers go to the
+    /// next files that come in. Returns whether a number is still in use.
+    pub fn source_removed(&mut self, path: &Path) -> impl Fn(&i64) -> bool + use<> {
+        let stay: HashSet<i64> = self.entries.iter().filter(|e| !e.path.starts_with(path)).map(|e| e.id).collect();
+        self.touched.retain(|id| stay.contains(id));
+        self.noted.retain(|id| stay.contains(id));
+        move |id| stay.contains(id)
+    }
+
     /// Takes everything a database read gave.
     pub fn apply(&mut self, mut s: Snapshot) {
         // The database has nothing about files only looked at (see

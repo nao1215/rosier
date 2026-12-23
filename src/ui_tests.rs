@@ -5905,6 +5905,67 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     assert_ne!(h.read(|r| r.panes[0].current()), first);
 }
 
+/// The database gives the numbers of a removed folder's files out again, so
+/// a mark still kept by number would go to the next picture that comes in.
+#[gpui::test]
+fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let n = h.read(|r| r.lib.entries.len());
+    let other = h._dir.0.join("Other");
+    for i in 0..4 {
+        picture(&other.join(format!("other_{i}.png")), 30, 30, i);
+    }
+    h.update(|r, cx| r.folders_picked(vec![other], cx));
+    assert!(h.wait_for(|r| (r.lib.entries.len() == n + 4 && !r.indexing).then_some(())).is_some());
+    h.update(|r, cx| {
+        let theirs = |r: &Rosier| (0..n + 4).filter(|&i| !r.lib.entries[i].path.starts_with(&src)).collect::<Vec<_>>();
+        for i in theirs(r) {
+            r.toggle_favorite(i, cx);
+            r.set_rating(i, 4, cx);
+            r.toggle_hidden(i, cx);
+        }
+    });
+    h.settle();
+    // One of them is gone from the list before the folder is.
+    std::fs::remove_file(h._dir.0.join("Other/other_3.png")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.lib.entries.len() == n + 3 && !r.indexing).then_some(())).is_some());
+    let id = h.read(|r| r.lib.sources.iter().find(|s| s.path != src).unwrap().id);
+    h.update(|r, cx| r.remove_source(id, cx));
+    assert!(h.wait_for(|r| (r.lib.entries.len() == n && !r.indexing).then_some(())).is_some());
+    for i in 0..4 {
+        picture(&src.join(format!("trip/new_{i}.png")), 30, 30, 9);
+    }
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.lib.entries.len() == n + 4 && !r.indexing).then_some(())).is_some());
+    for i in 0..n + 4 {
+        let marks = h.read(|r| (r.lib.is_favorite(i), r.lib.rating(i), r.lib.is_hidden(i)));
+        assert_eq!(marks, (false, 0, false), "picture {i}, just come in, has marks");
+    }
+}
+
+/// A pane whose last file went shows none: the place it had in the list
+/// before is another file's by then.
+#[gpui::test]
+fn a_pane_emptied_by_a_rescan_shows_no_file(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let (shot, late) = h.read(|r| {
+        (r.lib.find(&src.join("pngs/shot_0.png")).unwrap(), r.lib.find(&src.join("trip/day2/late.jpg")).unwrap())
+    });
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(0, shot, cx);
+        r.play_in_pane(1, late, cx);
+    });
+    assert!(h.wait_frame(1));
+    std::fs::remove_dir_all(src.join("trip/day2")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.panes[1].items.is_empty().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.panes[1].shown), None);
+}
+
 #[gpui::test]
 fn new_files_appear_without_a_restart(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

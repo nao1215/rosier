@@ -544,6 +544,7 @@ impl Rosier {
                 let gone = p.take_images();
                 p.video = None;
                 p.source = None;
+                p.shown = None;
                 drop_images(gone, cx);
                 continue;
             }
