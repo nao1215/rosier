@@ -81,8 +81,9 @@ struct EarlyBook {
 
 /// A book's first page, decoded early.
 pub(crate) struct EarlyPage {
-    book: PathBuf,
-    rx: async_channel::Receiver<(PathBuf, anyhow::Result<Ready>)>,
+    /// The page's path, there as soon as the book is listed.
+    page: async_channel::Receiver<PathBuf>,
+    rx: async_channel::Receiver<anyhow::Result<Ready>>,
 }
 
 impl Early {
@@ -118,7 +119,8 @@ impl Early {
             Kind::Book => {
                 let (tell_outside, outside) = async_channel::bounded(1);
                 let (tell_pages, pages) = async_channel::bounded(1);
-                let (tell_first, first) = async_channel::bounded(1);
+                let (tell_page, page) = async_channel::bounded(1);
+                let (tell_first, rx) = async_channel::bounded(1);
                 let known = std::thread::spawn(move || {
                     // Not made here if there is none: that takes a while.
                     let conn = db_path.exists().then(|| db::open(&db_path).ok()).flatten();
@@ -134,19 +136,21 @@ impl Early {
                 let book = path.clone();
                 std::thread::spawn(move || {
                     let list = crate::book::pages(&book);
-                    let page = list.as_ref().ok().and_then(|v| v.first().cloned());
+                    let name = list.as_ref().ok().and_then(|v| v.first().cloned());
+                    if let Some(name) = &name {
+                        let _ = tell_page.send_blocking(book.join(name));
+                    }
                     // Has a solid 7z unpacked from its first page on.
                     if let Ok(list) = &list {
                         crate::book::wide_pages(&book, list, 1);
                     }
                     let _ = tell_pages.send_blocking(list);
-                    let (Some(page), Ok(entry)) = (page, known.join()) else { return };
-                    let page = crate::book::page_entry(&entry, &page);
+                    let (Some(name), Ok(entry)) = (name, known.join()) else { return };
+                    let page = crate::book::page_entry(&entry, &name);
                     let ready = decode::decode_pages(std::slice::from_ref(&page), true, long, false);
-                    let _ = tell_first.send_blocking((page.path, ready));
+                    let _ = tell_first.send_blocking(ready);
                 });
-                let first = EarlyPage { book: path.clone(), rx: first };
-                EarlyFile::Book(EarlyBook { outside, pages, first })
+                EarlyFile::Book(EarlyBook { outside, pages, first: EarlyPage { page, rx } })
             }
             Kind::Video => return None,
         };
@@ -165,14 +169,14 @@ impl Early {
 
 impl EarlyPage {
     /// The page, if it is the one of `view`, which shows it alone and
-    /// uncropped at `long` or less.
+    /// uncropped at `long` or less. Another page, as of a book read before,
+    /// does not wait for this one.
     pub(crate) async fn take(self, view: &[crate::media::Entry], long: u32, crop: bool) -> Option<Ready> {
         let [page] = view else { return None };
-        if crop || !page.path.starts_with(&self.book) {
+        if crop || self.page.recv().await.ok()? != page.path {
             return None;
         }
-        let (path, ready) = self.rx.recv().await.ok()?;
-        ready.ok().filter(|r| path == page.path && r.long >= long)
+        self.rx.recv().await.ok()?.ok().filter(|r| r.long >= long)
     }
 }
 

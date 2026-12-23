@@ -24,7 +24,7 @@ Measured on 2026-12-23. Times are in seconds.
 - Open is from launch until the first page shows.
 - 40 presses is the wait after 40 quick presses of the next-page key.
 - Last page is the jump to page 200.
-- – means it took more than 30 seconds.
+- – means it never got there. The presses had 10 seconds, the rest 30.
 
 A page turn took 0.03 seconds or less in every viewer, which is about as fine as this can measure. OpenComic was the exception on the CB7, where one early page took 5 seconds.
 
