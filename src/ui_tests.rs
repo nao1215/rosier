@@ -6974,13 +6974,13 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     // A picture tile does nothing.
     let pic = h.read(|r| r.lib.entries.iter().position(|e| e.kind == crate::media::Kind::Image)).unwrap();
     h.update(|r, cx| r.hover_tile(Some(pic), (96, 96), cx));
-    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
     assert!(h.read(|r| r.tile_play.is_none()));
     // A video starts only after the pointer rested on it.
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
     assert!(h.read(|r| r.tile_play.is_none()), "not at once");
-    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     let mut frame = false;
     for _ in 0..200 {
         h.settle();
@@ -7021,7 +7021,7 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
     let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
     assert!(h.read(|r| r.tile_play.is_none()), "not at once");
-    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     // The middle pixel of the page on show, as B, G, R.
     let middle = |h: &mut Harness| {
         h.read(|r| {
@@ -7043,7 +7043,7 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
                 break;
             }
         }
-        h.cx.executor().advance_clock(crate::app::TILE_FLIP_PAGE / 5);
+        h.cx.executor().advance_clock(crate::app::tile_play::TILE_FLIP_PAGE / 5);
         std::thread::sleep(Duration::from_millis(5));
     }
     // The cover, the next pages in turn, then the cover again.
@@ -7081,7 +7081,7 @@ fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.thumbs.visible.contains(&i)), "the book is on screen");
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
-    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     let mut flipping = false;
     for _ in 0..200 {
         h.settle();
@@ -7109,7 +7109,7 @@ fn a_book_with_no_readable_page_stops_flipping(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
-    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     let mut stopped = false;
     for _ in 0..200 {
         h.settle();
@@ -7144,11 +7144,11 @@ fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestApp
         r.pointer_moved = false;
         r.hover_tile(Some(i), (96, 96), cx);
     });
-    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
     assert!(h.read(|r| r.tile_play.is_none()), "nothing starts under a still pointer");
     h.update(|r, cx| r.pointer_seen(cx));
-    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     let mut started = false;
     for _ in 0..200 {
         h.settle();
@@ -7174,8 +7174,8 @@ fn a_paused_video_asks_for_no_redraw() {
 
 #[test]
 fn a_long_book_flips_through_twelve_pages_from_the_cover_to_the_last() {
-    assert_eq!(crate::app::flip_pages(3), vec![0, 1, 2]);
-    let picks = crate::app::flip_pages(100);
+    assert_eq!(crate::app::tile_play::flip_pages(3), vec![0, 1, 2]);
+    let picks = crate::app::tile_play::flip_pages(100);
     assert_eq!(picks.len(), 12);
     assert_eq!((picks[0], picks[11]), (0, 99));
     assert!(picks.windows(2).all(|w| w[0] < w[1]));
@@ -7664,7 +7664,7 @@ fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
         remove_from_library(r, Path::new("/missing.webm"), cx);
         assert!(r.tile_hovered.is_none());
     });
-    h.cx.executor().advance_clock(crate::app::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
     assert!(h.read(|r| r.tile_play.is_none()));
 }
