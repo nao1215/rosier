@@ -424,6 +424,10 @@ impl Rosier {
         }
         // A slideshow in vertical scroll glides a little every frame.
         for ix in 0..self.panes.len() {
+            #[cfg(test)]
+            if self.hold_glides {
+                break;
+            }
             if self.gliding(ix) {
                 window.request_animation_frame();
                 cx.defer_in(window, move |this, _, cx| {

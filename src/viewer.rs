@@ -199,6 +199,16 @@ impl Rosier {
         drop_images(images, cx);
         // In sync, it keeps the view it has with the others: when all of
         // them step, none is left to take it from once its picture comes.
+        let pane = &mut self.panes[ix];
+        // Back from being set aside, in a column of pictures: scrolled as it
+        // was. A place in another file is not this one's.
+        let path = pane.current().and_then(|i| self.lib.path(i));
+        pane.back_at.take_if(|b| path != Some(b.path.as_path()));
+        if pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Image)
+            && let Some(back) = pane.back_at.take()
+        {
+            pane.scroll = back.scroll;
+        }
         if let Some((zoom, pan)) = view.filter(|_| !video_next) {
             let pane = &mut self.panes[ix];
             (pane.zoom, pane.pan) = (zoom, pan);
@@ -278,7 +288,6 @@ impl Rosier {
         match entry.kind {
             Kind::Book => pane.error = Some(cannot_open(&entry.path)),
             Kind::Image => {
-                pane.back_at = None;
                 let long = view_long(pane);
                 let early = self.early.take().filter(|e| e.path == entry.path);
                 if let Some(r) = pane.take_ready(entry_ix, long) {
@@ -334,7 +343,7 @@ impl Rosier {
             }
             Kind::Video => {
                 let looping = pane.repeat_one;
-                let back = pane.back_at.take().filter(|b| b.path == entry.path).map(|b| b.at);
+                let back = pane.back_at.as_ref().map(|b| b.at);
                 let start = back.or_else(|| self.lib.resume_at(entry_ix)).unwrap_or(0.0);
                 match Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start) {
                     Ok((video, rx)) => {
@@ -1888,7 +1897,7 @@ impl Rosier {
             // Entered at its start (not stepped back into from its end):
             // where reading stopped last time.
             if !p.resumed {
-                if let Some(back) = p.back_at.take().filter(|b| b.path == entry.path) {
+                if let Some(back) = p.back_at.take() {
                     p.page = p.shown_page(back.at as usize);
                     p.scroll = back.scroll;
                     p.end_seen = back.end_seen;

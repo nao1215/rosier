@@ -215,8 +215,11 @@ fn step(h: &mut Harness, rng: &mut Rng, made: &mut usize) -> String {
             "r r".into()
         }
         13 => {
-            // A slide's time is up.
+            // A slide's time is up. A column glides on instead.
             h.update(|r, cx| {
+                for ix in 0..r.panes.len() {
+                    r.glide_strip(ix, cx);
+                }
                 for p in &mut r.panes {
                     p.shown_at = Instant::now() - Duration::from_secs(90);
                 }
@@ -252,6 +255,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     let mut log = Steps(seed, Vec::new());
     let mut made = 0;
     h.update(|r, cx| {
+        r.hold_glides = true;
         r.set_split(4, cx);
         for ix in 0..4 {
             r.play_in_pane(ix, rng.below(r.lib.entries.len()), cx);

@@ -310,6 +310,14 @@ pub struct BackAt {
     pub end_seen: bool,
 }
 
+impl BackAt {
+    /// Whether the video, at `pos` of `length` seconds, has got there. mpv
+    /// says 0 until it has read the file and gone to where it starts.
+    pub fn reached(&self, pos: f64, length: f64) -> bool {
+        length > 0.0 && pos + 1.0 >= self.at
+    }
+}
+
 /// A page decoded for vertical scroll.
 pub struct StripPage {
     pub path: PathBuf,
@@ -530,6 +538,61 @@ impl Pane {
             v.set_speed(self.speed);
             v.set_looping(self.repeat_one);
         }
+    }
+
+    /// Closes what the pane shows, the file at `path`, and notes where it was
+    /// in it. The list, the settings and the shapes of the pages seen stay.
+    /// Its images are taken first (see `take_images`).
+    pub fn put_away(&mut self, path: Option<PathBuf>) {
+        let at = match (&self.book, &self.video) {
+            (Some(_), _) if self.resumed => Some(self.orig_page(self.page) as f64),
+            (Some(_), _) => None,
+            (_, Some(v)) => {
+                let (at, length, _) = v.status();
+                let there = length > 0.0 && self.back_at.as_ref().is_none_or(|b| b.reached(at, length));
+                // At its very end it would be over as it opens.
+                there.then(|| at.min(length - 1.0).max(0.0))
+            }
+            (None, None) => (self.back_at.is_none()).then_some(0.0),
+        };
+        // Without one it is still opening, and goes where it was to go.
+        if let (Some(path), Some(at)) = (path, at) {
+            self.back_at = Some(BackAt { path, at, scroll: self.scroll, end_seen: self.end_seen });
+        }
+        self.video = None;
+        self.video_of = None;
+        self.motion = None;
+        self.book = None;
+        self.book_orig = None;
+        self.wide = Arc::default();
+        self.page_orig = Arc::default();
+        self.shown = None;
+        self.shown_gen = 0;
+        self.glass_src = None;
+        self.full_res = None;
+        self.full_res_loading = None;
+        self.info = None;
+        self.error = None;
+        self.note = None;
+        self.key_note = None;
+        self.seek_hover = None;
+        self.drag = None;
+        self.turning = None;
+        self.invalidate();
+    }
+
+    /// Goes through `items`, a list made anew, in the order they were in
+    /// before (`order`), those new to it last.
+    pub fn keep_order(&mut self, order: &[usize]) {
+        use std::collections::HashSet;
+        let list = std::mem::take(&mut self.items);
+        let on = list.get(self.pos).copied();
+        let there: HashSet<usize> = list.iter().copied().collect();
+        self.items = order.iter().copied().filter(|k| there.contains(k)).collect();
+        let kept: HashSet<usize> = self.items.iter().copied().collect();
+        self.items.extend(list.iter().copied().filter(|k| !kept.contains(k)));
+        self.pos = on.and_then(|c| self.items.iter().position(|&k| k == c)).unwrap_or(0);
+        self.unshuffled = Some(list);
     }
 
     /// Begins loading the selected item without changing the queue or book page.

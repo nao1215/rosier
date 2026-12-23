@@ -56,10 +56,7 @@ impl Rosier {
                 Some(crate::library::PaneSource::Folder(d)) => Some(d.clone()),
                 _ => None,
             })
-            .chain(self.set_aside.values().filter_map(|a| match &a.source {
-                crate::library::PaneSource::Folder(d) => Some(d.clone()),
-                _ => None,
-            }))
+            .chain(self.set_aside.values().filter_map(|a| a.folder().map(PathBuf::from)))
             .collect();
         // The folder of the file waiting to open stays, read again with the
         // ids it had (another file of a folder looked at, dropped on it).
@@ -460,8 +457,10 @@ impl Rosier {
         let moved = |v: &[usize]| -> Vec<usize> { v.iter().filter_map(|&i| lib.moved(&old, i)).collect() };
         let kept: Vec<Option<Vec<usize>>> = self.panes.iter().map(|p| p.listed.then(|| moved(&p.items))).collect();
         for aside in self.set_aside.values_mut() {
-            aside.follow(|i| lib.moved(&old, i));
+            aside.follow(lib, &old);
         }
+        // Where a pane goes on when its file went: at the next one there.
+        let next: Vec<usize> = self.panes.iter().map(|p| moved(&p.items[..p.pos.min(p.items.len())]).len()).collect();
         // The random order of a pane going through its folder, made again
         // from the folder below.
         let old_random: Vec<Option<Vec<usize>>> =
@@ -492,20 +491,12 @@ impl Rosier {
         for (ix, ((current, kept), wanted)) in old_current.into_iter().zip(kept).zip(old_wanted).enumerate() {
             let shown = self.panes[ix].shown.and_then(|i| old.get(i)).cloned();
             drop_images(self.panes[ix].clear_ready(), cx);
+            self.panes[ix].pos = next[ix];
             let moved = self.refresh_pane_items(ix, current, kept);
             if let Some(order) = &old_random[ix] {
                 // The order made stays, the files new to the folder at its
                 // end; shuffle off goes back to the folder's order now.
-                let p = &mut self.panes[ix];
-                let list = std::mem::take(&mut p.items);
-                let on = list.get(p.pos).copied();
-                let set: std::collections::HashSet<usize> = list.iter().copied().collect();
-                let mut items: Vec<usize> = order.iter().copied().filter(|k| set.contains(k)).collect();
-                let kept: std::collections::HashSet<usize> = items.iter().copied().collect();
-                items.extend(list.iter().copied().filter(|k| !kept.contains(k)));
-                p.pos = on.and_then(|c| items.iter().position(|&k| k == c)).unwrap_or(0);
-                p.items = items;
-                p.unshuffled = Some(list);
+                self.panes[ix].keep_order(order);
             }
             if let Some(order) = old_unshuffled[ix].take() {
                 let items: std::collections::HashSet<usize> = self.panes[ix].items.iter().copied().collect();
