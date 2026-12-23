@@ -250,6 +250,10 @@ jobs:
         id: compare
         if: ${{ !inputs.approve }}
         continue-on-error: ${{ matrix.display == 'macos' }}
+        # It usually takes 8 to 15 minutes. kago once hung on Windows until the job's
+        # own limit (2026-12-23), which cancels the job and keeps no files.
+        # A step that runs out of time fails, so what kago wrote is uploaded.
+        timeout-minutes: 25
         env:
           SPECS: ${{ steps.specs.outputs.paths }}
           DISPLAY_KIND: ${{ matrix.display }}
