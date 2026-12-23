@@ -675,11 +675,17 @@ fn sync_scan(
         for (path, (id, _, missing)) in known {
             let path = blob_path(path);
             // Not read this time (no permission, an I/O error) is not gone.
-            if missing == 0 && !scan.unseen(&path) {
-                let out = !source_there || drives_out.iter().any(|d| path.starts_with(d));
-                let how = if out { OUT } else { GONE };
+            if scan.unseen(&path) {
+                continue;
+            }
+            let out = !source_there || drives_out.iter().any(|d| path.starts_with(d));
+            let how = if out { OUT } else { GONE };
+            if missing == 0 {
                 gone.execute([id, how])?;
                 stats.missing += 1;
+            } else if missing == OUT && how == GONE {
+                // Its drive is back without it: deleted meanwhile.
+                gone.execute([id, GONE])?;
             }
         }
     }
@@ -1472,6 +1478,16 @@ mod tests {
             std::fs::write(nas.join("b.jpg"), b"yet another").unwrap();
             sync(&mut c, true);
             assert_eq!(rated(&c), [Path::new("nas/2026/a.jpg")]);
+            // Deleted while the drive is out: so is one that comes under its
+            // name once the drive has been back without it.
+            std::fs::rename(&nas, d.0.join("drive")).unwrap();
+            sync(&mut c, false);
+            std::fs::remove_file(d.0.join("drive/2026/a.jpg")).unwrap();
+            std::fs::rename(d.0.join("drive"), &nas).unwrap();
+            sync(&mut c, true);
+            std::fs::write(nas.join("2026/a.jpg"), b"a new one of that name").unwrap();
+            sync(&mut c, true);
+            assert!(rated(&c).is_empty(), "stays: {folder_stays}");
         }
     }
 

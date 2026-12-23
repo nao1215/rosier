@@ -2343,9 +2343,9 @@ impl Rosier {
                     .spawn(async move {
                         let d = thumb::decode_image(&e, long)?;
                         let glass = glass::strip(&d.image);
-                        let full = d.full;
+                        let (full, animated) = (d.full, d.more || !d.frames.is_empty());
                         let image = to_render_image(d.image).ok_or_else(|| anyhow::anyhow!("cannot draw the page"))?;
-                        anyhow::Ok(crate::pane::StripPage { path: e.path, long, image, glass, full })
+                        anyhow::Ok(crate::pane::StripPage { path: e.path, long, image, glass, full, animated })
                     })
                     .await;
                 #[cfg(test)]

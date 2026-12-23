@@ -268,7 +268,10 @@ pub fn bare_number(path: &Path) -> Option<u32> {
     let stem = path.file_stem()?.to_str()?.to_ascii_lowercase();
     [("_360", 360), ("_180", 180)]
         .into_iter()
-        .find_map(|(end, n)| stem.strip_suffix(end).is_some_and(|rest| from_name(rest).is_none()).then_some(n))
+        .find(|(end, _)| stem.strip_suffix(end).is_some_and(|rest| from_name(rest).is_none()))
+        // `clip_LR_360` says it is a 3D one, whose shape is another.
+        .filter(|_| from_name(&stem).is_some_and(|m| m.eyes == Eyes::One))
+        .map(|(_, n)| n)
 }
 
 /// Whether a video of `size` can be a 360° or 180° one (`degrees`): 2:1 for
@@ -478,6 +481,7 @@ mod tests {
         assert!(fits("concert_180.mp4", 2880, 2880) && fits("concert_180.mp4", 5760, 2880));
         // Said plainly, whatever the shape.
         assert!(fits("trip_180_LR.mp4", 640, 360) && fits("dive 360 TB.mp4", 640, 360));
+        assert!(fits("clip_LR_360.mp4", 3840, 960) && fits("clip_TB_180.mp4", 1920, 3840));
         assert!(fits("vr180_LR_360.mp4", 640, 360) && fits("holiday.mp4", 640, 360));
     }
 

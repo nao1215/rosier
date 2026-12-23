@@ -780,6 +780,7 @@ impl Rosier {
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     if ix < this.panes.len() && this.focused != ix {
                         this.set_focus(ix);
+                        cx.notify();
                     }
                     this.loupe_at(ev.position, crate::viewer::loupe::HeldBy::Button, cx);
                 }),
