@@ -30,6 +30,15 @@ pub(crate) fn render_decoded(d: thumb::Decoded) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(frames)))
 }
 
+/// `render_decoded` for a picture shown at `long` on its longer side (see
+/// `resize::roomy`).
+pub(crate) fn render_shown(mut d: thumb::Decoded, long: u32) -> Option<Arc<RenderImage>> {
+    if d.frames.is_empty() {
+        d.image = crate::resize::roomy(d.image, d.full, long);
+    }
+    render_decoded(d)
+}
+
 /// Puts `new` in `slot` and hands the image it replaces back to the renderer.
 pub(crate) fn swap_image(slot: &mut Option<Arc<RenderImage>>, new: Arc<RenderImage>, cx: &mut gpui::App) {
     clear_image(slot.replace(new), cx);

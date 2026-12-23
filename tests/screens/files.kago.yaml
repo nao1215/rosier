@@ -70,10 +70,9 @@ scenarios:
       - key: right
       - shot: {name: clean-aperture-rotated-mirrored, masks: [[240, "${top} + 64", 800, 48]]}
       - key: right
-      # A few pixels drawn as wide as the window: its top edge takes in what
-      # lies beside it in gpui's texture, which depends on what was drawn
-      # before (#329).
-      - shot: {name: rotated-unknown-crop, masks: [[240, "${top} + 64", 800, 48], [0, "${top} + 146", 1280, 44]]}
+      # A few pixels drawn as wide as the window: its edges have its own
+      # colors, none of what lies beside it in gpui's texture (#329).
+      - shot: {name: rotated-unknown-crop, masks: [[240, "${top} + 64", 800, 48]]}
       - key: right
       # A color grid that shares a tile with its alpha grid: FFmpeg 9, which
       # macOS's libmpv uses, opens neither its own grid nor the tiles of it,

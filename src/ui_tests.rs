@@ -7628,13 +7628,13 @@ fn regression_late_prefetch_cannot_fill_another_files_slot(cx: &mut TestAppConte
     tx.close();
     assert!(h.wait_for(|r| (r.test_prefetch_completed > completed).then_some(())).is_some());
     h.keys("right");
-    let expected = crate::thumb::decode_image(
+    let read = crate::thumb::decode_image(
         &crate::library::tests::entry(3, src.join("c.png").to_str().unwrap(), crate::media::Kind::Image, 1, 1),
         1280,
     )
-    .unwrap()
-    .image;
+    .unwrap();
     assert!(h.wait_for(|r| (r.panes[0].shown == Some(1)).then_some(())).is_some());
+    let expected = crate::resize::roomy(read.image, read.full, h.read(|r| r.panes[0].decoded_long));
     assert_eq!(h.read(|r| r.panes[0].frame.as_ref().unwrap().as_bytes(0).unwrap().to_vec()), expected.pixels);
 }
 
