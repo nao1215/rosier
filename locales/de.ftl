@@ -89,6 +89,9 @@ pane-reason-permission = Keine Berechtigung, sie zu lesen.
 pane-reason-format = Ihr Inhalt ließ sich nicht lesen: beschädigt oder ein Format, das rosier nicht liest.
 pane-reason-mpv = Videos spielt libmpv ab, das auf diesem System nicht gefunden wurde.
 pane-secs = { $n } s
+layout-syncsettings = Einstellungen abgleichen
+note-syncsettings = Einstellungen abgeglichen
+note-syncsettings-off = Abgleich beendet
 
 status-thumbs = Vorschaubilder werden erstellt ({ $n })
 status-private = Privater Modus
@@ -148,6 +151,7 @@ help-mute = Diesen Bereich stumm schalten oder wieder hören
 help-interval = Diashow-Intervall
 help-nextpane = Nächster Bereich
 help-syncview = Alle Bereiche gemeinsam zoomen und verschieben
+help-syncsettings = Einstellungen der Bereiche abgleichen
 help-shuffle = Zufällig
 help-in-order = Der Reihe nach, nach dem letzten anhalten
 help-order = Endlos (nach dem letzten das erste)

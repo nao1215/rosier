@@ -386,6 +386,9 @@ impl Rosier {
         if self.panes.iter().any(|p| p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE)) {
             window.request_animation_frame();
         }
+        if self.settings_differ() {
+            cx.defer_in(window, |this, _, cx| this.share_settings(cx));
+        }
         let vp = window.viewport_size();
         let scale = window.scale_factor();
         let (cols, rows) = pane::layout(self.split(), self.split_side);
@@ -679,6 +682,23 @@ impl Rosier {
             .iter()
             .find(|(n, side, _, _)| self.split() == *n && (*n != 2 || self.split_side == *side))
             .map_or(Icon::Split1, |l| l.2);
+        // Panes that take each other's settings, under the layouts with more
+        // than one.
+        let on = self.sync_settings;
+        let sync = (self.split() > 1).then(|| {
+            div()
+                .id("sync-settings")
+                .mt_1()
+                .pt_1()
+                .border_t_1()
+                .border_color(theme::line())
+                .child(
+                    crate::ui_menus::menu_row("sync-settings-row".into(), t("layout.syncsettings").to_string(), on)
+                        .child(crate::ui::keycap("E"))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_settings(cx))),
+                )
+                .into_any_element()
+        });
         let menu = self.layout_open.then(|| {
             div()
                 .id("layout-menu")
@@ -691,32 +711,39 @@ impl Rosier {
                 .top_full()
                 .left(px(-8.0))
                 .pt(px(12.0))
-                .child(crate::ui::menu_surface().w(px(220.0)).p_1().flex().flex_col().children(
-                    layouts.into_iter().enumerate().map(|(k, (n, side, ic, tip))| {
-                        let active = self.split() == n && (n != 2 || self.split_side == side);
-                        div()
-                            .id(("layout", k))
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .px_2()
-                            .h(px(theme::ROW_H))
-                            .rounded(px(theme::RADIUS))
-                            .cursor_pointer()
-                            .text_sm()
-                            .text_color(if active { theme::text() } else { theme::text_dim() })
-                            .when(active, |d| d.bg(gpui::rgba(0xffffff14)))
-                            .hover(|s| s.bg(gpui::rgba(0xffffff1f)))
-                            .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_dim() }))
-                            .child(t(tip))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.split_side = side;
-                                this.layout_open = false;
-                                this.set_split(n, cx);
-                            }))
-                    }),
-                ))
+                .child(
+                    crate::ui::menu_surface().w(px(220.0)).p_1().flex().flex_col().children(
+                        layouts
+                            .into_iter()
+                            .enumerate()
+                            .map(|(k, (n, side, ic, tip))| {
+                                let active = self.split() == n && (n != 2 || self.split_side == side);
+                                div()
+                                    .id(("layout", k))
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .px_2()
+                                    .h(px(theme::ROW_H))
+                                    .rounded(px(theme::RADIUS))
+                                    .cursor_pointer()
+                                    .text_sm()
+                                    .text_color(if active { theme::text() } else { theme::text_dim() })
+                                    .when(active, |d| d.bg(gpui::rgba(0xffffff14)))
+                                    .hover(|s| s.bg(gpui::rgba(0xffffff1f)))
+                                    .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_dim() }))
+                                    .child(t(tip))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.split_side = side;
+                                        this.layout_open = false;
+                                        this.set_split(n, cx);
+                                    }))
+                                    .into_any_element()
+                            })
+                            .chain(sync),
+                    ),
+                )
         });
         div()
             .id("layout-wrap")
@@ -730,11 +757,11 @@ impl Rosier {
                     cx.notify();
                 }
             }))
-            .child(button("layout").child(icon(now, 16.0, theme::text())).child(icon(
-                Icon::Chevron,
-                12.0,
-                theme::text_dim(),
-            )))
+            .child(
+                button("layout")
+                    .child(icon(now, 16.0, if on && self.split() > 1 { theme::accent() } else { theme::text() }))
+                    .child(icon(Icon::Chevron, 12.0, theme::text_dim())),
+            )
             .children(menu)
             .into_any_element()
     }

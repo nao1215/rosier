@@ -86,6 +86,9 @@ pane-reason-permission = 読み取る権限がありません。
 pane-reason-format = 中身を読めませんでした。ファイルが壊れているか、rosier が読めない形式です。
 pane-reason-mpv = 動画の再生に使う libmpv が、このシステムに見つかりません。
 pane-secs = { $n }秒
+layout-syncsettings = 設定を同期
+note-syncsettings = 設定を同期しました
+note-syncsettings-off = 設定の同期を切りました
 
 status-thumbs = サムネイルを作成中（{ $n }）
 status-private = プライベートモード
@@ -145,6 +148,7 @@ help-mute = このペインの消音・解除
 help-interval = スライドショーの間隔
 help-nextpane = 次のペイン
 help-syncview = 全ペインのズームと位置を揃える
+help-syncsettings = ペインの設定を同期
 help-shuffle = ランダム
 help-in-order = 順番に（最後で止まる）
 help-order = ループ（最後のあとは最初へ）

@@ -86,6 +86,9 @@ pane-reason-permission = 沒有讀取權限。
 pane-reason-format = 無法讀取內容：檔案已損壞，或是 rosier 不支援的格式。
 pane-reason-mpv = 影片由 libmpv 播放，但在此系統中找不到它。
 pane-secs = { $n } 秒
+layout-syncsettings = 同步設定
+note-syncsettings = 已同步設定
+note-syncsettings-off = 已停止同步設定
 
 status-thumbs = 正在產生縮圖（{ $n }）
 status-private = 隱私模式
@@ -145,6 +148,7 @@ help-mute = 將此窗格靜音或取消靜音
 help-interval = 幻燈片秀間隔
 help-nextpane = 下一個窗格
 help-syncview = 所有窗格一起縮放與平移
+help-syncsettings = 在窗格之間同步設定
 help-shuffle = 隨機
 help-in-order = 依順序（最後一個後停止）
 help-order = 循環（最後一個之後回到第一個）

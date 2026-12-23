@@ -90,6 +90,15 @@ scenarios:
       - move: [30, 300]
       - wait: {delay: 400ms}
       - shot: lower-right-stretched
+      # E puts the settings in sync: every pane takes the stretch of the
+      # chosen one. The layout menu shows it on.
+      - key: e
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: all-stretched
+      - move: [478, "${top} + 30"]
+      - move: [480, "${top} + 31"]
+      - wait: {delay: 600ms}
+      - shot: sync-menu
 
   # Space in the empty pane plays nothing. The picture chosen for it then
   # is still there after the five seconds of a slide, its bar on "play".

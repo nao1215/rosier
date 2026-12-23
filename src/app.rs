@@ -414,6 +414,9 @@ pub struct Rosier {
     /// Zooming or panning one pane does the same in the others showing a
     /// picture (Y, or the link in the toolbar), to compare them side by side.
     pub(crate) sync_view: bool,
+    /// What is set for one pane goes to all, and what they last shared.
+    pub(crate) sync_settings: bool,
+    pub(crate) settings_shared: Option<crate::prefs::PanePreferences>,
     /// Book pages are shown without their margins (the book menu).
     pub(crate) crop_margins: bool,
     /// Wide book pages are shown as their two halves (the book menu).
@@ -694,6 +697,8 @@ impl Rosier {
             book_menu: None,
             bookmark_thumbs: HashMap::new(),
             sync_view: false,
+            sync_settings: false,
+            settings_shared: None,
             crop_margins: false,
             split_wide: false,
             private: false,
@@ -840,6 +845,7 @@ impl Rosier {
             sidebar_w: self.sidebar_w,
             fade: self.fade,
             sync_view: self.sync_view,
+            sync_settings: self.sync_settings,
             crop_margins: self.crop_margins,
             split_wide: self.split_wide,
             split: self.panes.len(),
@@ -927,6 +933,7 @@ impl Rosier {
         self.sidebar_w = s.sidebar_w.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
         self.fade = s.fade;
         self.sync_view = s.sync_view;
+        self.sync_settings = s.sync_settings;
         self.crop_margins = s.crop_margins;
         self.split_wide = s.split_wide;
         self.split_side = s.split_side;
@@ -3339,7 +3346,12 @@ impl Rosier {
             drop_images(p.take_images(), cx);
         }
         while self.panes.len() < n {
-            self.panes.push(Pane::empty());
+            let mut p = Pane::empty();
+            // In sync, a new pane starts with what the others share.
+            if let Some(settings) = self.settings_shared.filter(|_| self.sync_settings) {
+                p.take_settings(settings);
+            }
+            self.panes.push(p);
         }
         if self.focused >= n {
             self.set_focus(0);

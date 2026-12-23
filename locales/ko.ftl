@@ -86,6 +86,9 @@ pane-reason-permission = 읽을 권한이 없습니다.
 pane-reason-format = 내용을 읽지 못했습니다. 손상되었거나 rosier가 읽지 못하는 형식입니다.
 pane-reason-mpv = 동영상은 libmpv로 재생하는데, 이 시스템에서 찾지 못했습니다.
 pane-secs = { $n }초
+layout-syncsettings = 설정 동기화
+note-syncsettings = 설정을 동기화했습니다
+note-syncsettings-off = 설정 동기화를 껐습니다
 
 status-thumbs = 썸네일 만드는 중({ $n })
 status-private = 비공개 모드
@@ -145,6 +148,7 @@ help-mute = 이 창 음소거 또는 해제
 help-interval = 슬라이드쇼 간격
 help-nextpane = 다음 창
 help-syncview = 모든 창을 함께 확대·이동
+help-syncsettings = 창끼리 설정 동기화
 help-shuffle = 무작위
 help-in-order = 순서대로 (마지막에서 멈춤)
 help-order = 반복 (마지막 다음은 처음)
