@@ -8,16 +8,20 @@ bench.py and library.py ask it before they start and refuse to run otherwise. Wi
 the way. Checked:
   - every CPU on the "performance" governor, with no lowered top clock
   - power-profiles-daemon, where there is one, on "performance"
-  - the CPU no hotter than HOT, as a hot one lowers its clock
-  - programs other than the benchmark using no more than OTHERS of one CPU
+  - a CPU kept busy for a second reaching CLOCK of its top clock. A CPU too
+    hot or short of power does not. Its heat alone says little: one core at
+    full clock takes some CPUs to 95 C. It is kept with the results
+  - programs other than the benchmark using no more than OTHERS of one CPU.
+    Those of the idle class (SCHED_IDLE, as the desktop's file indexer) only
+    get a CPU nobody else wants, so they are told apart in "idle_cpus"
   - the GPU no busier than GPU_BUSY
   - at least FREE_GB of memory free
 What the machine does not tell (a virtual machine has no governor) is null
 in the state and is not held against it. Linux only.
 """
-import ctypes, glob, json, os, subprocess, sys, time
+import ctypes, glob, json, os, shutil, subprocess, sys, time
 
-HOT = 75.0
+CLOCK = 0.9
 OTHERS = 0.5
 GPU_BUSY = 10
 FREE_GB = 8.0
@@ -41,8 +45,9 @@ def busy(proc="/proc"):
 
 def processes(proc="/proc"):
     """Every process: (pid, start time) -> (parent's pid, name, CPU seconds it
-    used, CPU seconds its ended children used). The start time tells a process
-    id used again from one whose process took another name."""
+    used, CPU seconds its ended children used, whether it is of the idle
+    class). The start time tells a process id used again from one whose
+    process took another name."""
     out = {}
     for pid in os.listdir(proc):
         stat = pid.isdigit() and read(f"{proc}/{pid}/stat")
@@ -52,7 +57,7 @@ def processes(proc="/proc"):
         head, fields = stat.rsplit(")", 1)
         f = fields.split()
         out[int(pid), int(f[19])] = (int(f[1]), head.split("(", 1)[1], (int(f[11]) + int(f[12])) / TICKS,
-                                     (int(f[13]) + int(f[14])) / TICKS)
+                                     (int(f[13]) + int(f[14])) / TICKS, int(f[38]) == os.SCHED_IDLE)
     return out
 
 
@@ -82,8 +87,33 @@ def largest(before, after, me):
     """The programs `me` did not start that used the most CPU between two
     `processes()`, to name them."""
     mine = tree(after, me)
-    used = [(p[2] - before[key][2] if key in before else p[2], p[1]) for key, p in after.items() if key not in mine]
+    used = [(p[2] - before[key][2] if key in before else p[2], p[1]) for key, p in after.items()
+            if key not in mine and not p[4]]
     return [name for spent, name in sorted(used, reverse=True) if spent > 0]
+
+
+def idle(before, after, me):
+    """CPU seconds programs of the idle class used between two `processes()`."""
+    mine = tree(after, me)
+    return sum(p[2] - (before[key][2] if key in before else 0.0) for key, p in after.items() if key not in mine and p[4])
+
+
+def own_scope():
+    """The cgroup this benchmark has to itself (see `require`), or None."""
+    path = "/sys/fs/cgroup" + (read("/proc/self/cgroup") or "::").split(":", 2)[2]
+    return path if os.environ.get("BENCH_SCOPE") == path.rsplit("/", 1)[1] else None
+
+
+def own_cpu(procs):
+    """CPU seconds this benchmark and all it started have used. Its cgroup
+    counts every one of them. Without it, those ended are only counted if
+    their parents waited for them, which MComix's do not all."""
+    scope = own_scope()
+    if scope:
+        for line in (read(f"{scope}/cpu.stat") or "").splitlines():
+            if line.startswith("usage_usec "):
+                return int(line.split()[1]) / 1e6
+    return own(procs, os.getpid())
 
 
 class Load:
@@ -93,12 +123,16 @@ class Load:
 
     def __init__(self):
         self.t0, self.busy, self.procs = time.monotonic(), busy(), processes()
+        self.own = own_cpu(self.procs)
 
     def cpus(self):
-        """Other programs' CPUs so far, and the names of the largest."""
+        """Other programs' CPUs so far, those of the idle class, and the
+        names of the largest others."""
         took, used, procs = time.monotonic() - self.t0, busy() - self.busy, processes()
-        others = used - (own(procs, os.getpid()) - own(self.procs, os.getpid()))
-        return round(max(0.0, others) / max(took, 0.001), 2), largest(self.procs, procs, os.getpid())[:3]
+        others = used - (own_cpu(procs) - self.own)
+        spare = idle(self.procs, procs, os.getpid())
+        share = lambda seconds: round(max(0.0, seconds) / max(took, 0.001), 2)
+        return share(others - spare), share(spare), largest(self.procs, procs, os.getpid())[:3]
 
 
 def reap(group, wait=2.0):
@@ -132,6 +166,26 @@ def state(root="/sys"):
     }
 
 
+def reached(root="/sys", seconds=1.0):
+    """The share of its top clock one CPU gets to when kept busy."""
+    allowed = os.sched_getaffinity(0)
+    cpu = min(allowed)
+    top = read(f"{root}/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq")
+    if not top:
+        return None
+    os.sched_setaffinity(0, {cpu})
+    try:
+        clocks, until = [], time.monotonic() + seconds
+        while time.monotonic() < until:
+            for _ in range(200_000):
+                pass
+            clocks.append(int(read(f"{root}/devices/system/cpu/cpu{cpu}/cpufreq/scaling_cur_freq") or 0))
+    finally:
+        os.sched_setaffinity(0, allowed)
+    # The middle one: it takes a moment to get there.
+    return round(sorted(clocks)[len(clocks) // 2] / int(top), 2)
+
+
 def power_profile():
     try:
         return subprocess.run(["powerprofilesctl", "get"], capture_output=True, text=True, timeout=5).stdout.strip() or None
@@ -155,8 +209,8 @@ def problems(s):
         out.append("the top CPU clock is set lower than the CPU's own")
     if s["power_profile"] not in (None, "performance"):
         out.append(f"power profile is {s['power_profile']}, not performance")
-    if s["cpu_celsius"] is not None and s["cpu_celsius"] > HOT:
-        out.append(f"the CPU is at {s['cpu_celsius']:.0f} C, over {HOT:.0f}")
+    if s["clock_reached"] is not None and s["clock_reached"] < CLOCK:
+        out.append(f"a busy CPU only gets to {s['clock_reached']:.0%} of its top clock (it is at {s['cpu_celsius']} C)")
     if s["other_cpus"] > OTHERS:
         out.append(f"other programs use {s['other_cpus']:.1f} CPUs ({', '.join(s['busiest'])})")
     if s["gpu_busy_percent"] is not None and s["gpu_busy_percent"] > GPU_BUSY:
@@ -174,11 +228,11 @@ def look(seconds=3.0):
     while time.monotonic() - t0 < seconds:
         time.sleep(0.25)
         seen.append(state())
-    other_cpus, busiest = load.cpus()
+    other_cpus, idle_cpus, busiest = load.cpus()
     s = seen[-1]
     s["gpu_busy_percent"] = max((x["gpu_busy_percent"] for x in seen if x["gpu_busy_percent"] is not None), default=None)
-    s.update(power_profile=power_profile(), free_gb=free_gb(), other_cpus=other_cpus,
-             busiest=busiest)
+    s.update(clock_reached=reached(), power_profile=power_profile(), free_gb=free_gb(), other_cpus=other_cpus,
+             idle_cpus=idle_cpus, busiest=busiest)
     return s
 
 
@@ -189,6 +243,13 @@ def anyway():
 def require():
     """The machine's state to keep with the results. Leaves the program if
     the machine is not fit to measure on, unless BENCH_ANYWAY is set."""
+    # Started again in a cgroup of its own, where systemd is there to make one.
+    if not own_scope() and not os.environ.get("BENCH_SCOPE") and shutil.which("systemd-run"):
+        name = f"rosier-bench-{os.getpid()}.scope"
+        os.environ["BENCH_SCOPE"] = name
+        if subprocess.run(["systemd-run", "--user", "--scope", "-q", "true"], capture_output=True).returncode == 0:
+            sys.stdout.flush()
+            os.execvp("systemd-run", ["systemd-run", "--user", "--scope", "-q", f"--unit={name}", sys.executable, *sys.argv])
     # What a viewer starts and leaves behind stays this process's own
     # (PR_SET_CHILD_SUBREAPER), so it is not taken for another program.
     ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)
@@ -211,7 +272,7 @@ class Watch:
         return self
 
     def __exit__(self, *_):
-        self.cpus, _ = self.load.cpus()
+        self.cpus, *_ = self.load.cpus()
 
     @property
     def disturbed(self):

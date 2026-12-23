@@ -14,12 +14,14 @@ Every page says its number, which is read from the screen, so a viewer is
 timed up to the page asked for and not up to a splash screen or an old page.
 One run is, for each viewer and book:
     open    launch until page 1 is on screen
-    turn    15 pages, one a second: each key press until the next page
+    turn    5 pages, two a second: each key press until the next page
     burst   40 presses, 25 a second: the last press until the page they lead
-            to. "burst_page" is where the viewer stopped, 56 if it took all
+            to. "burst_page" is where the viewer stopped, 46 if it took all
     end     End, until the last page (200 pages in, not read ahead by any)
 Seconds, or null after LIMIT. "peak_mb" is the most memory (PSS of the viewer
-and all it starts) and "after_mb" what it holds 3 s after the end.
+and all it starts) and "after_mb" what it holds 1 s after the end.
+Only the first READ runs go past "open": the rest differs little from run to
+run and takes most of the time.
 
 Made alike for all: one page at a time fitted to the window, no page-turn
 animation, no update check, a fresh home for every run (they go on from the
@@ -37,7 +39,7 @@ import numpy as np
 import bench, books, ready
 
 LIMIT = 30.0
-TURNS, BURST, EVERY = 15, 40, 0.04
+TURNS, BURST, EVERY, READ = 5, 40, 0.04, 3
 # The band of a page fitted to the screen, below any toolbar.
 STRIP = "0,440 1920x240"
 
@@ -135,18 +137,18 @@ class Run:
         time.sleep(0.5)
 
 
-def measure(run, viewer, pages):
+def measure(run, viewer, pages, read):
     forward, last, single = VIEWERS[viewer][:3]
     r = {"open": run.until(1, run.started), "turn": [], "burst": None, "burst_page": None, "end": None}
-    if r["open"] is None:
+    if r["open"] is None or not read:
         return r
-    time.sleep(3)
+    time.sleep(1.5)
     # The first key sent to a window on Xwayland can be lost (rosier's was).
     # Every viewer gets one that does nothing.
     run.key("Shift_L")
     if single:
         run.key(single)
-    time.sleep(1)
+    time.sleep(0.5)
     page = 1
     for _ in range(TURNS):
         t0 = run.key(forward)
@@ -155,16 +157,16 @@ def measure(run, viewer, pages):
         r["turn"].append(took)
         if took is None:
             return r
-        time.sleep(max(0.0, 1.0 - (time.monotonic() - t0)))
+        time.sleep(max(0.0, 0.5 - (time.monotonic() - t0)))
     t0 = time.monotonic()
     for k in range(BURST):
         time.sleep(max(0.0, t0 + k * EVERY - time.monotonic()))
         pressed = run.key(forward)
     r["burst"] = run.until(page + BURST, pressed, 10.0)
     r["burst_page"] = page + BURST if r["burst"] is not None else next(iter(run.pages()), None)
-    time.sleep(1)
+    time.sleep(0.5)
     r["end"] = run.until(pages, run.key(last))
-    time.sleep(3)
+    time.sleep(1)
     r["after_mb"] = round(run.memory())
     return r
 
@@ -199,7 +201,7 @@ def main():
             shutil.copytree(home, warm)
             run = Run(command, files[kinds[0]], warm, xd, wenv)
             seen = run.until(1, run.started)
-            time.sleep(5)
+            time.sleep(3)
             if first:
                 # Asked to quit, so that it saves what it has.
                 os.killpg(run.p.pid, signal.SIGTERM)
@@ -224,7 +226,7 @@ def main():
                         with ready.Watch() as watch:
                             run = Run(command, book, home, xd, wenv)
                             try:
-                                row = measure(run, viewer, 200)
+                                row = measure(run, viewer, 200, n < READ)
                             finally:
                                 run.close()
                         shutil.rmtree(home, ignore_errors=True)
@@ -233,7 +235,7 @@ def main():
                         print(f"{viewer} {kind} {n}: thrown away, other programs used {watch.cpus} CPUs", flush=True)
                     else:
                         sys.exit(f"Stopped: {bench.TRIES} runs in a row were disturbed. The runs before them are in {out}.")
-                    row.update(peak_mb=round(run.peak), other_cpus=watch.cpus)
+                    row.update(peak_mb=round(run.peak) if n < READ else None, other_cpus=watch.cpus)
                     rows.append(row)
                     print(viewer, kind, n, json.dumps(row), flush=True)
                     with open(out, "w") as f:

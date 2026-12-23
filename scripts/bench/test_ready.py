@@ -1,9 +1,9 @@
-import os, subprocess, sys, tempfile, time, unittest
+import os, shutil, subprocess, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ready
 
-GOOD = {"governors": ["performance"], "clock_capped": False, "power_profile": "performance", "cpu_celsius": 50.0,
+GOOD = {"governors": ["performance"], "clock_capped": False, "power_profile": "performance", "cpu_celsius": 95.0, "clock_reached": 0.98,
         "gpu_busy_percent": 0, "other_cpus": 0.1, "busiest": ["bash"], "free_gb": 30.0}
 
 
@@ -20,7 +20,7 @@ class Ready(unittest.TestCase):
             ("governors", ["performance", "powersave"], "governor"),
             ("clock_capped", True, "top CPU clock"),
             ("power_profile", "balanced", "power profile"),
-            ("cpu_celsius", 93.5, "94 C"),
+            ("clock_reached", 0.6, "60% of its top clock"),
             ("gpu_busy_percent", 99, "GPU is 99%"),
             ("other_cpus", 6.0, "6.0 CPUs (bash)"),
             ("free_gb", 2.0, "2.0 GB"),
@@ -31,23 +31,29 @@ class Ready(unittest.TestCase):
                 self.assertIn(said, wrong[0])
 
     def test_the_tree_holds_all_that_was_started_here(self):
-        procs = {(1, 0): (0, "init", 5.0, 0.0), (10, 1): (1, "bench", 2.0, 1.5), (11, 2): (10, "viewer", 4.0, 0.5),
-                 (12, 3): (11, "helper", 3.0, 0.0), (20, 1): (1, "render", 9.0, 0.0)}
+        procs = {(1, 0): (0, "init", 5.0, 0.0, False), (10, 1): (1, "bench", 2.0, 1.5, False), (11, 2): (10, "viewer", 4.0, 0.5, False),
+                 (12, 3): (11, "helper", 3.0, 0.0, False), (20, 1): (1, "render", 9.0, 0.0, False)}
         self.assertEqual(ready.tree(procs, 10), {(10, 1), (11, 2), (12, 3)})
         self.assertEqual(ready.own(procs, 10), 11.0)
 
     def test_a_program_that_changed_its_name_still_counts(self):
-        before = {(20, 7): (1, "sh", 1.0, 0.0), (21, 7): (1, "idle", 3.0, 0.0), (22, 1): (1, "old", 90.0, 0.0)}
-        after = {(20, 7): (1, "render", 3.0, 0.0), (21, 7): (1, "idle", 3.0, 0.0), (22, 9): (1, "new", 1.0, 0.0)}
+        before = {(20, 7): (1, "sh", 1.0, 0.0, False), (21, 7): (1, "idle", 3.0, 0.0, False), (22, 1): (1, "old", 90.0, 0.0, False)}
+        after = {(20, 7): (1, "render", 3.0, 0.0, False), (21, 7): (1, "idle", 3.0, 0.0, False), (22, 9): (1, "new", 1.0, 0.0, False)}
         self.assertEqual(ready.largest(before, after, 10), ["render", "new"])
+
+    def test_a_program_that_only_takes_spare_cpus_is_told_apart(self):
+        before = {(20, 1): (1, "indexer", 5.0, 0.0, True), (21, 1): (1, "render", 1.0, 0.0, False)}
+        after = {(20, 1): (1, "indexer", 7.0, 0.0, True), (21, 1): (1, "render", 2.0, 0.0, False)}
+        self.assertEqual(ready.idle(before, after, 10), 2.0)
+        self.assertEqual(ready.largest(before, after, 10), ["render"])
 
     def test_a_name_cut_inside_a_character_is_read(self):
         with tempfile.TemporaryDirectory() as proc:
             os.mkdir(f"{proc}/7")
             with open(f"{proc}/7/stat", "wb") as f:
-                f.write(b"7 (a" + "あああああ".encode()[:14] + b") S 1 " + b"0 " * 9 + b"100 50 200 100 0 0 0 0 42 0")
-            (key, (parent, _, cpu, waited)), = ready.processes(proc).items()
-            self.assertEqual((key, parent, cpu * ready.TICKS, waited * ready.TICKS), ((7, 42), 1, 150, 300))
+                f.write(b"7 (a" + "あああああ".encode()[:14] + b") S 1 " + b"0 " * 9 + b"100 50 200 100 0 0 0 0 42 " + b"0 " * 18 + b"5 0")
+            (key, (parent, _, cpu, waited, idle)), = ready.processes(proc).items()
+            self.assertEqual((key, parent, cpu * ready.TICKS, waited * ready.TICKS, idle), ((7, 42), 1, 150, 300, True))
 
     def test_a_clock_that_cannot_be_read_is_not_a_low_one(self):
         with tempfile.TemporaryDirectory() as root:
@@ -88,6 +94,26 @@ class Ready(unittest.TestCase):
         finally:
             p.kill()
             p.wait()
+
+    @unittest.skipUnless(shutil.which("systemd-run"), "needs systemd")
+    def test_a_child_nobody_waited_for_counts_as_the_benchmarks(self):
+        # `sh` ends without waiting for a child in a session of its own.
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import os, shutil, subprocess, time, ready\n"
+                "ready.look = lambda: dict.fromkeys(('governors', 'clock_capped', 'power_profile', 'clock_reached',"
+                " 'gpu_busy_percent', 'free_gb', 'busiest')) | {'other_cpus': 0.0}\n"
+                "ready.require()\n"
+                "a = ready.own_cpu(ready.processes())\n"
+                "subprocess.run(['sh', '-c', 'setsid timeout 1 sh -c \"while :; do :; done\" &'])\n"
+                "time.sleep(1.5)\n"
+                "print(ready.own_scope() is not None, ready.own_cpu(ready.processes()) - a)")
+        with tempfile.NamedTemporaryFile("w", suffix=".py") as f:
+            f.write(code)
+            f.flush()
+            env = {k: v for k, v in os.environ.items() if k != "BENCH_SCOPE"}
+            out = subprocess.run([sys.executable, f.name, os.path.dirname(ready.__file__)], capture_output=True, text=True, env=env)
+        scoped, spent = out.stdout.split() or self.skipTest(f"no user systemd: {out.stderr[-200:]}")
+        if scoped == "True":
+            self.assertGreater(float(spent), 0.7)
 
     def test_an_orphan_of_a_killed_group_does_not_stay(self):
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import ctypes, os, signal, subprocess, time, ready\n"
