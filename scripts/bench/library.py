@@ -20,6 +20,9 @@ Usage: library.py <rosier (devtools build)> <work dir> <out.json> <folder>... [-
   screen stops changing, and the most memory (PSS of rosier and its
   helpers, MB) during it; the memory 10 s after the step ends is kept too.
   A step not settled within LIMIT has null seconds, and ends the run.
+  The machine is checked first (see ready.py), and its state is kept as
+  "machine". A step during which other programs used the CPU ends the run
+  too, as the steps go on from each other and one cannot be made again.
   Nothing in the output names a file: folders are kept as counts only.
 
 Runs on the headless labwc of bench.py (BENCH_DIR holds its files).
@@ -28,6 +31,7 @@ import atexit, json, os, signal, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench
+import ready
 
 SETTLE = 2.0
 LIMIT = 900.0
@@ -52,12 +56,23 @@ def main():
                XDG_CONFIG_HOME=f"{work}/config", ROSIER_DB=db, ROSIER_BUSY_FILE=f"{work}/busy",
                MESA_SHADER_CACHE_DIR=bench.DRIVER_CACHE, LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8", LANGUAGE="en")
     env.pop("WAYLAND_DISPLAY", None)
-    results = {"folders": len(folders)}
+    results = {"folders": len(folders), "machine": ready.require()}
+
+    def save():
+        json.dump(results, open(out, "w"), indent=1)
+
+    def undisturbed(name, watch):
+        results[name]["other_cpus"] = watch.cpus
+        if watch.disturbed:
+            save()
+            sys.exit(f"Stopped at {name}: other programs used {watch.cpus} CPUs meanwhile")
 
     def scan(name):
         t0 = time.monotonic()
-        subprocess.run([binary, "scan"], env=env, stdout=subprocess.DEVNULL, check=True)
+        with ready.Watch() as other:
+            subprocess.run([binary, "scan"], env=env, stdout=subprocess.DEVNULL, check=True)
         results[name] = {"seconds": round(time.monotonic() - t0, 2)}
+        undisturbed(name, other)
 
     subprocess.run([binary, "add", *folders], env=env, stdout=subprocess.DEVNULL, check=True)
     scan("scan")
@@ -78,9 +93,6 @@ def main():
                 pass
             p.wait()
         comp.kill()
-
-    def save():
-        json.dump(results, open(out, "w"), indent=1)
 
     comp, xd, wenv = bench.start_compositor()
     atexit.register(clean_up)
@@ -143,7 +155,8 @@ def main():
         watcher.start()
         t0 = t0 or time.monotonic()
         try:
-            seconds = (act() if act else None) or still(p, t0)
+            with ready.Watch() as other:
+                seconds = (act() if act else None) or still(p, t0)
         finally:
             done.set()
             watcher.join()
@@ -151,8 +164,9 @@ def main():
         after = bench.group_rss_mb(p.pid) if p.poll() is None else None
         results[name] = {"seconds": seconds and round(seconds, 2), "peak_mb": round(peak[0]),
                          "after_10s_mb": after and round(after), "alive": p.poll() is None}
-        print(f"{name}: {results[name]}", file=sys.stderr)
+        undisturbed(name, other)
         save()
+        print(f"{name}: {results[name]}", file=sys.stderr)
         if seconds is None:
             sys.exit(f"{name} did not settle")
 

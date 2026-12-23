@@ -100,6 +100,7 @@ jobs:
           CARGO_TARGET_DIR="$PWD/target" cargo build --manifest-path base-source/Cargo.toml --release --locked --features devtools,vendored-turbojpeg
           cp target/release/rosier binaries/base
           python3 -m unittest discover -s scripts/bench/ops -v
+          python3 -m unittest discover -s scripts/bench -v
 
       - name: Run interleaved A/B flows
         env:
