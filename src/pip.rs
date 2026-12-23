@@ -240,12 +240,16 @@ impl Render for PipView {
             .group("pip")
             .track_focus(&self.focus)
             // With the window focused: Space plays or pauses, Left and Right
-            // step, as in the main player.
-            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+            // step, as in the main player. P, which opened it, and Esc close it.
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                 if ev.keystroke.modifiers.modified() {
                     return;
                 }
                 let key = ev.keystroke.key.clone();
+                if !ev.is_held && matches!(key.as_str(), "p" | "escape") {
+                    window.remove_window();
+                    return;
+                }
                 this.rosier.update(cx, |r, cx| r.pip_key(&key, cx));
             }))
             .cursor(gpui::CursorStyle::Arrow)
