@@ -20,9 +20,13 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let _ = anim::decode(data, 256);
     let first = anim::first(data, 256);
     let shrunk = pngscale::decode(data, 64);
-    for (picture, full) in first.into_iter().flatten().chain(shrunk.and_then(Result::ok)) {
+    let mut pages: Vec<_> = first.into_iter().flatten().chain(shrunk.and_then(Result::ok)).collect();
+    for (picture, _) in &pages {
         assert_eq!(picture.pixels.len(), picture.width as usize * picture.height as usize * 4);
-        let (trimmed, _) = crop::trim(picture, full);
-        assert_eq!(trimmed.pixels.len(), trimmed.width as usize * trimmed.height as usize * 4);
+    }
+    // The pages of one view are cut together.
+    crop::trim(&mut pages.iter_mut().map(|(b, full)| (b, full)).collect::<Vec<_>>());
+    for (picture, _) in &pages {
+        assert_eq!(picture.pixels.len(), picture.width as usize * picture.height as usize * 4);
     }
 });
