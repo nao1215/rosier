@@ -43,6 +43,19 @@ pub fn fold(s: &str) -> String {
     if out.is_ascii() { out } else { out.nfc().collect() }
 }
 
+/// What a path is searched in: folded, then its extension with the dot, which
+/// `fold` leaves out.
+pub fn key(path: &str) -> String {
+    let mut key = fold(path);
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    if let Some((_, extension)) = name.rsplit_once('.') {
+        // No word has a line break, so none reaches across it.
+        key.push_str("\n.");
+        key.push_str(&fold(extension));
+    }
+    key
+}
+
 fn slash(c: char) -> char {
     if c == '\\' { '/' } else { c }
 }
@@ -81,8 +94,14 @@ impl Query {
                 break;
             }
             // Full-width too, and the minus sign.
-            let list = if typed.starts_with(['-', '－', '−']) { &mut query.without } else { &mut query.words };
-            let word = fold(typed);
+            let word = typed.trim_start_matches(['-', '－', '−']);
+            let list = if word.len() < typed.len() { &mut query.without } else { &mut query.words };
+            // `.ts` is the extension, not the letters somewhere in a name.
+            let dot = if word.starts_with(['.', '．']) { "." } else { "" };
+            let word = match fold(word) {
+                word if word.is_empty() => word,
+                word => format!("{dot}{word}"),
+            };
             if !word.is_empty() && !list.contains(&word) {
                 list.push(word);
             }
@@ -94,7 +113,7 @@ impl Query {
         self.words.is_empty() && self.without.is_empty()
     }
 
-    /// Whether every word is in `key`, a path folded by `fold`, and none of
+    /// Whether every word is in `key` (see the function), and none of
     /// those to leave out.
     pub fn matches(&self, key: &str) -> bool {
         self.words.iter().all(|w| key.contains(w.as_str())) && !self.without.iter().any(|w| key.contains(w.as_str()))

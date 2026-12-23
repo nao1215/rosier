@@ -188,7 +188,7 @@ pub struct Index {
 }
 
 /// What the search compares a file with, which is its path below the
-/// library folder that holds it, folded (`search::fold`). The folders above
+/// library folder that holds it, folded (`query::key`). The folders above
 /// say nothing about the file, and would match every file at once.
 fn search_keys(sources: &[Source], items: &[Entry]) -> Vec<Box<str>> {
     items
@@ -196,7 +196,7 @@ fn search_keys(sources: &[Source], items: &[Entry]) -> Vec<Box<str>> {
         .map(|e| {
             let rel = sources.iter().find_map(|s| e.path.strip_prefix(&s.path).ok());
             let rel = rel.unwrap_or_else(|| e.path.file_name().map_or(e.path.as_path(), Path::new));
-            crate::query::fold(&rel.to_string_lossy()).into_boxed_str()
+            crate::query::key(&rel.to_string_lossy()).into_boxed_str()
         })
         .collect()
 }
@@ -1937,6 +1937,11 @@ pub(crate) mod tests {
         assert_eq!(found("clip", &Scope::Favorites), vec![5], "within the list shown");
         assert_eq!(found("ｃｌｉｐ", &Scope::Folder("/p".into())), Vec::<i64>::new());
         assert_eq!(found("", &Scope::All), vec![1, 2, 3, 4, 5]);
+        // A word that starts with a dot is an extension.
+        assert_eq!(found(".jpg", &Scope::All), found("jpg", &Scope::All));
+        assert_eq!(found(".pg", &Scope::All), Vec::<i64>::new());
+        assert_eq!(found("trip -.JPG", &Scope::All), vec![3]);
+        assert_eq!(found("clip.mkv", &Scope::All), vec![5]);
     }
 
     /// How long one keystroke's search takes over 200,000 files:
