@@ -1,36 +1,63 @@
 //! What was typed in the search box, and whether a path matches it. A file
 //! stays when every word appears somewhere in its path below its library
-//! folder, in any case.
+//! folder, whichever way it is written, and no word typed after a hyphen does.
 
 /// `s` as the search compares it. Letters go to lower case, full-width
-/// Latin letters and digits to their ASCII forms, and `\` to `/`, so a
-/// Windows path matches a query typed with either. Letters written with a
-/// combining mark are composed first, so a name from macOS ("が" as "か"
-/// and the mark) matches the word typed.
+/// Latin letters and digits to their ASCII forms, katakana (half-width too)
+/// to hiragana, and `\` to `/`, so a Windows path matches a query typed with
+/// either. Punctuation and spaces are left out, except the `/` between a
+/// folder and its files. Letters written with a combining mark are composed
+/// first, so a name from macOS ("が" as "か" and the mark) matches the word
+/// typed.
 pub fn fold(s: &str) -> String {
-    use unicode_normalization::UnicodeNormalization as _;
+    use unicode_normalization::{UnicodeNormalization as _, char::decompose_compatible};
     let mut out = String::with_capacity(s.len());
-    for c in s.nfc() {
-        let c = match c {
-            // Full-width ASCII (Ａ, ｂ, ３), which an IME left in
-            // full-width mode types.
-            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
-            '\u{3000}' => ' ',
-            c => c,
-        };
+    // Most names, and nothing in them to compose.
+    if s.is_ascii() {
+        out.extend(s.chars().map(slash).filter(|&c| !left_out(c)).map(|c| c.to_ascii_lowercase()));
+        return out;
+    }
+    let mut wide = String::with_capacity(s.len());
+    for c in s.chars() {
         match c {
-            // Also the full-width one, made ASCII above.
-            '\\' => out.push('/'),
+            // Half-width katakana, whose marks (ﾞ) come after their letter,
+            // and full-width ASCII (Ａ, ｂ, ３), which an IME left in
+            // full-width mode types.
+            '\u{FF01}'..='\u{FF9F}' => decompose_compatible(c, |c| wide.push(c)),
+            c => wide.push(c),
+        }
+    }
+    for c in wide.nfc().map(slash).filter(|&c| !left_out(c)) {
+        match c {
             // German sharp s, which lower case leaves as it is, matches "ss"
             // as a case fold does.
             'ß' | 'ẞ' => out.push_str("ss"),
             // Greek sigma at the end of a word is the same letter.
             'ς' => out.push('σ'),
+            // Each katakana is as far from its hiragana.
+            'ァ'..='ヶ' | 'ヽ' | 'ヾ' => out.extend(char::from_u32(c as u32 - 0x60)),
             c => out.extend(c.to_lowercase()),
         }
     }
     // Again, for the letters composed in lower case alone (ǰ has no capital).
     if out.is_ascii() { out } else { out.nfc().collect() }
+}
+
+fn slash(c: char) -> char {
+    if c == '\\' { '/' } else { c }
+}
+
+/// Punctuation and spaces: Latin, the general ones (‐ – … “ ”) and CJK (、・「」
+/// 【】〜). Not the long vowel mark (ー), which is a letter, nor signs (★ ♪).
+fn left_out(c: char) -> bool {
+    match c {
+        '/' => false,
+        c if c.is_ascii() => c.is_ascii_punctuation() || c.is_ascii_whitespace(),
+        '¡' | '§' | '«' | '¶' | '·' | '»' | '¿' => true,
+        '\u{2010}'..='\u{2027}' | '\u{2030}'..='\u{205E}' | '\u{2212}' => true,
+        '、'..='〃' | '〈'..='】' | '〔'..='〟' | '〰' | '゠' | '・' => true,
+        c => c.is_whitespace(),
+    }
 }
 
 /// The most words a search looks for.
@@ -40,31 +67,37 @@ const MAX_WORDS: usize = 16;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Query {
     words: Vec<String>,
+    /// Those typed after a hyphen, which must not be there.
+    without: Vec<String>,
 }
 
 impl Query {
     /// A word typed twice is looked for once. Past `MAX_WORDS` words the
     /// rest are left out, so a long paste does not hold up the window.
     pub fn new(text: &str) -> Self {
-        let mut words: Vec<String> = Vec::new();
-        for w in fold(text).split_whitespace() {
-            if words.len() == MAX_WORDS {
+        let mut query = Query::default();
+        for typed in text.split_whitespace() {
+            if query.words.len() + query.without.len() == MAX_WORDS {
                 break;
             }
-            if !words.iter().any(|v| v == w) {
-                words.push(w.to_owned());
+            // Full-width too, and the minus sign.
+            let list = if typed.starts_with(['-', '－', '−']) { &mut query.without } else { &mut query.words };
+            let word = fold(typed);
+            if !word.is_empty() && !list.contains(&word) {
+                list.push(word);
             }
         }
-        Query { words }
+        query
     }
 
     pub fn is_empty(&self) -> bool {
-        self.words.is_empty()
+        self.words.is_empty() && self.without.is_empty()
     }
 
-    /// Whether every word is in `key`, a path folded by `fold`.
+    /// Whether every word is in `key`, a path folded by `fold`, and none of
+    /// those to leave out.
     pub fn matches(&self, key: &str) -> bool {
-        self.words.iter().all(|w| key.contains(w.as_str()))
+        self.words.iter().all(|w| key.contains(w.as_str())) && !self.without.iter().any(|w| key.contains(w.as_str()))
     }
 }
 
@@ -86,10 +119,57 @@ mod tests {
     #[test]
     fn fold_ignores_case_width_and_slashes() {
         assert_eq!(fold("Ｔｒｉｐ２０２４"), "trip2024");
-        assert_eq!(fold("Summer\\Beach.JPG"), "summer/beach.jpg");
+        assert_eq!(fold("Summer\\Beach.JPG"), "summer/beachjpg");
         assert_eq!(fold("ÄÖ"), "äö");
-        // Kana stay as they are, since the IME already gives what was meant.
         assert_eq!(fold("夏の海"), "夏の海");
+    }
+
+    #[test]
+    fn hiragana_katakana_and_half_width_katakana_are_the_same() {
+        let names = ["ワンピース 01.cbz", "わんぴーす 01.cbz", "ﾜﾝﾋﾟｰｽ 01.cbz", "ワンヒ\u{309A}ース 01.cbz"];
+        for word in ["わんぴーす", "ワンピース", "ﾜﾝﾋﾟｰｽ"] {
+            for name in names {
+                assert!(Query::new(word).matches(&fold(name)), "{word} in {name}");
+            }
+        }
+        assert_eq!(fold("ヴァガボンド"), fold("ｳﾞｧｶﾞﾎﾞﾝﾄﾞ"));
+        assert_eq!(fold("ゔ"), fold("ヴ"));
+        assert!(!Query::new("はは").matches(&fold("ぱぱ")), "the marks still count");
+    }
+
+    #[test]
+    fn punctuation_and_spaces_make_no_difference() {
+        for (text, name) in [
+            ("vol 3", "Vol.3.cbz"),
+            ("vol.3", "vol 3.cbz"),
+            ("vol3", "Vol_3.cbz"),
+            ("abc123", "ABC-123.mp4"),
+            ("abc-123", "abc123.mp4"),
+            ("ＡＢＣ－１２３", "abc 123.mp4"),
+            ("ドクタースランプ", "ドクター・スランプ.zip"),
+            ("夏(1)", "夏【1】.jpg"),
+        ] {
+            assert!(Query::new(text).matches(&fold(name)), "{text} in {name}");
+        }
+        assert!(!Query::new("day2img").matches(&fold("day2/img.jpg")), "a folder and its file stay apart");
+        assert!(Query::new("day2/img").matches(&fold("day2/img.jpg")));
+        // Signs that are not punctuation, and marks of other scripts, stay.
+        assert!(!Query::new("★").matches(&fold("a.jpg")));
+        assert_ne!(fold("กิน"), fold("กน"));
+        assert!(Query::new(" - . 、").is_empty(), "nothing left to look for");
+    }
+
+    #[test]
+    fn a_word_after_a_hyphen_is_left_out() {
+        let q = Query::new("beach -2023");
+        assert!(q.matches(&fold("trips/2024/beach.jpg")));
+        assert!(!q.matches(&fold("trips/2023/beach.jpg")));
+        assert!(Query::new("－ｒａｗ").matches(&fold("a.jpg")), "alone, and typed full-width");
+        assert!(!Query::new("－ｒａｗ").matches(&fold("a.RAW")));
+        assert!(Query::new("abc-123").matches(&fold("abc-123.jpg")), "within a word it is a hyphen");
+        assert!(Query::new("beach -").matches(&fold("beach.jpg")), "on the way to the word");
+        assert!(!Query::new("beach -beach").matches(&fold("beach.jpg")));
+        assert!(!Query::new("-わんぴーす").matches(&fold("ワンピース.cbz")));
     }
 
     #[test]
