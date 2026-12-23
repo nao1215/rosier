@@ -11,6 +11,7 @@ use crate::app::{Rosier, Screen};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::mpv::TrackKind;
 
+mod aside;
 mod random;
 
 #[gpui::test]

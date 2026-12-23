@@ -30,11 +30,22 @@ pub(crate) fn render_decoded(d: thumb::Decoded) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(frames)))
 }
 
+/// The most memory the frames of a small animation take once enlarged.
+const ROOMY_FRAMES: usize = 64 << 20;
+
 /// `render_decoded` for a picture shown at `long` on its longer side (see
-/// `resize::roomy`).
+/// `resize::roomy`). A long animation is left as it is, as all its frames
+/// are kept.
 pub(crate) fn render_shown(mut d: thumb::Decoded, long: u32) -> Option<Arc<RenderImage>> {
     if d.frames.is_empty() {
         d.image = crate::resize::roomy(d.image, d.full, long);
+    } else {
+        let times = crate::resize::room((d.image.width, d.image.height), d.full, long) as usize;
+        let bytes: usize = d.frames.iter().map(|(b, _)| b.pixels.len()).sum();
+        if times > 1 && bytes.saturating_mul(times * times) <= ROOMY_FRAMES {
+            let larger = |(b, delay)| (crate::resize::roomy(b, d.full, long), delay);
+            d.frames = d.frames.into_iter().map(larger).collect();
+        }
     }
     render_decoded(d)
 }
@@ -125,4 +136,27 @@ pub(crate) fn clear_image(image: Option<Arc<RenderImage>>, cx: &mut gpui::App) {
 pub(crate) fn image_long(image: &RenderImage) -> u32 {
     let size = image.size(0);
     i32::from(size.width).max(i32::from(size.height)).max(0) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A small animation gets the same room for its edges as a picture; a
+    /// long one is left, as all its frames stay in memory.
+    #[test]
+    fn a_small_animation_is_enlarged_unless_it_is_long() {
+        let frame = || crate::pixels::Bgra { width: 100, height: 50, pixels: vec![9; 20_000] };
+        for (frames, width) in [(3, 1000), (400, 100)] {
+            let d = thumb::Decoded {
+                image: frame(),
+                full: (100, 50),
+                frames: (0..frames).map(|_| (frame(), std::time::Duration::from_millis(50))).collect(),
+                more: false,
+            };
+            let image = render_shown(d, 2000).unwrap();
+            assert_eq!(image.frame_count(), frames);
+            assert_eq!(i32::from(image.size(0).width), width, "{frames} frames");
+        }
+    }
 }

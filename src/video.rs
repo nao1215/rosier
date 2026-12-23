@@ -441,11 +441,11 @@ fn run(
             let at = player.get_string("time-pos").unwrap_or_else(|| "0".into());
             let _ = player.command(&["seek", &at, "absolute+exact"]);
         }
+        let ready = player.frame_ready();
         // A file that shows no picture is not waited for longer.
-        if first && restarted_at.is_some_and(|t| t.elapsed() > NO_FRAME) {
+        if first && !ready && restarted_at.is_some_and(|t| t.elapsed() > NO_FRAME) {
             moves.start(player);
         }
-        let ready = player.frame_ready();
         #[cfg(feature = "devtools")]
         let ready = ready || redraw;
         if ready {
@@ -515,6 +515,25 @@ mod tests {
             }
         }
         assert_eq!(out.as_deref(), Some("bt.1886"));
+    }
+
+    /// What was asked for before the first frame is done after it.
+    #[test]
+    fn a_seek_before_the_first_frame_is_done_after_it() {
+        if !crate::mpv::can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens/replaced/long.webm");
+        let (video, _rx) = Video::start(&clip, true, false, 0.0, 1.0, 0.0).unwrap();
+        video.set_paused(true);
+        video.seek(30.0);
+        video.seek(-10.0);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while (video.status().0 - 20.0).abs() > 1.5 {
+            assert!(Instant::now() < deadline, "at {} s", video.status().0);
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// A video that played to its end and is then closed lets go of its

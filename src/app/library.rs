@@ -162,8 +162,12 @@ impl Rosier {
                     }
                     // Not while a pane shows something (a picture dropped on
                     // the second pane): with only the picture in the
-                    // library, the other panes would lose what they show.
-                    if this.open_when_found.is_some() && this.panes.iter().all(|p| p.source.is_none()) {
+                    // library, the other panes would lose what they show, and
+                    // those set aside what they are to come back with.
+                    if this.open_when_found.is_some()
+                        && this.set_aside.is_empty()
+                        && this.panes.iter().all(|p| p.source.is_none())
+                    {
                         this.replace_library(|lib| lib.replace(sources, index, favs, excluded), cx);
                     }
                 });
@@ -267,15 +271,6 @@ impl Rosier {
                         }
                         total.add(s);
                     }
-                    // An edited file's thumbnails: one rewritten within the
-                    // same second at the same size has the same name in the
-                    // cache, and the old picture would be shown for it. Here
-                    // and not where the result arrives, as each file has 24
-                    // names to delete.
-                    if !total.changed_ids.is_empty() {
-                        let edited: std::collections::HashSet<i64> = total.changed_ids.iter().copied().collect();
-                        entries.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
-                    }
                     // Another rosier on this library may have put in a new
                     // file first. This scan found nothing new then, though
                     // the file is not in the list on screen.
@@ -289,8 +284,26 @@ impl Rosier {
                         let elsewhere = db::private_elsewhere(&conn, &own)?;
                         let mut items = db::visible_items(&conn)?;
                         items.retain(|e| !elsewhere.iter().any(|d| e.path.starts_with(d)));
+                        // Those the other rosier found written over: what is
+                        // known here of the file before goes too.
+                        let own: std::collections::HashSet<i64> = total.changed_ids.iter().copied().collect();
+                        let was: HashMap<i64, &crate::media::Entry> = entries.iter().map(|e| (e.id, e)).collect();
+                        let written_over = |e: &&crate::media::Entry| {
+                            !own.contains(&e.id)
+                                && was.get(&e.id).is_some_and(|w| w.path == e.path && !w.same_version(e))
+                        };
+                        total.changed_ids.extend(items.iter().filter(written_over).map(|e| e.id));
                         Some(Index::build(&sources, crate::library::with_visit(items, looking.entries())))
                     };
+                    // An edited file's thumbnails: one rewritten within the
+                    // same second at the same size has the same name in the
+                    // cache, and the old picture would be shown for it. Here
+                    // and not where the result arrives, as each file has 24
+                    // names to delete.
+                    if !total.changed_ids.is_empty() {
+                        let edited: std::collections::HashSet<i64> = total.changed_ids.iter().copied().collect();
+                        entries.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
+                    }
                     Ok::<_, anyhow::Error>((total, index.map(|i| (i, stamp)), issues, failed))
                 })
                 .await;

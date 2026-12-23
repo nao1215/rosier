@@ -1,0 +1,269 @@
+//! Panes a smaller split took away, and what comes back of them.
+
+use super::*;
+use crate::mpv::TrackKind;
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(name)
+}
+
+/// A picture in pane 0, which has the focus, and a film of 30 s with its
+/// tracks read in pane 1, paused at 10 s. None without libmpv.
+fn beside_a_film(cx: &mut TestAppContext) -> Option<(Harness, PathBuf)> {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return None;
+    }
+    let dir = TempDir::new("aside-film");
+    let src = library(&dir.0);
+    let film = src.join("films/film.mkv");
+    std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+    std::fs::copy(fixture("fixtures/tracks.mkv"), &film).unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    open_named(&mut h, "img_0.jpg");
+    let film = film.canonicalize().unwrap();
+    let i = h.wait_for(|r| r.lib.find(&film).filter(|&i| r.lib.duration(i).is_some())).unwrap();
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(1, i, cx);
+        r.panes[1].play_pause();
+    });
+    assert!(h.wait_frame(1));
+    assert!(ticked(&mut h, |r| !r.panes[1].tracks.is_empty() && r.panes[1].time.1 > 0.0));
+    h.update(|r, _| r.seek_pane_by(1, 10.0));
+    assert!(ticked(&mut h, |r| at(r).is_some_and(|t| (t - 10.0).abs() < 1.5)));
+    h.update(|r, _| r.set_focus(0));
+    Some((h, film))
+}
+
+/// Where the film in pane 1 is.
+fn at(r: &Rosier) -> Option<f64> {
+    r.panes[1].video.as_ref().map(|v| v.status()).filter(|s| s.1 > 0.0).map(|s| s.0)
+}
+
+/// Waits for `f`, ticking as the app does.
+fn ticked(h: &mut Harness, f: impl Fn(&Rosier) -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        h.update(|r, cx| r.tick(cx));
+        if h.read(&f) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+/// Writes another film over the one at `path`.
+fn write_over(path: &Path) {
+    std::fs::copy(fixture("screens/replaced/long.webm"), path).unwrap();
+}
+
+/// The A-B loop and the tracks picked are there again with the film.
+#[gpui::test]
+fn a_film_comes_back_with_its_loop_and_tracks(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = beside_a_film(cx) else { return };
+    let ids =
+        |r: &Rosier, kind| -> Vec<i64> { r.panes[1].tracks.iter().filter(|t| t.kind == kind).map(|t| t.id).collect() };
+    let picked = |r: &Rosier| {
+        [TrackKind::Audio, TrackKind::Sub]
+            .map(|kind| r.panes[1].tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id))
+    };
+    let before = h.read(picked);
+    let audio = h.read(|r| ids(r, TrackKind::Audio)).into_iter().find(|id| Some(*id) != before[0]);
+    let sub = h.read(|r| ids(r, TrackKind::Sub)).into_iter().find(|id| Some(*id) != before[1]);
+    h.update(|r, cx| {
+        r.set_track(1, TrackKind::Audio, audio, cx);
+        r.set_track(1, TrackKind::Sub, sub, cx);
+        r.panes[1].ab = Some((5.0, 15.0));
+        r.panes[1].video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
+    });
+    assert!(ticked(&mut h, |r| picked(r) == [audio, sub]));
+    assert_ne!([audio, sub], before);
+    // Twice in a row too, before the film has been read again.
+    h.keys("1 2 1 2");
+    assert!(ticked(&mut h, |r| at(r).is_some() && picked(r) == [audio, sub]), "{:?}", h.read(picked));
+    assert_eq!(h.read(|r| r.panes[1].ab), Some((5.0, 15.0)));
+}
+
+/// Another film written over the one of a pane that is away starts at its
+/// own beginning.
+#[gpui::test]
+fn a_place_is_not_kept_for_a_film_written_over(cx: &mut TestAppContext) {
+    let Some((mut h, film)) = beside_a_film(cx) else { return };
+    h.keys("1");
+    write_over(&film);
+    let size = std::fs::metadata(&film).unwrap().len();
+    h.update(|r, cx| r.rescan(cx));
+    let read = |r: &Rosier| r.lib.find(&film).filter(|&i| r.lib.entries[i].size == size).map(|_| ());
+    assert!(h.wait_for(read).is_some());
+    h.keys("2");
+    assert!(h.wait_frame(1));
+    assert!(ticked(&mut h, |r| at(r).is_some()));
+    assert!(h.read(at).unwrap() < 5.0, "at {:?}", h.read(at));
+}
+
+/// So does one another rosier found written over first: what was known here
+/// of the film before is forgotten.
+#[gpui::test]
+fn a_film_another_rosier_found_written_over_starts_anew(cx: &mut TestAppContext) {
+    let Some((mut h, film)) = beside_a_film(cx) else { return };
+    h.update(|r, cx| r.go_browse(None, cx));
+    let i = h.read(|r| r.lib.find(&film)).unwrap();
+    assert!(h.read(|r| r.lib.resume_at(i)).is_some());
+    h.update(|r, _| r.hold_rescans = true);
+    write_over(&film);
+    let (db, source) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].clone()));
+    crate::db::sync_source(&mut crate::db::open(&db).unwrap(), &source).unwrap();
+    h.update(|r, cx| {
+        r.hold_rescans = false;
+        r.rescan(cx);
+    });
+    let forgotten = h.wait_for(|r| r.lib.resume_at(r.lib.find(&film)?).is_none().then_some(()));
+    assert!(forgotten.is_some(), "it would start where the old one was");
+}
+
+/// Fewer panes asked for from the library: the place of a video there was
+/// saved on the way out, and another rosier may have saved a later one.
+#[gpui::test]
+fn a_pane_put_away_from_the_library_saves_no_older_place(cx: &mut TestAppContext) {
+    let Some((mut h, film)) = beside_a_film(cx) else { return };
+    h.update(|r, cx| r.go_browse(None, cx));
+    let id = h.read(|r| r.lib.entries[r.lib.find(&film).unwrap()].id);
+    h.update(|r, _| {
+        r.save_watch();
+        r.watch_unsaved.clear();
+    });
+    h.update(|r, cx| r.set_split(1, cx));
+    assert!(!h.read(|r| r.watch_unsaved.contains_key(&id)));
+}
+
+/// The file of a pane that is away goes: the next one is first shown in the
+/// mode it is by then, not in that of the file gone.
+#[gpui::test]
+fn a_next_file_shown_in_private_mode_is_private(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    four_panes(&mut h);
+    let gone = h.read(|r| r.lib.path(r.panes[1].current().unwrap()).unwrap().to_path_buf());
+    h.update(|r, _| r.set_focus(0));
+    h.keys("1");
+    h.update(|r, cx| r.toggle_private(cx));
+    std::fs::remove_file(&gone).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&gone).is_none().then_some(())).is_some());
+    h.keys("4");
+    assert!(h.read(|r| r.panes[1].opened_private));
+    assert!(!h.read(|r| r.panes[2].opened_private), "its file is still there");
+    h.update(|r, cx| r.toggle_private(cx));
+    assert!(h.read(|r| r.session().panes[1].is_none()));
+}
+
+/// On the second half of a wide page, it comes back there.
+#[gpui::test]
+fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (tall, wide) = (png(60, 90, 90), png(120, 90, 90));
+    let path = dir.join("w.cbz");
+    crate::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &wide), ("3.png", &tall)]);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(0, 0, cx);
+        r.play_in_pane(1, i, cx);
+    });
+    assert!(h.wait_for(|r| r.panes[1].book.is_some().then_some(())).is_some());
+    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
+    h.update(|r, cx| r.set_layout(1, Some(single), cx));
+    h.update(|r, cx| r.toggle_split_wide(cx));
+    for page in 0..4 {
+        h.update(|r, cx| {
+            r.go_to_page(1, page, cx);
+            r.set_focus(0);
+        });
+        h.keys("1 2");
+        assert!(h.wait_for(|r| r.panes[1].book.is_some().then_some(())).is_some());
+        assert_eq!(h.read(|r| r.panes[1].page), page);
+    }
+}
+
+/// Favorites chosen meanwhile come last, as in a pane on screen.
+#[gpui::test]
+fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let i = h.read(|r| r.shown[1]);
+    h.update(|r, cx| {
+        r.toggle_favorite(i, cx);
+        r.toggle_favorite(i + 1, cx);
+        r.set_scope(Scope::Favorites, cx);
+        r.set_split(2, cx);
+        r.go_browse(Some(1), cx);
+    });
+    h.update(|r, cx| r.play_in_pane(1, i, cx));
+    let listed = h.read(|r| r.panes[1].items.clone());
+    assert_eq!(listed.len(), 2);
+    assert!(h.read(|r| r.panes[1].listed));
+    h.update(|r, cx| {
+        r.play_in_pane(0, 0, cx);
+        r.set_focus(0);
+        r.set_split(1, cx);
+        r.toggle_favorite(i + 2, cx);
+        r.toggle_favorite(i + 1, cx);
+        r.set_split(2, cx);
+    });
+    assert_eq!(h.read(|r| r.panes[1].items.clone()), [i, i + 2]);
+}
+
+/// The book of a pane that is away is taken out of the favorites: the next
+/// favorite opens at the page it was left at, not at that book's.
+#[gpui::test]
+fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
+    let mut h = a_comic_and_a_picture(cx);
+    let one = h.read(|r| r.lib.path(r.panes[0].current().unwrap()).unwrap().to_path_buf());
+    let two = one.with_file_name("two.cbz");
+    std::fs::copy(&one, &two).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let b = h.wait_for(|r| r.lib.find(&two)).unwrap();
+    let a = h.read(|r| r.lib.find(&one)).unwrap();
+    h.update(|r, cx| {
+        r.toggle_favorite(a, cx);
+        r.toggle_favorite(b, cx);
+        r.go_browse(Some(0), cx);
+        r.set_scope(Scope::Favorites, cx);
+        r.play_in_pane(0, a, cx);
+    });
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().filter(|(k, _)| *k == a).map(|_| ())).is_some());
+    h.update(|r, cx| {
+        r.go_to_page(0, 4, cx);
+        r.set_focus(1);
+        r.set_split(1, cx);
+        r.toggle_favorite(a, cx);
+        r.set_split(2, cx);
+    });
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().filter(|(k, _)| *k == b).map(|_| ())).is_some());
+    assert_eq!(h.read(|r| r.panes[0].page), 0);
+}
+
+/// A picture opened from outside, with nothing on screen, leaves the panes
+/// that are away what they were on.
+#[gpui::test]
+fn a_file_from_outside_leaves_the_panes_away_alone(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    four_panes(&mut h);
+    let was = on_panes(&mut h);
+    let outside = h._dir.0.join("elsewhere/one.png");
+    picture(&outside, 20, 20, 5);
+    h.update(|r, cx| {
+        r.set_focus(0);
+        r.set_split(1, cx);
+        // Nothing in the pane that is left.
+        r.panes[0] = crate::pane::Pane::at_place(0);
+        r.dropped(std::slice::from_ref(&outside), Some(0), cx);
+    });
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    h.keys("4");
+    assert_eq!(on_panes(&mut h)[1..], was[1..]);
+}

@@ -28,15 +28,23 @@ const ROOM_ENOUGH: u32 = 512;
 /// it is shown at, that is no more than a pixel on screen. One read smaller
 /// than the `full` picture is left: it is read again at the size needed.
 pub fn roomy(b: Bgra, full: (u32, u32), long: u32) -> Bgra {
-    let side = b.width.max(b.height).max(1);
-    let times = long.div_ceil(side.saturating_mul(2));
-    if times < 2 || side >= ROOM_ENOUGH || side < full.0.max(full.1) {
+    let times = room((b.width, b.height), full, long);
+    if times == 1 {
         return b;
     }
     let larger = fast_image_resize::images::ImageRef::new(b.width, b.height, &b.pixels, PixelType::U8x4)
         .map_err(anyhow::Error::from)
         .and_then(|src| resize(&src, b.width * times, b.height * times));
     larger.unwrap_or(b)
+}
+
+/// How many times its size `roomy` makes a picture `of` this size.
+pub fn room(of: (u32, u32), full: (u32, u32), long: u32) -> u32 {
+    let side = of.0.max(of.1).max(1);
+    if side >= ROOM_ENOUGH || side < full.0.max(full.1) {
+        return 1;
+    }
+    long.div_ceil(side.saturating_mul(2)).max(1)
 }
 
 #[cfg(test)]

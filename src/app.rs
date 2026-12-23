@@ -1508,6 +1508,9 @@ impl Rosier {
         {
             v.set_track(kind, id);
             p.tracks = v.tracks();
+            if let Some([audio, sub]) = p.back_at.as_mut().and_then(|b| b.tracks.as_mut()) {
+                *(if kind == crate::mpv::TrackKind::Audio { audio } else { sub }) = id;
+            }
         }
         cx.notify();
     }
@@ -2550,6 +2553,11 @@ impl Rosier {
         let Some((id, on)) = self.lib.toggle_favorite(i) else { return };
         if self.scope == Scope::Favorites {
             self.recompute_keeping_place();
+        }
+        if on && crate::library::kept(id) {
+            for aside in self.set_aside.values_mut() {
+                aside.made_favorite(i);
+            }
         }
         for ix in 0..self.panes.len() {
             if self.panes[ix].source == Some(PaneSource::Favorites) {
