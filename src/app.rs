@@ -1518,7 +1518,6 @@ impl Rosier {
         self.panes.len()
     }
 
-    /// Moves keyboard focus to pane `i`. Every pane keeps its own sound.
     /// Focuses pane `i`, or the last pane when `i` is past them: a click or
     /// a wheel turn on a pane just removed reaches its old listener (gpui
     /// sends mouse events to the frame before).

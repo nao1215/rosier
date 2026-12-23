@@ -921,54 +921,42 @@ pub fn shapes(conn: &Connection) -> Result<HashMap<i64, (u32, u32)>> {
 const STILL_THAT_FILE: &str = "EXISTS (SELECT 1 FROM item WHERE id = ?1 AND size = ?2 AND mtime = ?3 \
      AND (mtime_ns = ?4 OR mtime_ns = 0 OR ?4 = 0) AND path = ?5)";
 
-/// Keeps the width and height of the picture `read`, as it was when they
-/// were read, while the item is still that file. A scan may have found it
-/// edited since. Returns whether they were kept, as the two below do.
+/// Writes `values` (`?6` on) with `insert`, up to its values, and `update`
+/// while the item is still the file `read`: a scan may have found it edited
+/// since. Returns whether they were kept.
+fn keep_if_unchanged(
+    conn: &Connection,
+    read: &Entry,
+    insert: &str,
+    update: &str,
+    values: &[&dyn rusqlite::ToSql],
+) -> Result<bool> {
+    let (size, mtime, path) = (read.size as i64, read.mtime as i64, path_blob(&read.path));
+    let file: [&dyn rusqlite::ToSql; 5] = [&read.id, &size, &mtime, &read.mtime_ns, &path];
+    let all: Vec<&dyn rusqlite::ToSql> = file.into_iter().chain(values.iter().copied()).collect();
+    let n = conn
+        .prepare_cached(&format!("{insert} WHERE {STILL_THAT_FILE} ON CONFLICT(item_id) DO UPDATE SET {update}"))?
+        .execute(&all[..])?;
+    Ok(n > 0)
+}
+
+/// Keeps the width and height of the picture `read` (see
+/// `keep_if_unchanged`, as for the two below).
 pub fn set_shape_if_unchanged(conn: &Connection, read: &Entry, wh: (u32, u32)) -> Result<bool> {
-    let n = conn
-        .prepare_cached(&format!(
-            "INSERT INTO shape (item_id, w, h) SELECT ?1, ?6, ?7 WHERE {STILL_THAT_FILE} \
-             ON CONFLICT(item_id) DO UPDATE SET w = excluded.w, h = excluded.h"
-        ))?
-        .execute(params![
-            read.id,
-            read.size as i64,
-            read.mtime as i64,
-            read.mtime_ns,
-            path_blob(&read.path),
-            wh.0,
-            wh.1
-        ])?;
-    Ok(n > 0)
+    let insert = "INSERT INTO shape (item_id, w, h) SELECT ?1, ?6, ?7";
+    keep_if_unchanged(conn, read, insert, "w = excluded.w, h = excluded.h", &[&wh.0, &wh.1])
 }
 
-/// `set_shape_if_unchanged` for the date a picture was taken.
+/// Keeps the date a picture was taken.
 pub fn set_taken_if_unchanged(conn: &Connection, read: &Entry, at: i64) -> Result<bool> {
-    let n = conn
-        .prepare_cached(&format!(
-            "INSERT INTO taken (item_id, at) SELECT ?1, ?6 WHERE {STILL_THAT_FILE} \
-             ON CONFLICT(item_id) DO UPDATE SET at = excluded.at"
-        ))?
-        .execute(params![read.id, read.size as i64, read.mtime as i64, read.mtime_ns, path_blob(&read.path), at])?;
-    Ok(n > 0)
+    let insert = "INSERT INTO taken (item_id, at) SELECT ?1, ?6";
+    keep_if_unchanged(conn, read, insert, "at = excluded.at", &[&at])
 }
 
-/// `set_shape_if_unchanged` for a video's length or a book's page count.
+/// Keeps a video's length or a book's page count.
 pub fn set_duration_if_unchanged(conn: &Connection, read: &Entry, duration: f64) -> Result<bool> {
-    let n = conn
-        .prepare_cached(&format!(
-            "INSERT INTO watch (item_id, duration) SELECT ?1, ?6 WHERE {STILL_THAT_FILE} \
-             ON CONFLICT(item_id) DO UPDATE SET duration = excluded.duration"
-        ))?
-        .execute(params![
-            read.id,
-            read.size as i64,
-            read.mtime as i64,
-            read.mtime_ns,
-            path_blob(&read.path),
-            duration
-        ])?;
-    Ok(n > 0)
+    let insert = "INSERT INTO watch (item_id, duration) SELECT ?1, ?6";
+    keep_if_unchanged(conn, read, insert, "duration = excluded.duration", &[&duration])
 }
 
 /// Length and stopping point of every video rosier has seen.

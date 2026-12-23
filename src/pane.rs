@@ -1018,7 +1018,6 @@ impl Pane {
         self.shown_at = Instant::now();
     }
 
-    /// Whether the slideshow should move on now.
     /// Whether what is on screen is the current item: its picture arrived
     /// (or it plays, or it said it cannot be shown). Until then the item
     /// before still shows, and stars, favorites and a slideshow's next step
@@ -1027,6 +1026,7 @@ impl Pane {
         self.error.is_some() || (self.frame.is_some() && self.shown_gen == self.generation)
     }
 
+    /// Whether the slideshow should move on now.
     pub fn slide_due(&self) -> bool {
         self.slideshow
             && !self.paused

@@ -84,8 +84,6 @@ impl Rosier {
         cx.notify();
     }
 
-    /// With the views in sync, gives every other pane showing a picture
-    /// the zoom and pan of pane `ix`, decoding each as sharp as it needs.
     /// The zoom and pan pane `ix` should take with the others when they are
     /// in sync: those of another pane showing a picture.
     pub(super) fn synced_view(&self, ix: usize) -> Option<(f32, (f32, f32))> {
@@ -99,6 +97,8 @@ impl Rosier {
             .map(|p| (p.zoom, p.pan))
     }
 
+    /// With the views in sync, gives every other pane showing a picture
+    /// the zoom and pan of pane `ix`, decoding each as sharp as it needs.
     pub(crate) fn mirror_view(&mut self, ix: usize, cx: &mut Context<Self>) {
         if !self.sync_view || self.split() < 2 {
             return;

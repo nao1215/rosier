@@ -266,13 +266,13 @@ pub fn segment(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
     }
 }
 
-/// Container that groups `segment`s into one glass pill.
 /// A round button holding one icon, for the controls over a picture: a
 /// `size` px circle that lightens under the pointer.
 pub fn round_button(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
     div().id(id).size(px(size)).flex_none().flex().items_center().justify_center().rounded_full().cursor_pointer()
 }
 
+/// Container that groups `segment`s into one glass pill.
 pub fn segmented() -> Div {
     div()
         .flex()
@@ -346,15 +346,8 @@ pub fn titlebar(
     let maximized = window.is_maximized();
     let mac = cfg!(target_os = "macos");
     let control = |id: &'static str, ic: Icon, area: Option<Area>| {
-        div()
-            .id(id)
+        round_button(id, 26.0)
             .when_some(area, |d, a| d.window_control_area(a))
-            .size(px(26.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .cursor_pointer()
             .hover(|s| s.bg(theme::raised_hover()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(icon(ic, 14.0, theme::text_dim()))

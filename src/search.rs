@@ -633,15 +633,7 @@ impl Render for SearchInput {
             .child(div().flex_grow_1().min_w_0().overflow_hidden().child(TextLine { input: cx.entity() }))
             .when(!empty, |d| {
                 d.child(
-                    div()
-                        .id("search-clear")
-                        .flex_none()
-                        .size(px(18.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .cursor_pointer()
+                    crate::ui::round_button("search-clear", 18.0)
                         .hover(|s| s.bg(theme::raised_hover()))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx)))
