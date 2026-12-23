@@ -308,7 +308,12 @@ pub fn decode_first_for_tile(e: &Entry, long: u32) -> Result<Decoded> {
 fn decode_with(e: &Entry, max_long: u32, all_frames: bool, page: PageSize) -> Result<Decoded> {
     // Half of a wide page: the page at twice the size, so the half cut from
     // it still has `max_long` across and is not enlarged on screen.
-    let max_long = if half(e).is_some() { max_long.saturating_mul(2) } else { max_long };
+    let halved = half(e).is_some();
+    let max_long = if halved { max_long.saturating_mul(2) } else { max_long };
+    let page = match page {
+        PageSize::Long(long) if halved => PageSize::Long(long.saturating_mul(2)),
+        page => page,
+    };
     // The viewer's grabs take the foreground helpers, not the thumbnails'
     // share, so a page of HEIC tiles does not hold up the picture opened.
     let d = if e.decoded_by_mpv() {

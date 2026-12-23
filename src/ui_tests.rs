@@ -4610,6 +4610,58 @@ fn the_magnifier_reads_the_page_again_for_its_size(cx: &mut TestAppContext) {
     assert!(read.len() == 1 && read[0] >= drawn * 2, "{read:?} for a page drawn at {drawn}");
 }
 
+/// The pane under the magnifier taken away, the wheel turned right after
+/// does not ask for it, and a right press on a video only focuses it.
+#[gpui::test]
+fn the_magnifier_goes_with_its_pane(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter 2");
+    h.update(|r, cx| {
+        let i = r.panes[0].current().unwrap();
+        r.play_in_pane(1, i, cx);
+    });
+    assert!(h.wait_for(|r| r.panes[1].on_screen().then_some(())).is_some());
+    let (x, y, w, ph) = h.read(|r| r.panes[1].rect);
+    let top = h.read(|r| r.titlebar_h);
+    let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
+    h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
+    assert!(h.loupe_done());
+    h.update(|r, cx| {
+        r.set_focus(0);
+        r.set_split(1, cx);
+        let turn = gpui::ScrollDelta::Lines(point(0.0, 1.0));
+        assert!(!r.loupe_wheel(&turn, cx), "the wheel is the pane's again");
+    });
+    assert!(h.read(|r| r.loupe.is_none()));
+}
+
+/// Held over a picture that is not decoded yet, it is away until the
+/// picture comes and then back.
+#[gpui::test]
+fn the_magnifier_waits_for_the_next_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    let (x, y, w, ph) = h.read(|r| r.panes[0].rect);
+    let top = h.read(|r| r.titlebar_h);
+    let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
+    h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
+    assert!(h.loupe_done());
+    // As while the next one is being read.
+    let shown = h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        let shown = std::mem::replace(&mut p.shown_gen, 0);
+        r.update_loupe(cx);
+        assert!(r.loupe.as_ref().is_some_and(|l| l.shown.is_none()), "held, and nothing old is shown");
+        shown
+    });
+    h.update(|r, cx| {
+        r.panes[0].shown_gen = shown;
+        r.update_loupe(cx);
+    });
+    assert!(h.loupe_done(), "back with the picture");
+}
+
 /// X does the same for as long as it is down. A page turned meanwhile shows
 /// in it, and leaving the viewer takes it away.
 #[gpui::test]
@@ -6856,7 +6908,6 @@ fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
         strip: b,
         full: (8, 8),
         partial: false,
-        #[cfg(feature = "devtools")]
         complete: true,
     }
 }
@@ -7049,6 +7100,7 @@ fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
             image: images[6].clone(),
             glass: ready_color(0, 0).strip,
             full: (8, 8),
+            animated: false,
         });
         p.ready.push(crate::pane::Ready { image: images[7].clone(), ..ready_color(0, 0) });
         p.book_ready

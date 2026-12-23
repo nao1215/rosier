@@ -12,16 +12,7 @@ pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyh
     let strip = glass::strip(&d.image);
     let (full, partial) = (d.full, d.more);
     let image = render_decoded(d).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
-    Ok(Ready {
-        entry: i,
-        long,
-        image,
-        strip,
-        full,
-        partial,
-        #[cfg(feature = "devtools")]
-        complete: true,
-    })
+    Ok(Ready { entry: i, long, image, strip, full, partial, complete: true })
 }
 
 /// Decodes the pages of a book view and puts them side by side, each
@@ -87,16 +78,7 @@ fn join_decoded_pages(results: Vec<anyhow::Result<thumb::Decoded>>, rtl: bool, l
     let image = crate::book::join_pages(decoded, rtl);
     let strip = glass::strip(&image);
     let image = to_render_image(image).ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
-    Ok(Ready {
-        entry: usize::MAX,
-        long,
-        image,
-        strip,
-        full,
-        partial: false,
-        #[cfg(feature = "devtools")]
-        complete: first_error.is_none(),
-    })
+    Ok(Ready { entry: usize::MAX, long, image, strip, full, partial: false, complete: first_error.is_none() })
 }
 #[cfg(test)]
 mod tests {
@@ -168,7 +150,6 @@ mod tests {
                 assert_eq!(ready.long, 256);
                 assert_eq!(ready.entry, usize::MAX);
                 assert!(!ready.partial);
-                #[cfg(feature = "devtools")]
                 assert_eq!(ready.complete, !fail);
             }
         }

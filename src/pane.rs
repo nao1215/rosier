@@ -37,7 +37,6 @@ const READY_MAX: usize = 3;
 
 /// A decoded picture that can be shown at once.
 pub struct Ready {
-    #[cfg(feature = "devtools")]
     pub complete: bool,
     /// Entry index.
     pub entry: usize,
@@ -302,6 +301,8 @@ pub struct StripPage {
     /// Its blurred strip for the glass controls.
     pub glass: crate::pixels::Bgra,
     pub full: (u32, u32),
+    /// Its file is an animation, shown here by its first frame.
+    pub animated: bool,
 }
 
 /// A book view's pages, direction and decode size.
@@ -495,7 +496,6 @@ impl Pane {
             && !self.is_ready(entry)
         {
             let r = Ready {
-                #[cfg(feature = "devtools")]
                 complete: true,
                 entry,
                 long: self.decoded_long,
@@ -1430,7 +1430,6 @@ mod tests {
             strip,
             full: (1, 1),
             partial: false,
-            #[cfg(feature = "devtools")]
             complete: true,
         }
     }

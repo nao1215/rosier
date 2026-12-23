@@ -3293,6 +3293,8 @@ impl Rosier {
     }
 
     pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
+        // The pane it is over may go, or another take its number.
+        self.close_loupe(cx);
         // Back to one pane: the one being looked at stays (moved to the
         // front), not the first. Its loads and its video follow it, found by
         // generation; menus open on either pane close.

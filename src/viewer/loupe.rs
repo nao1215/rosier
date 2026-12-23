@@ -76,7 +76,7 @@ struct Source {
     long: u32,
     /// None when it could not be read again: what the pane drew is used.
     image: Option<Arc<RenderImage>>,
-    /// Smaller than asked: all the file has.
+    /// Asked at a larger size, it came no larger: all the file has.
     whole: bool,
 }
 
@@ -116,7 +116,12 @@ impl From {
         match self {
             From::File(e) => to_render_image(thumb::decode_zoomed(e, long)?.image)
                 .ok_or_else(|| anyhow::anyhow!("cannot draw the picture")),
-            From::View { pages, rtl, crop } => Ok(decode_pages_zoomed(pages, *rtl, long, *crop)?.image),
+            From::View { pages, rtl, crop } => {
+                let view = decode_pages_zoomed(pages, *rtl, long, *crop)?;
+                // One page alone would be drawn over the place of both.
+                anyhow::ensure!(view.complete, "a page could not be read");
+                Ok(view.image)
+            }
         }
     }
 }
@@ -193,7 +198,7 @@ impl Rosier {
         if self.loupe.is_some() || self.screen != Screen::Split || self.dialog_open() || self.menu_open() {
             return;
         }
-        if self.loupe_parts(ix).is_empty() {
+        if self.loupe_parts(ix).is_none_or(|p| p.is_empty()) {
             return;
         }
         self.loupe = Some(Loupe {
@@ -254,7 +259,7 @@ impl Rosier {
     /// The wheel turned `notches` over the magnifier: larger away from the
     /// user, smaller towards them. Returns whether it is up.
     pub(crate) fn loupe_wheel(&mut self, delta: &gpui::ScrollDelta, cx: &mut Context<Self>) -> bool {
-        let Some(ix) = self.loupe.as_ref().map(|l| l.pane) else { return false };
+        let Some(ix) = self.loupe.as_ref().map(|l| l.pane).filter(|&ix| ix < self.panes.len()) else { return false };
         let n = crate::ui_split::notches(&mut self.wheel_rest, delta);
         if n != 0 {
             self.loupe_zoom = (self.loupe_zoom * NOTCH.powi(n)).clamp(ZOOMS.0, ZOOMS.1);
@@ -266,35 +271,39 @@ impl Rosier {
         true
     }
 
-    /// The still pictures pane `ix` draws. None for a video, an animation,
-    /// a view looked around in and a pane with nothing to show.
-    fn loupe_parts(&self, ix: usize) -> Vec<Part> {
-        let Some(p) = self.panes.get(ix) else { return Vec::new() };
+    /// The still pictures pane `ix` draws, or none while the next one is
+    /// being read. None for a video, an animation, a view looked around in
+    /// and a pane with nothing to show.
+    fn loupe_parts(&self, ix: usize) -> Option<Vec<Part>> {
+        let p = self.panes.get(ix)?;
         if p.video.is_some() || p.sphere.is_some() || p.error.is_some() || p.source.is_none() {
-            return Vec::new();
+            return None;
         }
         if let Some((_, pages)) = self.strip_pages(ix) {
             let images = pages.into_iter().filter_map(|(rect, k)| {
                 let e = self.strip_entry(ix, k)?;
-                let drawn = p.strip.iter().find(|s| s.path == e.path).map(|s| s.image.clone());
-                Some(Part { rect, drawn, from: From::File(Box::new(e)) })
+                let page = p.strip.iter().find(|s| s.path == e.path);
+                // Not an animation, nor a page not known yet to be none.
+                let page = page.filter(|s| !s.animated)?;
+                Some(Part { rect, drawn: Some(page.image.clone()), from: From::File(Box::new(e)) })
             });
-            return images.collect();
+            return Some(images.collect());
         }
-        let Some(frame) = p.frame.as_ref().filter(|f| f.frame_count() == 1 && p.on_screen()) else {
-            return Vec::new();
-        };
+        let Some(frame) = p.frame.as_ref().filter(|_| p.on_screen()) else { return Some(Vec::new()) };
+        if frame.frame_count() > 1 {
+            return None;
+        }
         let from = match self.book_view(ix) {
             Some((pages, rtl)) => From::View { pages, rtl, crop: self.crop_margins },
             None => {
-                let Some(e) = p.current().and_then(|i| self.lib.entries.get(i)) else { return Vec::new() };
+                let e = p.current().and_then(|i| self.lib.entries.get(i))?;
                 From::File(Box::new(e.clone()))
             }
         };
         let of = frame.size(0);
         let fit = p.base(i32::from(of.width) as f32, i32::from(of.height) as f32);
         let rect = crate::pane::zoomed(fit, p.rect.2, p.rect.3, p.zoom, p.pan);
-        vec![Part { rect, drawn: Some(frame.clone()), from }]
+        Some(vec![Part { rect, drawn: Some(frame.clone()), from }])
     }
 
     /// Cuts what the magnifier shows now, if that changed, and decodes what
@@ -302,9 +311,19 @@ impl Rosier {
     /// pane drew, enlarged.
     pub(crate) fn update_loupe(&mut self, cx: &mut Context<Self>) {
         let Some(loupe) = &self.loupe else { return };
-        let parts = self.loupe_parts(loupe.pane);
-        if parts.is_empty() || self.screen != Screen::Split {
+        let Some(parts) = self.loupe_parts(loupe.pane).filter(|_| self.screen == Screen::Split) else {
             self.close_loupe(cx);
+            return;
+        };
+        if parts.is_empty() {
+            // Still held: it comes back with the next picture. A cut under
+            // way is of the one before.
+            if let Some(loupe) = self.loupe.as_mut() {
+                (loupe.cut_for, loupe.busy, loupe.again) = (None, false, false);
+                let shown = loupe.shown.take();
+                clear_image(shown.map(|s| s.0), cx);
+                cx.notify();
+            }
             return;
         }
         let p = &self.panes[loupe.pane];
@@ -346,10 +365,10 @@ impl Rosier {
                     let Some(loupe) = this.loupe.as_mut().filter(|l| l.loading.as_ref() == Some(&name)) else { return };
                     loupe.loading = None;
                     let image = res.ok();
-                    let whole = image.as_ref().is_none_or(|i| {
-                        let of = i.size(0);
-                        (i32::from(of.width).max(i32::from(of.height)) as u32) < long
-                    });
+                    // By its size alone it cannot be told: cut margins and
+                    // half pages come out smaller than asked too.
+                    let before = loupe.sources.iter().find(|s| s.name == name).and_then(|s| s.image.as_ref());
+                    let whole = image.as_ref().is_none_or(|i| before.is_some_and(|b| b.size(0) == i.size(0)));
                     loupe.sources.retain(|s| s.name != name);
                     loupe.sources.push(Source { name, long, image, whole });
                     this.update_loupe(cx);
@@ -457,6 +476,31 @@ mod tests {
         assert_eq!(at(2, 2), [0, 0, 0, 255], "above the pages");
         assert_eq!(at(2, 7), [10, 10, 10, 255]);
         assert_eq!(at(7, 7), [200, 200, 200, 255]);
+    }
+
+    #[test]
+    fn a_spread_is_read_whole_and_a_half_page_at_its_own_size() {
+        let dir = std::env::temp_dir().join(format!("rosier-loupe-read-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pdf = dir.join("wide.pdf");
+        crate::book::tests::pdf_sized(&pdf, 2, (1000, 500));
+        let page = |name: &str| crate::media::Entry {
+            id: 1,
+            path: pdf.join(name),
+            kind: crate::media::Kind::Image,
+            size: 1,
+            mtime: 1,
+            mtime_ns: 0,
+        };
+        let size = |i: Arc<RenderImage>| (i32::from(i.size(0).width), i32::from(i.size(0).height));
+        let half = From::File(Box::new(page(&format!("{}/0001.bmp", crate::book::HALVES[0]))));
+        assert_eq!(size(half.read(3000).unwrap()), (3000, 3000), "half of a page drawn 6000 long");
+        let view = |second: &str| {
+            From::View { pages: vec![page("0001.bmp"), page(second)], rtl: false, crop: false }.read(1000)
+        };
+        assert!(view("0002.bmp").is_ok());
+        assert!(view("0009.bmp").is_err(), "not one page over the place of two");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// How long the reading and one cut take, on the file in LOUPE_BENCH.
