@@ -15,8 +15,6 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use crate::media::{self, Entry, Kind};
 
 const SCHEMA: &str = "
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS source (
     id    INTEGER PRIMARY KEY,
     path  BLOB NOT NULL UNIQUE,
@@ -146,8 +144,17 @@ pub fn open(path: &Path) -> Result<Connection> {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     let conn = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
+    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
+    // A new one is made in one go: each table on its own waits for the disk.
+    let new: bool = conn.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_master)", [], |r| r.get(0))?;
+    if new {
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+    }
     conn.execute_batch(SCHEMA)?;
     migrate(&conn)?;
+    if new {
+        conn.execute_batch("COMMIT")?;
+    }
     Ok(conn)
 }
 

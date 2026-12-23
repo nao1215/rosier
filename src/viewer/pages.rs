@@ -41,8 +41,16 @@ impl Rosier {
             self.prefetch_spread(ix, cx);
             return true;
         }
+        let early = self.early_page.take();
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long, crop) }).await;
+            let early = match early {
+                Some(first) => first.take(&pages, long, crop).await,
+                None => None,
+            };
+            let res = match early {
+                Some(r) => Ok(r),
+                None => cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long, crop) }).await,
+            };
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 let Some(ix) = this.pane_of(generation) else { return };
@@ -471,6 +479,22 @@ impl Rosier {
         }
         self.save(crate::app::Mark::Shift(path, shift));
         self.reload_current(ix, cx);
+    }
+
+    /// How many of book `i`'s first pages pane `ix` has to know the sizes of
+    /// before it shows it (see `book::wide_pages`). At its start, that is
+    /// the first page, or the first two when they make a pair. Further on,
+    /// the pairs depend on every page before.
+    pub(crate) fn sizes_to_open(&self, ix: usize, i: usize) -> usize {
+        let (p, path) = (&self.panes[ix], &self.lib.entries[i].path);
+        let layout = self.lib.layouts.get(path).copied().unwrap_or_default();
+        if p.page != 0 || p.back_at.is_some() || self.lib.resume_page(i).is_some() || layout.vertical {
+            usize::MAX
+        } else if layout.spread && !layout.cover {
+            2
+        } else {
+            1
+        }
     }
 
     /// Before showing pane `ix`'s item `i`: lists the pages when it is a

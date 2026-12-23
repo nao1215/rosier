@@ -55,41 +55,124 @@ pub(crate) fn page_long(p: &Pane, n: usize) -> u32 {
     h.max(w / n.max(1) as u32).max(256)
 }
 
-/// The picture given on the command line, decoding on its own thread from
-/// the moment rosier starts: the window and the library take long enough
-/// that it is usually ready when its pane asks for it.
 /// Long side the early picture decodes at: a full HD screen's.
 const EARLY_LONG: u32 = 1920;
 
+/// The picture or book given on the command line, decoding on its own thread
+/// from the moment rosier starts: the window and the library take long
+/// enough that it is usually ready when its pane asks for it.
 pub(crate) struct Early {
     path: PathBuf,
-    rx: async_channel::Receiver<anyhow::Result<Ready>>,
+    what: EarlyFile,
+}
+
+enum EarlyFile {
+    Picture(async_channel::Receiver<anyhow::Result<Ready>>),
+    Book(EarlyBook),
+}
+
+struct EarlyBook {
+    /// Whether no library folder holds it, so nothing is known of it to wait
+    /// for (the page reading stopped at, its layout).
+    outside: async_channel::Receiver<bool>,
+    pages: async_channel::Receiver<anyhow::Result<Vec<String>>>,
+    first: EarlyPage,
+}
+
+/// A book's first page, decoded early.
+pub(crate) struct EarlyPage {
+    book: PathBuf,
+    rx: async_channel::Receiver<(PathBuf, anyhow::Result<Ready>)>,
 }
 
 impl Early {
-    /// Starts decoding the first picture in `args`. The window's size is not
+    /// Starts decoding the first file in `args`. The window's size is not
     /// known yet; the decode fills a maximized full HD window (a JPEG costs
     /// about the same at that size as at a smaller one, other formats decode
-    /// whole either way), and a larger screen sharpens it after it shows.
+    /// whole either way), and a larger screen sharpens a picture after it
+    /// shows and decodes a page itself.
     pub(crate) fn start(args: &[PathBuf], db_path: &std::path::Path) -> Option<Self> {
         let path = args.iter().find(|p| p.is_file())?;
         let path = crate::media::canonical_or_original(path);
         let entry = crate::media::entry(path.clone(), || std::fs::metadata(&path).ok())?;
-        if entry.kind != Kind::Image {
-            return None;
-        }
         let long = view_long(&Pane::empty()).max(EARLY_LONG);
-        let (tx, rx) = async_channel::bounded(1);
         let db_path = db_path.to_path_buf();
-        std::thread::spawn(move || {
-            // A picture turned before (Ctrl+R) shows turned at once: the
-            // turns are read here, before the library is.
-            if let Ok(turns) = db::open(&db_path).and_then(|c| db::turns(&c)) {
+        // A picture turned before (Ctrl+R) shows turned at once: the turns
+        // are read here, before the library is.
+        let load_turns = |conn: &rusqlite::Connection| {
+            if let Ok(turns) = db::turns(conn) {
                 crate::turn::load(turns);
             }
-            tx.send_blocking(decode_ready(&entry, 0, long))
-        });
-        Some(Self { path, rx })
+        };
+        let what = match entry.kind {
+            Kind::Image => {
+                let (tx, rx) = async_channel::bounded(1);
+                std::thread::spawn(move || {
+                    if let Ok(conn) = db::open(&db_path) {
+                        load_turns(&conn);
+                    }
+                    tx.send_blocking(decode_ready(&entry, 0, long))
+                });
+                EarlyFile::Picture(rx)
+            }
+            Kind::Book => {
+                let (tell_outside, outside) = async_channel::bounded(1);
+                let (tell_pages, pages) = async_channel::bounded(1);
+                let (tell_first, first) = async_channel::bounded(1);
+                let known = std::thread::spawn(move || {
+                    // Not made here if there is none: that takes a while.
+                    let conn = db_path.exists().then(|| db::open(&db_path).ok()).flatten();
+                    let held = |c: &rusqlite::Connection| {
+                        db::sources(c).map_or(true, |v| v.iter().any(|s| entry.path.starts_with(&s.path)))
+                    };
+                    let _ = tell_outside.send_blocking(!conn.as_ref().is_some_and(held));
+                    if let Some(conn) = &conn {
+                        load_turns(conn);
+                    }
+                    entry
+                });
+                let book = path.clone();
+                std::thread::spawn(move || {
+                    let list = crate::book::pages(&book);
+                    let page = list.as_ref().ok().and_then(|v| v.first().cloned());
+                    // Has a solid 7z unpacked from its first page on.
+                    if let Ok(list) = &list {
+                        crate::book::wide_pages(&book, list, 1);
+                    }
+                    let _ = tell_pages.send_blocking(list);
+                    let (Some(page), Ok(entry)) = (page, known.join()) else { return };
+                    let page = crate::book::page_entry(&entry, &page);
+                    let ready = decode::decode_pages(std::slice::from_ref(&page), true, long, false);
+                    let _ = tell_first.send_blocking((page.path, ready));
+                });
+                let first = EarlyPage { book: path.clone(), rx: first };
+                EarlyFile::Book(EarlyBook { outside, pages, first })
+            }
+            Kind::Video => return None,
+        };
+        Some(Self { path, what })
+    }
+
+    /// Whether the pane can show it before the library is read. None: at
+    /// once. A book's answer takes a look at the database.
+    pub(crate) fn outside(&self) -> Option<async_channel::Receiver<bool>> {
+        match &self.what {
+            EarlyFile::Picture(_) => None,
+            EarlyFile::Book(book) => Some(book.outside.clone()),
+        }
+    }
+}
+
+impl EarlyPage {
+    /// The page, if it is the one of `view`, which shows it alone and
+    /// uncropped at `long` or less.
+    pub(crate) async fn take(self, view: &[crate::media::Entry], long: u32, crop: bool) -> Option<Ready> {
+        let [page] = view else { return None };
+        if crop || !page.path.starts_with(&self.book) {
+            return None;
+        }
+        let (path, ready) = self.rx.recv().await.ok()?;
+        ready.ok().filter(|r| path == page.path && r.long >= long)
     }
 }
 
@@ -222,17 +305,29 @@ impl Rosier {
         }
         if !self.open_book(ix, entry_ix) {
             let path = entry.path.clone();
+            let upto = self.sizes_to_open(ix, entry_ix);
+            let early = match self.early.take_if(|e| e.path == entry.path).map(|e| e.what) {
+                Some(EarlyFile::Book(book)) => {
+                    self.early_page = Some(book.first);
+                    Some(book.pages)
+                }
+                _ => None,
+            };
             #[cfg(test)]
             let gate = self.test_gates.get("book").cloned();
             cx.spawn(async move |this, cx| {
                 let work_path = path.clone();
-                // The pages' sizes too, before the book is shown: pairs
+                // The sizes that decide which pages show first, too: pairs
                 // made again once they came would move the page on screen.
                 let res = cx
                     .background_executor()
                     .spawn(async move {
-                        crate::book::pages(&work_path).map(|pages| {
-                            let (wide, unread) = crate::book::wide_pages(&work_path, &pages);
+                        let listed = match early {
+                            Some(rx) => rx.recv().await.ok(),
+                            None => None,
+                        };
+                        listed.unwrap_or_else(|| crate::book::pages(&work_path)).map(|pages| {
+                            let (wide, unread) = crate::book::wide_pages(&work_path, &pages, upto);
                             (pages, wide, unread)
                         })
                     })
@@ -289,7 +384,10 @@ impl Rosier {
             Kind::Book => pane.error = Some(cannot_open(&entry.path)),
             Kind::Image => {
                 let long = view_long(pane);
-                let early = self.early.take().filter(|e| e.path == entry.path);
+                let early = match self.early.take().filter(|e| e.path == entry.path).map(|e| e.what) {
+                    Some(EarlyFile::Picture(rx)) => Some(rx),
+                    _ => None,
+                };
                 if let Some(r) = pane.take_ready(entry_ix, long) {
                     self.show_ready(ix, r, cx);
                     self.prefetch(ix, cx);
@@ -297,12 +395,11 @@ impl Rosier {
                     let path = entry.path.clone();
                     cx.spawn(async move |this, cx| {
                         let res = match early {
-                            Some(e) => {
-                                e.rx.recv()
-                                    .await
-                                    .unwrap_or_else(|e| Err(e.into()))
-                                    .map(|r| Ready { entry: entry_ix, ..r })
-                            }
+                            Some(rx) => rx
+                                .recv()
+                                .await
+                                .unwrap_or_else(|e| Err(e.into()))
+                                .map(|r| Ready { entry: entry_ix, ..r }),
                             None => {
                                 cx.background_executor()
                                     .spawn(async move { decode_ready(&entry, entry_ix, long) })

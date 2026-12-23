@@ -198,8 +198,8 @@ fn lock(a: &Shared) -> Result<std::sync::MutexGuard<'_, Archive>> {
 /// Waits for `name` of a solid 7z to be decoded, leaving the archive to those
 /// who read other pages meanwhile. Any other archive's needs no wait. An
 /// error shows when it is read.
-fn wait_decoded(a: &Shared, name: &str) {
-    let wait = lock(a).ok().and_then(|mut a| a.decode_solid(name).ok().flatten());
+fn wait_decoded(a: &Shared, name: &str, read_on: bool) {
+    let wait = lock(a).ok().and_then(|mut a| a.decode_solid(name, read_on).ok().flatten());
     if let Some(wait) = wait {
         wait.wait();
     }
@@ -302,9 +302,10 @@ pub fn split_wide(pages: &[String], wide: &[bool], rtl: bool) -> (Vec<String>, V
 /// Read for about 1.5 s at most, so a large RAR or 7z opens without a
 /// wait: the pages past that are taken as not wide, and the second value
 /// is the first of them (None: every page was read). `wide_pages_rest`
-/// reads them.
-pub fn wide_pages(path: &Path, pages: &[String]) -> (Vec<bool>, Option<usize>) {
-    let read = |_: usize| true;
+/// reads them. Pages from `upto` on are left to it too: a book opened at its
+/// start shows its first page without waiting for the sizes of the others.
+pub fn wide_pages(path: &Path, pages: &[String], upto: usize) -> (Vec<bool>, Option<usize>) {
+    let read = move |k: usize| k < upto;
     crate::decoder::guard(path, || Ok(wide_pages_inner(path, pages, Some(WIDE_BUDGET), &[], &read)))
         .unwrap_or_else(|_| (vec![false; pages.len()], None))
 }
@@ -410,7 +411,7 @@ fn wide_pages_inner(
             None => outer.clone(),
         };
         let member = inner.as_ref().map_or(name.as_str(), |(_, _, page)| page);
-        wait_decoded(&a, member);
+        wait_decoded(&a, member, true);
         let Ok(mut a) = lock(&a) else {
             wide.push(false);
             continue;
@@ -511,12 +512,12 @@ fn read_page_inner(path: &Path, name: &str, size: PageSize) -> Result<Picture> {
         if is_book(Path::new(inner))
             && let Ok(a) = open(path, Some(inner))
         {
-            wait_decoded(&a, page);
+            wait_decoded(&a, page, false);
             return lock(&a)?.picture_at(page, PAGE_MAX, size);
         }
     }
     let a = open(path, None)?;
-    wait_decoded(&a, name);
+    wait_decoded(&a, name, false);
     lock(&a)?.picture_at(name, PAGE_MAX, size)
 }
 
@@ -1028,15 +1029,15 @@ pub(crate) mod tests {
         let path = dir.path().join("b.cbz");
         zip_of(&path, &[("1.jpg", &tall), ("2.png", &wide), ("3.jpg", &turned), ("4.jpg", &tall)]);
         let pages = pages(&path).unwrap();
-        assert_eq!(wide_pages(&path, &pages), (vec![false, true, false, false], None));
+        assert_eq!(wide_pages(&path, &pages, usize::MAX), (vec![false, true, false, false], None));
         // A PDF's pages from their boxes, nothing drawn.
         let pdf = dir.path().join("b.pdf");
         pdf_sized(&pdf, 2, (200, 100));
-        assert_eq!(wide_pages(&pdf, &pages_of(&pdf)), (vec![true, true], None));
+        assert_eq!(wide_pages(&pdf, &pages_of(&pdf), usize::MAX), (vec![true, true], None));
         // Inside a RAR, read whole.
         let rar = dir.path().join("b.cbr");
         rar_of(&rar, &[("1.png", &wide), ("2.jpg", &tall)]);
-        assert_eq!(wide_pages(&rar, &pages_of(&rar)), (vec![true, false], None));
+        assert_eq!(wide_pages(&rar, &pages_of(&rar), usize::MAX), (vec![true, false], None));
         // A size past the first 256 KiB (big APP segments before it): the
         // whole page is read.
         let mut padded = picture(80, 40, image::ImageFormat::Jpeg);
@@ -1052,7 +1053,7 @@ pub(crate) mod tests {
         let inner = std::fs::read(&inner).unwrap();
         let mixed = dir.path().join("m.cbz");
         zip_of(&mixed, &[("1.jpg", &padded), ("2.pdf", &inner), ("3.jpg", &tall)]);
-        assert_eq!(wide_pages(&mixed, &pages_of(&mixed)), (vec![true, true, false], None));
+        assert_eq!(wide_pages(&mixed, &pages_of(&mixed), usize::MAX), (vec![true, true, false], None));
         // The rest read after the first page: the same; told to stop, none.
         let pages = pages_of(&mixed);
         assert_eq!(wide_pages_rest(&mixed, &pages, &[true], &|| true), Some(vec![true, true, false]));
@@ -1176,15 +1177,15 @@ pub(crate) mod tests {
         // Held, as the tests beside this one open other books.
         hold(&path, || {
             BLOCK_PASSES.set(0);
-            let (wide, unread) = wide_pages(&path, &list);
+            let (wide, unread) = wide_pages(&path, &list, usize::MAX);
             assert_eq!((BLOCK_PASSES.get(), unread), (1, Some(5)));
             let wide = wide_pages_rest(&path, &list, &wide[..5], &|| true).unwrap();
             assert_eq!(wide.iter().position(|&w| w), Some(19));
-            assert_eq!(BLOCK_PASSES.get(), 2, "the rest in one go");
+            assert_eq!(BLOCK_PASSES.get(), 1, "all in one go");
         });
-        // A small one is read whole at once, so its pairs do not move later.
+        // A small one is read whole when all its sizes are asked for.
         let (small, path) = solid_book("solid-small", 20, 20 << 10);
-        assert_eq!(wide_pages(&path, &pages(&path).unwrap()).1, None);
+        assert_eq!(wide_pages(&path, &pages(&path).unwrap(), usize::MAX).1, None);
         std::fs::remove_dir_all(dir).unwrap();
         std::fs::remove_dir_all(small).unwrap();
     }
@@ -1197,23 +1198,15 @@ pub(crate) mod tests {
         let (dir, path) = solid_book("solid-waits", 20, 200 << 10);
         let list = pages(&path).unwrap();
         hold(&path, || {
-            let (wide, unread) = wide_pages(&path, &list);
-            assert_eq!(unread, Some(5));
+            // The decoder is held after the first page: opening the book
+            // must not wait for the second.
             let (go, held) = std::sync::mpsc::channel();
-            let (reading, started) = std::sync::mpsc::channel();
+            crate::archive::PAUSE.set(Some(held));
+            let (wide, unread) = wide_pages(&path, &list, 1);
+            assert_eq!(unread, Some(1));
             std::thread::scope(|s| {
-                let rest = s.spawn(|| {
-                    crate::archive::PAUSE.set(Some(held));
-                    let on = || reading.send(()).is_ok();
-                    wide_pages_rest(&path, &list, &wide[..5], &on)
-                });
-                // Asked for the second page it reads, so past the first one
-                // decoded, after which the decoder is held.
-                started.recv().unwrap();
-                started.recv().unwrap();
-                for name in [&list[0], &list[4], &list[5]] {
-                    assert!(read_page(&path, name, PageSize::Viewer).is_ok(), "{name}");
-                }
+                let rest = s.spawn(|| wide_pages_rest(&path, &list, &wide[..1], &|| true));
+                assert!(read_page(&path, &list[0], PageSize::Viewer).is_ok());
                 assert!(!rest.is_finished());
                 go.send(()).unwrap();
                 assert_eq!(rest.join().unwrap().unwrap().iter().position(|&w| w), Some(19));
@@ -1230,7 +1223,7 @@ pub(crate) mod tests {
         let (dir, path) = solid_book("solid-huge", 20, 500 << 10);
         let list = pages(&path).unwrap();
         BLOCK_PASSES.set(0);
-        let (wide, unread) = wide_pages(&path, &list);
+        let (wide, unread) = wide_pages(&path, &list, usize::MAX);
         assert_eq!((BLOCK_PASSES.get(), unread), (1, Some(1)));
         let wide = wide_pages_rest(&path, &list, &wide[..1], &|| true).unwrap();
         assert_eq!(wide.iter().position(|&w| w), Some(19));
