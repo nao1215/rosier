@@ -303,9 +303,12 @@ pub struct Pane {
 #[derive(Clone)]
 pub struct BackAt {
     pub path: PathBuf,
-    /// The page, in the book's own numbers (see `Pane::page_orig`), or the
-    /// second.
+    /// The page, in the book's own numbers (see `Pane::page_orig`) and a
+    /// half more for the second half of a wide one, or the second.
     pub at: f64,
+    /// The video's A-B loop, and its audio and subtitle track if known.
+    pub ab: Option<(f64, f64)>,
+    pub tracks: Option<[Option<i64>; 2]>,
     pub scroll: f32,
     pub end_seen: bool,
 }
@@ -545,7 +548,11 @@ impl Pane {
     /// Its images are taken first (see `take_images`).
     pub fn put_away(&mut self, path: Option<PathBuf>) {
         let at = match (&self.book, &self.video) {
-            (Some(_), _) if self.resumed => Some(self.orig_page(self.page) as f64),
+            (Some(_), _) if self.resumed => {
+                let orig = self.orig_page(self.page);
+                let second = self.page > 0 && self.orig_page(self.page - 1) == orig;
+                Some(orig as f64 + if second { 0.5 } else { 0.0 })
+            }
             (Some(_), _) => None,
             (_, Some(v)) => {
                 let (at, length, _) = v.status();
@@ -561,7 +568,15 @@ impl Pane {
         };
         // Without one it is still opening, and goes where it was to go.
         if let (Some(path), Some(at)) = (path, at) {
-            self.back_at = Some(BackAt { path, at, scroll: self.scroll, end_seen: self.end_seen });
+            let picked = |kind| self.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
+            let tracks = [crate::mpv::TrackKind::Audio, crate::mpv::TrackKind::Sub].map(picked);
+            // Until it is back there, those it was to come back with: mpv
+            // names the tracks before it picks them.
+            let tracks = match &self.back_at {
+                Some(back) => back.tracks,
+                None => (self.video.is_some() && !self.tracks.is_empty()).then_some(tracks),
+            };
+            self.back_at = Some(BackAt { path, at, ab: self.ab, tracks, scroll: self.scroll, end_seen: self.end_seen });
         }
         self.video = None;
         self.video_of = None;
@@ -583,6 +598,12 @@ impl Pane {
         self.drag = None;
         self.turning = None;
         self.invalidate();
+    }
+
+    /// Another file is in the place of the one put away.
+    pub fn forget_place(&mut self) {
+        self.back_at = None;
+        (self.page, self.scroll, self.resumed, self.end_seen) = (0, 0.0, false, false);
     }
 
     /// Goes through `items`, a list made anew, in the order they were in
@@ -695,6 +716,13 @@ impl Pane {
             return orig;
         }
         self.page_orig.iter().position(|&o| o >= orig).unwrap_or(self.page_orig.len().saturating_sub(1))
+    }
+
+    /// The page on screen for `at`, a place noted in a book (see `BackAt`).
+    pub fn page_back_at(&self, at: f64) -> usize {
+        let page = self.shown_page(at as usize);
+        let second = at.fract() > 0.0 && self.page_orig.get(page + 1).is_some_and(|&o| o == at as usize);
+        page + usize::from(second)
     }
 
     /// How many pages the book itself has.

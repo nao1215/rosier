@@ -352,6 +352,14 @@ impl Rosier {
                         // own comes on the next tick, once mpv knows it.
                         pane.full = (0, 0);
                         video.set_paused(pane.paused || hidden);
+                        if let Some(back) = &pane.back_at {
+                            pane.ab = back.ab;
+                            video.set_ab(pane.ab);
+                            if let Some([audio, sub]) = back.tracks {
+                                video.set_track(crate::mpv::TrackKind::Audio, audio);
+                                video.set_track(crate::mpv::TrackKind::Sub, sub);
+                            }
+                        }
                         // A VR video named as such opens looked around in.
                         pane.sphere = crate::sphere::detect(&entry.path, true);
                         if let Some(degrees) = crate::sphere::bare_number(&entry.path) {
@@ -1898,7 +1906,7 @@ impl Rosier {
             // where reading stopped last time.
             if !p.resumed {
                 if let Some(back) = p.back_at.take() {
-                    p.page = p.shown_page(back.at as usize);
+                    p.page = p.page_back_at(back.at);
                     p.scroll = back.scroll;
                     p.end_seen = back.end_seen;
                 } else if p.page == 0

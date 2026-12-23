@@ -83,8 +83,7 @@ fn pairs(still: &Path, mov: &Path) -> bool {
         return pairs;
     }
     let Some(ids) = identifiers(mov) else { return false };
-    // One whose identifier is in a form not known pairs by its name.
-    let pairs = ids.is_some_and(|ids| ids.is_empty() || still_has(still, &ids));
+    let pairs = !ids.is_empty() && still_has(still, &ids);
     seen().get_or_insert_default().insert(files, (now, pairs));
     pairs
 }
@@ -111,9 +110,8 @@ fn uuids(data: &[u8]) -> Vec<Vec<u8>> {
 std::thread_local! { static READ_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 /// The identifiers in the metadata at the start or end of the MOV at
-/// `path`, if it is a Live Photo's (`Some(None)`: it is not). None if it
-/// could not be read.
-fn identifiers(path: &Path) -> Option<Option<Vec<Vec<u8>>>> {
+/// `path`, none if it is not a Live Photo's. None if it could not be read.
+fn identifiers(path: &Path) -> Option<Vec<Vec<u8>>> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     const KEY: &[u8] = b"com.apple.quicktime.content.identifier";
     const SPAN: u64 = 1 << 20;
@@ -127,7 +125,7 @@ fn identifiers(path: &Path) -> Option<Option<Vec<Vec<u8>>>> {
     let after_key = |data: &[u8]| find_bytes(data, KEY).map(|at| uuids(&data[at..]));
     let found = after_key(&head);
     if len <= SPAN || found.as_ref().is_some_and(|ids| !ids.is_empty()) {
-        return Some(found);
+        return Some(found.unwrap_or_default());
     }
     // From a little before the end of the head when the two meet, for a key
     // written across it.
@@ -136,7 +134,7 @@ fn identifiers(path: &Path) -> Option<Option<Vec<Vec<u8>>>> {
     f.seek(SeekFrom::Start(from)).ok()?;
     f.read_to_end(&mut tail).ok()?;
     // A key near the end of the head has its value in what follows.
-    Some(if found.is_some() { Some(uuids(&tail)) } else { after_key(&tail) })
+    Some(if found.is_some() { uuids(&tail) } else { after_key(&tail).unwrap_or_default() })
 }
 
 /// Whether a still at `path` stands beside a `.mov` of the same name, so the
@@ -251,6 +249,8 @@ pub(crate) mod tests {
         out
     }
 
+    const ID: &str = "1B6E2C5A-7A0B-4F0E-9D1C-0A1B2C3D4E5F";
+
     fn fake_mp4() -> Vec<u8> {
         let mut v = 24u32.to_be_bytes().to_vec();
         v.extend_from_slice(b"ftypmp42");
@@ -295,6 +295,8 @@ pub(crate) mod tests {
         // still.
         let mut live = mp4.clone();
         live.extend_from_slice(b"com.apple.quicktime.content.identifier");
+        live.extend_from_slice(ID.as_bytes());
+        std::fs::write(&still, live_still(ID)).unwrap();
         std::fs::write(dir.join("IMG_0001.MOV"), &live).unwrap();
         assert_eq!(find(&still), Some(Clip::File(dir.join("IMG_0001.MOV"))));
         assert!(is_live_video(&dir.join("IMG_0001.MOV")));
@@ -323,11 +325,11 @@ pub(crate) mod tests {
     fn a_live_photos_mov_is_read_whole_and_once() {
         let dir = std::env::temp_dir().join(format!("rosier-live-once-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        image::RgbImage::new(4, 4).save_with_format(dir.join("a.jpg"), image::ImageFormat::Jpeg).unwrap();
+        std::fs::write(dir.join("a.jpg"), live_still(ID)).unwrap();
         let mov = dir.join("a.mov");
-        let key = b"com.apple.quicktime.content.identifier";
+        let key = [b"com.apple.quicktime.content.identifier", ID.as_bytes()].concat();
         let mut data = vec![0u8; (1 << 20) + 200];
-        data[(1 << 20) - 10..][..key.len()].copy_from_slice(key);
+        data[(1 << 20) - 10..][..key.len()].copy_from_slice(&key);
         std::fs::write(&mov, &data).unwrap();
         READ_HERE.set(0);
         assert!(is_live_video(&mov));

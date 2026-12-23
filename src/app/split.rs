@@ -12,7 +12,11 @@ use crate::pane::Pane;
 use crate::render_images::drop_images;
 
 /// A pane taken away, with its pictures and its video closed.
-pub(crate) struct SetAside(Pane);
+pub(crate) struct SetAside {
+    pane: Pane,
+    /// Its file went, and it is on the next one, which it never showed.
+    moved_on: bool,
+}
 
 impl SetAside {
     /// None for an empty pane. Its images are taken already.
@@ -20,12 +24,12 @@ impl SetAside {
         p.source.as_ref()?;
         let path = p.current().and_then(|i| lib.path(i)).map(|path| path.to_path_buf());
         p.put_away(path);
-        Some(Self(p))
+        Some(Self { pane: p, moved_on: false })
     }
 
     /// The folder it goes through, or None for the favorites.
     pub(super) fn folder(&self) -> Option<&Path> {
-        match &self.0.source {
+        match &self.pane.source {
             Some(PaneSource::Folder(dir)) => Some(dir),
             _ => None,
         }
@@ -33,33 +37,38 @@ impl SetAside {
 
     /// The library changed from `old`: the same files, where they are now.
     pub(super) fn follow(&mut self, lib: &Library, old: &[Entry]) {
-        let p = &mut self.0;
+        let p = &mut self.pane;
         let moved = |v: &[usize]| -> Vec<usize> { v.iter().filter_map(|&i| lib.moved(old, i)).collect() };
-        let on = p.current().and_then(|i| lib.moved(old, i));
+        let was = p.current();
+        let on = was.and_then(|i| lib.moved(old, i));
         // Gone: the next file still there takes its place.
-        let next = moved(&p.items[..p.pos.min(p.items.len())]).len();
+        let next = p.items.iter().skip(p.pos).find_map(|&i| lib.moved(old, i));
         p.items = moved(&p.items);
         p.unshuffled = p.unshuffled.as_deref().map(moved);
-        p.pos = on.and_then(|on| p.items.iter().position(|&i| i == on)).unwrap_or(next);
-        p.pos = p.pos.min(p.items.len().saturating_sub(1));
+        let last = p.items.len().saturating_sub(1);
+        p.pos = next.and_then(|on| p.items.iter().position(|&i| i == on)).unwrap_or(last);
+        self.moved_on |= was.is_some() && on.is_none();
+        // Written over, it is another video or book.
+        let on = on.filter(|&k| was.is_some_and(|i| lib.entries[k].same_version(&old[i])));
         p.forget_shuffle_history();
         p.upcoming_reset();
         match (&mut p.back_at, on.and_then(|i| lib.path(i))) {
             // Renamed in case only, it is the same file still.
             (Some(back), Some(path)) => back.path = path.to_path_buf(),
             (None, Some(_)) => {}
-            // The place in the file gone is not one in the next.
+            // The place in the file gone or written over is not one in what
+            // is there now.
             (_, None) => {
-                p.back_at = None;
-                (p.page, p.scroll, p.resumed, p.end_seen) = (0, 0.0, false, false);
+                p.forget_place();
             }
         }
     }
 
     /// The pane again, on its file or on what took that one's place. With no
-    /// file left it is empty but for the settings.
-    fn come_back(self, lib: &Library) -> Pane {
-        let mut p = self.0;
+    /// file left it is empty but for the settings. A file it did not show
+    /// before is opened in the mode it is now (`private`).
+    fn come_back(self, lib: &Library, private: bool) -> Pane {
+        let mut p = self.pane;
         let on = p.current();
         let favorites = p.source == Some(PaneSource::Favorites);
         if p.listed && favorites {
@@ -85,7 +94,25 @@ impl SetAside {
             return empty;
         }
         p.pos = on.and_then(|on| p.items.iter().position(|&i| i == on)).unwrap_or(p.pos.min(p.items.len() - 1));
+        if p.current() != on {
+            // Taken out of the favorites: the next one has its own place.
+            p.forget_place();
+        }
+        if self.moved_on || p.current() != on {
+            p.opened_private = private;
+        }
         p
+    }
+
+    /// File `i` was made a favorite: it comes last, as in a pane on screen.
+    pub(super) fn made_favorite(&mut self, i: usize) {
+        let p = &mut self.pane;
+        if p.listed && p.source == Some(PaneSource::Favorites) && !p.items.contains(&i) {
+            p.items.push(i);
+            if let Some(order) = &mut p.unshuffled {
+                order.push(i);
+            }
+        }
     }
 }
 
@@ -133,8 +160,10 @@ impl Rosier {
         if self.open_when_found.as_ref().is_some_and(|(_, ix)| *ix >= n) {
             self.open_when_found = None;
         }
-        if n < self.panes.len() {
-            // Where their videos and books are, for Continue watching.
+        if n < self.panes.len() && (self.screen == Screen::Split || self.pip.is_some()) {
+            // Where their videos and books are, for Continue watching. From
+            // the library they were saved on the way out (see
+            // `save_video_places`).
             self.note_video_places();
         }
         for mut p in self.panes.split_off(n.min(self.panes.len())) {
@@ -183,7 +212,8 @@ impl Rosier {
         for (place, slot) in slots.into_iter().enumerate() {
             let p = slot.unwrap_or_else(|| {
                 let aside = self.set_aside.remove(&place);
-                let mut p = aside.map_or_else(|| Pane::at_place(place), |aside| aside.come_back(&self.lib));
+                let mut p =
+                    aside.map_or_else(|| Pane::at_place(place), |aside| aside.come_back(&self.lib, self.private));
                 // In sync, a new pane starts with what the others share.
                 if let Some(settings) = self.settings_shared.filter(|_| self.sync_settings) {
                     p.take_settings(settings);
