@@ -29,6 +29,7 @@ pub struct Session {
     pub fade: bool,
     /// Zooming or panning one pane does the same in the others.
     pub sync_view: bool,
+    pub sync_settings: bool,
     /// Book pages are shown without their margins.
     pub crop_margins: bool,
     /// Wide book pages are shown as their two halves.
@@ -136,6 +137,9 @@ impl Session {
         if self.sync_view {
             put("sync-view", "1");
         }
+        if self.sync_settings {
+            put("sync-settings", "1");
+        }
         if self.crop_margins {
             put("crop-margins", "1");
         }
@@ -224,6 +228,7 @@ impl Session {
                 ("sidebar-width", v) => s.sidebar_w = v.parse().unwrap_or(s.sidebar_w),
                 ("fade", v) => s.fade = v == "1",
                 ("sync-view", v) => s.sync_view = v == "1",
+                ("sync-settings", v) => s.sync_settings = v == "1",
                 ("crop-margins", v) => s.crop_margins = v == "1",
                 ("split-wide", v) => s.split_wide = v == "1",
                 ("split", v) => s.split = v.parse().ok().filter(|n| [1, 2, 4].contains(n)).unwrap_or(s.split),
@@ -335,6 +340,7 @@ mod tests {
             sidebar_w: 240.0,
             fade: true,
             sync_view: false,
+            sync_settings: false,
             crop_margins: false,
             split_wide: false,
             split: 1,
@@ -391,6 +397,7 @@ mod tests {
             sidebar_w: 320.0,
             fade: false,
             sync_view: true,
+            sync_settings: true,
             crop_margins: true,
             split_wide: true,
             split: 2,

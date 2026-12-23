@@ -487,6 +487,26 @@ impl Pane {
         self.speed = preferences.speed;
     }
 
+    /// The settings panes share while they are in sync. Which panes are heard
+    /// stays their own: four videos would sound at once.
+    pub fn shared_settings(&self) -> PanePreferences {
+        PanePreferences { muted: false, ..self.preferences() }
+    }
+
+    /// Takes the settings of another pane, for the video on screen too.
+    pub fn take_settings(&mut self, from: PanePreferences) {
+        let slides = self.interval != from.interval;
+        self.restore_preferences(PanePreferences { muted: self.muted, ..from });
+        if slides {
+            self.shown_at = Instant::now();
+        }
+        if let Some(v) = &self.video {
+            v.set_volume(self.volume);
+            v.set_speed(self.speed);
+            v.set_looping(self.repeat_one);
+        }
+    }
+
     /// Begins loading the selected item without changing the queue or book page.
     /// Returns uploaded images that the caller must release.
     pub fn begin_item(&mut self, video_next: bool) -> Vec<Arc<RenderImage>> {

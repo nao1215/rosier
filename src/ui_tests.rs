@@ -4662,6 +4662,66 @@ fn the_magnifier_waits_for_the_next_picture(cx: &mut TestAppContext) {
     assert!(h.loupe_done(), "back with the picture");
 }
 
+/// The picture-in-picture window closes with the key that opened it and
+/// with Esc, pressed in it (#319).
+#[gpui::test]
+fn p_and_esc_close_picture_in_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    for key in ["p", "escape"] {
+        h.update(|r, cx| r.toggle_pip(cx));
+        let handle = h.wait_for(|r| r.pip).expect("it opens");
+        let mut pip = VisualTestContext::from_window(handle.into(), cx);
+        pip.run_until_parked();
+        pip.simulate_keystrokes("space right");
+        assert!(h.read(|r| r.pip.is_some()), "its other keys keep it open");
+        pip.simulate_keystrokes(key);
+        h.settle();
+        assert!(h.wait_for(|r| r.pip.is_none().then_some(())).is_some(), "{key} closes it");
+    }
+}
+
+/// With the settings in sync, what is set for one pane goes to every pane,
+/// a new one included, and stops when the sync is off. Which panes are heard
+/// stays their own.
+#[gpui::test]
+fn settings_in_sync_go_to_every_pane(cx: &mut TestAppContext) {
+    use crate::pane::Fit;
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter 2");
+    h.update(|r, cx| {
+        let i = r.panes[0].current().unwrap();
+        r.play_in_pane(1, i, cx);
+        r.set_focus(0);
+        r.set_fit(0, Fit::Cover, cx);
+    });
+    let fits = |h: &mut Harness| h.read(|r| r.panes.iter().map(|p| p.fit).collect::<Vec<_>>());
+    assert_eq!(fits(&mut h), [Fit::Cover, Fit::Contain], "each its own at first");
+    h.keys("e");
+    assert_eq!(fits(&mut h), [Fit::Cover, Fit::Cover], "the chosen pane's");
+    // Set in either pane, with a key or from a menu.
+    h.keys("= =");
+    h.update(|r, cx| r.set_fit(1, Fit::Actual, cx));
+    h.keys("m r");
+    h.read(|r| {
+        assert!(r.panes.iter().all(|p| p.fit == Fit::Actual));
+        assert!(r.panes.iter().all(|p| p.interval == r.panes[0].interval));
+        assert!(r.panes[0].interval > crate::pane::Pane::empty().interval);
+        assert!(r.panes.iter().all(|p| p.mode(false) == r.panes[0].mode(false)));
+        assert_ne!(r.panes[0].mode(false), crate::pane::Pane::empty().mode(false));
+        assert_eq!(r.panes.iter().map(|p| p.muted).collect::<Vec<_>>(), [true, false], "sound is each pane's");
+    });
+    // The empty panes of a larger layout take them, not give theirs.
+    h.keys("4");
+    assert_eq!(fits(&mut h), [Fit::Actual; 4]);
+    assert!(h.read(|r| r.session().sync_settings), "kept with the session");
+    h.update(|r, _| r.set_focus(0));
+    h.keys("e");
+    h.update(|r, cx| r.set_fit(0, Fit::Cover, cx));
+    assert_eq!(fits(&mut h)[..2], [Fit::Cover, Fit::Actual], "off again");
+}
+
 /// X does the same for as long as it is down. A page turned meanwhile shows
 /// in it, and leaving the viewer takes it away.
 #[gpui::test]

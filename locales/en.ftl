@@ -89,6 +89,9 @@ pane-reason-permission = No permission to read it.
 pane-reason-format = Its contents could not be read: a damaged file, or a format rosier does not read.
 pane-reason-mpv = Videos are played by libmpv, which was not found on this system.
 pane-secs = { $n }s
+layout-syncsettings = Sync settings
+note-syncsettings = Settings in sync
+note-syncsettings-off = Settings no longer in sync
 
 status-thumbs = Making thumbnails ({ $n })
 status-private = Private mode
@@ -148,6 +151,7 @@ help-mute = Mute or unmute this pane
 help-interval = Slideshow interval
 help-nextpane = Next pane
 help-syncview = Zoom and pan all panes together
+help-syncsettings = Sync settings between panes
 help-shuffle = Shuffle
 help-in-order = In order, stopping after the last
 help-order = Loop (after the last, the first)

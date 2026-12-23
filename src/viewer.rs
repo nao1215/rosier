@@ -804,6 +804,61 @@ impl Rosier {
         cx.notify();
     }
 
+    /// "Sync settings" in the layout menu, or E: what is set for one pane
+    /// goes to all of them. Turned on, they take the chosen pane's.
+    pub(crate) fn toggle_sync_settings(&mut self, cx: &mut Context<Self>) {
+        self.sync_settings = !self.sync_settings;
+        self.settings_shared = None;
+        let on = self.sync_settings;
+        if self.panes.get(self.focused).is_some_and(|p| p.source.is_some()) {
+            let text = i18n::t(if on { "note.syncsettings" } else { "note.syncsettings-off" });
+            self.note_key(self.focused, text.to_string(), cx);
+        }
+        if on {
+            self.share_settings(cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether a pane was set apart from the others since the settings were
+    /// last shared.
+    pub(crate) fn settings_differ(&self) -> bool {
+        self.sync_settings
+            && self.panes.len() > 1
+            && self.panes.iter().any(|p| Some(p.shared_settings()) != self.settings_shared)
+    }
+
+    /// With the settings in sync, gives those of the pane just set to the
+    /// others. The chosen pane is asked first, as it is the one set by hand.
+    pub(crate) fn share_settings(&mut self, cx: &mut Context<Self>) {
+        if !self.settings_differ() {
+            return;
+        }
+        let set = |p: &crate::pane::Pane| Some(p.shared_settings()) != self.settings_shared;
+        let focused = self.focused;
+        let from = if set(&self.panes[focused]) { focused } else { self.panes.iter().position(set).unwrap_or(focused) };
+        let settings = self.panes[from].shared_settings();
+        self.settings_shared = Some(settings);
+        for ix in (0..self.panes.len()).filter(|&ix| ix != from) {
+            let p = &mut self.panes[ix];
+            let before = p.shared_settings();
+            if before == settings {
+                continue;
+            }
+            p.take_settings(settings);
+            let filled = p.current().is_some();
+            // Pages side by side come in the new order (see
+            // `cycle_play_order`).
+            if filled && before.shuffle != settings.shuffle && p.layout.is_some() && p.book.is_none() {
+                self.load_current(ix, cx);
+            }
+            if before.fit != settings.fit {
+                self.set_fit(ix, settings.fit, cx);
+            }
+        }
+        cx.notify();
+    }
+
     /// Y: zooming or panning one pane does the same in the others.
     pub(crate) fn toggle_sync_view(&mut self, cx: &mut Context<Self>) {
         self.sync_view = !self.sync_view;

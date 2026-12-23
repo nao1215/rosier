@@ -130,8 +130,10 @@ impl Rosier {
         }
         // Keys that turn something on and off act once for each press. Held
         // down they repeat, and flipped it back and forth.
-        const TOGGLES: [&str; 20] =
-            ["f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a", "x"];
+        const TOGGLES: [&str; 21] = [
+            "f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a", "x",
+            "e",
+        ];
         if ev.is_held && TOGGLES.contains(&key) {
             return;
         }
@@ -312,6 +314,7 @@ impl Rosier {
             (Screen::Split, "i") => self.toggle_info(cx),
             (Screen::Split, "o") if !mods.modified() => self.toggle_clipping(cx),
             (Screen::Split, "y") => self.toggle_sync_view(cx),
+            (Screen::Split, "e") if !mods.modified() => self.toggle_sync_settings(cx),
             // The magnifier, up until X is let go.
             (Screen::Split, "x") if !mods.modified() => self.loupe_at(window.mouse_position(), HeldBy::Key, cx),
             (Screen::Split, "v") if !mods.modified() => self.cycle_sphere(self.focused, cx),

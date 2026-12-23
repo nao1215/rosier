@@ -90,6 +90,9 @@ pane-reason-permission = Нет прав на чтение.
 pane-reason-format = Не удалось прочитать содержимое: файл повреждён или в формате, который rosier не читает.
 pane-reason-mpv = Видео воспроизводит libmpv, а он не найден в этой системе.
 pane-secs = { $n } с
+layout-syncsettings = Общие настройки
+note-syncsettings = Настройки общие
+note-syncsettings-off = Настройки раздельные
 
 status-thumbs = Создание миниатюр ({ $n })
 status-private = Приватный режим
@@ -149,6 +152,7 @@ help-mute = Выключить или включить звук этой пан�
 help-interval = Интервал слайд-шоу
 help-nextpane = Следующая панель
 help-syncview = Масштаб и сдвиг во всех панелях вместе
+help-syncsettings = Общие настройки для панелей
 help-shuffle = Случайный порядок
 help-in-order = По порядку, с остановкой после последнего
 help-order = По кругу (после последнего — первый)
