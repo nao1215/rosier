@@ -372,17 +372,21 @@ impl Rosier {
     }
 
     /// Runs `change` on the database in the background, then reloads.
-    pub(super) fn change_db(
+    pub(super) fn change_db<T: Send + 'static>(
         &mut self,
-        change: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<()> + Send + 'static,
+        change: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<T> + Send + 'static,
+        done: impl FnOnce(&mut Self, T) + 'static,
         cx: &mut Context<Self>,
     ) {
         let db_path = self.db_path.clone();
         cx.spawn(async move |this, cx| {
             let res = cx.background_executor().spawn(async move { change(&db::open(&db_path)?) }).await;
             let _ = this.update(cx, |this, cx| {
-                if let Err(e) = res {
-                    this.sync_note = Some(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
+                match res {
+                    Ok(told) => done(this, told),
+                    Err(e) => {
+                        this.sync_note = Some(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
+                    }
                 }
                 this.load_library(Vec::new(), cx);
             });
@@ -395,6 +399,6 @@ impl Rosier {
         if hidden && matches!(&self.scope, Scope::Folder(p) if p.starts_with(&path)) {
             self.scope = Scope::All;
         }
-        self.change_db(move |conn| db::set_excluded(conn, &path, hidden), cx);
+        self.change_db(move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);
     }
 }

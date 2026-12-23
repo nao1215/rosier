@@ -15,7 +15,7 @@ the way. Checked:
 What the machine does not tell (a virtual machine has no governor) is null
 in the state and is not held against it. Linux only.
 """
-import ctypes, glob, json, os, subprocess, sys, threading, time
+import ctypes, glob, json, os, subprocess, sys, time
 
 HOT = 75.0
 OTHERS = 0.5
@@ -26,14 +26,23 @@ TICKS = os.sysconf("SC_CLK_TCK")
 
 def read(path):
     try:
-        with open(path) as f:
+        # A process name cut at 15 bytes can end inside a character.
+        with open(path, errors="replace") as f:
             return f.read().strip()
     except OSError:
         return None
 
 
+def busy(proc="/proc"):
+    """CPU seconds the whole machine has used since it started."""
+    user, nice, system, _idle, _iowait, irq, softirq, steal = map(int, read(f"{proc}/stat").split()[1:9])
+    return (user + nice + system + irq + softirq + steal) / TICKS
+
+
 def processes(proc="/proc"):
-    """Every process: pid -> (parent, name, CPU seconds used so far)."""
+    """Every process: (pid, start time) -> (parent's pid, name, CPU seconds it
+    used, CPU seconds its ended children used). The start time tells a process
+    id used again from one whose process took another name."""
     out = {}
     for pid in os.listdir(proc):
         stat = pid.isdigit() and read(f"{proc}/{pid}/stat")
@@ -41,39 +50,75 @@ def processes(proc="/proc"):
             continue
         # The name may hold spaces and brackets of its own.
         head, fields = stat.rsplit(")", 1)
-        fields = fields.split()
-        out[int(pid)] = (int(fields[1]), head.split("(", 1)[1], (int(fields[11]) + int(fields[12])) / TICKS)
+        f = fields.split()
+        out[int(pid), int(f[19])] = (int(f[1]), head.split("(", 1)[1], (int(f[11]) + int(f[12])) / TICKS,
+                                     (int(f[13]) + int(f[14])) / TICKS)
     return out
 
 
-def others(before, after, me):
-    """CPU seconds used between two `processes()` by programs that `me` did
-    not start, the largest first: [(seconds, name)]."""
+def tree(procs, me):
+    """The keys in `procs` of process `me` and all it started."""
+    parents = {pid: parent for (pid, _), (parent, *_) in procs.items()}
 
     def mine(pid):
         seen = set()
-        while pid in after and pid not in seen:
+        while pid in parents and pid not in seen:
             if pid == me:
                 return True
             seen.add(pid)
-            pid = after[pid][0]
+            pid = parents[pid]
         return False
 
-    used = []
-    for pid, (_, name, cpu) in after.items():
-        was = before.get(pid)
-        # A process id used again counts from nothing.
-        spent = cpu - was[2] if was and was[1] == name and was[2] <= cpu else cpu if not was else 0.0
-        if spent > 0 and not mine(pid):
-            used.append((round(spent, 2), name))
-    return sorted(used, reverse=True)
+    return {key for key in procs if mine(key[0])}
+
+
+def own(procs, me):
+    """CPU seconds `me` and all it started have used, those ended counted
+    through the parents that waited for them."""
+    return sum(procs[key][2] + procs[key][3] for key in tree(procs, me))
+
+
+def largest(before, after, me):
+    """The programs `me` did not start that used the most CPU between two
+    `processes()`, to name them."""
+    mine = tree(after, me)
+    used = [(p[2] - before[key][2] if key in before else p[2], p[1]) for key, p in after.items() if key not in mine]
+    return [name for spent, name in sorted(used, reverse=True) if spent > 0]
+
+
+class Load:
+    """The CPU other programs use from here on: what the machine used less
+    what this process and those it started did, so that programs that come
+    and go in between count too."""
+
+    def __init__(self):
+        self.t0, self.busy, self.procs = time.monotonic(), busy(), processes()
+
+    def cpus(self):
+        """Other programs' CPUs so far, and the names of the largest."""
+        took, used, procs = time.monotonic() - self.t0, busy() - self.busy, processes()
+        others = used - (own(procs, os.getpid()) - own(self.procs, os.getpid()))
+        return round(max(0.0, others) / max(took, 0.001), 2), largest(self.procs, procs, os.getpid())[:3]
+
+
+def reap(group, wait=2.0):
+    """Waits for the killed processes of `group` that came to be this
+    process's own (see `require`), so none stays as a zombie."""
+    until = time.monotonic() + wait
+    while time.monotonic() < until:
+        try:
+            if os.waitpid(-group, os.WNOHANG)[0] == 0:
+                time.sleep(0.01)
+        except ChildProcessError:
+            return
 
 
 def state(root="/sys"):
     """What the machine says of its clocks, heat, GPU and memory."""
     cpus = glob.glob(f"{root}/devices/system/cpu/cpu[0-9]*/cpufreq")
     governors = sorted({g for c in cpus if (g := read(f"{c}/scaling_governor"))})
-    capped = any(int(read(f"{c}/scaling_max_freq") or 0) < int(read(f"{c}/cpuinfo_max_freq") or 0) for c in cpus)
+    clocks = [(read(f"{c}/scaling_max_freq"), read(f"{c}/cpuinfo_max_freq")) for c in cpus]
+    capped = [int(now) < int(top) for now, top in clocks if now and top]
     heat = []
     for chip in glob.glob(f"{root}/class/hwmon/hwmon*"):
         if read(f"{chip}/name") in ("k10temp", "coretemp", "zenpower"):
@@ -81,7 +126,7 @@ def state(root="/sys"):
     gpus = [int(b) for f in glob.glob(f"{root}/class/drm/card*/device/gpu_busy_percent") if (b := read(f))]
     return {
         "governors": governors or None,
-        "clock_capped": capped if cpus else None,
+        "clock_capped": any(capped) if capped else None,
         "cpu_celsius": max(heat, default=None),
         "gpu_busy_percent": max(gpus, default=None),
     }
@@ -123,18 +168,17 @@ def problems(s):
 
 def look(seconds=3.0):
     """The machine's state, its other programs watched for `seconds`."""
-    before, t0 = processes(), time.monotonic()
+    load, t0 = Load(), time.monotonic()
     # The GPU's figure is of a moment: the most of several is taken.
     seen = [state()]
     while time.monotonic() - t0 < seconds:
         time.sleep(0.25)
         seen.append(state())
-    took = time.monotonic() - t0
-    used = others(before, processes(), os.getpid())
+    other_cpus, busiest = load.cpus()
     s = seen[-1]
     s["gpu_busy_percent"] = max((x["gpu_busy_percent"] for x in seen if x["gpu_busy_percent"] is not None), default=None)
-    s.update(power_profile=power_profile(), free_gb=free_gb(), other_cpus=round(sum(u for u, _ in used) / took, 2),
-             busiest=[name for _, name in used[:3]])
+    s.update(power_profile=power_profile(), free_gb=free_gb(), other_cpus=other_cpus,
+             busiest=busiest)
     return s
 
 
@@ -160,30 +204,14 @@ def require():
 
 class Watch:
     """The CPUs other programs used while a run went on, as `cpus` once the
-    `with` block is over. Looked at every half second, as a program that
-    ends takes its count with it."""
+    `with` block is over."""
 
     def __enter__(self):
-        self.cpus, self.done, self.used = 0.0, threading.Event(), 0.0
-        self.t0, self.last = time.monotonic(), processes()
-        self.thread = threading.Thread(target=self.follow, daemon=True)
-        self.thread.start()
+        self.cpus, self.load = 0.0, Load()
         return self
 
-    def take(self):
-        now = processes()
-        self.used += sum(u for u, _ in others(self.last, now, os.getpid()))
-        self.last = now
-
-    def follow(self):
-        while not self.done.wait(0.5):
-            self.take()
-
     def __exit__(self, *_):
-        self.done.set()
-        self.thread.join()
-        self.take()
-        self.cpus = round(self.used / max(time.monotonic() - self.t0, 0.001), 2)
+        self.cpus, _ = self.load.cpus()
 
     @property
     def disturbed(self):

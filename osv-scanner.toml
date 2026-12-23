@@ -1,5 +1,5 @@
 # osv-scanner configuration, also read by OpenSSF Scorecard's Vulnerabilities check.
-# Every entry is a crate that a dependency pulls in (gpui or image), so rosier
+# Every entry is a crate that a dependency pulls in (gpui, image or rars), so rosier
 # cannot replace it. Each reason says why rosier is not affected. Remove an
 # entry when an upgrade of that dependency drops the crate (osv-scanner then no
 # longer lists it).
@@ -24,3 +24,7 @@ reason = "zbus_names (unmaintained, no vulnerability): D-Bus portals through gpu
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0372"
 reason = "zvariant_derive (unmaintained, no vulnerability): D-Bus portals through gpui's ashpd and oo7 (Linux)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "chrono (unmaintained, no vulnerability): rars uses it on Windows for archive times, which rosier does not read."
