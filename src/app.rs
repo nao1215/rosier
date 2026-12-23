@@ -308,6 +308,9 @@ pub struct Rosier {
     /// was queued: that one must rebuild the library even when it finds
     /// nothing new on disk.
     index_stale: bool,
+    /// The index as the library was last read from it. It differs from the
+    /// database once another rosier has put in what it found.
+    index_stamp: Option<crate::db::Stamp>,
     /// Watches the sources for changes on disk.
     pub(crate) watch: Option<watch::Watch>,
     /// Folders picked during onboarding, not yet added.
@@ -651,6 +654,7 @@ impl Rosier {
             indexing: false,
             rescan_again: false,
             index_stale: false,
+            index_stamp: None,
             watch: None,
             pending_sources: Vec::new(),
             sync_note: None,
@@ -1180,6 +1184,11 @@ impl Rosier {
         changed |= self.note_book_pages(now);
         if self.ticks.is_multiple_of(25) {
             changed |= self.save_watch();
+        }
+        // What is looked at through the magnifier stays, and has its whole
+        // time again once the magnifier is gone.
+        if let Some(p) = self.loupe.as_ref().and_then(|l| self.panes.get_mut(l.pane)) {
+            p.shown_at = Instant::now();
         }
         // A picture still loading is not skipped: its time starts when it shows.
         let due: Vec<usize> =

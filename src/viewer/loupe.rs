@@ -226,6 +226,11 @@ impl Rosier {
         }
     }
 
+    /// Whether the magnifier is up over pane `ix`. Its slideshow waits.
+    pub(crate) fn magnified(&self, ix: usize) -> bool {
+        self.loupe.as_ref().is_some_and(|l| l.pane == ix)
+    }
+
     /// Takes the magnifier `held_by` holds up away.
     pub(crate) fn loupe_down(&mut self, held_by: HeldBy, cx: &mut Context<Self>) {
         if self.loupe.as_ref().is_some_and(|l| l.held_by == held_by) {

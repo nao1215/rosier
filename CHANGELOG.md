@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With zoom in sync (Y), going on quickly or back a page keeps the zoom. When all panes moved together, they could end up fitted again.
 - A slideshow no longer moves on at once when you come back from the library with 1, 2, 4 or P, or by choosing a picture for another pane.
 - With settings in sync, Home and End leave a video alone when it is already the first or last file. It was loaded again and lost its A-B loop and the tracks you had chosen.
+- A new file shows in every rosier open on the library (#308). The one that scanned second left it out until something else changed.
+- A video beside a picture of the same name is listed unless both come from one Live Photo (#311). A Live Photo's video was hidden beside any picture of its name.
+- Very small pictures no longer have a dark or colored band along their edges when they fill the window (#329).
+- A slideshow waits while the magnifier is up over its picture.
 - Zooming in on a PDF page draws it anew at that size. Past 2,400 pixels its text went soft.
 - A video whose name ends in `_360` or `_180` opens as a 360° or 180° one only when it also has the shape of one, 2:1 or, for 180°, 1:1 (#309). An ordinary `DASH_360.mp4` came out bent. Names that say more (`_180_LR`) work as before.
 - A file on a drive mounted inside a library folder (`Photos/NAS`) keeps its stars and its place in Favorites when it is edited while the drive is out (#307). rosier has to have seen the drive in once with this version. On Linux and macOS.

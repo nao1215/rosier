@@ -59,38 +59,61 @@ fn companion(path: &Path) -> Option<PathBuf> {
     if !matches!(ext.as_str(), "heic" | "heif" | "jpg" | "jpeg") {
         return None;
     }
-    ["MOV", "mov"].into_iter().map(|e| path.with_extension(e)).find(|p| p.is_file() && pairs_with_a_still(p))
+    ["MOV", "mov"].into_iter().map(|e| path.with_extension(e)).find(|p| p.is_file() && pairs(path, p))
 }
 
-/// Whether the MOV at `path` carries the identifier a Live Photo's video
-/// shares with its still. A video of its own beside a picture of the same
-/// name (its poster, a frame saved from it) has none and stays a video.
-/// Read again only once the file changed, as every scan asks this of every
-/// Live Photo.
-fn pairs_with_a_still(path: &Path) -> bool {
+/// Whether the MOV at `mov` is the motion of the still at `still`: both
+/// carry the identifier of one Live Photo. A video of its own beside a
+/// picture of the same name (its poster, a frame saved from it) has none,
+/// and one beside another Live Photo's still, or a photo of another camera,
+/// has one the still has not. Read again only once a file changed, as every
+/// scan asks this of every Live Photo.
+fn pairs(still: &Path, mov: &Path) -> bool {
     type Stamp = (u64, Option<std::time::SystemTime>);
-    static SEEN: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, (Stamp, bool)>>> =
-        std::sync::Mutex::new(None);
-    let Ok(md) = std::fs::metadata(path) else { return false };
-    let now: Stamp = (md.len(), md.modified().ok());
+    type Seen = std::collections::HashMap<(PathBuf, PathBuf), ([Stamp; 2], bool)>;
+    static SEEN: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
+    let stamp = |p: &Path| std::fs::metadata(p).ok().map(|md| (md.len(), md.modified().ok()));
+    let (Some(a), Some(b)) = (stamp(still), stamp(mov)) else { return false };
+    let now = [a, b];
+    let files = (still.to_path_buf(), mov.to_path_buf());
     let seen = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(&(was, pairs)) = seen().as_ref().and_then(|s| s.get(path))
+    if let Some(&(was, pairs)) = seen().as_ref().and_then(|s| s.get(&files))
         && was == now
     {
         return pairs;
     }
-    let Some(pairs) = has_identifier(path) else { return false };
-    seen().get_or_insert_default().insert(path.to_path_buf(), (now, pairs));
+    let Some(ids) = identifiers(mov) else { return false };
+    // One whose identifier is in a form not known pairs by its name.
+    let pairs = ids.is_some_and(|ids| ids.is_empty() || still_has(still, &ids));
+    seen().get_or_insert_default().insert(files, (now, pairs));
     pairs
+}
+
+/// Whether the still at `path` carries one of `ids`: Apple's cameras write
+/// it into the maker's note of the Exif.
+fn still_has(path: &Path, ids: &[Vec<u8>]) -> bool {
+    let read = || Ok(crate::exif_block::read(path));
+    let Some(exif) = crate::decoder::guard(path, read).ok().flatten() else { return false };
+    let note = exif.get_field(exif::Tag::MakerNote, exif::In::PRIMARY);
+    let Some(exif::Value::Undefined(note, _)) = note.map(|f| &f.value) else { return false };
+    uuids(note).iter().any(|id| ids.contains(id))
+}
+
+/// The UUIDs written out in `data` ("6F1C...-...", 36 letters).
+fn uuids(data: &[u8]) -> Vec<Vec<u8>> {
+    let dash = |i: usize| matches!(i, 8 | 13 | 18 | 23);
+    let is_one = |w: &[u8]| w.iter().enumerate().all(|(i, c)| if dash(i) { *c == b'-' } else { c.is_ascii_hexdigit() });
+    data.windows(36).filter(|w| w[8] == b'-' && is_one(w)).map(<[u8]>::to_ascii_uppercase).collect()
 }
 
 // How many MOVs were read for their identifier on this thread, for the tests.
 #[cfg(test)]
 std::thread_local! { static READ_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
-/// Whether the MOV at `path` has a Live Photo's identifier in the metadata
-/// at its start or end. None if it could not be read.
-fn has_identifier(path: &Path) -> Option<bool> {
+/// The identifiers in the metadata at the start or end of the MOV at
+/// `path`, if it is a Live Photo's (`Some(None)`: it is not). None if it
+/// could not be read.
+fn identifiers(path: &Path) -> Option<Option<Vec<Vec<u8>>>> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     const KEY: &[u8] = b"com.apple.quicktime.content.identifier";
     const SPAN: u64 = 1 << 20;
@@ -100,11 +123,11 @@ fn has_identifier(path: &Path) -> Option<bool> {
     let len = f.metadata().ok()?.len();
     let mut head = Vec::new();
     f.by_ref().take(SPAN).read_to_end(&mut head).ok()?;
-    if find_bytes(&head, KEY).is_some() {
-        return Some(true);
-    }
-    if len <= SPAN {
-        return Some(false);
+    // The values follow the list of keys.
+    let after_key = |data: &[u8]| find_bytes(data, KEY).map(|at| uuids(&data[at..]));
+    let found = after_key(&head);
+    if len <= SPAN || found.as_ref().is_some_and(|ids| !ids.is_empty()) {
+        return Some(found);
     }
     // From a little before the end of the head when the two meet, for a key
     // written across it.
@@ -112,15 +135,18 @@ fn has_identifier(path: &Path) -> Option<bool> {
     let mut tail = Vec::new();
     f.seek(SeekFrom::Start(from)).ok()?;
     f.read_to_end(&mut tail).ok()?;
-    Some(find_bytes(&tail, KEY).is_some())
+    // A key near the end of the head has its value in what follows.
+    Some(if found.is_some() { Some(uuids(&tail)) } else { after_key(&tail) })
 }
 
 /// Whether a still at `path` stands beside a `.mov` of the same name, so the
 /// MOV is the motion of a Live Photo rather than a video of its own.
 pub fn is_live_video(path: &Path) -> bool {
     crate::exts::ext_lower(path).is_some_and(|e| e == "mov")
-        && ["HEIC", "heic", "JPG", "jpg", "JPEG", "jpeg"].into_iter().any(|e| path.with_extension(e).is_file())
-        && pairs_with_a_still(path)
+        && ["HEIC", "heic", "JPG", "jpg", "JPEG", "jpeg"]
+            .into_iter()
+            .map(|e| path.with_extension(e))
+            .any(|still| still.is_file() && pairs(&still, path))
 }
 
 /// The video's length from the end of the file, as the XMP says: Google's
@@ -311,6 +337,68 @@ pub(crate) mod tests {
         std::fs::write(&mov, b"another").unwrap();
         assert!(!is_live_video(&mov));
         assert_eq!(READ_HERE.get(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A JPEG whose Exif has a maker's note with `id` in it, as an iPhone
+    /// writes the still of a Live Photo.
+    fn live_still(id: &str) -> Vec<u8> {
+        let note = [b"Apple iOS\0\0\x01MM", id.as_bytes(), b"\0"].concat();
+        // One entry pointing on to the Exif directory, which holds the note.
+        let mut tiff = b"MM\0*\0\0\0\x08\0\x01\x87\x69\0\x04\0\0\0\x01\0\0\0\x1a\0\0\0\0".to_vec();
+        tiff.extend_from_slice(b"\0\x01\x92\x7c\0\x07");
+        tiff.extend_from_slice(&(note.len() as u32).to_be_bytes());
+        tiff.extend_from_slice(&44u32.to_be_bytes());
+        tiff.extend_from_slice(&[0; 4]);
+        tiff.extend_from_slice(&note);
+        let mut img = Vec::new();
+        image::RgbImage::new(4, 4).write_to(&mut std::io::Cursor::new(&mut img), image::ImageFormat::Jpeg).unwrap();
+        let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        out.extend_from_slice(&((tiff.len() + 8) as u16).to_be_bytes());
+        out.extend_from_slice(b"Exif\0\0");
+        out.extend_from_slice(&tiff);
+        out.extend_from_slice(&img[2..]);
+        out
+    }
+
+    /// A Live Photo's MOV beside a picture that is not its still is a video
+    /// of its own (#311).
+    #[test]
+    fn a_live_photos_mov_pairs_only_with_its_own_still() {
+        let dir = std::env::temp_dir().join(format!("rosier-live-pair-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (one, two) = ("1B6E2C5A-7A0B-4F0E-9D1C-0A1B2C3D4E5F", "9F8E7D6C-5B4A-4321-8765-FEDCBA987654");
+        let mov = |id: &str| {
+            let mut v = fake_mp4();
+            v.extend_from_slice(b"com.apple.quicktime.content.identifier\0\0\0\x34data");
+            v.extend_from_slice(id.as_bytes());
+            v
+        };
+        let still = dir.join("IMG_1.JPG");
+        std::fs::write(dir.join("IMG_1.MOV"), mov(one)).unwrap();
+        for (what, picture, pair) in [
+            ("its still", live_still(one), true),
+            ("another Live Photo's", live_still(two), false),
+            ("no iPhone's", live_still("")[..].to_vec(), false),
+        ] {
+            std::fs::write(&still, picture).unwrap();
+            // Written within a tick of the clock at the same size.
+            let later = std::time::SystemTime::now() + std::time::Duration::from_secs(what.len() as u64);
+            std::fs::File::options().write(true).open(&still).unwrap().set_modified(later).unwrap();
+            assert_eq!(find(&still).is_some(), pair, "{what}");
+            assert_eq!(is_live_video(&dir.join("IMG_1.MOV")), pair, "{what}");
+        }
+        // The value of a key at the end of what is read first comes after it.
+        let mut long = vec![0u8; 1 << 20];
+        let at = long.len() - 45;
+        long.splice(at.., mov(one)[fake_mp4().len()..].iter().copied());
+        long.extend_from_slice(&[0; 300]);
+        std::fs::write(dir.join("IMG_2.MOV"), &long).unwrap();
+        std::fs::write(dir.join("IMG_2.JPG"), live_still(one)).unwrap();
+        std::fs::write(dir.join("IMG_3.MOV"), &long).unwrap();
+        std::fs::write(dir.join("IMG_3.JPG"), live_still(two)).unwrap();
+        assert!(is_live_video(&dir.join("IMG_2.MOV")));
+        assert!(!is_live_video(&dir.join("IMG_3.MOV")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

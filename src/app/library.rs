@@ -119,6 +119,9 @@ impl Rosier {
                 drop(first_tx);
                 let mut sources = db::sources(&conn)?;
                 sources.retain(|s| shown_here(&s.path));
+                // Taken first: what another rosier adds in between is read
+                // again by the next rescan.
+                let stamp = db::stamp(&conn)?;
                 let mut items = db::visible_items(&conn)?;
                 items.retain(|e| shown_here(&e.path));
                 let items = crate::library::with_visit(items, looked.entries());
@@ -147,7 +150,7 @@ impl Rosier {
                     shifts,
                     bookmarks,
                 };
-                Ok::<_, anyhow::Error>((snapshot, looked))
+                Ok::<_, anyhow::Error>((snapshot, looked, stamp))
             });
             // Closed without a message when there is no such picture.
             if let Ok((sources, index, favs, excluded, looked)) = first_rx.recv().await {
@@ -170,7 +173,8 @@ impl Rosier {
                 let first = !std::mem::replace(&mut this.loaded, true);
                 this.indexing = false;
                 match read {
-                    Ok((mut snapshot, looked)) => {
+                    Ok((mut snapshot, looked, stamp)) => {
+                        this.index_stamp = Some(stamp);
                         // Another file was opened from outside while this
                         // read ran. Its folder's files go in too, or a pane
                         // showing one would lose it.
@@ -218,6 +222,7 @@ impl Rosier {
         // The status bar says folders are being checked (it may be a while).
         cx.notify();
         let (db_path, sources, stale) = (self.db_path.clone(), self.lib.sources.clone(), self.index_stale);
+        let shown = self.index_stamp;
         let looked = self.looked.clone();
         let looked_bg = looked.clone();
         let entries = self.lib.entries.clone();
@@ -271,7 +276,11 @@ impl Rosier {
                         let edited: std::collections::HashSet<i64> = total.changed_ids.iter().copied().collect();
                         entries.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
                     }
-                    let index = if total.is_empty() && !stale {
+                    // Another rosier on this library may have put in a new
+                    // file first. This scan found nothing new then, though
+                    // the file is not in the list on screen.
+                    let stamp = db::stamp(&conn)?;
+                    let index = if total.is_empty() && !stale && shown == Some(stamp) {
                         None
                     } else {
                         // A folder looked at that a library folder holds now
@@ -282,7 +291,7 @@ impl Rosier {
                         items.retain(|e| !elsewhere.iter().any(|d| e.path.starts_with(d)));
                         Some(Index::build(&sources, crate::library::with_visit(items, looking.entries())))
                     };
-                    Ok::<_, anyhow::Error>((total, index, issues, failed))
+                    Ok::<_, anyhow::Error>((total, index.map(|i| (i, stamp)), issues, failed))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -359,11 +368,12 @@ impl Rosier {
                         if !looked.covers(&this.looked) {
                             this.index_stale = true;
                             this.rescan_again = true;
-                        } else if let Some(index) = index {
+                        } else if let Some((index, stamp)) = index {
                             if this.rescan_again && !same_sources {
                                 this.index_stale = true;
                             } else {
                                 this.index_stale = false;
+                                this.index_stamp = Some(stamp);
                                 let held: Vec<db::Source> = scanned
                                     .iter()
                                     .map(|(id, path)| db::Source { id: *id, path: path.clone() })
