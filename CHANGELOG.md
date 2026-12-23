@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-23
+
 ### Added
 
 - Holding the right mouse button or X over a picture or a page shows what is under the pointer larger, for small lettering and fine print (#325). It follows the pointer, and the wheel changes how much larger it is. The picture is read again for it at the size it needs, so text is as sharp as the file has it, and a PDF page is drawn anew. It works with two pages side by side and in vertical scroll, but not over videos, animations and 360° views.
@@ -665,7 +667,8 @@ Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/nao1215/rosier/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/nao1215/rosier/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/nao1215/rosier/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/nao1215/rosier/compare/v0.14.0...v0.15.0
