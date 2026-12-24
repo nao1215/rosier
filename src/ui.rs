@@ -84,15 +84,16 @@ pub fn drawn_bounds(name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
     DRAWN.with_borrow(|d| d.get(name).copied())
 }
 
-/// A picture or video frame `w`x`h`, absolutely placed by the caller. An animation
-/// gets an element id named after the image, which is what makes gpui play
-/// its frames; a new image starts again from its first frame.
+/// A picture or video frame `w`x`h`, absolutely placed by the caller.
+///
+/// An animation gets an element id named after the image, which is what makes
+/// gpui play its frames. A new image starts again from its first frame.
 pub fn media(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32) -> Div {
     media_fit(frame, w, h, false)
 }
 
 /// `media`, with `fill` drawing the picture over the whole box whatever its
-/// shape (the Stretch fit); otherwise it keeps its proportions in it.
+/// shape (the Stretch fit). Otherwise it keeps its proportions in it.
 pub fn media_fit(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32, fill: bool) -> Div {
     // A pixel over every side, cut off by the box: the GPU samples a scaled
     // sprite's outermost texels together with its neighbour in the texture
@@ -143,12 +144,14 @@ pub fn glass_sheen(radius: f32) -> Div {
     ))
 }
 
-/// What floats over a pane and leaves it its hover, which keeps the bars up,
-/// so it cannot `occlude`.
+/// What floats over a pane and leaves it its hover, which keeps the bars up. It
+/// cannot `occlude` for that reason.
 pub trait FloatsOver: InteractiveElement + Sized {
-    /// A press on it stays on it. It went on to the pane under it, which took
-    /// the focus, panned, or with the right button opened the magnifier. The
-    /// side buttons go on, as they step wherever the pointer is.
+    /// Keeps a press on it from what is under it.
+    ///
+    /// It went on to the pane there, which took the focus, panned, or with the
+    /// right button opened the magnifier. The side buttons go on, as they step
+    /// wherever the pointer is.
     fn keeps_presses(self) -> Self {
         self.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
@@ -198,7 +201,8 @@ pub fn dialog_card(id: &'static str) -> Stateful<Div> {
         .child(glass_sheen(theme::R_PANEL))
 }
 
-/// Keep the player's full rounding distinct from the filmstrip's panel radius.
+/// What the glass is for. The player's bar is fully rounded, and the filmstrip
+/// has a panel's radius.
 #[derive(Clone, Copy)]
 pub enum GlassShape {
     Pill,
@@ -214,8 +218,8 @@ impl GlassShape {
     }
 }
 
-/// Media-backed glass, in paint order: fallback, blurred strip, smoke tint,
-/// then the light rim. The caller adds its content after these layers.
+/// Media-backed glass, in paint order a fallback, the blurred strip, a smoke
+/// tint and the light rim. The caller adds its content after these layers.
 pub fn media_glass(blur: Option<std::sync::Arc<gpui::RenderImage>>, shape: GlassShape) -> Div {
     shape
         .round(div())
@@ -242,7 +246,7 @@ pub fn media_glass(blur: Option<std::sync::Arc<gpui::RenderImage>>, shape: Glass
         )))
 }
 
-/// The menu face; callers supply layout, positioning and input handlers.
+/// The menu face. Callers supply layout, positioning and input handlers.
 pub fn menu_surface() -> Div {
     div().rounded(px(theme::R_MENU)).bg(theme::menu_fill()).border_1().border_color(theme::glass_edge()).shadow_lg()
 }
@@ -254,8 +258,8 @@ pub fn identified(id: impl Into<ElementId>) -> Stateful<Div> {
     div().id(id).drawn_as(move || name.to_string())
 }
 
-/// The one filled button on a screen: off-white with dark text, the reverse
-/// in the light scheme.
+/// The one filled button on a screen, off-white with dark text, the reverse in
+/// the light scheme.
 pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     identified(id)
         .flex()
@@ -317,8 +321,8 @@ pub fn segment(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
     }
 }
 
-/// A round button holding one icon, for the controls over a picture: a
-/// `size` px circle that lightens under the pointer.
+/// A round button holding one icon, for the controls over a picture. It is a
+/// `size` px circle.
 pub fn round_button(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
     identified(id).size(px(size)).flex_none().flex().items_center().justify_center().rounded_full().cursor_pointer()
 }
@@ -338,18 +342,20 @@ pub fn segmented() -> Div {
         .border_color(theme::line())
 }
 
-/// rosier draws its own title bar on every system, so the window looks the
-/// same everywhere instead of wearing each desktop's (KDE's was a light gray
-/// strip over the dark window). On Linux the desktop is asked to leave it to
-/// rosier; an X11 session without a compositor, or a Wayland compositor that
-/// insists, keeps its own, and rosier then draws none (see `own_titlebar`).
-/// macOS and Windows hide theirs through `TitlebarOptions::appears_transparent`.
+/// The decorations rosier asks the desktop for. It draws its own title bar on
+/// every system, so the window looks the same everywhere instead of wearing
+/// each desktop's (KDE's was a light gray strip over the dark window).
+///
+/// On Linux the desktop is asked to leave the title bar to rosier. An X11
+/// session without a compositor, or a Wayland compositor that insists, keeps
+/// its own, and rosier then draws none (see `own_titlebar`). macOS and Windows
+/// hide theirs through `TitlebarOptions::appears_transparent`.
 pub fn decorations() -> gpui::WindowDecorations {
     gpui::WindowDecorations::Client
 }
 
-/// The title bar options for the main window: the system's is hidden and
-/// rosier's drawn in its place. macOS keeps its traffic lights, set in the
+/// The title bar options for the main window. The system's title bar is hidden
+/// and rosier's drawn in its place. macOS keeps its traffic lights, set in the
 /// middle of rosier's bar.
 pub fn titlebar_options() -> gpui::TitlebarOptions {
     gpui::TitlebarOptions {
@@ -359,35 +365,36 @@ pub fn titlebar_options() -> gpui::TitlebarOptions {
     }
 }
 
-/// Whether rosier draws the title bar of `window` now: always on macOS and
-/// Windows, on Linux when the desktop left it to rosier; never in full screen.
+/// Whether rosier draws the title bar of `window` now. It always does on macOS
+/// and Windows, on Linux when the desktop left it to rosier, and never in full
+/// screen.
 pub fn own_titlebar(window: &Window) -> bool {
     let left_to_us = cfg!(any(target_os = "macos", target_os = "windows"))
         || matches!(window.window_decorations(), gpui::Decorations::Client { .. });
     left_to_us && !window.is_fullscreen()
 }
 
-/// Whether rosier has to provide resize handles: only where it took the
-/// decorations from a Linux desktop (macOS and Windows keep their borders).
+/// Whether rosier has to provide resize handles. It does only where it took the
+/// decorations from a Linux or FreeBSD desktop (macOS and Windows keep their borders).
 pub fn own_resize_edges(window: &Window) -> bool {
-    cfg!(target_os = "linux") && own_titlebar(window)
+    cfg!(any(target_os = "linux", target_os = "freebsd")) && own_titlebar(window)
 }
 
 /// Height of the title bar rosier draws when the desktop does not.
 pub const TITLEBAR_H: f32 = 36.0;
 
-/// Width of each end of the title bar: room for four 26 px buttons (help,
-/// minimize, maximize, close), and the same on the left so the name stays
-/// in the middle.
+/// Width of each end of the title bar. It has room for four 26 px buttons
+/// (help, minimize, maximize, close), and is the same on the left so the name
+/// stays in the middle.
 const SIDE_W: f32 = 116.0;
 
-/// rosier's title bar: `title` (a file's name and place) or rosier's own
-/// name, the shortcuts (?), and minimize, maximize
-/// and close. Drag to
-/// move, double-click to maximize, right-click for the window menu. On
+/// rosier's title bar, with `title` (a file's name and place) or rosier's own
+/// name, the shortcuts (?), and minimize, maximize and close.
+///
+/// Drag to move, double-click to maximize, right-click for the window menu. On
 /// Windows each part also tells the system what it is, so snapping and the
-/// system menu work; on macOS the system's traffic lights take the left end
-/// and rosier draws no buttons of its own.
+/// system menu work. On macOS the system's traffic lights take the left end and
+/// rosier draws no buttons of its own.
 pub fn titlebar(
     window: &Window,
     over_backdrop: bool,
@@ -520,13 +527,13 @@ impl gpui::Render for Tip {
     }
 }
 
-/// For `.tooltip(..)`: shows `text` by the button under the pointer.
+/// Shows `text` by the button under the pointer, given to `.tooltip(..)`.
 pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + 'static {
     let text: SharedString = text.into();
     move |_, cx| cx.new(|_| Tip(text.clone())).into()
 }
 
-/// A key drawn as a key: on the shortcut sheet and on buttons that a key
+/// A key drawn as a key, on the shortcut sheet and on buttons that a key
 /// presses.
 pub(crate) fn keycap(k: &str) -> gpui::Div {
     div()
@@ -546,9 +553,9 @@ pub(crate) fn keycap(k: &str) -> gpui::Div {
         .child(key_label(k))
 }
 
-/// The name of the key rosier's shortcuts use (see `keys::shortcut`), the
-/// Command sign on macOS and Ctrl as the reader's keyboard prints it (Strg
-/// in German) elsewhere.
+/// The name of the key rosier's shortcuts use (see `keys::shortcut`). It is the
+/// Command sign on macOS, and elsewhere Ctrl as the reader's keyboard prints it
+/// (Strg in German).
 pub(crate) fn shortcut_key() -> String {
     if cfg!(target_os = "macos") { "⌘".to_string() } else { t("key.ctrl").to_string() }
 }
@@ -572,8 +579,8 @@ fn key_label(k: &str) -> String {
 }
 
 /// The app icon at `size` px square (twice the size it is drawn, for
-/// high-density screens), from the copy scaled for it ahead
-/// (`APP_ICON_SMALL`), once per size. gpui takes BGRA.
+/// high-density screens), in BGRA, which gpui takes. It comes from the copy
+/// scaled for it ahead (`APP_ICON_SMALL`), once per size.
 pub(crate) fn app_icon(size: u32) -> Option<std::sync::Arc<gpui::RenderImage>> {
     use std::sync::{Arc, Mutex};
     static ICONS: Mutex<Vec<(u32, Option<Arc<gpui::RenderImage>>)>> = Mutex::new(Vec::new());

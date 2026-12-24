@@ -1,6 +1,7 @@
 //! Icons compiled into the binary and served to gpui's `svg()` element.
-//! From Lucide (ISC License, see third_party/), drawn at stroke 1.5 and
-//! tinted at render time.
+//!
+//! They are from Lucide (ISC License, see third_party/), drawn at stroke 1.5
+//! and tinted at render time.
 
 use std::borrow::Cow;
 
@@ -9,7 +10,7 @@ use gpui::{AssetSource, SharedString};
 
 pub struct Assets;
 
-/// The app icon already scaled for the sizes the window draws it at: the
+/// The app icon already scaled for the sizes the window draws it at, as the
 /// 1024 px master takes a frame's time to decode and shrink.
 pub const APP_ICON_SMALL: [(u32, &[u8]); 2] =
     [(36, include_bytes!("../assets/rosier-36.png")), (128, include_bytes!("../assets/rosier-128.png"))];

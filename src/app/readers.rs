@@ -22,9 +22,11 @@ const PROBE_RETRY: Duration = Duration::from_secs(1);
 /// Books whose pages are counted before one save and redraw.
 const PAGES_BATCH: usize = 8;
 
-/// Reads a video's length with `probe`, and when that fails, once more
-/// after `pause`. A failure can be temporary: the file is still being
-/// written, or a busy machine ran past the read's deadline. A video that fails twice is left
+/// Reads a video's length with `probe`, and when that fails, once more after
+/// `pause`.
+///
+/// A failure can be temporary, when the file is still being written or a busy
+/// machine ran past the read's deadline. A video that fails twice is left
 /// without a length until its file changes.
 pub(super) fn probe_with_retry(probe: impl Fn() -> Option<f64>, pause: impl FnOnce()) -> Option<f64> {
     probe().or_else(|| {
@@ -33,10 +35,12 @@ pub(super) fn probe_with_retry(probe: impl Fn() -> Option<f64>, pause: impl FnOn
     })
 }
 
-/// Reads a value from each file of `batch` (off the UI thread) and keeps
-/// it in the library database in one transaction, while each item is
-/// still the file read; for the background readers of dates taken and
-/// picture sizes. Returns the files with what was read.
+/// Reads a value from each file of `batch` (off the UI thread) and keeps it in
+/// the library database in one transaction. Returns the files with what was
+/// read.
+///
+/// A value is kept only while the item is still the file read. The background
+/// readers of dates taken and picture sizes use this.
 pub(super) fn read_and_keep<T>(
     db_path: &std::path::Path,
     batch: Vec<Entry>,
@@ -162,8 +166,8 @@ impl Rosier {
         .detach();
     }
 
-    /// The lengths read for `batch` (each video as it was when its read
-    /// began), or None where reading failed.
+    /// Takes in the lengths read for `batch` (each video as it was when its
+    /// read began), or None where reading failed.
     pub(crate) fn apply_probes(&mut self, batch: Vec<(Entry, Option<f64>)>, cx: &mut Context<Self>) {
         for (e, d) in batch {
             // Replaced while it was read (a copy heard of half written):
@@ -249,9 +253,11 @@ impl Rosier {
         .detach();
     }
 
-    /// Packs the justified rows again for shapes that came in, at most
-    /// twice a second: thumbnails arriving one per frame each packed 200,000
-    /// tiles on the UI thread. One late enough waits for the next turn.
+    /// Packs the justified rows again for shapes that came in, at most twice a
+    /// second. A shape that comes sooner waits for the next turn.
+    ///
+    /// Thumbnails arriving one per frame each packed 200,000 tiles on the UI
+    /// thread.
     pub(super) fn reflow_soon(&mut self, cx: &mut Context<Self>) {
         const EVERY: Duration = Duration::from_millis(500);
         let since = self.last_reflow.map_or(EVERY, |t| t.elapsed());
@@ -275,10 +281,11 @@ impl Rosier {
         .detach();
     }
 
-    /// Reads, in the background, the width and height of the pictures not
-    /// measured yet, a batch at a time, while the grid is justified. Done
-    /// only then, so the square grid's index never waits on it. Each batch
-    /// packs the rows again.
+    /// Reads in the background the width and height of the pictures not
+    /// measured yet, a batch at a time.
+    ///
+    /// It does so only while the grid is justified, so the square grid's index
+    /// never waits on it. Each batch packs the rows again.
     pub(crate) fn read_shapes(&mut self, cx: &mut Context<Self>) {
         if self.reading_shapes || !self.justified {
             return;
@@ -355,10 +362,12 @@ impl Rosier {
         .detach();
     }
 
-    /// Counts, in the background, the pages of books on screen whose tiles
-    /// do not know them yet, and keeps the counts in the library database
-    /// outside private mode. The archive's directory says it, except for a
-    /// book inside a book, which may have to be read whole.
+    /// Counts in the background the pages of books on screen whose tiles do not
+    /// know them yet, and keeps the counts in the library database outside
+    /// private mode.
+    ///
+    /// The archive's directory says it, except for a book inside a book, which
+    /// may have to be read whole.
     pub(crate) fn count_pages(&mut self, cx: &mut Context<Self>) {
         if self.counting_pages {
             return;

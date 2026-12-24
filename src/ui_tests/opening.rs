@@ -1,9 +1,10 @@
-//! Files and folders given to rosier: on the command line, dropped, or picked.
+//! Files and folders given to rosier on the command line, dropped, or picked.
 
 use super::*;
 
-/// Double-clicking a photo (rosier started with the file) opens that photo,
-/// not the library, with the other files of its folder to step through.
+/// Double-clicking a photo (rosier started with the file) opens that photo, not
+/// the library, with the other files of its folder to step through.
+///
 /// It is only looked at. The library takes nothing in, and after quitting
 /// nothing of it is left.
 #[gpui::test]
@@ -36,8 +37,8 @@ fn a_file_on_the_command_line_opens_in_the_viewer_without_joining_the_library(cx
     assert_eq!(db_rows(&mut h), (Vec::new(), 0));
 }
 
-/// Started again with a photo from a library that is already indexed: the
-/// photo shows, with its whole folder around it.
+/// rosier started again with a photo from a library that is already indexed
+/// shows the photo, with its whole folder around it.
 #[gpui::test]
 fn a_file_on_the_command_line_opens_in_an_indexed_library(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -88,9 +89,9 @@ fn a_file_outside_the_library_is_looked_at_without_joining_it(cx: &mut TestAppCo
     assert!(shown.id > 0, "and it is the library's file now");
 }
 
-/// Files from two folders outside the library are dropped on two panes.
-/// Each pane keeps its own, and stars given to one stay when the library reads
-/// itself again (a folder added meanwhile).
+/// Files from two folders outside the library dropped on two panes stay side by
+/// side. Stars given to one stay when the library reads itself again (a folder
+/// added meanwhile).
 #[gpui::test]
 fn two_folders_looked_at_stay_side_by_side(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -118,9 +119,9 @@ fn two_folders_looked_at_stay_side_by_side(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].current().map(|i| r.lib.rating(i))), Some(4), "its stars stay while rosier runs");
 }
 
-/// rosier started on a file from outside the library, after a run that
-/// left a library photo open. The next ordinary start opens that photo
-/// again, as if the file had never been looked at.
+/// rosier started on a file from outside the library leaves the session before
+/// it. After a run that left a library photo open, the next ordinary start
+/// opens that photo again, as if the file had never been looked at.
 #[gpui::test]
 fn a_file_looked_at_leaves_the_session_before_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -141,8 +142,8 @@ fn a_file_looked_at_leaves_the_session_before_it(cx: &mut TestAppContext) {
     assert_eq!(shown, Some(photo));
 }
 
-/// A folder is looked at, then added to the library and scanned. Its files
-/// are the library's only, so one deleted afterwards is gone from the
+/// A folder looked at, then added to the library and scanned, leaves no copy.
+/// Its files are the library's only, so one deleted afterwards is gone from the
 /// lists, not kept by the copy made when it was looked at.
 #[gpui::test]
 fn a_folder_looked_at_and_added_leaves_no_copy(cx: &mut TestAppContext) {
@@ -165,8 +166,8 @@ fn a_folder_looked_at_and_added_leaves_no_copy(cx: &mut TestAppContext) {
     assert!(gone.is_some(), "the deleted file is still listed: {left:?}");
 }
 
-/// A file made in a folder already looked at opens when it is dropped, as
-/// the folder is read again for it.
+/// A file made in a folder already looked at opens when it is dropped, as the
+/// folder is read again for it.
 #[gpui::test]
 fn a_new_file_in_a_folder_looked_at_opens(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -184,8 +185,8 @@ fn a_new_file_in_a_folder_looked_at_opens(cx: &mut TestAppContext) {
     assert!(shown.is_some(), "the new file opens with its folder");
 }
 
-/// A file dropped from outside, then a library tile opened before the
-/// dropped file's folder is read. The tile chosen last stays.
+/// A library tile opened after a file was dropped from outside, but before the
+/// dropped file's folder is read, stays.
 #[gpui::test]
 fn a_tile_opened_after_a_drop_is_not_replaced_by_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -205,8 +206,8 @@ fn a_tile_opened_after_a_drop_is_not_replaced_by_it(cx: &mut TestAppContext) {
     assert_eq!(shown, Some(tile));
 }
 
-/// A file from outside dropped, then a library file dropped on the same
-/// pane while the first is read. The second stays.
+/// A library file dropped on the same pane while a file dropped from outside is
+/// read stays.
 #[gpui::test]
 fn a_second_drop_on_a_pane_is_not_replaced_by_the_first(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -226,7 +227,7 @@ fn a_second_drop_on_a_pane_is_not_replaced_by_the_first(cx: &mut TestAppContext)
     assert_eq!(shown, Some(tile));
 }
 
-/// Folders looked at one after another in the same pane. Only the one it
+/// Of folders looked at one after another in the same pane only the one it
 /// shows is kept, not every folder ever opened.
 #[gpui::test]
 fn folders_looked_at_and_left_are_let_go(cx: &mut TestAppContext) {
@@ -313,9 +314,10 @@ fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.lib.entries.len()), 13);
 }
 
-/// A picture in a hidden folder of the library (.thumbs) opened from the
-/// file manager is only looked at, as one outside the library is: the
-/// library's scan leaves hidden folders out, so put in the library it was
+/// A picture in a hidden folder of the library (.thumbs) opened from the file
+/// manager is only looked at, as one outside the library is.
+///
+/// The library's scan leaves hidden folders out, so put in the library it was
 /// gone again after the scan, and the viewer moved off it.
 #[gpui::test]
 fn a_file_in_a_hidden_folder_of_the_library_is_looked_at(cx: &mut TestAppContext) {
@@ -334,9 +336,10 @@ fn a_file_in_a_hidden_folder_of_the_library_is_looked_at(cx: &mut TestAppContext
 }
 
 /// A picture saved into a library folder a moment ago, dropped before the
-/// library has seen it, opens at once, as one given on the command line
-/// does. It waited for a rescan, which a drive without file events (a NAS)
-/// never sends.
+/// library has seen it, opens at once, as one given on the command line does.
+///
+/// It waited for a rescan, which a drive without file events (a NAS) never
+/// sends.
 #[gpui::test]
 fn a_new_file_in_a_library_folder_opens_when_dropped(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -351,10 +354,11 @@ fn a_new_file_in_a_library_folder_opens_when_dropped(cx: &mut TestAppContext) {
     assert_eq!(shown, Some(new));
 }
 
-/// Settings changed while a file from outside the library is shown are
-/// saved, and the panes from before stay for the next start. Before, a
-/// run started from such a file saved nothing: the light scheme or tile
-/// size chosen in it was lost.
+/// Settings changed while a file from outside the library is shown are saved,
+/// and the panes from before stay for the next start.
+///
+/// Before, a run started from such a file saved nothing, and the light scheme
+/// or tile size chosen in it was lost.
 #[gpui::test]
 fn settings_changed_while_a_file_from_outside_shows_are_saved(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -576,7 +580,7 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
     }
 }
 
-/// A picture from another folder dropped on pane 2 opens there; what pane 1
+/// A picture from another folder dropped on pane 2 opens there. What pane 1
 /// shows stays.
 #[gpui::test]
 fn regression_a_picture_dropped_on_one_pane_leaves_the_other(cx: &mut TestAppContext) {

@@ -1,4 +1,4 @@
-//! Vertical scroll: the pages one under another, scrolled as one column
+//! Vertical scroll, with the pages one under another, scrolled as one column
 //! (`strip` has the geometry).
 
 use std::path::PathBuf;
@@ -14,15 +14,15 @@ use crate::pane::Pane;
 use crate::render_images::{drop_images, to_render_image};
 use crate::{glass, thumb};
 
-/// A page of a column on screen: its left, top, width and height, and its
+/// A page of a column on screen, as its left, top, width and height, and its
 /// picture once decoded.
 pub(crate) type StripShown = (f32, f32, f32, f32, Option<Arc<RenderImage>>);
 
 /// The place of a page of the column (x, y, width, height) and its number.
 pub(super) type StripPage = ((f32, f32, f32, f32), usize);
 
-/// The long side to decode a vertical-scroll page at: the column's width in
-/// pixels times the page's height-to-width ratio.
+/// The long side to decode a vertical-scroll page at. That is the column's
+/// width in pixels times the page's height-to-width ratio.
 pub(super) fn strip_long(width_px: f32, aspect: f32) -> u32 {
     (width_px * aspect).ceil().clamp(256.0, 16384.0) as u32
 }
@@ -55,8 +55,8 @@ impl Rosier {
         }
     }
 
-    /// The rows of pane `ix`'s column (their first pages), the row the top
-    /// page is in, the column's width and a page's width in it.
+    /// The rows of pane `ix`'s column (their first pages), the row the top page
+    /// is in, the column's width and a page's width in it.
     pub(super) fn strip_rows(&self, ix: usize) -> Option<(Vec<usize>, usize, f32, f32)> {
         let (top, n) = self.strip_at(ix)?;
         let p = &self.panes[ix];
@@ -81,12 +81,13 @@ impl Rosier {
         }
     }
 
-    /// The most a column `cw` wide as usual can grow: to the pane's width.
+    /// The most a column `cw` wide as usual can grow, which is to the pane's
+    /// width `w`.
     pub(super) fn strip_max(w: f32, cw: f32) -> f32 {
         (w / cw).max(crate::strip::MIN_SCALE)
     }
 
-    /// How much wider than usual pane `ix`'s column is (1: as usual).
+    /// How many times its usual width pane `ix`'s column is wide.
     pub(crate) fn strip_scale(&self, ix: usize) -> f32 {
         let p = &self.panes[ix];
         match &p.strip_scale {
@@ -95,9 +96,11 @@ impl Rosier {
         }
     }
 
-    /// Ctrl + wheel or Ctrl + plus and minus in vertical scroll: the column
-    /// `factor` times as wide, up to the pane's width, for as long as this
-    /// book is open. The page in the middle of the pane stays there.
+    /// Makes the column of pane `ix` `factor` times as wide (Ctrl + wheel or
+    /// Ctrl + plus and minus in vertical scroll).
+    ///
+    /// It goes up to the pane's width, and lasts for as long as this book is
+    /// open. The page in the middle of the pane stays there.
     pub(crate) fn zoom_strip(&mut self, ix: usize, factor: f32, cx: &mut Context<Self>) {
         let Some((rows, row, _, _)) = self.strip_rows(ix) else { return };
         let Some(layout) = self.panes[ix].layout else { return };
@@ -125,8 +128,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The height of page `k` `pw` wide: as decoded, or a common page's
-    /// until it is.
+    /// The height of page `k` when it is `pw` wide, as decoded, or a common
+    /// page's until it is.
     pub(super) fn strip_height(&self, ix: usize, k: usize, pw: f32) -> f32 {
         let aspect = self
             .strip_entry(ix, k)
@@ -135,15 +138,16 @@ impl Rosier {
         pw * aspect
     }
 
-    /// The width of page `k` of pane `ix`'s column, a page being `pw` wide:
-    /// a wide page in a column of spreads takes the row's two places.
+    /// The width of page `k` of pane `ix`'s column, a page being `pw` wide. A
+    /// wide page in a column of spreads takes the row's two places.
     pub(super) fn strip_width(&self, ix: usize, k: usize, pw: f32) -> f32 {
         let p = &self.panes[ix];
         let two = p.layout.is_some_and(|l| l.spread) && p.book.is_some() && p.wide.get(k).copied().unwrap_or(false);
         if two { pw * 2.0 } else { pw }
     }
 
-    /// The height of the row starting at page `start`: its tallest page.
+    /// The height of the row starting at page `start`, which is that of its
+    /// tallest page.
     pub(super) fn row_height(&self, ix: usize, start: usize, pw: f32) -> f32 {
         let (layout, n) = (self.panes[ix].layout.unwrap_or_default(), self.strip_at(ix).map_or(0, |s| s.1));
         layout
@@ -153,8 +157,8 @@ impl Rosier {
             .fold(0.0, f32::max)
     }
 
-    /// The pages pane `ix` shows in its column: where each sits, how big,
-    /// and the picture once decoded; and the column's width.
+    /// The column's width, and the pages pane `ix` shows in it, with where each
+    /// sits, how big, and the picture once decoded.
     pub(crate) fn strip_visible(&self, ix: usize) -> Option<(f32, Vec<StripShown>)> {
         let (cw, pages) = self.strip_pages(ix)?;
         let strip = &self.panes[ix].strip;
@@ -190,7 +194,7 @@ impl Rosier {
         Some((cw, pages))
     }
 
-    /// Whether pane `ix`'s column is scrolled to its end: it can go no
+    /// Whether pane `ix`'s column is scrolled to its end. It can then go no
     /// further down, though its last row may sit below a row at the top.
     pub(crate) fn strip_at_end(&self, ix: usize) -> bool {
         let Some((rows, row, _, pw)) = self.strip_rows(ix) else { return false };
@@ -244,10 +248,12 @@ impl Rosier {
             && self.strip_at(ix).is_some()
     }
 
-    /// One frame of a slideshow in vertical scroll: the column moves down
-    /// steadily, a pane's height per interval, instead of jumping a screen
-    /// each beat. At the end it stops; the beat after that goes on to the
-    /// next item, as a slideshow does. Returns whether it moved.
+    /// Moves the column on by one frame of a slideshow in vertical scroll.
+    /// Returns whether it moved.
+    ///
+    /// It moves down steadily, a pane's height per interval, instead of jumping
+    /// a screen each beat. At the end it stops, and the beat after that goes on
+    /// to the next item, as a slideshow does.
     pub(crate) fn glide_strip(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
         if !self.gliding(ix) {
             self.panes[ix].glided_at = None;

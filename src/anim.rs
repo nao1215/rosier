@@ -1,5 +1,5 @@
-//! Animated GIF, WebP and PNG: every frame, fitted to the viewer, with how long
-//! each one shows. gpui plays a picture with several frames by itself.
+//! Animated GIF, WebP and PNG. Every frame is fitted to the viewer and comes
+//! with how long it shows. gpui plays a picture with several frames by itself.
 
 use std::io::Cursor;
 use std::time::Duration;
@@ -14,8 +14,8 @@ use crate::resize::fit;
 /// decoded smaller instead of being dropped.
 #[cfg(not(test))]
 const BUDGET_BYTES: usize = 192 << 20;
-/// A sixteenth of it in the tests, with pictures to match: an unoptimized
-/// build took over a minute to fill the real one.
+/// A sixteenth of the real budget in the tests, with pictures to match. An
+/// unoptimized build took over a minute to fill the real one.
 #[cfg(test)]
 const BUDGET_BYTES: usize = 12 << 20;
 /// Frames beyond this are not played.
@@ -36,9 +36,11 @@ pub fn decode(data: &[u8], max_long: u32) -> Result<Option<Animation>> {
     decode_within(data, max_long, BUDGET_BYTES)
 }
 
-/// The first frame of `data`, fitted like `decode`, and the full size, if
-/// it is an animated GIF, WebP or PNG: what the viewer shows while the rest is
-/// decoded. Reads one frame past it to tell an animation from a still.
+/// The first frame of `data`, fitted like `decode`, and the full size, if it is
+/// an animated GIF, WebP or PNG.
+///
+/// The viewer shows it while the rest is decoded. One frame past it is read, to
+/// tell an animation from a still.
 pub fn first(data: &[u8], max_long: u32) -> Result<Option<(Bgra, (u32, u32))>> {
     let Some((mut frames, _)) = frames_of(data)? else { return Ok(None) };
     let Some(frame) = frames.next() else { return Ok(None) };
@@ -51,9 +53,8 @@ pub fn first(data: &[u8], max_long: u32) -> Result<Option<(Bgra, (u32, u32))>> {
     Ok(Some((fit(b, max_long.min(full.0.max(full.1)))?, full)))
 }
 
-/// The frames of an animated GIF, WebP or PNG, and the delay in ms under
-/// which a frame plays at 100 ms; None for other formats and for a still
-/// WebP or PNG.
+/// The frames of an animated GIF, WebP or PNG, and the delay in ms under which
+/// a frame plays at 100 ms. None for other formats and for a still WebP or PNG.
 fn frames_of(data: &[u8]) -> Result<Option<(image::Frames<'_>, f64)>> {
     use image::ImageDecoder as _;
     // The screen and one frame, which a GIF can say is larger than that.
@@ -129,8 +130,8 @@ fn decode_within(data: &[u8], max_long: u32, budget: usize) -> Result<Option<Ani
 /// Delays under this many ms (often 0 in old GIFs) play at 100 ms, as in
 /// browsers.
 const GIF_FLOOR_MS: f64 = 20.0;
-/// The same for an animated PNG, which can hold shorter delays (16 ms for
-/// 60 frames a second): only 10 ms and under count as unset.
+/// `GIF_FLOOR_MS` for an animated PNG, which can hold shorter delays (16 ms for
+/// 60 frames a second), so only 10 ms and under count as unset.
 const APNG_FLOOR_MS: f64 = 10.5;
 
 /// How long a frame shows: `delay`, or 100 ms when it is under `floor_ms`.
@@ -269,10 +270,11 @@ pub(crate) mod tests {
         assert!(a.frames.len() < 20 && a.frames[0].0.width == MIN_LONG && bytes <= 300_000);
     }
 
-    /// A GIF whose screen is made up huge, its frames 1 x 1: past the
-    /// budget it is no animation (the still decode then refuses its size),
-    /// instead of a canvas of the whole screen for each frame (65,535
-    /// pixels square took 17 GB).
+    /// A GIF whose screen is made up huge, its frames 1 x 1.
+    ///
+    /// Past the budget it is no animation, and the still decode then refuses
+    /// its size. It got a canvas of the whole screen for each frame before
+    /// (65,535 pixels square took 17 GB).
     #[test]
     fn a_gif_of_made_up_screen_size_is_not_decoded_as_an_animation() {
         let mut data = gif(2, 1, 1, 10);
@@ -283,8 +285,8 @@ pub(crate) mod tests {
         assert!(decode(&data, 512).unwrap().is_none());
     }
 
-    /// A frame that says it is larger than its small screen: 14,335 x 65,288
-    /// took 3.7 GB before its data was looked at. Found by fuzzing.
+    /// A frame that says it is larger than its small screen. One of 14,335 x
+    /// 65,288 took 3.7 GB before its data was looked at. Found by fuzzing.
     #[test]
     fn a_gif_frame_of_made_up_size_is_refused_before_memory_is_taken() {
         let mut data = gif(2, 16, 16, 10);
@@ -308,8 +310,9 @@ pub(crate) mod tests {
         assert!(a.frames.len() >= 2, "{} frames", a.frames.len());
     }
 
-    /// Red for 50 ms, blue for 10 ms and green for 200 ms, 8 x 4 pixels, by
-    /// Pillow: the image crate reads animated WebP but does not write it.
+    /// Red for 50 ms, blue for 10 ms and green for 200 ms, 8 x 4 pixels. Made
+    /// with Pillow, as the image crate reads animated WebP but does not write
+    /// it.
     #[rustfmt::skip]
     const WEBP: &[u8] = &[
         0x52, 0x49, 0x46, 0x46, 0xb4, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58, 0x0a, 0x00,

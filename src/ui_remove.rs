@@ -1,4 +1,4 @@
-//! Asks before a folder leaves the library: its files stay on disk, but its
+//! Asks before a folder leaves the library. Its files stay on disk, but its
 //! stars, favorites and playback history are forgotten with it.
 
 use gpui::{AnyElement, Context, div, prelude::*};

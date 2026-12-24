@@ -1,7 +1,9 @@
-//! The library sidebar's rows, and moving through them with the keys as in
-//! VS Code's Explorer. Tab goes between the sidebar and the tiles, Up and
-//! Down move, Right opens a folder or goes into it, Left closes it or goes
-//! up to the folder above, Enter shows the folder and C opens its colors.
+//! The library sidebar's rows, and moving through them with the keys as in VS
+//! Code's Explorer.
+//!
+//! Tab goes between the sidebar and the tiles, and Up and Down move. Right
+//! opens a folder or goes into it, and Left closes it or goes up to the folder
+//! above. Enter shows the folder and C opens its colors.
 
 use std::path::Path;
 
@@ -17,17 +19,20 @@ pub(crate) struct SideRow {
     pub scope: Scope,
     /// 0 for the lists and the library folders, then a level per row.
     pub depth: usize,
-    /// Rows below it one level down, shown while it is open.
+    /// Whether it has folders to list under it, one level down, while it is
+    /// open.
     pub has_subfolders: bool,
     pub open: bool,
 }
 
 impl Rosier {
-    /// The lists at the top of the sidebar, with the id, icon, label and
-    /// count of each. All, Favorites and Rated are always there. Not
-    /// finished shows once there is a video or book to finish, Continue once
-    /// there is one to continue and Hidden once a file is hidden, and each
-    /// also while it is the list shown.
+    /// The lists at the top of the sidebar, with the id, icon, label and count
+    /// of each.
+    ///
+    /// All, Favorites and Rated are always there. Not finished shows once there
+    /// is a video or book to finish, Continue once there is one to continue and
+    /// Hidden once a file is hidden. Each of these also shows while it is the
+    /// open list.
     pub(crate) fn side_lists(&self) -> Vec<(Scope, &'static str, Icon, &'static str, usize)> {
         let lib = &self.lib;
         let n = lib.list_counts(self.kind);
@@ -92,8 +97,8 @@ impl Rosier {
         self.lib.side_folders.get(si).is_some_and(|folders| !folders.is_empty())
     }
 
-    /// Whether the sidebar has a row for the folder `dir`, as side_rows
-    /// lists them, without counting the lists above them.
+    /// Whether the sidebar has a row for the folder `dir`, as `side_rows` lists
+    /// them, without counting the lists above them.
     pub(crate) fn side_lists_folder(&self, dir: &Path) -> bool {
         self.lib
             .sources
@@ -169,8 +174,8 @@ impl Rosier {
         }
     }
 
-    /// A key while the sidebar has the keys; false if it is not one of its
-    /// keys, so the key does what it does elsewhere.
+    /// Handles a key while the sidebar has the keys. False if it is not one of
+    /// its keys, so the key does what it does elsewhere.
     pub(crate) fn side_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let rows = self.side_rows();
         if rows.is_empty() {
@@ -219,9 +224,11 @@ impl Rosier {
         true
     }
 
-    /// Where the cursor is among `rows`. A folder sharing its subfolder's
-    /// row is on that row; a folder no longer listed (one above it was
-    /// closed) on the nearest folder above it that is.
+    /// Where the cursor is among `rows`.
+    ///
+    /// A folder sharing its subfolder's row is on that row. For a folder no
+    /// longer listed (one above it was closed) it is the nearest folder above
+    /// it that is.
     fn side_cursor_at(&self, rows: &[SideRow]) -> usize {
         let Some(cursor) = &self.side_cursor else { return 0 };
         if let Some(k) = rows.iter().position(|r| r.scope == *cursor) {

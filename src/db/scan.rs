@@ -1,19 +1,21 @@
-//! Brings the index in line with what is on the disk, folder by folder: new,
-//! edited, renamed and deleted files, and drives that were taken out.
+//! Brings the index in line with what is on the disk, folder by folder. It sees
+//! new, edited, renamed and deleted files, and drives that were taken out.
 
 use super::*;
 
 /// What a source sync changed.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SyncStats {
-    /// Items whose file changed (size or time): their date taken is read
-    /// again, since the file may now say another, and a video's length,
-    /// place and watch profile are forgotten, since it may be another video.
+    /// Items whose file changed (size or time).
+    ///
+    /// Their date taken is read again, since the file may now say another. A
+    /// video's length, place and watch profile are forgotten, since it may be
+    /// another video.
     pub changed_ids: Vec<i64>,
     pub added: usize,
     pub changed: usize,
     pub missing: usize,
-    /// Folders and files that could not be read; their items were left as
+    /// How many folders and files could not be read. Their items were left as
     /// they were.
     pub unreadable: usize,
     /// Files deleted while their folder was there and made again under the
@@ -25,9 +27,9 @@ pub struct SyncStats {
     /// Files renamed in case only on a folder that ignores case, from and
     /// to. Their turns and bookmarks go with them.
     pub renamed: Vec<(PathBuf, PathBuf)>,
-    /// Items indexed before rosier kept the nanoseconds of mtime, which
-    /// now has them: nothing changed for the user, but the index is read
-    /// again so the next change within a second is seen.
+    /// How many items indexed before rosier kept the nanoseconds of mtime now
+    /// have them. Nothing changed for the user, but the index is read again so
+    /// the next change within a second is seen.
     pub backfilled: usize,
 }
 
@@ -62,10 +64,11 @@ fn kind_code(kind: Kind) -> i64 {
     }
 }
 
-/// Puts one file into the index ahead of its source's scan, so a file
-/// opened from the command line shows before the rest of its folder is
-/// read. The scan then finds it known and leaves it alone. Does nothing for
-/// a file no source holds or rosier does not show.
+/// Puts one file into the index ahead of its source's scan, so a file opened
+/// from the command line shows before the rest of its folder is read.
+///
+/// The scan then finds it known and leaves it alone. Does nothing for a file no
+/// source holds or rosier does not show.
 pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
     let Some(src) = sources(conn)?.into_iter().find(|s| path.starts_with(&s.path)) else { return Ok(()) };
     let Some(e) = media::entry(path.to_path_buf(), || std::fs::metadata(path).ok()) else { return Ok(()) };
@@ -89,13 +92,13 @@ pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
 
 #[cfg(test)]
 std::thread_local! {
-    /// Run once by the next sync right after its scan of the disk: another
-    /// rosier syncing in between, in the tests.
+    /// Run once by the next sync right after its scan of the disk. Tests use it
+    /// for another rosier syncing in between.
     static AFTER_SCAN: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
 
-/// Whether `dir` is on another device than its parent folder: a mount
-/// point with its drive in. None where that cannot be told (not Unix).
+/// Whether `dir` is on another device than its parent folder, as a mount point
+/// with its drive in is. None where that cannot be told (not Unix).
 fn own_device(dir: &Path) -> Option<bool> {
     #[cfg(unix)]
     {
@@ -115,9 +118,9 @@ fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> R
     sync_scan(conn, src, ignore_case, media::scan(&src.path), &own_device)
 }
 
-/// Which of the drives seen below `src` are out now: nothing of theirs was
-/// found, and their folder is gone or on the device around it. Notes the
-/// drives `scan` found, for when they go.
+/// Which of the drives seen below `src` are out now, with nothing of theirs
+/// found and their folder gone or on the device around it. Notes the drives
+/// `scan` found, for when they go.
 fn drives_out(
     tx: &rusqlite::Transaction,
     src: &Source,
@@ -147,8 +150,8 @@ fn drives_out(
     Ok(out)
 }
 
-/// Reconciles the index with what `scan` found in `src`, `own_device`
-/// telling whether a folder is a mount point with its drive in.
+/// Reconciles the index with what `scan` found in `src`. `own_device` tells
+/// whether a folder is a mount point with its drive in.
 fn sync_scan(
     conn: &mut Connection,
     src: &Source,
@@ -510,11 +513,12 @@ mod tests {
         assert_eq!(ratings(&c).unwrap()[&id], 4);
     }
 
-    /// A mount point left empty while its drive is out (/mnt/nas, WSL's
-    /// /mnt/d) is a folder still: its files are out, not deleted, and keep
-    /// their marks when they come back edited. (Seen through `own_device`:
-    /// mounted, the folder is on a device of its own; unmounted, on its
-    /// parent's.)
+    /// A mount point left empty while its drive is out (/mnt/nas, WSL's /mnt/d)
+    /// is a folder still. Its files are out, not deleted, and keep their marks
+    /// when they come back edited.
+    ///
+    /// The test sees this through `own_device`. Mounted, the folder is on a
+    /// device of its own, and unmounted, on its parent's.
     #[test]
     fn a_files_marks_survive_an_empty_mount_point() {
         let (d, mut c) = tmpdb();
@@ -543,10 +547,12 @@ mod tests {
         assert_eq!(ratings(&c).unwrap()[&id], 4);
     }
 
-    /// The same for a drive mounted at a folder inside the library folder
-    /// (Photos/NAS): out, whether its folder stays empty or goes with it,
-    /// its files are away. A file deleted beside it is gone all the same,
-    /// and so is one deleted from the drive while it is in.
+    /// The files of a drive mounted at a folder inside the library folder
+    /// (Photos/NAS) are away while it is out, whether its folder stays empty or
+    /// goes with it.
+    ///
+    /// A file deleted beside it is gone all the same, and so is one deleted
+    /// from the drive while it is in.
     #[test]
     fn marks_survive_a_drive_inside_the_folder_going_out() {
         for folder_stays in [true, false] {
@@ -620,9 +626,9 @@ mod tests {
         }
     }
 
-    /// Two rosiers on one library (opened twice from the file manager)
-    /// both find a new file: the one that writes second found it known by
-    /// then, and its rescan failed on the duplicate path.
+    /// Two rosiers on one library (opened twice from the file manager) both
+    /// find a new file. The one that writes second found it known by then, and
+    /// its rescan failed on the duplicate path.
     #[test]
     fn two_rosiers_finding_the_same_new_file_both_sync() {
         let (d, mut c) = tmpdb();
@@ -761,8 +767,8 @@ mod tests {
         assert_eq!(present_items(&c).unwrap()[0].mtime_ns, ns);
     }
 
-    /// A folder taken out while it was scanned, and another added under its
-    /// id: what the scan found is not written to that one.
+    /// What a scan found is not written to another folder added under the
+    /// scanned folder's id, when that was taken out meanwhile.
     #[test]
     fn a_scan_is_not_written_to_the_folder_that_took_the_id() {
         let (d, mut c) = tmpdb();

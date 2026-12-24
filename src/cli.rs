@@ -1,4 +1,5 @@
-//! Headless library commands. SQL stays in db; output and exit codes live here.
+//! Headless library commands. SQL stays in `db`. Output and exit codes live
+//! here.
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions, TryLockError};
@@ -117,9 +118,11 @@ pub fn help(name: Option<&str>) -> String {
     detail.to_string()
 }
 
-/// The library database: ROSIER_DB, or rosier's data folder. On Windows,
-/// until the viewer has copied it there, the library earlier versions kept
-/// elsewhere (see `dirs::legacy_rosier_data`), so commands read it in place.
+/// The library database, which is ROSIER_DB, or in rosier's data folder.
+///
+/// On Windows, until the viewer has copied it there, it is the library earlier
+/// versions kept elsewhere (see `dirs::legacy_rosier_data`), so commands read
+/// it in place.
 pub fn database_path() -> PathBuf {
     std::env::var_os("ROSIER_DB").map_or_else(
         || crate::dirs::library_in(&crate::dirs::legacy_rosier_data(), &crate::dirs::rosier_data()).join("rosier.db"),
@@ -127,12 +130,14 @@ pub fn database_path() -> PathBuf {
     )
 }
 
-/// For the viewer: copies a library earlier versions kept elsewhere on
-/// Windows into rosier's data folder first, once (see `dirs::copy_library`).
-/// One viewer copies at a time (a second started at once waits, then finds
-/// the copy), holding the old library's lock so no command writes to it
-/// meanwhile. While an older rosier still has the old library
-/// open, or the copy fails, it is used where it is.
+/// The library database for the viewer. On Windows, a library that earlier
+/// versions kept elsewhere is first copied into rosier's data folder, once (see
+/// `dirs::copy_library`).
+///
+/// One viewer copies at a time, holding the old library's lock so no command
+/// writes to it meanwhile. A second one started at once waits, then finds the
+/// copy. While an older rosier still has the old library open, or the copy
+/// fails, it is used where it is.
 pub fn viewer_database_path() -> PathBuf {
     if std::env::var_os("ROSIER_DB").is_none() {
         let (old, new) = (crate::dirs::legacy_rosier_data(), crate::dirs::rosier_data());
@@ -164,7 +169,8 @@ fn copy_old_library(old: &[PathBuf], new: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Resolve existing ancestors too, so relative names and symlinks share a lock.
+/// `path` with its symlinks and relative parts resolved, also when the file or
+/// its folders do not exist yet, so all names of one database share a lock.
 fn resolved(path: &Path) -> Result<PathBuf> {
     match path.canonicalize() {
         Ok(p) => Ok(p),
@@ -188,7 +194,10 @@ fn lock_path(db: &Path) -> Result<PathBuf> {
     Ok(p.into())
 }
 
-/// Keep this file alive for the whole GUI session or CLI write. Never unlink it.
+/// Takes the lock of the database `db`, shared or for one alone, and fails with
+/// exit code 4 when another rosier holds it.
+///
+/// Keep the file alive for the whole GUI session or CLI write. Never unlink it.
 pub fn database_lock(db: &Path, shared: bool) -> Result<File> {
     let path = lock_path(db)?;
     std::fs::create_dir_all(path.parent().context("lock has no parent")?)?;
@@ -201,13 +210,13 @@ pub fn database_lock(db: &Path, shared: bool) -> Result<File> {
     }
 }
 
-/// The viewer's share of the lock, held while it runs. It waits for a
-/// command that is writing; if the lock file cannot be used at all (a
-/// read-only folder), the viewer runs without it rather than not at all.
+/// The viewer's share of the lock, held while it runs. It waits for a command
+/// that is writing. If the lock file cannot be used at all (a read-only
+/// folder), the viewer runs without it.
 ///
-/// The first viewer on the database also forgets the folders one before it
-/// added in private mode and left there, killed before it could. Not a
-/// second one, as they may be the first's, still shown in it.
+/// The first viewer on the database also forgets the folders that one before it
+/// added in private mode and left there when it was killed. A second one does
+/// not, as they may be the first's, still shown in it.
 pub fn viewer_lock(db: &Path) -> Option<File> {
     let open = || -> Result<File> {
         let path = lock_path(db)?;
@@ -266,7 +275,7 @@ fn gui_running(db: &Path) -> Result<bool> {
 #[derive(Debug, Clone, PartialEq)]
 enum Value {
     String(String),
-    /// Whole in the JSON, as people write it in a table.
+    /// A path, whole in the JSON and as people write it in a table.
     Path(PathBuf),
     Number(u64),
     Bool(bool),
@@ -312,10 +321,11 @@ impl Value {
     }
 }
 
-/// JSON strings and table cells share one encoder; control characters never
-/// reach the terminal, including DEL and C1 controls (valid JSON Unicode escapes).
-/// A table leaves quotes and backslashes alone, so a path in it can be
-/// copied into the next command.
+/// Escapes `s` for a JSON string or a table cell.
+///
+/// Control characters never reach the terminal, including DEL and C1 controls
+/// (valid JSON Unicode escapes). A table leaves quotes and backslashes alone,
+/// so a path in it can be copied into the next command.
 fn escape(s: &str, json: bool) -> String {
     use std::fmt::Write;
     let mut out = String::new();
@@ -699,9 +709,11 @@ mod tests {
         assert_eq!(Output::new(&["path", "present"]).json().json(), "[]");
     }
 
-    /// Gives a lock up as a quitting process does. Closing the file is not
-    /// enough here: a child process another test starts at that moment has
-    /// the file open too until it runs its program, and the lock with it.
+    /// Gives a lock up as a quitting process does.
+    ///
+    /// Closing the file is not enough here. A child process another test starts
+    /// at that moment has the file open too until it runs its program, and the
+    /// lock with it.
     fn release(lock: File) {
         lock.unlock().unwrap();
     }

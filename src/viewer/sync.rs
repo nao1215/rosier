@@ -1,5 +1,5 @@
-//! Panes in sync: the settings of one go to all, a step by hand moves them
-//! all, and zoom and pan follow each other.
+//! Panes in sync. The settings of one go to all, a step by hand moves them all,
+//! and zoom and pan follow each other.
 
 use gpui::Context;
 
@@ -8,9 +8,11 @@ use crate::app::Rosier;
 use crate::i18n;
 
 impl Rosier {
-    /// "Sync settings" in the layout menu, or E: what is set for one pane
-    /// goes to all of them, and a step by hand moves them all (see
-    /// `step_by_hand`). Turned on, they take the chosen pane's settings.
+    /// Turns "Sync settings" on or off (in the layout menu, or E).
+    ///
+    /// What is set for one pane then goes to all of them, and a step by hand
+    /// moves them all (see `step_by_hand`). Turned on, they take the chosen
+    /// pane's settings.
     pub(crate) fn toggle_sync_settings(&mut self, cx: &mut Context<Self>) {
         self.sync_settings = !self.sync_settings;
         self.settings_shared = None;
@@ -34,10 +36,12 @@ impl Rosier {
             && self.panes.iter().any(|p| Some(p.shared_settings()) != self.settings_shared)
     }
 
-    /// With the settings in sync, gives those of the pane just set to the
-    /// others. The chosen pane is asked first, as it is the one set by hand.
-    /// An empty pane only takes them: chosen for the next picture, it gave
-    /// its defaults to the others.
+    /// Gives the settings of the pane just set to the others, while the
+    /// settings are in sync.
+    ///
+    /// The chosen pane is asked first, as it is the one set by hand. An empty
+    /// pane only takes them. Chosen for the next picture, it gave its defaults
+    /// to the others.
     pub(crate) fn share_settings(&mut self, cx: &mut Context<Self>) {
         if !self.settings_differ() {
             return;
@@ -67,7 +71,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Y: zooming or panning one pane does the same in the others.
+    /// Turns on or off that zooming or panning one pane does the same in the
+    /// others (Y).
     pub(crate) fn toggle_sync_view(&mut self, cx: &mut Context<Self>) {
         self.sync_view = !self.sync_view;
         if self.sync_view {
@@ -84,8 +89,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The zoom and pan pane `ix` should take with the others when they are
-    /// in sync: those of another pane showing a picture.
+    /// The zoom and pan pane `ix` should take with the others when they are in
+    /// sync, which are those of another pane showing a picture.
     pub(super) fn synced_view(&self, ix: usize) -> Option<(f32, (f32, f32))> {
         if !self.sync_view || self.split() < 2 || self.panes.get(ix).is_some_and(|p| p.video.is_some()) {
             return None;
@@ -122,7 +127,7 @@ impl Rosier {
         }
     }
 
-    /// The panes a step by hand in pane `ix` moves: that one, or every pane
+    /// The panes a step by hand in pane `ix` moves, that one, or every pane
     /// while the settings are in sync.
     pub(super) fn stepped_with(&self, ix: usize) -> std::ops::Range<usize> {
         match self.sync_settings && ix < self.panes.len() {
@@ -131,17 +136,20 @@ impl Rosier {
         }
     }
 
-    /// A step the user takes in pane `ix`, with a key, the wheel or a
-    /// button. In sync, every pane goes on (or back) by one of its own
-    /// steps, whichever way its book reads. The slideshow and a video
-    /// played to its end call `advance`, as each pane keeps its own time.
+    /// Takes a step of the user in pane `ix`, with a key, the wheel or a
+    /// button.
+    ///
+    /// In sync, every pane goes on (or back) by one of its own steps, whichever
+    /// way its book reads. The slideshow and a video played to its end call
+    /// `advance`, as each pane keeps its own time.
     pub(crate) fn step_by_hand(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
         for i in self.stepped_with(ix) {
             self.advance(i, delta, cx);
         }
     }
 
-    /// Home and End in pane `ix`, or in every pane while in sync.
+    /// Goes to an end of what pane `ix` shows (Home and End), or in every pane
+    /// while in sync.
     pub(crate) fn end_by_hand(&mut self, ix: usize, end: bool, cx: &mut Context<Self>) {
         for i in self.stepped_with(ix) {
             self.go_to_end(i, end, cx);

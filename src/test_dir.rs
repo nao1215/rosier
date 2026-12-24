@@ -4,12 +4,13 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// A new, empty folder, removed when dropped: a test that fails leaves
+/// A new, empty folder, removed when dropped, so a test that fails leaves
 /// nothing behind either.
 pub struct TempDir(pub PathBuf);
 
 impl TempDir {
-    /// `tag` is in its name, to tell whose it is while the test runs.
+    /// Makes the folder. `tag` is in its name, to tell whose it is while the
+    /// test runs.
     pub fn new(tag: &str) -> Self {
         // Tests run in parallel, and one may need two.
         static NEXT: AtomicU64 = AtomicU64::new(0);

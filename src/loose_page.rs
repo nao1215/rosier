@@ -5,18 +5,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-/// What the names of all of them start with.
+/// What the names of all these files start with.
 const PREFIX: &str = "rosier-page-";
 
-/// Longer than any page takes to read. A file older than this was left.
+/// Longer than any page takes to read. A file older than this was left behind.
 const LEFT_AFTER: Duration = Duration::from_secs(60 * 60);
 
-/// The file, gone once it is dropped.
+/// The path of the file, which is deleted when this is dropped.
 pub struct LoosePage(PathBuf);
 
 impl LoosePage {
-    /// Writes `data` with the extension `ext`, which libmpv and its helpers
-    /// go by. Only the user can read it.
+    /// Writes `data` to a new file with the extension `ext`, which libmpv and
+    /// its helpers go by. Only the user can read it.
     pub fn new(data: &[u8], ext: &str) -> std::io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let name = format!("{}{}.{ext}", ours(), NEXT.fetch_add(1, Ordering::Relaxed));
@@ -55,8 +55,8 @@ fn ours() -> String {
     format!("{PREFIX}{}-", std::process::id())
 }
 
-/// Deletes the pages this process is still reading, as it quits: quitting
-/// does not wait for the threads that would delete them.
+/// Deletes the pages this process is still reading, as it quits. Quitting does
+/// not wait for the threads that would delete them.
 pub fn forget_ours() {
     let ours = ours();
     forget_in(&folder(), |name, _| name.starts_with(&ours));
@@ -79,8 +79,9 @@ fn forget_in(folder: &Path, gone: impl Fn(&str, Duration) -> bool) {
     }
 }
 
-/// The user's runtime folder where there is one, which Linux keeps in memory,
-/// so the page is not written to the disk. Else the temporary folder.
+/// The folder the pages go to. It is the user's runtime folder where there is
+/// one, which Linux keeps in memory, so the page is not written to the disk.
+/// Else it is the temporary folder.
 fn folder() -> PathBuf {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_dir());
     runtime.unwrap_or_else(std::env::temp_dir)
@@ -107,7 +108,7 @@ mod tests {
     }
 
     /// A page on disk when rosier quits, or left by one that was killed, is
-    /// a page of a book read in private too.
+    /// deleted, as it may be a page of a book read in private.
     #[test]
     fn pages_left_behind_are_deleted_and_no_other_file() {
         let dir = crate::test_dir::TempDir::new("loose-left");

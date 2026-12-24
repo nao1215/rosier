@@ -1,12 +1,12 @@
-//! The menus over the library and the viewer: which are open, and what
+//! The menus over the library and the viewer, with which are open and what
 //! closes them.
 
 use gpui::Context;
 
 use super::{Rosier, Screen};
 
-/// A menu that belongs to one pane. One is open at a time: a press outside
-/// the open one closes it.
+/// A menu that belongs to one pane. Only one is open at a time, and a press
+/// outside it closes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PaneMenu {
     /// How the picture fills the pane.
@@ -39,8 +39,8 @@ impl PaneMenu {
 }
 
 impl Rosier {
-    /// A menu's button: opens `menu` for pane `ix`, or closes it (also when
-    /// this very press already closed it).
+    /// Opens `menu` for pane `ix` from its button, or closes it (also when this
+    /// very press already closed it).
     pub(crate) fn toggle_menu(&mut self, ev: &gpui::ClickEvent, ix: usize, menu: PaneMenu, cx: &mut Context<Self>) {
         let closed = self.click_closed(ev, menu.id());
         self.top_more = false;
@@ -53,8 +53,9 @@ impl Rosier {
         self.pane_menu == Some((ix, menu))
     }
 
-    /// Whether a menu that has the keys is open: language, folder colors or a
-    /// pane's. The layouts open under the pointer in passing, and leave them.
+    /// Whether a menu that has the keys is open: language, folder, recently
+    /// opened, the top bar's "…" or a pane's. The layouts open under the
+    /// pointer in passing, and leave them.
     pub(crate) fn menu_open(&self) -> bool {
         // The speed and track menus show only over a video: left set after
         // the video ended (the next item a picture), they are not open.
@@ -96,17 +97,17 @@ impl Rosier {
         open
     }
 
-    /// Closes what is open over the panes `goes` picks: their menu, stars and
-    /// volume. Left open, they acted on that pane still, or were not drawn
-    /// and kept the keys.
+    /// Closes what is open over the panes `goes` picks, which is their menu,
+    /// stars and volume. Left open, they still acted on that pane, or were not
+    /// drawn and kept the keys.
     pub(super) fn close_over_panes(&mut self, goes: impl Fn(usize) -> bool) {
         self.pane_menu.take_if(|(ix, _)| goes(*ix));
         self.stars_open.take_if(|ix| goes(*ix));
         self.vol_open.take_if(|ix| goes(*ix));
     }
 
-    /// Forgets what is open, held or under the pointer over the panes: they
-    /// change places.
+    /// Forgets what is open, held or under the pointer over the panes, because
+    /// they change places.
     pub(super) fn forget_over_panes(&mut self) {
         self.close_menus();
         self.close_over_panes(|_| true);
@@ -115,14 +116,14 @@ impl Rosier {
         self.interval_held = None;
     }
 
-    /// The menu called `name` closed by `ev`, a press outside it, which may
-    /// be on its own button (see `click_closed`).
+    /// Takes note that `ev`, a press outside the menu called `name`, closed it.
+    /// The press may be on the menu's own button (see `click_closed`).
     pub(crate) fn menu_closed_by(&mut self, ev: &gpui::MouseDownEvent, name: &'static str) {
         self.menu_closed_at = Some((ev.position, name));
     }
 
-    /// The press that closes a menu of the library does only that. On a tile
-    /// it opened the file as well.
+    /// Keeps the press that closes a menu of the library from doing anything
+    /// else. On a tile it opened the file as well.
     pub(crate) fn keep_from_tiles(&self, ev: &gpui::MouseDownEvent, cx: &mut Context<Self>) {
         if ev.button == gpui::MouseButton::Left {
             cx.stop_propagation();
@@ -130,7 +131,7 @@ impl Rosier {
     }
 
     /// Whether `ev`, a click on the button of the menu called `name`, is the
-    /// press that just closed that menu: the click then leaves it closed.
+    /// press that just closed that menu. The click then leaves it closed.
     pub(crate) fn click_closed(&mut self, ev: &gpui::ClickEvent, name: &'static str) -> bool {
         let closed = self.menu_closed_at.take();
         matches!(ev, gpui::ClickEvent::Mouse(m) if Some((m.down.position, name)) == closed)

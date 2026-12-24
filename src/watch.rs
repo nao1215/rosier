@@ -14,13 +14,13 @@ use notify::{EventKind, RecursiveMode, Watcher as _};
 
 /// How long the folders must be quiet before a rescan.
 const QUIET: Duration = Duration::from_millis(400);
-/// A rescan happens at least this often during a long burst.
+/// The longest a burst of changes puts a rescan off.
 const MAX_WAIT: Duration = Duration::from_secs(2);
 
 /// What one watched change asks for.
 #[derive(Debug)]
 enum Change {
-    /// Files came, changed or went: a rescan.
+    /// Files came, changed or went, which asks for a rescan.
     Files,
     /// Extended attributes or Finder info changed. Finder keeps a folder's
     /// tags in the first and its label in the second.
@@ -31,21 +31,23 @@ enum Change {
 #[derive(Debug, PartialEq)]
 pub enum Changed {
     Paths(Vec<PathBuf>),
-    /// The system lost track of the changes: anywhere in the folders.
+    /// The system lost track of the changes, which may be anywhere in the
+    /// folders.
     Unknown,
 }
 
 pub struct Watch {
     dirs: Vec<PathBuf>,
-    /// The watcher, once its thread has registered every folder. Dropping
-    /// the Watch drops it (or the thread does, if it finishes later), which
-    /// stops watching and ends the gathering thread.
+    /// The watcher, once its thread has registered every folder.
+    ///
+    /// Dropping the `Watch` drops it (or the thread does, if it finishes
+    /// later), which stops watching and ends the gathering thread.
     _watcher: Arc<Mutex<Option<notify::RecommendedWatcher>>>,
     /// Closed when every folder is registered (or could not be).
     ready: async_channel::Receiver<()>,
     /// Folders that are not watched, because they were not there when it
-    /// started (a drive not plugged in, say), or are gone since (a drive
-    /// taken out, whose watch ended with it).
+    /// started (a drive not plugged in, say), or are gone since (a drive taken
+    /// out, whose watch ended with it).
     unwatched: Arc<Mutex<Vec<Unwatched>>>,
     /// The device each folder was on when it was watched.
     homes: Arc<Mutex<Vec<(PathBuf, u64)>>>,
@@ -54,9 +56,10 @@ pub struct Watch {
     looking: Arc<std::sync::atomic::AtomicBool>,
 }
 
-/// The device the folder `dir` is on, None when it is not there. A drive
-/// taken out of a fixed mount point (/mnt/comics) leaves an empty folder
-/// on the disk under it, which this tells apart. Elsewhere than Unix, a
+/// The device the folder `dir` is on. None when it is not there.
+///
+/// A drive taken out of a fixed mount point (/mnt/comics) leaves an empty
+/// folder on the disk under it, which this tells apart. Elsewhere than Unix, a
 /// folder that is there is on device 0.
 fn device(dir: &std::path::Path) -> Option<u64> {
     let md = std::fs::metadata(dir).ok().filter(std::fs::Metadata::is_dir)?;
@@ -69,15 +72,19 @@ fn device(dir: &std::path::Path) -> Option<u64> {
     }
 }
 
-/// Whether it is time to start again, because a folder that is not
-/// watched is there now (a drive plugged in since), or one is on another device than
-/// when it was watched and than the folder above it (a drive put in its
-/// fixed mount point). A folder found gone, or left on the device above it
-/// (a drive taken out of its mount point, which leaves the empty folder),
-/// is noted as not watched, as its watch ended with it. The empty folder
-/// is not read, so its files are not taken for gone. The folders are
-/// looked at with no lock held, so the window, noting a folder a scan
-/// found gone, does not wait on a drive that does not answer.
+/// Whether it is time to start again.
+///
+/// It is when a folder that is not watched is there now (a drive plugged in
+/// since), or one is on another device than when it was watched and than the
+/// folder above it (a drive put in its fixed mount point).
+///
+/// A folder found gone, or left on the device above it (a drive taken out of
+/// its mount point, which leaves the empty folder), is noted as not watched, as
+/// its watch ended with it. The empty folder is not read, so its files are not
+/// taken for gone.
+///
+/// The folders are looked at with no lock held, so the window, noting a folder
+/// a scan found gone, does not wait on a drive that does not answer.
 fn missed_one_is_back(dirs: &[PathBuf], unwatched: &Mutex<Vec<Unwatched>>, homes: &Mutex<Vec<(PathBuf, u64)>>) -> bool {
     let missed = unwatched.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     let homes = homes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
@@ -116,7 +123,7 @@ fn parent_device(dir: &std::path::Path) -> Option<u64> {
     device(dir.parent()?)
 }
 
-/// What `Watch::away` gives.
+/// The folders `Watch::away` tells of, to be read later.
 pub struct Away(Arc<Mutex<Vec<Unwatched>>>);
 
 impl Away {
@@ -130,19 +137,22 @@ impl Away {
 #[derive(Clone)]
 struct Unwatched {
     dir: PathBuf,
-    /// Left as an empty folder on the device above it, by a drive taken
-    /// out of its mount point. It is back once it is on another device.
+    /// Whether it was left as an empty folder on the device above it, by a
+    /// drive taken out of its mount point. It is back once it is on another
+    /// device.
     away: bool,
 }
 
 impl Watch {
-    /// Starts watching `dirs` and their subfolders. The first receiver gets
-    /// one message per burst of changes to the files, the second where
-    /// extended attributes changed in a burst. Registering walks
-    /// every subfolder (a tenth of a second for a large library), so it
-    /// runs on its own thread, so the window does not wait for it. `ready`
-    /// says when it ends. `away` are folders the last watch found left as
-    /// empty mount points, which stay away (not read) while they still are.
+    /// Starts watching `dirs` and their subfolders. The first receiver gets one
+    /// message per burst of changes to the files, the second where extended
+    /// attributes changed in a burst.
+    ///
+    /// Registering walks every subfolder (a tenth of a second for a large
+    /// library), so it runs on its own thread and the window does not wait for
+    /// it. `ready` says when it ends. `away` are folders the last watch found
+    /// left as empty mount points, which stay away (not read) while they still
+    /// are.
     pub fn start(
         dirs: Vec<PathBuf>,
         away: Vec<PathBuf>,
@@ -189,15 +199,17 @@ impl Watch {
         (Watch { dirs, _watcher: slot, ready, unwatched, homes, looking }, rx, attributes_rx)
     }
 
-    /// The folders left as empty mount points by drives taken out. A scan
-    /// does not read them (their files would be taken for gone), and the
-    /// next watch keeps them away. A handle, read off the window's thread.
+    /// The folders left as empty mount points by drives taken out, as a handle
+    /// to read off the window's thread.
+    ///
+    /// A scan does not read them (their files would be taken for gone), and the
+    /// next watch keeps them away.
     pub fn away(&self) -> Away {
         Away(self.unwatched.clone())
     }
 
-    /// Notes `dir` as left as an empty mount point, for the tests, which
-    /// cannot take a drive out.
+    /// Notes `dir` as left as an empty mount point, for the tests, which cannot
+    /// take a drive out.
     #[cfg(test)]
     pub fn set_away(&self, dir: &std::path::Path) {
         self.unwatched
@@ -206,11 +218,13 @@ impl Watch {
             .push(Unwatched { dir: dir.to_path_buf(), away: true });
     }
 
-    /// Whether a folder that is not watched is there now (a drive plugged
-    /// in since), and so whether it is time to start again. It looks at each folder,
-    /// which on a network drive that does not answer takes a while, so it
-    /// is called off the window's thread, and only every so often. None
+    /// Gives what tells whether a folder that is not watched is there now (a
+    /// drive plugged in since), and so whether it is time to start again. None
     /// while the last look has not ended.
+    ///
+    /// It looks at each folder, which on a network drive that does not answer
+    /// takes a while, so it is run off the window's thread, and only every so
+    /// often.
     pub fn missed_one_is_back(&self) -> Option<impl FnOnce() -> bool + Send + 'static> {
         use std::sync::atomic::Ordering;
         if self.looking.swap(true, Ordering::AcqRel) {
@@ -234,8 +248,8 @@ impl Watch {
         }
     }
 
-    /// Ends (with an error) once every folder is registered: a scan that
-    /// starts after it misses no change.
+    /// Ends (with an error) once every folder is registered. A scan that starts
+    /// after it misses no change.
     pub fn ready(&self) -> async_channel::Receiver<()> {
         self.ready.clone()
     }
@@ -245,8 +259,8 @@ impl Watch {
     }
 }
 
-/// A watcher on `dirs` and their subfolders whose events go to `events`;
-/// None when the system has none to give.
+/// A watcher on `dirs` and their subfolders whose events go to `events`. None
+/// when the system has none to give.
 fn register(
     events: mpsc::Sender<Change>,
     dirs: &[PathBuf],
@@ -288,14 +302,16 @@ fn register(
     Some(w)
 }
 
-/// Whether an event can change what the library holds: a picture or video
-/// came, changed or went, or a folder was renamed or removed. Not when it
-/// happened only in rosier's own folders (`own`): writing a thumbnail
-/// would ask for a rescan, which the scan leaves out anyway. Always when
-/// the system lost track of the changes (Windows' change buffer ran over
-/// during a large copy, Linux's inotify queue filled up, macOS asked for
-/// the subfolders to be scanned): the event names no file, and only a
-/// rescan finds what changed.
+/// Whether an event can change what the library holds, as when a file rosier
+/// shows came, changed or went, or a folder was renamed or removed.
+///
+/// It cannot when it happened only in rosier's own folders (`own`). Writing a
+/// thumbnail would ask for a rescan, which leaves those folders out anyway.
+///
+/// It always can when the system lost track of the changes (Windows' change
+/// buffer ran over during a large copy, Linux's inotify queue filled up, macOS
+/// asked for the subfolders to be scanned). The event then names no file, and
+/// only a rescan finds what changed.
 fn relevant(e: &notify::Event, own: &[PathBuf]) -> bool {
     if e.need_rescan() {
         return true;
@@ -328,8 +344,8 @@ fn attributes_changed(e: &notify::Event) -> Option<Changed> {
     }
 }
 
-/// Turns bursts of events into single messages until either side closes:
-/// one rescan request, and one of where attributes changed, each path once.
+/// Turns bursts of events into single messages until either side closes. They
+/// are one rescan request, and one of where attributes changed, each path once.
 fn gather(
     events: &mpsc::Receiver<Change>,
     files: &async_channel::Sender<()>,
@@ -402,8 +418,8 @@ mod tests {
     }
 
     /// Finder writes a folder's tags and its Finder info as two events, and
-    /// tags several folders at once: one list, each folder once, and no
-    /// rescan for it.
+    /// tags several folders at once. They make one list, each folder once, and
+    /// no rescan.
     #[test]
     fn a_burst_of_attribute_changes_names_each_folder_once() {
         let (ev_tx, ev_rx) = mpsc::channel();
@@ -513,9 +529,9 @@ mod tests {
         assert!(w.missed_one_is_back().unwrap()(), "plugged in again: time to watch it");
     }
 
-    /// A folder left on the device above it, by a drive taken out of its
-    /// fixed mount point, is not read again (its files would be taken for
-    /// gone). It waits to be on another device, as when the drive is back.
+    /// A folder left on the device above it, by a drive taken out of its fixed
+    /// mount point, is not read again, as its files would be taken for gone. It
+    /// waits to be on another device, as when the drive is back.
     #[test]
     fn a_drive_taken_out_of_its_mount_point_waits_to_be_back() {
         let temp = crate::test_dir::TempDir::new("watch-device");

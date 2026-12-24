@@ -10,36 +10,36 @@ use crate::theme;
 use crate::ui::DrawnAs as _;
 use crate::ui_controls::PILL_H;
 
-/// Side of a filmstrip thumbnail at rest, the gap between two, and the two
-/// steps up for the one under the pointer and its neighbours.
+/// Side of a filmstrip thumbnail at rest. `STRIP_GAP` is the gap between two.
 const STRIP_SIDE: f32 = 56.0;
 pub(crate) const STRIP_GLASS_H: f32 = STRIP_SIDE + 12.0;
 const STRIP_GAP: f32 = 6.0;
-/// Sizes by distance from the pointer: the one under it, its neighbours,
-/// and so on, the last the size at rest.
+/// Sizes by distance from the pointer. The first is of the one under it, the
+/// next of its neighbours, and so on, and the last is the size at rest.
 const STRIP_STEPS: [f32; 6] = [140.0, 118.0, 98.0, 80.0, 66.0, 56.0];
-/// Gaps by distance from the pointer: the pictures overlap next to it and
-/// draw apart farther away, the last the gap at rest.
+/// Gaps by distance from the pointer. The pictures overlap next to it and draw
+/// apart farther away. The last is the gap at rest.
 const STRIP_GAPS: [f32; 6] = [-24.0, -16.0, -8.0, -2.0, 3.0, 6.0];
 /// Pictures each side of the centre, at most (fewer in a narrow window).
 pub(crate) const STRIP_EACH_SIDE: usize = 7;
 /// How far in from either end of the strip resting the pointer slides it.
 const STRIP_EDGE: f32 = 24.0;
-/// The smallest pane that gets a filmstrip.
+/// The narrowest pane that gets a filmstrip.
 const STRIP_MIN_W: f32 = 560.0;
 const STRIP_MIN_H: f32 = 360.0;
 
-/// Slots in a filmstrip `w` wide over `n` pictures: as many as fit, odd,
-/// at most 2 x STRIP_EACH_SIDE + 1.
+/// Slots in a filmstrip `w` wide over `n` pictures. That is as many as fit,
+/// odd, at most 2 x `STRIP_EACH_SIDE` + 1.
 pub(crate) fn strip_slots(w: f32, n: usize) -> usize {
     let fit = (((w - 80.0) / (STRIP_SIDE + STRIP_GAP)) as usize).max(3) | 1;
     fit.min(2 * STRIP_EACH_SIDE + 1).min(n)
 }
 
-/// The filmstrip's centre (in pictures) and the first and last picture to
-/// draw (one more each side, for those sliding in), for picture `pos` of
-/// `n`, `slots` wide, slid `shift` pictures. The centre keeps off the ends,
-/// so every slot has a picture.
+/// The filmstrip's centre (in pictures) and the first and last picture to draw
+/// (one more each side, for those sliding in).
+///
+/// The strip is for picture `pos` of `n`, `slots` wide, slid `shift` pictures.
+/// The centre keeps off the ends, so every slot has a picture.
 pub(crate) fn strip_window(pos: usize, n: usize, slots: usize, shift: f32) -> (f32, usize, usize) {
     let half = (slots / 2) as f32;
     let centre =
@@ -50,18 +50,22 @@ pub(crate) fn strip_window(pos: usize, n: usize, slots: usize, shift: f32) -> (f
 }
 
 /// The magnification of a filmstrip under the pointer, in the strip's own x
-/// (its glass starts at 0). Sizes and gaps follow the distance from the
-/// pointer continuously (in pictures, at rest), so a picture sliding past it
-/// grows and shrinks smoothly instead of jumping a step, and the picture
-/// under the pointer is the biggest, the first and last ones included.
+/// (its glass starts at 0).
+///
+/// Sizes and gaps follow the distance from the pointer continuously (in
+/// pictures, at rest), so a picture sliding past it grows and shrinks smoothly
+/// instead of jumping a step. The picture under the pointer is the biggest, the
+/// first and last ones included.
 #[derive(Clone, Copy, Debug)]
 struct Lens {
-    /// What the sizes are measured from: the pointer, kept off an end of
+    /// What the sizes are measured from. It is the pointer, kept off an end of
     /// the list no farther than the middle of its picture there.
     pointer: f32,
-    /// Where the biggest picture is drawn: the pointer, except where the
-    /// list ends (its first or last picture is in the strip), where it is
-    /// kept far enough in that the biggest thumbnail stays inside the glass.
+    /// Where the biggest picture is drawn.
+    ///
+    /// It is the pointer, except where the list ends (its first or last picture
+    /// is in the strip). There it is kept far enough in that the biggest
+    /// thumbnail stays inside the glass.
     anchor: f32,
     /// The ends of the glass the pictures stay within.
     a: f32,
@@ -92,10 +96,11 @@ impl Lens {
         step_at(&STRIP_STEPS, self.dist(x))
     }
 
-    /// Where the middle of a picture resting at `x` is drawn: spread out from
-    /// the anchor. Where the list goes on past the glass, the outer ones
-    /// slide out of it; where it ends, that side is drawn in so the end
-    /// stays inside.
+    /// Where the middle of a picture resting at `x` is drawn, spread out from
+    /// the anchor.
+    ///
+    /// Where the list goes on past the glass, the outer ones slide out of it.
+    /// Where it ends, that side is drawn in so the end stays inside.
     fn centre(&self, x: f32) -> f32 {
         let pitch = STRIP_SIDE + STRIP_GAP;
         let spread = |x: f32| (x - self.pointer).signum() * strip_reach((x - self.pointer).abs() / pitch);
@@ -109,8 +114,8 @@ impl Lens {
     }
 }
 
-/// `table` read at distance `d` from the pointer (in pictures), between its
-/// steps in a straight line, its last value beyond them.
+/// `table` read at distance `d` from the pointer (in pictures). It goes in a
+/// straight line between its steps, and keeps its last value beyond them.
 fn step_at(table: &[f32; 6], d: f32) -> f32 {
     let last = (table.len() - 1) as f32;
     let d = d.clamp(0.0, last);
@@ -120,8 +125,8 @@ fn step_at(table: &[f32; 6], d: f32) -> f32 {
     table[i] + (next - table[i]) * f
 }
 
-/// How far from the pointer a thumbnail `d` pictures away at rest sits:
-/// each bit of the way is as wide as the size plus gap there.
+/// How far from the pointer a thumbnail `d` pictures away at rest sits. Each
+/// bit of the way is as wide as the size plus gap there.
 fn strip_reach(d: f32) -> f32 {
     let density = |t: f32| step_at(&STRIP_STEPS, t) + step_at(&STRIP_GAPS, t);
     let last = (STRIP_STEPS.len() - 1) as f32;
@@ -136,7 +141,7 @@ fn strip_reach(d: f32) -> f32 {
     x + (d - whole).max(0.0) * (STRIP_SIDE + STRIP_GAP)
 }
 
-/// What a pane's filmstrip shows: the pictures of its folder, or the pages of
+/// What a pane's filmstrip shows, the pictures of its folder or the pages of
 /// its book. Places in it are counted from its left end, where a book read
 /// right to left has its last page.
 pub(crate) struct Reel {
@@ -144,7 +149,7 @@ pub(crate) struct Reel {
     pub(crate) n: usize,
     /// Where the picture on screen is, the first read of two.
     pub(crate) at: usize,
-    /// Those on screen: one, or the two of a spread.
+    /// The places on screen, one, or the two of a spread.
     on_screen: Vec<usize>,
     rtl: bool,
     /// The book and its pages, for a book.
@@ -152,14 +157,15 @@ pub(crate) struct Reel {
 }
 
 impl Reel {
-    /// The picture or page at place `k`, and back: the place of a picture.
+    /// The picture or page at place `k`, and also the place of picture or page
+    /// `k`.
     pub(crate) fn flip(&self, k: usize) -> usize {
         if self.rtl { self.n - 1 - k } else { k }
     }
 }
 
-/// How large a page `iw` x `ih` is in a place `side` wide: whole, as pages
-/// of a book are told apart by their panels.
+/// How large a page `iw` x `ih` is in a place `side` wide. It is shown whole,
+/// as pages of a book are told apart by their panels.
 fn whole_in(side: f32, (iw, ih): (f32, f32)) -> (f32, f32) {
     let scale = side / iw.max(ih).max(1.0);
     (iw * scale, ih * scale)
@@ -169,8 +175,8 @@ fn whole_in(side: f32, (iw, ih): (f32, f32)) -> (f32, f32) {
 const PAGE_GUESS: (f32, f32) = (1.0, crate::strip::GUESS);
 
 impl Rosier {
-    /// What pane `ix`'s filmstrip shows. None: it has none, for a video, a
-    /// book still opening or a single picture.
+    /// What pane `ix`'s filmstrip shows. None when it has none, as for a video,
+    /// a book still opening or a single picture.
     pub(crate) fn reel(&self, ix: usize) -> Option<Reel> {
         let p = self.panes.get(ix)?;
         if p.video.is_some() {
@@ -188,15 +194,15 @@ impl Rosier {
         Some(reel)
     }
 
-    /// The filmstrip's scroll for pane `ix`, in pictures: kept while its
-    /// picture stays.
+    /// The filmstrip's scroll for pane `ix`, in pictures. It is kept while its
+    /// picture stays, and 0 otherwise.
     pub(crate) fn strip_shift(&self, ix: usize) -> f32 {
         let (pane, pos, shift) = self.strip_shift;
         if pane == ix && self.reel(ix).is_some_and(|r| r.at == pos) { shift } else { 0.0 }
     }
 
-    /// The pointer rests on an end of the filmstrip (`edge` -1 or 1), or on
-    /// neither (0).
+    /// Takes note that the pointer rests on an end of the filmstrip (`edge` -1
+    /// or 1), or on neither (0).
     pub(crate) fn rest_on_strip_edge(&mut self, edge: i8) {
         if self.strip_edge.0 != edge {
             let now = Instant::now();
@@ -205,8 +211,10 @@ impl Rosier {
     }
 
     /// Moves pane `ix`'s filmstrip on while the pointer rests on one of its
-    /// ends: smoothly, a frame at a time, slow at first and faster the longer
-    /// it rests, up to the ends of the folder. True while it is moving.
+    /// ends. True while it is moving.
+    ///
+    /// It goes smoothly, a frame at a time, slow at first and faster the longer
+    /// it rests, up to the ends of the folder.
     pub(crate) fn tick_strip(&mut self, ix: usize) -> bool {
         let (edge, since, last) = self.strip_edge;
         if edge == 0 || self.strip_x.is_none() {
@@ -225,18 +233,19 @@ impl Rosier {
         true
     }
 
-    /// Forgets the pointer over the filmstrip, for when the strip is no
-    /// longer drawn: it stops sliding and the controls can hide.
+    /// Forgets the pointer over the filmstrip, for when the strip is no longer
+    /// drawn, so it stops sliding and the controls can hide.
     pub(crate) fn let_go_of_strip(&mut self) {
         self.strip_x = None;
         self.strip_edge.0 = 0;
     }
 
     /// The filmstrip of pane `ix`, just above the player bar in an area `w`
-    /// wide starting at window x `origin_x`: the pictures around the current
-    /// one, or the pages of a book, the one under the pointer two steps
-    /// bigger and its neighbours one. Resting on either end slides it that
-    /// way (see tick_strip).
+    /// wide starting at window x `origin_x`.
+    ///
+    /// It shows the pictures around the current one, or the pages of a book,
+    /// the largest under the pointer (see `STRIP_STEPS`). Resting on either end
+    /// slides it that way (see `tick_strip`).
     pub(crate) fn filmstrip(&mut self, ix: usize, w: f32, origin_x: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pane = self.panes.get(ix)?;
         let reel = self.reel(ix)?;
@@ -507,8 +516,8 @@ mod tests {
         assert!((3..=15).all(|n| strip_slots(4000.0, 100) == 15 && strip_slots(n as f32 * 62.0 + 80.0, 100) % 2 == 1));
     }
 
-    /// Centred on the current picture, but never past either end: every
-    /// slot has a picture, and sliding stops at the folder's ends.
+    /// The window is centred on the current picture, but never past either end.
+    /// Every slot has a picture, and sliding stops at the folder's ends.
     #[test]
     fn the_strip_window_keeps_every_slot_filled() {
         assert_eq!(strip_window(20, 96, 15, 0.0), (20.0, 12, 28));
@@ -526,8 +535,8 @@ mod tests {
     }
 
     /// The picture under the pointer is the biggest, the first and last ones
-    /// too (the one next to them was, as the middle of the magnification was
-    /// kept off the ends), and it stays inside the glass.
+    /// too, and it stays inside the glass. The one next to them was the biggest
+    /// when the middle of the magnification was kept off the ends.
     #[test]
     fn the_picture_under_the_pointer_is_the_biggest() {
         let pitch = STRIP_SIDE + STRIP_GAP;
@@ -549,7 +558,7 @@ mod tests {
     }
 
     /// Sizes step down smoothly with the distance from the pointer, and the
-    /// layout spreads out evenly: no jumps as a thumbnail slides past.
+    /// layout spreads out evenly, without jumps as a thumbnail slides past.
     #[test]
     fn the_strip_magnifies_smoothly() {
         assert_eq!(step_at(&STRIP_STEPS, 0.0), STRIP_STEPS[0]);

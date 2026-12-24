@@ -1,5 +1,5 @@
-//! The shortcut sheet (?): keycaps next to what they do, only the keys that
-//! work on the screen it opens over.
+//! The shortcut sheet (?), with keycaps next to what they do, and only the keys
+//! that work on the screen it opens over.
 
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
@@ -25,8 +25,8 @@ const BROWSE: &[(&[&str], &str)] = &[
     (&["F11"], "help.full"),
 ];
 
-/// The first screen: Enter adds a folder (or opens the library once one is
-/// added); full screen works too.
+/// The first screen's keys. Enter adds a folder (or opens the library once one
+/// is added), and full screen works too.
 const ONBOARDING: &[(&[&str], &str)] = &[(&["Enter"], "help.onboard"), (&["F11"], "help.full")];
 
 const PLAYER: &[(&[&str], &str)] = &[
@@ -77,8 +77,9 @@ const VIDEO: &[(&[&str], &str)] = &[
 type Row = (&'static [&'static str], &'static str);
 type Rows = Vec<Row>;
 
-/// The player's rows that only pictures and books use: a video takes these
-/// keys for chapters and volume, has no first or last, and does not zoom.
+/// Whether `row` of the player is one that only pictures and books use. A video
+/// takes these keys for chapters and volume, has no first or last, and does not
+/// zoom.
 fn picture_only(row: &Row) -> bool {
     matches!(row.1, "help.firstlast" | "help.scroll" | "help.zoom" | "help.zoomreset" | "help.magnify")
         || (row.1 == "help.prevnext" && row.0 == ["PgUp", "PgDn"])
@@ -118,9 +119,11 @@ fn group(title: Option<&'static str>, rows: Rows) -> gpui::Div {
 const LINE: f32 = 36.0;
 
 impl Rosier {
-    /// The groups of keys that work on the current screen: the library's in
-    /// the library; in the viewer the player's, and a video's while the
-    /// focused pane plays one; full screen alone on the first screen.
+    /// The groups of keys that work on the current screen.
+    ///
+    /// In the library they are the library's. In the viewer they are the
+    /// player's, and a video's while the focused pane plays one. On the first
+    /// screen there is full screen alone.
     pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
         match self.screen {
             Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],

@@ -1,19 +1,22 @@
-//! Media files: which extensions are pictures and videos, finding them
-//! under a folder, ordering paths naturally and showing them to the user.
+//! Media files, with which extensions are pictures, videos and books, finding
+//! them under a folder, ordering paths naturally and showing them to the user.
 
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 pub(crate) use crate::exts::{JPEG, ext_lower};
 
-/// Resolves a path's identity when it exists, retaining the original on error.
+/// `path` in its canonical form when it exists, or as it is when that cannot be
+/// had.
 pub fn canonical_or_original(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// A path as people write it, for showing: on Windows, `canonicalize` gives
-/// the verbatim form (`\\?\C:\Photos`, `\\?\UNC\server\share`), which
-/// rosier keeps as the path's identity but nobody types or recognizes.
+/// A path as people write it, for showing.
+///
+/// On Windows, `canonicalize` gives the verbatim form (`\\?\C:\Photos`,
+/// `\\?\UNC\server\share`), which rosier keeps as the path's identity but
+/// nobody types or recognizes.
 pub fn shown(path: &Path) -> String {
     let text = path.display().to_string();
     if cfg!(windows) { without_verbatim_prefix(&text) } else { text }
@@ -33,23 +36,26 @@ fn without_verbatim_prefix(text: &str) -> String {
 pub enum Kind {
     Image,
     Video,
-    /// A comic archive (ZIP, CBZ) or picture EPUB: one tile, read as pages.
+    /// A comic archive (ZIP, RAR, 7z or TAR), a picture EPUB or a PDF, shown as
+    /// one tile and read as pages.
     Book,
 }
 
 #[derive(Debug, Clone)]
 pub struct Entry {
-    /// Row id in the index; 0 for files that are not indexed (bench tools).
+    /// Row id in the index. 0 for files that are not indexed (bench tools), and
+    /// negative for those only looked at (see `library::with_visit`).
     pub id: i64,
     pub path: PathBuf,
     pub kind: Kind,
     pub size: u64,
     /// Last modified, in whole seconds since the epoch.
     pub mtime: u64,
-    /// The rest of that time, in nanoseconds; 0 where the file system
-    /// keeps whole seconds or the index has not read it yet. A book in
-    /// several volumes has the sizes and times of all of them mixed in, so
-    /// it only tells one state of the set from another.
+    /// The rest of that time, in nanoseconds. 0 where the file system keeps
+    /// whole seconds or the index has not read it yet.
+    ///
+    /// A book in several volumes has the sizes and times of all of them mixed
+    /// in, so it only tells one state of the set from another.
     pub mtime_ns: u32,
 }
 
@@ -62,6 +68,8 @@ pub struct Version {
 }
 
 impl Version {
+    /// Whether both are the same content.
+    ///
     /// A file rewritten within the same second at the same size differs in
     /// `mtime_ns` alone. A 0 there is not known (an index from before rosier
     /// kept it), not a difference.
@@ -87,24 +95,24 @@ impl Entry {
         ext_lower(&self.path).is_some_and(|e| JPEG.contains(&e.as_str()))
     }
 
-    /// Pictures that libmpv decodes (through FFmpeg) rather than the image
-    /// crate, namely AVIF, HEIC/HEIF, JPEG XL and PFM. rosier links no decoder of its
-    /// own for them, so no other library or license comes with them.
+    /// Whether libmpv decodes the picture (through FFmpeg), as it does AVIF,
+    /// HEIC/HEIF and PFM. rosier links no decoder of its own for them, so no
+    /// other library or license comes with them.
     pub fn decoded_by_mpv(&self) -> bool {
         self.kind == Kind::Image && ext_lower(&self.path).is_some_and(|e| MPV_IMAGES.contains(&e.as_str()))
     }
 }
 
-/// Pictures read through libmpv: PFM (Netpbm's floating-point kin) too,
-/// which the image crate does not read.
+/// Pictures read through libmpv. PFM (Netpbm's floating-point kin) is among
+/// them, as the image crate does not read it.
 const MPV_IMAGES: [&str; 4] = ["avif", "heic", "heif", "pfm"];
 
-/// Netpbm's pictures, which the image crate reads (it knows them by their
-/// first bytes, P1 to P7).
+/// Netpbm's pictures, which the image crate reads. It knows them by their first
+/// bytes, P1 to P7.
 pub(crate) const NETPBM: [&str; 5] = ["pbm", "pgm", "ppm", "pnm", "pam"];
 
-/// The other pictures, which the image crate reads, or rosier itself (SVG
-/// and PSD).
+/// The other pictures, which the image crate reads, or rosier itself with other
+/// crates (SVG, PSD and JPEG XL among them).
 const STILL: [&str; 22] = [
     "jxl", "png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "tga", "ico", "qoi", "dds", "exr", "hdr",
     "jp2", "j2k", "j2c", "jpc", "jpf", "jpx",
@@ -117,9 +125,10 @@ const BOOK: [&str; 5] = ["cbz", "cbr", "cb7", "cbt", "epub"];
 /// manager, because they are far more often archives than books.
 const ARCHIVE: [&str; 4] = ["zip", "rar", "7z", "tar"];
 
-/// Video extensions. libmpv plays many more containers; these are the ones
-/// found in photo and video folders: phones (.3gp), camcorders (.mts and
-/// .m2ts, AVCHD), DVD-era MPEG and Ogg Theora among them.
+/// Video extensions. libmpv plays many more containers.
+///
+/// These are the ones found in photo and video folders, with phones (.3gp),
+/// camcorders (.mts and .m2ts, AVCHD), DVD-era MPEG and Ogg Theora among them.
 const VIDEO: [&str; 15] =
     ["mp4", "mkv", "avi", "mov", "webm", "m4v", "ts", "wmv", "flv", "m2ts", "mts", "mpg", "mpeg", "3gp", "ogv"];
 
@@ -167,11 +176,11 @@ pub fn entry(path: PathBuf, metadata: impl FnOnce() -> Option<std::fs::Metadata>
 /// What a walk of a folder found.
 #[derive(Debug, Default)]
 pub struct Scan {
-    /// Every image and video, sorted by path.
+    /// Every picture, video and book, sorted by path.
     pub entries: Vec<Entry>,
-    /// Folders and files that could not be read (no permission, an I/O
-    /// error). What is under them was not seen, which is not the same as
-    /// gone: the index leaves those items as they were.
+    /// Folders and files that could not be read (no permission, an I/O error).
+    /// What is under them was not seen, which is not the same as gone, so the
+    /// index leaves those items as they were.
     pub unreadable: Vec<PathBuf>,
     /// The folders below the scanned one where another drive is mounted
     /// (`Photos/NAS`) and has files. Known on Unix only.
@@ -191,15 +200,17 @@ pub fn scan(root: &Path) -> Scan {
     scan_skipping(root, &own_dirs())
 }
 
-/// Rosier's own folders. Its thumbnails are JPEGs, and on Windows they sit
-/// in the user's profile, so a library that holds the profile would take
-/// them in as photos and make thumbnails of them in turn.
+/// rosier's own folders.
+///
+/// Its thumbnails are JPEGs, and on Windows they sit in the user's profile, so
+/// a library that holds the profile would take them in as photos and make
+/// thumbnails of them in turn.
 pub fn own_dirs() -> Vec<PathBuf> {
     [crate::dirs::rosier_data(), crate::dirs::rosier_cache()].iter().map(|d| canonical_or_original(d)).collect()
 }
 
-/// Whether the scan of `root` leaves `path` out: a hidden folder or file
-/// (a name starting with ".") below the root, or rosier's own folders.
+/// Whether the scan of `root` leaves `path` out, as a hidden folder or file (a
+/// name starting with ".") below the root, or as one of rosier's own folders.
 pub fn scan_leaves_out(root: &Path, path: &Path) -> bool {
     let hidden = path
         .strip_prefix(root)
@@ -212,8 +223,8 @@ pub fn in_own_dirs(path: &Path, own: &[PathBuf]) -> bool {
     own.iter().any(|d| path.starts_with(d))
 }
 
-/// [`scan`], leaving out the folders in `skip` and what is under them. A
-/// root inside one of them is still walked: the user chose it.
+/// [`scan`], leaving out the folders in `skip` and what is under them. A root
+/// inside one of them is still walked, because the user chose it.
 pub fn scan_skipping(root: &Path, skip: &[PathBuf]) -> Scan {
     scan_with_metadata(root, skip, None, &|p| std::fs::metadata(p))
 }
@@ -224,11 +235,12 @@ pub fn scan_folder(dir: &Path) -> Scan {
     scan_with_metadata(dir, &[], Some(1), &|p| std::fs::metadata(p))
 }
 
-/// Where folders are walked: threads of their own. On rayon's global pool
-/// jwalk gives up when the pool has not started the walk within a second
-/// (pictures decoding on every core, a 360 video being projected), with an
-/// error of no path that read as the whole folder unreadable: the library
-/// came out empty and new files were not taken in. Nothing on these
+/// Where folders are walked, which is on threads of their own.
+///
+/// On rayon's global pool jwalk gives up when the pool has not started the walk
+/// within a second (pictures decoding on every core, a 360 video being
+/// projected). Its error of no path read as the whole folder unreadable, so the
+/// library came out empty and new files were not taken in. Nothing on these
 /// threads waits for a walk, so the walk need not be given up on.
 fn walk_parallelism() -> jwalk::Parallelism {
     static POOL: std::sync::OnceLock<Option<std::sync::Arc<rayon::ThreadPool>>> = std::sync::OnceLock::new();
@@ -366,8 +378,8 @@ fn device(md: &std::fs::Metadata) -> Option<u64> {
     }
 }
 
-/// Where the drives are mounted that hold `dirs`, folders below `root` with
-/// the device each is on: the topmost folder on the same device.
+/// Where the drives are mounted that hold `dirs`, folders below `root` with the
+/// device each is on. That is the topmost folder on the same device.
 fn drives_below(
     root: &Path,
     dirs: std::collections::HashMap<PathBuf, u64>,
@@ -387,14 +399,15 @@ fn drives_below(
     drives
 }
 
-/// Compares paths the way people count: "clip_2" before "clip_10".
+/// Compares paths the way people count, with "clip_2" before "clip_10".
 pub fn natural_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
     let (a, b) = (a.as_os_str().as_encoded_bytes(), b.as_os_str().as_encoded_bytes());
     let skip = natural_prefix(a, b);
     natural_bytes(&a[skip..], &b[skip..])
 }
 
-/// Skip equal bytes a word at a time, keeping a whole number for comparison.
+/// How many bytes at the start of `a` and `b` can be skipped as equal. They are
+/// compared a word at a time, and a number is kept whole for the comparison.
 fn natural_prefix(a: &[u8], b: &[u8]) -> usize {
     let mut n = 0;
     for (left, right) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0) {
@@ -430,8 +443,8 @@ std::thread_local! { static COMPARED_BYTES: std::cell::Cell<usize> = const { std
 /// The byte every full-width letter, digit and sign starts with in UTF-8.
 const FULL_WIDTH: u8 = 0xEF;
 
-/// The letter of `s` at `i` and how many bytes it takes: a full-width one
-/// ("１", "Ａ") as its ASCII letter, anything else a byte at a time.
+/// The letter of `s` at `i` and how many bytes it takes. A full-width one ("１",
+/// "Ａ") is given as its ASCII letter, anything else a byte at a time.
 fn letter(s: &[u8], i: usize) -> (u8, usize) {
     match s[i..] {
         [FULL_WIDTH, 0xBC, c @ 0x81..=0xBF, ..] => (c - 0x60, 3),
@@ -442,10 +455,11 @@ fn letter(s: &[u8], i: usize) -> (u8, usize) {
     }
 }
 
-/// Where the letter of `s` at `i` sorts in `natural_cmp`, and its length:
-/// letters in either case together, and a separator before everything, so a
-/// folder's files come before those of a folder whose name goes on past it
-/// ("Chapter 1/" before "Chapter 1.5/"), the same with "\\" on Windows. A
+/// Where the letter of `s` at `i` sorts in `natural_cmp`, and its length.
+///
+/// Letters sort together in either case. A separator sorts before everything,
+/// the same with `\` on Windows, so a folder's files come before those of a
+/// folder whose name goes on past it ("Chapter 1/" before "Chapter 1.5/"). A
 /// full-width slash is part of a name.
 fn natural_rank(s: &[u8], i: usize) -> (u8, usize) {
     match letter(s, i) {
@@ -455,9 +469,9 @@ fn natural_rank(s: &[u8], i: usize) -> (u8, usize) {
     }
 }
 
-/// The digits of `s` from `i` on, half-width or full-width: where the ones
-/// after the leading zeros start, how many those are, how many there are in
-/// all, and where they end.
+/// The digits of `s` from `i` on, half-width or full-width. Gives where the
+/// ones after the leading zeros start, how many those are, how many there are
+/// in all, and where they end.
 fn digit_run(s: &[u8], mut i: usize) -> (usize, usize, usize, usize) {
     let (mut start, mut count, mut all) = (i, 0, 0);
     while i < s.len() {
@@ -581,10 +595,9 @@ mod tests {
         }
     }
 
-    /// A folder's files come before those of a folder whose name goes on
-    /// past it ("Chapter 1/" before "Chapter 1.5/", "Trip/" before
-    /// "Trip2/"): a separator sorts before every other character, on every
-    /// system.
+    /// A folder's files come before those of a folder whose name goes on past
+    /// it ("Chapter 1/" before "Chapter 1.5/", "Trip/" before "Trip2/"), as a
+    /// separator sorts before every other character, on every system.
     #[test]
     fn a_folder_comes_before_one_whose_name_goes_on_past_it() {
         use std::cmp::Ordering::Less;
@@ -629,7 +642,7 @@ mod tests {
         assert_eq!(sorted.len(), exts.len(), "no extension twice");
     }
 
-    /// The Store package declares its "Open with" types itself: the same.
+    /// The Store package declares the same "Open with" types itself.
     #[test]
     fn the_store_package_opens_the_same_files() {
         let manifest = include_str!("../packaging/windows/AppxManifest.xml.in");
@@ -681,9 +694,12 @@ mod tests {
         assert!(super::scan(&root.join("not-there")).entries.is_empty(), "a missing folder lists nothing");
     }
 
-    /// Pictures decoding on every thread of rayon's global pool for over a
-    /// second made jwalk give up on the walk with an error of no path: the
-    /// whole folder read as unreadable and the library came out empty.
+    /// A scan finds the files while pictures decode on every thread of rayon's
+    /// global pool.
+    ///
+    /// Doing so for over a second made jwalk give up on the walk with an error
+    /// of no path. The whole folder read as unreadable and the library came out
+    /// empty.
     #[test]
     fn a_scan_finds_the_files_while_the_global_pool_is_busy() {
         let temp = crate::test_dir::TempDir::new("busy-pool");
@@ -761,7 +777,7 @@ mod tests {
     }
 
     /// Full-width digits and letters, as Japanese names have them, sort with
-    /// the half-width ones: "第１０話" after "第２話" and after "第3話".
+    /// the half-width ones. "第１０話" comes after "第２話" and after "第3話".
     #[test]
     fn full_width_numbers_compare_by_value_too() {
         let c = |a: &str, b: &str| natural_cmp(Path::new(a), Path::new(b));

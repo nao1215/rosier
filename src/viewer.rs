@@ -1,7 +1,9 @@
-//! What a pane shows: decoding the picture (or the pages of a book view),
-//! keeping the next one ready, zoom and pan, and the sharper decodes and
-//! full-size cut-outs zooming in needs. Methods of `Rosier` that drive one
-//! pane's picture live here; the library, sessions and input stay in app.rs.
+//! What a pane shows, which is decoding the picture (or the pages of a book
+//! view), keeping the next one ready, zoom and pan, and the sharper decodes and
+//! full-size cut-outs zooming in needs.
+//!
+//! Methods of `Rosier` that drive one pane's picture live here and in the
+//! modules below. The library, sessions and input stay in `app` and `keys`.
 
 mod around;
 mod column;
@@ -26,9 +28,10 @@ use crate::render_images::{clear_image, drop_images, render_shown, swap_image, t
 use crate::video::Video;
 use crate::{db, glass, i18n, thumb};
 
-/// Why `path` cannot be shown, as said under "Can't open this file": gone,
-/// not readable, a video with no libmpv to play it, or its contents not
-/// read (damaged, or a format rosier does not read).
+/// Why `path` cannot be shown, as said under "Can't open this file".
+///
+/// It is gone, not readable, a video with no libmpv to play it, or its contents
+/// could not be read (damaged, or a format rosier does not read).
 pub(crate) fn cannot_open(path: &Path) -> PaneError {
     let video = crate::media::kind_of(path) == Some(Kind::Video);
     let reason = match std::fs::File::open(path) {
@@ -43,24 +46,25 @@ pub(crate) fn cannot_open(path: &Path) -> PaneError {
 /// How long a step by hand shows where it landed.
 const NOTE_TIME: std::time::Duration = std::time::Duration::from_millis(1500);
 
-/// Long side to decode a picture at for pane `p`: its size in pixels.
+/// Long side to decode a picture at for pane `p`, which is that of the pane in
+/// pixels.
 pub(crate) fn view_long(p: &Pane) -> u32 {
     p.px_size.0.max(p.px_size.1).max(256)
 }
 
-/// Long side to decode each of `n` pages of a book view at: a page of a
-/// spread needs the pane's height, or its share of the width.
+/// Long side to decode each of `n` pages of a book view at. A page of a spread
+/// needs the pane's height, or its share of the width.
 pub(crate) fn page_long(p: &Pane, n: usize) -> u32 {
     let (w, h) = p.px_size;
     h.max(w / n.max(1) as u32).max(256)
 }
 
-/// Long side the early picture decodes at: a full HD screen's.
+/// Long side the early picture decodes at, a full HD screen's.
 const EARLY_LONG: u32 = 1920;
 
 /// The picture or book given on the command line, decoding on its own thread
-/// from the moment rosier starts: the window and the library take long
-/// enough that it is usually ready when its pane asks for it.
+/// from the moment rosier starts. The window and the library take long enough
+/// that it is usually ready when its pane asks for it.
 pub(crate) struct Early {
     path: PathBuf,
     what: EarlyFile,
@@ -87,11 +91,12 @@ pub(crate) struct EarlyPage {
 }
 
 impl Early {
-    /// Starts decoding the first file in `args`. The window's size is not
-    /// known yet; the decode fills a maximized full HD window (a JPEG costs
-    /// about the same at that size as at a smaller one, other formats decode
-    /// whole either way), and a larger screen sharpens a picture after it
-    /// shows and decodes a page itself.
+    /// Starts decoding the first file in `args`.
+    ///
+    /// The window's size is not known yet, so the decode fills a maximized full
+    /// HD window (a JPEG costs about the same at that size as at a smaller one,
+    /// other formats decode whole either way). A larger screen sharpens a
+    /// picture after it shows and decodes a page itself.
     pub(crate) fn start(args: &[PathBuf], db_path: &std::path::Path) -> Option<Self> {
         let path = args.iter().find(|p| p.is_file())?;
         let path = crate::media::canonical_or_original(path);
@@ -157,8 +162,8 @@ impl Early {
         Some(Self { path, what })
     }
 
-    /// Whether the pane can show it before the library is read. None: at
-    /// once. A book's answer takes a look at the database.
+    /// Tells whether the pane can show it before the library is read. None
+    /// means at once. A book's answer takes a look at the database.
     pub(crate) fn outside(&self) -> Option<async_channel::Receiver<bool>> {
         match &self.what {
             EarlyFile::Picture(_) => None,
@@ -246,9 +251,9 @@ impl Rosier {
         .detach();
     }
 
-    /// Shows pane `ix`'s item again, by itself (written over, or its
-    /// book's pages grouped anew): opened in private mode or not as it was
-    /// before, whatever the mode is now.
+    /// Shows pane `ix`'s item again, by itself (written over, or its book's
+    /// pages grouped anew). It counts as opened in private mode or not as it
+    /// was before, whatever the mode is now.
     pub(crate) fn reload_current(&mut self, ix: usize, cx: &mut Context<Self>) {
         let (private, item) = (self.panes[ix].opened_private, self.panes[ix].current());
         self.panes[ix].shown = None;
@@ -260,7 +265,8 @@ impl Rosier {
         }
     }
 
-    /// Shows `panes[ix].items[pos]`: decodes an image, or starts a video.
+    /// Shows `panes[ix].items[pos]`, by decoding an image, listing a book's
+    /// pages or starting a video.
     pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
         // A note is of the item it came up over.
         if let Some(p) = self.panes.get_mut(ix) {
@@ -318,9 +324,11 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The pane still on the file at `path`, which it was given to show as
-    /// its `generation`th, and the file's place now. The pane may have moved
-    /// (1 pane kept from a split), and a rescan may have moved the file.
+    /// The pane still on the file at `path`, which it was given to show as its
+    /// `generation`th, and the file's place now.
+    ///
+    /// The pane may have moved (1 pane kept from a split), and a rescan may
+    /// have moved the file.
     fn still_showing(&self, generation: u64, path: &Path) -> Option<(usize, usize)> {
         let ix = self.pane_of(generation)?;
         let entry = self.panes[ix].current().filter(|&i| self.lib.path(i) == Some(path))?;
@@ -399,8 +407,8 @@ impl Rosier {
         .detach();
     }
 
-    /// Shows the picture `entry`, the `entry_ix`th file, in pane `ix`:
-    /// decoded ahead, or once it is decoded.
+    /// Shows the picture `entry`, the `entry_ix`th file, in pane `ix`. One
+    /// decoded ahead shows at once, another once it is decoded.
     fn read_picture(&mut self, ix: usize, entry_ix: usize, entry: Entry, cx: &mut Context<Self>) {
         let pane = &mut self.panes[ix];
         let generation = pane.generation;
@@ -507,12 +515,14 @@ impl Rosier {
         }
     }
 
-    /// Pane `ix` could not show `path`. Gone from disk (moved or deleted
-    /// since the last scan): it leaves the pane's list, with the rest of its
-    /// folder if that went too, and the next file shows at once instead of
-    /// after a rescan; with nothing left in any pane the library opens. Still
-    /// there: the pane says it cannot show it. Returns whether the pane moved
-    /// on (or the library opened).
+    /// Handles pane `ix` not being able to show `path`. Returns whether the
+    /// pane moved on (or the library opened).
+    ///
+    /// A file gone from disk (moved or deleted since the last scan) leaves the
+    /// pane's list, with the rest of its folder if that went too, and the next
+    /// file shows at once instead of after a rescan. With nothing left in any
+    /// pane the library opens. For a file still there the pane says it cannot
+    /// show it.
     pub(crate) fn load_failed(&mut self, ix: usize, path: &Path, cx: &mut Context<Self>) -> bool {
         // Gone only when the system says so: a folder that cannot be
         // searched any more keeps its files, said to be unreadable.
@@ -626,8 +636,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The fit menu: how pane `ix`'s picture fills it. The zoom starts over
-    /// from the new fit.
+    /// Sets how pane `ix`'s picture fills it, from the fit menu. The zoom
+    /// starts over from the new fit.
     pub(crate) fn set_fit(&mut self, ix: usize, fit: crate::pane::Fit, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         p.fit = fit;
@@ -648,7 +658,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Z in the player: keep zoom and pan for the next picture, or not.
+    /// Sets whether zoom and pan are kept for the next picture (Z in the
+    /// player).
     pub(crate) fn toggle_lock_view(&mut self, ix: usize, cx: &mut Context<Self>) {
         if let Some(p) = self.panes.get_mut(ix) {
             p.lock_view = !p.lock_view;
@@ -728,9 +739,11 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Ctrl+R (and Ctrl+Shift+R back): the picture in pane `ix` turned a
-    /// quarter, kept in the library database, the file left as it is. Its
-    /// thumbnail is made again turned.
+    /// Turns the picture in pane `ix` `quarters` quarters (Ctrl+R, and
+    /// Ctrl+Shift+R back).
+    ///
+    /// The turn is kept in the library database and the file is left as it is.
+    /// Its thumbnail is made again turned.
     pub(crate) fn turn_picture(&mut self, ix: usize, quarters: u8, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get(ix) else { return };
         let Some(i) = p.current() else { return };
@@ -763,8 +776,9 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The picture on screen in pane `ix` at full size, once decoded; the
-    /// first call starts decoding it, and the cut-out (zoomed in) or the
+    /// The picture on screen in pane `ix` at full size, once decoded.
+    ///
+    /// The first call starts decoding it, and the cut-out (zoomed in) or the
     /// sphere's view (V) that wanted it follows when it is done.
     fn full_picture(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Arc<crate::pixels::Bgra>> {
         let pane = self.panes.get_mut(ix)?;
@@ -821,11 +835,12 @@ impl Rosier {
         }
     }
 
-    /// Past what the whole view was decoded at, draws the visible part cut
-    /// from the full-size picture at screen resolution: a 100-megapixel
-    /// photo zoomed in shows its own pixels, not a blown-up 8K copy. The
-    /// full-size picture is decoded once; cuts follow the view, one at a
-    /// time, the newest view next.
+    /// Draws the visible part cut from the full-size picture at screen
+    /// resolution, past what the whole view was decoded at.
+    ///
+    /// A 100-megapixel photo zoomed in thus shows its own pixels, not a
+    /// blown-up 8K copy. The full-size picture is decoded once. Cuts follow the
+    /// view, one at a time, the newest view next.
     pub(crate) fn update_detail(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get_mut(ix) else { return };
         if !pane.wants_detail() {
@@ -888,7 +903,7 @@ impl Rosier {
         .detach();
     }
 
-    /// "0" in the player: fit, or actual size.
+    /// Goes between fit and actual size ("0" in the player).
     pub(crate) fn toggle_actual_size(&mut self, ix: usize, cx: &mut Context<Self>) {
         if self.panes[ix].sphere.is_some() {
             self.zoom_sphere(ix, None, cx);
@@ -902,9 +917,10 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Pane `ix` grew (fewer panes, a larger window): what it shows was
-    /// decoded for its size before, so it is decoded again for this one
-    /// when that is much larger, and a column's pages are filled in again.
+    /// Decodes what pane `ix` shows again when the pane grew (fewer panes, a
+    /// larger window) and is now much larger than it was decoded for. A
+    /// column's pages are filled in again.
+    ///
     /// It used to stay at the smaller size, blurred, until the next picture.
     pub(crate) fn sharpen_for_size(&mut self, ix: usize, cx: &mut Context<Self>) {
         if self.strip_at(ix).is_some() {
@@ -982,8 +998,8 @@ impl Rosier {
         }
     }
 
-    /// Steps pane `ix` `delta` items (pages, a screen in vertical scroll).
-    /// A step by hand that lands on another item says where it landed, and
+    /// Steps pane `ix` `delta` items (pages, a screen in vertical scroll). A
+    /// step by hand that lands on another item says where it landed, and
     /// whether it went round from the last to the first (or back).
     pub(crate) fn advance(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
         // A pane just removed (see `set_focus`).
@@ -1034,8 +1050,8 @@ impl Rosier {
         }
     }
 
-    /// Shows a note over pane `ix` for a moment: that it went round, or what
-    /// `note_key` puts there (see `note_over`).
+    /// Shows a note over pane `ix` for a moment. It says that a step went
+    /// round, or what `note_key` puts there (see `note_over`).
     pub(crate) fn note(&mut self, ix: usize, round_to_first: Option<bool>, cx: &mut Context<Self>) {
         let at = Instant::now();
         let p = &mut self.panes[ix];
@@ -1054,9 +1070,9 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The A-B button of video pane `ix`: a loop over the whole video, its
-    /// ends A and B marks on the seek bar to drag in; pressed again, no
-    /// loop. Each press says what it did in a note.
+    /// Handles the A-B button of video pane `ix`. It sets a loop over the whole
+    /// video, its ends A and B marks on the seek bar to drag in. Pressed again,
+    /// no loop. Each press says what it did in a note.
     pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let Some(video) = &p.video else { return };
@@ -1074,9 +1090,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Mark B (or A, `b` false) of video pane `ix`'s A-B loop dragged to
-    /// fraction `f` of the video; the seek bar's preview shows the frame
-    /// there.
+    /// Drags mark B (or A, `b` false) of video pane `ix`'s A-B loop to fraction
+    /// `f` of the video. The seek bar's preview shows the frame there.
     pub(crate) fn drag_ab(&mut self, ix: usize, b: bool, f: f64, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let (Some((a0, b0)), Some(video)) = (p.ab, &p.video) else { return };
@@ -1088,9 +1103,11 @@ impl Rosier {
         self.hover_seek(ix, Some(shown as f32), cx);
     }
 
-    /// The drag of an A-B mark of pane `ix` ended: the loop's span is said,
-    /// and a playhead left outside it goes back to A. mpv loops only when
-    /// playback crosses B, so from past it the video played on to its end.
+    /// Ends the drag of an A-B mark of pane `ix`. The loop's span is said, and
+    /// a playhead left outside it goes back to A.
+    ///
+    /// mpv loops only when playback crosses B, so from past it the video played
+    /// on to its end.
     pub(crate) fn ab_dropped(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.hover_seek(ix, None, cx);
         let Some((a, b)) = self.panes.get(ix).and_then(|p| p.ab) else { return };
@@ -1104,15 +1121,15 @@ impl Rosier {
         self.note_key(ix, text, cx);
     }
 
-    /// Shows over pane `ix`, where a note goes and for as long,
-    /// what a key just did: "1.5×", "Volume 60", a subtitle's name.
+    /// Shows what a key just did ("1.5×", "Volume 60", a subtitle's name) over
+    /// pane `ix`, where a note goes and for as long.
     pub(crate) fn note_key(&mut self, ix: usize, text: String, cx: &mut Context<Self>) {
         self.note(ix, None, cx);
         let p = &mut self.panes[ix];
         p.key_note = p.note.map(|note| (note.at, text));
     }
 
-    /// The note over pane `ix` while it shows: what a key just did, or
+    /// The note over pane `ix` while it shows. It is what a key just did, or
     /// "Back to the first" (or "To the last") when a step went round.
     pub(crate) fn note_over(&self, ix: usize) -> Option<String> {
         let p = &self.panes[ix];
@@ -1128,8 +1145,8 @@ impl Rosier {
             .map(|first| i18n::t(if first { "pane.wrapped_first" } else { "pane.wrapped_last" }).to_string())
     }
 
-    /// What the title bar says in the viewer: the name of the file in the
-    /// chosen pane, and its place when there is more than one.
+    /// What the title bar says in the viewer, which is the name of the file in
+    /// the chosen pane, and its place when there is more than one.
     pub(crate) fn title(&self) -> Option<(String, Option<String>)> {
         if self.screen != Screen::Split {
             return None;
@@ -1219,9 +1236,9 @@ impl Rosier {
         self.load_current(ix, cx);
     }
 
-    /// Home and End: the first or last item of pane `ix`'s folder, or the
-    /// first or last page of its book; in vertical scroll, the top or the
-    /// end of the column.
+    /// Goes to the first or last item of pane `ix`'s folder, or the first or
+    /// last page of its book (Home and End). In vertical scroll it goes to the
+    /// top or the end of the column.
     pub(crate) fn go_to_end(&mut self, ix: usize, end: bool, cx: &mut Context<Self>) {
         self.note_book_pages(crate::app::now_secs());
         let p = &mut self.panes[ix];
@@ -1260,8 +1277,8 @@ impl Rosier {
         self.note_opened(ix);
     }
 
-    /// "5 / 15": where pane `ix` is in its folder, or in book view which
-    /// pages are shown ("12-13 / 120"), in vertical scroll the top row's.
+    /// Where pane `ix` is in its folder ("5 / 15"), or in book view which pages
+    /// are shown ("12-13 / 120"). In vertical scroll they are the top row's.
     pub(crate) fn counter(&self, ix: usize) -> String {
         let pane = &self.panes[ix];
         let (start, n) = match &pane.book {
@@ -1280,12 +1297,13 @@ impl Rosier {
         }
     }
 
-    /// R: the next play order for pane `ix` (in order, shuffled, one again
-    /// and again). A folder in book view or vertical scroll shows its
-    /// pictures one at a time while shuffled, and as pages again after, so
-    /// what it shows is loaded again at once when shuffle goes on or off: it
-    /// kept showing the column's or the spread's picture, stretched over the
-    /// pane at the column's lower resolution.
+    /// Goes to the next play order for pane `ix` (R), see `Pane::next_mode`.
+    ///
+    /// A folder in book view or vertical scroll shows its pictures one at a
+    /// time while shuffled, and as pages again after, so what it shows is
+    /// loaded again at once when shuffle goes on or off. It kept showing the
+    /// column's or the spread's picture, stretched over the pane at the
+    /// column's lower resolution.
     pub(crate) fn cycle_play_order(&mut self, ix: usize, cx: &mut Context<Self>) {
         let video =
             self.panes[ix].current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);

@@ -3,15 +3,16 @@
 
 use std::time::Duration;
 
-/// Persistent pane settings, shared by fresh panes and session defaults.
+/// Settings of a pane that last between runs, shared by fresh panes and session
+/// defaults.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanePreferences {
     pub shuffle: bool,
-    /// The item on screen plays again and again (a video loops; a picture
+    /// The item on screen plays again and again (a video loops, a picture
     /// stays) instead of the next following.
     pub repeat_one: bool,
-    /// In order, stopping after the last item instead of going round to the
-    /// first (the slideshow pauses, a video stays at its end).
+    /// Stops after the last item instead of going round to the first (the
+    /// slideshow pauses, a video stays at its end).
     pub stop_at_end: bool,
     pub lock_view: bool,
     pub fit: Fit,
@@ -21,10 +22,12 @@ pub struct PanePreferences {
     pub speed: f64,
 }
 
-/// The loudest a video plays: 100 is as recorded, above it is boosted, for
-/// quiet videos. mpv's volume is cubic, so 150 is about +10.6 dB. Measured on
-/// the sample films, quiet scenes then clip on 0.002% of samples or fewer
-/// (at 200, about 0.1%); loud scenes clip even at 120, but need no boost.
+/// The loudest a video plays. 100 is as recorded, and above it quiet videos are
+/// boosted.
+///
+/// mpv's volume is cubic, so 150 is about +10.6 dB. Measured on the sample
+/// films, quiet scenes then clip on 0.002% of samples or fewer (at 200, about
+/// 0.1%). Loud scenes clip even at 120, but need no boost.
 pub const MAX_VOLUME: f64 = 150.0;
 
 impl Default for PanePreferences {
@@ -43,8 +46,8 @@ impl Default for PanePreferences {
     }
 }
 
-/// How a picture fills its pane before any zoom: the base that the zoom
-/// multiplies (see `base_rect`). Chosen per pane from the player bar.
+/// How a picture fills its pane before any zoom, which the zoom then multiplies
+/// (see `base_rect`). Chosen per pane from the player bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Fit {
     /// The whole picture, as large as fits.

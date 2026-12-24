@@ -1,6 +1,8 @@
-//! Private, same-version protocol over the helper's stdin/stdout. All integers
-//! are little endian. A u64 byte length precedes each request or reply; image
-//! replies write pixels directly, without another full-sized framing buffer.
+//! Private, same-version protocol over the helper's stdin/stdout.
+//!
+//! All integers are little endian. A u64 byte length precedes each request or
+//! reply. Image replies write pixels directly, without another full-sized
+//! framing buffer.
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};

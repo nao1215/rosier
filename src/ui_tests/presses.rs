@@ -1,5 +1,5 @@
-//! A press on what floats over something stays there, whichever it is. Each
-//! was put right on its own twice before; these press all that floats.
+//! A press on what floats over something stays there, whichever it is. Each was
+//! put right on its own twice before, and these press all that floats.
 
 use std::collections::BTreeSet;
 
@@ -107,7 +107,7 @@ fn zoomed_panes(h: &mut Harness, n: usize) {
     assert!(h.read(|r| r.panes.iter().all(|p| p.can_pan())), "a press would pan");
 }
 
-/// The pointer moved in pane `ix`, which brings up its bars.
+/// Moves the pointer in pane `ix`, which brings up its bars.
 fn show_bars(h: &mut Harness, ix: usize) {
     let ((x, y, w, ph), top) = h.read(|r| (r.panes[ix].rect, r.titlebar_h));
     for dx in [0.0, 4.0] {
@@ -163,7 +163,8 @@ fn a_press_on_what_floats_over_the_panes_stays_there(cx: &mut TestAppContext) {
     }
 }
 
-/// A book has a ribbon and a menu of its own, and a video a volume.
+/// A press stays on what floats over a book or a video. A book has a ribbon and
+/// a menu of its own, and a video a volume.
 #[gpui::test]
 fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppContext) {
     let dir = TempDir::new("floats");
@@ -230,8 +231,8 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     }
 }
 
-/// The menus of the library. A press beside one only closes it, where it
-/// opened the tile there too.
+/// A press on or beside a menu of the library leaves the tiles alone. One
+/// beside a menu only closes it, where it opened the tile there too.
 #[gpui::test]
 fn a_press_on_or_beside_a_menu_of_the_library_leaves_the_tiles(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

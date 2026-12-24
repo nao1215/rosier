@@ -1,6 +1,6 @@
-//! Folder colors: the seven Finder colors, several to a folder, shown in
-//! the sidebar. On macOS they are the folder's Finder tags; on the other
-//! systems rosier keeps them in its database.
+//! Folder colors, the seven Finder colors, several to a folder, shown in the
+//! sidebar. On macOS they are the folder's Finder tags. On the other systems
+//! rosier keeps them in its database.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ impl Color {
     pub const ALL: [Color; 7] =
         [Color::Red, Color::Orange, Color::Yellow, Color::Green, Color::Blue, Color::Purple, Color::Gray];
 
-    /// The message that names the color.
+    /// The key of the message that names the color.
     pub fn label(self) -> &'static str {
         match self {
             Color::Gray => "color.gray",
@@ -54,8 +54,9 @@ impl Color {
 pub enum Change {
     Put(Color),
     Take(Color),
-    /// Off if the folder has the color when the change is made, on if not.
-    /// Picked twice before the first is saved, it ends where it started.
+    /// Takes the color off if the folder has it when the change is made, and
+    /// puts it on if not. Picked twice before the first is saved, it ends where
+    /// it started.
     Toggle(Color),
     TakeAll,
 }
@@ -68,8 +69,10 @@ pub fn shown(colors: &[Color]) -> &[Color] {
     &colors[colors.len().saturating_sub(SHOWN)..]
 }
 
-/// The colors of each of `folders` whose colors could be read: each color
-/// once, in the order they were put on, none for a folder without colors.
+/// The colors of each of `folders` whose colors could be read. Each color is
+/// there once, in the order they were put on, and a folder without colors has
+/// none.
+///
 /// `db` is rosier's database. Call it off the UI thread.
 pub fn read(db: &Path, folders: &[PathBuf]) -> Result<HashMap<PathBuf, Vec<Color>>> {
     #[cfg(target_os = "macos")]
@@ -81,8 +84,8 @@ pub fn read(db: &Path, folders: &[PathBuf]) -> Result<HashMap<PathBuf, Vec<Color
     database::read(&crate::db::open(db)?, folders)
 }
 
-/// What makes `change` to the colors of the folder `dir`, to run off the UI
-/// thread. Call this on the UI thread, where macOS names its tags.
+/// Gives what makes `change` to the colors of the folder `dir`, to run off the
+/// UI thread. Call this on the UI thread, where macOS names its tags.
 pub fn change(db: &Path, dir: &Path, change: Change) -> impl FnOnce() -> Result<()> + Send + 'static {
     let (db, dir) = (db.to_path_buf(), dir.to_path_buf());
     #[cfg(target_os = "macos")]

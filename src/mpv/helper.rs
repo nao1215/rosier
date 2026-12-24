@@ -1,6 +1,8 @@
-//! Reusable, killable libmpv workers. The window's playback Player never uses
-//! this pool. A helper owns its libmpv and a pipe thread; no pool lock is held
-//! while spawning, doing I/O, decoding, or killing/reaping a child.
+//! Reusable, killable libmpv workers. The window's playback `Player` never uses
+//! this pool.
+//!
+//! A helper owns its libmpv and a pipe thread. No pool lock is held while
+//! spawning, doing I/O, decoding, or killing/reaping a child.
 
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -34,11 +36,13 @@ pub(crate) fn thumbnail_helpers() -> usize {
 fn thumbnail_helpers_for(cores: usize) -> usize {
     (cores / 2).clamp(4, 12)
 }
-/// How long a spare helper may sit unused. Each holds 30-80 MB: a folder of
-/// HEIC thumbnails starts several, and they outlived the burst for good.
-/// At 20 s a library with 50 videos stayed about 500 MB over its usual size for
-/// that long after its thumbnails were made. The last helper used stays, so
-/// the next video or HEIC still opens without a start-up.
+/// How long a spare helper may sit unused.
+///
+/// Each holds 30-80 MB. A folder of HEIC thumbnails starts several, and they
+/// outlived the burst for good. At 20 s a library with 50 videos stayed about
+/// 500 MB over its usual size for that long after its thumbnails were made. The
+/// last helper used stays, so the next video or HEIC still opens without a
+/// start-up.
 const IDLE: Duration = Duration::from_secs(5);
 
 /// Lets spare helpers go once they have sat for `IDLE`, keeping the last
@@ -57,9 +61,9 @@ fn start_reaper() {
 
 #[cfg(test)]
 thread_local! {
-    /// A shorter deadline for the calling thread only: the corrupt-file test
-    /// tries three paths per file within its 10 s limit, while other tests
-    /// on a loaded CI runner keep the real deadlines.
+    /// A shorter deadline for the calling thread only. The corrupt-file test
+    /// tries three paths per file within its 10 s limit, while other tests on a
+    /// loaded CI runner keep the real deadlines.
     pub(crate) static TEST_DEADLINE: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
 }
 
@@ -103,13 +107,14 @@ fn exit(code: i32) -> ! {
     unsafe { libc::_exit(code) }
 }
 
-/// libmpv makes its process a regular app on macOS, so each helper would get
-/// a Dock icon of its own.
+/// Keeps the helper out of the Dock. libmpv makes its process a regular app on
+/// macOS, so each helper would get a Dock icon of its own.
 #[cfg(target_os = "macos")]
 fn keep_out_of_dock() {
     use std::ffi::{c_char, c_void};
 
-    /// NSApplicationActivationPolicyProhibited: no Dock icon and no menu bar.
+    /// NSApplicationActivationPolicyProhibited, which gives no Dock icon and no
+    /// menu bar.
     const PROHIBITED: isize = 2;
 
     #[link(name = "objc")]
@@ -134,9 +139,12 @@ fn keep_out_of_dock() {
     }
 }
 
-/// Called before logger, optrace, CLI parsing or GUI startup. A separate
-/// reader watches EOF even while a decoder is stuck in native code: closing
-/// the app's pipes terminates the entire helper, including native threads.
+/// Runs this process as a helper. Called before logger, optrace, CLI parsing or
+/// GUI startup.
+///
+/// A separate reader watches EOF even while a decoder is stuck in native code,
+/// so closing the app's pipes terminates the entire helper, including native
+/// threads.
 pub(crate) fn run() -> Result<()> {
     crate::memory::trim();
     #[cfg(target_os = "macos")]
@@ -309,7 +317,9 @@ impl Pool {
         }
     }
 
-    /// None means spawning failed: only then may the caller use the original
+    /// Sends `request` to a helper and waits up to `timeout` for the reply.
+    ///
+    /// None means spawning failed. Only then may the caller use the original
     /// in-process path. Decode failures and timeouts must never fall back.
     fn call(&self, request: Request, timeout: Duration) -> Result<Option<Reply>> {
         self.call_with_executable(request, timeout, executable)
@@ -590,9 +600,9 @@ mod tests {
         }
     }
 
-    /// The caller waits longer than the helper's own limit: the helper's
-    /// "timed out" comes back, instead of the caller killing it first and
-    /// starting another for the next file.
+    /// The caller waits longer than the helper's own limit, so the helper's
+    /// "timed out" comes back. The caller would otherwise kill it first and
+    /// start another for the next file.
     #[test]
     fn the_caller_outwaits_the_helpers_own_limit() {
         assert!(super::deadline(false) > crate::mpv::GRAB_WAIT);

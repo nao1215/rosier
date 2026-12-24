@@ -1,5 +1,5 @@
-//! The folders and books opened last: what counts as opened, and the row of
-//! them an empty pane offers (drawn in `ui_recent`).
+//! The folders and books opened last, with what counts as opened, and the row
+//! of them an empty pane offers (drawn in `ui_recent`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,7 @@ pub(crate) struct RecentRow {
     /// All that were opened, newest first. Read once, so the order stays put
     /// while the row shows.
     opened: Vec<PathBuf>,
-    /// Those of them the library has now. One on a drive that was taken out
+    /// Those of `opened` the library has now. One on a drive that was taken out
     /// comes back to its place with it.
     pub(crate) items: Vec<PathBuf>,
     pub(crate) track: Track,
@@ -68,9 +68,10 @@ impl RecentRow {
 }
 
 impl Rosier {
-    /// Pane `ix` shows a file the user opened or went on to: its folder, or
-    /// the book, is the one opened last. Not in private mode, nor for a file
-    /// only looked at.
+    /// Takes note that the user opened a file in pane `ix` or went on to it.
+    /// Its folder, or the book, is then the one opened last.
+    ///
+    /// Not in private mode, nor for a file only looked at.
     pub(crate) fn note_opened(&mut self, ix: usize) {
         let Some(p) = self.panes.get(ix).filter(|_| !self.private) else { return };
         let Some(path) = p.current().and_then(|i| self.lib.opened_as(i)).map(Path::to_path_buf) else { return };
@@ -92,13 +93,14 @@ impl Rosier {
         cx.notify();
     }
 
-    /// `dir` went from the library, with what was opened in it.
+    /// Forgets what was opened in `dir`, which went from the library.
     pub(super) fn forget_recent_under(&mut self, dir: &Path) {
         self.lib.recent.forget_under(dir, now_ms());
     }
 
-    /// The row for pane `ix`, `w` wide: the one there, or a new one that
-    /// starts at the item opened last. False when there is nothing to show.
+    /// Gets the row for pane `ix`, `w` wide, ready to draw. It is the one
+    /// there, or a new one that starts at the item opened last. False when
+    /// there is nothing to show.
     pub(crate) fn ready_recent(&mut self, ix: usize, w: f32, cx: &mut Context<Self>) -> bool {
         if self.recent.as_ref().is_some_and(|row| row.ix != ix) {
             self.close_recent(cx);
@@ -131,7 +133,7 @@ impl Rosier {
         true
     }
 
-    /// The row is no longer drawn.
+    /// Lets the row go, as it is no longer drawn.
     pub(crate) fn close_recent(&mut self, cx: &mut Context<Self>) {
         self.recent_menu = None;
         let Some(row) = self.recent.take() else { return };
@@ -141,8 +143,10 @@ impl Rosier {
         drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
     }
 
-    /// The pointer is at `x` over the row (None: off it). `moved` when it
-    /// moved there, and not the row under it: only then it rests on an end.
+    /// Takes note that the pointer is at `x` over the row (None: off it).
+    ///
+    /// `moved` says the pointer itself moved there, and not the row under it.
+    /// Only then does it rest on an end.
     pub(crate) fn point_recent(&mut self, x: Option<f32>, moved: bool, scale: f32, cx: &mut Context<Self>) {
         let Some(row) = &mut self.recent else { return };
         row.x = x;
@@ -203,7 +207,8 @@ impl Rosier {
         self.point_recent(x, false, scale, cx);
     }
 
-    /// The keys of the row in the chosen pane. False for one it leaves alone.
+    /// Handles a key of the row in the chosen pane. False for one it leaves
+    /// alone.
     pub(crate) fn recent_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let Some(row) = self.recent.as_mut().filter(|row| row.ix == self.focused) else { return false };
         let last = row.items.len() - 1;

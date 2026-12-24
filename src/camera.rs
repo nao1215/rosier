@@ -1,6 +1,7 @@
-//! What a camera wrote into a picture: when it was taken, for sorting.
+//! What a camera wrote into a picture: when it was taken, for sorting, and with
+//! what, for the info panel.
 //!
-//! Read with kamadak-exif, which finds the Exif block in JPEG, TIFF (and
+//! It is read with kamadak-exif, which finds the Exif block in JPEG, TIFF (and
 //! the TIFF-based RAW files), HEIF, PNG and WebP. The date is found without
 //! reading the picture.
 
@@ -10,9 +11,10 @@ use exif::{In, Tag, Value};
 
 use crate::exif_block::read;
 
-/// When the picture at `path` was taken, as seconds since 1970 counted on
-/// the camera's clock (time zones are not known for most photos, so this
-/// only orders pictures). None when it has no such date.
+/// When the picture at `path` was taken, as seconds since 1970 counted on the
+/// camera's clock. None when it has no such date.
+///
+/// Time zones are not known for most photos, so this only orders pictures.
 pub fn taken(path: &Path) -> Option<i64> {
     crate::decoder::guard(path, || Ok(taken_inner(path))).ok().flatten()
 }
@@ -24,8 +26,9 @@ fn taken_inner(path: &Path) -> Option<i64> {
     })
 }
 
-/// First parseable capture date, in camera-tag priority order. Validation
-/// for sorting belongs to `taken`; the info panel displays it as recorded.
+/// The first capture date that can be read, trying the camera's tags in order
+/// of priority. It is as recorded. `taken` checks it for sorting, and the info
+/// panel shows it as it is.
 fn capture_datetime(exif: &exif::Exif) -> Option<exif::DateTime> {
     [Tag::DateTimeOriginal, Tag::DateTimeDigitized, Tag::DateTime].into_iter().find_map(|tag| {
         match &exif.get_field(tag, In::PRIMARY)?.value {
@@ -52,8 +55,8 @@ pub struct Info {
     pub comic: Option<crate::comic_info::ComicInfo>,
 }
 
-/// Reads the panel's lines from the picture at `path`; empty when it has
-/// no Exif.
+/// Reads the panel's lines from the picture at `path`. They are empty when it
+/// has no Exif.
 pub fn info(path: &Path) -> Info {
     crate::decoder::guard(path, || Ok(info_inner(path))).unwrap_or_default()
 }
@@ -92,7 +95,7 @@ fn info_inner(path: &Path) -> Info {
     }
 }
 
-/// The camera as people call it: maker and model, but the model alone
+/// The camera as people call it, which is maker and model, but the model alone
 /// when it already starts with the maker ("Canon EOS 5DS R").
 fn camera_name(make: Option<String>, model: Option<String>) -> Option<String> {
     match (make, model) {
@@ -106,9 +109,10 @@ fn camera_name(make: Option<String>, model: Option<String>) -> Option<String> {
     }
 }
 
-/// "f/2.8 · 1/250 s · ISO 400 · 35 mm" from the aperture, exposure time
-/// and focal length (as numerator and denominator) and the ISO speed; the
-/// parts the file lacks are left out, and None when it has none.
+/// "f/2.8 · 1/250 s · ISO 400 · 35 mm" from the aperture, exposure time and
+/// focal length (as numerator and denominator) and the ISO speed.
+///
+/// The parts the file lacks are left out, and None when it has none.
 fn exposure_line(
     f_number: Option<(u32, u32)>,
     time: Option<(u32, u32)>,
@@ -138,7 +142,8 @@ fn exposure_line(
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-/// 2.8 stays 2.8, 8.0 prints as 8.
+/// `v` with one decimal, or none for a whole number. 2.8 stays 2.8, 8.0 prints
+/// as 8.
 fn trim(v: f64) -> String {
     let s = format!("{v:.1}");
     s.strip_suffix(".0").map(str::to_string).unwrap_or(s)
@@ -222,9 +227,9 @@ pub(crate) mod tests {
         assert_eq!(exposure_line(None, None, None, None), None);
     }
 
-    /// A photo and a video of the same moment sort together: the photo has
-    /// the camera's clock, the video only its file time in UTC. Nine hours
-    /// lay between them in Japan.
+    /// A photo and a video of the same moment sort together. The photo has the
+    /// camera's clock, the video only its file time in UTC, and nine hours lay
+    /// between them in Japan.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_file_time_counts_as_the_camera_would_have_written_it() {

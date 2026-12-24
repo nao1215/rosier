@@ -4,9 +4,8 @@ use crate::pane::Ready;
 use crate::render_images::{render_shown, to_render_image};
 use crate::{glass, thumb};
 
-/// Decodes entry `i` for the viewer, with its glass strip.
-/// An animation comes as its first frame (`partial`); `show_ready` decodes
-/// the rest.
+/// Decodes entry `i` for the viewer, with its glass strip. An animation comes
+/// as its first frame (`partial`), and `show_ready` decodes the rest.
 pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<Ready> {
     let d = thumb::decode_first(e, long)?;
     let strip = glass::strip(&d.image);
@@ -21,7 +20,7 @@ pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32, 
     decode_pages_with(pages, rtl, long, crop, thumb::decode_image)
 }
 
-/// `decode_pages` for pages zoomed in on: a PDF's are drawn anew at `long`.
+/// `decode_pages` for pages zoomed in on. A PDF's are drawn anew at `long`.
 pub(crate) fn decode_pages_zoomed(
     pages: &[crate::media::Entry],
     rtl: bool,
@@ -105,8 +104,8 @@ mod tests {
         crate::media::entry(path.clone(), || path.metadata().ok()).unwrap()
     }
 
-    /// Cropped, the two pages of a spread stay at one scale: a page with
-    /// little on it was drawn larger than the one beside it.
+    /// Cropped, the two pages of a spread stay at one scale. A page with little
+    /// on it was drawn larger than the one beside it.
     #[test]
     fn a_cropped_spread_keeps_its_pages_at_one_scale() {
         let dir = crate::test_dir::TempDir::new("crop-spread");

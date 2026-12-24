@@ -1,4 +1,4 @@
-//! The grid: the files it lists, its rows, the tile selected and the place
+//! The grid, with the files it lists, its rows, the tile selected and the place
 //! kept as they change.
 
 use std::path::Path;
@@ -23,9 +23,11 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The grid's files again where only their order or a few of them
-    /// changed (dates taken read, a video's place saved, one dropped from
-    /// Continue): the tile at the top left stays there.
+    /// Lists the grid's files again where only their order or a few of them
+    /// changed, keeping the tile at the top left in place.
+    ///
+    /// For dates taken that were read, a video's place saved, or one dropped
+    /// from Continue.
     pub(crate) fn reshow(&mut self) {
         self.anchor_top_left();
         self.recompute_shown();
@@ -42,7 +44,7 @@ impl Rosier {
         self.rows_dirty = true;
     }
 
-    /// The search box changed or let the keys go.
+    /// Handles the search box having changed or let the keys go.
     pub(super) fn on_search(&mut self, ev: &crate::search::SearchEvent, cx: &mut Context<Self>) {
         use crate::query::Query;
         use crate::search::SearchEvent;
@@ -70,7 +72,7 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Ctrl+F (Command+F on macOS) gives the keys to the search box.
+    /// Gives the keys to the search box (Ctrl+F, or Command+F on macOS).
     pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.side_cursor = None;
         self.search.update(cx, |s, cx| s.focus(window, cx));
@@ -187,14 +189,14 @@ impl Rosier {
     }
 
     /// The entry at (x, y) in the grid list's coordinates, with where in its
-    /// tile the point falls (fraction of the row height) and y itself.
+    /// tile the point falls (as a fraction of the row height) and y itself.
     pub(crate) fn anchor_at(&self, x: f32, y: f32) -> Option<(usize, f32, f32)> {
         let (entry, frac) = self.rows.hit(self.scroll_top(), x, y, self.cell_w.max(1.0))?;
         Some((entry, frac, y))
     }
 
-    /// Ctrl + wheel over the grid: tiles grow or shrink by `step`, keeping
-    /// the tile at (x, y) under the pointer.
+    /// Grows or shrinks the tiles by the factor `step`, keeping the tile at (x,
+    /// y) under the pointer (Ctrl + wheel over the grid).
     pub(crate) fn resize_tiles(&mut self, step: f32, x: f32, y: f32) {
         self.resize_anchor = self.anchor_at(x, y);
         self.tile_size = (self.tile_size * step).clamp(theme::TILE_MIN, theme::TILE_MAX);
@@ -209,11 +211,11 @@ impl Rosier {
         }
     }
 
-    /// Gives entry `i` 1 to 5 stars (0 takes them away) and saves it.
     /// Rebuilds the list shown after a file left it by a change made to it
-    /// (stars taken below three, a favorite removed): the selection goes to
-    /// the file that took its place, or the one before at the end, instead
-    /// of back to the first.
+    /// (stars taken below three, a favorite removed).
+    ///
+    /// The selection goes to the file that took its place, or the one before at
+    /// the end, instead of back to the first.
     pub(super) fn recompute_keeping_place(&mut self) {
         let at = self.selected.and_then(|i| self.shown.iter().position(|&k| k == i));
         self.recompute_shown();
@@ -281,9 +283,10 @@ impl Rosier {
     }
 
     /// Hands this frame's wanted tiles to the workers, replacing older work.
-    /// A frame that asks for the same as the last one leaves the workers
-    /// alone. Hovering a video tile draws the grid on every frame of the
-    /// video, and the queue the workers hold is already that work.
+    ///
+    /// A frame that asks for the same as the last one leaves the workers alone.
+    /// Hovering a video tile draws the grid on every frame of the video, and
+    /// the queue the workers hold is already that work.
     pub(crate) fn flush_wanted(&mut self) {
         let ask = self.thumbs.ask();
         if ask == self.thumbs_asked {
@@ -301,13 +304,13 @@ impl Rosier {
         self.pool.set_wanted(jobs);
     }
 
-    /// Takes every thumbnail made by now, `first` before them. Returns
-    /// whether one of them is used.
+    /// Takes every thumbnail made by now, `first` before them. Returns whether
+    /// one of them is used.
     ///
-    /// Each frame does this before it draws. One at a time and in turn with
-    /// the keys, none was taken for a dozen frames while Page Down was held,
-    /// though all were made, and then hundreds at once stopped the window for
-    /// up to 0.4 s.
+    /// Each frame does this before it draws. When they were taken one at a time
+    /// and in turn with the keys, none was taken for a dozen frames while Page
+    /// Down was held, though all were made. Then hundreds at once stopped the
+    /// window for up to 0.4 s.
     pub(crate) fn take_thumbs(&mut self, first: Option<thumbpool::Done>, cx: &mut Context<Self>) -> bool {
         let mut next = first.or_else(|| self.thumbs_made.try_recv().ok());
         let (mut any, mut gone) = (false, Vec::new());
@@ -350,10 +353,12 @@ impl Rosier {
         self.reveal(i);
     }
 
-    /// Scrolls the grid just enough to show tile `i`. Worked out from the
-    /// row height, which every row shares: the list's own
-    /// `scroll_to_reveal_item` counts only rows it has drawn since the last
-    /// rebuild, so End stopped a page or so down instead of at the end.
+    /// Scrolls the grid just enough to show tile `i`.
+    ///
+    /// The place is worked out from the row height, which every row shares. The
+    /// list's own `scroll_to_reveal_item` counts only rows it has drawn since
+    /// the last rebuild, so End stopped a page or so down instead of at the
+    /// end.
     pub(super) fn reveal(&mut self, i: usize) {
         let Some(row) = self.rows.row_of(i) else { return };
         let h = self.cell_w.max(1.0);
@@ -372,10 +377,11 @@ impl Rosier {
         self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
     }
 
-    /// When the selection is off screen (the grid was scrolled away from
-    /// it with the wheel), selects the first tile on screen instead and
-    /// returns true: the keys then go on from what is in view, not jump
-    /// back to where the selection was left.
+    /// Selects the first tile on screen when the selection is off it (the grid
+    /// was scrolled away with the wheel), and returns true.
+    ///
+    /// The keys then go on from what is in view and do not jump back to where
+    /// the selection was left.
     pub(crate) fn select_in_view(&mut self) -> bool {
         // The rows at least half on screen, worked out from the scroll
         // position (the tiles drawn last frame include rows the list draws
@@ -419,8 +425,8 @@ impl Rosier {
         self.select(self.rows.order[next]);
     }
 
-    /// Up and Down: a row. The first press brings an off-screen selection
-    /// into view instead.
+    /// Moves the selection by `rows` rows (Up and Down). The first press brings
+    /// an off-screen selection into view instead.
     pub(crate) fn vertical_selection(&mut self, rows: isize) {
         if self.select_in_view() {
             return;
@@ -428,10 +434,12 @@ impl Rosier {
         self.move_rows(rows);
     }
 
-    /// Page Up and Down: a screen of rows, from the tiles in view when the
-    /// selection is off screen. The view moves by as many rows as the
-    /// selection did, so the selection keeps its height on screen (as far
-    /// as the list's ends allow); the arrows still scroll only to reveal.
+    /// Moves the selection by a screen of rows (Page Up and Down), from the
+    /// tiles in view when it is off screen.
+    ///
+    /// The view moves by as many rows as the selection did, so the selection
+    /// keeps its height on screen (as far as the list's ends allow). The arrows
+    /// still scroll only to reveal.
     pub(crate) fn page_selection(&mut self, rows: isize) {
         self.select_in_view();
         let Some(cur) = self.selected.or_else(|| self.rows.order.first().copied()) else { return };

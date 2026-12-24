@@ -1,7 +1,9 @@
-//! The prompt an AI image generator wrote into its picture: AUTOMATIC1111
-//! and Forge (PNG text "parameters", or the Exif user comment of a JPEG or
-//! WebP), ComfyUI (PNG text "prompt", its node graph) and NovelAI (PNG text
-//! "Description" and "Comment"). Read only, for the info panel.
+//! The prompt an AI image generator wrote into its picture, read for the info
+//! panel.
+//!
+//! It knows AUTOMATIC1111 and Forge (PNG text "parameters", or the Exif user
+//! comment of a JPEG or WebP), ComfyUI (PNG text "prompt", its node graph) and
+//! NovelAI (PNG text "Description" and "Comment"). The file is never written.
 
 use std::path::Path;
 
@@ -28,23 +30,23 @@ pub fn read(path: &Path) -> Option<Generation> {
     None
 }
 
-/// Whether AUTOMATIC1111 keeps its parameters in the Exif comment of the
-/// file at `path`: a JPEG (by any of its names) or a WebP.
+/// Whether AUTOMATIC1111 keeps its parameters in the Exif comment of the file
+/// at `path`, which is so for a JPEG (by any of its names) and a WebP.
 fn reads_exif_comment(path: &Path) -> bool {
     crate::media::ext_lower(path).is_some_and(|e| e == "webp" || crate::media::JPEG.contains(&e.as_str()))
 }
 
-/// The parameters in an Exif comment. Cameras and editors write captions
-/// there too: only a comment with AUTOMATIC1111's settings line counts.
+/// The parameters in an Exif comment. Cameras and editors write captions there
+/// too, so only a comment with AUTOMATIC1111's settings line counts.
 fn from_comment(text: &str) -> Option<Generation> {
     a1111(text).filter(|g| g.settings.is_some())
 }
 
-/// The keywords read; other text, maybe large, is left compressed.
+/// The keywords read. Other text, maybe large, is left compressed.
 const KEYWORDS: [&str; 5] = ["parameters", "prompt", "Description", "Comment", "Software"];
 /// The most a compressed text chunk is inflated to.
 const INFLATE_MAX: usize = 1 << 20;
-/// The most of a prompt the panel lays out; the copy button takes it all.
+/// The most of a prompt the panel lays out. The copy button takes it all.
 const SHOWN_MAX: usize = 4000;
 
 /// `text` cut to what the panel shows, with "…" where it was cut.
@@ -101,8 +103,8 @@ fn from_png_text(text: &[(String, String)]) -> Option<Generation> {
     comfyui(get("prompt")?)
 }
 
-/// The Exif user comment of a JPEG or WebP, as text: AUTOMATIC1111 writes
-/// its parameters there in UTF-16 after "UNICODE\0".
+/// The Exif user comment of a JPEG or WebP, as text. AUTOMATIC1111 writes its
+/// parameters there in UTF-16 after "UNICODE\0".
 fn user_comment(path: &Path) -> Option<String> {
     let exif = crate::exif_block::read_lenient(path)?;
     let field = exif.get_field(exif::Tag::UserComment, exif::In::PRIMARY)?;
@@ -130,9 +132,9 @@ fn decode_comment(bytes: &[u8]) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// "prompt\nNegative prompt: …\nSteps: 20, Sampler: …": the prompt and
-/// negative may run over several lines; the settings are the last line
-/// that starts with "Steps:".
+/// Reads "prompt\nNegative prompt: …\nSteps: 20, Sampler: …". The prompt and
+/// the negative may run over several lines. The settings are the last line that
+/// starts with "Steps:".
 fn a1111(text: &str) -> Option<Generation> {
     let lines: Vec<&str> = text.lines().collect();
     let settings_at = lines.iter().rposition(|l| l.starts_with("Steps:"));
@@ -172,7 +174,7 @@ fn novelai(description: &str, comment: Option<&str>) -> Option<Generation> {
     })
 }
 
-/// A JSON value as text: a string without its quotes.
+/// A JSON value as text, a string without its quotes.
 fn plain(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::String(s) => s.trim().to_string(),
@@ -180,9 +182,8 @@ fn plain(v: &serde_json::Value) -> String {
     }
 }
 
-/// ComfyUI's graph: the sampler whose result was saved, its positive and
-/// negative inputs followed back to the text they were encoded from, and
-/// its settings.
+/// What ComfyUI's graph says of the sampler whose result was saved: its
+/// settings, and the text its positive and negative inputs were encoded from.
 fn comfyui(graph: &str) -> Option<Generation> {
     let g: serde_json::Value = serde_json::from_str(graph).ok()?;
     let nodes = g.as_object()?;
@@ -244,7 +245,7 @@ fn model_of(
     None
 }
 
-/// The sampler the saved image came from: back from a SaveImage node
+/// The sampler the saved image came from, looked for back from a SaveImage node
 /// through its inputs, nearest first.
 fn saved_sampler<'a>(
     nodes: &'a serde_json::Map<String, serde_json::Value>,
@@ -288,9 +289,11 @@ fn texts(nodes: &serde_json::Map<String, serde_json::Value>, link: &serde_json::
     out
 }
 
-/// The texts a link leads to: a text input itself, an encoder's texts, or
-/// through nodes that combine or edit conditioning. A node with positive
-/// and negative inputs (ControlNet) hands on the one its output slot is.
+/// Collects in `out` the texts a link leads to.
+///
+/// A link leads to a text input itself, to an encoder's texts, or through nodes
+/// that combine or edit conditioning. A node with positive and negative inputs
+/// (ControlNet) hands on the one its output slot is.
 fn text_of(
     nodes: &serde_json::Map<String, serde_json::Value>,
     link: &serde_json::Value,
@@ -566,8 +569,8 @@ mod tests {
         assert_eq!(g.prompt, "a cat");
     }
 
-    /// Every picture of the generators sd-parsers keeps for its tests
-    /// (scripts/corpus fetches them): each one's prompt is found.
+    /// Finds the prompt of every picture of the generators that sd-parsers
+    /// keeps for its tests (scripts/corpus fetches them).
     #[test]
     #[ignore = "requires ROSIER_AI_META_ROOT (scripts/corpus)"]
     fn reads_the_corpus_pictures_of_each_generator() {

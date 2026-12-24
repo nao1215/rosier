@@ -1,8 +1,9 @@
-//! Translations, in Project Fluent: one `locales/<code>.ftl` per language,
+//! Translations, in Project Fluent, with one `locales/<code>.ftl` per language,
 //! compiled in. Fluent picks plural forms by each language's CLDR rules.
+//!
 //! The language is the one chosen in the sidebar, or else the system's (see
-//! `init`), and can be switched while running. A message missing from a
-//! catalog falls back to English, then to its key.
+//! `init`), and can be switched while running. A message missing from a catalog
+//! falls back to English, then to its key.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -13,7 +14,8 @@ use std::sync::{Mutex, OnceLock};
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 
-/// Every language: its code, its own name, and its catalog. English first.
+/// Every language with its code, its own name and its catalog. English is
+/// first.
 pub const LANGS: &[(&str, &str, &str)] = &[
     ("en", "English", include_str!("../locales/en.ftl")),
     ("ja", "日本語", include_str!("../locales/ja.ftl")),
@@ -46,14 +48,14 @@ fn bundles() -> &'static [Bundle] {
     B.get_or_init(|| LANGS.iter().map(|(code, _, src)| bundle(code, src)).collect())
 }
 
-/// Message ids use dashes (Fluent's style); callers write keys with dots or
-/// underscores.
+/// The Fluent id of `key`. Message ids use dashes (Fluent's style), while
+/// callers write keys with dots or underscores.
 fn id(key: &str) -> String {
     key.replace(['.', '_'], "-")
 }
 
-/// Formats `key` in `lang`, falling back to English. None when neither
-/// catalog has it; callers then show the key.
+/// Formats `key` in `lang`, falling back to English. None when neither catalog
+/// has it, and callers then show the key.
 fn format(lang: usize, key: &str, args: Option<&FluentArgs>) -> Option<Cow<'static, str>> {
     let id = id(key);
     let b = bundles();
@@ -65,7 +67,7 @@ fn format(lang: usize, key: &str, args: Option<&FluentArgs>) -> Option<Cow<'stat
     })
 }
 
-/// Index into LANGS for a code like "ja", "ja_JP.UTF-8", "zh_TW" or "pt-BR".
+/// Index into `LANGS` for a code like "ja", "ja_JP.UTF-8", "zh_TW" or "pt-BR".
 fn from_code(v: &str) -> Option<usize> {
     let v = v.trim();
     if v.is_empty() || v == "C" || v == "POSIX" {
@@ -97,10 +99,12 @@ thread_local! {
     static CURRENT_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Picks the starting language: the choice saved from the sidebar, then the
-/// system's: LANGUAGE (a `:` list, as gettext reads it), LC_ALL,
-/// LC_MESSAGES and LANG on Linux and BSD; the user's language setting on
-/// Windows and macOS. English otherwise.
+/// Picks the starting language, which is the choice saved from the sidebar,
+/// then the system's, else English.
+///
+/// The system's comes from LANGUAGE (a `:` list, as gettext reads it), LC_ALL,
+/// LC_MESSAGES and LANG on Linux and BSD, and from the user's language setting
+/// on Windows and macOS.
 pub fn init(saved: Option<&str>) {
     set(saved.and_then(from_code).or_else(system).unwrap_or(0));
 }
@@ -122,8 +126,8 @@ fn system() -> Option<usize> {
     sys_locale::get_locales().find_map(|l| from_code(&l))
 }
 
-/// The language the environment variables ask for, as gettext reads them
-/// (`var` looks one up); None when they name none.
+/// The language the environment variables ask for, as gettext reads them. `var`
+/// looks one up. None when they name none.
 fn from_env(var: impl Fn(&str) -> Option<String>) -> Option<usize> {
     let var = |k: &str| var(k).filter(|v| !v.trim().is_empty());
     // gettext ignores LANGUAGE when the locale is plain C.
@@ -142,7 +146,7 @@ fn from_env(var: impl Fn(&str) -> Option<String>) -> Option<usize> {
     from_code(&locale?)
 }
 
-/// Index into LANGS of the language in use.
+/// Index into `LANGS` of the language in use.
 pub fn current() -> usize {
     #[cfg(test)]
     return CURRENT_HERE.get();
@@ -158,8 +162,8 @@ pub fn set(lang: usize) {
     CURRENT.store(lang, Ordering::Relaxed);
 }
 
-/// Looks up `key` in language `lang` (an index into LANGS), falling back
-/// to English, then to the key.
+/// Looks up `key` in language `lang` (an index into `LANGS`), falling back to
+/// English, then to the key.
 pub fn t_in(lang: usize, key: &'static str) -> &'static str {
     match format(lang, key, None) {
         Some(Cow::Borrowed(s)) => s,
@@ -181,7 +185,7 @@ fn intern(s: String) -> &'static str {
     leaked
 }
 
-/// Looks up `key`.
+/// Looks up `key` in the language in use (see `t_in`).
 pub fn t(key: &'static str) -> &'static str {
     t_in(current(), key)
 }
@@ -246,7 +250,7 @@ fn args_of<'a>(args: &'a [(&'a str, String)]) -> FluentArgs<'a> {
     fa
 }
 
-/// Shared lookup and missing-key fallback for already constructed arguments.
+/// Formats `key` with `args` already built, falling back to the key.
 fn format_args(key: &'static str, args: &FluentArgs<'_>) -> String {
     format(current(), key, Some(args)).map_or_else(|| key.to_string(), Cow::into_owned)
 }
@@ -257,8 +261,8 @@ pub fn tf(key: &'static str, args: &[(&str, String)]) -> String {
     format_args(key, &fa)
 }
 
-/// Like `tf` for a message about `count` things: the catalog picks the
-/// plural form from `$count` (one, few, many, other, as the language has).
+/// Like `tf` for a message about `count` things. The catalog picks the plural
+/// form from `$count` (one, few, many, other, as the language has).
 pub fn tn(key: &'static str, count: usize, args: &[(&str, String)]) -> String {
     let mut fa = args_of(args);
     fa.set("count", FluentValue::from(count));

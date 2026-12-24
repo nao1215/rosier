@@ -159,11 +159,12 @@ fn parse_args(args: Vec<std::ffi::OsString>) -> anyhow::Result<Command> {
 }
 
 /// Closes the console window Windows opened for the viewer.
-/// rosier.exe is a console program so that the CLI commands print to the
-/// shell. Started from Explorer or the Start menu, Windows gives it a console
-/// of its own, which stayed open next to the viewer window. When rosier is the
-/// only process on the console, the console is its own and is let go; started
-/// from a shell, the shell is on it too, and log output keeps going there.
+///
+/// rosier.exe is a console program so that the CLI commands print to the shell.
+/// Started from Explorer or the Start menu, Windows gives it a console of its
+/// own, which stayed open next to the viewer window. When rosier is the only
+/// process on the console, the console is its own and is let go. Started from a
+/// shell, the shell is on it too, and log output keeps going there.
 fn close_own_console() {
     #[cfg(windows)]
     {

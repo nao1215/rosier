@@ -1,11 +1,11 @@
-//! Books: comic archives (ZIP, CBZ, RAR, CBR, 7z, CB7, TAR, CBT), picture
-//! EPUBs and PDFs, read as a run of pages, and how a book is laid out on
-//! screen (one page or two side by side, read right to left or left to
-//! right).
+//! Books: comic archives (ZIP, CBZ, RAR, CBR, 7z, CB7, TAR, CBT), picture EPUBs
+//! and PDFs, read as a run of pages, and how a book is laid out on screen (one
+//! page or two side by side, read right to left or left to right).
 //!
-//! Only the archive's directory and the pages shown are read; nothing is
-//! extracted to disk. A book inside a book (volumes kept in one archive)
-//! adds its pages under its own name, one level deep.
+//! Only the archive's directory and the pages shown are read. Nothing is
+//! extracted to disk, except an AVIF page while libmpv reads it (see
+//! `loose_page`). A book inside a book (volumes kept in one archive) adds its
+//! pages under its own name, one level deep.
 
 #[cfg(test)]
 use std::fs::File;
@@ -15,8 +15,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 
 /// Pictures a page can be, besides the NETPBM formats `is_page` also takes.
-/// Formats libmpv decodes (AVIF, HEIC, JPEG XL) are left out, because it
-/// reads files and not bytes held in memory.
+/// HEIC is not among them.
 const PAGE_EXTS: [&str; 13] =
     ["jpg", "jpeg", "jpe", "jfif", "png", "apng", "gif", "webp", "bmp", "tif", "tiff", "avif", "jxl"];
 
@@ -34,14 +33,14 @@ fn is_page(name: &str) -> bool {
 use crate::archive::PageSize;
 use crate::archive::{Archive, Picture};
 
-/// A packed book inside a book larger than this is left out: it is read
-/// into memory whole. One stored as it is is read where it lies.
+/// The largest packed book inside a book that is read, as it is read into
+/// memory whole. One stored without compression is read where it lies, whatever
+/// its size.
 const INNER_MAX: u64 = 512 << 20;
 
-/// Archives opened lately, newest last, with when each was last read, so
-/// turning a page does not read the archive's directory again. Keyed by
-/// path, size and modification time (a book changed on disk is opened
-/// afresh), and the name of the book inside it, empty for the file itself.
+/// What an open archive is kept under: the path, size and modification time of
+/// its file, and the name of the book inside it, empty for the file itself. A
+/// book changed on disk is thus opened afresh.
 type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>, String);
 type Shared = std::sync::Arc<std::sync::Mutex<Archive>>;
 struct Opened {
@@ -159,10 +158,11 @@ std::thread_local! {
     static HELD: std::cell::RefCell<Option<(Key, Shared)>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Runs `f` with the book at `path` kept open for this thread: what `f`
-/// reads of it comes from one opening, even when other books push it out of
-/// the few kept open (OPEN_MAX) meanwhile. A tile reads the page list, then
-/// the cover, and 28 thumbnail workers on a 32-thread PC share 4 places.
+/// Runs `f` with the book at `path` kept open for this thread.
+///
+/// What `f` reads of it comes from one opening, even when other books push it
+/// out of the few kept open (`OPEN_MAX`) meanwhile. A tile reads the page list,
+/// then the cover, and 28 thumbnail workers on a 32-thread PC share 4 places.
 pub(crate) fn hold<T>(path: &Path, f: impl FnOnce() -> T) -> T {
     /// Puts back what the thread held before, also when `f` panics.
     struct Restore(Option<(Key, Shared)>);
@@ -200,8 +200,8 @@ fn lock(a: &Shared) -> Result<std::sync::MutexGuard<'_, Archive>> {
 }
 
 /// Waits for `name` of a solid 7z to be decoded, leaving the archive to those
-/// who read other pages meanwhile. Any other archive's needs no wait. An
-/// error shows when it is read.
+/// who read other pages meanwhile. Any other archive needs no wait. An error
+/// shows when the page is read.
 fn wait_decoded(a: &Shared, name: &str, read_on: bool) {
     let wait = lock(a).ok().and_then(|mut a| a.decode_solid(name, read_on).ok().flatten());
     if let Some(wait) = wait {
@@ -209,9 +209,9 @@ fn wait_decoded(a: &Shared, name: &str, read_on: bool) {
     }
 }
 
-/// The book's pages that read without decoding all of it once its first
-/// page `first` has been read (a solid 7z: see `Archive::cheap_names`);
-/// None for a book whose every page reads on its own.
+/// The book's pages that read without decoding all of it once its first page
+/// `first` has been read (a solid 7z, see `Archive::cheap_names`). None for a
+/// book whose every page reads on its own.
 pub fn cheap_pages(path: &Path, first: &str) -> Option<Vec<String>> {
     lock(&open(path, None).ok()?).ok()?.cheap_names(first)
 }
@@ -226,9 +226,10 @@ pub(crate) fn starts_over(path: &Path, name: &str) -> bool {
     from.is_ok_and(|a| lock(&a).is_ok_and(|a| a.starts_over()))
 }
 
-/// What the book at `path` says about itself (see `comic_info`). With the
-/// book's `first` page, as it opens: only if that comes without holding up
-/// the page, which in a large solid 7z it may not.
+/// What the book at `path` says about itself (see the module `comic_info`).
+///
+/// With the book's `first` page, as it opens, it is read only if that does not
+/// hold up the page, which it may in a large solid 7z.
 pub(crate) fn comic_info(path: &Path, first: Option<&str>) -> Option<crate::comic_info::ComicInfo> {
     crate::decoder::guard(path, || {
         let shared = open(path, None)?;
@@ -253,8 +254,8 @@ pub(crate) fn comic_info(path: &Path, first: Option<&str>) -> Option<crate::comi
     .unwrap_or_default()
 }
 
-/// The pages of the book at `path`, in reading order: an EPUB's spine, or
-/// the archive's pictures in natural name order.
+/// The pages of the book at `path`, in reading order. They are an EPUB's spine,
+/// or the archive's pictures in natural name order.
 pub fn pages(path: &Path) -> Result<Vec<String>> {
     crate::decoder::guard(path, || pages_inner(path, false))
 }
@@ -296,27 +297,30 @@ fn pages_inner(path: &Path, cover: bool) -> Result<Vec<String>> {
     Ok(v)
 }
 
-/// How long opening a book spends at most reading its pages' sizes. A ZIP
-/// or a TAR reads each page's first bytes (30,000 ZIP pages in about
-/// 0.6 s); a RAR or 7z decodes each page whole, and the pages not read by
-/// then count as not wide.
+/// How long opening a book spends at most reading its pages' sizes.
+///
+/// A ZIP or a TAR reads each page's first bytes (30,000 ZIP pages in about 0.6
+/// s). A RAR or 7z decodes each page whole, and the pages not read by then
+/// count as not wide.
 const WIDE_BUDGET: std::time::Duration = std::time::Duration::from_millis(1500);
 
-/// The marker folder in front of a half of a wide page's name: the page
-/// "p03.jpg" cut in two is "#left/p03.jpg" and "#right/p03.jpg". The name
+/// The marker folders put in front of the name of a half of a wide page. The
+/// page "p03.jpg" cut in two is "#left/p03.jpg" and "#right/p03.jpg". The name
 /// keeps its extension, so the half decodes as the page does.
 pub const HALVES: [&str; 2] = ["#left", "#right"];
 
-/// Which half of a page `name` is: Some(false) the left, Some(true) the
-/// right, and the page's own name; None for a whole page.
+/// Which half of a page `name` is (false the left, true the right), and the
+/// page's own name. None for a whole page.
 pub fn half_of(name: &str) -> Option<(bool, &str)> {
     let (dir, rest) = name.split_once('/')?;
     HALVES.iter().position(|h| *h == dir).map(|k| (k == 1, rest))
 }
 
-/// `pages` with each wide one (see `wide_pages`) cut into its two halves,
-/// the one read first first: the right in a book read right to left. Also
-/// gives which pages are wide still (none of the halves) and, for each
+/// Cuts each wide one of `pages` (see `wide_pages`) into its two halves, the
+/// one read first in front, which is the right one in a book read right to
+/// left.
+///
+/// Also gives which pages are wide still (none of the halves) and, for each
 /// page of the new list, its place in `pages`.
 pub fn split_wide(pages: &[String], wide: &[bool], rtl: bool) -> (Vec<String>, Vec<bool>, Vec<usize>) {
     let mut split = Vec::with_capacity(pages.len());
@@ -336,14 +340,14 @@ pub fn split_wide(pages: &[String], wide: &[bool], rtl: bool) -> (Vec<String>, V
     (split, still_wide, orig)
 }
 
-/// Which of `pages` (as `pages` lists them) of the book at `path` are wider/// Which of `pages` (as `pages` lists them) of the book at `path` are wider
-/// than tall, turned upright by their EXIF orientation. A spread shows such
-/// a page alone: two printed pages scanned as one.
+/// Which of `pages` (as `pages` lists them) of the book at `path` are wider
+/// than tall, turned upright by their EXIF orientation. A spread shows such a
+/// page alone, as it is two printed pages scanned as one.
 ///
-/// Read for about 1.5 s at most, so a large RAR or 7z opens without a
-/// wait: the pages past that are taken as not wide, and the second value
-/// is the first of them (None: every page was read). `wide_pages_rest`
-/// reads them. Pages from `upto` on are left to it too: a book opened at its
+/// The sizes are read for about 1.5 s at most, so a large RAR or 7z opens
+/// without a wait. The pages past that are taken as not wide, and the second
+/// value is the first of them (None: every page was read). `wide_pages_rest`
+/// reads them. Pages from `upto` on are left to it too, so a book opened at its
 /// start shows its first page without waiting for the sizes of the others.
 pub fn wide_pages(path: &Path, pages: &[String], upto: usize) -> (Vec<bool>, Option<usize>) {
     let read = move |k: usize| k < upto;
@@ -351,10 +355,12 @@ pub fn wide_pages(path: &Path, pages: &[String], upto: usize) -> (Vec<bool>, Opt
         .unwrap_or_else(|_| (vec![false; pages.len()], None))
 }
 
-/// The rest of `wide_pages`: `known` the pages read before (the first
-/// `known.len()`), the others read however long it takes, in the background
-/// once the book shows. `go_on` is asked before each page; None when it
-/// said to stop (the book was closed).
+/// Reads the pages `wide_pages` did not, however long it takes, in the
+/// background once the book shows. `known` is what it found of the first
+/// `known.len()` pages.
+///
+/// `go_on` is asked before each page. None when it said to stop (the book was
+/// closed).
 pub fn wide_pages_rest(path: &Path, pages: &[String], known: &[bool], go_on: &dyn Fn() -> bool) -> Option<Vec<bool>> {
     // Asking it holds nothing a panic could leave half changed. Wrapped
     // whole: a closure reading `.0` would capture the bare field.
@@ -366,8 +372,8 @@ pub fn wide_pages_rest(path: &Path, pages: &[String], known: &[bool], go_on: &dy
 }
 
 /// Reads pages from `known.len()` on (the ones before are `known`), until
-/// `budget` runs out or `go_on` says no; the second value is the first page
-/// not read.
+/// `budget` runs out or `go_on` says no. The second value is the first page not
+/// read.
 fn wide_pages_inner(
     path: &Path,
     pages: &[String],
@@ -505,13 +511,13 @@ fn sorted_pages(names: Vec<String>) -> Vec<String> {
     v
 }
 
-/// Is `path` a book (by its name)?
+/// Whether `path` is a book, by its name.
 fn is_book(path: &Path) -> bool {
     crate::media::kind_of(path) == Some(crate::media::Kind::Book)
 }
 
-/// A page as a picture entry: its path is the book's path with the page's
-/// name inside it, which `read_picture` understands.
+/// A page as a picture entry. Its path is the book's path with the page's name
+/// inside it, which `read_picture_at` understands.
 pub fn page_entry(book: &crate::media::Entry, name: &str) -> crate::media::Entry {
     crate::media::Entry {
         id: 0,
@@ -579,9 +585,9 @@ fn package_path(full_path: &str) -> String {
     percent_decode(full_path)
 }
 
-/// For an EPUB, its pictures in spine order: each spine document's first
-/// picture, or the document itself when the spine lists pictures. None for
-/// archives that are not EPUBs.
+/// For an EPUB, its pictures in spine order. That is each spine document's
+/// first picture, or the document itself when the spine lists pictures. None
+/// for archives that are not EPUBs.
 fn epub_order(z: &mut Archive, names: &[String]) -> Option<Vec<String>> {
     let container = read_text(z, "META-INF/container.xml")?;
     let opf_path = package_path(&tags(&container, "rootfile").find_map(|t| attr(t, "full-path"))?);
@@ -700,11 +706,11 @@ fn join(dir: &str, href: &str) -> String {
 pub struct Layout {
     /// Two pages side by side (a spread); the cover stays alone.
     pub spread: bool,
-    /// Read right to left, as Japanese manga: in a spread the later page is
-    /// on the left.
+    /// Read right to left, as Japanese manga. In a spread the later page is
+    /// then on the left.
     pub rtl: bool,
-    /// The pages one under another, scrolled (see strip.rs); with `spread`
-    /// the rows hold two pages side by side.
+    /// The pages one under another, scrolled (see `strip`). With `spread` the
+    /// rows hold two pages side by side.
     pub vertical: bool,
     /// With `spread`, the first page alone, as a comic's cover ("comic"),
     /// or paired from the first page on ("two pages").
@@ -718,15 +724,16 @@ impl Default for Layout {
 }
 
 impl Layout {
-    /// How a book opens that was never set to another layout: in the
-    /// direction it says it is read (`rtl`), if it does.
+    /// How a book opens that was never set to another layout. It goes in the
+    /// direction the book says it is read (`rtl`), if it says so.
     pub fn of_book(rtl: Option<bool>) -> Self {
         let usual = Self::default();
         Layout { rtl: rtl.unwrap_or(usual.rtl), ..usual }
     }
 
-    /// Bit 3 set means no cover: layouts saved before it existed kept the
-    /// cover alone, and still do.
+    /// The layout as the number the database keeps. Bit 3 set means no cover,
+    /// because layouts saved before that bit existed kept the cover alone, and
+    /// still do.
     pub fn to_bits(self) -> i64 {
         i64::from(self.spread) | i64::from(self.rtl) << 1 | i64::from(self.vertical) << 2 | i64::from(!self.cover) << 3
     }
@@ -735,13 +742,15 @@ impl Layout {
         Layout { spread: v & 1 != 0, rtl: v & 2 != 0, vertical: v & 4 != 0, cover: v & 8 == 0 }
     }
 
-    /// The first page that starts a pair: 1 with the cover alone, else 0.
+    /// The first page that starts a pair, which is 1 with the cover alone, else
+    /// 0.
     fn first_pair(self) -> usize {
         usize::from(self.cover)
     }
 
-    /// The first page of the view holding page `p` of `n`: the cover alone,
-    /// then pages 1-2, 3-4 and so on; without the cover 0-1, 2-3.
+    /// The first page of the view holding page `p`. With the cover alone the
+    /// views after it are pages 1-2, 3-4 and so on. Without the cover they are
+    /// 0-1, 2-3.
     #[cfg(test)]
     fn view_start(self, p: usize) -> usize {
         self.view_start_in(p, &|_| false)
@@ -759,10 +768,12 @@ impl Layout {
         two && s >= self.first_pair() && s + 1 < n && !alone(s) && !alone(s + 1)
     }
 
-    /// The first page of the view or row holding page `p`. Pages pair from
-    /// the first pair on, each pair after the last, and pairing starts again
-    /// after a page that stands alone: a wide page (a spread scanned as one)
-    /// leaves the pages after it paired as the book prints them.
+    /// The first page of the view or row holding page `p`.
+    ///
+    /// Pages pair from the first pair on, each pair after the last, and pairing
+    /// starts again after a page that stands alone. A wide page (a spread
+    /// scanned as one) thus leaves the pages after it paired as the book prints
+    /// them.
     fn start_of(self, two: bool, p: usize, alone: &dyn Fn(usize) -> bool) -> usize {
         let mut s = 0;
         loop {
@@ -774,8 +785,8 @@ impl Layout {
         }
     }
 
-    /// The pages of the view starting at `start`: one, or two in a spread
-    /// (the cover and a last odd page stay alone).
+    /// The pages of the view starting at `start`, one, or two in a spread (the
+    /// cover and a last odd page stay alone).
     #[cfg(test)]
     pub fn view(self, start: usize, n: usize) -> Vec<usize> {
         self.view_in(start, n, &|_| false)
@@ -789,13 +800,13 @@ impl Layout {
         if self.pairs(self.two(), start, n, alone) { vec![start, start + 1] } else { vec![start] }
     }
 
-    /// Two pages side by side.
+    /// Whether it shows two pages side by side, one spread at a time.
     fn two(self) -> bool {
         self.spread && !self.vertical
     }
 
-    /// The first page of each row of a vertical column of `n` pages: every
-    /// page, or with `spread` two at a time (after the cover, alone).
+    /// The first page of each row of a vertical column of `n` pages. That is
+    /// every page, or with `spread` every second one (after the cover, alone).
     #[cfg(test)]
     pub fn rows(self, n: usize) -> Vec<usize> {
         self.rows_in(n, &|_| false)
@@ -819,8 +830,8 @@ impl Layout {
         self.row_pages_in(start, n, &|_| false)
     }
 
-    /// The pages shown from `start` (the first page of a view), in the
-    /// order they are drawn: a row of the column in vertical scroll,
+    /// The pages shown from `start` (the first page of a view), in the order
+    /// they are drawn. They are a row of the column in vertical scroll,
     /// otherwise a spread or one page.
     pub fn shown_pages(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
         if self.vertical { self.row_pages_in(start, n, alone) } else { self.view_in(start, n, alone) }
@@ -925,8 +936,6 @@ pub(crate) mod tests {
     use crate::test_dir::TempDir;
     use std::io::Write;
 
-    /// A vertical column in a spread: the cover alone, then two pages a
-    /// row, the later one on the left when reading right to left.
     #[test]
     fn wide_pages_split_into_halves_in_reading_order() {
         let pages: Vec<String> = ["p1.jpg", "p2.jpg", "sub/p3.png"].iter().map(|s| s.to_string()).collect();
@@ -1071,7 +1080,7 @@ pub(crate) mod tests {
     }
 
     /// The pages wider than tall are found from their first bytes, turned
-    /// upright first: a phone photo stored wide with orientation 6 is tall.
+    /// upright first. A phone photo stored wide with orientation 6 is tall.
     #[test]
     fn wide_pages_are_found_turned_upright() {
         let dir = dir();
@@ -1121,8 +1130,10 @@ pub(crate) mod tests {
     }
 
     /// A wide page (two printed pages scanned as one) stands alone, and the
-    /// pages after it pair from the next one on: 0 | 1-2 | 3 (wide) | 4-5 |
-    /// 6-7, where pairing by odd and even would give 4 alone and 5-6.
+    /// pages after it pair from the next one on.
+    ///
+    /// That is 0 | 1-2 | 3 (wide) | 4-5 | 6-7, where pairing by odd and even
+    /// would give 4 alone and 5-6.
     #[test]
     fn pairing_starts_again_after_a_page_alone() {
         let comic = Layout { spread: true, rtl: true, vertical: false, cover: true };
@@ -1142,6 +1153,8 @@ pub(crate) mod tests {
         assert_eq!(starts, vec![0, 1, 2, 2, 4, 4]);
     }
 
+    /// A vertical column in a spread shows the cover alone, then two pages a
+    /// row, the later one on the left when reading right to left.
     #[test]
     fn a_column_of_spreads_has_the_cover_alone_then_pairs() {
         let rtl = Layout { spread: true, rtl: true, vertical: true, cover: true };
@@ -1215,8 +1228,8 @@ pub(crate) mod tests {
         w.finish().unwrap();
     }
 
-    /// A solid 7z of `n` pages of `size` bytes, all tall
-    /// but the last, which is wide.
+    /// A solid 7z of `n` pages of `size` bytes, all tall but the last, which is
+    /// wide.
     fn solid_book(name: &str, n: usize, size: usize) -> (TempDir, std::path::PathBuf) {
         let dir = TempDir::new(name);
         let path = dir.join("solid.cb7");
@@ -1241,8 +1254,8 @@ pub(crate) mod tests {
         out
     }
 
-    /// A large solid 7z was decoded whole before its cover showed. It opens
-    /// on the pages the cover's read gives, and the rest are read later.
+    /// A large solid 7z opens on the pages the cover's read gives, and the rest
+    /// are read later. It was decoded whole before its cover showed.
     #[test]
     fn a_large_solid_7z_opens_on_its_first_pages() {
         use crate::archive::BLOCK_PASSES;
@@ -1263,9 +1276,12 @@ pub(crate) mod tests {
         assert_eq!(wide_pages(&path, &pages(&path).unwrap(), usize::MAX).1, None);
     }
 
-    /// Reading which pages of a large solid 7z are wide decodes all of it,
-    /// which starts as the book opens. The first page waited for all of that:
-    /// 6 s in a 175 MB book.
+    /// The first page of a large solid 7z shows without waiting for the pages
+    /// after it.
+    ///
+    /// Reading which of its pages are wide decodes all of it, which starts as
+    /// the book opens. The first page waited for all of that, 6 s in a 175 MB
+    /// book.
     #[test]
     fn a_page_of_a_solid_7z_does_not_wait_for_those_after_it() {
         let (_dir, path) = solid_book("solid-waits", 20, 200 << 10);
@@ -1287,8 +1303,9 @@ pub(crate) mod tests {
         });
     }
 
-    /// One too large to keep decoded started over at its first file for
-    /// each page: 300 pages took 300 passes.
+    /// A solid 7z too large to keep decoded is gone through once to find its
+    /// wide pages. It started over at its first file for each page, so 300
+    /// pages took 300 passes.
     #[test]
     fn a_solid_7z_too_large_to_keep_is_gone_through_once() {
         use crate::archive::BLOCK_PASSES;
@@ -1319,9 +1336,10 @@ pub(crate) mod tests {
     }
 
     /// A TAR holding `files` under their names as given, which the `tar`
-    /// crate's own writer cleans or refuses. A name ending in "/" is a
-    /// folder. A name longer than 100 bytes goes in a PAX record, as
-    /// bsdtar writes it.
+    /// crate's own writer cleans or refuses.
+    ///
+    /// A name ending in "/" is a folder. A name longer than 100 bytes goes in a
+    /// PAX record, as bsdtar writes it.
     fn tar_raw(path: &Path, files: &[(&[u8], &[u8])]) {
         let mut b = tar::Builder::new(File::create(path).unwrap());
         for (name, data) in files {
@@ -1413,7 +1431,7 @@ pub(crate) mod tests {
     }
 
     /// A PDF page read for a tile is drawn at the tile's size, not at the
-    /// viewer's 2400 px: a vector page took about 14 times the pixels.
+    /// viewer's 2400 px, where a vector page took about 14 times the pixels.
     #[test]
     fn a_pdf_page_for_a_tile_is_drawn_at_the_tile_size() {
         let dir = dir();
@@ -1457,9 +1475,9 @@ pub(crate) mod tests {
         assert_eq!(OPENS.get() - before, 1, "opened once");
     }
 
-    /// A panic inside `hold` lets the book go: a thumbnail worker lives on
-    /// past a panic caught around it, and kept the book open until it ended
-    /// (a removable drive could not be ejected).
+    /// A panic inside `hold` lets the book go. A thumbnail worker lives on past
+    /// a panic caught around it, and kept the book open until it ended (a
+    /// removable drive could not be ejected).
     #[test]
     fn a_panic_inside_hold_lets_the_book_go() {
         let dir = dir();
@@ -1470,8 +1488,8 @@ pub(crate) mod tests {
         assert!(HELD.with(|h| h.borrow().is_none()), "the book is let go");
     }
 
-    /// A PDF page a tile flips through is drawn near the tile's size, as
-    /// its cover is: drawn for the viewer it took about 14 times the pixels.
+    /// A PDF page a tile flips through is drawn near the tile's size, as its
+    /// cover is. Drawn for the viewer it took about 14 times the pixels.
     #[test]
     fn a_pdf_page_flipped_in_a_tile_is_drawn_near_its_size() {
         use crate::archive::PDF_PIXELS;
@@ -1493,8 +1511,9 @@ pub(crate) mod tests {
     }
 
     /// Page names a packer wrote from the root ("/p1.jpg") or a drive
-    /// ("C:/x/p2.jpg"), or with both separators, stay inside the book: the
-    /// book's path joined with "/p1.jpg" was "/p1.jpg", a file of the
+    /// ("C:/x/p2.jpg"), or with both separators, stay inside the book.
+    ///
+    /// The book's path joined with "/p1.jpg" was "/p1.jpg", a file of the
     /// computer's own read as the page.
     #[test]
     fn pages_named_from_the_root_or_a_drive_stay_in_the_book() {
@@ -1513,8 +1532,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// Pages saved as .tiff, .jpe or .jfif are pages too: they were left
-    /// out of the book without a word.
+    /// Pages saved as .tiff, .jpe or .jfif are pages too. They were left out of
+    /// the book without a word.
     #[test]
     fn pages_of_other_picture_extensions_are_listed() {
         let dir = dir();
@@ -1550,8 +1569,6 @@ pub(crate) mod tests {
         assert_eq!(BMP_WRITES.get() - writes, 0);
     }
 
-    /// Archives as other tools write them: page names in Shift JIS from an
-    /// old RAR, "\" between folders and Deflate in a 7z.
     #[test]
     fn a_pdf_with_bytes_before_its_header_is_still_a_pdf() {
         // Readers look for "%PDF" in the first 1024 bytes; some writers put
@@ -1594,11 +1611,13 @@ pub(crate) mod tests {
         assert_eq!(pages(&custard_pdf).unwrap().len(), 2);
     }
 
-    /// Names in a TAR as packers write them: "./" first (`tar -cf book.cbt
-    /// .`), "/" or a drive first (`tar -P`, Windows), "\\" between folders,
-    /// a name that is not UTF-8, a folder entry. Drives after those, or one
-    /// after another, go too: on Windows each would make the name absolute.
-    /// A name that climbs out of the book with ".." is left out.
+    /// Names in a TAR are read as packers write them.
+    ///
+    /// That is with "./" first (`tar -cf book.cbt .`), "/" or a drive first
+    /// (`tar -P`, Windows), "\\" between folders, a name that is not UTF-8, or
+    /// a folder entry. Drives after those, or one after another, go too, as on
+    /// Windows each would make the name absolute. A name that climbs out of the
+    /// book with ".." is left out.
     #[test]
     fn tar_pages_read_by_their_cleaned_names() {
         let d = dir();
@@ -1636,6 +1655,8 @@ pub(crate) mod tests {
         }
     }
 
+    /// Archives as other tools write them, with page names in Shift JIS from an
+    /// old RAR, and "\" between folders and Deflate in a 7z.
     #[test]
     fn archives_from_other_packers_read_every_page() {
         let d = dir();
@@ -1689,8 +1710,8 @@ pub(crate) mod tests {
         assert!(page.width() >= 800, "{} px wide", page.width());
     }
 
-    /// Volumes kept in one archive: each one's pages follow in name order,
-    /// under its name, among the archive's own pictures.
+    /// Volumes kept in one archive add their pages in name order, each under
+    /// its volume's name, among the archive's own pictures.
     #[test]
     fn a_book_inside_a_book_adds_its_pages() {
         let d = dir();
@@ -1714,10 +1735,11 @@ pub(crate) mod tests {
         assert!(read(&outer.join("v1.cbz/p3.jpg")).is_err());
     }
 
-    /// The list of a set of volumes read each volume into memory, and the
-    /// tile did so for the cover alone. Stored as they are, the volumes are
-    /// opened where they lie. A packed one is read, for the cover only the
-    /// first of them.
+    /// Volumes stored as they are in an archive are opened where they lie. A
+    /// packed one is read, for the cover only the first of them.
+    ///
+    /// The list of a set of volumes read each volume into memory, and the tile
+    /// did so for the cover alone.
     #[test]
     fn books_inside_a_book_are_read_only_when_they_must_be() {
         let d = dir();
@@ -1756,9 +1778,9 @@ pub(crate) mod tests {
         assert!(first_page(&zip).is_err() && pages(&zip).is_err());
     }
 
-    /// Writes the books of the formats screen spec into
-    /// tests/screens/formats, from the pictures in tests/screens/library:
-    /// `cargo test --features devtools -- --ignored write_format_books`.
+    /// Writes the books of the formats screen spec into tests/screens/formats,
+    /// from the pictures in tests/screens/library. Run it with `cargo test
+    /// --features devtools -- --ignored write_format_books`.
     #[test]
     #[ignore = "writes the screen spec's fixtures"]
     fn write_format_books() {
@@ -2057,9 +2079,10 @@ pub(crate) mod tests {
     }
 
     /// A ZIP packed on an older Japanese, Chinese or Korean Windows keeps its
-    /// names in the code page of that time. Every page is there under its own
-    /// name, also one with a character whose second byte is that of `\\`
-    /// (十, 表, ソ): such pages went missing.
+    /// names in the code page of that time.
+    ///
+    /// Every page is there under its own name, also one with a character whose
+    /// second byte is that of `\` (十, 表, ソ). Such pages went missing.
     #[test]
     fn a_zip_with_names_in_an_old_code_page_has_all_its_pages() {
         let dir = TempDir::new("zip-names");

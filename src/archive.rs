@@ -1,8 +1,9 @@
-//! The files a book is made of: ZIP (CBZ, EPUB), RAR (CBR), 7z (CB7), TAR
-//! (CBT) and PDF, read without extracting anything to disk. Which one a file
-//! is comes from its first bytes, not its name: many a .cbr is a ZIP.
+//! The files a book is made of: ZIP (CBZ, EPUB), RAR (CBR), 7z (CB7), TAR (CBT)
+//! and PDF, read without extracting anything to disk.
 //!
-//! PDF pages go to the viewer as rendered pixels. Byte-oriented readers get a BMP.
+//! Which one a file is comes from its first bytes and not its name, as many a
+//! .cbr is a ZIP. PDF pages go to the viewer as rendered pixels. Byte-oriented
+//! readers get a BMP.
 
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
@@ -12,7 +13,7 @@ use anyhow::{Context as _, Result, bail};
 
 use crate::solid::Solid;
 
-/// A source of bytes an archive reads from: the file, or the bytes of an
+/// A source of bytes an archive reads from. It is the file, or the bytes of an
 /// archive held inside another.
 pub(crate) trait Source: Read + Seek + Send {}
 impl<T: Read + Seek + Send> Source for T {}
@@ -81,8 +82,8 @@ enum Inner {
         /// between volumes listed once.
         names: Vec<String>,
         sizes: Vec<u64>,
-        /// The other files of a set as they were read, which are its
-        /// later volumes and the next one when it is not there yet.
+        /// The other files of a set as they were read. They are its later
+        /// volumes, and the next one when it is not there yet.
         others: Vec<crate::rarset::Stamp>,
     },
     SevenZ {
@@ -109,16 +110,16 @@ enum Inner {
     },
 }
 
-/// A file in a TAR, which stores its files whole, one after another: its
-/// name, where its bytes start and how many there are.
+/// A file in a TAR, with its name, where its bytes start and how many there
+/// are. A TAR stores its files whole, one after another.
 struct TarFile {
     name: String,
     at: u64,
     size: u64,
 }
 
-/// How much of a page `head` reads from a ZIP or a TAR: a picture's size is
-/// in its first bytes, past an EXIF block (with its thumbnail) at most.
+/// How much of a page `head` reads from a ZIP or a TAR. A picture's size is in
+/// its first bytes, past an EXIF block (with its thumbnail) at most.
 pub(crate) const HEAD_MAX: u64 = 256 << 10;
 
 /// The size to draw a PDF's page at. Pictures come as they are in the book.
@@ -127,29 +128,32 @@ pub(crate) enum PageSize {
     /// For the viewer (`PDF_PAGE_PX`).
     #[default]
     Viewer,
-    /// For a tile: the shorter side this many pixels, but no larger than for
-    /// the viewer.
+    /// For a tile, with the shorter side this many pixels but never larger
+    /// than in the viewer.
     Short(u32),
-    /// Zoomed in: the longer side this many pixels, if that is larger than
-    /// for the viewer.
+    /// For a zoomed-in view, with the longer side this many pixels if that is
+    /// larger than for the viewer.
     Long(u32),
 }
 
-/// The tallest a PDF page is drawn, in pixels: a full screen's height with
-/// room to zoom a little.
+/// The longer side a PDF page is drawn with for the viewer, in pixels, which is
+/// a full screen's height with room to zoom a little. A long strip is drawn
+/// longer, so that its shorter side is at least half of this.
 const PDF_PAGE_PX: f32 = 2400.0;
 
-/// The longest side a PDF page is drawn with, in pixels: what a GPU takes
-/// as one picture.
+/// The longest side a PDF page is drawn with, in pixels, as a GPU takes no
+/// larger picture.
 const PDF_SIDE_MAX: f32 = 16384.0;
 
-/// The most pixels a PDF page is drawn with: 200 MB of RGBA.
+/// The most pixels a PDF page is drawn with, which take 200 MB as RGBA.
 const PDF_PIXELS_MAX: f32 = 50_000_000.0;
 
-/// The largest solid 7z kept decoded in memory. Read a file at a time, a
-/// solid 7z decodes its whole block for each one: 1.8 s a page for a
-/// 68-page, 41 MB comic. Decoded once and kept, the book costs those 1.8 s
-/// once. A larger one is read a file at a time.
+/// The largest solid 7z kept decoded in memory. A larger one is read a file at
+/// a time.
+///
+/// Read a file at a time, a solid 7z decodes its whole block for each one, 1.8
+/// s a page for a 68-page, 41 MB comic. Decoded once and kept, the book costs
+/// those 1.8 s once.
 #[cfg(not(test))]
 const SOLID_MAX: u64 = 512 << 20;
 #[cfg(test)]
@@ -171,11 +175,12 @@ thread_local! {
     pub(crate) static PAUSE: std::cell::Cell<Option<std::sync::mpsc::Receiver<()>>> = const { std::cell::Cell::new(None) };
 }
 
-/// How many files past the one asked for the first read of a solid 7z
-/// decodes, when that is not all of them: the whole book is not decoded,
-/// and held, only to draw its cover's tile, and the first pages a tile
-/// flips through come from the same pass. The first file not among them
-/// has a thread decode the rest.
+/// How many files past the one asked for the first read of a solid 7z decodes,
+/// when that is not all of them.
+///
+/// The whole book is then not decoded, and held, only to draw its cover's tile,
+/// and the first pages a tile flips through come from the same pass. The first
+/// file not among them has a thread decode the rest.
 const SOLID_AHEAD: usize = 4;
 
 impl Archive {
@@ -207,8 +212,8 @@ impl Archive {
         Self::from_source(Box::new(std::io::BufReader::new(Span { file, at, size, pos: 0 })))
     }
 
-    /// Where file `name` lies in the archive's own file and how long it is,
-    /// if it is stored there as it is: in a TAR, or unpacked in a ZIP.
+    /// Where file `name` lies in the archive's own file and how long it is, if
+    /// it is stored there as it is, in a TAR or without compression in a ZIP.
     pub(crate) fn span(&mut self, name: &str) -> Option<(u64, u64)> {
         match &mut self.0 {
             Inner::Zip { zip, names } => {
@@ -298,11 +303,12 @@ impl Archive {
         Ok(Self(Inner::Zip { zip, names }))
     }
 
-    /// The files that read without decoding the whole book once `first`
-    /// has been read: a solid 7z's first read decodes the files up to it and
-    /// SOLID_AHEAD after it, in the order stored (see `picture`), and one
-    /// past the cap of a kept book (SOLID_MAX) keeps none, so only `first`
-    /// is cheap there. None: any file reads on its own.
+    /// The files that read without decoding the whole book once `first` has
+    /// been read. None when any file reads on its own.
+    ///
+    /// A solid 7z's first read decodes the files up to it and `SOLID_AHEAD`
+    /// after it, in the order stored (see `picture`). One past the cap of a
+    /// kept book (`SOLID_MAX`) keeps none, so only `first` is cheap there.
     pub(crate) fn cheap_names(&self, first: &str) -> Option<Vec<String>> {
         let total = self.solid_size()?;
         let Inner::SevenZ { names, .. } = &self.0 else { return None };
@@ -314,14 +320,14 @@ impl Archive {
     }
 
     /// The files to be content with while the book opens, the first page
-    /// `first` among them: the cheap ones of a solid 7z that takes long to
-    /// decode whole. None: read on.
+    /// `first` among them. They are the cheap ones of a solid 7z that takes
+    /// long to decode whole. None when all may be read.
     pub(crate) fn opens_with(&self, first: &str) -> Option<Vec<String>> {
         (self.solid_size()? > SOLID_SOON).then(|| self.cheap_names(first)).flatten()
     }
 
-    /// Whether each file of it is decoded from the start of its block
-    /// again: a solid 7z too large to keep. `each_file` reads such a one.
+    /// Whether each file of it is decoded from the start of its block again, as
+    /// in a solid 7z too large to keep. `each_file` reads such a one.
     pub(crate) fn starts_over(&self) -> bool {
         self.solid_size().is_some_and(|total| total > SOLID_MAX)
     }
@@ -366,12 +372,14 @@ impl Archive {
     }
 
     /// Has file `name` of a solid 7z small enough to keep decoded, or on its
-    /// way. The first read decodes up to it and a few past it. A later one
-    /// not among them has a thread decode the rest. With `read_on`, as a book
-    /// opened to be read, the thread starts right away: its first page is
-    /// there after 0.04 s, not after the few past it too. Returns what to
-    /// wait for before the file can be read, best without holding the
-    /// archive. None: it reads at once, as any other archive's.
+    /// way. Returns what to wait for before the file can be read, best without
+    /// holding the archive. None when it reads at once, as any other archive's
+    /// does.
+    ///
+    /// The first read decodes up to it and a few past it. A later one not among
+    /// them has a thread decode the rest. With `read_on`, as for a book opened
+    /// to be read, the thread starts right away. Its first page is then there
+    /// after 0.04 s, without waiting for the few past it.
     pub(crate) fn decode_solid(&mut self, name: &str, read_on: bool) -> Result<Option<crate::solid::Wait>> {
         let Inner::SevenZ { reader, names, solid_size, solid, .. } = &mut self.0 else { return Ok(None) };
         if solid_size.is_none_or(|total| total > SOLID_MAX) {
@@ -427,8 +435,8 @@ impl Archive {
         Ok(solid.wait_for(stored))
     }
 
-    /// The files besides this one it was read with, or that it waits for:
-    /// a RAR set's later volumes, and the next one when it is missing.
+    /// The files besides this one it was read with, or that it waits for. They
+    /// are a RAR set's later volumes, and the next one when it is missing.
     pub(crate) fn other_files(&self) -> &[crate::rarset::Stamp] {
         match &self.0 {
             Inner::Rar { others, .. } => others,
@@ -460,9 +468,10 @@ impl Archive {
         }
     }
 
-    /// The start of file `name`, enough to read a picture's size: of a ZIP
-    /// or a TAR its first bytes, of the others the whole file (if no larger
-    /// than `max`), as they decode a file whole.
+    /// The start of file `name`, enough to read a picture's size.
+    ///
+    /// Of a ZIP or a TAR it is the first bytes. The others decode a file whole,
+    /// so of them it is the whole file (if no larger than `max`).
     pub(crate) fn head(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
         match &mut self.0 {
             Inner::Zip { zip, names } => {
@@ -475,7 +484,7 @@ impl Archive {
         }
     }
 
-    /// A PDF's page sizes in points, its pages turned as shown; None for
+    /// A PDF's page sizes in points, its pages turned as shown. None for
     /// archives that are not PDFs.
     pub(crate) fn pdf_sizes(&self) -> Option<Vec<(f32, f32)>> {
         let Inner::Pdf { pdf, .. } = &self.0 else { return None };
@@ -592,11 +601,12 @@ fn first_files(reader: &mut SevenZ, name: &str) -> Result<Solid> {
     }
 }
 
-/// The files of a RAR, as `names` lists them ("" for a folder, so each
-/// keeps its place), and their sizes. Names from before RAR stored Unicode
-/// are in the packer's code page, Shift JIS for many Japanese scans. The
-/// code page is guessed over all the volumes, so pages are not all read as
-/// the same "??.jpg".
+/// The names of a RAR's files ("" for a folder, so each keeps its place) and
+/// their sizes.
+///
+/// Names from before RAR stored Unicode are in the packer's code page, Shift
+/// JIS for many Japanese scans. The code page is guessed over all the volumes,
+/// so pages are not all read as the same "??.jpg".
 fn rar_names(
     members: impl Iterator<Item = rars::ArchiveMember>,
     legacy: Option<rars::filename::LegacyNameEncoding>,
@@ -620,11 +630,11 @@ fn rar_names(
     (names, sizes)
 }
 
-/// The names of a ZIP's files as pages' names, "" for a folder or a file
-/// that is not listed (see `tar_name`), each once.
+/// The names of a ZIP's files as pages' names, "" for a folder or a file that
+/// is not listed (see `tar_name`), each once.
 ///
 /// A name that is not UTF-8 is in the code page of the packer's system. The
-/// East Asian ones are guessed over the whole archive, as RAR's are: read as
+/// East Asian ones are guessed over the whole archive, as RAR's are. Read as
 /// the DOS code page, a character whose second byte is that of `\` (十, 表)
 /// became a folder.
 fn zip_names(zip: &zip::ZipArchive<Box<dyn Source>>) -> Vec<String> {
@@ -657,10 +667,11 @@ fn index_of(names: &[String], name: &str) -> Result<usize> {
     names.iter().position(|n| n == name).with_context(|| format!("no {name} in the archive"))
 }
 
-/// A TAR member's name as a page's name: "/" between folders, without the
-/// "./", "/" and drives ("C:") a packer may put first, so that the book's
-/// path joined with it stays inside the book. None for a name with "..",
-/// which points out of the book.
+/// A TAR member's name as a page's name, with "/" between folders. None for a
+/// name with "..", which points out of the book.
+///
+/// The "./", "/" and drives ("C:") a packer may put first are left out, so that
+/// the book's path joined with the name stays inside the book.
 fn tar_name(raw: &[u8]) -> Option<String> {
     let name = String::from_utf8_lossy(raw).replace('\\', "/");
     let mut parts = Vec::new();
@@ -685,8 +696,8 @@ fn without_drives(mut part: &str) -> &str {
     part
 }
 
-/// Up to `limit` bytes of file `name` in a TAR, if the file is no larger
-/// than `max` bytes: one seek and one read, as the TAR stores it whole.
+/// Up to `limit` bytes of file `name` in a TAR, if the file is no larger than
+/// `max` bytes. This takes one seek and one read, as the TAR stores it whole.
 fn tar_file(src: &mut dyn Source, files: &[TarFile], name: &str, max: u64, limit: u64) -> Result<Vec<u8>> {
     let f = files.iter().find(|f| f.name == name).with_context(|| format!("no {name} in the archive"))?;
     if f.size > max {
@@ -704,9 +715,10 @@ fn tar_file(src: &mut dyn Source, files: &[TarFile], name: &str, max: u64, limit
     Ok(data)
 }
 
-/// `names` with each one met before given its place in the archive before
-/// its extension ("p~3.jpg"), or a higher number when another file already
-/// has that name, so every name reads one file.
+/// `names` with each one a name of its own, so every name reads one file.
+///
+/// One met before gets its place in the archive before its extension
+/// ("p~3.jpg"), or a higher number when another file already has that name.
 fn unique(names: impl Iterator<Item = String>) -> Vec<String> {
     let names: Vec<String> = names.collect();
     let mut taken: std::collections::HashSet<String> = names.iter().cloned().collect();
@@ -735,12 +747,12 @@ fn unique(names: impl Iterator<Item = String>) -> Vec<String> {
         .collect()
 }
 
-/// The last byte at which a PDF's "%PDF" header may start, plus one. The
-/// head read holds three bytes more, for the rest of the header.
+/// How far into a PDF its "%PDF" header may start, in bytes. The head read
+/// holds three bytes more, for the rest of the header.
 const PDF_HEADER_WITHIN: usize = 1024;
 
-/// Reads up to `buf.len()` bytes from the start; a file shorter than that
-/// gives what it has.
+/// Fills `buf` from the start of `src` and returns how many bytes it got, which
+/// is fewer when the file is shorter.
 fn read_head(src: &mut dyn Source, buf: &mut [u8]) -> Result<usize> {
     let mut n = 0;
     while n < buf.len() {
@@ -795,7 +807,7 @@ std::thread_local! { pub(crate) static PDF_PIXELS: std::cell::Cell<u64> = const 
 #[cfg(test)]
 std::thread_local! { pub(crate) static PDF_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
-/// Parses a PDF (counted in tests: a book's PDF is parsed once).
+/// Parses a PDF. Tests count the calls, as a book's PDF is parsed once.
 fn parse_pdf(data: Vec<u8>) -> Result<hayro::hayro_syntax::Pdf> {
     #[cfg(test)]
     PDF_PARSES.set(PDF_PARSES.get() + 1);
@@ -852,8 +864,8 @@ mod tests {
         }
     }
 
-    /// A PDF book is parsed once, however many of its pages are drawn and
-    /// its page sizes read: each parse copied and read the whole file.
+    /// A PDF book is parsed once, however many of its pages are drawn and its
+    /// page sizes read. Each parse copied and read the whole file.
     #[test]
     fn a_pdf_is_parsed_once_for_all_its_pages() {
         let dir = crate::test_dir::TempDir::new("pdfonce");
@@ -868,9 +880,8 @@ mod tests {
         assert_eq!(PDF_PARSES.get() - before, 1, "parsed once");
     }
 
-    /// The first read of a solid 7z decodes the page and the few after it,
-    /// for a tile; a page past them decodes the rest. Both give the bytes
-    /// stored.
+    /// The first read of a solid 7z decodes the page and the few after it, for
+    /// a tile. A page past them decodes the rest. Both give the bytes stored.
     #[test]
     fn a_solid_7z_decodes_a_few_pages_for_a_tile_and_the_rest_when_read_on() {
         let dir = crate::test_dir::TempDir::new("solid7z");
@@ -895,9 +906,9 @@ mod tests {
         assert_eq!(decoded(&a).0, 10, "a page past them decodes the whole book");
     }
 
-    /// A page whose paper is made up huge (a MediaBox 100,000 points
-    /// square) is drawn within the size cap, not at a quarter of its points:
-    /// 25,000 pixels square, 2.5 GB.
+    /// A page whose paper is made up huge (a MediaBox 100,000 points square) is
+    /// drawn within the size cap. At a quarter of its points it was 25,000
+    /// pixels square, 2.5 GB.
     #[test]
     fn a_page_of_made_up_size_is_drawn_within_the_cap() {
         let dir = crate::test_dir::TempDir::new("hugepdf");
@@ -911,9 +922,10 @@ mod tests {
     }
 
     /// A ZIP member whose header says it is small, its data a bomb that
-    /// inflates far past that: reading fails once past the size its header
-    /// gives (the zip crate checks it), instead of inflating all of it into
-    /// memory.
+    /// inflates far past that.
+    ///
+    /// Reading fails once past the size its header gives (the zip crate checks
+    /// it), instead of inflating all of it into memory.
     #[test]
     fn a_zip_member_larger_than_its_header_says_stops_at_the_limit() {
         use std::io::Write as _;
@@ -943,8 +955,8 @@ mod tests {
         assert!(err.contains("larger than its declared"), "{err}");
     }
 
-    /// A solid 7z's pages a tile flips through all come from its first
-    /// read: none of them decodes the whole book.
+    /// The pages of a solid 7z that a tile flips through all come from its
+    /// first read. None of them decodes the whole book.
     #[test]
     fn the_cheap_pages_of_a_solid_7z_read_without_decoding_it_all() {
         let dir = crate::test_dir::TempDir::new("cheap7z");
@@ -972,9 +984,9 @@ mod tests {
         assert_eq!(Archive::open(&zip).unwrap().cheap_names("1.jpg"), None);
     }
 
-    /// The files a solid 7z's first read keeps follow the order stored, not
-    /// the pages' order: with a ComicInfo.xml among them, the fifth page is
-    /// not one of them, and reading it decoded the whole book.
+    /// The files a solid 7z's first read keeps follow the order stored, not the
+    /// pages' order. With a ComicInfo.xml among them, the fifth page is not one
+    /// of them, and reading it decoded the whole book.
     #[test]
     fn the_cheap_names_of_a_solid_7z_follow_the_order_stored() {
         let dir = crate::test_dir::TempDir::new("cheaporder");
@@ -998,7 +1010,7 @@ mod tests {
         assert!(!solid.started, "no read past the first one's files decoded the whole book");
     }
 
-    /// A 7z of two solid blocks: the first read stops in the first block and
+    /// The first read of a 7z of two solid blocks stops in the first block and
     /// does not go on to decode the second.
     #[test]
     fn a_first_read_of_a_two_block_7z_stops_in_the_first_block() {
@@ -1071,8 +1083,7 @@ mod tests {
         assert_eq!(a.read("p1.jpg", u64::MAX).unwrap(), page);
     }
 
-    /// A TAR cut short inside its last page: that page is an error, not a
-    /// shorter picture.
+    /// A page a TAR is cut short in is an error, not a shorter picture.
     #[test]
     fn a_tar_page_cut_short_is_an_error() {
         let mut b = tar::Builder::new(Vec::new());
@@ -1113,7 +1124,7 @@ mod tests {
         assert_eq!(a.names(), ["notes.txt", "p.jpg"]);
     }
 
-    /// Two files of one name, and a third named as the second is renamed:
+    /// Of two files of one name, and a third named as the second is renamed,
     /// each gets a name of its own, and each name reads its own file.
     #[test]
     fn a_renamed_duplicate_takes_a_name_no_file_has() {

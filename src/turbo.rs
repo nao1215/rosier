@@ -1,6 +1,6 @@
 //! Minimal binding to the system libjpeg-turbo (TurboJPEG 2.x API).
 //!
-//! The point is scaled decoding: libjpeg-turbo can skip most of the IDCT work
+//! It is here for scaled decoding. libjpeg-turbo can skip most of the IDCT work
 //! and emit 1/2, 1/4 or 1/8 sized output directly, which is far cheaper than
 //! decoding a 12 MP photo at full size and shrinking it afterwards. It also
 //! encodes the cached thumbnails, several times faster than the image crate.
@@ -79,7 +79,8 @@ impl Drop for Handle {
 }
 
 impl Handle {
-    /// Creates a decoder and reads its header; pixel decoding reuses it.
+    /// Creates a decoder and reads the header of `data`. Decoding the pixels
+    /// then reuses it.
     fn with_header(data: &[u8]) -> Result<(Self, c_int, c_int)> {
         // SAFETY: takes nothing, and returns null when it fails.
         let h = Self(unsafe { tjInitDecompress() });
@@ -203,7 +204,7 @@ pub fn encode(b: &Bgra, quality: u8) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     /// A JPEG whose header says it is huge is refused before its pixels are
-    /// held: the size was worked out in 32 bits and went wrong past about
+    /// held. The size was worked out in 32 bits and went wrong past about
     /// 61,500 pixels a side.
     #[test]
     fn a_jpeg_of_huge_size_is_refused() {

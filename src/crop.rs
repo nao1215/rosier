@@ -1,18 +1,18 @@
-//! Page margins: the plain border around a scanned page, found so the book
-//! view can leave it out. The file is never changed.
+//! Page margins, the plain border around a scanned page, found so the book view
+//! can leave it out. The file is never changed.
 
 use rayon::prelude::*;
 
 use crate::pixels::Bgra;
 
 /// How far a pixel may be from the margin's color and still be margin, per
-/// channel: scans are not flat.
+/// channel, as scans are not flat.
 const TOLERANCE: u8 = 24;
 /// The share of a row or column that may differ (dust, a page number in
 /// the corner) for it to still count as margin.
 const SPECKS: f32 = 0.02;
-/// The least of the page kept, each way: a nearly blank page is not cut
-/// down to a speck.
+/// The least of the page kept, each way, so a nearly blank page is not cut down
+/// to a speck.
 const KEEP: f32 = 0.5;
 
 /// The part of `b` inside its margins, as [x0, y0, x1, y1] fractions of its
@@ -42,8 +42,8 @@ fn px(b: &Bgra, x: usize, y: usize) -> [u8; 3] {
     [b.pixels[k], b.pixels[k + 1], b.pixels[k + 2]]
 }
 
-/// The rows of `b` between its top and bottom margins, none on a blank
-/// page. None when the page has no margin: its corners do not share a color.
+/// The rows of `b` between its top and bottom margins, none on a blank page.
+/// None when the page has no margin, as its corners do not share a color.
 fn rows(b: &Bgra) -> Option<(usize, usize)> {
     let (w, h) = (b.width as usize, b.height as usize);
     if w < 8 || h < 8 {
@@ -76,10 +76,12 @@ fn columns(b: &Bgra, y0: usize, y1: usize) -> (usize, usize) {
     if x1 - x0 < (w as f32 * KEEP) as usize { (0, w) } else { (x0, x1) }
 }
 
-/// The part of each of `pages` to show, side by side. They are drawn at one
-/// height, so the same share of each is cut off the top and the bottom, the
-/// least any of them has: cut on its own, a page with little on it came out
-/// larger than the one beside it. The sides are each page's own.
+/// The part of each of `pages` to show, side by side.
+///
+/// They are drawn at one height, so the same share of each is cut off the top
+/// and the bottom, the least any of them has. Cut on its own, a page with
+/// little on it came out larger than the one beside it. The sides are each
+/// page's own.
 fn contents(pages: &[&Bgra]) -> Vec<[usize; 4]> {
     let found: Vec<Option<(usize, usize)>> = pages.par_iter().map(|b| rows(b)).collect();
     let (mut top, mut bottom) = (1.0f64, 0.0f64);
@@ -117,9 +119,10 @@ fn contents(pages: &[&Bgra]) -> Vec<[usize; 4]> {
         .collect()
 }
 
-/// The pages of one view without their margins (see `contents`), and the
-/// size of each in its file cut the same way. The kept part is copied as it
-/// is, row by row: whole pixels, no scaling.
+/// Cuts the margins off the pages of one view (see `contents`), and cuts the
+/// size each has in its file the same way.
+///
+/// The kept part is copied as it is, row by row, without scaling.
 pub fn trim(pages: &mut [(&mut Bgra, &mut (u32, u32))]) {
     let parts = contents(&pages.iter().map(|(b, _)| &**b).collect::<Vec<_>>());
     pages.par_iter_mut().zip(parts).for_each(|((b, full), [x0, y0, x1, y1])| {

@@ -6,9 +6,9 @@ use gpui::Context;
 use crate::app::Rosier;
 use crate::render_images::{clear_image, to_render_image};
 
-/// The size a sphere's view is made at for a pane of `px` physical pixels:
-/// the pane's own, up to 2560 across (more is drawn enlarged), and some
-/// size before the pane is laid out.
+/// The size a sphere's view is made at for a pane of `px` physical pixels. That
+/// is the pane's own, up to 2560 across (more is drawn enlarged), and some size
+/// before the pane is laid out.
 pub(super) fn sphere_size(px: (u32, u32)) -> (u32, u32) {
     const MAX: u32 = 2560;
     let (w, h) = if px.0 < 2 || px.1 < 2 { (1280, 720) } else { px };
@@ -19,8 +19,8 @@ pub(super) fn sphere_size(px: (u32, u32)) -> (u32, u32) {
 }
 
 impl Rosier {
-    /// V: looks around in pane `ix`'s picture or video as a 360° or 180°
-    /// one, stepping through the kinds files come in and back to flat.
+    /// Looks around in pane `ix`'s picture or video as a 360° or 180° one (V),
+    /// stepping through the kinds files come in and back to flat.
     pub(crate) fn cycle_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         // Pages of a book are never spheres.
@@ -58,7 +58,7 @@ impl Rosier {
         self.update_sphere(ix, cx);
     }
 
-    /// A drag of (dx, dy) logical pixels over pane `ix` turns its camera.
+    /// Turns pane `ix`'s camera by a drag of (dx, dy) logical pixels.
     pub(crate) fn turn_sphere(&mut self, ix: usize, dx: f32, dy: f32, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         // Every move of a drag, for the E2E shot that on Windows comes out
@@ -72,8 +72,8 @@ impl Rosier {
         self.sphere_view_changed(ix, cx);
     }
 
-    /// Ctrl + wheel over pane `ix` narrows (factor < 1) or widens its
-    /// camera's view; "0" sets it back to where it started.
+    /// Narrows (factor < 1) or widens the view of pane `ix`'s camera (Ctrl +
+    /// wheel). None sets it back to where it started ("0").
     pub(crate) fn zoom_sphere(&mut self, ix: usize, factor: Option<f32>, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         match factor {
@@ -101,8 +101,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Makes what the camera sees of pane `ix`'s picture, from the picture
-    /// at full size, one view at a time, the newest next.
+    /// Makes what the camera sees of pane `ix`'s picture, from the picture at
+    /// full size. One view is made at a time, the newest next.
     pub(crate) fn update_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get(ix) else { return };
         let (Some(mode), None, Some(entry)) = (pane.sphere, pane.video.as_ref(), pane.shown) else { return };

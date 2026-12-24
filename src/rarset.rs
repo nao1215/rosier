@@ -1,10 +1,10 @@
-//! RAR sets, one archive split into volumes (book.part1.rar,
-//! book.part2.rar, ..., or book.rar, book.r00, ... in older sets), read as
-//! one book from the first.
+//! RAR sets, which are one archive split into volumes (book.part1.rar,
+//! book.part2.rar, ..., or book.rar, book.r00, ... in older sets), read as one
+//! book from the first.
 //!
-//! A volume's headers say whether it is part of a set and which one it is,
-//! but not what the next one is called. As unrar does, rosier finds the
-//! next name from the first's.
+//! A volume's headers say whether it is part of a set and which one it is, but
+//! not what the next one is called. As unrar does, rosier finds the next name
+//! from the first's.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -34,11 +34,13 @@ pub(crate) struct Set {
     pub(crate) stamps: Vec<Stamp>,
 }
 
-/// The set the first of `volumes`, read from `path`, begins, with its
-/// later volumes put after it in `volumes`. None when it does not begin
-/// one. The later volumes go as far as they go together, so one that
-/// does not fit the ones before is left out, with those after it. With none to
-/// read (not there yet), `volumes` is as it was.
+/// Reads the set that the first of `volumes`, read from `path`, begins, and
+/// puts its later volumes after it in `volumes`. None when it does not begin
+/// one.
+///
+/// The later volumes go as far as they go together, so one that does not fit
+/// the ones before is left out, with those after it. With none to read (not
+/// there yet), `volumes` is as it was.
 pub(crate) fn open_set(volumes: &mut Vec<rars::Archive>, path: &Path) -> Option<Set> {
     let first = volumes.first()?;
     if !first.is_volume() || first.is_first_volume() == Some(false) || first.has_next_volume() == Some(false) {
@@ -71,11 +73,12 @@ pub(crate) fn open_set(volumes: &mut Vec<rars::Archive>, path: &Path) -> Option<
     }
 }
 
-/// The volumes after `first`, read from `path`, when it is the first
-/// volume of a set. Each must say it is a volume, not the first, and (when
-/// its headers number it) the one that comes next. They are taken up to
-/// the last, or up to one that is not there or does not fit. With their
-/// files and the stamps `Set` keeps.
+/// The volumes after `first`, read from `path`, when it is the first volume of
+/// a set, with their files and the stamps `Set` keeps.
+///
+/// Each must say it is a volume, not the first, and (when its headers number
+/// it) the one that comes next. They are taken up to the last, or up to one
+/// that is not there or does not fit.
 fn later_volumes(first: &rars::Archive, path: &Path) -> (Vec<rars::Archive>, Vec<PathBuf>, Vec<Stamp>) {
     let (mut volumes, mut paths, mut stamps) = (Vec::new(), Vec::new(), Vec::new());
     // Which naming the set turned out to use, once one volume is found.
@@ -114,10 +117,11 @@ fn later_volumes(first: &rars::Archive, path: &Path) -> (Vec<rars::Archive>, Vec
     (volumes, paths, stamps)
 }
 
-/// Where volume `k` (counting the first as 0) may be. It is tried by part
-/// from the first's own name (as unrar counts on from it, keeping its case
-/// and its .cbr), then named as the first's headers say, then in the old
-/// way (.r00).
+/// Where volume `k` (counting the first as 0) may be.
+///
+/// It is tried by part from the first's own name (as unrar counts on from it,
+/// keeping its case and its .cbr), then named as the first's headers say, then
+/// in the old way (.r00).
 fn next_names(first: &rars::Archive, path: &Path, k: usize) -> [Option<PathBuf>; 3] {
     [part_name(path).map(|n| n.nth(path, k)), first.volume_path(path, k), rars::volume_name::old_style(path, k)]
 }
@@ -165,13 +169,14 @@ fn part_name(path: &Path) -> Option<PartName<'_>> {
     Some(PartName { head, number: digits.parse().ok()?, width: digits.len(), tail: &name[stem.len()..] })
 }
 
-/// The sets among `files` (paths of one walk), by their first volume,
-/// with their later volumes' files as they were read. Those are left out
-/// of the library, as the first shows them, and count in the first's size
-/// and time, so a volume copied in later shows as a change to the book.
-/// Only a .part1.rar (or .cbr) with a second part beside it is opened, so
-/// a walk of other books reads no more. A part that does not fit a set
-/// beside it stays a book of its own.
+/// The sets among `files` (paths of one walk), by their first volume, with
+/// their later volumes' files as they were read.
+///
+/// Those are left out of the library, as the first shows them, and count in the
+/// first's size and time, so a volume copied in later shows as a change to the
+/// book. Only a .part1.rar (or .cbr) with a second part beside it is opened, so
+/// a walk of other books reads no more. A part that does not fit a set beside
+/// it stays a book of its own.
 pub(crate) fn sets_in(files: &[PathBuf]) -> std::collections::HashMap<PathBuf, Vec<Stamp>> {
     use rayon::prelude::*;
     let parts: std::collections::HashSet<&Path> =
@@ -259,9 +264,9 @@ mod tests {
         }
     }
 
-    /// The walk leaves out the later volumes of a set and nothing else:
-    /// a lone archive named as a second part, and two books of their own
-    /// named part1 and part2, stay books.
+    /// The walk leaves out the later volumes of a set and nothing else. A lone
+    /// archive named as a second part, and two books of their own named part1
+    /// and part2, stay books.
     #[test]
     fn a_walk_leaves_out_only_the_later_volumes_of_a_set() {
         let d = TempDir::new("rarset-walk");
