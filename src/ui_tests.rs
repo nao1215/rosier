@@ -18,6 +18,7 @@ mod books;
 mod comic_info;
 mod filmstrip;
 mod grid;
+mod menus;
 mod opening;
 mod panes;
 mod pointer;

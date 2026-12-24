@@ -752,8 +752,7 @@ impl Rosier {
                             .enumerate()
                             .map(|(k, (n, side, ic, tip))| {
                                 let active = self.split() == n && (n != 2 || self.split_side == side);
-                                div()
-                                    .id(("layout", k))
+                                crate::ui::identified(("layout", k))
                                     .flex()
                                     .flex_row()
                                     .items_center()
