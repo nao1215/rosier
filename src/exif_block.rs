@@ -1,9 +1,13 @@
 //! Finding the Exif block in a picture and reading it, with kamadak-exif.
 
 use std::io::{BufRead, BufReader, Read, Seek};
+use std::ops::Range;
 use std::path::Path;
 
 use exif::Reader;
+
+use crate::bytes::{Blocks, Bytes as _};
+use crate::meta::{EXIF_IFD, Tiff};
 
 /// The Exif of the picture at `path`. A JPEG is read only up to its image
 /// data: kamadak-exif goes on through the whole compressed image when no
@@ -34,6 +38,9 @@ fn read_with(path: &Path, lenient: bool) -> Option<exif::Exif> {
     if r.fill_buf().ok()?.starts_with(&[0xFF, 0xD8]) {
         return partial(reader.read_raw(jpeg_exif(&mut r)?));
     }
+    if let Some(about) = tiff_exif(path) {
+        return partial(reader.read_raw(about?));
+    }
     r.rewind().ok()?;
     // Chunk by chunk: the reader below takes a file whole, which for every
     // PNG and WebP of a library read tens of GB to find they have no date.
@@ -44,6 +51,59 @@ fn read_with(path: &Path, lenient: bool) -> Option<exif::Exif> {
             partial(reader.read_from_container(&mut r))
         }
     }
+}
+
+/// The Exif of a TIFF or a camera RAW file as a small TIFF, gathered from the
+/// file's directories. The reader above takes such a file whole, 30 MB and
+/// more, and knows only plain TIFFs. None for another format.
+fn tiff_exif(path: &Path) -> Option<Option<Vec<u8>>> {
+    let file = Blocks::open(path).ok()?;
+    let in_itself = |t: &Tiff<&Blocks>| {
+        let exif = t.entry(EXIF_IFD).and_then(|e| t.value(e));
+        t.about(exif.map(|ifd| (t, ifd as usize)))
+    };
+    if let Some(t) = Tiff::new(&file) {
+        return Some(in_itself(&t));
+    }
+    // Fujifilm RAF: in its JPEG preview.
+    if let Some(jpeg) = crate::formats::raf_preview(&file) {
+        let mut r = BufReader::new(std::fs::File::open(path).ok()?);
+        r.seek(std::io::SeekFrom::Start(jpeg.start as u64)).ok()?;
+        return Some(jpeg_exif(&mut r));
+    }
+    // Canon CR3, an ISO media file: the first IFD and the Exif IFD each as a
+    // TIFF in a box of its own.
+    if file.at::<8>(4)? != *b"ftypcrx " {
+        return None;
+    }
+    let boxed = || {
+        let canon = find_box(&file, find_box(&file, 0..usize::MAX, b"moov")?, b"uuid")?;
+        // After the box's id.
+        let inside = canon.start + 16..canon.end;
+        let part = |name| file.range(find_box(&file, inside.clone(), name)?);
+        let (main, exif) = (part(b"CMT1")?, part(b"CMT2"));
+        let exif = exif.as_deref().and_then(Tiff::new);
+        let exif = exif.as_ref().and_then(|t| Some((t, t.u32(4)? as usize)));
+        Tiff::new(&main[..])?.about(exif)
+    };
+    Some(boxed())
+}
+
+/// What the first box called `name` holds, among the boxes in `within`.
+fn find_box(file: &Blocks, within: Range<usize>, name: &[u8; 4]) -> Option<Range<usize>> {
+    let mut at = within.start;
+    // Bounded, as a broken file could be all small boxes.
+    for _ in 0..256 {
+        let size = u32::from_be_bytes(file.at(at)?) as usize;
+        let kind: [u8; 4] = file.at(at + 4)?;
+        let (head, size) = if size == 1 { (16, u64::from_be_bytes(file.at(at + 8)?) as usize) } else { (8, size) };
+        let end = at.checked_add(size).filter(|&end| size >= head && end <= within.end)?;
+        if kind == *name {
+            return Some(at + head..end);
+        }
+        at = end;
+    }
+    None
 }
 
 /// The Exif block of the PNG or WebP `r` is at the start of, if it has one.

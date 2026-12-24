@@ -29,6 +29,14 @@ pub fn segments(data: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
     })
 }
 
+/// Tags that point to another IFD.
+pub const EXIF_IFD: u16 = 0x8769;
+const GPS_IFD: u16 = 0x8825;
+const SUB_IFDS: u16 = 0x014A;
+
+/// An entry's tag, type and count, and its bytes as the file has them.
+type Value = (u16, u16, u32, Vec<u8>);
+
 /// Reads values out of a TIFF block, in its byte order.
 pub struct Tiff<B> {
     t: B,
@@ -73,24 +81,73 @@ impl<B: Bytes> Tiff<B> {
         (0..n).filter_map(|k| self.u32(at + k * 4).map(|v| v as usize)).collect()
     }
 
-    /// The first `N` characters of the text in entry `e`, when it has them.
-    pub fn text<const N: usize>(&self, e: usize) -> Option<[u8; N]> {
-        let (kind, len) = (self.u16(e + 2)?, self.u32(e + 4)? as usize);
-        if kind != 2 || len < N {
-            return None;
-        }
-        self.t.at(if len <= 4 { e + 8 } else { self.u32(e + 8)? as usize })
-    }
-
     /// Where the entry for `tag` sits in the first IFD.
     pub fn entry(&self, tag: u16) -> Option<usize> {
-        self.entry_in(self.u32(4)? as usize, tag)
+        self.entries(self.u32(4)? as usize).find(|&e| self.u16(e) == Some(tag))
     }
 
-    /// Where the entry for `tag` sits in the IFD at `ifd`.
-    pub fn entry_in(&self, ifd: usize, tag: u16) -> Option<usize> {
-        let count = self.u16(ifd)? as usize;
-        (0..count).map(|k| ifd + 2 + k * 12).find(|&e| self.u16(e) == Some(tag))
+    /// Where the entries of the IFD at `ifd` sit.
+    fn entries(&self, ifd: usize) -> impl Iterator<Item = usize> {
+        (0..self.u16(ifd).unwrap_or(0) as usize).map(move |k| ifd + 2 + k * 12)
+    }
+
+    /// The first IFD and the Exif IFD, `exif` (in the same block unless it
+    /// is another's first), as a TIFF of their own with their small values:
+    /// what says about the picture, without the picture.
+    pub fn about(&self, exif: Option<(&Self, usize)>) -> Option<Vec<u8>> {
+        let exif = exif.filter(|(t, _)| t.le == self.le);
+        let mut main = self.small_values(self.u32(4)? as usize);
+        let sub = exif.map(|(t, ifd)| t.small_values(ifd));
+        if sub.is_some() {
+            main.push((EXIF_IFD, 4, 1, vec![0; 4]));
+        }
+        let u16 = |v: u16| if self.le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let u32 = |v: u32| if self.le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let len = |ifd: &[Value]| 2 + ifd.len() * 12 + 4;
+        let sub_at = 8 + len(&main);
+        let mut values_at = sub_at + sub.as_deref().map_or(0, len);
+        let mut out = if self.le { b"II*\0".to_vec() } else { b"MM\0*".to_vec() };
+        out.extend(u32(8));
+        let mut values = Vec::new();
+        for ifd in std::iter::once(&main).chain(&sub) {
+            out.extend(u16(ifd.len() as u16));
+            for (tag, kind, count, value) in ifd {
+                out.extend(u16(*tag));
+                out.extend(u16(*kind));
+                out.extend(u32(*count));
+                if *tag == EXIF_IFD {
+                    out.extend(u32(sub_at as u32));
+                } else if value.len() <= 4 {
+                    out.extend(value.iter().copied().chain([0; 4]).take(4));
+                } else {
+                    out.extend(u32(values_at as u32));
+                    values_at += value.len();
+                    values.extend_from_slice(value);
+                }
+            }
+            out.extend(u32(0));
+        }
+        out.extend(values);
+        Some(out)
+    }
+
+    /// The values of the IFD at `ifd`, without the long ones, a camera's own
+    /// notes and what points elsewhere in the file.
+    fn small_values(&self, ifd: usize) -> Vec<Value> {
+        const LONGEST: usize = 1 << 20;
+        const MAKER_NOTE: u16 = 0x927C;
+        let value = |e: usize| {
+            let (tag, kind, count) = (self.u16(e)?, self.u16(e + 2)?, self.u32(e + 4)?);
+            let size = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8].get(kind as usize).copied()?;
+            let len = (count as usize).checked_mul(size).filter(|n| (1..=LONGEST).contains(n))?;
+            if matches!(tag, MAKER_NOTE | EXIF_IFD | GPS_IFD | SUB_IFDS) {
+                return None;
+            }
+            let at = if len <= 4 { e + 8 } else { self.u32(e + 8)? as usize };
+            let bytes = (0..len).map(|k| Some(self.t.at::<1>(at.checked_add(k)?)?[0])).collect::<Option<_>>()?;
+            Some((tag, kind, count, bytes))
+        };
+        self.entries(ifd).filter_map(value).collect()
     }
 }
 

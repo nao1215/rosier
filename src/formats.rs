@@ -357,8 +357,10 @@ fn is_raf(data: &(impl Bytes + ?Sized)) -> bool {
     data.at(0).is_some_and(|b: [u8; 15]| b == *b"FUJIFILMCCD-RAW")
 }
 
-/// Where a Fujifilm RAF's header says its preview is.
-fn raf_preview(data: &(impl Bytes + ?Sized)) -> Option<Range<usize>> {
+/// Where the header of a Fujifilm RAF says its preview is. None for another
+/// file.
+pub fn raf_preview(data: &(impl Bytes + ?Sized)) -> Option<Range<usize>> {
+    is_raf(data).then_some(())?;
     let at = u32::from_be_bytes(data.at(84)?) as usize;
     let len = u32::from_be_bytes(data.at(88)?) as usize;
     let jpeg = at..at.checked_add(len)?;
