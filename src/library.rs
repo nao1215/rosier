@@ -956,7 +956,7 @@ impl Library {
 
     /// How many files `Scope::Unfinished` holds under `kind`. A library is
     /// mostly unfinished and the finished files are few, so those are taken
-    /// off the count of all.
+    /// off the count of all, which leaves hidden ones out at once.
     fn count_unfinished(&self, kind: KindFilter) -> usize {
         let of = |k| {
             let all: usize = self.source_counts.iter().map(|c| c.of(k)).sum();
@@ -969,13 +969,13 @@ impl Library {
         }
     }
 
-    /// The files watched or read to their end that the library lists.
+    /// The files watched or read to their end, but for hidden ones.
     fn finished_iter(&self) -> impl Iterator<Item = usize> + '_ {
         self.watch
             .iter()
             .filter(|&(&id, w)| w.finished && kept(id))
             .filter_map(|(id, _)| self.id_index.get(id).copied())
-            .filter(|&i| self.listed(i))
+            .filter(|&i| !self.is_hidden(i))
     }
 
     /// Favorites that are in the library now, in the order they were added.
@@ -1955,6 +1955,11 @@ pub(crate) mod tests {
         // Watched again, it stays finished, and is one to continue too.
         assert!(lib.record(clip, 100.0, 600.0, false, 4).unwrap().1.finished);
         assert_eq!((list(&lib, KindFilter::All), ids(&lib, &lib.continue_entries())), (vec![3], vec![5]));
+        // Hidden, a finished file is not taken off the count twice.
+        lib.toggle_hidden(clip);
+        assert_eq!(lib.list_counts(KindFilter::All).unfinished, 1);
+        lib.toggle_hidden(clip);
+        assert_eq!(lib.list_counts(KindFilter::All).unfinished, 1);
         lib.unfinish(clip).unwrap();
         assert_eq!(list(&lib, KindFilter::All), vec![3, 5]);
         // Finished from its start on, as a clip shorter than the margin is.
