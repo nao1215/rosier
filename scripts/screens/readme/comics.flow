@@ -1,10 +1,23 @@
 # comics.webp and the tour's comic: a shelf of Pepper&Carrot episodes; one
-# opens at its cover, then turns two pages at a time.
+# opens at its cover, then turns two pages at a time. Then the pointer goes
+# along the filmstrip, and a click on a page goes back to it.
 session scope-folder @LIB@/comics
 idle
 # The same pages once unrecorded, so they are read before the recording.
 key Return
 idle
+# These comics are read left to right (the book menu keeps it for the book).
+move 640 400
+wait 400
+click 674 66
+wait 500
+click 680 276
+idle
+# The strip's pages too.
+move 640 692
+wait 1500
+move 900 12
+wait 3000
 key Right
 idle
 key Right
@@ -27,5 +40,21 @@ wait 1800
 key Right
 wait 1800
 key Right
+wait 1800
+move 640 400
+wait 500
+move 795 692
+wait 500
+move 733 692
+wait 350
+move 671 692
+wait 350
+move 609 692
+wait 350
+move 547 692
+wait 350
+move 485 692
+wait 900
+click 485 692
 wait 1800
 stop
