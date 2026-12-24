@@ -25,3 +25,7 @@ If you package rosier for a package manager, please open a pull request that add
 rosier runs on Linux, Windows and macOS, but I use Linux. Reports of how it works on macOS and Windows, good or bad, help a lot.
 
 A star or a mention somewhere keeps me going, and I'm always glad to see one.
+
+## AI assistants
+
+You may use an LLM to write a contribution. Do not add a `Co-authored-by:` trailer or a "Generated with" line for an AI tool. A pull request that has one is closed, because it shows this file was not read.
