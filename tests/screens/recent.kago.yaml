@@ -87,7 +87,10 @@ scenarios:
       - key: esc
       - click: [1015, 342]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - wait: {delay: 400ms}
+      # The pointer rests from here on, so the controls are gone from the
+      # shots however long the steps take.
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: next-pane
       # The keys choose one there.
       - key: right
