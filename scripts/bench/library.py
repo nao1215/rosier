@@ -88,12 +88,7 @@ def main():
     def clean_up():
         """However the run ends: leaves nothing running."""
         for p in started:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            p.wait()
-            ready.reap(p.pid)
+            ready.stop(p)
         comp.kill()
 
     comp, xd, wenv = bench.start_compositor()

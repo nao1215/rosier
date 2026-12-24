@@ -32,7 +32,7 @@ Needs labwc, Xwayland, grim, wlr-randr, numpy and Pillow. BENCH_DIR (default:
 the current directory) holds the run's files; VK_ICD_FILENAMES picks the
 Vulkan driver.
 """
-import json, os, shutil, signal, subprocess, sys, tempfile, time
+import json, os, shutil, subprocess, sys, tempfile, time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -136,12 +136,7 @@ def run_once(cmd, path, xd, wenv, settle=2.0, limit=120.0, home=None):
     # Still changing (or never drawn) at the limit: no time, recorded as null.
     timed_out = t > limit
     done = None if timed_out else next(t for t, a in frames if same(a, final))
-    try:
-        os.killpg(p.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    p.wait()
-    ready.reap(p.pid)
+    ready.stop(p)
     time.sleep(0.5)
     if not keep:
         shutil.rmtree(home, ignore_errors=True)

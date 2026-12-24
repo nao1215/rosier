@@ -356,8 +356,9 @@ impl Rosier {
     }
 
     /// Counts, in the background, the pages of books on screen whose tiles
-    /// do not know them yet (only each archive's directory is read), and
-    /// keeps the counts in the library database outside private mode.
+    /// do not know them yet, and keeps the counts in the library database
+    /// outside private mode. The archive's directory says it, except for a
+    /// book inside a book, which may have to be read whole.
     pub(crate) fn count_pages(&mut self, cx: &mut Context<Self>) {
         if self.counting_pages {
             return;

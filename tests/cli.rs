@@ -68,6 +68,11 @@ impl Drop for Sandbox {
 }
 
 #[cfg(unix)]
+fn is_root() -> bool {
+    // SAFETY: geteuid takes nothing and cannot fail.
+    unsafe { libc::geteuid() == 0 }
+}
+#[cfg(unix)]
 struct RestorePermissions(PathBuf, std::fs::Permissions);
 #[cfg(unix)]
 impl RestorePermissions {
@@ -89,7 +94,7 @@ impl Drop for RestorePermissions {
 #[test]
 fn unreadable_source_or_parent_keeps_items_in_scan_json() {
     // Root bypasses the permission checks this test exercises.
-    if unsafe { libc::geteuid() } == 0 {
+    if is_root() {
         return;
     }
     for blocked in ["mount", "mount/photos"] {
@@ -113,7 +118,7 @@ fn unreadable_source_or_parent_keeps_items_in_scan_json() {
 #[cfg(unix)]
 #[test]
 fn lock_permission_errors_are_failures_not_contention() {
-    if unsafe { libc::geteuid() } == 0 {
+    if is_root() {
         return;
     }
     for blocked in ["data/library.db.lock", "data"] {
@@ -132,7 +137,7 @@ fn lock_permission_errors_are_failures_not_contention() {
 #[cfg(unix)]
 #[test]
 fn lock_directory_creation_errors_are_failures_not_contention() {
-    if unsafe { libc::geteuid() } == 0 {
+    if is_root() {
         return;
     }
     let mut s = Sandbox::new();
@@ -327,7 +332,6 @@ fn parent_registration_preserves_records_and_targets_are_exact() {
 #[cfg(unix)]
 #[test]
 fn unreadable_subfolder_keeps_its_items_and_the_rest_is_indexed() {
-    use std::os::unix::fs::PermissionsExt;
     let s = Sandbox::new();
     let folder = s.folder("photos");
     let child = s.folder("photos/private");
@@ -335,20 +339,13 @@ fn unreadable_subfolder_keeps_its_items_and_the_rest_is_indexed() {
     s.run(&["add".as_ref(), folder.as_os_str()], 0);
     s.run(&["scan".as_ref()], 0);
     std::fs::write(folder.join("new.jpg"), b"new").unwrap();
-    std::fs::set_permissions(&child, std::fs::Permissions::from_mode(0o0)).unwrap();
+    let permissions = RestorePermissions::set(&child, 0);
     if std::fs::read_dir(&child).is_ok() {
         // Root can read mode 000; metadata injection is tested separately.
-        std::fs::set_permissions(&child, std::fs::Permissions::from_mode(0o700)).unwrap();
         return;
     }
-    let result = Command::new(env!("CARGO_BIN_EXE_rosier"))
-        .args(["scan", "--json"])
-        .env("ROSIER_DB", &s.db)
-        .env("XDG_CACHE_HOME", s.root.join("cache"))
-        .output()
-        .unwrap();
-    std::fs::set_permissions(&child, std::fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(result.status.code(), Some(0), "{result:?}");
+    let result = s.run(&["scan".as_ref(), "--json".as_ref()], 0);
+    drop(permissions);
     assert!(
         String::from_utf8_lossy(&result.stdout).contains("\"added\":1,\"changed\":0,\"missing\":0,\"unreadable\":1")
     );

@@ -34,6 +34,9 @@ pub struct Video {
     /// Let go of on a thread of its own (see `Drop`).
     player: std::mem::ManuallyDrop<Arc<Player>>,
     shared: Arc<Shared>,
+    /// The tracks as `new_tracks` last found them: -1 of them before the
+    /// first time, so a file without any says so too.
+    track_state: std::cell::Cell<crate::mpv::TrackState>,
 }
 
 /// What a video and the thread that draws it both look at.
@@ -134,6 +137,7 @@ impl Video {
             Video {
                 player: std::mem::ManuallyDrop::new(player),
                 shared,
+                track_state: std::cell::Cell::new((-1, None, None)),
                 #[cfg(feature = "devtools")]
                 trace,
             },
@@ -195,16 +199,24 @@ impl Video {
         self.player.tracks()
     }
 
+    /// `tracks`, when there are others than the last time or another plays.
+    /// Their names and languages are only read then: this is asked five
+    /// times a second of every video.
+    pub fn new_tracks(&self) -> Option<Vec<Track>> {
+        let state = self.player.track_state();
+        (self.track_state.replace(state) != state).then(|| self.tracks())
+    }
+
     /// Picks audio or subtitle track `id`, or none (subtitles off).
     pub fn set_track(&self, kind: TrackKind, id: Option<i64>) {
         let name = match kind {
             TrackKind::Audio => "aid",
             TrackKind::Sub => "sid",
         };
-        let _ = self.player.set(name, &id.map_or("no".to_string(), |i| i.to_string()));
+        let _ = self.player.set(name, &id.map_or_else(|| "no".to_string(), |i| i.to_string()));
     }
 
-    /// The next audio track, or the next subtitles (then off again).
+    /// Plays the file over and over, or once.
     pub fn set_looping(&self, looping: bool) {
         let _ = self.player.set("loop-file", if looping { "inf" } else { "no" });
     }

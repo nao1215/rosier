@@ -368,6 +368,16 @@ impl Pane {
         self.generation = next_generation();
     }
 
+    /// Lets go of the book and all that is known of its pages.
+    pub fn close_book(&mut self) {
+        self.book = None;
+        self.wide = Arc::default();
+        self.book_orig = None;
+        self.says_rtl = None;
+        self.page_orig = Arc::default();
+        self.resumed = false;
+    }
+
     /// Drawn, with a video frame waiting for that: the generation to put
     /// it up for (see `Rosier::show_waiting_frame`).
     pub fn frame_to_put_up(&self) -> Option<u64> {

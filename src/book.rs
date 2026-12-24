@@ -87,8 +87,11 @@ std::thread_local! {
 
 /// The book at `path`, or with `inner` the book of that name inside it.
 fn open(path: &Path, inner: Option<&str>) -> Result<Shared> {
-    let md = std::fs::metadata(path).with_context(|| format!("open {}", path.display()))?;
-    let key: Key = (path.to_path_buf(), md.len(), md.modified().ok(), inner.unwrap_or_default().to_owned());
+    open_as(key_of(path, inner)?, path, inner)
+}
+
+/// `open`, with the key it is kept under.
+fn open_as(key: Key, path: &Path, inner: Option<&str>) -> Result<Shared> {
     if let Some(a) =
         HELD.with(|h| h.borrow().as_ref().filter(|(k, a)| *k == key && !a.is_poisoned()).map(|(_, a)| a.clone()))
     {
@@ -171,16 +174,16 @@ pub(crate) fn hold<T>(path: &Path, f: impl FnOnce() -> T) -> T {
     }
     // The key first: a book written over in between is then not taken for
     // the one opened.
-    let held = key_of(path, None).and_then(|k| Some((k, open(path, None).ok()?)));
+    let held = key_of(path, None).and_then(|k| Ok((k.clone(), open_as(k, path, None)?))).ok();
     let _restore = Restore(HELD.with(|h| h.replace(held)));
     f()
 }
 
 /// What `open` keeps a book under: its path, size and time, and the book
 /// inside it, if any.
-fn key_of(path: &Path, inner: Option<&str>) -> Option<Key> {
-    let md = std::fs::metadata(path).ok()?;
-    Some((path.to_path_buf(), md.len(), md.modified().ok(), inner.unwrap_or_default().to_owned()))
+fn key_of(path: &Path, inner: Option<&str>) -> Result<Key> {
+    let md = std::fs::metadata(path).with_context(|| format!("open {}", path.display()))?;
+    Ok((path.to_path_buf(), md.len(), md.modified().ok(), inner.unwrap_or_default().to_owned()))
 }
 
 /// The other files the open book at `path` (or `inner` in it) was read
@@ -740,7 +743,7 @@ impl Layout {
     /// The first page of the view holding page `p` of `n`: the cover alone,
     /// then pages 1-2, 3-4 and so on; without the cover 0-1, 2-3.
     #[cfg(test)]
-    pub fn view_start(self, p: usize) -> usize {
+    fn view_start(self, p: usize) -> usize {
         self.view_start_in(p, &|_| false)
     }
 
@@ -812,7 +815,7 @@ impl Layout {
     /// The pages of the column's row starting at `start`, left to right on
     /// screen (the later page on the left when right to left).
     #[cfg(test)]
-    pub fn row_pages(self, start: usize, n: usize) -> Vec<usize> {
+    fn row_pages(self, start: usize, n: usize) -> Vec<usize> {
         self.row_pages_in(start, n, &|_| false)
     }
 
@@ -1176,7 +1179,7 @@ pub(crate) mod tests {
 
     /// A ZIP whose names are the bytes given, stored without the mark that
     /// says they are UTF-8, as older packers do.
-    pub fn zip_of_raw(path: &Path, files: &[(&[u8], &[u8])]) {
+    fn zip_of_raw(path: &Path, files: &[(&[u8], &[u8])]) {
         // Written with ASCII names of the same length, put in place after:
         // once before each file and once in the directory at the end.
         let stand_in = |k: usize, len: usize| char::from(b'A' + k as u8).to_string().repeat(len);
@@ -1319,7 +1322,7 @@ pub(crate) mod tests {
     /// crate's own writer cleans or refuses. A name ending in "/" is a
     /// folder. A name longer than 100 bytes goes in a PAX record, as
     /// bsdtar writes it.
-    pub fn tar_raw(path: &Path, files: &[(&[u8], &[u8])]) {
+    fn tar_raw(path: &Path, files: &[(&[u8], &[u8])]) {
         let mut b = tar::Builder::new(File::create(path).unwrap());
         for (name, data) in files {
             if name.len() > 100 {

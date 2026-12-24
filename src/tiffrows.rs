@@ -57,7 +57,7 @@ impl<R: BufRead + Seek> Rows<R> {
         if decoder.find_tag_unsigned_vec::<u16>(Tag::SampleFormat).ok()?.is_some_and(|v| v.iter().any(|&f| f != 1)) {
             return None;
         }
-        let orientation = one(&mut decoder, Tag::Orientation).ok()?.map_or(1, |o| o as u8);
+        let orientation = one(&mut decoder, Tag::Orientation).ok()?.map_or(1, crate::orient::known);
         let chunk = decoder.chunk_dimensions();
         if size.0 == 0 || size.1 == 0 || chunk.0 == 0 || chunk.1 == 0 {
             return None;
