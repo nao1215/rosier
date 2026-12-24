@@ -406,6 +406,14 @@ impl DecodeFor {
         };
         Ok(Decoded::still(image, full))
     }
+
+    /// The long side a picture of unknown shape is decoded at, at least.
+    fn least_long(&self) -> u32 {
+        match *self {
+            Self::Viewer { max_long, .. } => max_long,
+            Self::Square(side) => side * 2,
+        }
+    }
 }
 
 fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
@@ -414,6 +422,17 @@ fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
         DecodeFor::Square(side) => PageSize::Short(side),
         DecodeFor::Viewer { page, .. } => page,
     };
+    // A RAW file is read for its preview, a few MB of 30 or more, when its
+    // directories say where that is.
+    if crate::media::ext_lower(&e.path).is_some_and(|ext| crate::formats::RAW.contains(&ext.as_str()))
+        && let Ok(Some((jpeg, orientation))) =
+            crate::decoder::guard(&e.path, || Ok(crate::formats::raw_preview_in(&e.path)))
+    {
+        return crate::decoder::guard(&e.path, || {
+            let (b, full) = decode_preview(&jpeg, orientation, purpose.least_long())?;
+            purpose.still(b, full)
+        });
+    }
     let picture = crate::book::read_picture_at(&e.path, page)?;
     // A decoder that panics (tiff 0.11.3 asserts on tiled TIFFs with
     // separate color planes) leaves this one file unreadable, nothing more.
@@ -462,10 +481,7 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
     {
         return purpose.still(crate::icc::correct(data, b), full);
     }
-    let min_long = match purpose {
-        DecodeFor::Viewer { max_long, .. } => max_long,
-        DecodeFor::Square(side) => side * 2,
-    };
+    let min_long = purpose.least_long();
     if let Some(b) = decode_other(e, data, min_long) {
         let (b, full) = b?;
         return purpose.still(b, full);
@@ -532,22 +548,24 @@ fn decode_other(e: &Entry, data: &[u8], min_long: u32) -> Option<Result<(Bgra, (
             formats::decode_psd(data).map(sized)
         }
         e if formats::RAW.contains(&e) => match formats::raw_preview(data) {
-            Some((jpeg, raw_orientation)) => {
-                // The preview's own EXIF tag wins; many previews have none
-                // and the raw file's tag says how to turn them.
-                let o = match orient::jpeg_orientation(jpeg) {
-                    1 => raw_orientation,
-                    o => o,
-                };
-                turbo::dimensions(jpeg).and_then(|(w, h)| {
-                    let full = orient::upright_size((w, h), o);
-                    turbo::decode_scaled(jpeg, min_long).map(|b| (orient::apply(b, o), full))
-                })
-            }
+            Some((jpeg, orientation)) => decode_preview(jpeg, orientation, min_long),
             None => Err(anyhow::anyhow!("no preview in the raw file")),
         },
         _ => return None,
     })
+}
+
+/// The JPEG preview of a raw file, upright, and its full size. The raw file
+/// says it is turned as `raw_orientation`.
+fn decode_preview(jpeg: &[u8], raw_orientation: u8, min_long: u32) -> Result<(Bgra, (u32, u32))> {
+    // The preview's own EXIF tag wins; many previews have none and the raw
+    // file's tag says how to turn them.
+    let o = match orient::jpeg_orientation(jpeg) {
+        1 => raw_orientation,
+        o => o,
+    };
+    let full = orient::upright_size(turbo::dimensions(jpeg)?, o);
+    turbo::decode_scaled(jpeg, min_long).map(|b| (orient::apply(b, o), full))
 }
 
 fn generate(e: &Entry, side: u32) -> Result<Bgra> {

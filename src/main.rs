@@ -8,6 +8,7 @@ mod assets;
 #[cfg(feature = "devtools")]
 mod bench;
 mod book;
+mod bytes;
 mod camera;
 mod cli;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]

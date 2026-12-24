@@ -1,13 +1,16 @@
 //! What a camera wrote into a picture: when it was taken, for sorting.
 //!
 //! Read with kamadak-exif, which finds the Exif block in JPEG, TIFF (and
-//! the TIFF-based RAW files), HEIF, PNG and WebP. Only the header is read.
+//! the TIFF-based RAW files), HEIF, PNG and WebP. The date is found without
+//! reading the picture.
 
 use std::path::Path;
 
 use exif::{In, Tag, Value};
 
+use crate::bytes::{Blocks, Bytes};
 use crate::exif_block::read;
+use crate::meta::Tiff;
 
 /// When the picture at `path` was taken, as seconds since 1970 counted on
 /// the camera's clock (time zones are not known for most photos, so this
@@ -17,8 +20,11 @@ pub fn taken(path: &Path) -> Option<i64> {
 }
 
 fn taken_inner(path: &Path) -> Option<i64> {
-    let exif = read(path)?;
-    capture_datetime(&exif).filter(|d| d.year >= 1900 && d.month >= 1 && d.day >= 1).map(|d| {
+    let found = match Blocks::open(path).ok().and_then(|file| tiff_datetime(&file)) {
+        Some(found) => found,
+        None => capture_datetime(&read(path)?),
+    };
+    found.filter(|d| d.year >= 1900 && d.month >= 1 && d.day >= 1).map(|d| {
         let days = days_from_civil(i64::from(d.year), i64::from(d.month), i64::from(d.day));
         days * 86_400 + i64::from(d.hour) * 3600 + i64::from(d.minute) * 60 + i64::from(d.second)
     })
@@ -33,6 +39,23 @@ fn capture_datetime(exif: &exif::Exif) -> Option<exif::DateTime> {
             _ => None,
         }
     })
+}
+
+/// `capture_datetime` of a TIFF, or a RAW file that is one, from its
+/// directories alone: the Exif reader takes the whole file, 30 MB and more,
+/// for these few bytes. None for another format.
+fn tiff_datetime(file: &impl Bytes) -> Option<Option<exif::DateTime>> {
+    if !matches!(&file.at::<4>(0)?, b"II*\0" | b"MM\0*") {
+        return None;
+    }
+    let t = Tiff::new(file)?;
+    let exif = t.entry(0x8769).and_then(|e| t.value(e)).map(|ifd| ifd as usize);
+    let date = |entry: Option<usize>| exif::DateTime::from_ascii(&t.text::<19>(entry?)?).ok();
+    Some(
+        date(exif.and_then(|ifd| t.entry_in(ifd, 0x9003)))
+            .or_else(|| date(exif.and_then(|ifd| t.entry_in(ifd, 0x9004))))
+            .or_else(|| date(t.entry(0x0132))),
+    )
 }
 
 /// What the info panel shows about a photo, each line ready to print.
@@ -338,6 +361,34 @@ pub(crate) mod tests {
             assert_eq!(taken(&path), seconds, "{dates:?}");
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The date of a TIFF comes from its directories, wherever they are, and
+    /// is the one the Exif reader finds in the whole file.
+    #[test]
+    fn a_tiff_gives_its_date_without_its_pixels() {
+        let path = std::env::temp_dir().join(format!("rosier-tiff-date-{}.tiff", std::process::id()));
+        let field = |tag, k: u32| (tag, 2, 20, u32::MAX - k);
+        let pixels = vec![0x77; 2 << 20];
+        let blobs = [pixels, b"2016:02:03 10:33:36\0".to_vec(), b"2018:06:07 12:34:56\0".to_vec()];
+        let data = crate::formats::tests::tiff(
+            &[field(0x0132, 2), (0x8769, 4, 1, u32::MAX - 100)],
+            &[vec![field(0x9003, 1)]],
+            &blobs,
+        );
+        std::fs::write(&path, &data).unwrap();
+        let file = Blocks::open(&path).unwrap();
+        let date = tiff_datetime(&file).unwrap().unwrap();
+        assert_eq!((date.year, date.minute), (2016, 33));
+        assert!(file.read_in() <= 2 * (64 << 10), "{}", file.read_in());
+        let whole = Reader::new().read_raw(data.clone()).unwrap();
+        assert_eq!(capture_datetime(&whole).map(|d| d.to_string()), Some(date.to_string()));
+        // Cut anywhere, it never panics.
+        for n in [0, 3, 8, 20, 60, 100] {
+            let _ = tiff_datetime(&&data[..n]);
+        }
+        assert!(tiff_datetime(&&b"\xFF\xD8\xFF\xE1"[..]).is_none(), "a JPEG is not one");
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

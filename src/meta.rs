@@ -2,6 +2,8 @@
 //! start of a JPEG, and TIFF blocks (EXIF, and raw files themselves).
 //! Orientation, color profiles and raw previews are read through these.
 
+use crate::bytes::Bytes;
+
 /// The metadata segments of a JPEG, as (marker, body), up to where the
 /// image data starts. Stops early at anything malformed, and yields
 /// nothing for data that is not a JPEG.
@@ -28,14 +30,14 @@ pub fn segments(data: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
 }
 
 /// Reads values out of a TIFF block, in its byte order.
-pub struct Tiff<'a> {
-    t: &'a [u8],
+pub struct Tiff<B> {
+    t: B,
     le: bool,
 }
 
-impl<'a> Tiff<'a> {
-    pub fn new(t: &'a [u8]) -> Option<Self> {
-        let le = match t.get(..4)? {
+impl<B: Bytes> Tiff<B> {
+    pub fn new(t: B) -> Option<Self> {
+        let le = match &t.at::<4>(0)? {
             // Olympus (ORF) and Panasonic (RW2) raw files are TIFF with a
             // magic number of their own.
             b"II*\0" | b"IIRO" | b"IIRS" | b"IIU\0" => true,
@@ -46,12 +48,12 @@ impl<'a> Tiff<'a> {
     }
 
     pub fn u16(&self, o: usize) -> Option<u16> {
-        let b = [*self.t.get(o)?, *self.t.get(o + 1)?];
+        let b = self.t.at(o)?;
         Some(if self.le { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) })
     }
 
     pub fn u32(&self, o: usize) -> Option<u32> {
-        let b = [*self.t.get(o)?, *self.t.get(o + 1)?, *self.t.get(o + 2)?, *self.t.get(o + 3)?];
+        let b = self.t.at(o)?;
         Some(if self.le { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) })
     }
 
@@ -71,9 +73,22 @@ impl<'a> Tiff<'a> {
         (0..n).filter_map(|k| self.u32(at + k * 4).map(|v| v as usize)).collect()
     }
 
+    /// The first `N` characters of the text in entry `e`, when it has them.
+    pub fn text<const N: usize>(&self, e: usize) -> Option<[u8; N]> {
+        let (kind, len) = (self.u16(e + 2)?, self.u32(e + 4)? as usize);
+        if kind != 2 || len < N {
+            return None;
+        }
+        self.t.at(if len <= 4 { e + 8 } else { self.u32(e + 8)? as usize })
+    }
+
     /// Where the entry for `tag` sits in the first IFD.
     pub fn entry(&self, tag: u16) -> Option<usize> {
-        let ifd = self.u32(4)? as usize;
+        self.entry_in(self.u32(4)? as usize, tag)
+    }
+
+    /// Where the entry for `tag` sits in the IFD at `ifd`.
+    pub fn entry_in(&self, ifd: usize, tag: u16) -> Option<usize> {
         let count = self.u16(ifd)? as usize;
         (0..count).map(|k| ifd + 2 + k * 12).find(|&e| self.u16(e) == Some(tag))
     }
@@ -138,14 +153,14 @@ mod tests {
         le.extend(3u16.to_le_bytes());
         le.extend(1u32.to_le_bytes());
         le.extend(6u32.to_le_bytes());
-        let t = Tiff::new(&le).unwrap();
+        let t = Tiff::new(&le[..]).unwrap();
         let e = t.entry(0x0112).unwrap();
         assert_eq!(t.value(e), Some(6));
         assert_eq!(t.entry(0x0201), None);
         // Big endian reads the same numbers the other way round.
-        let be = Tiff::new(b"MM\0*\0\0\0\x08").unwrap();
+        let be = Tiff::new(&b"MM\0*\0\0\0\x08"[..]).unwrap();
         assert_eq!(be.u32(4), Some(8));
-        assert!(Tiff::new(b"GIF8").is_none());
+        assert!(Tiff::new(&b"GIF8"[..]).is_none());
         // Offsets past the end are None, not a panic.
         assert_eq!(t.u32(le.len() - 2), None);
     }
