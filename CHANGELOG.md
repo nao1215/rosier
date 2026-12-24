@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - An empty pane offers the folders and books you opened last, newest first (#320). A folder is a fan of its first three pictures, and a book flips through its pages under the pointer. A click, or the arrow keys and Enter, opens one there and goes on to the next empty pane. Resting the pointer on either end slides the row, as in the filmstrip. Right-click an item to take it off the list. Private mode adds nothing to it.
 
+### Changed
+
+- Going back through pictures or the pages of a book is as quick as going on, from the second step (#315). rosier now decodes the next one ahead in the direction you last went. It used to decode only the one after.
+- Dates taken and thumbnails of TIFF and camera RAW files read much less of each file (#310). The date takes at most a few hundred KB. A thumbnail takes about a tenth of a CR2, NEF, NRW, ARW, RW2, RAF, PEF or SRW file. CR3, ORF and most DNG files are still read whole for it.
+
+### Fixed
+
+- Olympus ORF and Panasonic RW2 files have a date taken. New files get it when they are added.
+
 ## [0.18.0] - 2026-12-23
 
 ### Added

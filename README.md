@@ -31,7 +31,7 @@ Recorded on Linux, at the speed it happened.
 
 ![Memory in MB at its peak while opening a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 368, 335, 418; nsxiv 53, 204, 109; imv 98, 252, 146; pqiv 110, 518, 167; feh 54, 202, 110; qimgv 129, 277, cannot open HEIC; qView 336, 515, 608; geeqie 275, 363, 284; Gwenview 239, 353, 231; Loupe 454, 456, 413](docs/images/bench-memory.png)
 
-rosier uses more memory than the lightest viewers because it decodes the next picture ahead of time, so that one appears at once.
+rosier uses more memory than the lightest viewers because it decodes the next picture ahead of time, whichever way you are going, so that one appears at once.
 
 ### Compared with comic viewers
 

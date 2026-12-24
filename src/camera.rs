@@ -45,9 +45,6 @@ fn capture_datetime(exif: &exif::Exif) -> Option<exif::DateTime> {
 /// directories alone: the Exif reader takes the whole file, 30 MB and more,
 /// for these few bytes. None for another format.
 fn tiff_datetime(file: &impl Bytes) -> Option<Option<exif::DateTime>> {
-    if !matches!(&file.at::<4>(0)?, b"II*\0" | b"MM\0*") {
-        return None;
-    }
     let t = Tiff::new(file)?;
     let exif = t.entry(0x8769).and_then(|e| t.value(e)).map(|ifd| ifd as usize);
     let date = |entry: Option<usize>| exif::DateTime::from_ascii(&t.text::<19>(entry?)?).ok();
