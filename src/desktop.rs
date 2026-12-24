@@ -236,8 +236,7 @@ mod imp {
 
         #[test]
         fn writes_icons_and_an_entry_that_goes_stale_when_the_program_moves() {
-            let data = std::env::temp_dir().join(format!("rosier-desktop-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&data);
+            let data = crate::test_dir::TempDir::new("desktop");
             let exe = data.join("bin/rosier");
             std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
             std::fs::write(&exe, b"").unwrap();
@@ -253,7 +252,6 @@ mod imp {
             let current = data.join("bin/rosier-new");
             assert_eq!(rewrite_target(&desktop, &current), Some(current));
             assert_eq!(rewrite_target(&data.join("missing.desktop"), &exe), None);
-            let _ = std::fs::remove_dir_all(&data);
         }
 
         /// An entry an older rosier wrote (here, still claiming folders) is
@@ -261,8 +259,7 @@ mod imp {
         /// already names; one for a program that is gone points at this one.
         #[test]
         fn an_entry_written_by_an_older_rosier_is_rewritten() {
-            let data = std::env::temp_dir().join(format!("rosier-desktop-old-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&data);
+            let data = crate::test_dir::TempDir::new("desktop-old");
             let (exe, running) = (data.join("bin/rosier"), data.join("dev/rosier"));
             for p in [&exe, &running] {
                 std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -283,7 +280,6 @@ mod imp {
             std::fs::remove_file(&exe).unwrap();
             assert_eq!(rewrite_target(&desktop, &running).as_deref(), Some(running.as_path()));
             assert_eq!(rewrite_target(&data.join("missing.desktop"), &running), None);
-            let _ = std::fs::remove_dir_all(&data);
         }
     }
 }
@@ -435,8 +431,7 @@ mod imp {
     #[cfg(test)]
     #[test]
     fn the_shortcut_opens_this_program_from_its_own_folder() {
-        let dir = std::env::temp_dir().join(format!("rosier it's a menu {}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("it's a menu");
         let exe = dir.join("rosier.exe");
         std::fs::write(&exe, b"").unwrap();
         let lnk = write_shortcut_at(dir.join("Rosier.lnk"), &exe).unwrap();
@@ -451,7 +446,6 @@ mod imp {
         let real = |p: &std::path::Path| std::fs::canonicalize(p).unwrap();
         let lines: Vec<PathBuf> = said.lines().map(|l| real(l.trim().as_ref())).collect();
         assert_eq!(lines, [real(&exe), real(&dir)]);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn register_open_with(exe: &std::path::Path) -> std::io::Result<()> {

@@ -879,7 +879,7 @@ pub fn cached(e: &Entry, side: u32) -> Option<Bgra> {
             return turbo::decode_scaled(&data, u32::MAX);
         }
         let (w, h) = turbo::dimensions(&data)?;
-        turbo::decode_scaled(&data, if halves(h) { w.max(h).div_ceil(2) } else { u32::MAX })
+        made_small(turbo::decode_scaled(&data, small(w, h).map_or(u32::MAX, |(w, h)| w.max(h)))?)
     })
     .ok()
 }
@@ -902,18 +902,21 @@ fn from_larger(e: &Entry, side: u32, q: u8) -> Option<Bgra> {
     .ok()
 }
 
-/// Whether a thumbnail `h` pixels tall on the disk is held at half its size
-/// for `SMALL_PX`. Those of small pictures are smaller already.
-fn halves(h: u32) -> bool {
-    h >= SMALL_PX * 2
+/// The size a thumbnail `w` x `h` on the disk is held at for `SMALL_PX`,
+/// unless it is as small already. The number of thumbnails kept in memory
+/// counts on it: 300 x 300 pictures held as they were took 3.5 times the
+/// budget.
+fn small(w: u32, h: u32) -> Option<(u32, u32)> {
+    let wide = (u64::from(w) * u64::from(SMALL_PX)).div_ceil(u64::from(h.max(1)));
+    (h > SMALL_PX).then_some((wide as u32, SMALL_PX))
 }
 
-/// `b` at half its size, each pixel the average of four.
-fn halved(b: Bgra) -> Result<Bgra> {
-    if !halves(b.height) {
-        return Ok(b);
+/// `b` at the size `small` gives.
+fn made_small(b: Bgra) -> Result<Bgra> {
+    match small(b.width, b.height) {
+        Some(size) => crate::resize::cut(&b, [0.0, 0.0, 1.0, 1.0], size, false),
+        None => Ok(b),
     }
-    crate::resize::cut(&b, [0.0, 0.0, 1.0, 1.0], (b.width.div_ceil(2), b.height.div_ceil(2)), false)
 }
 
 /// Deletes the cached thumbnails of `e` (the file as it was), of every
@@ -971,7 +974,7 @@ fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
         // A failed cache write only costs speed next time.
         let _ = write_cache(&path, &jpeg);
     }
-    if side == disk { Ok(b) } else { halved(b) }
+    if side == disk { Ok(b) } else { made_small(b) }
 }
 
 /// Whether making a thumbnail for `e` is slow or memory-hungry (video, or
@@ -1026,8 +1029,7 @@ mod tests {
     #[test]
     fn a_big_png_thumbnail_is_shrunk_while_read_and_looks_the_same() {
         use crate::library::tests::entry;
-        let dir = std::env::temp_dir().join(format!("rosier-pngthumb-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("pngthumb");
         let path = dir.join("big.png");
         let img = image::RgbImage::from_fn(1800, 1200, |x, y| {
             image::Rgb([(x / 6 % 256) as u8, (y / 4 % 256) as u8, ((x + y) / 9 % 256) as u8])
@@ -1044,7 +1046,6 @@ mod tests {
         let diff: u64 = fast.pixels.iter().zip(&slow.pixels).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
         let mean = diff as f64 / fast.pixels.len() as f64;
         assert!(mean < 1.5, "mean difference {mean:.2}");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A TIFF whose thumbnail holds the file is told apart, as it waits for
@@ -1052,7 +1053,8 @@ mod tests {
     #[test]
     fn a_tiff_is_read_in_passing_only_when_it_is_shrunk() {
         use crate::library::tests::entry;
-        let path = std::env::temp_dir().join(format!("rosier-tiffrows-{}.tiff", std::process::id()));
+        let temp = crate::test_dir::TempDir::new("tiffrows");
+        let path = temp.join("file.tiff");
         std::fs::write(&path, crate::tiffrows::tests::strips::<tiff::encoder::colortype::Gray8>(|v| v as u8, 6))
             .unwrap();
         let e = entry(1, path.to_str().unwrap(), crate::media::Kind::Image, 0, 0);
@@ -1064,7 +1066,6 @@ mod tests {
         assert!(b.height == 60 && b.width < 60, "{}x{}", b.width, b.height);
         assert_eq!(crate::tiffrows::SHRUNK.with(|n| n.get()), before + 1);
         assert!(super::generate(&e, 320).is_ok());
-        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
@@ -1171,8 +1172,7 @@ mod tests {
     /// made: the old picture is not kept under the name both have.
     #[test]
     fn a_thumbnail_of_a_file_written_over_is_not_kept() {
-        let dir = std::env::temp_dir().join(format!("rosier-over-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("over");
         let path = dir.join("a.jpg");
         image::RgbImage::new(40, 20).save(&path).unwrap();
         let at = |ns: u32| std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, ns);
@@ -1188,7 +1188,6 @@ mod tests {
         super::MADE.set(Some(Box::new(move || touch(&p, 200_000_000))));
         super::make(&e, 16).unwrap();
         assert!(!super::cache_path(&e, 16).exists());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Ctrl+R while the thumbnail is made: which turn it has is not known,
@@ -1196,8 +1195,7 @@ mod tests {
     #[test]
     fn a_thumbnail_turned_while_made_is_not_kept() {
         use crate::library::tests::entry;
-        let dir = std::env::temp_dir().join(format!("rosier-turn-while-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("turn-while");
         let path = dir.join("a.jpg");
         image::RgbImage::new(40, 20).save(&path).unwrap();
         let mut e = entry(1, "", crate::media::Kind::Image, std::fs::metadata(&path).unwrap().len(), 77);
@@ -1210,7 +1208,6 @@ mod tests {
         super::make(&e, 16).unwrap();
         assert!(super::cache_path_turned(&e, 16, 1).exists());
         crate::turn::forget(&e.path);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Tiles of 160 pixels and less hold half of the 320 on the disk, the
@@ -1219,7 +1216,7 @@ mod tests {
     #[test]
     fn small_tiles_hold_half_of_what_is_on_the_disk() {
         assert_eq!((side_for(110.0), side_for(160.0), side_for(161.0)), (160, 160, 320));
-        let dir = std::env::temp_dir().join(format!("rosier-smallthumb-{}", std::process::id()));
+        let dir = crate::test_dir::TempDir::new("smallthumb");
         fs::create_dir_all(&dir).unwrap();
         let picture = |name: &str, w: u32, h: u32| {
             let pixels = (0..w * h).flat_map(|i| [(i % w * 255 / w) as u8, (i / w * 255 / h) as u8, 90, 255]).collect();
@@ -1228,7 +1225,7 @@ mod tests {
             crate::library::tests::entry(9, path.to_str().unwrap(), Kind::Image, u64::from(w), 1)
         };
         let (large, small) = (picture("large.jpg", 1200, 900), picture("small.jpg", 200, 180));
-        for (side, big, little) in [(160, (160, 160), (180, 180)), (160 | WHOLE, (213, 160), (200, 180))] {
+        for (side, big, little) in [(160, (160, 160), (160, 160)), (160 | WHOLE, (213, 160), (178, 160))] {
             for (e, want) in [(&large, big), (&small, little)] {
                 let made = make(e, side).unwrap();
                 assert_eq!((made.width, made.height), want, "{side:x}");
@@ -1237,18 +1234,21 @@ mod tests {
                 let far = made.pixels.iter().zip(&read.pixels).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
                 assert!(far <= 12, "{far} apart");
                 let disk = cached(e, side & WHOLE | SQUARE_PX).unwrap();
-                assert_eq!(disk.height, if want == big { 320 } else { 180 }, "on the disk as before");
+                assert_eq!(
+                    disk.height,
+                    if e.id == large.id && e.path == large.path { 320 } else { 180 },
+                    "on the disk as before"
+                );
                 forget(e);
             }
         }
-        fs::remove_dir_all(dir).unwrap();
     }
 
     /// Made for larger tiles before, a thumbnail for smaller ones comes from
     /// that one. The file is not read, and here it is gone.
     #[test]
     fn a_smaller_thumbnail_comes_from_a_larger_one() {
-        let dir = std::env::temp_dir().join(format!("rosier-fromlarger-{}", std::process::id()));
+        let dir = crate::test_dir::TempDir::new("fromlarger");
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.jpg");
         let pixels = (0..900 * 700u32).flat_map(|i| [(i % 900 / 4) as u8, (i / 900 / 3) as u8, 50, 255]).collect();
@@ -1268,12 +1268,11 @@ mod tests {
             fs::write(&path, file).unwrap();
             forget(&e);
         }
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_thumbnail_made_in_private_mode_leaves_no_file() {
-        let dir = std::env::temp_dir().join(format!("rosier-privthumb-{}", std::process::id()));
+        let dir = crate::test_dir::TempDir::new("privthumb");
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("secret.jpg");
         let b = Bgra { width: 40, height: 30, pixels: vec![120; 40 * 30 * 4] };
@@ -1284,7 +1283,6 @@ mod tests {
         make_kept(&e, SQUARE_PX, true).unwrap();
         assert!(cached(&e, SQUARE_PX).is_some());
         forget(&e);
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1294,8 +1292,7 @@ mod tests {
         let b = Bgra { width: 3, height: 1, pixels: vec![1, 1, 1, 255, 2, 2, 2, 255, 3, 3, 3, 255] };
         assert_eq!(half_cut(b.clone(), false).pixels, [1, 1, 1, 255, 2, 2, 2, 255]);
         assert_eq!(half_cut(b, true).pixels, [2, 2, 2, 255, 3, 3, 3, 255]);
-        let dir = std::env::temp_dir().join(format!("rosier-halves-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dir::TempDir::new("halves");
         let entry =
             |path: PathBuf| Entry { id: 0, path, kind: crate::media::Kind::Image, size: 0, mtime: 0, mtime_ns: 0 };
         // A real folder named like the marker holds whole pictures.
@@ -1305,7 +1302,6 @@ mod tests {
         std::fs::write(dir.join("b.cbz"), b"PK").unwrap();
         assert_eq!(half(&entry(dir.join("b.cbz/#right/p.jpg"))), Some(true));
         assert_eq!(half(&entry(dir.join("b.cbz/#left/sub/p.jpg"))), Some(false));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1462,12 +1458,11 @@ mod orientation_tests {
             assert!(decode_image(&page, 9).err().unwrap().is::<crate::decoder::DecoderPanic>());
             assert_eq!(crate::book::read(&book.join("next.txt")).unwrap(), b"still readable");
         }
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn characterization_viewer_and_square_keep_distinct_decode_sizes() {
-        let dir = std::env::temp_dir().join(format!("rosier-decode-sizes-{}", std::process::id()));
+        let dir = crate::test_dir::TempDir::new("decode-sizes");
         fs::create_dir_all(&dir).unwrap();
         for (w, h) in [(80, 40), (40, 80)] {
             for ext in ["jpg", "png"] {
@@ -1489,12 +1484,11 @@ mod orientation_tests {
                 assert_eq!((square.width, square.height), (17, 17));
             }
         }
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn characterization_malformed_jpeg_falls_back_to_generic() {
-        let dir = std::env::temp_dir().join(format!("rosier-jpeg-fallback-{}", std::process::id()));
+        let dir = crate::test_dir::TempDir::new("jpeg-fallback");
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("broken.jpg");
         let mut data = crate::formats::tests::jpeg(80, 40);
@@ -1513,14 +1507,12 @@ mod orientation_tests {
         assert_eq!(d.full, (80, 40));
         assert_eq!((d.image.width, d.image.height), (17, 9));
         assert_eq!(d.image.pixels, fit(expected, 17).unwrap().pixels);
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn regression_still_webp_is_upright_in_viewer_and_thumbnail() {
         use image::ImageEncoder;
-        let dir = std::env::temp_dir().join(format!("rosier-webp-orient-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("webp-orient");
         let path = dir.join("portrait.webp");
         let img = image::RgbImage::from_fn(64, 32, |x, _| image::Rgb([if x < 32 { 0 } else { 255 }; 3]));
         let exif = crate::orient::tests::exif_jpeg(6, true);
@@ -1538,7 +1530,6 @@ mod orientation_tests {
             assert!(b.pixels[..b.width as usize * 4].as_chunks::<4>().0.iter().all(|p| p[0] < 60));
             assert!(b.pixels[b.pixels.len() - b.width as usize * 4..].as_chunks::<4>().0.iter().all(|p| p[0] > 190));
         }
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A still WebP waits for room in the heavy gate as other pictures do:
@@ -1561,8 +1552,7 @@ mod orientation_tests {
 
     #[test]
     fn regression_raw_full_size_survives_reduced_decode() {
-        let dir = std::env::temp_dir().join(format!("rosier-raw-size-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("raw-size");
         let path = dir.join("portrait.nef");
         let b = Bgra { width: 800, height: 400, pixels: vec![255; 800 * 400 * 4] };
         let jpeg = turbo::encode(&b, 90).unwrap();
@@ -1578,7 +1568,6 @@ mod orientation_tests {
             assert_eq!(d.full, (400, 800), "decode at {long}");
             assert_eq!((d.image.width, d.image.height), (long / 2, long));
         }
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A real JPEG, `w`x`h`, carrying EXIF orientation `o`.
@@ -1598,8 +1587,7 @@ mod orientation_tests {
 
     #[test]
     fn portrait_photos_stand_upright_in_the_viewer_and_the_grid() {
-        let dir = std::env::temp_dir().join(format!("rosier-orient-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("orient");
         let path = dir.join("phone.jpg");
         // Stored 64x32 landscape, tagged "turn 90° clockwise".
         rotated_jpeg(&path, 64, 32, 6);
@@ -1641,7 +1629,6 @@ mod orientation_tests {
         let tif = dir.join("wide.tif");
         image::RgbImage::new(90, 30).save(&tif).unwrap();
         assert_eq!(header_shape(&entry(3, tif.to_str().unwrap(), Kind::Image, 1, 1)), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1671,7 +1658,7 @@ mod orientation_tests {
 
     #[test]
     fn netpbm_pictures_decode_by_their_first_bytes() {
-        let dir = std::env::temp_dir().join(format!("rosier-netpbm-{}", std::process::id()));
+        let dir = crate::test_dir::TempDir::new("netpbm");
         fs::create_dir_all(&dir).unwrap();
         let pam = b"P7\nWIDTH 2\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
         let files: [(&str, Vec<u8>, [u8; 3]); 5] = [
@@ -1695,7 +1682,6 @@ mod orientation_tests {
             assert_eq!(d.full, (2, 1), "{name}");
             assert_eq!(d.image.pixels[..3], first, "{name}");
         }
-        fs::remove_dir_all(dir).unwrap();
     }
 
     /// A 4x4 DDS of one DXT1 block, every pixel the 5:6:5 colour `c`.
@@ -1726,7 +1712,7 @@ mod orientation_tests {
     #[test]
     fn tga_ico_qoi_and_dds_pictures_decode() {
         use image::{ImageFormat, Rgba, RgbaImage};
-        let dir = std::env::temp_dir().join(format!("rosier-more-formats-{}", std::process::id()));
+        let dir = crate::test_dir::TempDir::new("more-formats");
         fs::create_dir_all(&dir).unwrap();
         // Red then blue, 2 x 1. BGRA comes back, so the first pixel is [0, 0, 255].
         let mut two = RgbaImage::new(2, 1);
@@ -1754,7 +1740,6 @@ mod orientation_tests {
             assert_eq!(d.full, size, "{name}");
             assert_eq!(d.image.pixels[..3], [0, 0, 255], "{name}");
         }
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1837,7 +1822,7 @@ mod orientation_tests {
             return;
         }
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let dir = std::env::temp_dir().join(format!("rosier-book-mpv-{}", std::process::id()));
+        let dir = crate::test_dir::TempDir::new("book-mpv");
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("b.cbz");
         let (avif, jxl) =
@@ -1859,7 +1844,6 @@ mod orientation_tests {
         }
         assert!(decode_image(&crate::book::page_entry(&book, "3.avif"), 100).is_err());
         assert_eq!(generate(&book, 32).unwrap().width, 32, "the cover on its tile");
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1868,7 +1852,7 @@ mod orientation_tests {
             eprintln!("libmpv not found: skipped");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("rosier-pfm-{}", std::process::id()));
+        let dir = crate::test_dir::TempDir::new("pfm");
         fs::create_dir_all(&dir).unwrap();
         // Colour, 4 x 2, little endian (a negative scale), every sample 0.5.
         let mut bytes = b"PF\n4 2\n-1.0\n".to_vec();
@@ -1881,7 +1865,6 @@ mod orientation_tests {
         assert!(e.decoded_by_mpv());
         let d = decode_image(&e, 100).unwrap();
         assert_eq!(d.full, (4, 2));
-        fs::remove_dir_all(dir).unwrap();
     }
 
     /// How far `b` is from the reference picture tests/fixtures/still.png,
@@ -1906,8 +1889,7 @@ mod orientation_tests {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         // A raw file around a JPEG of the reference, turned a quarter by
         // the raw file's orientation tag (as cameras record portraits).
-        let dir = std::env::temp_dir().join(format!("rosier-formats-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("formats");
         let reference = decode_generic(&std::fs::read(fixtures.join("still.png")).unwrap(), None).unwrap();
         let turned = orient::apply(reference, 8);
         let jpeg = turbo::encode(&turned, 95).unwrap();
@@ -1928,13 +1910,11 @@ mod orientation_tests {
             let t = generate(&e, 16).unwrap();
             assert_eq!((t.width, t.height), (16, 16), "{}", path.display());
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn animated_gifs_keep_every_frame() {
-        let dir = std::env::temp_dir().join(format!("rosier-anim-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("anim");
         let path = dir.join("loop.gif");
         std::fs::write(&path, crate::anim::tests::gif(4, 60, 30, 8)).unwrap();
         let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
@@ -1943,18 +1923,15 @@ mod orientation_tests {
         assert_eq!((d.image.width, d.image.height), (30, 15), "the first frame stands for it");
         // The grid shows the first frame.
         assert_eq!(generate(&e, 16).unwrap().width, 16);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn other_formats_decode_upright_too() {
-        let dir = std::env::temp_dir().join(format!("rosier-orient-png-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("orient-png");
         let path = dir.join("plain.png");
         image::RgbImage::new(40, 20).save(&path).unwrap();
         let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
         let d = decode_image(&e, 10).unwrap();
         assert_eq!((d.image.width, d.image.height, d.full), (10, 5, (40, 20)));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

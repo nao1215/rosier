@@ -228,8 +228,7 @@ pub(crate) mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_file_time_counts_as_the_camera_would_have_written_it() {
-        let dir = std::env::temp_dir().join(format!("rosier-clock-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("clock");
         // In winter and in summer, which can differ by an hour.
         for t in [1_704_110_400, 1_719_835_200] {
             let out = std::process::Command::new("date")
@@ -240,7 +239,6 @@ pub(crate) mod tests {
             std::fs::write(&path, jpeg_taken_at(String::from_utf8(out.stdout).unwrap().trim())).unwrap();
             assert_eq!(taken(&path), Some(on_local_clock(t)));
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -292,8 +290,7 @@ pub(crate) mod tests {
 
     #[test]
     fn characterization_date_tag_fallback_and_validation() {
-        let dir = std::env::temp_dir().join(format!("rosier-date-fallback-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("date-fallback");
         let path = dir.join("dates.tiff");
         let original = "2016:02:03 10:33:36";
         let digitized = "2017:04:05 11:22:33";
@@ -340,14 +337,14 @@ pub(crate) mod tests {
             };
             assert_eq!(taken(&path), seconds, "{dates:?}");
         }
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A TIFF, also one with a RAW file's own mark, and a CR3 say what the
     /// Exif reader finds in the same directories of a plain whole file.
     #[test]
     fn a_raw_file_says_when_and_with_what_it_was_taken() {
-        let path = std::env::temp_dir().join(format!("rosier-raw-exif-{}.orf", std::process::id()));
+        let temp = crate::test_dir::TempDir::new("raw-exif");
+        let path = temp.join("file.orf");
         let text = |tag, k: u32, len| (tag, 2, len, u32::MAX - k);
         let blobs = [
             vec![0x77; 2 << 20],
@@ -400,13 +397,11 @@ pub(crate) mod tests {
             std::fs::write(&path, &cr3[..n]).unwrap();
             let _ = info(&path);
         }
-        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
     fn reads_the_date_a_photo_was_taken() {
-        let dir = std::env::temp_dir().join(format!("rosier-exif-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("exif");
         let with = dir.join("with.jpg");
         std::fs::write(&with, jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
         assert_eq!(taken(&with), Some(days_from_civil(2016, 2, 3) * 86_400 + 10 * 3600 + 33 * 60 + 36));
@@ -418,7 +413,6 @@ pub(crate) mod tests {
         assert_eq!(i.taken.as_deref(), Some("2016-02-03 10:33"));
         assert_eq!((i.camera, i.exposure), (None, None), "only what the file has");
         assert_eq!(info(&without), Info::default());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -429,10 +423,10 @@ pub(crate) mod tests {
         image::load_from_memory(&jpeg).expect("the JPEG still displays");
         let old = Reader::new().read_from_container(&mut std::io::Cursor::new(&jpeg)).unwrap();
         assert_eq!(capture_datetime(&old).unwrap().year, 2016);
-        let path = std::env::temp_dir().join(format!("rosier-exif-stray-{}.jpg", std::process::id()));
+        let temp = crate::test_dir::TempDir::new("exif-stray");
+        let path = temp.join("file.jpg");
         std::fs::write(&path, &jpeg).unwrap();
         let date = taken(&path);
-        std::fs::remove_file(&path).unwrap();
         assert_eq!(date, Some(1_454_495_616));
     }
 

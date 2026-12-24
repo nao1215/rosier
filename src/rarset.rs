@@ -237,24 +237,7 @@ fn later_stamps(first: &Path) -> Option<Vec<Stamp>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A folder for one test, removed when it ends.
-    struct Dir(PathBuf);
-
-    impl Dir {
-        fn new(tag: &str) -> Self {
-            let p = std::env::temp_dir().join(format!("rosier-rarset-{tag}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&p);
-            std::fs::create_dir_all(&p).unwrap();
-            Dir(p)
-        }
-    }
-
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_dir::TempDir;
 
     /// The bytes of a RAR holding `pages` pictures of 40,000 bytes each,
     /// split into volumes of 60,000 bytes when `split`.
@@ -281,7 +264,7 @@ mod tests {
     /// named part1 and part2, stay books.
     #[test]
     fn a_walk_leaves_out_only_the_later_volumes_of_a_set() {
-        let d = Dir::new("walk");
+        let d = TempDir::new("rarset-walk");
         write(&d.0, &["set.part1.rar", "set.part2.rar", "set.part3.rar"], rar(rars::ArchiveVersion::Rar50, 4, true));
         write(&d.0, &["Big.PART01.RAR", "Big.PART02.RAR", "Big.PART03.RAR"], rar(rars::ArchiveVersion::Rar50, 4, true));
         write(&d.0, &["Old.PART1.CBR", "Old.PART2.CBR", "Old.PART3.CBR"], rar(rars::ArchiveVersion::Rar40, 4, true));
@@ -304,7 +287,7 @@ mod tests {
     /// copied in later is a change to the book.
     #[test]
     fn a_set_in_the_library_changes_when_a_volume_comes() {
-        let d = Dir::new("entry");
+        let d = TempDir::new("rarset-entry");
         let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
         let volumes = rar(rars::ArchiveVersion::Rar50, 4, true);
         let total: u64 = volumes.iter().map(|v| v.len() as u64).sum();
@@ -323,7 +306,7 @@ mod tests {
     /// of the volumes before it still read.
     #[test]
     fn a_volume_that_does_not_fit_leaves_the_ones_before() {
-        let d = Dir::new("misfit");
+        let d = TempDir::new("rarset-misfit");
         let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
         let mut volumes = rar(rars::ArchiveVersion::Rar50, 6, true);
         let mut b = rars::Builder::new(rars::ArchiveVersion::Rar50).store(true).volume_size(Some(60_000));
@@ -344,7 +327,7 @@ mod tests {
     /// once the others are copied in.
     #[test]
     fn a_first_volume_opened_alone_reads_the_others_when_they_come() {
-        let d = Dir::new("alone");
+        let d = TempDir::new("rarset-alone");
         let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
         let volumes = rar(rars::ArchiveVersion::Rar50, 4, true);
         let first = d.0.join(names[0]);
@@ -362,7 +345,7 @@ mod tests {
     /// before it.
     #[test]
     fn a_later_volume_alone_lists_only_whole_pages() {
-        let d = Dir::new("orphan");
+        let d = TempDir::new("rarset-orphan");
         let volumes = rar(rars::ArchiveVersion::Rar50, 4, true);
         let second = d.0.join("story.part2.rar");
         std::fs::write(&second, &volumes[1]).unwrap();
@@ -376,7 +359,7 @@ mod tests {
     /// of the library once it is whole.
     #[test]
     fn a_volume_copied_in_after_a_walk_joins_its_set() {
-        let d = Dir::new("copying");
+        let d = TempDir::new("rarset-copying");
         let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
         let volumes = rar(rars::ArchiveVersion::Rar50, 4, true);
         let last = volumes[2].clone();
@@ -392,7 +375,7 @@ mod tests {
     /// its header says it holds fewer than its data does (a broken set).
     #[test]
     fn a_set_page_reads_no_more_than_the_most_asked_for() {
-        let d = Dir::new("max");
+        let d = TempDir::new("rarset-max");
         let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
         write(&d.0, &names, rar(rars::ArchiveVersion::Rar50, 4, true));
         let mut a = crate::archive::Archive::open(&d.0.join(names[0])).unwrap();
@@ -405,7 +388,7 @@ mod tests {
     /// changes, as the set is.
     #[test]
     fn a_book_inside_a_set_keeps_the_sets_volumes() {
-        let d = Dir::new("inner");
+        let d = TempDir::new("rarset-inner");
         let mut zip = Vec::new();
         {
             let mut w = zip::ZipWriter::new(std::io::Cursor::new(&mut zip));
@@ -428,7 +411,7 @@ mod tests {
     /// than the first volume's, is still a change to the book.
     #[test]
     fn a_volume_replaced_with_the_same_length_is_a_change() {
-        let d = Dir::new("same");
+        let d = TempDir::new("rarset-same");
         let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
         write(&d.0, &names, rar(rars::ArchiveVersion::Rar50, 4, true));
         let stamp =
@@ -458,7 +441,7 @@ mod tests {
     /// has, and opens afresh with all of them once that volume is copied in.
     #[test]
     fn a_set_opens_again_when_its_missing_volume_comes() {
-        let d = Dir::new("missing");
+        let d = TempDir::new("rarset-missing");
         let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
         let volumes = rar(rars::ArchiveVersion::Rar50, 4, true);
         let last = volumes[2].clone();

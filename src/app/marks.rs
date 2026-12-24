@@ -43,6 +43,26 @@ pub(super) fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at
     false
 }
 
+/// Where the video in pane `p` is now, `pos` of `dur` seconds in, noted in
+/// `lib` for item `i`. None when nothing is to be saved: it is still where it
+/// was taken off Continue watching (`dropped`), it reads 0 until it reaches
+/// the point it resumes at, which must not wipe that point, or the file was
+/// written over while the old one plays on (see `plays_listed`).
+pub(super) fn note_place(
+    lib: &mut crate::library::Library,
+    dropped: &mut HashMap<i64, f64>,
+    p: &mut crate::pane::Pane,
+    (pos, dur): (f64, f64),
+    now: i64,
+) -> Option<(i64, db::Watch)> {
+    let finished = p.video_finished(pos, dur);
+    let i = p.current().filter(|&i| pos > 0.5 && !p.opened_private && plays_listed(lib, p, i))?;
+    if still_dropped(dropped, lib.entries.get(i).map(|e| e.id), pos) {
+        return None;
+    }
+    lib.record(i, pos, dur, finished, now)
+}
+
 impl Rosier {
     /// Gives the writer the places and watched parts not saved yet, after
     /// the stars and favorites given before them; a save that fails says
@@ -51,7 +71,18 @@ impl Rosier {
         if self.watch_unsaved.is_empty() && self.heat_unsaved.is_empty() {
             return false;
         }
-        for (id, w) in std::mem::take(&mut self.watch_unsaved) {
+        let saved = std::mem::take(&mut self.watch_unsaved);
+        // Not finished loses the files seen to their end, and the places in
+        // the others change nothing in it.
+        let listed = match self.scope {
+            Scope::Continue => true,
+            Scope::Unfinished => {
+                let id = |&i: &usize| self.lib.entries.get(i).map(|e| e.id);
+                saved.iter().any(|(k, w)| w.finished && self.shown.iter().any(|i| id(i) == Some(*k)))
+            }
+            _ => false,
+        };
+        for (id, w) in saved {
             self.save(Mark::Watch(id, w));
         }
         for id in std::mem::take(&mut self.heat_unsaved) {
@@ -59,7 +90,6 @@ impl Rosier {
                 self.save(Mark::Heat(id, bins.clone()));
             }
         }
-        let listed = matches!(self.scope, Scope::Continue | Scope::Unfinished);
         if listed {
             self.reshow();
         }
@@ -85,21 +115,9 @@ impl Rosier {
             return;
         }
         let now = now_secs();
-        for p in self.panes.iter_mut().filter(|p| !p.opened_private) {
-            let (Some(v), Some(i)) = (&p.video, p.current()) else { continue };
-            let (pos, dur, _) = v.status();
-            let finished = p.video_finished(pos, dur);
-            if still_dropped(&mut self.dropped_places, self.lib.entries.get(i).map(|e| e.id), pos) {
-                continue;
-            }
-            // Not a file written over while the old one plays on (see
-            // `plays_listed`), whose place is the old video's.
-            if pos > 0.5
-                && plays_listed(&self.lib, p, i)
-                && let Some((id, w)) = self.lib.record(i, pos, dur, finished, now)
-            {
-                self.watch_unsaved.insert(id, w);
-            }
+        for p in &mut self.panes {
+            let Some((pos, dur, _)) = p.video.as_ref().map(|v| v.status()) else { continue };
+            self.watch_unsaved.extend(note_place(&mut self.lib, &mut self.dropped_places, p, (pos, dur), now));
         }
         self.note_book_pages(now);
     }
@@ -195,6 +213,7 @@ impl Rosier {
                             Mark::Shift(path, shift) => db::set_shift(c, &path, &shift),
                             Mark::Layout(path, bits) => db::set_layout(c, &path, bits),
                             Mark::Recent(path, at) => db::set_recent(c, &path, at),
+                            Mark::ForgetPrivate(dirs) => dirs.iter().try_for_each(|d| db::forget_private_source(c, d)),
                         }
                     })();
                     if let Err(e) = saved {
@@ -227,6 +246,7 @@ impl Rosier {
             // made just before quitting (the file shown, the split) was lost.
             this.save_session();
             this.forget_private_sources();
+            crate::loose_page::forget_ours();
             async {}
         })
         .detach();
@@ -280,6 +300,7 @@ impl Rosier {
             Mark::Turn(p, _) | Mark::Bookmarks(p, _) | Mark::Shift(p, _) | Mark::Layout(p, _) | Mark::Recent(p, _) => {
                 held(p)
             }
+            Mark::ForgetPrivate(_) => true,
         };
         if keep {
             let _ = self.marks.try_send(mark);

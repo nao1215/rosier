@@ -919,6 +919,7 @@ pub fn join_pages(mut pages: Vec<crate::pixels::Bgra>, rtl: bool) -> crate::pixe
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::test_dir::TempDir;
     use std::io::Write;
 
     /// A vertical column in a spread: the cover alone, then two pages a
@@ -969,7 +970,7 @@ pub(crate) mod tests {
     #[test]
     fn a_book_not_read_for_a_while_is_closed() {
         let d = dir();
-        let (book, mut open) = opened_now(d.path(), "idle.cbz");
+        let (book, mut open) = opened_now(&d, "idle.cbz");
         assert!(held_open(&book));
         drop(take_unused(&mut open, Instant::now() + KEEP_OPEN + Duration::from_secs(1), &[]));
         assert!(!held_open(&book));
@@ -980,7 +981,7 @@ pub(crate) mod tests {
     #[test]
     fn a_book_on_screen_stays_open() {
         let d = dir();
-        let (book, mut open) = opened_now(d.path(), "shown.cbz");
+        let (book, mut open) = opened_now(&d, "shown.cbz");
         drop(take_unused(&mut open, Instant::now() + KEEP_OPEN + Duration::from_secs(1), std::slice::from_ref(&book)));
         assert!(held_open(&book));
     }
@@ -989,7 +990,7 @@ pub(crate) mod tests {
     fn regression_pages_stored_with_backslashes_read() {
         let d = dir();
         // Some Windows packers store the folder in a name with `\`.
-        let book = d.path().join("old.cbz");
+        let book = d.join("old.cbz");
         zip_of(&book, &[("chapter\\01.pgm", b"P5\n1 1\n255\n\x80"), ("chapter\\02.pgm", b"P5\n1 1\n255\n\x40")]);
         let pages = pages(&book).unwrap();
         assert_eq!(pages.len(), 2);
@@ -1010,7 +1011,7 @@ pub(crate) mod tests {
         }
         let mut png = Vec::new();
         img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-        let book = d.path().join("w.cbz");
+        let book = d.join("w.cbz");
         zip_of(&book, &[("p.png", &png)]);
         assert_eq!(read(&book.join("#left/p.png")).unwrap(), png, "the half reads the page");
         let entry = crate::media::entry(book.clone(), || std::fs::metadata(&book).ok()).unwrap();
@@ -1027,7 +1028,7 @@ pub(crate) mod tests {
         let d = dir();
         // A 2 x 1 PPM: red, then green.
         let ppm = b"P6\n2 1\n255\n\xff\x00\x00\x00\xff\x00".to_vec();
-        let book = d.path().join("n.cbz");
+        let book = d.join("n.cbz");
         zip_of(&book, &[("01.ppm", &ppm), ("02.pgm", b"P5\n1 1\n255\n\x80")]);
         assert_eq!(pages(&book).unwrap(), ["01.ppm", "02.pgm"]);
         let entry = crate::media::entry(book.clone(), || std::fs::metadata(&book).ok()).unwrap();
@@ -1078,16 +1079,16 @@ pub(crate) mod tests {
         let exif = crate::orient::tests::exif_jpeg(6, true);
         let mut turned = picture(80, 40, image::ImageFormat::Jpeg);
         turned.splice(2..2, exif[8..exif.len() - 6].iter().copied());
-        let path = dir.path().join("b.cbz");
+        let path = dir.join("b.cbz");
         zip_of(&path, &[("1.jpg", &tall), ("2.png", &wide), ("3.jpg", &turned), ("4.jpg", &tall)]);
         let pages = pages(&path).unwrap();
         assert_eq!(wide_pages(&path, &pages, usize::MAX), (vec![false, true, false, false], None));
         // A PDF's pages from their boxes, nothing drawn.
-        let pdf = dir.path().join("b.pdf");
+        let pdf = dir.join("b.pdf");
         pdf_sized(&pdf, 2, (200, 100));
         assert_eq!(wide_pages(&pdf, &pages_of(&pdf), usize::MAX), (vec![true, true], None));
         // Inside a RAR, read whole.
-        let rar = dir.path().join("b.cbr");
+        let rar = dir.join("b.cbr");
         rar_of(&rar, &[("1.png", &wide), ("2.jpg", &tall)]);
         assert_eq!(wide_pages(&rar, &pages_of(&rar), usize::MAX), (vec![true, false], None));
         // A size past the first 256 KiB (big APP segments before it): the
@@ -1100,10 +1101,10 @@ pub(crate) mod tests {
         }
         assert!(padded.len() > 256 << 10);
         // A PDF inside: its pages' boxes, nothing drawn.
-        let inner = dir.path().join("in.pdf");
+        let inner = dir.join("in.pdf");
         pdf_sized(&inner, 1, (200, 100));
         let inner = std::fs::read(&inner).unwrap();
-        let mixed = dir.path().join("m.cbz");
+        let mixed = dir.join("m.cbz");
         zip_of(&mixed, &[("1.jpg", &padded), ("2.pdf", &inner), ("3.jpg", &tall)]);
         assert_eq!(wide_pages(&mixed, &pages_of(&mixed), usize::MAX), (vec![true, true, false], None));
         // The rest read after the first page: the same; told to stop, none.
@@ -1213,9 +1214,8 @@ pub(crate) mod tests {
 
     /// A solid 7z of `n` pages of `size` bytes, all tall
     /// but the last, which is wide.
-    fn solid_book(name: &str, n: usize, size: usize) -> (std::path::PathBuf, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("rosier-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+    fn solid_book(name: &str, n: usize, size: usize) -> (TempDir, std::path::PathBuf) {
+        let dir = TempDir::new(name);
         let path = dir.join("solid.cb7");
         let pages: Vec<(String, Vec<u8>)> = (0..n)
             .map(|k| {
@@ -1243,7 +1243,7 @@ pub(crate) mod tests {
     #[test]
     fn a_large_solid_7z_opens_on_its_first_pages() {
         use crate::archive::BLOCK_PASSES;
-        let (dir, path) = solid_book("solid-open", 20, 200 << 10);
+        let (_dir, path) = solid_book("solid-open", 20, 200 << 10);
         let list = pages(&path).unwrap();
         assert_eq!(list.len(), 20);
         // Held, as the tests beside this one open other books.
@@ -1256,10 +1256,8 @@ pub(crate) mod tests {
             assert_eq!(BLOCK_PASSES.get(), 1, "all in one go");
         });
         // A small one is read whole when all its sizes are asked for.
-        let (small, path) = solid_book("solid-small", 20, 20 << 10);
+        let (_small, path) = solid_book("solid-small", 20, 20 << 10);
         assert_eq!(wide_pages(&path, &pages(&path).unwrap(), usize::MAX).1, None);
-        std::fs::remove_dir_all(dir).unwrap();
-        std::fs::remove_dir_all(small).unwrap();
     }
 
     /// Reading which pages of a large solid 7z are wide decodes all of it,
@@ -1267,7 +1265,7 @@ pub(crate) mod tests {
     /// 6 s in a 175 MB book.
     #[test]
     fn a_page_of_a_solid_7z_does_not_wait_for_those_after_it() {
-        let (dir, path) = solid_book("solid-waits", 20, 200 << 10);
+        let (_dir, path) = solid_book("solid-waits", 20, 200 << 10);
         let list = pages(&path).unwrap();
         hold(&path, || {
             // The decoder is held after the first page: opening the book
@@ -1284,7 +1282,6 @@ pub(crate) mod tests {
                 assert_eq!(rest.join().unwrap().unwrap().iter().position(|&w| w), Some(19));
             });
         });
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// One too large to keep decoded started over at its first file for
@@ -1292,7 +1289,7 @@ pub(crate) mod tests {
     #[test]
     fn a_solid_7z_too_large_to_keep_is_gone_through_once() {
         use crate::archive::BLOCK_PASSES;
-        let (dir, path) = solid_book("solid-huge", 20, 500 << 10);
+        let (_dir, path) = solid_book("solid-huge", 20, 500 << 10);
         let list = pages(&path).unwrap();
         BLOCK_PASSES.set(0);
         let (wide, unread) = wide_pages(&path, &list, usize::MAX);
@@ -1304,7 +1301,6 @@ pub(crate) mod tests {
         BLOCK_PASSES.set(0);
         assert_eq!(wide_pages_rest(&path, &list, &wide[..1], &|| false), None);
         assert_eq!(BLOCK_PASSES.get(), 0);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A TAR archive holding `files`.
@@ -1387,11 +1383,11 @@ pub(crate) mod tests {
     fn rar_7z_tar_and_pdf_books_give_their_pages() {
         let d = dir();
         let files: &[(&str, &[u8])] = &[("p10.jpg", b"x"), ("p2.jpg", b"y"), ("notes.txt", b"z"), ("sub/p1.png", b"v")];
-        let rar = d.path().join("vol.cbr");
+        let rar = d.join("vol.cbr");
         rar_of(&rar, files);
-        let sz = d.path().join("vol.cb7");
+        let sz = d.join("vol.cb7");
         sevenz_of(&sz, files);
-        let tar = d.path().join("vol.cbt");
+        let tar = d.join("vol.cbt");
         tar_of(&tar, files);
         for p in [&rar, &sz, &tar] {
             assert_eq!(pages(p).unwrap(), ["p2.jpg", "p10.jpg", "sub/p1.png"], "{}", p.display());
@@ -1400,11 +1396,11 @@ pub(crate) mod tests {
             assert!(read(&p.join("missing.jpg")).is_err());
         }
         // A .cbr that is a ZIP inside, as many are: read by what it is.
-        let zip_cbr = d.path().join("zip.cbr");
+        let zip_cbr = d.join("zip.cbr");
         zip_of(&zip_cbr, &[("a.jpg", b"a")]);
         assert_eq!(pages(&zip_cbr).unwrap(), ["a.jpg"]);
         // A PDF's pages are drawn: red, as wide as twice their height.
-        let pdf = d.path().join("doc.pdf");
+        let pdf = d.join("doc.pdf");
         pdf_of(&pdf, 3);
         assert_eq!(pages(&pdf).unwrap(), ["0001.bmp", "0002.bmp", "0003.bmp"]);
         let page = image::load_from_memory(&read(&pdf.join("0002.bmp")).unwrap()).unwrap().to_rgb8();
@@ -1418,7 +1414,7 @@ pub(crate) mod tests {
     #[test]
     fn a_pdf_page_for_a_tile_is_drawn_at_the_tile_size() {
         let dir = dir();
-        let pdf = dir.path().join("comic.pdf");
+        let pdf = dir.join("comic.pdf");
         pdf_sized(&pdf, 1, (100, 150));
         let page = pdf.join("0001.bmp");
         let size = |p: Picture| match p {
@@ -1445,7 +1441,7 @@ pub(crate) mod tests {
     #[test]
     fn a_held_book_is_not_opened_again_when_pushed_out() {
         let dir = dir();
-        let book = dir.path().join("comic.cbz");
+        let book = dir.join("comic.cbz");
         zip_of(&book, &[("1.jpg", b"one"), ("2.jpg", b"two")]);
         let before = OPENS.get();
         let cover = hold(&book, || {
@@ -1464,7 +1460,7 @@ pub(crate) mod tests {
     #[test]
     fn a_panic_inside_hold_lets_the_book_go() {
         let dir = dir();
-        let book = dir.path().join("comic.cbz");
+        let book = dir.join("comic.cbz");
         zip_of(&book, &[("1.jpg", b"one")]);
         let caught = std::panic::catch_unwind(|| hold(&book, || panic!("a decoder broke")));
         assert!(caught.is_err());
@@ -1477,7 +1473,7 @@ pub(crate) mod tests {
     fn a_pdf_page_flipped_in_a_tile_is_drawn_near_its_size() {
         use crate::archive::PDF_PIXELS;
         let dir = dir();
-        let pdf = dir.path().join("comic.pdf");
+        let pdf = dir.join("comic.pdf");
         pdf_sized(&pdf, 2, (300, 450));
         let book = crate::library::tests::entry(1, pdf.to_str().unwrap(), crate::media::Kind::Book, 0, 0);
         let page = page_entry(&book, "0002.bmp");
@@ -1500,7 +1496,7 @@ pub(crate) mod tests {
     #[test]
     fn pages_named_from_the_root_or_a_drive_stay_in_the_book() {
         let dir = dir();
-        let book = dir.path().join("comic.cbz");
+        let book = dir.join("comic.cbz");
         zip_of(
             &book,
             &[("/p1.jpg", b"one"), ("C:/x/p2.jpg", b"two"), ("a\\b/p3.jpg", b"three"), ("../up.jpg", b"out")],
@@ -1519,7 +1515,7 @@ pub(crate) mod tests {
     #[test]
     fn pages_of_other_picture_extensions_are_listed() {
         let dir = dir();
-        let book = dir.path().join("comic.cbz");
+        let book = dir.join("comic.cbz");
         zip_of(&book, &[("1.jpg", b"a"), ("2.tiff", b"b"), ("3.jpe", b"c"), ("4.jfif", b"d"), ("notes.txt", b"e")]);
         assert_eq!(pages(&book).unwrap(), ["1.jpg", "2.tiff", "3.jpe", "4.jfif"]);
     }
@@ -1528,11 +1524,11 @@ pub(crate) mod tests {
     fn pdf_viewer_and_cover_match_the_bmp_without_writing_it() {
         use crate::{archive::BMP_WRITES, media::Kind, thumb};
         let dir = dir();
-        let pdf = dir.path().join("comic.pdf");
+        let pdf = dir.join("comic.pdf");
         pdf_of(&pdf, 2);
         let book = crate::library::tests::entry(1, pdf.to_str().unwrap(), Kind::Book, 0, 0);
         let page = page_entry(&book, "0002.bmp");
-        let bmp = dir.path().join("reference.bmp");
+        let bmp = dir.join("reference.bmp");
         std::fs::write(&bmp, read(&page.path).unwrap()).unwrap();
         let reference = crate::library::tests::entry(2, bmp.to_str().unwrap(), Kind::Image, 0, 0);
         let expected = thumb::decode_first(&reference, 317).unwrap();
@@ -1558,39 +1554,39 @@ pub(crate) mod tests {
         // Readers look for "%PDF" in the first 1024 bytes; some writers put
         // a line or a mail header first.
         let d = dir();
-        let clean = d.path().join("clean.pdf");
+        let clean = d.join("clean.pdf");
         pdf_of(&clean, 2);
         let mut data = b"Some junk before the header\n\n".to_vec();
         data.extend(std::fs::read(&clean).unwrap());
-        let pdf = d.path().join("junk.pdf");
+        let pdf = d.join("junk.pdf");
         std::fs::write(&pdf, &data).unwrap();
         assert_eq!(pages(&pdf).unwrap(), ["0001.bmp", "0002.bmp"]);
         assert!(image::load_from_memory(&read(&pdf.join("0001.bmp")).unwrap()).is_ok());
         // Starting at byte 1023, the last it may start at, it still is.
         let mut edge = vec![b' '; 1023];
         edge.extend(std::fs::read(&clean).unwrap());
-        let edge_pdf = d.path().join("edge.pdf");
+        let edge_pdf = d.join("edge.pdf");
         std::fs::write(&edge_pdf, &edge).unwrap();
         assert_eq!(pages(&edge_pdf).unwrap().len(), 2);
         // Past 1024 bytes it is not taken for a PDF.
         let mut far = vec![b' '; 1100];
         far.extend(std::fs::read(&clean).unwrap());
-        let far_pdf = d.path().join("far.pdf");
+        let far_pdf = d.join("far.pdf");
         std::fs::write(&far_pdf, &far).unwrap();
         assert!(pages(&far_pdf).is_err());
         // A ZIP whose first file is a PDF stays a ZIP.
-        let zip = d.path().join("pdfs.cbz");
+        let zip = d.join("pdfs.cbz");
         zip_of(&zip, &[("a.pdf", &std::fs::read(&clean).unwrap()), ("b.jpg", b"b")]);
         assert_eq!(pages(&zip).unwrap(), ["a.pdf/0001.bmp", "a.pdf/0002.bmp", "b.jpg"]);
         // So does a TAR, though its first file starts at byte 512.
-        let tar = d.path().join("pdfs.cbt");
+        let tar = d.join("pdfs.cbt");
         tar_of(&tar, &[("a.pdf", &std::fs::read(&clean).unwrap()), ("b.jpg", b"b")]);
         assert_eq!(pages(&tar).unwrap(), ["a.pdf/0001.bmp", "a.pdf/0002.bmp", "b.jpg"]);
         // "ustar" at byte 257 that is not a TAR's whole mark: still a PDF.
         let mut custard = vec![b' '; 256];
         custard.extend_from_slice(b"custard\n");
         custard.extend(std::fs::read(&clean).unwrap());
-        let custard_pdf = d.path().join("custard.pdf");
+        let custard_pdf = d.join("custard.pdf");
         std::fs::write(&custard_pdf, &custard).unwrap();
         assert_eq!(pages(&custard_pdf).unwrap().len(), 2);
     }
@@ -1603,7 +1599,7 @@ pub(crate) mod tests {
     #[test]
     fn tar_pages_read_by_their_cleaned_names() {
         let d = dir();
-        let cbt = d.path().join("names.cbt");
+        let cbt = d.join("names.cbt");
         tar_raw(
             &cbt,
             &[
@@ -1640,7 +1636,7 @@ pub(crate) mod tests {
     #[test]
     fn archives_from_other_packers_read_every_page() {
         let d = dir();
-        let rar = d.path().join("old.cbr");
+        let rar = d.join("old.cbr");
         let mut b = rars::Builder::new(rars::ArchiveVersion::Rar29);
         // 第01話_表紙.jpg and 第01話_本文.jpg in Shift JIS ("表" ends in the
         // byte of "\\").
@@ -1653,12 +1649,12 @@ pub(crate) mod tests {
         assert_eq!(read(&rar.join("第01話_本文.jpg")).unwrap(), b"text");
         assert_eq!(read(&rar.join("第01話_表紙.jpg")).unwrap(), b"cover");
 
-        let sz = d.path().join("win.cb7");
+        let sz = d.join("win.cb7");
         sevenz_of(&sz, &[("Chapter 1\\001.jpg", b"page")]);
         assert_eq!(pages(&sz).unwrap(), ["Chapter 1/001.jpg"]);
         assert_eq!(read(&sz.join("Chapter 1/001.jpg")).unwrap(), b"page");
 
-        let deflate = d.path().join("deflate.cb7");
+        let deflate = d.join("deflate.cb7");
         let mut w = sevenz_rust2::ArchiveWriter::create(&deflate).unwrap();
         w.set_content_methods(vec![sevenz_rust2::EncoderMethod::DEFLATE.into()]);
         w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("p1.jpg"), Some(&b"deflated"[..])).unwrap();
@@ -1668,13 +1664,13 @@ pub(crate) mod tests {
         // A name longer than the 100 bytes of a TAR header comes in an
         // entry of its own before the file.
         let long = format!("{}/p1.jpg", "chapter-".repeat(15));
-        let cbt = d.path().join("long.cbt");
+        let cbt = d.join("long.cbt");
         tar_of(&cbt, &[(long.as_str(), b"long")]);
         assert_eq!(pages(&cbt).unwrap(), [long.as_str()]);
         assert_eq!(read(&cbt.join(&long)).unwrap(), b"long");
         // bsdtar and Python's tarfile put it in a PAX record instead.
         let pax_name = format!("第01話/{}.jpg", "とても長いファイル名".repeat(4));
-        let pax = d.path().join("pax.cbt");
+        let pax = d.join("pax.cbt");
         tar_raw(&pax, &[(pax_name.as_bytes(), b"pax")]);
         assert_eq!(pages(&pax).unwrap(), [pax_name.as_str()]);
         assert_eq!(read(&pax.join(&pax_name)).unwrap(), b"pax");
@@ -1684,7 +1680,7 @@ pub(crate) mod tests {
     #[test]
     fn a_long_pdf_strip_is_drawn_wide_enough() {
         let d = dir();
-        let pdf = d.path().join("strip.pdf");
+        let pdf = d.join("strip.pdf");
         pdf_sized(&pdf, 1, (100, 1500));
         let page = image::load_from_memory(&read(&pdf.join("0001.bmp")).unwrap()).unwrap();
         assert!(page.width() >= 800, "{} px wide", page.width());
@@ -1696,14 +1692,14 @@ pub(crate) mod tests {
     fn a_book_inside_a_book_adds_its_pages() {
         let d = dir();
         let vol = |name: &str, pages: &[(&str, &[u8])]| {
-            let p = d.path().join(name);
+            let p = d.join(name);
             zip_of(&p, pages);
             std::fs::read(&p).unwrap()
         };
         let v1 = vol("v1.cbz", &[("p2.jpg", b"1b"), ("p1.jpg", b"1a")]);
         let v10 = vol("v10.cbz", &[("p1.jpg", b"10a")]);
         let empty = vol("notes.zip", &[("a.txt", b"z")]);
-        let outer = d.path().join("set.cbr");
+        let outer = d.join("set.cbr");
         rar_of(
             &outer,
             &[("v10.cbz", &v10), ("cover.jpg", b"c"), ("v1.cbz", &v1), ("notes.zip", &empty), ("readme.txt", b"r")],
@@ -1723,18 +1719,18 @@ pub(crate) mod tests {
     fn books_inside_a_book_are_read_only_when_they_must_be() {
         let d = dir();
         let vol = |k: u8| {
-            let p = d.path().join("v.cbz");
+            let p = d.join("v.cbz");
             zip_of(&p, &[("p1.jpg", &[k, 1]), ("p2.jpg", &[k, 2])]);
             std::fs::read(&p).unwrap()
         };
         let (v1, v2, v3) = (vol(1), vol(2), vol(3));
         let files: [(&str, &[u8]); 4] = [("v3.cbz", &v3), ("v1.cbz", &v1), ("note.txt", b"n"), ("v2.cbz", &v2)];
-        let (zip, tar, rar) = (d.path().join("set.zip"), d.path().join("set.tar"), d.path().join("set.cbr"));
+        let (zip, tar, rar) = (d.join("set.zip"), d.join("set.tar"), d.join("set.cbr"));
         zip_of(&zip, &files);
         tar_of(&tar, &files);
         rar_of(&rar, &files);
         // One with something before it, as a self-extracting ZIP has.
-        let sfx = d.path().join("sfx.zip");
+        let sfx = d.join("sfx.zip");
         std::fs::write(&sfx, [vec![7u8; 1000], std::fs::read(&zip).unwrap()].concat()).unwrap();
         for (path, reads) in [(&zip, 0), (&tar, 0), (&sfx, 0), (&rar, 1)] {
             hold(path, || {
@@ -1748,7 +1744,7 @@ pub(crate) mod tests {
             });
         }
         // A volume without pictures is passed over for the cover too.
-        let text = d.path().join("text.zip");
+        let text = d.join("text.zip");
         zip_of(&text, &[("a.txt", b"t")]);
         let text = std::fs::read(&text).unwrap();
         zip_of(&zip, &[("v0.zip", &text), ("v1.cbz", &v1)]);
@@ -1773,7 +1769,7 @@ pub(crate) mod tests {
         sevenz_of(&out.join("comic.cb7"), &[("p1.jpg", &p3), ("p2.jpg", &p4), ("p3.jpg", &p5)]);
         let d = dir();
         let vol = |name: &str, a: usize, b: usize| {
-            let p = d.path().join(name);
+            let p = d.join(name);
             zip_of(&p, &[("p1.jpg", &pic(a)), ("p2.jpg", &pic(b))]);
             std::fs::read(&p).unwrap()
         };
@@ -1830,7 +1826,7 @@ pub(crate) mod tests {
         assert_eq!(upright_size(b"\xff\x0a"), None);
         assert_eq!(upright_size(b"\0\0\0\x18ftypavif"), None);
         let d = dir();
-        let path = d.path().join("b.cbz");
+        let path = d.join("b.cbz");
         let wide = std::fs::read(fixtures.join("heif/sofa_grid1x5_420.avif")).unwrap();
         zip_of(&path, &[("1.png", &png_of((20, 30))), ("2.avif", &wide), ("3.png", &png_of((20, 30)))]);
         assert_eq!(wide_pages(&path, &pages(&path).unwrap(), usize::MAX).0, [false, true, false]);
@@ -1845,14 +1841,14 @@ pub(crate) mod tests {
             [("a/ComicInfo.xml", &inner), ("__MACOSX/._ComicInfo.xml", b"x"), ("comicinfo.xml", &own), ("p.jpg", b"p")];
         for (name, write) in [("b.cbz", zip_of as fn(&Path, &[(&str, &[u8])])), ("b.cbr", rar_of), ("b.cb7", sevenz_of)]
         {
-            let path = d.path().join(name);
+            let path = d.join(name);
             write(&path, &files);
             assert_eq!(comic_info(&path, Some("p.jpg")).unwrap().title.as_deref(), Some("the book"), "{name}");
         }
-        let without = d.path().join("without.cbz");
+        let without = d.join("without.cbz");
         zip_of(&without, &[("p.jpg", b"p")]);
         assert_eq!(comic_info(&without, None), None);
-        assert_eq!(comic_info(&d.path().join("gone.cbz"), None), None);
+        assert_eq!(comic_info(&d.join("gone.cbz"), None), None);
     }
 
     /// A large solid 7z shows its first page before all of it is unpacked.
@@ -1862,7 +1858,7 @@ pub(crate) mod tests {
     fn a_large_solid_7z_opens_without_its_comic_info() {
         let d = dir();
         let made = |name: &str, n: usize, size: usize| {
-            let path = d.path().join(name);
+            let path = d.join(name);
             let mut files: Vec<(String, Vec<u8>)> =
                 (0..n).map(|k| (format!("{k:02}.jpg"), vec![k as u8; size])).collect();
             files.push(("ComicInfo.xml".into(), b"<ComicInfo><Title>t</Title></ComicInfo>".to_vec()));
@@ -1880,34 +1876,14 @@ pub(crate) mod tests {
         assert_eq!(comic_info(&made("huge.cb7", 20, 500 << 10), None), None);
     }
 
-    /// A fresh folder for one test, removed when dropped.
-    struct Dir(std::path::PathBuf);
-    impl Dir {
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    fn dir() -> Dir {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static N: AtomicU32 = AtomicU32::new(0);
-        let p = std::env::temp_dir().join(format!(
-            "rosier-book-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&p).unwrap();
-        Dir(p)
+    fn dir() -> TempDir {
+        TempDir::new("book")
     }
 
     #[test]
     fn a_poisoned_archive_is_reopened_before_the_next_read() {
         let d = dir();
-        let path = d.path().join("poisoned.cbz");
+        let path = d.join("poisoned.cbz");
         zip_of(&path, &[("page.jpg", b"page")]);
         let archive = open(&path, None).unwrap();
         let result = crate::decoder::guard::<()>(&path, || {
@@ -1924,7 +1900,7 @@ pub(crate) mod tests {
     #[test]
     fn archive_pages_come_in_natural_order_without_other_files() {
         let d = dir();
-        let p = d.path().join("vol1.cbz");
+        let p = d.join("vol1.cbz");
         zip_of(
             &p,
             &[
@@ -1943,7 +1919,7 @@ pub(crate) mod tests {
         zip_of(&p, &[("only.jpg", b"new one")]);
         assert_eq!(pages(&p).unwrap(), ["only.jpg"]);
         assert_eq!(read_page(&p, "only.jpg", PageSize::Viewer).unwrap().into_bytes(), b"new one");
-        let empty = d.path().join("text.zip");
+        let empty = d.join("text.zip");
         zip_of(&empty, &[("a.txt", b"z")]);
         assert!(pages(&empty).is_err());
     }
@@ -1952,11 +1928,11 @@ pub(crate) mod tests {
     #[test]
     fn an_epub_inside_an_archive_follows_its_spine() {
         let d = dir();
-        let epub = d.path().join("v1.epub");
+        let epub = d.join("v1.epub");
         let opf = br#"<package><manifest><item id="a" href="a.jpg" media-type="image/jpeg"/><item id="b" href="b.jpg" media-type="image/jpeg"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>"#;
         let container = br#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#;
         zip_of(&epub, &[("META-INF/container.xml", container), ("c.opf", opf), ("a.jpg", b"A"), ("b.jpg", b"B")]);
-        let p = d.path().join("set.cbz");
+        let p = d.join("set.cbz");
         zip_of(&p, &[("0.jpg", b"0"), ("v1.epub", &std::fs::read(&epub).unwrap())]);
         let names = pages(&p).unwrap();
         assert_eq!(names, ["0.jpg", "v1.epub/b.jpg", "v1.epub/a.jpg"]);
@@ -1968,7 +1944,7 @@ pub(crate) mod tests {
     #[test]
     fn epub_pages_follow_the_spine() {
         let d = dir();
-        let p = d.path().join("manga.epub");
+        let p = d.join("manga.epub");
         let opf = r#"<package><manifest>
             <item id="p1" href="xhtml/p1.xhtml" media-type="application/xhtml+xml"/>
             <item id="p2" href="xhtml/p2.xhtml" media-type="application/xhtml+xml"/>
@@ -1995,7 +1971,7 @@ pub(crate) mod tests {
         );
         assert_eq!(pages(&p).unwrap(), ["OEBPS/img/cover.jpg", "OEBPS/img/b.jpg", "OEBPS/img/a.jpg"]);
         // A text EPUB has no picture pages.
-        let text = d.path().join("novel.epub");
+        let text = d.join("novel.epub");
         zip_of(
             &text,
             &[
@@ -2083,8 +2059,7 @@ pub(crate) mod tests {
     /// (十, 表, ソ): such pages went missing.
     #[test]
     fn a_zip_with_names_in_an_old_code_page_has_all_its_pages() {
-        let dir = std::env::temp_dir().join(format!("rosier-zip-names-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new("zip-names");
         let path = dir.join("book.cbz");
         let japanese = ["漫画\\表紙.jpg", "漫画\\第十話.jpg", "漫画\\十.jpg", "漫画\\ソ.jpg", "漫画\\予告編.jpg"];
         let chinese = ["漫画/封面.jpg", "漫画/第一话.jpg", "漫画/第二话 我们的城市.jpg"];
@@ -2104,6 +2079,5 @@ pub(crate) mod tests {
         // One that is no such text reads as it did, as the DOS code page.
         zip_of_raw(&path, &[(b"caf\x82.jpg", b"1")]);
         assert_eq!(Archive::open(&path).unwrap().names(), ["café.jpg"]);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

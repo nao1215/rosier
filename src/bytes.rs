@@ -93,7 +93,8 @@ mod tests {
     /// and reads only the blocks asked for.
     #[test]
     fn a_file_reads_as_memory_does() {
-        let path = std::env::temp_dir().join(format!("rosier-blocks-{}", std::process::id()));
+        let temp = crate::test_dir::TempDir::new("blocks");
+        let path = temp.join("file");
         let data: Vec<u8> = (0..5 * BLOCK + 10).map(|i| (i * 7 % 251) as u8).collect();
         std::fs::write(&path, &data).unwrap();
         let file = Blocks::open(&path).unwrap();
@@ -104,6 +105,5 @@ mod tests {
         assert_eq!(file.range(BLOCK - 3..2 * BLOCK + 3).as_deref(), Some(&data[BLOCK - 3..2 * BLOCK + 3]));
         assert_eq!(file.range(0..data.len() + 1), None);
         assert_eq!(file.range(0..usize::MAX), None);
-        std::fs::remove_file(&path).unwrap();
     }
 }
