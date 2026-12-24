@@ -8124,6 +8124,36 @@ fn a_rescan_keeps_the_full_size_picture(cx: &mut TestAppContext) {
     assert_eq!(full(&mut h), Some((moved, pixels)), "the one there is kept");
 }
 
+/// The last file of a pane goes while its full-size picture is decoded: the
+/// empty pane does not wait for it for good.
+#[gpui::test]
+fn a_pane_emptied_during_a_full_size_decode_is_done(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let path = src.join("alone/zoomed.png");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    image::RgbImage::from_pixel(9000, 100, image::Rgb([9, 90, 200])).save(&path).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    let (tx, rx) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.set_scope(Scope::Folder(path.parent().unwrap().to_path_buf()), cx);
+        r.test_gates.insert("full_res", rx);
+        r.play_in_pane(1, i, cx);
+        r.panes[1].items = vec![i];
+    });
+    assert!(h.wait_frame(1));
+    h.update(|r, cx| r.toggle_actual_size(1, cx));
+    assert_eq!(h.read(|r| r.panes[1].full_res_loading), Some(i));
+    std::fs::remove_file(&path).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&path).is_none().then_some(())).is_some());
+    tx.close();
+    h.settle();
+    assert_eq!(h.read(|r| r.panes.get(1).and_then(|p| p.full_res_loading)), None);
+}
+
 /// A folder dropped in private mode stays listed after the mode, but its
 /// thumbnails stay off the disk then too: it is forgotten at the end.
 #[gpui::test]
@@ -8162,6 +8192,11 @@ fn a_private_folder_leaves_no_thumbnails_after_the_mode(cx: &mut TestAppContext)
     });
     let side = h.read(|r| r.thumbs.side());
     assert!(crate::thumb::cached(&own.unwrap(), side).is_some());
+    // The folder around it added for good takes it in.
+    let around = dir.parent().unwrap().to_path_buf();
+    assert!(h.read(|r| r.in_private_source(&entry.path)));
+    h.update(|r, cx| r.folders_picked(vec![around], cx));
+    assert!(!h.read(|r| r.in_private_source(&entry.path)), "the library's own now");
 }
 
 #[gpui::test]

@@ -547,6 +547,8 @@ impl Rosier {
                 p.video = None;
                 p.source = None;
                 p.shown = None;
+                p.full_res = None;
+                p.full_res_loading = None;
                 drop_images(gone, cx);
                 continue;
             }

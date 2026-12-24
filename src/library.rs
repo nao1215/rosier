@@ -854,7 +854,7 @@ impl Library {
     /// Where the file `e` is now, for what was read from it meanwhile. None
     /// when it is gone or was written over.
     pub fn unchanged(&self, e: &Entry) -> Option<usize> {
-        self.find(&e.path).filter(|&i| self.entries[i].same_version(e))
+        self.find(&e.path).or_else(|| self.case_renamed(e)).filter(|&i| self.entries[i].same_version(e))
     }
 
     /// As `unchanged`, for what is kept by id: the file still has the one it
@@ -870,10 +870,16 @@ impl Library {
     pub fn moved(&self, old: &[Entry], i: usize) -> Option<usize> {
         let was = old.get(i)?;
         let same_id = self.find_id(was.id);
-        same_id.filter(|&k| self.entries[k].path == was.path).or_else(|| self.find(&was.path)).or_else(|| {
-            let fold = |p: &Path| p.to_string_lossy().to_lowercase();
-            same_id.filter(|&k| fold(&self.entries[k].path) == fold(&was.path))
-        })
+        same_id
+            .filter(|&k| self.entries[k].path == was.path)
+            .or_else(|| self.find(&was.path))
+            .or_else(|| self.case_renamed(was))
+    }
+
+    /// Where `was` is if its name changed in case only, which keeps its id.
+    fn case_renamed(&self, was: &Entry) -> Option<usize> {
+        let fold = |p: &Path| p.to_string_lossy().to_lowercase();
+        self.find_id(was.id).filter(|&k| fold(&self.entries[k].path) == fold(&was.path))
     }
 
     /// Index of the entry with item id `id`, if it is in the library.
@@ -1640,6 +1646,7 @@ pub(crate) mod tests {
         lib.replace(sources.clone(), Index::build(&sources, now), vec![], vec![]);
         assert_eq!(lib.moved(&old, 0), Some(1));
         assert_eq!(lib.moved(&old, 1), None);
+        assert_eq!((lib.unchanged(&old[0]), lib.unchanged(&old[1])), (Some(1), None));
     }
 
     /// Sorting reads each file's date once, and only of what the search
