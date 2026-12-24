@@ -609,8 +609,7 @@ impl Render for SearchInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus.is_focused(window);
         let empty = self.content.is_empty();
-        div()
-            .id("search")
+        crate::ui::identified("search")
             .track_focus(&self.focus)
             .flex()
             .flex_row()
