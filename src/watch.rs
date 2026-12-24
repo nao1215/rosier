@@ -382,10 +382,6 @@ fn gather(
 mod tests {
     use super::*;
 
-    /// How long the system may take to report a change. A busy macOS runner
-    /// took more than 5 s.
-    const EVENT_WAIT: Duration = Duration::from_secs(30);
-
     #[test]
     fn a_burst_of_events_asks_for_one_rescan() {
         let (ev_tx, ev_rx) = mpsc::channel();
@@ -562,7 +558,7 @@ mod tests {
         assert!(w.ready().recv_blocking().is_err());
         use crate::folder_colors::{Change, Color, change};
         change(&dir.join("t.db"), &dir.join("Series"), Change::Put(Color::Red))().unwrap();
-        let deadline = Instant::now() + EVENT_WAIT;
+        let deadline = Instant::now() + Duration::from_secs(5);
         let paths = loop {
             if let Ok(Changed::Paths(paths)) = tagged.try_recv() {
                 break paths;
@@ -582,7 +578,7 @@ mod tests {
         let (w, rx, _tagged) = Watch::start(vec![dir.clone()], Vec::new());
         assert!(w.ready().recv_blocking().is_err(), "ready closes once registered");
         std::fs::write(dir.join("new.jpg"), b"x").unwrap();
-        let deadline = Instant::now() + EVENT_WAIT;
+        let deadline = Instant::now() + Duration::from_secs(5);
         while rx.try_recv().is_err() {
             assert!(Instant::now() < deadline, "no change reported");
             std::thread::sleep(Duration::from_millis(20));

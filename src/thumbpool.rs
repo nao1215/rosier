@@ -82,6 +82,8 @@ struct State {
     wanted: HashMap<(usize, u32, u64), usize>,
     /// Keys a worker is working on, so they are not started twice.
     running: HashSet<(usize, u32, u64)>,
+    /// The pool is gone, and its workers go too.
+    closed: bool,
 }
 
 struct Shared {
@@ -142,6 +144,16 @@ impl Pool {
     }
 }
 
+/// Its workers end with it. Each UI test starts a pool, and with the workers
+/// left waiting the test run had 1,700 threads, more than macOS allows.
+impl Drop for Pool {
+    fn drop(&mut self) {
+        self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).closed = true;
+        self.shared.light_cv.notify_all();
+        self.shared.heavy_cv.notify_all();
+    }
+}
+
 /// How long a worker waits with nothing to do before it gives back the
 /// memory it freed. mimalloc returns a thread's free pages to the system
 /// only when that thread allocates again, and an idle worker never does.
@@ -150,18 +162,22 @@ impl Pool {
 /// rosier and its video helper went from 361 MB to 334 MB.
 const IDLE_COLLECT: std::time::Duration = std::time::Duration::from_secs(2);
 
-fn next(shared: &Shared, heavy: bool) -> Job {
+/// The next job for a worker, once there is one. None when the pool is gone.
+fn next(shared: &Shared, heavy: bool) -> Option<Job> {
     let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
     let mut collected = false;
     // From the first time there was nothing to do, so a worker woken now and
     // then for work that is not its own still collects.
     let mut idle_since: Option<std::time::Instant> = None;
     loop {
+        if st.closed {
+            return None;
+        }
         let job = if heavy { st.heavy.pop_front() } else { st.light.pop_front() };
         match job {
             Some(j) if st.wanted.contains_key(&j.key()) && !st.running.contains(&j.key()) => {
                 st.running.insert(j.key());
-                return j;
+                return Some(j);
             }
             Some(_) => continue,
             None => {
@@ -231,8 +247,7 @@ fn serial() -> bool {
 }
 
 fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
-    loop {
-        let job = next(shared, heavy);
+    while let Some(job) = next(shared, heavy) {
         let key = job.key();
         let done = |image: Option<Bgra>| Done { i: job.i, side: job.side, epoch: job.epoch, image };
         if !heavy {
@@ -291,6 +306,18 @@ mod tests {
         assert_eq!(light.iter().map(|j| j.i).collect::<Vec<_>>(), vec![0, 1, 3, 5]);
         // A new size of the same picture is other work.
         assert_eq!(not_waiting(vec![Job { side: 512, ..job(2) }], &heavy).len(), 1);
+    }
+
+    /// Each worker holds a sender: the results end when the last one is gone.
+    #[test]
+    fn the_workers_end_with_the_pool() {
+        let (pool, rx) = Pool::start(3);
+        drop(pool);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !rx.is_closed() {
+            assert!(std::time::Instant::now() < deadline, "a worker still waits");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     fn order(heavy: &VecDeque<Job>) -> Vec<usize> {
