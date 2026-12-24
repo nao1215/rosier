@@ -129,8 +129,7 @@ impl Rosier {
     /// the shown file n stars, clicking its own rating again takes it away.
     pub(crate) fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Self>) -> AnyElement {
         let open = self.stars_open == Some(ix);
-        let row = div()
-            .id(SharedString::from(format!("stars-{ix}")))
+        let row = crate::ui::identified(SharedString::from(format!("stars-{ix}")))
             .occlude()
             .flex_none()
             .flex()

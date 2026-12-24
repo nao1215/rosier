@@ -7,11 +7,11 @@ use super::*;
 use crate::ui::{drawn_bounds, floating};
 
 /// The middle of the button or row called `name`.
-fn middle(name: &str) -> Point<Pixels> {
+pub(super) fn middle(name: &str) -> Point<Pixels> {
     drawn_bounds(name).unwrap_or_else(|| panic!("{name} is not on screen")).center()
 }
 
-fn click(h: &mut Harness, name: &str) {
+pub(super) fn click(h: &mut Harness, name: &str) {
     let at = middle(name);
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     h.cx.simulate_click(at, Modifiers::none());
@@ -32,7 +32,7 @@ fn drag(h: &mut Harness, from: Point<Pixels>, to: &[Point<Pixels>]) {
 }
 
 /// The pointer moved over pane `ix`, which brings up its bars.
-fn over_pane(h: &mut Harness, ix: usize) {
+pub(super) fn over_pane(h: &mut Harness, ix: usize) {
     let ((x, y, w, ph), top) = h.read(|r| (r.panes[ix].rect, r.titlebar_h));
     for dx in [0.0, 4.0] {
         let at = point(px(x + w / 2.0 + dx), px(top + y + ph / 2.0));

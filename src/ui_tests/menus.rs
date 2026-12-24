@@ -1,0 +1,203 @@
+//! The menus and small buttons over the viewer, used with the mouse.
+
+use super::pointer::{click, middle, over_pane};
+use super::*;
+use crate::book::Layout;
+use crate::ui::drawn_bounds;
+
+/// Pane 0 with its comic of six pages, and its bars up.
+fn over_the_comic(cx: &mut TestAppContext) -> Harness {
+    let mut h = a_comic_and_a_picture(cx);
+    h.cx.simulate_resize(gpui::size(px(1600.0), px(900.0)));
+    h.update(|r, _| r.set_focus(0));
+    over_pane(&mut h, 0);
+    h
+}
+
+/// The row `name` of pane 0's book menu, clicked.
+fn in_book_menu(h: &mut Harness, name: &str) {
+    h.update(|r, cx| {
+        r.pane_menu = Some((0, PaneMenu::Book));
+        cx.notify();
+    });
+    h.settle();
+    click(h, name);
+    assert!(h.read(|r| r.pane_menu.is_none()), "{name} closes the menu");
+}
+
+/// The rows of the book menu say how the pages lie, and only that: the book
+/// stays at the page on screen, and the other pane as it is.
+#[gpui::test]
+fn the_book_menu_sets_the_direction_and_the_pairs(cx: &mut TestAppContext) {
+    let mut h = over_the_comic(cx);
+    let other = h.read(|r| r.panes[1].layout);
+    let start = h.read(|r| r.panes[0].layout).expect("a book has a layout");
+    assert_eq!((start.spread, start.rtl, start.cover), (true, true, true));
+    let pages = |h: &mut Harness| h.read(|r| r.book_view(0).map(|(pages, rtl)| (pages.len(), rtl)));
+
+    in_book_menu(&mut h, "book.ltr-0");
+    assert_eq!(h.read(|r| r.panes[0].layout), Some(Layout { rtl: false, ..start }));
+    assert!(h.wait_frame(0));
+    h.keys("right");
+    assert_eq!((h.read(|r| r.panes[0].page), pages(&mut h)), (1, Some((2, false))), "right goes on");
+
+    in_book_menu(&mut h, "book.rtl-0");
+    assert_eq!(h.read(|r| (r.panes[0].page, r.reads_rtl(0))), (1, true));
+    h.keys("right");
+    assert_eq!(h.read(|r| r.panes[0].page), 0, "right goes back");
+
+    // Two pages from the first on, then its cover alone again.
+    in_book_menu(&mut h, "book.spread-0");
+    assert_eq!((h.read(|r| r.panes[0].page), pages(&mut h)), (0, Some((2, true))));
+    in_book_menu(&mut h, "book.comic-0");
+    assert_eq!((h.read(|r| r.panes[0].page), pages(&mut h)), (0, Some((1, true))));
+    in_book_menu(&mut h, "book.single-0");
+    h.keys("left");
+    assert_eq!((h.read(|r| r.panes[0].page), pages(&mut h)), (1, Some((1, true))));
+    assert_eq!(h.read(|r| r.panes[1].layout), other);
+}
+
+/// A folder read as pages goes back to one picture at a time.
+#[gpui::test]
+fn the_book_menu_turns_the_pages_of_a_folder_off(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    over_pane(&mut h, 0);
+    in_book_menu(&mut h, "book.spread-0");
+    assert!(h.read(|r| r.panes[0].layout.is_some_and(|l| l.spread && !l.cover)));
+    in_book_menu(&mut h, "book.off-0");
+    assert_eq!(h.read(|r| r.panes[0].layout), None);
+}
+
+/// The × of a bookmark takes it away and turns no page; the row itself goes
+/// to its page.
+#[gpui::test]
+fn a_bookmarks_cross_takes_it_away_and_stays_on_the_page(cx: &mut TestAppContext) {
+    let mut h = over_the_comic(cx);
+    for _ in 0..2 {
+        h.keys("left");
+        assert!(h.wait_frame(0), "D marks no page before it shows");
+        h.keys("d");
+    }
+    let marks = |h: &mut Harness| h.read(|r| r.book_bookmarks(0).map(|m| m.iter().copied().collect::<Vec<_>>()));
+    assert_eq!((h.read(|r| r.panes[0].page), marks(&mut h)), (3, Some(vec![1, 3])));
+    h.update(|r, cx| {
+        r.pane_menu = Some((0, PaneMenu::Book));
+        cx.notify();
+    });
+    h.settle();
+    click(&mut h, "bookmark-remove-0-1");
+    assert_eq!((h.read(|r| r.panes[0].page), marks(&mut h)), (3, Some(vec![3])));
+    assert!(h.read(|r| r.pane_menu.is_some()), "the menu stays, for the next one");
+}
+
+/// The star of the rating a file has takes the rating away.
+#[gpui::test]
+fn the_star_clicked_again_takes_the_rating_away(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let i = h.read(|r| r.panes[0].current().unwrap());
+    for (star, want) in [(4, 4), (2, 2), (2, 0)] {
+        over_pane(&mut h, 0);
+        h.cx.simulate_mouse_move(middle("stars-0"), None, Modifiers::none());
+        h.settle();
+        assert_eq!(h.read(|r| r.stars_open), Some(0), "it opens under the pointer");
+        // The row opens over a few frames, and the stars it cuts off take no
+        // click.
+        let whole = || drawn_bounds("stars-0").is_some_and(|row| row.contains(&middle("star-0-5")));
+        for _ in 0..100 {
+            if whole() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            h.update(|_, cx| cx.notify());
+            h.settle();
+        }
+        click(&mut h, &format!("star-0-{star}"));
+        assert_eq!(h.read(|r| r.lib.rating(i)), want);
+    }
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(i), "nothing else was pressed");
+}
+
+/// The copy buttons take the whole of a prompt, of which the panel shows a
+/// few lines.
+#[gpui::test]
+fn the_copy_buttons_take_the_whole_prompt(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/ai");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("long.png");
+    let (prompt, negative) = (["a lighthouse at dusk"; 60].join(", "), ["blurry"; 80].join(", "));
+    {
+        let mut enc = png::Encoder::new(std::fs::File::create(&path).unwrap(), 8, 8);
+        enc.set_color(png::ColorType::Rgb);
+        enc.add_text_chunk("parameters".into(), format!("{prompt}\nNegative prompt: {negative}\nSteps: 15")).unwrap();
+        enc.write_header().unwrap().write_image_data(&[90; 8 * 8 * 3]).unwrap();
+    }
+    let path = path.canonicalize().unwrap();
+    h.cx.simulate_resize(gpui::size(px(1600.0), px(1200.0)));
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.keys("i");
+    let read =
+        h.wait_for(|r| r.panes[0].info.as_ref().filter(|(at, info)| *at == i && info.generation.is_some()).map(drop));
+    assert!(read.is_some());
+    h.settle();
+    for (button, want) in [("info.prompt-copy-0", &prompt), ("info.negative-copy-0", &negative)] {
+        click(&mut h, button);
+        assert_eq!(h.cx.read_from_clipboard().and_then(|c| c.text()).as_ref(), Some(want));
+    }
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(i));
+}
+
+/// The layouts picked by mouse, and the row under them that keeps the panes'
+/// settings the same.
+#[gpui::test]
+fn the_layout_menu_sets_the_panes(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let first = h.read(|r| r.panes[0].current());
+    for (row, panes, side) in [("layout-3", 4, false), ("layout-1", 2, false), ("layout-2", 2, true)] {
+        over_pane(&mut h, 0);
+        let button = middle("layout");
+        h.cx.simulate_mouse_move(button, None, Modifiers::none());
+        h.settle();
+        assert!(h.read(|r| r.layout_open), "it opens under the pointer");
+        click(&mut h, row);
+        assert_eq!(h.read(|r| (r.split(), r.split_side, r.layout_open)), (panes, side, false), "{row}");
+        assert_eq!(h.read(|r| r.panes[0].current()), first);
+    }
+    over_pane(&mut h, 0);
+    let button = middle("layout");
+    h.cx.simulate_mouse_move(button, None, Modifiers::none());
+    h.settle();
+    let before = h.read(|r| r.sync_settings);
+    click(&mut h, "sync-settings-row");
+    assert_eq!(h.read(|r| r.sync_settings), !before);
+}
+
+/// In a narrow window the view's buttons are in the "…" menu, and do there
+/// what they do in the bar.
+#[gpui::test]
+fn the_buttons_in_the_narrow_menu_work(cx: &mut TestAppContext) {
+    let mut h = a_comic_and_a_picture(cx);
+    h.cx.simulate_resize(gpui::size(px(560.0), px(700.0)));
+    h.update(|r, _| r.set_focus(1));
+    over_pane(&mut h, 1);
+    let before = h.read(|r| (r.panes[0].current(), r.panes[1].current(), r.sync_view));
+    assert!(drawn_bounds("split-sync").is_none(), "not in the bar");
+    click(&mut h, "split-more");
+    click(&mut h, "split-sync");
+    assert_eq!(h.read(|r| r.sync_view), !before.2);
+    if !h.read(|r| r.top_more) {
+        click(&mut h, "split-more");
+    }
+    click(&mut h, "split-pip");
+    assert!(h.wait_for(|r| r.pip.is_some().then_some(())).is_some(), "picture in picture opens");
+    assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[1].current())), (before.0, before.1));
+}
