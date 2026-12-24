@@ -575,6 +575,9 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
         let (b, full) = b?;
         return purpose.still(b, full);
     }
+    if crate::jxl::is_jxl(data) {
+        return decode_jxl(e, data, &purpose);
+    }
     if crate::formats::is_webp(data) {
         let slot = purpose.enter(crate::formats::webp_cost(data, min_long));
         if let Some(r) = crate::formats::decode_webp(data, min_long) {
@@ -610,6 +613,27 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
     };
     let full = (b.width, b.height);
     purpose.still(b, full)
+}
+
+/// The JPEG XL picture `data` of `e`. What the jxl crate does not read (CMYK,
+/// or splines past its limit) is left to libmpv, whose FFmpeg may.
+fn decode_jxl(e: &Entry, data: &[u8], purpose: &DecodeFor) -> Result<Decoded> {
+    let viewer = matches!(purpose, DecodeFor::Viewer { .. });
+    let (w, h) = crate::jxl::upright_size(data).unwrap_or_default();
+    let slot = purpose.enter(u64::from(w) * u64::from(h) * 8);
+    // Thumbnails are made many at a time, so each takes one core.
+    let threads = if viewer { rayon::current_num_threads().min(8) } else { 1 };
+    match crate::jxl::decode(data, threads, MAX_DECODED_BYTES) {
+        Ok(b) => {
+            let full = (b.width, b.height);
+            purpose.still(b, full)
+        }
+        Err(error) => {
+            drop(slot);
+            let (b, full) = grab(e, purpose.least_long(), viewer).map_err(|_| error)?;
+            Ok(Decoded::still(b, full))
+        }
+    }
 }
 
 /// Decodes so the *shorter* side is at least `side`, for square crops.
@@ -1495,13 +1519,13 @@ mod orientation_tests {
     }
 
     #[test]
-    fn avif_heic_and_jpeg_xl_decode_through_libmpv() {
+    fn avif_and_heic_decode_through_libmpv() {
         if !crate::mpv::can_load() {
             eprintln!("libmpv not found: skipped");
             return;
         }
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        for name in ["still.avif", "still.heic", "still.jxl"] {
+        for name in ["still.avif", "still.heic"] {
             let path = fixtures.join(name);
             let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
             assert!(e.decoded_by_mpv(), "{name}");
@@ -1648,6 +1672,29 @@ mod orientation_tests {
             let e = entry(4, lib.join(name).to_str().unwrap(), Kind::Image, 1, 1);
             assert_eq!(header_shape(&e), Some((160, 120)), "{name}");
         }
+    }
+
+    /// Without libmpv, whose FFmpeg may have no JPEG XL (Homebrew's).
+    #[test]
+    fn jpeg_xl_decodes_without_libmpv() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let e = entry(1, fixtures.join("still.jxl").to_str().unwrap(), Kind::Image, 1, 1);
+        assert!(!e.decoded_by_mpv());
+        let d = decode_image(&e, 48).unwrap();
+        assert_eq!((d.image.width, d.image.height, d.full), (48, 32, (96, 64)));
+        let t = generate(&e, 16).unwrap();
+        assert_eq!((t.width, t.height), (16, 16));
+        // Lossless grays from 0 to 255 come back as they are. libmpv made the
+        // dark ones up to 14 lighter.
+        let ramp =
+            crate::jxl::decode(&fs::read(fixtures.join("gray_ramp.jxl")).unwrap(), 1, MAX_DECODED_BYTES).unwrap();
+        assert!((0u8..=255).zip(ramp.pixels.as_chunks::<4>().0).all(|(v, p)| *p == [v, v, v, 255]));
+        assert!(crate::jxl::decode(&fs::read(&e.path).unwrap(), 1, 1000).is_err(), "too large");
+        // PQ: the ramp keeps its steps, with little of it white.
+        let hdr = crate::jxl::decode(&fs::read(fixtures.join("hdr_ramp.jxl")).unwrap(), 4, MAX_DECODED_BYTES).unwrap();
+        let row = &hdr.pixels[hdr.pixels.len() / 2..][..hdr.width as usize * 4];
+        let white = row.as_chunks::<4>().0.iter().filter(|p| p[1] >= 250).count();
+        assert!(white * 100 < hdr.width as usize * 20, "{white} of {} white", hdr.width);
     }
 
     /// AVIF and JPEG XL pages come out of a book as the same files do on

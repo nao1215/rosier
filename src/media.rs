@@ -76,7 +76,7 @@ impl Entry {
 
 /// Pictures read through libmpv: PFM (Netpbm's floating-point kin) too,
 /// which the image crate does not read.
-const MPV_IMAGES: [&str; 5] = ["avif", "heic", "heif", "jxl", "pfm"];
+const MPV_IMAGES: [&str; 4] = ["avif", "heic", "heif", "pfm"];
 
 /// Netpbm's pictures, which the image crate reads (it knows them by their
 /// first bytes, P1 to P7).
@@ -84,9 +84,9 @@ pub(crate) const NETPBM: [&str; 5] = ["pbm", "pgm", "ppm", "pnm", "pam"];
 
 /// The other pictures, which the image crate reads, or rosier itself (SVG
 /// and PSD).
-const STILL: [&str; 21] = [
-    "png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "tga", "ico", "qoi", "dds", "exr", "hdr", "jp2",
-    "j2k", "j2c", "jpc", "jpf", "jpx",
+const STILL: [&str; 22] = [
+    "jxl", "png", "apng", "gif", "webp", "bmp", "tif", "tiff", "svg", "psd", "tga", "ico", "qoi", "dds", "exr", "hdr",
+    "jp2", "j2k", "j2c", "jpc", "jpf", "jpx",
 ];
 
 /// Books that are never plain archives.
