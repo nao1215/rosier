@@ -3,19 +3,13 @@
 # the row slid on by resting on its right end.
 idle
 # Opened once each, unrecorded, so they are in the row. The owls come last.
-click 150 299
-idle
-click 400 250
-idle
-key Escape
-idle
 click 150 333
 idle
 click 400 250
 idle
 key Escape
 idle
-click 150 435
+click 150 367
 idle
 click 400 250
 idle
@@ -27,19 +21,19 @@ click 400 250
 idle
 key Escape
 idle
-click 150 673
+click 150 503
 idle
 click 400 250
 idle
 key Escape
 idle
-click 150 401
+click 150 707
 idle
 click 400 250
 idle
 key Escape
 idle
-click 150 605
+click 150 435
 idle
 click 400 250
 idle
@@ -51,7 +45,13 @@ click 400 250
 idle
 key Escape
 idle
-click 150 537
+click 150 673
+idle
+click 400 250
+idle
+key Escape
+idle
+click 150 571
 idle
 click 400 250
 idle

@@ -21,6 +21,6 @@ move 1138 424
 wait 2200
 move 640 673
 wait 2200
-click 90 216
+click 90 250
 wait 2500
 stop
