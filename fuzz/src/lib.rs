@@ -38,6 +38,9 @@ pub mod linear;
 #[path = "../../src/orient.rs"]
 pub mod orient;
 
+#[path = "../../src/pngfast.rs"]
+pub mod pngfast;
+
 #[path = "../../src/pngscale.rs"]
 pub mod pngscale;
 

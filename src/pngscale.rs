@@ -3,7 +3,7 @@
 //! A PNG cannot be decoded at a smaller size the way a JPEG can, so its
 //! thumbnail used to start from the whole picture. A 12 MP PNG took 36 MB as
 //! RGB and 48 MB more as RGBA, and the grid makes a dozen thumbnails at once.
-//! Here the rows are read one at a time and averaged into blocks of `k` by
+//! Here the rows are read a few at a time and averaged into blocks of `k` by
 //! `k` pixels as they come, so only the small picture is ever held.
 
 use crate::pixels::Bgra;
@@ -29,6 +29,15 @@ pub fn factor(w: u32, h: u32, min_short: u32) -> Option<u32> {
 pub fn decode(data: &[u8], min_short: u32) -> Option<anyhow::Result<(Bgra, (u32, u32))>> {
     if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
         return None;
+    }
+    if let Some(shape) = crate::pngfast::shape(data) {
+        let mut shrink =
+            Shrink::new(shape.size(), factor(shape.size().0, shape.size().1, min_short)?, shape.channels());
+        if crate::pngfast::each_row(data, |row| shrink.row(row)).is_some() {
+            #[cfg(test)]
+            SHRUNK.with(|n| n.set(n.get() + 1));
+            return Some(shrink.finish().map(|b| (b, shape.size())));
+        }
     }
     let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
     // Rows come as 8-bit gray, gray with alpha, RGB or RGBA, with palettes
@@ -81,20 +90,38 @@ impl Shrink {
 
     /// Takes the next row.
     pub fn row(&mut self, row: &[u8]) {
-        for (block, px) in self.sums.iter_mut().zip(row.chunks(self.k * self.channels)) {
-            for p in px.chunks_exact(self.channels) {
-                let (rgb, a) = match self.channels {
-                    1 => ([p[0]; 3], 255),
-                    2 => ([p[0]; 3], p[1]),
-                    3 => ([p[0], p[1], p[2]], 255),
-                    _ => ([p[0], p[1], p[2]], p[3]),
-                };
-                let a = u64::from(a);
-                block[0] += u64::from(rgb[0]) * a;
-                block[1] += u64::from(rgb[1]) * a;
-                block[2] += u64::from(rgb[2]) * a;
-                block[3] += a;
-                block[4] += 1;
+        let blocks = self.sums.iter_mut().zip(row.chunks(self.k * self.channels));
+        if self.channels == 3 {
+            // Opaque, as most photos and screenshots are: nothing to weigh by.
+            for (block, px) in blocks {
+                let px = px.as_chunks::<3>().0;
+                let mut sum = [0u32; 3];
+                for p in px {
+                    for (s, v) in sum.iter_mut().zip(p) {
+                        *s += u32::from(*v);
+                    }
+                }
+                for (b, s) in block.iter_mut().zip(sum) {
+                    *b += u64::from(s) * 255;
+                }
+                block[3] += px.len() as u64 * 255;
+                block[4] += px.len() as u64;
+            }
+        } else {
+            for (block, px) in blocks {
+                for p in px.chunks_exact(self.channels) {
+                    let (rgb, a) = match self.channels {
+                        1 => ([p[0]; 3], 255),
+                        2 => ([p[0]; 3], p[1]),
+                        _ => ([p[0], p[1], p[2]], p[3]),
+                    };
+                    let a = u64::from(a);
+                    block[0] += u64::from(rgb[0]) * a;
+                    block[1] += u64::from(rgb[1]) * a;
+                    block[2] += u64::from(rgb[2]) * a;
+                    block[3] += a;
+                    block[4] += 1;
+                }
             }
         }
         self.rows += 1;

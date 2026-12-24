@@ -48,6 +48,7 @@ mod orient;
 mod pane;
 mod pip;
 mod pixels;
+mod pngfast;
 mod pngscale;
 mod pointer;
 mod prefs;

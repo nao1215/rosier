@@ -74,6 +74,10 @@ hayro-jpeg2000 = "0.6"
 # The prompt AI image generators write into a PNG (text chunks, a JSON
 # graph): both are already built for the image crate and gpui.
 png = "0.18"
+# Both inflate PNGs (see src/pngfast.rs): the first in one piece, the second,
+# which the png crate has already, as it is read.
+libdeflater = "1"
+fdeflate = "0.3"
 serde_json = "1"
 # The search box steps over whole characters (emoji, combining marks).
 unicode-segmentation = "1.13"
