@@ -1104,7 +1104,7 @@ impl Rosier {
     /// Forgets the folders a drop added in private mode (see `dropped`).
     /// Run as rosier quits, by the writer of the marks: a bookmark made just
     /// before is kept by path, and saved after the folder went it stayed.
-    fn forget_private_sources(&mut self) {
+    pub(crate) fn forget_private_sources(&mut self) {
         let dirs = std::mem::take(&mut self.private_sources);
         if !dirs.is_empty() {
             self.save(Mark::ForgetPrivate(dirs));

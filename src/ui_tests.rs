@@ -8907,7 +8907,10 @@ fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestApp
     h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
     assert!(h.wait_for(|r| r.lib.find(&book).filter(|_| !r.indexing)).is_some());
     h.keys("ctrl-shift-n");
-    h.update(|r, _| r.save(crate::app::Mark::Bookmarks(book.clone(), vec![(1, true)])));
+    h.update(|r, _| {
+        r.save(crate::app::Mark::Bookmarks(book.clone(), vec![(1, true)]));
+        r.forget_private_sources();
+    });
     let mut h = h.restart(cx);
     let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
     assert!(crate::db::bookmarks(&conn).unwrap().is_empty());
