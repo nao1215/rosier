@@ -835,8 +835,10 @@ impl Rosier {
                 knob.left(gpui::relative(value)).ml(px(-6.0)),
             )
         };
+        let name = id.clone();
         frame
             .id(id)
+            .drawn_as(move || name.to_string())
             .relative()
             .flex()
             .items_center()

@@ -344,7 +344,6 @@ impl Rosier {
             let colors = self.lib.colors_of(dir);
             let row = |k: usize, label: &'static str, on: bool| {
                 crate::ui_menus::menu_row(format!("color-menu-{k}").into(), t(label).to_string(), on)
-                    .drawn_as(|| format!("color-menu-{k}"))
                     .when(menu.cursor == Some(k), |row| row.bg(theme::raised_hover()))
                     .on_click(cx.listener(move |this, _, _, cx| this.pick_color_menu_row(k, cx)))
             };
@@ -362,7 +361,6 @@ impl Rosier {
         let panel = if menu.top {
             let keyed = |k: usize| menu.cursor == Some(k) && !menu.colors;
             let open = crate::ui_menus::menu_row("folder-menu-open".into(), t(open_in_label()).to_string(), false)
-                .drawn_as(|| "folder-menu-open".to_string())
                 .when(keyed(FolderMenu::OPEN), |row| row.bg(theme::raised_hover()))
                 .on_hover(cx.listener(|this, on: &bool, _, cx| {
                     if *on {
@@ -371,7 +369,6 @@ impl Rosier {
                 }))
                 .on_click(cx.listener(|this, _, _, cx| this.open_folder_in_file_manager(cx)));
             let color = crate::ui_menus::menu_row("folder-menu-color".into(), t("folder.color").to_string(), false)
-                .drawn_as(|| "folder-menu-color".to_string())
                 .when(keyed(FolderMenu::COLOR) || menu.colors, |row| row.bg(theme::raised_hover()))
                 .on_hover(cx.listener(|this, on: &bool, _, cx| {
                     if *on {
@@ -630,8 +627,7 @@ impl Rosier {
                 .when(self.source_has_folders(si), |row| row.child(self.source_chevron(si, &src.path, cx)))
                 .map(|row| self.with_folder_menu(row, &src.path, cx))
                 .child(
-                    div()
-                        .id(("side-remove", si))
+                    crate::ui::identified(("side-remove", si))
                         .absolute()
                         .right(px(8.0))
                         .p_0p5()
@@ -734,8 +730,7 @@ impl Rosier {
                     })
                     .map(|row| self.with_folder_menu(row, &f.path, cx))
                     .child(
-                        div()
-                            .id(SharedString::from(format!("side-hide-{si}-{fi}")))
+                        crate::ui::identified(SharedString::from(format!("side-hide-{si}-{fi}")))
                             .absolute()
                             .right(px(8.0))
                             .p_0p5()
@@ -784,8 +779,7 @@ impl Rosier {
                         .child(icon(Icon::Folder, 14.0, theme::text_faint()))
                         .child(div().flex_grow_1().truncate().line_through().child(name))
                         .child(
-                            div()
-                                .id(("side-show", k))
+                            crate::ui::identified(("side-show", k))
                                 .flex_none()
                                 .px_2()
                                 .rounded(px(theme::R_BADGE))
