@@ -111,7 +111,7 @@ fn the_star_clicked_again_takes_the_rating_away(cx: &mut TestAppContext) {
             if whole() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(20));
+            h.cx.executor().advance_clock(Duration::from_millis(20));
             h.update(|_, cx| cx.notify());
             h.settle();
         }
