@@ -8,16 +8,10 @@ name: Screenshots (run)
 on:
   workflow_call:
     inputs:
-      displays:
-        description: The displays to run, as a JSON list.
-        type: string
-        required: true
-      shards:
-        description: How many jobs each display's specs are split over.
-        type: number
-        required: true
-      shard-list:
-        description: The shard numbers, 1 to shards, as a JSON list.
+      jobs:
+        description: >
+          The jobs to run, as a JSON list of {"display", "shard", "shards"}:
+          which display, and which of the jobs its specs are split over.
         type: string
         required: true
       approve:
@@ -51,7 +45,7 @@ jobs:
   # The specs of a display are split over several jobs (shards), which run
   # at the same time: one job took 13 to 19 minutes for all of them.
   screens:
-    name: screens (${{ matrix.display }} ${{ matrix.shard }}/${{ inputs.shards }})
+    name: screens (${{ matrix.display }} ${{ matrix.shard }}/${{ matrix.shards }})
     # Pinned: the approved images belong to these runner images.
     runs-on: ${{ matrix.display == 'macos' && 'macos-15' || (matrix.display == 'windows' && 'windows-2025' || 'ubuntu-latest') }}
     # macOS and Windows build without the Linux cache and run every scenario
@@ -63,9 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        display: ${{ fromJSON(inputs.displays) }}
-        # One spec, when approving one, needs only one job.
-        shard: ${{ fromJSON(inputs.spec && '[1]' || inputs.shard-list) }}
+        include: ${{ fromJSON(inputs.jobs) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -203,21 +195,11 @@ jobs:
           ONLY: ${{ inputs.spec }}
           DISPLAY_KIND: ${{ matrix.display }}
           SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ inputs.shards }}
+          SHARDS: ${{ matrix.shards }}
           EVENT: ${{ github.event_name }}
-        # tests/screens/shards.txt names each spec's shard, in its second
-        # column for four jobs and its third for three; a spec it does not
-        # list goes by its place in name order.
         run: |
           if [ -z "${ONLY}" ]; then
-            skip=titlebar.kago.yaml
-            if [ "${DISPLAY_KIND}" = x11 ]; then skip=none; fi
-            paths=$(find tests/screens -maxdepth 1 -name '*.kago.yaml' ! -name "${skip}" | sort |
-              awk -v s="${SHARD}" -v k="${SHARDS}" '
-                FNR == NR { if ($0 !~ /^#/ && NF == 3) shard[$1] = (k == 3) ? $3 : $2; next }
-                { name = $0; sub(/.*\//, "", name); sub(/\.kago\.yaml$/, "", name)
-                  n = (name in shard) ? shard[name] : (FNR - 1) % k + 1
-                  if (n == s) print }' tests/screens/shards.txt - | tr '\n' ' ')
+            paths=$(scripts/screens/pick-specs.sh "${DISPLAY_KIND}" "${SHARD}" "${SHARDS}")
             # The light-scheme copies of this shard's specs (tests/screens/light.txt).
             # They replay whole scenarios, about a third of a job's time. A
             # pull request runs them on X11 only, as the light scheme
@@ -240,8 +222,8 @@ jobs:
             exit 1
           fi
 
-      # One scenario at a time, as on a desktop: the timed steps (tooltips,
-      # the controls fading) do not share the CPU with another rosier.
+      # Two scenarios at a time on Linux, each on a compositor of its own. On
+      # Windows and macOS there is one desktop, so one at a time.
       # On macOS since gpui 0.3, input sometimes changes nothing and a
       # different scenario fails each run (#284), so a macOS failure only
       # warns and uploads its images. Make it count again once a gpui
@@ -260,7 +242,7 @@ jobs:
         run: |
           read -ra specs <<< "${SPECS}"
           args=(--parallel 1)
-          if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
+          if [ "${RUNNER_OS}" = Linux ]; then args=(--parallel 2 --display "${DISPLAY_KIND}"); fi
           # macOS failed now and then as if a key had come seconds late
           # (2026-12-18: bookresume, overwritten, sphere): every step's
           # timeline is kept, so the next failure shows when each key went
@@ -286,7 +268,7 @@ jobs:
         run: |
           read -ra specs <<< "${SPECS}"
           args=(--parallel 1)
-          if [ "${RUNNER_OS}" = Linux ]; then args+=(--display "${DISPLAY_KIND}"); fi
+          if [ "${RUNNER_OS}" = Linux ]; then args=(--parallel 2 --display "${DISPLAY_KIND}"); fi
           status=0
           kago snapshot update "${args[@]}" --artifacts-dir screens "${specs[@]}" || status=$?
           bash scripts/screens/kago-retry.sh screens "${status}" snapshot update "${args[@]}" -- "${specs[@]}"
