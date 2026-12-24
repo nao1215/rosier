@@ -447,6 +447,9 @@ impl Rosier {
         // Resting on an end of the strip slides it, a frame at a time. A strip
         // gone from under the pointer (a video shown, the pane too small)
         // never hears the pointer leave: it is let go here.
+        if self.panes[tix].book.is_none() {
+            self.forget_page_thumbs(cx);
+        }
         if strip.is_none() {
             self.let_go_of_strip();
         } else if self.tick_strip(tix) {

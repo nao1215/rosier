@@ -17,6 +17,7 @@ mod folder_colors;
 mod library;
 mod marks;
 mod menus;
+mod page_thumbs;
 mod presses;
 mod readers;
 mod recent;
@@ -340,6 +341,8 @@ pub struct Rosier {
     pub(crate) picking_for: Option<usize>,
 
     pub(crate) thumbs: ThumbCache<Arc<RenderImage>>,
+    /// The pages in the filmstrip of the book on screen.
+    pub(crate) page_thumbs: page_thumbs::PageThumbs,
     /// What the workers were last asked for. The log says each change once,
     /// and an unchanged frame hands them nothing.
     thumbs_asked: thumbcache::Ask,
@@ -627,6 +630,7 @@ impl Rosier {
             reading_taken: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
+            page_thumbs: Default::default(),
             thumbs_asked: thumbcache::Ask::default(),
             pool,
             lang_menu: false,
@@ -967,6 +971,7 @@ impl Rosier {
             (self.colors_busy(), "folder colors"),
             (self.ambient_loading || backdrop, "backdrop"),
             (self.thumbs.pending > 0, "thumbnails"),
+            (self.page_thumbs.busy(), "pages in the filmstrip"),
             (flip_pending, "book flip"),
             (waiting_pane, "pane picture"),
             (self.panes.iter().any(|p| p.detail_busy || p.full_res_loading.is_some()), "full resolution"),
@@ -1699,6 +1704,7 @@ impl Rosier {
             .or_else(|| (self.split() > 1).then(|| self.panes.iter().position(|p| p.source.is_none())).flatten());
         if self.screen == Screen::Split {
             self.leave_player();
+            self.forget_page_thumbs(cx);
             // The selection moves to what the viewer showed last, when the
             // grid has it, so the library picks up where the viewer was.
             // Asked of the list, not of the grid's rows: a rescan while the

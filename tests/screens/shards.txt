@@ -8,6 +8,7 @@ book 3 2
 bookflip 4 1
 bookmarks 2 3
 bookresume 2 2
+bookstrip 2 1
 controls 4 3
 crop 3 3
 favqueue 2 2

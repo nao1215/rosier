@@ -12,6 +12,7 @@ use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::mpv::TrackKind;
 
 mod aside;
+mod book_strip;
 mod pointer;
 mod presses;
 mod random;

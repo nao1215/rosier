@@ -212,6 +212,12 @@ pub fn cheap_pages(path: &Path, first: &str) -> Option<Vec<String>> {
     lock(&open(path, None).ok()?).ok()?.cheap_names(first)
 }
 
+/// Whether each page of the book at `path` is unpacked from its start again
+/// (see `Archive::starts_over`).
+pub(crate) fn starts_over(path: &Path) -> bool {
+    open(path, None).is_ok_and(|a| lock(&a).is_ok_and(|a| a.starts_over()))
+}
+
 /// The pages of the book at `path`, in reading order: an EPUB's spine, or
 /// the archive's pictures in natural name order.
 pub fn pages(path: &Path) -> Result<Vec<String>> {
