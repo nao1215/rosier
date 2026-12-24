@@ -32,6 +32,9 @@ pub mod exif_block;
 #[path = "../../src/jxl.rs"]
 pub mod jxl;
 
+#[path = "../../src/linear.rs"]
+pub mod linear;
+
 #[path = "../../src/orient.rs"]
 pub mod orient;
 
