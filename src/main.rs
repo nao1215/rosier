@@ -28,6 +28,8 @@ mod files;
 mod folder_colors;
 mod formats;
 mod glass;
+#[cfg(target_os = "linux")]
+mod graphics;
 mod grid;
 mod heif;
 mod i18n;
@@ -59,8 +61,6 @@ mod render_images;
 mod resize;
 mod search;
 mod session;
-#[cfg(target_os = "linux")]
-mod software_gl;
 mod solid;
 mod sphere;
 mod strip;
@@ -209,7 +209,7 @@ fn main() -> std::process::ExitCode {
     }
     env_logger::init();
     #[cfg(target_os = "linux")]
-    software_gl::prefer_gl_without_gpu();
+    graphics::prefer_gl_without_gpu();
     // Argument errors in JSON mode still produce one JSON value.
     let json = matches!(args.first().and_then(|s| s.to_str()), Some("list" | "scan" | "info"))
         && args.iter().skip(1).take_while(|s| *s != "--").any(|s| s == "--json");
@@ -250,6 +250,8 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     #[cfg(feature = "devtools")]
     optrace::init()?;
     memory::trim();
+    #[cfg(target_os = "linux")]
+    let vulkan = graphics::look_for_vulkan();
 
     // Before gpui starts: its window takes about as long as the decode.
     let mut early = viewer::Early::start(&initial, &db_path);
@@ -267,6 +269,8 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
         pointer::init(platform, cx);
         cx.set_cursor_hide_mode(CursorHideMode::Never);
         let bounds = Bounds::centered(None, size(px(1440.0), px(920.0)), cx);
+        #[cfg(target_os = "linux")]
+        let hidden_gl = vulkan.hide_gl();
         let opening = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -303,7 +307,10 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
             },
         );
         cx.spawn(async move |_| {
-            opening.await.expect("open window");
+            let opened = opening.await;
+            #[cfg(target_os = "linux")]
+            hidden_gl.show_again(opened.is_ok());
+            opened.expect("open window");
         })
         .detach();
         cx.activate(true);
