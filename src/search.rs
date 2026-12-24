@@ -329,6 +329,15 @@ impl SearchInput {
         self.offset_to_utf16(r.start)..self.offset_to_utf16(r.end)
     }
 
+    /// Puts `text` in the place of the range given, or else of the marked
+    /// text or the selection. Returns where it starts.
+    fn splice(&mut self, range_utf16: Option<Range<usize>>, text: &str) -> usize {
+        let range =
+            range_utf16.map(|r| self.range_from_utf16(&r)).or(self.marked.clone()).unwrap_or(self.selected.clone());
+        self.content = format!("{}{text}{}", &self.content[..range.start], &self.content[range.end..]).into();
+        range.start
+    }
+
     fn range_from_utf16(&self, r: &Range<usize>) -> Range<usize> {
         self.offset_from_utf16(r.start)..self.offset_from_utf16(r.end)
     }
@@ -377,15 +386,9 @@ impl EntityInputHandler for SearchInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let range = range_utf16
-            .as_ref()
-            .map(|r| self.range_from_utf16(r))
-            .or(self.marked.clone())
-            .unwrap_or(self.selected.clone());
         // The box holds one line, so a pasted line break is a space.
         let text = text.replace(['\r', '\n'], " ");
-        self.content = format!("{}{text}{}", &self.content[..range.start], &self.content[range.end..]).into();
-        let at = range.start + text.len();
+        let at = self.splice(range_utf16, &text) + text.len();
         self.selected = at..at;
         self.reversed = false;
         self.marked = None;
@@ -401,18 +404,13 @@ impl EntityInputHandler for SearchInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let range = range_utf16
-            .as_ref()
-            .map(|r| self.range_from_utf16(r))
-            .or(self.marked.clone())
-            .unwrap_or(self.selected.clone());
-        self.content = format!("{}{text}{}", &self.content[..range.start], &self.content[range.end..]).into();
-        self.marked = (!text.is_empty()).then(|| range.start..range.start + text.len());
-        let start16 = self.offset_to_utf16(range.start);
+        let start = self.splice(range_utf16, text);
+        self.marked = (!text.is_empty()).then(|| start..start + text.len());
+        let start16 = self.offset_to_utf16(start);
         let len16 = text.encode_utf16().count();
         self.selected = selected_utf16
             .map(|s| self.range_from_utf16(&(start16 + s.start.min(len16)..start16 + s.end.min(len16))))
-            .unwrap_or_else(|| range.start + text.len()..range.start + text.len());
+            .unwrap_or_else(|| start + text.len()..start + text.len());
         self.reversed = false;
         window.notify_text_input_changed(&self.focus);
         self.changed(cx);

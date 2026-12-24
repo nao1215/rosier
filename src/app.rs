@@ -1714,6 +1714,11 @@ impl Rosier {
 
     pub(crate) fn go_split(&mut self, cx: &mut Context<Self>) {
         self.picking_for = None;
+        self.show_panes(cx);
+    }
+
+    /// The player comes up, with every pane going on where it was.
+    fn show_panes(&mut self, cx: &mut Context<Self>) {
         self.count_slides_anew();
         self.screen = Screen::Split;
         self.load_waiting_panes(cx);

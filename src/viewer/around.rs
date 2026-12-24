@@ -69,9 +69,6 @@ impl Rosier {
             p.sphere_view.pitch
         );
         p.sphere_view.drag(dx, dy, p.rect.2);
-        if let Some(mode) = p.sphere {
-            p.sphere_view.keep_in(mode.cover, p.rect.2, p.rect.3);
-        }
         self.sphere_view_changed(ix, cx);
     }
 
@@ -83,16 +80,15 @@ impl Rosier {
             Some(f) => p.sphere_view.zoom(f),
             None => p.sphere_view = crate::sphere::View::default(),
         }
-        // Wider, a 180° view has less room to turn.
-        if let Some(mode) = p.sphere {
-            p.sphere_view.keep_in(mode.cover, p.rect.2, p.rect.3);
-        }
         self.sphere_view_changed(ix, cx);
     }
 
     pub(super) fn sphere_view_changed(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let Some(mode) = p.sphere else { return };
+        // A 180° view has an edge, and the wider the view, the less room to
+        // turn.
+        p.sphere_view.keep_in(mode.cover, p.rect.2, p.rect.3);
         if let Some(v) = &p.video {
             let (w, h) = sphere_size(p.px_size);
             // The whole filter is set again: v360 takes its angles as
