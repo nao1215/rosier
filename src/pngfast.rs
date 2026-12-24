@@ -379,7 +379,11 @@ mod lanes {
 /// Eight 16-bit lanes, four for each of two rows, on NEON.
 #[cfg(target_arch = "aarch64")]
 mod lanes {
-    use std::arch::aarch64::*;
+    use std::arch::aarch64::{
+        int16x8_t, vaddq_s16, vaddq_u8, vandq_s16, vbslq_s16, vcgtq_s16, vcreate_u8, vextq_s16, vget_lane_u64,
+        vhaddq_s16, vmaxq_s16, vminq_s16, vmovl_u8, vmovn_u16, vorrq_s16, vreinterpret_u64_u8, vreinterpretq_s16_u8,
+        vreinterpretq_s16_u16, vreinterpretq_u8_s16, vreinterpretq_u16_s16, vsubq_s16,
+    };
 
     pub type Lanes = int16x8_t;
 

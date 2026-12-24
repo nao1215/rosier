@@ -367,7 +367,8 @@ mod tests {
     /// it when another color is put on.
     #[test]
     fn a_label_without_tags_is_the_tag_of_its_color() {
-        let dir = scratch("label-only");
+        let temp = scratch("label-only");
+        let dir = temp.0.clone();
         let names = tag_names();
         let name = |color: Color| names[color as usize].as_str();
         set_label(&dir, Color::Green as u8).unwrap();
