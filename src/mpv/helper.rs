@@ -2,6 +2,7 @@
 //! this pool. A helper owns its libmpv and a pipe thread; no pool lock is held
 //! while spawning, doing I/O, decoding, or killing/reaping a child.
 
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Condvar, Mutex, mpsc};
@@ -80,7 +81,7 @@ pub(super) fn grab(path: &Path, start: &str, max_long: u32, viewer: bool) -> Res
             Reply::Image(image, full) => Ok((image, full)),
             _ => bail!("invalid decoder image reply"),
         },
-        None => crate::decoder::guard(path, || super::grab_inner(path, start, max_long, viewer)),
+        None => crate::decoder::guard(path, || super::grab_alone(path, start, max_long, viewer)),
     }
 }
 
@@ -91,7 +92,7 @@ pub(super) fn probe_duration(path: &Path) -> Result<f64> {
             Reply::Duration(seconds) => Ok(seconds),
             _ => bail!("invalid decoder duration reply"),
         },
-        None => crate::decoder::guard(path, || super::probe_duration_inner(path)),
+        None => crate::decoder::guard(path, || super::probe_duration_inner(&mut super::Kept::default(), path)),
     }
 }
 
@@ -156,14 +157,21 @@ pub(crate) fn run() -> Result<()> {
         }
     })?;
     let mut output = std::io::stdout().lock();
+    let mut kept = super::Kept::default();
     for request in rx {
+        // A decoder that panics takes its player with it: `kept` is empty then.
         let result = match request {
-            Request::Grab { path, start, max_long, viewer } => crate::decoder::guard(&path, || {
-                super::grab_inner(&path, &start, max_long, viewer).map(|(image, full)| Reply::Image(image, full))
-            }),
-            Request::Probe(path) => {
-                crate::decoder::guard(&path, || super::probe_duration_inner(&path).map(Reply::Duration))
-            }
+            Request::Grab { path, start, max_long, viewer } => crate::decoder::guard(
+                &path,
+                AssertUnwindSafe(|| {
+                    super::grab_inner(&mut kept, &path, &start, max_long, viewer)
+                        .map(|(image, full)| Reply::Image(image, full))
+                }),
+            ),
+            Request::Probe(path) => crate::decoder::guard(
+                &path,
+                AssertUnwindSafe(|| super::probe_duration_inner(&mut kept, &path).map(Reply::Duration)),
+            ),
             Request::Sleep(ms) => {
                 std::thread::sleep(Duration::from_millis(u64::from(ms.min(120_000))));
                 Ok(Reply::Duration(0.0))
@@ -517,7 +525,7 @@ mod tests {
         ] {
             for viewer in [false, true] {
                 let path = fixtures.join(name);
-                let (expected, full) = super::super::grab_inner(&path, start, 128, viewer).unwrap();
+                let (expected, full) = super::super::grab_alone(&path, start, 128, viewer).unwrap();
                 let request = Request::Grab { path, start: start.into(), max_long: 128, viewer };
                 let reply = pool.call(request, Duration::from_secs(15)).unwrap().unwrap().result().ok().unwrap();
                 let Reply::Image(actual, actual_full) = reply else { panic!("image reply") };
@@ -556,7 +564,7 @@ mod tests {
                         let reply = pool.call(request, Duration::from_secs(15)).unwrap().unwrap();
                         assert!(reply.result().is_ok());
                     } else {
-                        super::super::grab_inner(&path, "0", max_long, viewer).unwrap();
+                        super::super::grab_alone(&path, "0", max_long, viewer).unwrap();
                     }
                     start.elapsed().as_secs_f64() * 1000.0
                 };
