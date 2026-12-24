@@ -18,6 +18,9 @@ use crate::media::{self, Entry, Kind};
 pub enum Scope {
     All,
     Favorites,
+    /// Videos and books not watched or read to their end, never opened ones
+    /// too.
+    Unfinished,
     /// Files rated `RATED_MIN` stars or more, the most stars first.
     Rated,
     /// Videos stopped part way, the most recent first.
@@ -39,6 +42,7 @@ pub enum Subfolders {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ListCounts {
     pub favorites: usize,
+    pub unfinished: usize,
     pub rated: usize,
     pub continued: usize,
     pub hidden: usize,
@@ -109,6 +113,13 @@ const HEAT_BINS: usize = 100;
 /// Positions this close to the start or the end are not kept: the video
 /// starts from the beginning next time.
 const RESUME_MARGIN: f64 = 10.0;
+
+/// Whether a video of `dur` seconds is watched to its end at `pos`. The
+/// credits need not be. `RESUME_MARGIN` does not count here, or a clip of a
+/// few seconds would be finished as soon as it opened.
+pub fn at_video_end(pos: f64, dur: f64) -> bool {
+    dur > 0.0 && pos >= dur * 0.95
+}
 
 /// How many files a sidebar row holds: all of them, and the pictures,
 /// videos and books among them, so the counts follow the kind filter.
@@ -936,10 +947,35 @@ impl Library {
     pub fn list_counts(&self, kind: KindFilter) -> ListCounts {
         ListCounts {
             favorites: self.count_kind(self.favorite_iter(), kind),
+            unfinished: self.count_unfinished(kind),
             rated: self.count_kind(self.rated_iter(), kind),
             continued: self.count_kind(self.continue_iter().map(|(_, i)| i), kind),
             hidden: self.count_kind(self.hidden_iter(), kind),
         }
+    }
+
+    /// How many files `Scope::Unfinished` holds under `kind`. A library is
+    /// mostly unfinished and the finished files are few, so those are taken
+    /// off the count of all.
+    fn count_unfinished(&self, kind: KindFilter) -> usize {
+        let of = |k| {
+            let all: usize = self.source_counts.iter().map(|c| c.of(k)).sum();
+            all.saturating_sub(self.count_kind(self.finished_iter(), k))
+        };
+        match kind {
+            KindFilter::All => of(KindFilter::Videos) + of(KindFilter::Books),
+            KindFilter::Photos => 0,
+            KindFilter::Videos | KindFilter::Books => of(kind),
+        }
+    }
+
+    /// The files watched or read to their end that the library lists.
+    fn finished_iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.watch
+            .iter()
+            .filter(|&(&id, w)| w.finished && kept(id))
+            .filter_map(|(id, _)| self.id_index.get(id).copied())
+            .filter(|&i| self.listed(i))
     }
 
     /// Favorites that are in the library now, in the order they were added.
@@ -1063,18 +1099,22 @@ impl Library {
 
     /// Notes that entry `i` is at `pos` of `dur` seconds. Near the start
     /// nothing is kept; near the end it counts as watched and starts over
-    /// next time. Returns the item id and what to save, when that changed.
-    pub fn record(&mut self, i: usize, pos: f64, dur: f64, now: i64) -> Option<(i64, Watch)> {
+    /// next time. `finished` marks it as watched to its end, for good (see
+    /// `at_video_end`). Returns the item id and what to save, when that
+    /// changed.
+    pub fn record(&mut self, i: usize, pos: f64, dur: f64, finished: bool, now: i64) -> Option<(i64, Watch)> {
         let id = self.entries.get(i)?.id;
         let w = self.watch.entry(id).or_default();
         if dur > 0.0 {
             w.duration = Some(dur);
         }
-        let near_end = dur > 0.0 && (pos >= dur - RESUME_MARGIN || pos >= dur * 0.95);
+        let near_end = dur > 0.0 && pos >= dur - RESUME_MARGIN || at_video_end(pos, dur);
         let position = if pos < RESUME_MARGIN || near_end { 0.0 } else { pos };
-        if position == 0.0 && w.position == 0.0 {
+        let finished = w.finished || finished;
+        if position == 0.0 && w.position == 0.0 && w.finished == finished {
             return None;
         }
+        w.finished = finished;
         w.position = position;
         w.at = now;
         self.noted.insert(id);
@@ -1132,12 +1172,12 @@ impl Library {
         Some((id, *w))
     }
 
-    /// Whether entry `i`, a book, was read to its end.
+    /// Whether entry `i` was watched or read to its end.
     pub fn is_finished(&self, i: usize) -> bool {
         self.entries.get(i).and_then(|e| self.watch.get(&e.id)).is_some_and(|w| w.finished)
     }
 
-    /// Takes the mark of a finished book off entry `i`. Returns the item id
+    /// Takes the mark of a finished video or book off entry `i`. Returns the item id
     /// and what to save, or None when it had none.
     pub fn unfinish(&mut self, i: usize) -> Option<(i64, Watch)> {
         let id = self.entries.get(i)?.id;
@@ -1245,6 +1285,9 @@ impl Library {
         let mut shown: Vec<usize> = match scope {
             Scope::All => (0..e.len()).filter(|&i| kept(e[i].id) && self.listed(i)).collect(),
             Scope::Favorites => self.favorite_entries(),
+            Scope::Unfinished => (0..e.len())
+                .filter(|&i| e[i].kind != Kind::Image && !self.is_finished(i) && kept(e[i].id) && self.listed(i))
+                .collect(),
             Scope::Rated => self.rated_entries(),
             Scope::Continue => self.continue_entries(),
             Scope::Folder(p) if subfolders == Subfolders::Included => {
@@ -1414,9 +1457,9 @@ pub(crate) mod tests {
             let mut lib = Library::default();
             let items = vec![entry(1, "/a/1.mp4", Kind::Video, 1, 1)];
             lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
-            lib.record(0, 30.0, 0.0, 1);
+            lib.record(0, 30.0, 0.0, false, 1);
             assert_eq!(lib.duration(0), None, "a length of 0 is not known yet");
-            lib.record(0, pos, dur, 2);
+            lib.record(0, pos, dur, false, 2);
             lib.resume_at(0)
         };
         assert_eq!(kept_at(9.9, 100.0), None);
@@ -1848,24 +1891,24 @@ pub(crate) mod tests {
         let mut lib = sample();
         let clip = lib.find(Path::new("/v/clip.mkv")).unwrap();
         let c = lib.find(Path::new("/p/trip/c.mp4")).unwrap();
-        assert_eq!(lib.record(clip, 3.0, 600.0, 1), None, "the first seconds are not kept");
+        assert_eq!(lib.record(clip, 3.0, 600.0, false, 1), None, "the first seconds are not kept");
         assert_eq!(lib.resume_at(clip), None);
         assert_eq!(lib.duration(clip), Some(600.0), "the length is kept anyway");
-        let (id, w) = lib.record(clip, 120.0, 600.0, 2).unwrap();
+        let (id, w) = lib.record(clip, 120.0, 600.0, false, 2).unwrap();
         assert_eq!((id, w.position, w.at), (5, 120.0, 2));
         assert_eq!(lib.resume_at(clip), Some(120.0));
         assert_eq!(lib.progress(clip), Some(0.2));
-        lib.record(c, 50.0, 100.0, 3);
+        lib.record(c, 50.0, 100.0, false, 3);
         assert_eq!(
             ids(&lib, &lib.shown(&Scope::Continue, Subfolders::Included, KindFilter::All, SortBy::Name, None)),
             vec![3, 5]
         );
         // Watched to the end: starts over, and leaves the list.
-        let (_, w) = lib.record(clip, 595.0, 600.0, 4).unwrap();
+        let (_, w) = lib.record(clip, 595.0, 600.0, false, 4).unwrap();
         assert_eq!(w.position, 0.0);
         assert_eq!(lib.resume_at(clip), None);
         assert_eq!(ids(&lib, &lib.continue_entries()), vec![3]);
-        assert_eq!(lib.record(clip, 0.5, 600.0, 5), None, "nothing new to save");
+        assert_eq!(lib.record(clip, 0.5, 600.0, false, 5), None, "nothing new to save");
     }
 
     #[test]
@@ -1890,6 +1933,34 @@ pub(crate) mod tests {
         assert_eq!(lib.resume_page(book), None);
         assert!(lib.continue_entries().is_empty());
         assert_eq!(lib.record_page(book, 3, 0, 0, false, 5), None, "a book with no pages is not kept");
+    }
+
+    /// The list of unfinished files holds the videos and books not marked
+    /// finished, opened or not, and the photos never.
+    #[test]
+    fn a_video_watched_to_its_end_leaves_the_unfinished() {
+        let mut lib = sample();
+        let list = |lib: &Library, kind| {
+            ids(lib, &lib.shown(&Scope::Unfinished, Subfolders::Included, kind, SortBy::Name, None))
+        };
+        assert_eq!(list(&lib, KindFilter::All), vec![3, 5], "never opened");
+        assert!(list(&lib, KindFilter::Photos).is_empty() && list(&lib, KindFilter::Books).is_empty());
+        let clip = lib.find(Path::new("/v/clip.mkv")).unwrap();
+        lib.record(clip, 300.0, 600.0, false, 1).unwrap();
+        assert_eq!(list(&lib, KindFilter::Videos), vec![3, 5], "part way");
+        let (_, w) = lib.record(clip, 580.0, 600.0, true, 2).unwrap();
+        assert!(w.finished && lib.is_finished(clip));
+        assert_eq!(list(&lib, KindFilter::All), vec![3]);
+        assert_eq!(lib.record(clip, 590.0, 600.0, true, 3), None, "nothing new to save");
+        // Watched again, it stays finished, and is one to continue too.
+        assert!(lib.record(clip, 100.0, 600.0, false, 4).unwrap().1.finished);
+        assert_eq!((list(&lib, KindFilter::All), ids(&lib, &lib.continue_entries())), (vec![3], vec![5]));
+        lib.unfinish(clip).unwrap();
+        assert_eq!(list(&lib, KindFilter::All), vec![3, 5]);
+        // Finished from its start on, as a clip shorter than the margin is.
+        assert!(lib.record(3, 2.0, 2.0, true, 5).is_some());
+        assert!(!at_video_end(0.5, 8.0) && at_video_end(7.7, 8.0) && at_video_end(6900.0, 7200.0));
+        assert!(!at_video_end(5.0, 0.0), "of unknown length");
     }
 
     /// A book read to its end is marked, and stays marked while it is read
@@ -1944,7 +2015,7 @@ pub(crate) mod tests {
     fn a_file_taken_off_continue_keeps_its_length() {
         let mut lib = sample();
         let clip = lib.find(Path::new("/v/clip.mkv")).unwrap();
-        let (id, _) = lib.record(clip, 120.0, 600.0, 5).unwrap();
+        let (id, _) = lib.record(clip, 120.0, 600.0, false, 5).unwrap();
         assert_eq!(lib.continue_entries(), vec![clip]);
         let (got, w) = lib.forget_place(clip).unwrap();
         assert_eq!((got, w.position, w.duration, w.at), (id, 0.0, Some(600.0), 5), "only the place goes");
@@ -2157,6 +2228,7 @@ pub(crate) mod tests {
                 lib.list_counts(kind),
                 ListCounts {
                     favorites: lib.count_kind(lib.favorite_entries().into_iter(), kind),
+                    unfinished: lib.shown(&Scope::Unfinished, Subfolders::Included, kind, SortBy::Name, None).len(),
                     rated: lib.count_kind(lib.rated_entries().into_iter(), kind),
                     continued: lib.count_kind(lib.continue_entries().into_iter(), kind),
                     hidden: lib.count_kind(lib.hidden_iter(), kind),

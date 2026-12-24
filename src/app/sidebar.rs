@@ -24,9 +24,10 @@ pub(crate) struct SideRow {
 
 impl Rosier {
     /// The lists at the top of the sidebar, with the id, icon, label and
-    /// count of each. All, Favorites and Rated are always there. Continue
-    /// shows once there is something to continue and Hidden once a file is
-    /// hidden, and each also while it is the list shown.
+    /// count of each. All, Favorites and Rated are always there. Not
+    /// finished shows once there is a video or book to finish, Continue once
+    /// there is one to continue and Hidden once a file is hidden, and each
+    /// also while it is the list shown.
     pub(crate) fn side_lists(&self) -> Vec<(Scope, &'static str, Icon, &'static str, usize)> {
         let lib = &self.lib;
         let n = lib.list_counts(self.kind);
@@ -40,6 +41,7 @@ impl Rosier {
                 true,
             ),
             (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", n.favorites, true),
+            (Scope::Unfinished, "side-unfinished", Icon::CircleDashed, "side.unfinished", n.unfinished, false),
             (Scope::Rated, "side-rated", Icon::Star, "side.rated", n.rated, true),
             (Scope::Continue, "side-continue", Icon::Play, "side.continue", n.continued, false),
             (Scope::Hidden, "side-hidden-files", Icon::EyeOff, "side.hidden_files", n.hidden, false),

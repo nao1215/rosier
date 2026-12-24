@@ -76,6 +76,8 @@ title: What rosier does
 
 rosier comes back to the same panes and library view. Videos and books open where you stopped, and Continue watching lists them. The × on a tile takes it off that list. One you stopped near its start or end starts over.
 
+Not finished lists every video and book you haven't seen to the end, including those you never opened. A finished one has a check on its tile. Click the check to put it back on the list.
+
 ## Looks and languages
 
 - The library follows the system's light or dark setting, or the one you pick with the appearance button in the status bar. The viewer stays dark.

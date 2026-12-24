@@ -59,7 +59,7 @@ impl Rosier {
                 self.save(Mark::Heat(id, bins.clone()));
             }
         }
-        let listed = self.scope == Scope::Continue;
+        let listed = matches!(self.scope, Scope::Continue | Scope::Unfinished);
         if listed {
             self.reshow();
         }
@@ -85,9 +85,10 @@ impl Rosier {
             return;
         }
         let now = now_secs();
-        for p in self.panes.iter().filter(|p| !p.opened_private) {
+        for p in self.panes.iter_mut().filter(|p| !p.opened_private) {
             let (Some(v), Some(i)) = (&p.video, p.current()) else { continue };
             let (pos, dur, _) = v.status();
+            let finished = p.video_finished(pos, dur);
             if still_dropped(&mut self.dropped_places, self.lib.entries.get(i).map(|e| e.id), pos) {
                 continue;
             }
@@ -95,7 +96,7 @@ impl Rosier {
             // `plays_listed`), whose place is the old video's.
             if pos > 0.5
                 && plays_listed(&self.lib, p, i)
-                && let Some((id, w)) = self.lib.record(i, pos, dur, now)
+                && let Some((id, w)) = self.lib.record(i, pos, dur, finished, now)
             {
                 self.watch_unsaved.insert(id, w);
             }
@@ -361,16 +362,21 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Takes the mark of a finished book off book `i`. The panes that show it
-    /// do not put it back until another page of it is seen there, or it is
-    /// opened again.
+    /// Takes the mark of a finished video or book off file `i`. The panes
+    /// that show it do not put it back until another part of it is seen
+    /// there, or it is opened again.
     pub(crate) fn unfinish(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, w)) = self.lib.unfinish(i) else { return };
         self.watch_unsaved.remove(&id);
-        for p in self.panes.iter_mut().filter(|p| p.book.as_ref().is_some_and(|(b, _)| *b == i)) {
+        for p in
+            self.panes.iter_mut().filter(|p| p.current() == Some(i) || p.book.as_ref().is_some_and(|(b, _)| *b == i))
+        {
             p.end_seen = true;
         }
         self.save(Mark::Watch(id, w));
+        if self.scope == Scope::Unfinished {
+            self.reshow();
+        }
         cx.notify();
     }
 

@@ -133,7 +133,7 @@ scenarios:
       - key: right
       - key: cmdorctrl-5
       - shot: stars
-      - click: [80, "${top} + 139"]
+      - click: [80, "${top} + 173"]
       - shot: rated
       # Fewest stars first: the two with 4 stars keep their path order.
       - click: [885, 772]

@@ -6974,6 +6974,65 @@ fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppCo
     assert_eq!(h.read(|r| r.lib.continue_entries()), vec![i], "played on, it is back");
 }
 
+/// A video seen to its end leaves Not finished. Its mark taken off while it
+/// stands there, it stays off until the end is reached again. In private
+/// mode nothing is marked.
+#[gpui::test]
+fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let films = h._dir.0.join("Pictures/films");
+    std::fs::create_dir_all(&films).unwrap();
+    let movie = films.canonicalize().unwrap().join("movie.mkv");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv"), &movie).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some())).expect("indexed");
+    h.update(|r, cx| r.set_scope(Scope::Unfinished, cx));
+    assert_eq!(h.read(|r| r.shown.clone()), vec![i], "never opened, and no photo beside it");
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.keys("space");
+    // Paused, to a part of its 30 seconds.
+    let mut go = |h: &mut Harness, part: f64| {
+        for _ in 0..200 {
+            h.update(|r, _| r.seek_pane(0, part));
+            std::thread::sleep(Duration::from_millis(20));
+            h.update(|r, cx| r.tick(cx));
+            if h.read(|r| (r.panes[0].time.0 - part * 30.0).abs() < 1.0) {
+                return;
+            }
+        }
+        panic!("never got to {part}");
+    };
+    go(&mut h, 0.98);
+    assert!(!h.read(|r| r.lib.is_finished(i)), "private");
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    if !h.read(|r| r.panes[0].paused) {
+        h.keys("space");
+    }
+    go(&mut h, 0.5);
+    assert!(!h.read(|r| r.lib.is_finished(i)), "half way");
+    go(&mut h, 0.98);
+    assert!(h.read(|r| r.lib.is_finished(i)));
+    h.update(|r, _| r.save_watch());
+    assert!(h.read(|r| r.shown.is_empty()), "it left the list");
+
+    h.update(|r, cx| r.unfinish(i, cx));
+    assert_eq!(h.read(|r| r.shown.clone()), vec![i], "back at once");
+    h.update(|r, cx| r.tick(cx));
+    h.update(|r, _| r.note_video_places());
+    assert!(!h.read(|r| r.lib.is_finished(i)), "it stands at its end still");
+    go(&mut h, 0.5);
+    go(&mut h, 0.98);
+    assert!(h.read(|r| r.lib.is_finished(i)), "there again");
+}
+
 #[gpui::test]
 fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {

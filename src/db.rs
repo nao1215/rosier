@@ -286,7 +286,7 @@ pub struct Watch {
     pub duration: Option<f64>,
     pub position: f64,
     pub at: i64,
-    /// A book read to its end, also while it is read again.
+    /// Watched or read to its end, also while it is seen again.
     pub finished: bool,
 }
 

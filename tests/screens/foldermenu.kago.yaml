@@ -40,24 +40,24 @@ scenarios:
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # The library folder's row, right of its name.
-      - click: [150, "${top} + 229"]
+      - click: [150, "${top} + 263"]
         button: right
       - wait: {delay: 300ms}
       - shot: menu
       # Onto "Color ▸", the second row of the menu.
-      - move: [230, "${top} + 281"]
+      - move: [230, "${top} + 315"]
       - wait: {delay: 300ms}
       - shot: colors-beside
       - key: esc
       # On the row, its arrow shows in the margin left of the folder icon.
-      - move: [36, "${top} + 229"]
+      - move: [36, "${top} + 263"]
       - wait: {delay: 300ms}
       - shot: arrow-on-hover
-      - click: [15, "${top} + 229"]
+      - click: [15, "${top} + 263"]
       - move: [640, 500]
       - wait: {delay: 300ms}
       - shot: closed
-      - click: [15, "${top} + 229"]
+      - click: [15, "${top} + 263"]
       - move: [640, 500]
       - wait: {delay: 300ms}
       - shot: open-again

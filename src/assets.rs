@@ -53,6 +53,7 @@ icons! {
     Captions => "captions",
     Check => "check",
     Chevron => "chevron",
+    CircleDashed => "circle-dashed",
     Close => "close",
     Fade => "fade",
     Film => "film",

@@ -55,9 +55,9 @@ scenarios:
       - wait: {delay: 300ms}
       - shot: light
       # A dialog in the light scheme: removing a folder asks first.
-      - move: [120, "${top} + 229"]
+      - move: [120, "${top} + 263"]
       - wait: {delay: 300ms}
-      - click: [222, "${top} + 229"]
+      - click: [222, "${top} + 263"]
       - wait: {delay: 300ms}
       - shot: light-dialog
       - key: esc
