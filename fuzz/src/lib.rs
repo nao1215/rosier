@@ -2,6 +2,9 @@
 
 #![allow(dead_code)]
 
+#[path = "../../src/bytes.rs"]
+pub mod bytes;
+
 #[path = "../../src/meta.rs"]
 pub mod meta;
 

@@ -641,10 +641,10 @@ impl Rosier {
         let long = page_long(p, pages.len());
         let crop = self.crop_margins;
         let key = book_key(&pages, rtl, long, crop);
-        if p.book_ready.iter().any(|(k, _)| *k == key) {
+        if self.panes[ix].still_wants_book(&key) {
             return;
         }
-        let generation = p.generation;
+        let generation = self.panes[ix].generation;
         cx.spawn(async move |this, cx| {
             let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long, crop) }).await;
             let _ = this.update(cx, |this, cx| {

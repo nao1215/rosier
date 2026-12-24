@@ -4,6 +4,7 @@
 //! the TIFF-based RAW files), HEIF, PNG and WebP. The date is found without
 //! reading the picture.
 
+use std::io::Read as _;
 use std::path::Path;
 
 use exif::{In, Tag, Value};
@@ -20,7 +21,10 @@ pub fn taken(path: &Path) -> Option<i64> {
 }
 
 fn taken_inner(path: &Path) -> Option<i64> {
-    let found = match Blocks::open(path).ok().and_then(|file| tiff_datetime(&file)) {
+    // Told by its first bytes, so another format is not read twice.
+    let mut head = [0; 4];
+    let tiff = std::fs::File::open(path).ok()?.read_exact(&mut head).is_ok() && Tiff::new(&head[..]).is_some();
+    let found = match Blocks::open(path).ok().filter(|_| tiff).and_then(|file| tiff_datetime(&file)) {
         Some(found) => found,
         None => capture_datetime(&read(path)?),
     };
