@@ -295,8 +295,7 @@ impl Rosier {
 
 /// One choice in a menu, with a check mark when it is the current one.
 pub(crate) fn menu_row(id: SharedString, label: String, on: bool) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
+    crate::ui::identified(id)
         .h(px(theme::ROW_H))
         .px_2()
         .flex()

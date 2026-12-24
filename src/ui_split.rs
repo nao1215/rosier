@@ -915,7 +915,6 @@ impl Rosier {
                 .justify_center()
                 .child(
                     primary_button(("pane-pick", ix), t("pane.empty.pick"))
-                        .drawn_as(|| format!("pane-pick-{ix}"))
                         .on_click(cx.listener(move |this, _, _, cx| this.go_browse(Some(ix), cx))),
                 )
                 .children(focused.then(focus_ring))

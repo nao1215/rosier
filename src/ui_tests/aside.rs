@@ -9,7 +9,7 @@ fn fixture(name: &str) -> PathBuf {
 
 /// A picture in pane 0, which has the focus, and a film of 30 s with its
 /// tracks read in pane 1, paused at 10 s. None without libmpv.
-fn beside_a_film(cx: &mut TestAppContext) -> Option<(Harness, PathBuf)> {
+pub(super) fn beside_a_film(cx: &mut TestAppContext) -> Option<(Harness, PathBuf)> {
     if !crate::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return None;
@@ -37,12 +37,12 @@ fn beside_a_film(cx: &mut TestAppContext) -> Option<(Harness, PathBuf)> {
 }
 
 /// Where the film in pane 1 is.
-fn at(r: &Rosier) -> Option<f64> {
+pub(super) fn at(r: &Rosier) -> Option<f64> {
     r.panes[1].video.as_ref().map(|v| v.status()).filter(|s| s.1 > 0.0).map(|s| s.0)
 }
 
 /// Waits for `f`, ticking as the app does.
-fn ticked(h: &mut Harness, f: impl Fn(&Rosier) -> bool) -> bool {
+pub(super) fn ticked(h: &mut Harness, f: impl Fn(&Rosier) -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
         h.update(|r, cx| r.tick(cx));

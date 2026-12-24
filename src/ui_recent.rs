@@ -321,7 +321,6 @@ impl Rosier {
     fn recent_menu_el(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (path, at) = self.recent_menu.clone()?;
         let forget = crate::ui_menus::menu_row("recent-forget".into(), t("recent.forget").to_string(), false)
-            .drawn_as(|| "recent-forget".to_string())
             .on_click(cx.listener(move |this, _, _, cx| this.forget_recent(&path, cx)));
         let menu =
             crate::ui::menu_surface().id("recent-menu").occlude().w(px(240.0)).p_1().child(forget).on_mouse_down_out(

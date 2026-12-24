@@ -247,11 +247,17 @@ pub fn menu_surface() -> Div {
     div().rounded(px(theme::R_MENU)).bg(theme::menu_fill()).border_1().border_color(theme::glass_edge()).shadow_lg()
 }
 
+/// An element named `id`, which the UI tests find by that name.
+pub fn identified(id: impl Into<ElementId>) -> Stateful<Div> {
+    let id = id.into();
+    let name = id.clone();
+    div().id(id).drawn_as(move || name.to_string())
+}
+
 /// The one filled button on a screen: off-white with dark text, the reverse
 /// in the light scheme.
 pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-    div()
-        .id(id)
+    identified(id)
         .flex()
         .items_center()
         .justify_center()
@@ -270,8 +276,7 @@ pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) 
 
 /// Quiet glass button for secondary actions.
 pub fn button(id: impl Into<ElementId>) -> Stateful<Div> {
-    div()
-        .id(id)
+    identified(id)
         .flex()
         .flex_none()
         .items_center()
@@ -288,8 +293,7 @@ pub fn button(id: impl Into<ElementId>) -> Stateful<Div> {
 
 /// One option in a segmented control. `active` draws it as brighter glass.
 pub fn segment(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
-    let base = div()
-        .id(id)
+    let base = identified(id)
         .flex()
         .items_center()
         .justify_center()
@@ -316,7 +320,7 @@ pub fn segment(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
 /// A round button holding one icon, for the controls over a picture: a
 /// `size` px circle that lightens under the pointer.
 pub fn round_button(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
-    div().id(id).size(px(size)).flex_none().flex().items_center().justify_center().rounded_full().cursor_pointer()
+    identified(id).size(px(size)).flex_none().flex().items_center().justify_center().rounded_full().cursor_pointer()
 }
 
 /// Container that groups `segment`s into one glass pill.
