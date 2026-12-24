@@ -4,14 +4,11 @@
 //! the TIFF-based RAW files), HEIF, PNG and WebP. The date is found without
 //! reading the picture.
 
-use std::io::Read as _;
 use std::path::Path;
 
 use exif::{In, Tag, Value};
 
-use crate::bytes::{Blocks, Bytes};
 use crate::exif_block::read;
-use crate::meta::Tiff;
 
 /// When the picture at `path` was taken, as seconds since 1970 counted on
 /// the camera's clock (time zones are not known for most photos, so this
@@ -21,14 +18,7 @@ pub fn taken(path: &Path) -> Option<i64> {
 }
 
 fn taken_inner(path: &Path) -> Option<i64> {
-    // Told by its first bytes, so another format is not read twice.
-    let mut head = [0; 4];
-    let tiff = std::fs::File::open(path).ok()?.read_exact(&mut head).is_ok() && Tiff::new(&head[..]).is_some();
-    let found = match Blocks::open(path).ok().filter(|_| tiff).and_then(|file| tiff_datetime(&file)) {
-        Some(found) => found,
-        None => capture_datetime(&read(path)?),
-    };
-    found.filter(|d| d.year >= 1900 && d.month >= 1 && d.day >= 1).map(|d| {
+    capture_datetime(&read(path)?).filter(|d| d.year >= 1900 && d.month >= 1 && d.day >= 1).map(|d| {
         let days = days_from_civil(i64::from(d.year), i64::from(d.month), i64::from(d.day));
         days * 86_400 + i64::from(d.hour) * 3600 + i64::from(d.minute) * 60 + i64::from(d.second)
     })
@@ -43,20 +33,6 @@ fn capture_datetime(exif: &exif::Exif) -> Option<exif::DateTime> {
             _ => None,
         }
     })
-}
-
-/// `capture_datetime` of a TIFF, or a RAW file that is one, from its
-/// directories alone: the Exif reader takes the whole file, 30 MB and more,
-/// for these few bytes. None for another format.
-fn tiff_datetime(file: &impl Bytes) -> Option<Option<exif::DateTime>> {
-    let t = Tiff::new(file)?;
-    let exif = t.entry(0x8769).and_then(|e| t.value(e)).map(|ifd| ifd as usize);
-    let date = |entry: Option<usize>| exif::DateTime::from_ascii(&t.text::<19>(entry?)?).ok();
-    Some(
-        date(exif.and_then(|ifd| t.entry_in(ifd, 0x9003)))
-            .or_else(|| date(exif.and_then(|ifd| t.entry_in(ifd, 0x9004))))
-            .or_else(|| date(t.entry(0x0132))),
-    )
 }
 
 /// What the info panel shows about a photo, each line ready to print.
@@ -364,31 +340,60 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// The date of a TIFF comes from its directories, wherever they are, and
-    /// is the one the Exif reader finds in the whole file.
+    /// A TIFF, also one with a RAW file's own mark, and a CR3 say what the
+    /// Exif reader finds in the same directories of a plain whole file.
     #[test]
-    fn a_tiff_gives_its_date_without_its_pixels() {
-        let path = std::env::temp_dir().join(format!("rosier-tiff-date-{}.tiff", std::process::id()));
-        let field = |tag, k: u32| (tag, 2, 20, u32::MAX - k);
-        let pixels = vec![0x77; 2 << 20];
-        let blobs = [pixels, b"2016:02:03 10:33:36\0".to_vec(), b"2018:06:07 12:34:56\0".to_vec()];
-        let data = crate::formats::tests::tiff(
-            &[field(0x0132, 2), (0x8769, 4, 1, u32::MAX - 100)],
-            &[vec![field(0x9003, 1)]],
-            &blobs,
-        );
-        std::fs::write(&path, &data).unwrap();
-        let file = Blocks::open(&path).unwrap();
-        let date = tiff_datetime(&file).unwrap().unwrap();
-        assert_eq!((date.year, date.minute), (2016, 33));
-        assert!(file.read_in() <= 2 * (64 << 10), "{}", file.read_in());
-        let whole = Reader::new().read_raw(data.clone()).unwrap();
-        assert_eq!(capture_datetime(&whole).map(|d| d.to_string()), Some(date.to_string()));
-        // Cut anywhere, it never panics.
-        for n in [0, 3, 8, 20, 60, 100] {
-            let _ = tiff_datetime(&&data[..n]);
+    fn a_raw_file_says_when_and_with_what_it_was_taken() {
+        let path = std::env::temp_dir().join(format!("rosier-raw-exif-{}.orf", std::process::id()));
+        let text = |tag, k: u32, len| (tag, 2, len, u32::MAX - k);
+        let blobs = [
+            vec![0x77; 2 << 20],
+            b"2016:02:03 10:33:36\0".to_vec(),
+            b"OLYMPUS\0".to_vec(),
+            b"E-M10\0".to_vec(),
+            [28u32.to_le_bytes(), 10u32.to_le_bytes()].concat(),
+        ];
+        let main = [text(0x010F, 2, 8), text(0x0110, 3, 6), (0x8769, 4, 1, u32::MAX - 100)];
+        let sub = vec![(0x829D, 5, 1, u32::MAX - 4), (0x8827, 3, 1, 200), text(0x9003, 1, 20)];
+        let data = crate::formats::tests::tiff(&main, &[sub], &blobs);
+        let want = Info {
+            camera: Some("OLYMPUS E-M10".into()),
+            exposure: Some("f/2.8 · ISO 200".into()),
+            taken: Some("2016-02-03 10:33".into()),
+            ..Info::default()
+        };
+        let mut orf = data.clone();
+        orf[2..4].copy_from_slice(b"RO");
+        for file in [&data, &orf] {
+            std::fs::write(&path, file).unwrap();
+            assert_eq!(info(&path), want);
+            assert_eq!(taken(&path), Some(days_from_civil(2016, 2, 3) * 86_400 + 10 * 3600 + 33 * 60 + 36));
         }
-        assert!(tiff_datetime(&&b"\xFF\xD8\xFF\xE1"[..]).is_none(), "a JPEG is not one");
+        // Cut anywhere, it never panics.
+        for n in [0, 3, 8, 20, 60, 100, 200] {
+            std::fs::write(&path, &orf[..n]).unwrap();
+            let _ = (info(&path), taken(&path));
+        }
+
+        // A CR3 keeps the two directories in boxes.
+        let boxed = |name: &[u8], inside: &[u8]| [&(inside.len() as u32 + 8).to_be_bytes()[..], name, inside].concat();
+        let first = crate::formats::tests::tiff(
+            &[text(0x010F, 0, 6), text(0x0110, 1, 7)],
+            &[],
+            &[b"Canon\0".to_vec(), b"EOS R6\0".to_vec()],
+        );
+        let second = crate::formats::tests::tiff(&[text(0x9003, 0, 20)], &[], &[b"2021:05:12 12:16:33\0".to_vec()]);
+        let canon = [&[7; 16][..], &boxed(b"CNCV", b"x"), &boxed(b"CMT1", &first), &boxed(b"CMT2", &second)].concat();
+        let cr3 =
+            [boxed(b"ftyp", b"crx \0\0\0\x01"), boxed(b"moov", &boxed(b"uuid", &canon)), boxed(b"mdat", &[1; 99])]
+                .concat();
+        std::fs::write(&path, &cr3).unwrap();
+        let got = info(&path);
+        assert_eq!((got.camera.as_deref(), got.taken.as_deref()), (Some("Canon EOS R6"), Some("2021-05-12 12:16")));
+        for n in (0..cr3.len()).step_by(7) {
+            std::fs::write(&path, &cr3[..n]).unwrap();
+            let _ = info(&path);
+        }
         std::fs::remove_file(&path).unwrap();
     }
 
