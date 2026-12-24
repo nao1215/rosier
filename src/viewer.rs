@@ -20,7 +20,7 @@ use around::sphere_size;
 use gpui::{Context, RenderImage};
 
 use crate::app::{FADE, PaneMenu, Rosier, Screen};
-use crate::media::Kind;
+use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneError, Ready};
 use crate::render_images::{clear_image, drop_images, render_shown, swap_image, to_render_image};
 use crate::video::Video;
@@ -280,7 +280,6 @@ impl Rosier {
         if pane.turning.as_deref() != path {
             pane.turning = None;
         }
-        let muted = pane.muted;
         let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
         let images = pane.begin_item(video_next);
         drop_images(images, cx);
@@ -308,195 +307,203 @@ impl Rosier {
             self.read_info(ix, cx);
         }
         if !self.open_book(ix, entry_ix) {
-            let path = entry.path.clone();
-            let upto = self.sizes_to_open(ix, entry_ix);
-            let early = match self.early.take_if(|e| e.path == entry.path).map(|e| e.what) {
-                Some(EarlyFile::Book(book)) => {
-                    self.early_page = Some(book.first);
-                    Some(book.pages)
-                }
-                _ => None,
-            };
-            #[cfg(test)]
-            let gate = self.test_gates.get("book").cloned();
-            cx.spawn(async move |this, cx| {
-                let work_path = path.clone();
-                // The sizes that decide which pages show first, too: pairs
-                // made again once they came would move the page on screen.
-                let res = cx
-                    .background_executor()
-                    .spawn(async move {
-                        let listed = match early {
-                            Some(rx) => rx.recv().await.ok(),
-                            None => None,
-                        };
-                        listed.unwrap_or_else(|| crate::book::pages(&work_path)).map(|pages| {
-                            let (wide, unread) = crate::book::wide_pages(&work_path, &pages, upto);
-                            (pages, wide, unread)
-                        })
-                    })
-                    .await;
-                #[cfg(test)]
-                if let Some(gate) = gate {
-                    let _ = gate.recv().await;
-                }
-                let _ = this.update(cx, |this, cx| {
-                    // The pane may have moved (1 pane kept from a split): found by generation.
-                    let Some(ix) = this.pane_of(generation) else { return };
-                    let p = &mut this.panes[ix];
-                    let Some(entry_ix) = p.current().filter(|&i| this.lib.path(i) == Some(path.as_path())) else {
-                        return;
-                    };
-                    match res {
-                        Ok((pages, wide, unread)) => {
-                            let (pages, wide) = (Arc::new(pages), Arc::new(wide));
-                            p.book_orig = Some((pages.clone(), wide.clone()));
-                            p.book = Some((entry_ix, pages.clone()));
-                            p.wide = wide;
-                            p.page_orig = Arc::default();
-                            this.split_book(ix);
-                            // Same item: keep the generation, show it now.
-                            this.open_book(ix, entry_ix);
-                            this.show_book(ix, generation, cx);
-                            if let Some(from) = unread {
-                                // As the book has them (not cut in halves).
-                                let known = this.panes[ix]
-                                    .book_orig
-                                    .as_ref()
-                                    .map_or(Vec::new(), |(_, w)| w[..from.min(w.len())].to_vec());
-                                this.read_wide_pages(path.clone(), pages, known, cx);
-                            }
-                        }
-                        Err(_) => p.error = Some(cannot_open(&path)),
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
+            self.read_book(ix, entry_ix, entry, cx);
             cx.notify();
             return;
         }
         if self.show_book(ix, generation, cx) {
             return;
         }
+        match entry.kind {
+            Kind::Book => self.panes[ix].error = Some(cannot_open(&entry.path)),
+            Kind::Image => self.read_picture(ix, entry_ix, entry, cx),
+            Kind::Video => self.start_video(ix, entry_ix, entry, cx),
+        }
+        cx.notify();
+    }
+
+    /// The pane still on the file at `path`, which it was given to show as
+    /// its `generation`th, and the file's place now. The pane may have moved
+    /// (1 pane kept from a split), and a rescan may have moved the file.
+    fn still_showing(&self, generation: u64, path: &Path) -> Option<(usize, usize)> {
+        let ix = self.pane_of(generation)?;
+        let entry = self.panes[ix].current().filter(|&i| self.lib.path(i) == Some(path))?;
+        Some((ix, entry))
+    }
+
+    /// Lists the pages of the book `entry`, the `entry_ix`th file, and shows
+    /// it in pane `ix`.
+    fn read_book(&mut self, ix: usize, entry_ix: usize, entry: Entry, cx: &mut Context<Self>) {
+        let generation = self.panes[ix].generation;
+        let path = entry.path.clone();
+        let upto = self.sizes_to_open(ix, entry_ix);
+        let early = match self.early.take_if(|e| e.path == entry.path).map(|e| e.what) {
+            Some(EarlyFile::Book(book)) => {
+                self.early_page = Some(book.first);
+                Some(book.pages)
+            }
+            _ => None,
+        };
+        #[cfg(test)]
+        let gate = self.test_gates.get("book").cloned();
+        cx.spawn(async move |this, cx| {
+            let work_path = path.clone();
+            // The sizes that decide which pages show first, too: pairs
+            // made again once they came would move the page on screen.
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let listed = match early {
+                        Some(rx) => rx.recv().await.ok(),
+                        None => None,
+                    };
+                    listed.unwrap_or_else(|| crate::book::pages(&work_path)).map(|pages| {
+                        let (wide, unread) = crate::book::wide_pages(&work_path, &pages, upto);
+                        (pages, wide, unread)
+                    })
+                })
+                .await;
+            #[cfg(test)]
+            if let Some(gate) = gate {
+                let _ = gate.recv().await;
+            }
+            let _ = this.update(cx, |this, cx| {
+                let Some((ix, entry_ix)) = this.still_showing(generation, &path) else { return };
+                let p = &mut this.panes[ix];
+                match res {
+                    Ok((pages, wide, unread)) => {
+                        let (pages, wide) = (Arc::new(pages), Arc::new(wide));
+                        p.book_orig = Some((pages.clone(), wide.clone()));
+                        p.book = Some((entry_ix, pages.clone()));
+                        p.wide = wide;
+                        p.page_orig = Arc::default();
+                        this.split_book(ix);
+                        // Same item: keep the generation, show it now.
+                        this.open_book(ix, entry_ix);
+                        this.show_book(ix, generation, cx);
+                        if let Some(from) = unread {
+                            // As the book has them (not cut in halves).
+                            let known = this.panes[ix]
+                                .book_orig
+                                .as_ref()
+                                .map_or(Vec::new(), |(_, w)| w[..from.min(w.len())].to_vec());
+                            this.read_wide_pages(path.clone(), pages, known, cx);
+                        }
+                    }
+                    Err(_) => p.error = Some(cannot_open(&path)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Shows the picture `entry`, the `entry_ix`th file, in pane `ix`:
+    /// decoded ahead, or once it is decoded.
+    fn read_picture(&mut self, ix: usize, entry_ix: usize, entry: Entry, cx: &mut Context<Self>) {
+        let pane = &mut self.panes[ix];
+        let generation = pane.generation;
+        let long = view_long(pane);
+        let early = match self.early.take().filter(|e| e.path == entry.path).map(|e| e.what) {
+            Some(EarlyFile::Picture(rx)) => Some(rx),
+            _ => None,
+        };
+        if let Some(r) = pane.take_ready(entry_ix, long) {
+            self.show_ready(ix, r, cx);
+            self.prefetch(ix, cx);
+        } else {
+            let path = entry.path.clone();
+            cx.spawn(async move |this, cx| {
+                let res = match early {
+                    Some(rx) => {
+                        rx.recv().await.unwrap_or_else(|e| Err(e.into())).map(|r| Ready { entry: entry_ix, ..r })
+                    }
+                    None => cx.background_executor().spawn(async move { decode_ready(&entry, entry_ix, long) }).await,
+                };
+                let _ = this.update(cx, |this, cx| {
+                    let Some((ix, entry)) = this.still_showing(generation, &path) else { return };
+                    match res {
+                        Ok(mut r) => {
+                            r.entry = entry;
+                            // The early picture can be smaller than a
+                            // large screen needs: shown now, sharpened.
+                            let short = r.long < long;
+                            this.show_ready(ix, r, cx);
+                            if short {
+                                this.panes[ix].decoded_long = long;
+                                this.sharpen(ix, long, cx);
+                            }
+                        }
+                        Err(_) => {
+                            if this.load_failed(ix, &path, cx) {
+                                return;
+                            }
+                        }
+                    }
+                    this.prefetch(ix, cx);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// Plays the video `entry`, the `entry_ix`th file, in pane `ix`.
+    fn start_video(&mut self, ix: usize, entry_ix: usize, entry: Entry, cx: &mut Context<Self>) {
         // A pane behind the library (its file went in a rescan) gets its
         // next video paused, as going to the library paused the one before;
         // going back to the player resumes it.
         let hidden = self.screen != Screen::Split && self.pip.is_none();
         let pane = &mut self.panes[ix];
-        match entry.kind {
-            Kind::Book => pane.error = Some(cannot_open(&entry.path)),
-            Kind::Image => {
-                let long = view_long(pane);
-                let early = match self.early.take().filter(|e| e.path == entry.path).map(|e| e.what) {
-                    Some(EarlyFile::Picture(rx)) => Some(rx),
-                    _ => None,
-                };
-                if let Some(r) = pane.take_ready(entry_ix, long) {
-                    self.show_ready(ix, r, cx);
-                    self.prefetch(ix, cx);
-                } else {
-                    let path = entry.path.clone();
-                    cx.spawn(async move |this, cx| {
-                        let res = match early {
-                            Some(rx) => rx
-                                .recv()
-                                .await
-                                .unwrap_or_else(|e| Err(e.into()))
-                                .map(|r| Ready { entry: entry_ix, ..r }),
-                            None => {
-                                cx.background_executor()
-                                    .spawn(async move { decode_ready(&entry, entry_ix, long) })
-                                    .await
-                            }
-                        };
-                        let _ = this.update(cx, |this, cx| {
-                            // The pane may have moved (1 pane kept from a split): found by generation.
-                            let Some(ix) = this.pane_of(generation) else { return };
-                            let p = &this.panes[ix];
-                            let Some(entry) = p.current().filter(|&i| this.lib.path(i) == Some(path.as_path())) else {
-                                return;
-                            };
-                            match res {
-                                Ok(mut r) => {
-                                    r.entry = entry;
-                                    // The early picture can be smaller than a
-                                    // large screen needs: shown now, sharpened.
-                                    let short = r.long < long;
-                                    this.show_ready(ix, r, cx);
-                                    if short {
-                                        this.panes[ix].decoded_long = long;
-                                        this.sharpen(ix, long, cx);
-                                    }
-                                }
-                                Err(_) => {
-                                    if this.load_failed(ix, &path, cx) {
-                                        return;
-                                    }
-                                }
-                            }
-                            this.prefetch(ix, cx);
-                            cx.notify();
-                        });
-                    })
-                    .detach();
+        let (generation, muted) = (pane.generation, pane.muted);
+        let looping = pane.repeat_one;
+        let back = pane.back_at.as_ref().map(|b| b.at);
+        let start = back.or_else(|| self.lib.resume_at(entry_ix)).unwrap_or(0.0);
+        match Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start) {
+            Ok((video, rx)) => {
+                video.set_target(pane.px_size.0, pane.px_size.1);
+                // Not the size of the picture before: the video's
+                // own comes on the next tick, once mpv knows it.
+                pane.full = (0, 0);
+                video.set_paused(pane.paused || hidden);
+                if let Some(back) = &pane.back_at {
+                    pane.ab = back.ab;
+                    video.set_ab(pane.ab);
+                    if let Some([audio, sub]) = back.tracks {
+                        video.set_track(crate::mpv::TrackKind::Audio, audio);
+                        video.set_track(crate::mpv::TrackKind::Sub, sub);
+                    }
                 }
+                // A VR video named as such opens looked around in.
+                pane.sphere = crate::sphere::detect(&entry.path, true);
+                if let Some(degrees) = crate::sphere::bare_number(&entry.path) {
+                    pane.sphere_named = pane.sphere.take().map(|mode| (mode, degrees));
+                }
+                if let Some(mode) = pane.sphere {
+                    let (w, h) = sphere_size(pane.px_size);
+                    video.set_sphere(Some(&crate::sphere::video_filter(mode, pane.sphere_view, w, h)));
+                }
+                pane.video = Some(video);
+                pane.video_of = Some(entry.clone());
+                pane.tracks.clear();
+                pane.chapters.clear();
+                clear_image(pane.preview.take().map(|v| v.1), cx);
+                pane.time = (0.0, 0.0);
+                cx.spawn(async move |this, cx| {
+                    while let Ok(msg) = rx.recv().await {
+                        let keep = this.update(cx, |this, cx| this.on_video(ix, generation, msg, cx)).unwrap_or(false);
+                        if !keep {
+                            break;
+                        }
+                    }
+                })
+                .detach();
             }
-            Kind::Video => {
-                let looping = pane.repeat_one;
-                let back = pane.back_at.as_ref().map(|b| b.at);
-                let start = back.or_else(|| self.lib.resume_at(entry_ix)).unwrap_or(0.0);
-                match Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start) {
-                    Ok((video, rx)) => {
-                        video.set_target(pane.px_size.0, pane.px_size.1);
-                        // Not the size of the picture before: the video's
-                        // own comes on the next tick, once mpv knows it.
-                        pane.full = (0, 0);
-                        video.set_paused(pane.paused || hidden);
-                        if let Some(back) = &pane.back_at {
-                            pane.ab = back.ab;
-                            video.set_ab(pane.ab);
-                            if let Some([audio, sub]) = back.tracks {
-                                video.set_track(crate::mpv::TrackKind::Audio, audio);
-                                video.set_track(crate::mpv::TrackKind::Sub, sub);
-                            }
-                        }
-                        // A VR video named as such opens looked around in.
-                        pane.sphere = crate::sphere::detect(&entry.path, true);
-                        if let Some(degrees) = crate::sphere::bare_number(&entry.path) {
-                            pane.sphere_named = pane.sphere.take().map(|mode| (mode, degrees));
-                        }
-                        if let Some(mode) = pane.sphere {
-                            let (w, h) = sphere_size(pane.px_size);
-                            video.set_sphere(Some(&crate::sphere::video_filter(mode, pane.sphere_view, w, h)));
-                        }
-                        pane.video = Some(video);
-                        pane.video_of = Some(entry.clone());
-                        pane.tracks.clear();
-                        pane.chapters.clear();
-                        clear_image(pane.preview.take().map(|v| v.1), cx);
-                        pane.time = (0.0, 0.0);
-                        cx.spawn(async move |this, cx| {
-                            while let Ok(msg) = rx.recv().await {
-                                let keep =
-                                    this.update(cx, |this, cx| this.on_video(ix, generation, msg, cx)).unwrap_or(false);
-                                if !keep {
-                                    break;
-                                }
-                            }
-                        })
-                        .detach();
-                    }
-                    Err(_) => {
-                        let path = entry.path.clone();
-                        if self.load_failed(ix, &path, cx) {
-                            return;
-                        }
-                    }
-                }
+            Err(_) => {
+                let path = entry.path.clone();
+                self.load_failed(ix, &path, cx);
             }
         }
-        cx.notify();
     }
 
     /// Pane `ix` could not show `path`. Gone from disk (moved or deleted
