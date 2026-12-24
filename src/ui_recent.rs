@@ -78,7 +78,7 @@ impl Track {
     }
 
     /// How much of item `k` is in sight, 0 to 1.
-    fn in_sight(&self, k: usize, scroll: f32) -> f32 {
+    pub(crate) fn in_sight(&self, k: usize, scroll: f32) -> f32 {
         let left = k as f32 * PITCH - scroll;
         ((left + SIDE).min(self.w) - left.max(0.0)).clamp(0.0, SIDE) / SIDE
     }
@@ -151,7 +151,7 @@ impl Rosier {
                     .child(picture)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // An item half shown slides the row and stays shut.
-                        if this.recent.as_ref().is_some_and(|row| row.sliding()) {
+                        if !this.recent.as_ref().is_some_and(|row| row.track.in_sight(k, row.scroll) > 0.99) {
                             return;
                         }
                         this.recent_clicked = Some(std::time::Instant::now());

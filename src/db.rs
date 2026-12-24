@@ -644,7 +644,7 @@ fn sync_scan(
         let mut rename_turn = tx.prepare("UPDATE turn SET path = ?2 WHERE path = ?1")?;
         let mut rename_bookmarks = tx.prepare("UPDATE bookmark SET path = ?2 WHERE path = ?1")?;
         let mut rename_layout = tx.prepare("UPDATE book_layout SET path = ?2 WHERE path = ?1")?;
-        let mut rename_recent = tx.prepare("UPDATE recent SET path = ?2 WHERE path = ?1")?;
+        let mut rename_recent = tx.prepare("UPDATE OR REPLACE recent SET path = ?2 WHERE path = ?1")?;
         let mut rename_shift = tx.prepare("UPDATE book_shift SET path = ?2 WHERE path = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
@@ -663,13 +663,15 @@ fn sync_scan(
                 // What an earlier file of the new name left (a folder removed
                 // keeps turns and bookmarks by path) gives way to the file's
                 // own.
-                for table in ["turn", "bookmark", "book_layout", "book_shift", "recent"] {
+                for table in ["turn", "bookmark", "book_layout", "book_shift"] {
                     tx.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
                 }
                 rename_turn.execute(params![old, path_blob(&e.path)])?;
                 rename_bookmarks.execute(params![old, path_blob(&e.path)])?;
                 rename_layout.execute(params![old, path_blob(&e.path)])?;
-                rename_recent.execute(params![old, path_blob(&e.path)])?;
+                for (was, now) in crate::recent::renamed(&blob_path(old.clone()), &e.path) {
+                    rename_recent.execute(params![path_blob(was), path_blob(now)])?;
+                }
                 rename_shift.execute(params![old, path_blob(&e.path)])?;
                 stats.renamed.push((blob_path(old), e.path.clone()));
                 found = Some(was);
@@ -2197,6 +2199,30 @@ mod tests {
         remove_source(&c, src.id).unwrap();
         assert!(watch(&c).unwrap().is_empty(), "removing the source forgets its videos");
         assert!(heat(&c).unwrap().is_empty());
+    }
+
+    /// A folder and a book renamed in case only are still among those opened
+    /// last, once and by their new names.
+    #[test]
+    fn what_was_opened_follows_a_change_of_case() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(folder.join("trip")).unwrap();
+        for file in ["trip/a.jpg", "trip/b.jpg", "vol.cbz"] {
+            std::fs::write(folder.join(file), b"x").unwrap();
+        }
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        for (k, name) in ["trip", "vol.cbz", "Trip"].into_iter().enumerate() {
+            set_recent(&c, &src.path.join(name), Some(k as i64)).unwrap();
+        }
+        std::fs::rename(folder.join("trip"), folder.join("Trip")).unwrap();
+        std::fs::rename(folder.join("vol.cbz"), folder.join("Vol.cbz")).unwrap();
+        sync_source_with(&mut c, &src, true).unwrap();
+        let mut names: Vec<_> = recent(&c).unwrap().into_iter().map(|(p, _)| p).collect();
+        names.sort();
+        assert_eq!(names, [src.path.join("Trip"), src.path.join("Vol.cbz")]);
     }
 
     /// Only the last opened are kept, and an older time does not take a

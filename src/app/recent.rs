@@ -17,7 +17,11 @@ use crate::ui_recent::{COVER_W, PITCH, SIDE, Track, slide_speed};
 pub(crate) struct RecentRow {
     /// The pane it is in.
     pub(crate) ix: usize,
-    /// Newest first. Read once, so nothing moves under the pointer.
+    /// All that were opened, newest first. Read once, so the order stays put
+    /// while the row shows.
+    opened: Vec<PathBuf>,
+    /// Those of them the library has now. One on a drive that was taken out
+    /// comes back to its place with it.
     pub(crate) items: Vec<PathBuf>,
     pub(crate) track: Track,
     /// How far it is slid, in layout pixels.
@@ -42,10 +46,9 @@ pub(crate) struct Fan {
 }
 
 impl RecentRow {
-    /// The item under the pointer. None while it slides, as another comes
-    /// under the pointer before a click lands.
+    /// The item under the pointer. None on an end, which slides the row.
     pub(crate) fn pointed(&self) -> Option<usize> {
-        let x = self.x.filter(|_| self.edge.0 == 0)?;
+        let x = self.x.filter(|&x| self.track.end_at(x, self.scroll) == 0)?;
         self.track.item_at(x, self.scroll, self.items.len())
     }
 
@@ -81,6 +84,7 @@ impl Rosier {
         self.lib.recent.forget(path, now_ms());
         self.save(Mark::Recent(path.to_path_buf(), None));
         if let Some(row) = &mut self.recent {
+            row.opened.retain(|p| p != path);
             row.items.retain(|p| p != path);
             row.chosen = None;
         }
@@ -101,17 +105,10 @@ impl Rosier {
         }
         let mut row = self.recent.take().unwrap_or_else(|| {
             let now = Instant::now();
-            let there = |p: &&Path| !self.lib.stand_for(p, 1).is_empty();
             RecentRow {
                 ix,
-                items: self
-                    .lib
-                    .recent
-                    .paths()
-                    .filter(there)
-                    .take(crate::recent::SHOWN)
-                    .map(Path::to_path_buf)
-                    .collect(),
+                opened: self.lib.recent.paths().map(Path::to_path_buf).collect(),
+                items: Vec::new(),
                 track: Track::default(),
                 scroll: 0.0,
                 x: None,
@@ -121,8 +118,8 @@ impl Rosier {
                 fans: HashMap::new(),
             }
         });
-        // One gone since (deleted, hidden, its drive out).
-        row.items.retain(|p| !self.lib.stand_for(p, 1).is_empty());
+        let there = |p: &&PathBuf| !self.lib.stand_for(p, 1).is_empty();
+        row.items = row.opened.iter().filter(there).take(crate::recent::SHOWN).cloned().collect();
         if row.items.is_empty() {
             drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
             return false;
