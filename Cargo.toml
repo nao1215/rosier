@@ -56,6 +56,10 @@ zip = { version = "9.9", default-features = false, features = ["deflate-flate2-z
 # rars with "parallel": the last page of a solid 68-page CBR comes in
 # 30 ms with it, 200 ms without.
 rars = { version = "0.13.4", default-features = false, features = ["parallel", "cjk-names"] }
+# The names in a ZIP without a mark for UTF-8 are in the packer's code page.
+# Both are already built for rars, which does the same for RAR.
+chardetng = "1"
+encoding_rs = "0.8"
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 tar = { version = "0.4.47", default-features = false }
 hayro = "0.10"

@@ -69,7 +69,11 @@ impl Picture {
 type SevenZ = sevenz_rust2::ArchiveReader<Box<dyn Source>>;
 
 enum Inner {
-    Zip(zip::ZipArchive<Box<dyn Source>>),
+    Zip {
+        zip: zip::ZipArchive<Box<dyn Source>>,
+        /// Each file's name ("" for a folder), in the archive's order.
+        names: Vec<String>,
+    },
     Rar {
         /// The archive, or every volume of a set from the first.
         volumes: Vec<rars::Archive>,
@@ -207,8 +211,8 @@ impl Archive {
     /// if it is stored there as it is: in a TAR, or unpacked in a ZIP.
     pub(crate) fn span(&mut self, name: &str) -> Option<(u64, u64)> {
         match &mut self.0 {
-            Inner::Zip(z) => {
-                let f = z.by_index(zip_index(z, name).ok()?).ok()?;
+            Inner::Zip { zip, names } => {
+                let f = zip.by_index(index_of(names, name).ok()?).ok()?;
                 (f.compression() == zip::CompressionMethod::Stored).then_some((f.data_start()?, f.size()))
             }
             Inner::Tar { files, .. } => files.iter().find(|f| f.name == name).map(|f| (f.at, f.size)),
@@ -289,7 +293,9 @@ impl Archive {
             let pages = pdf.pages().len();
             return Ok(Self(Inner::Pdf { pdf, pages }));
         }
-        Ok(Self(Inner::Zip(zip::ZipArchive::new(src)?)))
+        let zip = zip::ZipArchive::new(src)?;
+        let names = zip_names(&zip);
+        Ok(Self(Inner::Zip { zip, names }))
     }
 
     /// The files that read without decoding the whole book once `first`
@@ -443,17 +449,9 @@ impl Archive {
     /// are named by their number.
     pub(crate) fn names(&self) -> Vec<String> {
         match &self.0 {
-            // Some Windows packers separate folders with `\`: listed with
-            // `/`, as a page's path inside the book is written.
-            // Names from the root or a drive, or with "..", as TAR names are
-            // (see `tar_name`): a book's path joined with them stays inside it.
-            Inner::Zip(z) => z
-                .file_names()
-                .filter_map(|n| n.ok())
-                .filter(|n| !n.ends_with('/') && !n.ends_with('\\'))
-                .filter_map(|n| tar_name(n.as_bytes()))
-                .collect(),
-            Inner::Rar { names, .. } => names.iter().filter(|n| !n.is_empty()).cloned().collect(),
+            Inner::Zip { names, .. } | Inner::Rar { names, .. } => {
+                names.iter().filter(|n| !n.is_empty()).cloned().collect()
+            }
             Inner::SevenZ { names, .. } => {
                 names.iter().filter(|(shown, _)| !shown.is_empty()).map(|(shown, _)| shown.clone()).collect()
             }
@@ -467,9 +465,9 @@ impl Archive {
     /// than `max`), as they decode a file whole.
     pub(crate) fn head(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
         match &mut self.0 {
-            Inner::Zip(z) => {
+            Inner::Zip { zip, names } => {
                 let mut data = Vec::new();
-                z.by_index(zip_index(z, name)?)?.take(HEAD_MAX).read_to_end(&mut data)?;
+                zip.by_index(index_of(names, name)?)?.take(HEAD_MAX).read_to_end(&mut data)?;
                 Ok(data)
             }
             Inner::Tar { src, files } => tar_file(src, files, name, u64::MAX, HEAD_MAX),
@@ -496,8 +494,8 @@ impl Archive {
     /// `picture`, with a PDF page drawn at `size`.
     pub(crate) fn picture_at(&mut self, name: &str, max: u64, size: PageSize) -> Result<Picture> {
         let data = match &mut self.0 {
-            Inner::Zip(z) => {
-                let mut f = z.by_index(zip_index(z, name)?)?;
+            Inner::Zip { zip, names } => {
+                let mut f = zip.by_index(index_of(names, name)?)?;
                 if f.size() > max {
                     bail!("{name} is too large");
                 }
@@ -506,7 +504,7 @@ impl Archive {
                 data
             }
             Inner::Rar { volumes, names, sizes, .. } => {
-                let i = names.iter().position(|n| n == name).with_context(|| format!("no {name} in the archive"))?;
+                let i = index_of(names, name)?;
                 if sizes[i] > max {
                     bail!("{name} is too large");
                 }
@@ -622,19 +620,41 @@ fn rar_names(
     (names, sizes)
 }
 
-/// Where file `name` (as `names` lists it) is in a ZIP: stored as listed,
-/// or with `\` between its folders.
-fn zip_index(z: &zip::ZipArchive<Box<dyn Source>>, name: &str) -> Result<usize> {
-    z.index_for_name(name)
-        .or_else(|| z.index_for_name(&name.replace('/', "\\")))
-        // Listed under another name (see `names`): from the root, a drive,
-        // or with both separators.
-        .or_else(|| {
-            (0..z.len()).find(|&i| {
-                z.name_for_index(i).and_then(|n| n.ok()).and_then(|n| tar_name(n.as_bytes())).as_deref() == Some(name)
-            })
-        })
-        .with_context(|| format!("no {name} in the archive"))
+/// The names of a ZIP's files as pages' names, "" for a folder or a file
+/// that is not listed (see `tar_name`), each once.
+///
+/// A name that is not UTF-8 is in the code page of the packer's system. The
+/// East Asian ones are guessed over the whole archive, as RAR's are: read as
+/// the DOS code page, a character whose second byte is that of `\` (十, 表)
+/// became a folder.
+fn zip_names(zip: &zip::ZipArchive<Box<dyn Source>>) -> Vec<String> {
+    let old = || zip.file_names_raw().filter(|n| std::str::from_utf8(n).is_err());
+    let mut detector = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Deny);
+    for name in old() {
+        detector.feed(name, false);
+        // No name holds one, so a character does not run on into the next.
+        detector.feed(b"\0", false);
+    }
+    detector.feed(b"", true);
+    use encoding_rs::{BIG5, EUC_JP, EUC_KR, GB18030, GBK, SHIFT_JIS};
+    let guess = Some(detector.guess(None, chardetng::Utf8Detection::Deny))
+        .filter(|e| [SHIFT_JIS, EUC_JP, GBK, GB18030, BIG5, EUC_KR].contains(e))
+        .filter(|e| old().all(|n| e.decode_without_bom_handling_and_without_replacement(n).is_some()));
+    let names = zip.file_names_raw().enumerate().map(|(i, raw)| {
+        let old = guess.filter(|_| std::str::from_utf8(raw).is_err());
+        let name = match old.and_then(|e| e.decode_without_bom_handling_and_without_replacement(raw)) {
+            Some(name) => name,
+            None => zip.name_for_index(i).and_then(|n| n.ok()).unwrap_or_default(),
+        };
+        // Some Windows packers separate folders with `\`.
+        if name.ends_with(['/', '\\']) { String::new() } else { tar_name(name.as_bytes()).unwrap_or_default() }
+    });
+    unique(names)
+}
+
+/// Where file `name` is among the `names` of an archive's files.
+fn index_of(names: &[String], name: &str) -> Result<usize> {
+    names.iter().position(|n| n == name).with_context(|| format!("no {name} in the archive"))
 }
 
 /// A TAR member's name as a page's name: "/" between folders, without the

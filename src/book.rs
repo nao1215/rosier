@@ -1121,6 +1121,26 @@ pub(crate) mod tests {
         w.finish().unwrap();
     }
 
+    /// A ZIP whose names are the bytes given, stored without the mark that
+    /// says they are UTF-8, as older packers do.
+    pub fn zip_of_raw(path: &Path, files: &[(&[u8], &[u8])]) {
+        // Written with ASCII names of the same length, put in place after:
+        // once before each file and once in the directory at the end.
+        let stand_in = |k: usize, len: usize| char::from(b'A' + k as u8).to_string().repeat(len);
+        let names: Vec<String> = files.iter().enumerate().map(|(k, (n, _))| stand_in(k, n.len())).collect();
+        let files_in: Vec<(&str, &[u8])> = names.iter().zip(files).map(|(n, (_, d))| (n.as_str(), *d)).collect();
+        zip_of(path, &files_in);
+        let mut data = std::fs::read(path).unwrap();
+        for (stand_in, (name, _)) in names.iter().zip(files) {
+            let at: Vec<usize> = (0..data.len()).filter(|&i| data[i..].starts_with(stand_in.as_bytes())).collect();
+            assert_eq!(at.len(), 2, "{stand_in}");
+            for i in at {
+                data[i..i + name.len()].copy_from_slice(name);
+            }
+        }
+        std::fs::write(path, data).unwrap();
+    }
+
     /// A RAR 5 archive holding `files`.
     pub fn rar_of(path: &Path, files: &[(&str, &[u8])]) {
         let mut b = rars::Builder::new(rars::ArchiveVersion::Rar50);
@@ -1929,5 +1949,35 @@ pub(crate) mod tests {
         // The package's own path in container.xml is a URL too.
         assert_eq!(package_path("My%20Book/package.opf"), "My Book/package.opf");
         assert_eq!(tags("<item a/><itemref b/>", "item").count(), 1);
+    }
+
+    /// A ZIP packed on an older Japanese, Chinese or Korean Windows keeps its
+    /// names in the code page of that time. Every page is there under its own
+    /// name, also one with a character whose second byte is that of `\\`
+    /// (十, 表, ソ): such pages went missing.
+    #[test]
+    fn a_zip_with_names_in_an_old_code_page_has_all_its_pages() {
+        let dir = std::env::temp_dir().join(format!("rosier-zip-names-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("book.cbz");
+        let japanese = ["漫画\\表紙.jpg", "漫画\\第十話.jpg", "漫画\\十.jpg", "漫画\\ソ.jpg", "漫画\\予告編.jpg"];
+        let chinese = ["漫画/封面.jpg", "漫画/第一话.jpg", "漫画/第二话 我们的城市.jpg"];
+        for (names, encoding) in [(&japanese[..], encoding_rs::SHIFT_JIS), (&chinese[..], encoding_rs::GBK)] {
+            let raw: Vec<Vec<u8>> = names.iter().map(|n| encoding.encode(n).0.into_owned()).collect();
+            let data: Vec<Vec<u8>> = (0..names.len()).map(|k| vec![k as u8 + 1; 40]).collect();
+            let files: Vec<(&[u8], &[u8])> = raw.iter().zip(&data).map(|(n, d)| (&n[..], &d[..])).collect();
+            zip_of_raw(&path, &files);
+            let mut book = Archive::open(&path).unwrap();
+            let want: Vec<String> = names.iter().map(|n| n.replace('\\', "/")).collect();
+            assert_eq!(book.names(), want);
+            for (name, data) in want.iter().zip(&data) {
+                assert_eq!(&book.read(name, 100).unwrap(), data, "{name}");
+            }
+            assert_eq!(pages(&path).unwrap().len(), names.len());
+        }
+        // One that is no such text reads as it did, as the DOS code page.
+        zip_of_raw(&path, &[(b"caf\x82.jpg", b"1")]);
+        assert_eq!(Archive::open(&path).unwrap().names(), ["café.jpg"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
