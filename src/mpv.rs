@@ -593,6 +593,91 @@ pub fn is_hdr(gamma: &str) -> bool {
     matches!(gamma, "pq" | "hlg")
 }
 
+/// What every picture and thumbnail is opened with, set once per player.
+const STILL: [(&str, &str); 7] = [
+    ("pause", "yes"),
+    ("audio", "no"),
+    // Drawn into the picture otherwise, those in a file beside it too.
+    ("sid", "no"),
+    ("hr-seek", "no"),
+    // Without it mpv holds the first frame of a paused file for 200 ms
+    // before handing it over: every still and thumbnail paid that.
+    ("video-latency-hacks", "yes"),
+    // zimg splits the scaling of one frame over every core, which for a
+    // single still cost more than it saved: a 12 MP HEIC to 1920 took
+    // 0.37 s, on one thread 0.14 s (same scaler, same picture).
+    ("zimg-threads", "1"),
+    // mpv's own rotation aborts inside the software renderer (see
+    // `Player::rotation`). HEIF plans apply their transforms in `vf`; any
+    // other file is turned after rendering.
+    ("video-rotate", "no"),
+];
+
+/// What a file may change, with the values the others need. All of them are
+/// set before every file, so none is left from the file before.
+const PER_FILE: [(&str, &str); 8] = [
+    ("start", "none"),
+    ("hwdec", "no"),
+    ("vd-lavc-threads", "1"),
+    ("vf", ""),
+    ("vid", "auto"),
+    ("lavfi-complex", ""),
+    ("demuxer-lavf-format", ""),
+    ("demuxer-lavf-probe-info", "auto"),
+];
+
+/// How long a player may take to let go of its file before it is given up.
+const STOP_WAIT: Duration = Duration::from_millis(500);
+
+/// The player that opens stills and thumbnails one after the other. Making
+/// one took 15 ms, a quarter of a small HEIC's thumbnail. One that failed
+/// is never used again.
+#[derive(Default)]
+pub(crate) struct Kept(Option<Player>);
+
+impl Kept {
+    /// The player, ready for a file that needs `opts` (names of `PER_FILE`).
+    fn take(&mut self, opts: &[(&str, &str)]) -> Result<Player> {
+        let p = match self.0.take() {
+            Some(p) => p,
+            None => Player::new(&STILL)?,
+        };
+        debug_assert!(opts.iter().all(|(k, _)| PER_FILE.iter().any(|(name, _)| name == k)));
+        for (name, usual) in PER_FILE {
+            p.set(name, opts.iter().rfind(|(k, _)| *k == name).map_or(usual, |(_, v)| v))?;
+        }
+        Ok(p)
+    }
+
+    /// Closes the file of `p` and keeps the player for the next one.
+    fn put_back(&mut self, p: Player) {
+        if p.command(&["stop"]).is_err() {
+            return;
+        }
+        let deadline = Instant::now() + STOP_WAIT;
+        while Instant::now() < deadline {
+            // mpv often draws the paused frame once more and waits 0.2 s
+            // for it to be rendered.
+            if p.frame_ready() {
+                let _ = p.render(16, 16);
+            }
+            if matches!(p.wait_event(Duration::from_millis(2)), Event::Ended | Event::Failed) {
+                self.0 = Some(p);
+                return;
+            }
+        }
+    }
+}
+
+/// `grab_inner` with a player of its own, let go of off this thread: that
+/// can take 0.2 s.
+fn grab_alone(path: &Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
+    let mut kept = Kept::default();
+    let grabbed = grab_inner(&mut kept, path, start, max_long, viewer);
+    std::thread::spawn(move || drop(kept));
+    grabbed
+}
+
 /// Grabs one frame from `path` (at `start`, an mpv time spec such as "10%")
 /// scaled so its longer side is at most `max_long`, for a thumbnail.
 pub fn grab_frame(path: &std::path::Path, start: &str, max_long: u32) -> Result<Bgra> {
@@ -606,7 +691,13 @@ pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) ->
     helper::grab(path, start, max_long, viewer)
 }
 
-fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
+fn grab_inner(
+    kept: &mut Kept,
+    path: &std::path::Path,
+    start: &str,
+    max_long: u32,
+    viewer: bool,
+) -> Result<(Bgra, (u32, u32))> {
     // An FFmpeg that cannot build the tone mapping graph (one without
     // zscale) fails the whole file when the graph is set before it opens:
     // the picture is opened again with the graph tried once it is open,
@@ -617,13 +708,14 @@ fn grab_inner(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) 
         .and_then(|e| e.to_str())
         .is_some_and(|e| ["avif", "heic", "heif"].iter().any(|x| e.eq_ignore_ascii_case(x)));
     let tone_first = viewer && heif_ext && crate::heif::read(path).is_some_and(|h| h.is_hdr());
-    match grab_once(path, start, max_long, viewer, tone_first) {
-        Err(_) if tone_first => grab_once(path, start, max_long, viewer, false),
+    match grab_once(kept, path, start, max_long, viewer, tone_first) {
+        Err(_) if tone_first => grab_once(kept, path, start, max_long, viewer, false),
         done => done,
     }
 }
 
 fn grab_once(
+    kept: &mut Kept,
     path: &std::path::Path,
     start: &str,
     max_long: u32,
@@ -636,7 +728,8 @@ fn grab_once(
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"));
-    let is_heif = heif || path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("avif"));
+    let avif = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("avif"));
+    let is_heif = heif || avif;
     let heif_meta = if is_heif { crate::heif::read(path) } else { None };
     let mut plan = heif_meta.as_ref().and_then(|h| h.plan(viewer, max_long)).unwrap_or_default();
     // A grid is put together by rosier's graph, or by FFmpeg itself from
@@ -678,26 +771,15 @@ fn grab_once(
     let with_tone = |vf: &str| format!("{}{as_stored}", with_tone(vf)).trim_start_matches(',').to_string();
     plan.vf = with_tone(&plan.vf);
     let mut opts = vec![
-        ("pause", "yes"),
-        ("audio", "no"),
-        // Drawn into the picture otherwise, those in a file beside it too.
-        ("sid", "no"),
-        ("hwdec", if heif { HWDEC_COPY } else { "no" }),
-        ("hr-seek", "no"),
-        ("vd-lavc-threads", if viewer { "0" } else { "1" }),
-        // Without it mpv holds the first frame of a paused file for 200 ms
-        // before handing it over: every still and thumbnail paid that.
-        ("video-latency-hacks", "yes"),
-        // zimg splits the scaling of one frame over every core, which for a
-        // single still cost more than it saved: a 12 MP HEIC to 1920 took
-        // 0.37 s, on one thread 0.14 s (same scaler, same picture).
-        ("zimg-threads", "1"),
         ("start", start),
+        ("hwdec", if heif { HWDEC_COPY } else { "no" }),
+        ("vd-lavc-threads", if viewer { "0" } else { "1" }),
     ];
-    // mpv's own rotation aborts inside the software renderer (see
-    // `Player::rotation`). HEIF plans apply their transforms in `vf`; any
-    // other file is turned after rendering.
-    opts.push(("video-rotate", "no"));
+    // FFmpeg decodes an AVIF once to learn what its header says already,
+    // and the picture was decoded twice.
+    if avif {
+        opts.push(("demuxer-lavf-probe-info", "nostreams"));
+    }
     // An animated JPEG XL never opens with the demuxer FFmpeg picks for it
     // (see crate::jxl); read whole, it gives its first frame.
     if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("jxl"))
@@ -712,7 +794,7 @@ fn grab_once(
     if let Some(vid) = &vid {
         opts.push(("vid", vid));
     }
-    let p = Player::new(&opts)?;
+    let p = kept.take(&opts)?;
     // The filters the player now has, which tone mapping found late adds to.
     let mut vf_now = plan.vf.clone();
     if !grid_graph.is_empty() {
@@ -774,10 +856,7 @@ fn grab_once(
             if let Some(icc) = &icc {
                 crate::icc::to_srgb(&mut frame, icc);
             }
-            // mpv often draws the paused frame once more and waits for it to
-            // be rendered; closing the player then waits out that wait, 0.2 s
-            // that the picture would otherwise take to show.
-            std::thread::spawn(move || drop(p));
+            kept.put_back(p);
             return Ok((frame, (vw, vh)));
         }
         p.wait_event(Duration::from_millis(5));
@@ -787,7 +866,7 @@ fn grab_once(
 
 /// The first `n` bytes of the file at `path` (fewer if it is shorter, none
 /// if it cannot be read).
-fn head_of(path: &Path, n: u64) -> Vec<u8> {
+pub(crate) fn head_of(path: &Path, n: u64) -> Vec<u8> {
     use std::io::Read as _;
     let mut out = Vec::new();
     if let Ok(f) = std::fs::File::open(path) {
@@ -821,13 +900,13 @@ pub fn probe_duration(path: &std::path::Path) -> Result<f64> {
     helper::probe_duration(path)
 }
 
-fn probe_duration_inner(path: &std::path::Path) -> Result<f64> {
-    let p =
-        Player::new(&[("pause", "yes"), ("audio", "no"), ("sid", "no"), ("hwdec", "no"), ("vd-lavc-threads", "1")])?;
+fn probe_duration_inner(kept: &mut Kept, path: &std::path::Path) -> Result<f64> {
+    let p = kept.take(&[])?;
     p.load_file(path)?;
     let deadline = Instant::now() + PROBE_WAIT;
     while Instant::now() < deadline {
         if let Some(d) = p.get_f64("duration").filter(|d| *d > 0.0) {
+            kept.put_back(p);
             return Ok(d);
         }
         if matches!(p.wait_event(Duration::from_millis(50)), Event::Ended | Event::Failed | Event::Shutdown) {
@@ -1266,6 +1345,55 @@ mod tests {
         assert_eq!(&buf[1..], &[0, 0, 0, 255, 0, 0, 0, 255]);
     }
 
+    /// One player opens every kind of file in turn, and each comes out as
+    /// it does from a new player: no filter, track or graph stays behind,
+    /// and a file that does not open costs only the player it broke.
+    #[test]
+    fn a_kept_player_takes_nothing_from_the_file_before() {
+        let heif = |name: &str| heif_fixture(name);
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let mut files = vec![clip()];
+        for dir in [fixtures.clone(), heif("")] {
+            files.extend(std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()));
+        }
+        files.retain(|f| {
+            f.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| ["avif", "heic", "heif", "jxl", "mp4", "webm", "mkv"].contains(&e))
+        });
+        files.sort();
+        assert!(files.len() > 5, "{files:?}");
+        let bad = std::env::temp_dir().join(format!("rosier-kept-{}.avif", std::process::id()));
+        std::fs::write(&bad, b"no picture").unwrap();
+        let mut kept = Kept::default();
+        let mut reused = 0;
+        // Forth and back, so each file follows two others.
+        for (i, file) in files.iter().chain(files.iter().rev()).enumerate() {
+            let viewer = i % 3 == 0;
+            let start = if file.extension().is_some_and(|e| e == "mp4") { "10%" } else { "0" };
+            let new = grab_inner(&mut Kept::default(), file, start, 128, viewer);
+            reused += usize::from(kept.0.is_some());
+            let again = grab_inner(&mut kept, file, start, 128, viewer);
+            match (new, again) {
+                (Ok((new, full)), Ok((again, full_again))) => {
+                    assert_eq!(full, full_again, "{}", file.display());
+                    assert_eq!((new.width, new.height), (again.width, again.height), "{}", file.display());
+                    assert_pixels_close(&again, &new);
+                }
+                (Err(_), Err(_)) => {}
+                (new, again) => panic!("{}: {:?} {:?}", file.display(), new.err(), again.err()),
+            }
+            if i == 2 {
+                assert!(grab_inner(&mut kept, &bad, "0", 128, false).is_err());
+                assert!(kept.0.is_none(), "the player that failed is gone");
+            }
+        }
+        let _ = std::fs::remove_file(&bad);
+        assert!(reused > files.len(), "{reused} of {} from the kept player", files.len() * 2);
+        assert!(probe_duration_inner(&mut kept, &clip()).unwrap() > 0.0);
+        assert!(kept.0.is_some(), "reading a length keeps it too");
+    }
+
     #[test]
     fn grabs_a_scaled_frame() {
         if !can_load() {
@@ -1313,9 +1441,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let video = dir.join("film.webm");
         std::fs::copy(clip(), &video).unwrap();
-        let (plain, _) = grab_once(&video, "0", 256, false, false).unwrap();
+        let (plain, _) = grab_once(&mut Kept::default(), &video, "0", 256, false, false).unwrap();
         std::fs::write(dir.join("film.srt"), "1\n00:00:00,000 --> 00:00:09,000\nHELLO HELLO\nHELLO HELLO\n").unwrap();
-        let (beside, _) = grab_once(&video, "0", 256, false, false).unwrap();
+        let (beside, _) = grab_once(&mut Kept::default(), &video, "0", 256, false, false).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(plain.pixels == beside.pixels);
     }
@@ -1355,8 +1483,8 @@ mod tests {
         ] {
             let path = dir.join(name);
             std::fs::write(&path, text).unwrap();
-            assert!(probe_duration_inner(&path).is_err(), "{name}");
-            assert!(grab_once(&path, "0", 64, false, false).is_err(), "{name}");
+            assert!(probe_duration_inner(&mut Kept::default(), &path).is_err(), "{name}");
+            assert!(grab_once(&mut Kept::default(), &path, "0", 64, false, false).is_err(), "{name}");
             assert!(server.accept().is_err(), "{name} was followed");
         }
         std::fs::remove_dir_all(&dir).unwrap();
