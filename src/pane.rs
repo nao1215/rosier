@@ -324,13 +324,16 @@ pub struct BackAt {
     pub tracks: Option<[Option<i64>; 2]>,
     pub scroll: f32,
     pub end_seen: bool,
+    /// The user went back from there before it got there.
+    pub sent_back: bool,
 }
 
 impl BackAt {
     /// Whether the video, at `pos` of `length` seconds, has got there. mpv
-    /// says 0 until it has read the file and gone to where it starts.
+    /// says 0 until it has read the file and gone to where it starts. Sent
+    /// back since, it says the later place until it has gone back.
     pub fn reached(&self, pos: f64, length: f64) -> bool {
-        length > 0.0 && pos + 1.0 >= self.at
+        length > 0.0 && pos + 1.0 >= self.at && (!self.sent_back || pos <= self.at + 3.0)
     }
 }
 
@@ -592,7 +595,15 @@ impl Pane {
                 Some(back) => back.tracks,
                 None => (self.video.is_some() && !self.tracks.is_empty()).then_some(tracks),
             };
-            self.back_at = Some(BackAt { path, at, ab: self.ab, tracks, scroll: self.scroll, end_seen: self.end_seen });
+            self.back_at = Some(BackAt {
+                path,
+                at,
+                ab: self.ab,
+                tracks,
+                scroll: self.scroll,
+                end_seen: self.end_seen,
+                sent_back: false,
+            });
         }
         self.video = None;
         self.video_of = None;
@@ -891,7 +902,9 @@ impl Pane {
     /// here. Not while it stands at an end whose mark was taken off.
     pub fn video_finished(&mut self, pos: f64, dur: f64) -> bool {
         let end = crate::library::at_video_end(pos, dur);
-        self.end_seen &= end;
+        // A video opening again where it was says 0 until it is there: it
+        // has not left the end.
+        self.end_seen &= end || pos <= 0.5 || dur <= 0.0;
         end && !self.end_seen
     }
 
@@ -1136,6 +1149,7 @@ impl Pane {
             v.seek(secs);
             if let Some(back) = &mut self.back_at {
                 back.at = (back.at + secs).max(0.0);
+                back.sent_back |= secs < 0.0;
             }
             self.time.0 = (pos + secs).clamp(0.0, dur.max(0.0));
             self.leave_ab_past(self.time.0);
@@ -1149,6 +1163,7 @@ impl Pane {
         {
             v.seek_to(f * dur);
             if let Some(back) = &mut self.back_at {
+                back.sent_back |= f * dur < back.at;
                 back.at = f * dur;
             }
             self.time.0 = f * dur;
@@ -1872,6 +1887,40 @@ mod tests {
         let mut p = Pane::empty();
         p.items = (0..n).collect();
         p
+    }
+
+    /// Sent back before mpv went anywhere, a video is not there yet though
+    /// it is past the place. It took the place it left for the one to keep.
+    #[test]
+    fn a_video_sent_back_is_not_there_until_it_went_back() {
+        let mut back = BackAt {
+            path: "/v.mp4".into(),
+            at: 30.0,
+            ab: None,
+            tracks: None,
+            scroll: 0.0,
+            end_seen: false,
+            sent_back: false,
+        };
+        assert!(!back.reached(0.0, 60.0) && !back.reached(30.0, 0.0), "not read yet");
+        assert!(back.reached(29.5, 60.0) && back.reached(45.0, 60.0));
+        (back.at, back.sent_back) = (20.0, true);
+        assert!(!back.reached(30.0, 60.0), "still where it was");
+        assert!(back.reached(20.3, 60.0));
+    }
+
+    /// The mark taken off at the end stays off while the video opens again
+    /// there, which says 0 at first.
+    #[test]
+    fn an_end_seen_lasts_while_the_video_opens_again() {
+        let mut p = pane(1);
+        assert!(p.video_finished(58.0, 60.0));
+        p.end_seen = true;
+        for (pos, dur) in [(58.0, 60.0), (0.0, 0.0), (0.0, 60.0), (58.0, 60.0)] {
+            assert!(!p.video_finished(pos, dur), "{pos} of {dur}");
+        }
+        assert!(!p.video_finished(30.0, 60.0));
+        assert!(p.video_finished(58.0, 60.0), "seen again");
     }
 
     #[test]
