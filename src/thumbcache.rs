@@ -1,8 +1,8 @@
-//! The grid's decoded thumbnails: which tiles have one, which failed, which
-//! the last frame asked for, and when to let old ones go.
+//! The grid's decoded thumbnails, with which tiles have one, which failed,
+//! which the last frame asked for, and when to let old ones go.
 //!
-//! Generic over the image type so the bookkeeping is tested without a GPU.
-//! Every method that lets images go returns them, because the UI must hand
+//! It is generic over the image type so the bookkeeping is tested without a
+//! GPU. Every method that lets images go returns them, because the UI must hand
 //! each one back to the renderer.
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -12,10 +12,11 @@ use crate::thumb;
 use crate::thumbpool::Job;
 
 /// Memory budget for decoded thumbnails held for the grid. Very large tiles
-/// keep at least a screen's worth (see `capacity`), which can pass it. At
-/// 320 MB a long scroll through 23,000 pictures kept rosier at 750 MB. At
-/// 96 MB it stayed at 500 MB, and paging back up took as long (89 ms
-/// against 88), with the thumbnails let go read back from the disk cache.
+/// keep at least a screen's worth (see `capacity`), which can pass it.
+///
+/// At 320 MB a long scroll through 23,000 pictures kept rosier at 750 MB. At 96
+/// MB it stayed at 500 MB, and paging back up took as long (89 ms against 88),
+/// with the thumbnails let go read back from the disk cache.
 const BUDGET_BYTES: usize = 96 << 20;
 
 /// The tiles a frame asks thumbnails for, nearest first, and the size and
@@ -32,7 +33,8 @@ pub struct Ask {
 }
 
 pub struct ThumbCache<T> {
-    /// Whether new thumbnails go to the disk cache: not in private mode.
+    /// Whether new thumbnails go to the disk cache, which they do not in
+    /// private mode.
     pub keep: bool,
     images: HashMap<usize, T>,
     /// Insertion order, oldest first, for eviction.
@@ -43,14 +45,14 @@ pub struct ThumbCache<T> {
     stale: HashSet<usize>,
     /// Tiles drawn this frame that still need a thumbnail, nearest first.
     pub wanted: VecDeque<usize>,
-    /// Tiles drawn this frame; never evicted.
+    /// Tiles drawn this frame, which are never evicted.
     pub visible: HashSet<usize>,
-    /// Tiles past the screen this frame looked at, made or not. Let go only
-    /// when nothing else is left to.
+    /// Tiles past the screen this frame looked at, made or not. They are not
+    /// evicted either (see `evict`).
     ahead: HashSet<usize>,
     /// Square thumbnail size in pixels.
     side: u32,
-    /// Bumped whenever the cache is emptied; late results are dropped.
+    /// Bumped whenever the cache is emptied, so late results are dropped.
     epoch: u64,
     /// Thumbnails still being made for what is on screen (status bar).
     pub pending: usize,
@@ -101,12 +103,12 @@ impl<T> ThumbCache<T> {
         }
     }
 
-    /// Asks for tile `i` after the ones on screen, without keeping it from
-    /// eviction: the rows just past the screen, made ahead.
-    /// Only as many are asked for as fit the budget with the tiles on
-    /// screen. Past that, each one made let an older one go, which was
-    /// asked for again, and the grid kept making thumbnails at full speed.
-    /// Returns whether there is room for more.
+    /// Asks for tile `i`, in the rows just past the screen, after the ones on
+    /// screen. Returns whether there is room for more.
+    ///
+    /// Only as many are asked for as fit the budget with the tiles on screen.
+    /// Past that, each one made let an older one go, which was asked for again,
+    /// and the grid kept making thumbnails at full speed.
     pub fn want_ahead(&mut self, i: usize) -> bool {
         if self.visible.len() + self.ahead.len() >= self.capacity() {
             return false;
@@ -118,14 +120,14 @@ impl<T> ThumbCache<T> {
         true
     }
 
-    /// Starts a frame: the rows drawn next fill `visible` and `wanted` again.
+    /// Starts a frame. The rows drawn next fill `visible` and `wanted` again.
     pub fn begin_frame(&mut self) {
         self.visible.clear();
         self.ahead.clear();
         self.wanted.clear();
     }
 
-    /// Forgets every thumbnail (the file list changed).
+    /// Forgets every thumbnail and returns them, as the file list changed.
     pub fn clear(&mut self) -> Vec<T> {
         self.order.clear();
         self.stale.clear();
@@ -136,8 +138,9 @@ impl<T> ThumbCache<T> {
     }
 
     /// Moves thumbnails to new entry indices after the file list changed.
-    /// `to` maps an old index to its new one, or None when the file is gone
-    /// or changed; those thumbnails are returned for freeing.
+    ///
+    /// `to` maps an old index to its new one, or None when the file is gone or
+    /// changed. Those thumbnails are returned for freeing.
     pub fn remap(&mut self, to: impl Fn(usize) -> Option<usize>) -> Vec<T> {
         let mut gone = Vec::new();
         let mut images = HashMap::with_capacity(self.images.len());
@@ -158,9 +161,10 @@ impl<T> ThumbCache<T> {
         gone
     }
 
-    /// Switches to thumbnails of `side` pixels. The tiles on screen keep
-    /// their old thumbnails until the new ones replace them, so resizing
-    /// tiles never flashes empty ones; the rest are let go.
+    /// Switches to thumbnails of `side` pixels. Returns those let go.
+    ///
+    /// The tiles on screen keep their old thumbnails until the new ones replace
+    /// them, so resizing tiles never flashes empty ones. The rest are let go.
     pub fn set_side(&mut self, side: u32) -> Vec<T> {
         if self.side == side {
             return Vec::new();
@@ -174,10 +178,11 @@ impl<T> ThumbCache<T> {
         gone
     }
 
-    /// What this frame asks the workers for: the wanted tiles that still
-    /// need a thumbnail, nearest first, with the size and epoch they are
-    /// for and how many results the cache has taken. Two frames with the
-    /// same ask need no new jobs.
+    /// What this frame asks the workers for.
+    ///
+    /// It is the wanted tiles that still need a thumbnail, nearest first, with
+    /// the size and epoch they are for and how many results the cache has
+    /// taken. Two frames with the same ask need no new jobs.
     pub fn ask(&self) -> Ask {
         Ask {
             tiles: self.wanted.iter().copied().filter(|&i| self.needs(i)).collect(),
@@ -200,9 +205,10 @@ impl<T> ThumbCache<T> {
         jobs
     }
 
-    /// Takes a finished thumbnail. `None` means the file could not be read.
-    /// Returns whether it was used, and the image it took the place of. A
-    /// call of `evict` follows the last of those that came together.
+    /// Takes a finished thumbnail, or `None` when the file could not be read.
+    /// Returns whether it was used, and the image it took the place of.
+    ///
+    /// Call `evict` after the last of those that came together.
     pub fn take(&mut self, i: usize, side: u32, epoch: u64, image: Option<T>) -> (bool, Option<T>) {
         if epoch != self.epoch || side != self.side || self.images.contains_key(&i) && !self.stale.contains(&i) {
             return (false, None);

@@ -1,10 +1,12 @@
-//! Whether a JPEG XL file is animated, and its size, read from its header.
+//! JPEG XL pictures, decoded with the jxl crate, with their size and whether
+//! they are animated read from the header.
 //!
-//! libmpv opens an animated JPEG XL with FFmpeg's jpegxl_anim demuxer, and
-//! libjxl then fails on every packet without end ("invalid signature"), so
-//! the still never comes. Read whole by the jpegxl_pipe demuxer, it gives its
-//! first frame at once. Stills keep FFmpeg's own choice, which was faster
-//! on some (a spline-heavy one took 1.1 s piped, 0.47 s as it is).
+//! What the jxl crate cannot decode is left to libmpv. It opens an animated
+//! JPEG XL with FFmpeg's jpegxl_anim demuxer, and libjxl then fails on every
+//! packet without end ("invalid signature"), so the still never comes. Read
+//! whole by the jpegxl_pipe demuxer, it gives its first frame at once. Stills
+//! keep FFmpeg's own choice, which was faster on some (a spline-heavy one took
+//! 1.1 s piped, 0.47 s as it is).
 
 use crate::pixels::Bgra;
 use anyhow::Context as _;
@@ -19,7 +21,7 @@ pub fn is_animated(data: &[u8]) -> bool {
     codestream(data).and_then(|cs| animated(&cs)).unwrap_or(false)
 }
 
-/// The start of the codestream: the file itself, or in a container the
+/// The start of the codestream. That is the file itself, or in a container the
 /// jxlc box, or the jxlp boxes' parts joined (an encoder may split the
 /// codestream anywhere, even inside its header).
 fn codestream(data: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
@@ -83,9 +85,11 @@ pub fn is_jxl(data: &[u8]) -> bool {
     data.starts_with(&[0xff, 0x0a]) || data.starts_with(b"\0\0\0\x0cJXL \r\n\x87\n")
 }
 
-/// Decodes the JPEG XL picture `data`, upright and in sRGB: its only frame,
-/// or an animation's first. HDR is tone-mapped. `threads` is how many cores
-/// it may use. A picture of more than `most` bytes decoded is refused.
+/// Decodes the JPEG XL picture `data`, upright and in sRGB. That is its only
+/// frame, or an animation's first.
+///
+/// HDR is tone-mapped. `threads` is how many cores it may use. A picture of
+/// more than `most` bytes decoded is refused.
 pub fn decode(data: &[u8], threads: usize, most: u64) -> anyhow::Result<Bgra> {
     let mut options = JxlDecoderOptions::default();
     options.max_profile_level = ProfileLevel::Main10;
@@ -169,8 +173,8 @@ impl JxlParallelRunner for Runner {
 }
 
 /// Makes the RGBA values `light`, encoded as `encoding` says, linear light in
-/// sRGB's primaries, where 1.0 is the white of an SDR screen (100 nits, as
-/// mpv counts it).
+/// sRGB's primaries. 1.0 is the white of an SDR screen (100 nits, as mpv counts
+/// it).
 fn to_linear_srgb(light: &mut [f32], encoding: &JxlColorEncoding) {
     use rayon::prelude::*;
     let (transfer, wide) = match encoding {
@@ -304,7 +308,7 @@ mod tests {
         }
     }
 
-    /// A codestream header: a large 1000x600 size, then the metadata bits.
+    /// A codestream header with a large 1000x600 size, then the metadata bits.
     fn header(meta: impl FnOnce(&mut Out)) -> Vec<u8> {
         let mut o = Out::default();
         o.put(0, 1).put(1, 2).put(599, 13).put(0, 3).put(1, 2).put(999, 13);
@@ -388,9 +392,9 @@ mod tests {
         assert!(!is_animated(&[sig.as_slice(), &[0, 0, 0, 4, b'j', b'x', b'l', b'c']].concat()));
     }
 
-    /// Every .jxl under ROSIER_JXL_PROBE_ROOT (scripts/corpus fetches some)
-    /// against what ffprobe reads it as: jpegxl_anim is FFmpeg's demuxer for
-    /// the animated ones.
+    /// Checks every .jxl under ROSIER_JXL_PROBE_ROOT (scripts/corpus fetches
+    /// some) against what ffprobe reads it as. jpegxl_anim is FFmpeg's demuxer
+    /// for the animated ones.
     #[test]
     #[ignore = "requires ffprobe and ROSIER_JXL_PROBE_ROOT"]
     fn agrees_with_ffprobe() {

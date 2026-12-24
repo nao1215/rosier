@@ -1,5 +1,6 @@
-//! Drives the real view in gpui's test harness: a library of generated
-//! pictures on disk, keys and clicks in, state and drawn frames checked.
+//! Drives the real view in gpui's test harness. It opens a library of generated
+//! pictures on disk, sends keys and clicks in, and checks state and drawn
+//! frames.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -32,7 +33,7 @@ mod sidebar;
 mod video;
 mod viewer;
 
-/// Writes a small gradient picture; the extension picks the format.
+/// Writes a small gradient picture. The extension picks the format.
 fn picture(path: &Path, w: u32, h: u32, seed: u8) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let img = image::RgbImage::from_fn(w, h, |x, y| {
@@ -58,8 +59,8 @@ fn comic(path: &Path, pages: impl Iterator<Item = Vec<u8>>) {
     crate::book::tests::zip_of(path, &files);
 }
 
-/// A library folder: `trip/` with JPEGs, `trip/day2/` with one, `pngs/`
-/// with PNGs, and an unreadable file at the top.
+/// Makes a library folder with JPEGs in `trip/`, one in `trip/day2/`, PNGs in
+/// `pngs/`, and an unreadable file at the top.
 fn library(root: &Path) -> PathBuf {
     let src = root.join("Pictures");
     for i in 0..6u8 {
@@ -73,7 +74,7 @@ fn library(root: &Path) -> PathBuf {
     src
 }
 
-/// The modifier rosier's shortcuts take (keys::shortcut), Command on macOS
+/// The modifier rosier's shortcuts take (`keys::shortcut`), Command on macOS
 /// and Control elsewhere.
 fn shortcut_mods() -> Modifiers {
     if cfg!(target_os = "macos") { Modifiers::command() } else { Modifiers::control() }
@@ -86,8 +87,8 @@ struct Harness {
 }
 
 impl Harness {
-    /// Opens rosier on a fresh database. With `folder`, the library starts
-    /// with it; without, onboarding shows.
+    /// Opens rosier on a fresh database. With `folder`, the library starts with
+    /// it. Without, onboarding shows.
     fn open(cx: &mut TestAppContext, folder: bool) -> Self {
         let dir = TempDir::new("app");
         let initial = if folder { vec![library(&dir.0)] } else { Vec::new() };
@@ -139,9 +140,9 @@ impl Harness {
         }
     }
 
-    /// Settles until `f` gives something, for up to 30 s: background work
-    /// (rescans, video lengths, full-size decodes) takes several times
-    /// longer on a 4-core CI runner under coverage than here.
+    /// Settles until `f` gives something, for up to 30 s. Background work
+    /// (rescans, video lengths, full-size decodes) takes several times longer
+    /// on a 4-core CI runner under coverage than here.
     fn wait_for<T>(&mut self, mut f: impl FnMut(&Rosier) -> Option<T>) -> Option<T> {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
@@ -166,8 +167,8 @@ impl Harness {
         out
     }
 
-    /// Types `keys`. The tests write shortcuts with ctrl, which is
-    /// Command on macOS (keys::shortcut).
+    /// Types `keys`. The tests write shortcuts with ctrl, which is Command on
+    /// macOS (`keys::shortcut`).
     fn keys(&mut self, keys: &str) {
         let keys = if cfg!(target_os = "macos") { keys.replace("ctrl-", "cmd-") } else { keys.to_string() };
         self.cx.simulate_keystrokes(&keys);
@@ -200,8 +201,8 @@ fn db_rows(h: &mut Harness) -> (Vec<PathBuf>, i64) {
     (sources, items)
 }
 
-/// 40 folders of 8 pictures: a grid and a sidebar both longer than the
-/// window.
+/// A library of 40 folders of 8 pictures, so the grid and the sidebar are both
+/// longer than the window.
 fn long_library(root: &Path) -> PathBuf {
     let lib = root.join("Long");
     for f in 0..40 {
@@ -245,7 +246,7 @@ fn press(h: &mut Harness, at: gpui::Point<gpui::Pixels>, count: usize) {
     h.settle();
 }
 
-/// `lines` of the wheel at `at`.
+/// Turns the wheel by `lines` at `at`.
 fn wheel(h: &mut Harness, at: gpui::Point<gpui::Pixels>, lines: f32, modifiers: Modifiers) {
     h.cx.simulate_event(gpui::ScrollEvent {
         position: at,
@@ -257,7 +258,7 @@ fn wheel(h: &mut Harness, at: gpui::Point<gpui::Pixels>, lines: f32, modifiers: 
     h.settle();
 }
 
-/// Pane 0's filmstrip, over the thumbnail two after the one shown.
+/// A point over pane 0's filmstrip, on the thumbnail two after the one shown.
 fn over_the_strip(h: &mut Harness) -> gpui::Point<gpui::Pixels> {
     let ((x0, y0, w, ph), pos, n) = h.read(|r| (r.panes[0].rect, r.panes[0].pos, r.panes[0].items.len()));
     let slots = crate::ui_filmstrip::strip_slots(w, n);
@@ -266,8 +267,8 @@ fn over_the_strip(h: &mut Harness) -> gpui::Point<gpui::Pixels> {
     point(px(x0 + w / 2.0 + ((pos + 2) as f32 - centre) * 62.0), px(top + y0 + ph - 108.0))
 }
 
-/// A page 800x1200: grey, with stripes 4 pixels wide that a page drawn
-/// small loses.
+/// A page 800x1200, grey, with stripes 4 pixels wide that a page drawn small
+/// loses.
 fn striped_page() -> Vec<u8> {
     let img = image::RgbImage::from_fn(800, 1200, |x, _| image::Rgb([if x / 4 % 2 == 0 { 0 } else { 255 }; 3]));
     let mut out = Vec::new();
@@ -306,7 +307,8 @@ impl Harness {
     }
 }
 
-/// Four panes on four pictures, each with a fit of its own; pane 2 focused.
+/// Opens four panes on four pictures, each with a fit of its own, and focuses
+/// pane 2.
 fn four_panes(h: &mut Harness) {
     use crate::pane::Fit;
     open_named(h, "img_0.jpg");

@@ -1,6 +1,6 @@
-//! The sponsor dialog: what sponsoring pays for, then a button that opens
-//! GitHub Sponsors in the browser. Nothing is sent from the app itself.
-//! Below, the version, the copyright and the licenses.
+//! The sponsor dialog. It says what sponsoring pays for and has a button that
+//! opens GitHub Sponsors in the browser. Nothing is sent from the app itself.
+//! Below are the version, the copyright and the licenses.
 
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
@@ -13,11 +13,12 @@ use crate::ui::{button, dialog_card, icon, modal_backdrop, primary_button};
 pub const SPONSOR_URL: &str = "https://github.com/sponsors/nao1215";
 const REPO_URL: &str = "https://github.com/nao1215/rosier";
 const PRIVACY_URL: &str = "https://nao1215.github.io/rosier/privacy/";
-/// As in LICENSE.
+/// The copyright line, as in LICENSE.
 const COPYRIGHT: &str = "© 2026 Naohiro CHIKAMATSU";
 
-/// THIRD_PARTY_LICENSES.html beside the program (every release archive has
-/// it there); otherwise this version's release page, whose archives do.
+/// Where the third-party licenses are. It is THIRD_PARTY_LICENSES.html beside
+/// the program (every release archive has it there), otherwise this version's
+/// release page, whose archives do.
 fn third_party_url() -> String {
     let beside = std::env::current_exe()
         .ok()
@@ -29,7 +30,7 @@ fn third_party_url() -> String {
     }
 }
 
-/// GitHub Sponsors' heart.
+/// The color of GitHub Sponsors' heart.
 const HEART: u32 = 0xdb61a2;
 
 impl Rosier {

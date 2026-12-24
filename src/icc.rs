@@ -1,12 +1,12 @@
-//! Color management for pictures: a picture with an embedded ICC profile
-//! (Display P3 from phones, Adobe RGB from cameras, ProPhoto from editors)
-//! is converted to sRGB, the space the window is drawn in. Without this,
+//! Color management for pictures. A picture with an embedded ICC profile
+//! (Display P3 from phones, Adobe RGB from cameras, ProPhoto from editors) is
+//! converted to sRGB, the space the window is drawn in. Without this,
 //! wide-gamut pictures look dull and their hues drift.
 //!
 //! The profile is read from JPEG (APP2), PNG (iCCP), WebP (ICCP), TIFF and
-//! Photoshop files (image resource 1039); the conversion is moxcms (pure Rust, already in the build through the
-//! image crate). Pictures without a profile, or whose profile already is
-//! sRGB, are left as they are.
+//! Photoshop files (image resource 1039). The conversion is moxcms (pure Rust,
+//! already in the build through the image crate). Pictures without a profile,
+//! or whose profile already is sRGB, are left as they are.
 
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 
@@ -94,8 +94,9 @@ pub(crate) fn usable(icc: &[u8]) -> bool {
 }
 
 /// Converts `b` from the color space `icc` describes to sRGB, in place.
-/// Returns whether anything changed: false for profiles that are not RGB,
-/// that cannot be read, or that already are sRGB.
+///
+/// Returns whether anything changed, which is false for profiles that are not
+/// RGB, that cannot be read, or that already are sRGB.
 pub(crate) fn to_srgb(b: &mut Bgra, icc: &[u8]) -> bool {
     let Some(t) = transform(icc) else { return false };
     // An sRGB profile (most cameras and the web) maps every color to

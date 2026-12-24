@@ -1,8 +1,9 @@
-//! One picture on screen: steps, zoom, the controls and slideshows.
+//! One picture on screen, with steps, zoom, the controls and slideshows.
 
 use super::*;
 
-/// A file the viewer cannot show says why: here its contents cannot be read.
+/// A file the viewer cannot show says why, here that its contents cannot be
+/// read.
 #[gpui::test]
 fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -47,8 +48,8 @@ fn a_picture_opened_half_copied_shows_once_it_is_whole(cx: &mut TestAppContext) 
     assert!(shown.is_some(), "the whole picture shows");
 }
 
-/// Stars and favorites given in the viewer go to the picture on screen: right
-/// after a step, while the next picture is still loading, they wait; and a
+/// Stars and favorites given in the viewer go to the picture on screen. Right
+/// after a step, while the next picture is still loading, they wait. A
 /// slideshow's time for a picture starts when it shows.
 #[gpui::test]
 fn marks_and_slideshow_wait_for_the_picture_to_show(cx: &mut TestAppContext) {
@@ -115,8 +116,8 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].pan), (0.0, 0.0));
 }
 
-/// Ctrl+R turns the picture on screen a quarter clockwise and keeps it in
-/// the library database, the file untouched; Ctrl+Shift+R turns it back.
+/// Ctrl+R turns the picture on screen a quarter clockwise and keeps it in the
+/// library database, the file untouched. Ctrl+Shift+R turns it back.
 #[gpui::test]
 fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -191,8 +192,8 @@ fn the_side_buttons_go_back_and_forward(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].current()), first, "back: the one before");
 }
 
-/// A key pressed with the pointer resting over the picture leaves the
-/// controls up: the pointer is still over the pane.
+/// A key pressed with the pointer resting over the picture leaves the controls
+/// up, as the pointer is still over the pane.
 #[gpui::test]
 fn a_key_leaves_the_controls_under_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -207,8 +208,9 @@ fn a_key_leaves_the_controls_under_the_pointer(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.controls_visible(0)));
 }
 
-/// A step in a list of one picture has nowhere to go. It loaded the
-/// picture again, which lost its zoom, and a video its tracks and A-B loop.
+/// A step in a list of one picture leaves it alone, as it has nowhere to go. It
+/// loaded the picture again, which lost its zoom, and a video its tracks and
+/// A-B loop.
 #[gpui::test]
 fn a_step_in_a_list_of_one_leaves_it_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -225,8 +227,8 @@ fn a_step_in_a_list_of_one_leaves_it_alone(cx: &mut TestAppContext) {
     assert_ne!(h.read(|r| r.panes[0].generation), generation);
 }
 
-/// The time spent in the library is not the picture's: back in the viewer
-/// a slideshow moved on at once.
+/// The time spent in the library does not count for the picture shown. Back in
+/// the viewer a slideshow moved on at once.
 #[gpui::test]
 fn a_slideshow_counts_from_the_return_to_the_viewer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -324,6 +326,8 @@ fn another_menus_button_opens_it_at_once(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.pane_menu), None, "its own button closes it");
 }
 
+/// A move of a drag that comes late leaves the volume open.
+///
 /// Windows can hand over the last moves of a drag after the button came up.
 /// They come without the button and off the slider, and closed the volume the
 /// moment it was let go. A move made later closes it as ever.
@@ -381,9 +385,9 @@ fn a_rest_takes_the_controls_down_at_once(cx: &mut TestAppContext) {
     assert!(!h.read(|r| r.controls_shown));
 }
 
-/// The bottom bar stays up while the pointer rests on it, as the top bar
-/// does: hiding it took a button's tooltip away while it was being read.
-/// Off the bar, it hides once the pointer has rested.
+/// The bottom bar stays up while the pointer rests on it, as the top bar does.
+/// Hiding it took a button's tooltip away while it was being read. Off the bar,
+/// it hides once the pointer has rested.
 #[gpui::test]
 fn the_bar_stays_up_under_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -439,7 +443,7 @@ fn a_slideshow_waits_for_the_magnifier(cx: &mut TestAppContext) {
     assert_ne!(time_up(&mut h), first);
 }
 
-/// Held over a picture that is not decoded yet, it is away until the
+/// The magnifier held over a picture that is not decoded yet is away until the
 /// picture comes and then back.
 #[gpui::test]
 fn the_magnifier_waits_for_the_next_picture(cx: &mut TestAppContext) {
@@ -466,8 +470,8 @@ fn the_magnifier_waits_for_the_next_picture(cx: &mut TestAppContext) {
     assert!(h.loupe_done(), "back with the picture");
 }
 
-/// However the viewer comes back from the library, a slideshow counts from
-/// then: 1, 2 or 4, a picture chosen for another pane, or P.
+/// However the viewer comes back from the library, with 1, 2 or 4, a picture
+/// chosen for another pane, or P, a slideshow counts from then.
 #[gpui::test]
 fn a_slideshow_counts_from_the_return_however_it_comes(cx: &mut TestAppContext) {
     for way in ["2", "4", "choose", "p"] {
@@ -487,7 +491,7 @@ fn a_slideshow_counts_from_the_return_however_it_comes(cx: &mut TestAppContext) 
     }
 }
 
-/// Home and End leave alone a pane already there: loaded again, a video lost
+/// Home and End leave alone a pane already there. Loaded again, a video lost
 /// its tracks and A-B loop.
 #[gpui::test]
 fn an_end_already_reached_is_not_loaded_again(cx: &mut TestAppContext) {
@@ -502,8 +506,8 @@ fn an_end_already_reached_is_not_loaded_again(cx: &mut TestAppContext) {
     }
 }
 
-/// X does the same for as long as it is down. A page turned meanwhile shows
-/// in it, and leaving the viewer takes it away.
+/// X holds the magnifier up for as long as it is down. A page turned meanwhile
+/// shows in it, and leaving the viewer takes it away.
 #[gpui::test]
 fn x_holds_the_magnifier_up(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -541,9 +545,9 @@ fn x_holds_the_magnifier_up(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.loupe.is_none()), "not over the library");
 }
 
-/// A video whose name ends in a bare `_360` or `_180` opens looked around
-/// in only when it has the shape of a VR video (#309): an ordinary 360p one
-/// was bent. Paused or not, the frame after the first shows it so.
+/// A video whose name ends in a bare `_360` or `_180` opens looked around in
+/// only when it has the shape of a VR video (#309). An ordinary 360p one was
+/// bent. Paused or not, the frame after the first shows it so.
 #[gpui::test]
 fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {
@@ -593,11 +597,12 @@ fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) 
     }
 }
 
-/// A move that comes in at a point outside the window in the middle of a
-/// drag is left out: on the Windows runner one came at the screen's (0, 0)
-/// while the pointer itself stayed on its path, and the turn or pan
-/// stopped at its limit on the way there did not come back on the way
-/// back. The drag goes on from the last point inside.
+/// A move that comes in at a point outside the window in the middle of a drag
+/// is left out, and the drag goes on from the last point inside.
+///
+/// On the Windows runner one came at the screen's (0, 0) while the pointer
+/// itself stayed on its path. The turn or pan stopped at its limit on the way
+/// there and did not come back on the way back.
 #[gpui::test]
 fn regression_a_drag_leaves_out_a_move_outside_the_window(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -630,10 +635,11 @@ fn regression_a_drag_leaves_out_a_move_outside_the_window(cx: &mut TestAppContex
     h.settle();
 }
 
-/// A drag whose last moves never came, only the release: the view goes
-/// to where the button was let go. On the Windows runner the last two of
-/// five moves did not arrive before the release, and the view stopped
-/// short of the drag.
+/// When the last moves of a drag never came, only the release, the view goes to
+/// where the button was let go.
+///
+/// On the Windows runner the last two of five moves did not arrive before the
+/// release, and the view stopped short of the drag.
 #[gpui::test]
 fn regression_a_drag_ends_where_the_button_is_let_go(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -663,8 +669,8 @@ fn regression_a_drag_ends_where_the_button_is_let_go(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].drag.is_none()));
 }
 
-/// Holding the interval's + steps on until let go, and letting go adds no
-/// extra step; pressed again quickly, it does not step twice as fast.
+/// Holding the interval's + steps on until let go, and letting go adds no extra
+/// step. Pressed again quickly, it does not step twice as fast.
 #[gpui::test]
 fn holding_the_interval_steps_once_per_beat(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -683,8 +689,9 @@ fn holding_the_interval_steps_once_per_beat(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.interval_repeated), "its click then adds nothing");
 }
 
-/// The database gives the numbers of a removed folder's files out again, so
-/// a mark still kept by number would go to the next picture that comes in.
+/// The marks of a removed folder do not go to a new picture. The database gives
+/// the numbers of the folder's files out again, so a mark still kept by number
+/// would go to the next picture that comes in.
 #[gpui::test]
 fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -797,8 +804,10 @@ fn zero_toggles_fit_and_actual_size(cx: &mut TestAppContext) {
 }
 
 /// O marks the clipped parts of the picture, and the info panel shows its
-/// histogram: a picture whose left half is white and right half gray has
-/// half of it clipped, and only that half carries the red overlay.
+/// histogram.
+///
+/// A picture whose left half is white and right half gray has half of it
+/// clipped, and only that half carries the red overlay.
 #[gpui::test]
 fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -1038,9 +1047,9 @@ fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].full_res.is_none() && r.panes[0].detail.is_none()));
 }
 
-/// A letter or a digit held with Ctrl (Command on macOS) or Alt is no
-/// plain key: Ctrl+S did not start a slideshow on purpose, Ctrl+1 split
-/// nothing, Ctrl+C is not the subtitles key.
+/// A letter or a digit held with Ctrl (Command on macOS) or Alt is no plain
+/// key. Ctrl+S starts no slideshow, Ctrl+1 splits nothing, and Ctrl+C is not
+/// the subtitles key.
 #[gpui::test]
 fn keys_held_with_ctrl_or_alt_are_not_the_plain_keys(cx: &mut TestAppContext) {
     let dir = TempDir::new("app");
@@ -1059,9 +1068,11 @@ fn keys_held_with_ctrl_or_alt_are_not_the_plain_keys(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].slideshow));
 }
 
-/// gpui takes the active window out of `App` while it handles an event, so
-/// an image released on the spot stays in that window's atlas. Every release
-/// waits for the event to end instead.
+/// Detail and faded pictures are released after the event that lets them go.
+///
+/// gpui takes the active window out of `App` while it handles an event, so an
+/// image released on the spot stays in that window's atlas. Every release waits
+/// for the event to end instead.
 #[gpui::test]
 fn regression_detail_and_faded_pictures_are_released_after_the_event(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
@@ -1105,8 +1116,8 @@ fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
     });
 }
 
-/// In order, the slideshow stops after the last picture (paused there)
-/// instead of going round to the first; round and round, it goes on.
+/// In order, the slideshow stops after the last picture (paused there) instead
+/// of going round to the first. Round and round, it goes on.
 #[gpui::test]
 fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -1149,7 +1160,7 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
     assert!(h.read(|r| r.panes[0].paused), "a lone item stops at its end");
 }
 
-/// Menus left open as what they belong to goes: the keys work all the same.
+/// Menus left open as what they belong to goes give the keys back.
 #[gpui::test]
 fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

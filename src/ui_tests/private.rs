@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// A picture opened in private mode and written over after the mode ended:
-/// shown again, it is still the one opened in private and stays out of the
+/// A picture opened in private mode and written over after the mode ended is
+/// still the one opened in private when it is shown again, and stays out of the
 /// session. The reload took the mode as it was then.
 #[gpui::test]
 fn regression_picture_reloaded_after_private_mode_stays_out_of_the_session(cx: &mut TestAppContext) {
@@ -23,10 +23,11 @@ fn regression_picture_reloaded_after_private_mode_stays_out_of_the_session(cx: &
     assert!(h.read(|r| r.session().panes[0].is_none()), "the picture opened in private is not recorded");
 }
 
-/// A picture opened in private mode and turned once private mode is off
-/// (the turn shows it again) is still the one opened in private and stays
-/// out of the session. Crop margins and other view changes reload the
-/// same way.
+/// A picture opened in private mode and turned once private mode is off (the
+/// turn shows it again) is still the one opened in private and stays out of the
+/// session.
+///
+/// Crop margins and other view changes reload the same way.
 #[gpui::test]
 fn a_picture_opened_in_private_and_turned_after_stays_out_of_the_session(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -44,9 +45,9 @@ fn a_picture_opened_in_private_and_turned_after_stays_out_of_the_session(cx: &mu
     h.update(|r, cx| r.turn_picture(0, 3, cx));
 }
 
-/// A folder read in vertical scroll, opened in public, scrolled to another
-/// picture in private mode: that picture stays out of the session once the
-/// mode ends. Scrolling moved the pane on without noting the mode.
+/// A picture scrolled to in private mode stays out of the session once the mode
+/// ends, in a folder read in vertical scroll that was opened in public.
+/// Scrolling moved the pane on without noting the mode.
 #[gpui::test]
 fn regression_picture_scrolled_to_in_private_mode_stays_out_of_the_session(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -130,9 +131,8 @@ fn a_book_opened_in_private_keeps_out_of_the_session_when_its_view_changes(cx: &
     assert!(h.read(|r| r.session().panes[0].is_none()), "the book opened in private is not recorded");
 }
 
-/// Private mode (Ctrl+Shift+N) keeps no history: the page a book is read
-/// to is not noted and the session is not written; out of it, both are
-/// again.
+/// Private mode (Ctrl+Shift+N) keeps no history. The page a book is read to is
+/// not noted and the session is not written. Out of it, both are again.
 #[gpui::test]
 fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -170,9 +170,9 @@ fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     assert!(session.exists());
 }
 
-/// A folder looked at in private mode is not where the next start opens:
-/// the session keeps the list that was open when the mode came on, until
-/// the list is changed with the mode off.
+/// A folder looked at in private mode is not where the next start opens. The
+/// session keeps the list that was open when the mode came on, until the list
+/// is changed with the mode off.
 #[gpui::test]
 fn a_folder_seen_in_private_mode_stays_out_of_the_session(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -192,9 +192,9 @@ fn a_folder_seen_in_private_mode_stays_out_of_the_session(cx: &mut TestAppContex
     assert_eq!(h.read(|r| r.session().scope), Scope::Folder(src.join("trip")));
 }
 
-/// What a pane opened in private mode stays out of the record after the
-/// mode ends: back in the library, turning it off writes no session with
-/// that book, and turning it on again notes no page of it.
+/// What a pane opened in private mode stays out of the record after the mode
+/// ends. Back in the library, turning it off writes no session with that book,
+/// and turning it on again notes no page of it.
 #[gpui::test]
 fn a_pane_opened_in_private_mode_stays_private(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -332,8 +332,8 @@ fn a_private_drop_added_again_in_public_stays(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.lib.sources.len()), 2, "the folder added in public stays");
 }
 
-/// A folder dropped in private mode holds a library folder. It is
-/// shown, but the library does not grow to it, now or after a restart.
+/// A folder dropped in private mode that holds a library folder is shown, but
+/// the library does not grow to it, now or after a restart.
 #[gpui::test]
 fn a_private_drop_of_a_folder_above_the_library_adds_nothing(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -352,7 +352,7 @@ fn a_private_drop_of_a_folder_above_the_library_adds_nothing(cx: &mut TestAppCon
 }
 
 /// A folder dropped in private mode stays listed after the mode, but its
-/// thumbnails stay off the disk then too: it is forgotten at the end.
+/// thumbnails stay off the disk then too, as it is forgotten on quit.
 #[gpui::test]
 fn a_private_folder_leaves_no_thumbnails_after_the_mode(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -396,9 +396,9 @@ fn a_private_folder_leaves_no_thumbnails_after_the_mode(cx: &mut TestAppContext)
     assert!(!h.read(|r| r.in_private_source(&entry.path)), "the library's own now");
 }
 
-/// A bookmark made just before quitting goes with the folder dropped in
-/// private mode: it is kept by path, and one saved after the folder was
-/// forgotten stayed.
+/// A bookmark made just before quitting goes with the folder dropped in private
+/// mode. It is kept by path, and one saved after the folder was forgotten
+/// stayed.
 #[gpui::test]
 fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -420,9 +420,9 @@ fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestApp
     assert!(crate::db::sources(&conn).unwrap().iter().all(|s| !book.starts_with(&s.path)));
 }
 
-/// "Add folder" in private mode, on a folder around the library's own. It is
-/// added for good, as outside private mode, and the library's files keep
-/// their stars after a restart.
+/// "Add folder" in private mode, on a folder around the library's own, adds it
+/// for good, as outside private mode. The library's files keep their stars
+/// after a restart.
 #[gpui::test]
 fn a_folder_picked_in_private_mode_around_the_library_keeps_its_stars(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

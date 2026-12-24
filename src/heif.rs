@@ -1,6 +1,6 @@
 //! Bounded HEIF item metadata reader. Image bitstreams stay with libmpv.
 //!
-//! FFmpeg 8 mov_read_infe creates streams for av01/hvc1/jpeg in iinf order,
+//! FFmpeg 8's `mov_read_infe` creates streams for av01/hvc1/jpeg in iinf order,
 //! not item-ID, iloc, or dimg order. Grid cells, in contrast, follow dimg.
 //! https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavformat/mov.c
 
@@ -71,8 +71,11 @@ impl Item {
     }
 }
 
-/// Only integral clean apertures are supported. Use integer rational arithmetic
-/// so zero denominators, negative offsets and overflow cannot become a crop.
+/// The clean aperture `v` as (width, height, x, y) in a picture of `iw` x `ih`.
+/// None unless it is whole pixels inside the picture.
+///
+/// The arithmetic is on integer rationals, so zero denominators, negative
+/// offsets and overflow cannot become a crop.
 fn crop(v: [u32; 8], (iw, ih): (u32, u32)) -> Option<(u32, u32, u32, u32)> {
     let axis = |n: u32, d: u32, off: u32, den: u32, input: u32| {
         if d == 0 || den == 0 || !n.is_multiple_of(d) {
@@ -111,8 +114,10 @@ pub struct Heif {
     thumbnails: Vec<u32>,
 }
 
-/// Options are installed before loadfile. An empty plan leaves stream selection
-/// to mpv; the caller must still disable automatic rotation on malformed HEIF.
+/// The mpv options that show the picture, installed before loadfile.
+///
+/// An empty plan leaves stream selection to mpv. The caller must still disable
+/// automatic rotation on malformed HEIF.
 #[derive(Debug, Default)]
 pub struct Plan {
     pub graph: String,
@@ -139,9 +144,9 @@ impl Heif {
         shown.or(Some(stored))
     }
 
-    /// Whether the picture is HDR: its color box names PQ (16) or HLG (18)
-    /// as the transfer, on the primary item or, for a grid, on its first
-    /// tile (where encoders put it).
+    /// Whether the picture is HDR, its color box naming PQ (16) or HLG (18) as
+    /// the transfer. The box is on the primary item or, for a grid, on its
+    /// first tile (where encoders put it).
     pub fn is_hdr(&self) -> bool {
         let hdr = |id: u32| {
             self.item(id).is_some_and(|i| i.properties.iter().any(|p| matches!(p, Property::Transfer(16 | 18))))
@@ -149,9 +154,9 @@ impl Heif {
         hdr(self.primary) || self.grid.as_ref().and_then(|g| g.tiles.first()).is_some_and(|&t| hdr(t))
     }
 
-    /// Whether the picture has a screen's usual curve: sRGB, that of BT.709
-    /// and its kin, or none said. Not a linear one, say. Of what `plan`
-    /// shows, as `profile`.
+    /// Whether what `plan` shows (see `profile`) has a screen's usual curve,
+    /// which is sRGB, that of BT.709 and its kin, or none said. A linear one
+    /// does not.
     pub fn usual_curve(&self, plan: &Plan) -> bool {
         let of = |id: u32| {
             self.item(id)?.properties.iter().find_map(|p| match *p {
@@ -167,8 +172,8 @@ impl Heif {
         said.is_none_or(|t| matches!(t, 1 | 2 | 6 | 11..=15))
     }
 
-    /// The color profile of what `plan` shows: of the item it picked (a
-    /// thumbnail may have its own), of the primary item or, for a grid, of
+    /// The color profile of what `plan` shows. It is that of the item it picked
+    /// (a thumbnail may have its own), of the primary item or, for a grid, of
     /// its first tile.
     pub fn profile(&self, plan: &Plan) -> Option<&[u8]> {
         let of = |id: u32| {
@@ -246,11 +251,12 @@ impl Heif {
         Some(Plan { graph, ..Plan::default() })
     }
 
-    /// The plan for a grid that FFmpeg puts together itself (FFmpeg 9 and
-    /// later give it a track of its own, picked by default, and leave the
-    /// tiles' tracks without frames, so the graph of `plan` never starts):
-    /// only the grid's own transforms, which FFmpeg reports but leaves to
-    /// the player.
+    /// The plan for a grid that FFmpeg puts together itself. It holds only the
+    /// grid's own transforms, which FFmpeg reports but leaves to the player.
+    ///
+    /// FFmpeg 9 and later give the grid a track of its own, picked by default,
+    /// and leave the tiles' tracks without frames, so the graph of `plan` never
+    /// starts.
     pub fn composed_grid_plan(&self) -> Option<Plan> {
         let grid = self.grid.as_ref()?;
         let filters = self.item(self.primary)?.filters(grid.size)?;
@@ -576,8 +582,12 @@ fn parse_meta(data: &[u8], mut extent: impl FnMut(u64, usize) -> Option<Vec<u8>>
     Some(Heif { primary, items, grid, thumbnails })
 }
 
-/// Seeks past mdat; reads at most 16 MiB of meta and 12 bytes of grid payload.
-/// No decoder subprocess, recursive box walk, or image-sized allocation.
+/// Reads the metadata of the HEIF file at `path`. None when it is not one or
+/// cannot be read.
+///
+/// It seeks past mdat and reads at most 16 MiB of meta and 12 bytes of grid
+/// payload. There is no decoder subprocess, recursive box walk, or image-sized
+/// allocation.
 pub fn read(path: &Path) -> Option<Heif> {
     read_from(&mut std::fs::File::open(path).ok()?)
 }
@@ -921,8 +931,9 @@ mod tests {
         let composed = h.composed_grid_plan().unwrap();
         assert!(composed.graph.is_empty() && composed.vid.is_none() && composed.vf.is_empty());
     }
-    /// Optional audit against the locally installed FFmpeg and external corpus.
-    /// ROSIER_HEIF_PROBE_ROOTS is a platform path list (files or directories).
+    /// Optional audit against the locally installed FFmpeg and an external
+    /// corpus. ROSIER_HEIF_PROBE_ROOTS is a platform path list (files or
+    /// directories).
     #[test]
     #[ignore = "requires ffprobe 8 and ROSIER_HEIF_PROBE_ROOTS"]
     fn local_ffprobe_mapping() {

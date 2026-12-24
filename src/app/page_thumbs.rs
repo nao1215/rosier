@@ -20,19 +20,22 @@ type Page = (String, u8);
 
 #[derive(Default)]
 pub(crate) struct PageThumbs {
-    /// The book they are of, as it was when opened, and their long side.
+    /// The book the pictures are of, as it was when opened, and their long side
+    /// in pixels.
     of: Option<(Entry, u32)>,
-    /// None for a page that has no picture: broken, or too slow to read.
+    /// The pictures by page. None for a page that has none, being broken or too
+    /// slow to read.
     images: HashMap<Page, Option<Arc<RenderImage>>>,
-    /// Those of `images`, the oldest first.
+    /// The pages in `images`, the oldest first.
     order: VecDeque<Page>,
-    /// The pages in the strip, which stay.
+    /// The pages in the strip, whose pictures are never let go.
     shown: HashSet<Page>,
-    /// Those of them still to be made, the nearest to the pointer first.
+    /// The pages in the strip still to be made, the nearest to the pointer
+    /// first.
     wanted: VecDeque<Page>,
     making: HashSet<Page>,
     workers: usize,
-    /// Goes up when the book or the size changes: a page still being made
+    /// Goes up when the book or the size changes, so a page still being made
     /// for the one before is not taken for this one's.
     epoch: u64,
 }
@@ -53,7 +56,7 @@ impl PageThumbs {
         self.shown.len()
     }
 
-    /// The strip is not on screen: no more are made until it is back.
+    /// Stops making pictures while the strip is not on screen.
     pub(crate) fn rest(&mut self) {
         self.wanted.clear();
     }
@@ -69,12 +72,14 @@ impl PageThumbs {
         None
     }
 
-    /// Whether `page`, asked for at `epoch`, is still waited for.
+    /// Whether `page`, asked for at `epoch`, is still waited for. It no longer
+    /// is after this.
     fn arrived(&mut self, epoch: u64, page: &Page) -> bool {
         epoch == self.epoch && self.making.remove(page)
     }
 
-    /// Keeps the picture made for `page`. Returns those let go for it.
+    /// Keeps the picture made for `page`. Returns the pictures let go to make
+    /// room for it.
     fn keep(&mut self, page: Page, image: Option<Arc<RenderImage>>) -> Vec<Arc<RenderImage>> {
         self.images.insert(page.clone(), image);
         self.order.push_back(page);
@@ -103,9 +108,10 @@ fn page_of(book: &Entry, name: &str) -> Page {
     (name.to_owned(), crate::turn::of(&book.path.join(name)))
 }
 
-/// The page's picture, `long` pixels on its longer side. None too for a
-/// book that is unpacked from its start again for every page: a strip of
-/// them would hold up the page being read for minutes.
+/// Makes the page's picture, `long` pixels on its longer side.
+///
+/// None also for a book that is unpacked from its start again for every page,
+/// because a strip of them would hold up the page being read for minutes.
 fn make(book: &Entry, name: &str, long: u32) -> Option<crate::pixels::Bgra> {
     if crate::book::starts_over(&book.path, name) {
         return None;
@@ -114,9 +120,9 @@ fn make(book: &Entry, name: &str, long: u32) -> Option<crate::pixels::Bgra> {
 }
 
 impl Rosier {
-    /// The filmstrip shows the pages `names` of `book`, the nearest to the
-    /// pointer first, up to `long` pixels long: makes those it lacks, off the
-    /// UI thread.
+    /// Makes the pictures the filmstrip lacks, off the UI thread. It shows the
+    /// pages `names` of `book`, the nearest to the pointer first, up to `long`
+    /// pixels long.
     pub(crate) fn want_page_thumbs(&mut self, book: &Entry, names: &[&str], long: u32, cx: &mut Context<Self>) {
         let same = |(e, side): &(Entry, u32)| {
             *side == long
@@ -159,7 +165,7 @@ impl Rosier {
         }
     }
 
-    /// Lets the pictures go: another book is on screen, or none.
+    /// Lets the pictures go, as another book is on screen, or none.
     pub(crate) fn forget_page_thumbs(&mut self, cx: &mut Context<Self>) {
         drop_images(self.page_thumbs.clear(), cx);
     }
@@ -191,7 +197,7 @@ mod tests {
         PageThumbs { of: Some((book, 140)), ..Default::default() }
     }
 
-    /// The book was written over while a page was made: the old page does
+    /// When the book was written over while a page was made, the old page does
     /// not go in the new book's strip, nor keep its page out.
     #[test]
     fn a_page_of_the_book_before_is_left_out() {

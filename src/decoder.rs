@@ -24,9 +24,11 @@ impl std::fmt::Display for DecoderPanic {
 
 impl std::error::Error for DecoderPanic {}
 
-/// Discards a failed decoder's local state and returns a normal error.
-/// Callers must not reuse partially modified decoder state after failure;
-/// shared archive decoders therefore reject poisoned mutexes.
+/// Runs `decode` and turns a panic in it into an error, dropping the failed
+/// decoder's local state.
+///
+/// Callers must not reuse partially modified decoder state after a failure, so
+/// shared archive decoders reject poisoned mutexes.
 pub fn guard<T>(path: &Path, decode: impl FnOnce() -> anyhow::Result<T> + UnwindSafe) -> anyhow::Result<T> {
     static HOOK: Once = Once::new();
     HOOK.call_once(|| {

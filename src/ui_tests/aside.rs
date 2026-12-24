@@ -86,8 +86,8 @@ fn a_film_comes_back_with_its_loop_and_tracks(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[1].ab), Some((5.0, 15.0)));
 }
 
-/// Another film written over the one of a pane that is away starts at its
-/// own beginning.
+/// A film written over the one of a pane that is away starts at its own
+/// beginning.
 #[gpui::test]
 fn a_place_is_not_kept_for_a_film_written_over(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
@@ -103,8 +103,8 @@ fn a_place_is_not_kept_for_a_film_written_over(cx: &mut TestAppContext) {
     assert!(h.read(at).unwrap() < 5.0, "at {:?}", h.read(at));
 }
 
-/// So does one another rosier found written over first: what was known here
-/// of the film before is forgotten.
+/// A film that another rosier found written over first starts anew too, as what
+/// was known here of the film before is forgotten.
 #[gpui::test]
 fn a_film_another_rosier_found_written_over_starts_anew(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
@@ -123,9 +123,8 @@ fn a_film_another_rosier_found_written_over_starts_anew(cx: &mut TestAppContext)
     assert!(forgotten.is_some(), "it would start where the old one was");
 }
 
-/// A picture another rosier saw go, and another come under its name: the new
-/// one, which may have its id, has none of its marks here either. An edited
-/// one keeps them.
+/// A new picture under the name of one that another rosier saw go has none of
+/// its marks here either, though it may have its id. An edited one keeps them.
 #[gpui::test]
 fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
     for replaced in [true, false] {
@@ -159,8 +158,8 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
     }
 }
 
-/// Fewer panes asked for from the library: the place of a video there was
-/// saved on the way out, and another rosier may have saved a later one.
+/// Fewer panes asked for from the library save no older place of a video. It
+/// was saved on the way out, and another rosier may have saved a later one.
 #[gpui::test]
 fn a_pane_put_away_from_the_library_saves_no_older_place(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
@@ -174,8 +173,8 @@ fn a_pane_put_away_from_the_library_saves_no_older_place(cx: &mut TestAppContext
     assert!(!h.read(|r| r.watch_unsaved.contains_key(&id)));
 }
 
-/// The file of a pane that is away goes: the next one is first shown in the
-/// mode it is by then, not in that of the file gone.
+/// When the file of a pane that is away goes, the next one is first shown in
+/// the mode it is by then, not in that of the file gone.
 #[gpui::test]
 fn a_next_file_shown_in_private_mode_is_private(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -194,7 +193,7 @@ fn a_next_file_shown_in_private_mode_is_private(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.session().panes[1].is_none()));
 }
 
-/// On the second half of a wide page, it comes back there.
+/// A book that was on the second half of a wide page comes back there.
 #[gpui::test]
 fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -253,7 +252,7 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[1].items.clone()), [i, i + 2]);
 }
 
-/// The book of a pane that is away is taken out of the favorites: the next
+/// When the book of a pane that is away is taken out of the favorites, the next
 /// favorite opens at the page it was left at, not at that book's.
 #[gpui::test]
 fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {

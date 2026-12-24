@@ -1,11 +1,12 @@
 //! Background workers that make grid thumbnails, nearest tiles first.
 //!
-//! The UI replaces the queue every frame with what is on screen (plus the
-//! band just past it), so after a PageDown the workers move straight to the
-//! new rows instead of finishing a backlog of rows the user already left.
+//! The UI replaces the queue every frame with what is on screen (plus the band
+//! just past it), so after a PageDown the workers move straight to the new rows
+//! instead of finishing a backlog of rows the user already left.
+//!
 //! Slow work (video frames, PNGs that must be decoded at full size) runs on
-//! separate workers so it can never hold up cache hits and JPEGs. There are
-//! as many of them as of the others: thumb's gate keeps their memory in
+//! separate workers so it can never hold up cache hits and JPEGs. There are as
+//! many of them as of the others. The gate in `thumb` keeps their memory in
 //! bounds, and a page of PNGs then decodes on every core.
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -18,9 +19,10 @@ use crate::thumb;
 /// The fewest heavy workers, for machines with few cores.
 const MIN_HEAVY_WORKERS: usize = 4;
 
-/// The bytes of files the heavy workers may hold read at once. A heavy
-/// thumbnail reads its whole file before thumb's gate counts its pixels, so
-/// a page of 100 MB TIFFs would otherwise hold a file per worker.
+/// The bytes of files the heavy workers may hold read at once.
+///
+/// A heavy thumbnail reads its whole file before the gate in `thumb` counts its
+/// pixels, so a page of 100 MB TIFFs would otherwise hold a file per worker.
 const READ_BUDGET: u64 = 512 << 20;
 static READS: thumb::Gate = thumb::Gate::new(READ_BUDGET);
 
@@ -31,11 +33,13 @@ fn make_heavy<T>(size: u64, make: impl FnOnce() -> T) -> T {
     make()
 }
 
-/// Whether making `e`'s thumbnail holds its whole file in memory, so it
-/// waits for room in `READ_BUDGET`: a picture, and a PDF book, read whole
-/// when it opens. Videos and the pictures mpv decodes are read by mpv, a
-/// frame at a time, and other books a page at a time. Most TIFFs are not held
-/// either, which their first bytes say (`thumb::tiff_rows`).
+/// Whether making `e`'s thumbnail holds its whole file in memory, so it waits
+/// for room in `READ_BUDGET`.
+///
+/// That is so for a picture, and for a PDF book, read whole when it opens.
+/// Videos and the pictures mpv decodes are read by mpv, a frame at a time, and
+/// other books a page at a time. Most TIFFs are not held either, which their
+/// first bytes say (`thumb::tiff_rows`).
 fn reads_whole(e: &Entry) -> bool {
     use crate::media::Kind;
     match e.kind {
@@ -56,7 +60,8 @@ pub struct Job {
     pub entry: Entry,
     pub side: u32,
     pub epoch: u64,
-    /// Whether the thumbnail goes to the disk cache: not in private mode.
+    /// Whether the thumbnail goes to the disk cache, which it does not in
+    /// private mode.
     pub keep: bool,
 }
 
@@ -83,7 +88,7 @@ struct State {
     wanted: HashMap<(usize, u32, u64), usize>,
     /// Keys a worker is working on, so they are not started twice.
     running: HashSet<(usize, u32, u64)>,
-    /// The pool is gone, and its workers go too.
+    /// Set when the pool is gone, so its workers go too.
     closed: bool,
 }
 
@@ -145,7 +150,7 @@ impl Pool {
     }
 }
 
-/// Its workers end with it. Each UI test starts a pool, and with the workers
+/// The workers end with the pool. Each UI test starts one, and with the workers
 /// left waiting the test run had 1,700 threads, more than macOS allows.
 impl Drop for Pool {
     fn drop(&mut self) {
@@ -155,12 +160,14 @@ impl Drop for Pool {
     }
 }
 
-/// How long a worker waits with nothing to do before it gives back the
-/// memory it freed. mimalloc returns a thread's free pages to the system
-/// only when that thread allocates again, and an idle worker never does.
-/// The thumbnails it made are freed later on the UI thread, when the grid
-/// lets them go. After a scroll through 3,000 pictures of mixed formats,
-/// rosier and its video helper went from 361 MB to 334 MB.
+/// How long a worker waits with nothing to do before it gives back the memory
+/// it freed.
+///
+/// mimalloc returns a thread's free pages to the system only when that thread
+/// allocates again, and an idle worker never does. The thumbnails it made are
+/// freed later on the UI thread, when the grid lets them go. After a scroll
+/// through 3,000 pictures of mixed formats, rosier and its video helper went
+/// from 361 MB to 334 MB.
 const IDLE_COLLECT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The next job for a worker, once there is one. None when the pool is gone.
@@ -212,8 +219,8 @@ fn rerank(heavy: &mut VecDeque<Job>, wanted: &HashMap<(usize, u32, u64), usize>)
     heavy.make_contiguous().sort_by_key(|j| wanted[&j.key()]);
 }
 
-/// The `jobs` for the light workers: not those already handed on to the heavy
-/// ones. A light worker looked for each of them again in the cache on the
+/// The `jobs` for the light workers, without those already handed on to the
+/// heavy ones. A light worker looked for each of them again in the cache on the
 /// disk, for every thumbnail that came in.
 fn not_waiting(jobs: Vec<Job>, heavy: &VecDeque<Job>) -> VecDeque<Job> {
     let waiting: HashSet<_> = heavy.iter().map(Job::key).collect();
@@ -233,10 +240,12 @@ fn finish(shared: &Shared, key: (usize, u32, u64)) {
     st.running.remove(&key);
 }
 
-/// Screenshot tests (ROSIER_SERIAL_THUMBS, devtools builds) make every
-/// thumbnail on one thread. gpui packs images into its texture atlas in the
-/// order they arrive and samples a scaled image's edges together with its
-/// neighbors there, so a different arrival order shifts a few edge pixels.
+/// Whether every thumbnail is made on one thread, for the screenshot tests
+/// (ROSIER_SERIAL_THUMBS, devtools builds).
+///
+/// gpui packs images into its texture atlas in the order they arrive and
+/// samples a scaled image's edges together with its neighbors there, so a
+/// different arrival order shifts a few edge pixels.
 fn serial() -> bool {
     #[cfg(feature = "devtools")]
     {
@@ -309,7 +318,8 @@ mod tests {
         assert_eq!(not_waiting(vec![Job { side: 512, ..job(2) }], &heavy).len(), 1);
     }
 
-    /// Each worker holds a sender: the results end when the last one is gone.
+    /// Each worker holds a sender, so the results end when the last one is
+    /// gone.
     #[test]
     fn the_workers_end_with_the_pool() {
         let (pool, rx) = Pool::start(3);
@@ -358,7 +368,7 @@ mod tests {
         assert!(pool.shared.collects.load(Ordering::SeqCst) > 0, "workers woken every 200 ms never collected");
     }
 
-    /// A PDF book is read whole when it opens: its tile waits for room in
+    /// A PDF book is read whole when it opens, so its tile waits for room in
     /// the budget as a picture's does. 28 workers each holding a PDF of a few
     /// hundred MB took gigabytes.
     #[test]

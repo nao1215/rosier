@@ -1,4 +1,4 @@
-//! The library's tiles: moving over them, searching, sorting and marking.
+//! The library's tiles, with moving over them, searching, sorting and marking.
 
 use super::*;
 
@@ -118,9 +118,9 @@ fn the_search_box_narrows_the_grid_as_you_type(cx: &mut TestAppContext) {
     assert_eq!(text, "ｉｍｇ＿３");
 }
 
-/// The search box clicked (focused without Ctrl+F) under the help sheet and
-/// while the sidebar had the keys, the IME composing over selected words,
-/// and a click on a stale line.
+/// The search box keeps to the library. It is clicked (focused without Ctrl+F)
+/// under the help sheet and while the sidebar had the keys, the IME composes
+/// over selected words, and a click lands on a stale line.
 #[gpui::test]
 fn the_search_box_keeps_to_the_library_it_narrows(cx: &mut TestAppContext) {
     use gpui::{EntityInputHandler as _, Focusable as _};
@@ -261,9 +261,9 @@ fn unfavoriting_the_shown_picture_shows_the_next_favorite(cx: &mut TestAppContex
     assert!(!h.read(|r| r.lib.is_favorite(favs[2])));
 }
 
-/// The grid sorted by date taken, scrolled down while the dates are read:
-/// each batch of dates read sorts it again, and the view stays where it
-/// is. It went back to the top 256 files at a time.
+/// The grid sorted by date taken and scrolled down stays where it is while the
+/// dates are read, though each batch of dates sorts it again. It went back to
+/// the top 256 files at a time.
 #[gpui::test]
 fn sorting_again_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
     let dir = TempDir::new("resort-scroll");
@@ -299,10 +299,12 @@ fn end_reaches_the_last_row_after_a_rebuild(cx: &mut TestAppContext) {
     assert!(top + view >= (row + 1) as f32 * row_h - 1.0, "the last row is on screen: top {top}, view {view}");
 }
 
-/// The rows past the screen are asked for after the ones on it: two
-/// screens below, then one above, nearest first. The list draws those rows
-/// only on its first frame after a rebuild, so they are worked out from
-/// the row numbers; without it Page Down landed on empty tiles.
+/// The rows past the screen are asked for after the ones on it, two screens
+/// below, then one above, nearest first.
+///
+/// The list draws those rows only on its first frame after a rebuild, so they
+/// are worked out from the row numbers. Without it Page Down landed on empty
+/// tiles.
 #[gpui::test]
 fn the_rows_past_the_screen_are_asked_for_ahead(cx: &mut TestAppContext) {
     let dir = TempDir::new("thumbs-ahead");
@@ -330,8 +332,8 @@ fn the_rows_past_the_screen_are_asked_for_ahead(cx: &mut TestAppContext) {
 }
 
 /// While a tile on screen still waits for its thumbnail, nothing past the
-/// screen is asked for: made alongside, the rows ahead slowed a folder's
-/// first screen.
+/// screen is asked for. Made alongside, the rows ahead slowed a folder's first
+/// screen.
 #[gpui::test]
 fn the_rows_ahead_wait_for_the_screen(cx: &mut TestAppContext) {
     let dir = TempDir::new("thumbs-ahead-wait");
@@ -351,9 +353,10 @@ fn the_rows_ahead_wait_for_the_screen(cx: &mut TestAppContext) {
 }
 
 /// While the grid moves, the rows on its way are asked for though tiles on
-/// screen still wait. So is the screen the last key moved to, not drawn yet.
-/// With Page Down held, most tiles stayed empty though all had been made
-/// before.
+/// screen still wait.
+///
+/// So is the screen the last key moved to, not drawn yet. With Page Down held,
+/// most tiles stayed empty though all had been made before.
 #[gpui::test]
 fn a_moving_grid_asks_for_the_rows_on_its_way(cx: &mut TestAppContext) {
     let dir = TempDir::new("thumbs-moving");
@@ -432,9 +435,9 @@ fn favorites_toggle_from_the_grid_and_the_player(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.shown.len(), r.panes[0].items.len())), (0, 0));
 }
 
-/// Opened from the favorites with only photos shown, the pane goes through
-/// the favorite photos the grid lists: the favorite video added between
-/// them does not come next, before or after the favorites change.
+/// Opened from the favorites with only photos shown, the pane goes through the
+/// favorite photos the grid lists. The favorite video added between them does
+/// not come next, before or after the favorites change.
 #[gpui::test]
 fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -568,9 +571,8 @@ fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
     assert!(h.read(row) > Some(1), "{:?}", h.read(row));
 }
 
-/// Page Down and Up move the view with the selection: the selected tile
-/// stays at the same height on screen until an end of the list stops the
-/// view.
+/// Page Down and Up move the view with the selection. The selected tile stays
+/// at the same height on screen until an end of the list stops the view.
 #[gpui::test]
 fn paging_keeps_the_selection_where_it_is_on_screen(cx: &mut TestAppContext) {
     let dir = TempDir::new("paging");
@@ -612,8 +614,8 @@ fn paging_keeps_the_selection_where_it_is_on_screen(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.scroll_top()), 0.0);
 }
 
-/// Ctrl+0 takes the stars away and says so, by name: in the library's
-/// status bar, and over the pane in the viewer.
+/// Ctrl+0 takes the stars away and says so, by name, in the library's status
+/// bar, and over the pane in the viewer.
 #[gpui::test]
 fn ctrl_0_says_it_took_the_stars_off(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -635,7 +637,7 @@ fn ctrl_0_says_it_took_the_stars_off(cx: &mut TestAppContext) {
 }
 
 /// Taking a file out of the favorites (or stars below three) while that list
-/// shows selects the file that took its place, not the first; Ctrl+F is not F.
+/// shows selects the file that took its place, not the first. Ctrl+F is not F.
 #[gpui::test]
 fn unmarking_in_a_filtered_list_keeps_the_place(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -738,8 +740,8 @@ fn the_grid_behind_a_dialog_hears_nothing(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.tile_size) < tile, "without the dialog it does");
 }
 
-/// A narrow window keeps every control: what the bars have no room for is
-/// in their "…" menus, which close with Esc and keep the keys meanwhile.
+/// A narrow window keeps every control. What the bars have no room for is in
+/// their "…" menus, which close with Esc and keep the keys meanwhile.
 #[gpui::test]
 fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -801,9 +803,10 @@ fn sorting_by_date_taken_reads_the_photos_dates(cx: &mut TestAppContext) {
     assert_eq!(names, vec!["a_last.jpg", "c_middle.jpg", "b_first.jpg"], "newest taken first");
 }
 
-/// The status bar's layout buttons switch the grid to pictures kept in
-/// shape: their sizes are read in the background only then, rows fill the
-/// width, and the choice and the sizes stay for the next start.
+/// The status bar's layout buttons switch the grid to pictures kept in shape.
+///
+/// Their sizes are read in the background only then, rows fill the width, and
+/// the choice and the sizes stay for the next start.
 #[gpui::test]
 fn justified_rows_keep_each_pictures_shape(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -851,10 +854,12 @@ fn justified_rows_keep_each_pictures_shape(cx: &mut TestAppContext) {
     assert_eq!(a, b);
 }
 
-/// A window opened under the pointer does not start the video under it:
-/// it waits until the pointer moves. On the screenshot runners' desktop the
-/// pointer left by the spec before sometimes rested on the first tile, a
-/// video, which played on and the screen never settled.
+/// A window opened under the pointer does not start the video under it, but
+/// waits until the pointer moves.
+///
+/// On the screenshot runners' desktop the pointer left by the spec before
+/// sometimes rested on the first tile, a video, which played on and the screen
+/// never settled.
 #[gpui::test]
 fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -889,9 +894,9 @@ fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestApp
     assert!(started, "it starts once the pointer moves");
 }
 
-/// The search box had the keys when a picture opened in the viewer (a
-/// drop, a click): the box is not drawn there, and Esc, the arrows and
-/// Space did nothing until a click.
+/// A picture that opens in the viewer (a drop, a click) takes the keys from the
+/// search box. The box is not drawn there, and Esc, the arrows and Space did
+/// nothing until a click.
 #[gpui::test]
 fn the_viewer_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -904,9 +909,9 @@ fn the_viewer_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.screen), Screen::Browse, "Esc went back");
 }
 
-/// Dates read from a large folder with the grid sorted by them. The grid is
-/// put in order at once, then twice a second at most and at the end, not
-/// every 256 dates.
+/// When dates are read from a large folder with the grid sorted by them, the
+/// grid is put in order at once, then twice a second at most and at the end,
+/// not every 256 dates.
 #[gpui::test]
 fn the_grid_is_not_sorted_again_for_every_few_dates(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

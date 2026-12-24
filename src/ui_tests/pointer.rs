@@ -18,7 +18,8 @@ pub(super) fn click(h: &mut Harness, name: &str) {
     h.settle();
 }
 
-/// The left button pressed at `from`, moved to each of `to` and let go there.
+/// Presses the left button at `from`, moves it to each of `to` and lets go
+/// there.
 fn drag(h: &mut Harness, from: Point<Pixels>, to: &[Point<Pixels>]) {
     let (button, modifiers) = (MouseButton::Left, Modifiers::none());
     h.cx.simulate_event(MouseDownEvent { button, position: from, modifiers, click_count: 1, first_mouse: false });
@@ -31,7 +32,7 @@ fn drag(h: &mut Harness, from: Point<Pixels>, to: &[Point<Pixels>]) {
     h.settle();
 }
 
-/// The pointer moved over pane `ix`, which brings up its bars.
+/// Moves the pointer over pane `ix`, which brings up its bars.
 pub(super) fn over_pane(h: &mut Harness, ix: usize) {
     let ((x, y, w, ph), top) = h.read(|r| (r.panes[ix].rect, r.titlebar_h));
     for dx in [0.0, 4.0] {
@@ -45,8 +46,8 @@ fn full_screen(h: &mut Harness) -> bool {
     h.cx.update(|window, _| window.is_fullscreen())
 }
 
-/// Two panes, the second with a film of 30 s paused at 10 s and its bars up.
-/// None without libmpv.
+/// Opens two panes, the second with a film of 30 s paused at 10 s and its bars
+/// up. None without libmpv.
 fn beside_a_paused_film(cx: &mut TestAppContext) -> Option<Harness> {
     let (mut h, _) = beside_a_film(cx)?;
     h.update(|r, _| r.set_focus(1));
@@ -239,7 +240,7 @@ fn esc_unwinds_the_full_screen_last(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.screen, r.panes[0].current())), (Screen::Split, shown));
 }
 
-/// `key` pressed and held until it repeated three times.
+/// Presses `key` and holds it until it repeated three times.
 fn hold(h: &mut Harness, key: &'static str) {
     let keystroke = gpui::Keystroke::parse(key).unwrap();
     for is_held in [false, true, true, true] {
@@ -270,8 +271,8 @@ fn a_held_key_switches_once(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.show_info));
 }
 
-/// Cut, copy and paste in the search box, with the text in it picked both
-/// ways, and the keys that go to the first match.
+/// The search box cuts, copies and pastes, with the text in it picked both
+/// ways, and has the keys that go to the first match.
 #[gpui::test]
 fn the_search_box_edits_as_a_text_box_does(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -386,7 +387,8 @@ fn an_input_method_edits_after_a_letter_of_two_units(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.shown.len()), 0, "searched once it is settled");
 }
 
-/// The path above the grid, the buttons beside it and the size of the tiles.
+/// The path above the grid, the buttons beside it and the size of the tiles
+/// change what the grid shows.
 #[gpui::test]
 fn the_buttons_around_the_grid_change_what_it_shows(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

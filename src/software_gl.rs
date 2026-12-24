@@ -1,12 +1,13 @@
 //! Picks GL over software Vulkan on Linux machines with no GPU.
 //!
-//! gpui tries Vulkan first. With no GPU, Mesa's llvmpipe Vulkan passes
-//! gpui's surface test, but on a bare X server (Xvfb, as AppImageHub's
-//! check uses) the window stays black. llvmpipe's GL draws it. gpui has no
-//! setting for the backend, so the Vulkan loader is pointed at no driver
-//! and wgpu falls back to GL. wgpu's GL goes through EGL, so Vulkan stays
-//! when libEGL is missing. Hiding it then would leave no backend, and the
-//! window would not open.
+//! gpui tries Vulkan first. With no GPU, Mesa's llvmpipe Vulkan passes gpui's
+//! surface test, but on a bare X server (Xvfb, as AppImageHub's check uses) the
+//! window stays black. llvmpipe's GL draws it. gpui has no setting for the
+//! backend, so the Vulkan loader is pointed at no driver and wgpu falls back to
+//! GL.
+//!
+//! wgpu's GL goes through EGL, so Vulkan stays when libEGL is missing. Hiding
+//! it then would leave no backend, and the window would not open.
 
 use std::path::Path;
 
@@ -27,20 +28,21 @@ pub fn prefer_gl_without_gpu() {
     }
 }
 
-/// `egl` is asked last, since it opens a library.
+/// Whether to point the Vulkan loader at no driver. `egl` is asked last, since
+/// it opens a library.
 fn should_hide_vulkan(drivers_chosen: bool, render_node: bool, egl: impl FnOnce() -> bool) -> bool {
     !drivers_chosen && !render_node && egl()
 }
 
-/// True when libEGL, which wgpu's GL backend opens, can be loaded.
+/// Whether libEGL, which wgpu's GL backend opens, can be loaded.
 fn egl_loads() -> bool {
     // SAFETY: loading runs libEGL's initializers, which touch no state of
     // rosier's. The handle closes here, and wgpu opens libEGL again itself.
     unsafe { libloading::Library::new("libEGL.so.1") }.is_ok()
 }
 
-/// True when `dir` holds a DRM render node (renderD128 and up). A GPU driver
-/// creates one; containers and VMs without a GPU have none.
+/// Whether `dir` holds a DRM render node (renderD128 and up). A GPU driver
+/// creates one, while containers and VMs without a GPU have none.
 fn has_render_node(dir: &Path) -> bool {
     std::fs::read_dir(dir)
         .is_ok_and(|entries| entries.flatten().any(|e| e.file_name().to_string_lossy().starts_with("renderD")))

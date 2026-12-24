@@ -1,13 +1,14 @@
-//! Picture in picture: the whole split view (1, 2 or 4 panes) in a small
-//! window with no title bar or controls, kept above other windows.
+//! Picture in picture, with the whole split view (1, 2 or 4 panes) in a small
+//! window with no title bar, kept above other windows. A small bar of controls
+//! shows while the pointer moves over it.
 //!
-//! On Windows the window is made topmost, and on macOS it floats (both
-//! through the native window, which gpui does not offer for a normal one).
-//! On X11 the window manager is asked through EWMH (x11::keep_above).
-//! Wayland lets no app put its own window above others. On KDE Plasma the
-//! window is pinned with a tiny KWin script (keep above, all desktops) loaded
-//! over D-Bus with `gdbus`; elsewhere the user can pin it from the window
-//! menu (Alt+F3 on many desktops).
+//! On Windows the window is made topmost, and on macOS it floats (both through
+//! the native window, which gpui does not offer for a normal one). On X11 the
+//! window manager is asked through EWMH (`x11::keep_above`). Wayland lets no
+//! app put its own window above others. On KDE Plasma the window is pinned with
+//! a tiny KWin script (keep above, all desktops) loaded over D-Bus with
+//! `gdbus`. Elsewhere the user can pin it from the window menu (Alt+F3 on many
+//! desktops).
 
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, HoverListenerMode, MouseButton, ResizeEdge, Task, Window, WindowBounds,
@@ -23,8 +24,9 @@ const TITLE: &str = "Rosier PiP";
 
 pub struct PipView {
     rosier: Entity<Rosier>,
-    /// Pointer over the window, and when it last moved: the bar shows while
-    /// both hold and hides after controls_idle(), like the main player.
+    /// Whether the pointer is over the window. The bar shows while it is and
+    /// has moved recently, and hides after `controls_idle`, like the main
+    /// player's.
     pub(crate) hovered: bool,
     pub(crate) moved_at: std::time::Instant,
     /// Takes the keys while the window has the focus.
@@ -353,9 +355,9 @@ pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Task<Option<WindowHandle<Pi
     })
 }
 
-/// Keeps the PiP window above the others on Windows and macOS: opened as a
-/// normal window, it went behind the main window as soon as that was
-/// clicked, such as from its own Library button.
+/// Keeps the PiP window above the others on Windows and macOS. Opened as a
+/// normal window, it went behind the main window as soon as that was clicked,
+/// such as from its own Library button.
 fn keep_above(window: &Window) {
     // gpui's test windows panic on window_handle; the E2E pip scenario
     // checks this on real windows.
@@ -404,7 +406,7 @@ mod native {
 mod native {
     use std::ffi::{c_char, c_void};
 
-    /// NSFloatingWindowLevel: above normal windows, as palettes and
+    /// NSFloatingWindowLevel, which is above normal windows, as palettes and
     /// picture in picture players are.
     const FLOATING: isize = 3;
 
@@ -433,8 +435,10 @@ mod native {
     }
 }
 
-/// On X11 gpui gives no handle for its windows (it panics), so the PiP
-/// window is found by its title and this process's id, as KWin finds it.
+/// Keeps the PiP window above the others on X11.
+///
+/// gpui gives no handle for its windows there (it panics), so the PiP window is
+/// found by its title and this process's id, as KWin finds it.
 #[cfg(target_os = "linux")]
 mod x11 {
     use x11rb::connection::Connection as _;
@@ -453,7 +457,7 @@ mod x11 {
         });
     }
 
-    /// Sends the request when the window is listed; false while it is not.
+    /// Sends the request when the window is listed. False while it is not.
     fn raise() -> Result<bool, Box<dyn std::error::Error>> {
         let (conn, screen) = x11rb::connect(None)?;
         let root = conn.setup().roots[screen].root;
@@ -534,9 +538,11 @@ fn pin_on_kde() {
 }
 
 impl Rosier {
-    /// A key pressed in the picture in picture window: Space plays or
-    /// pauses the focused pane, Left and Right step it (the other way in a
-    /// book read right to left). Returns whether the key did something.
+    /// Handles a key pressed in the picture in picture window. Returns whether
+    /// the key did something.
+    ///
+    /// Space plays or pauses the focused pane, Left and Right step it (the
+    /// other way in a book read right to left).
     pub(crate) fn pip_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let ix = self.focused;
         if ix >= self.panes.len() {

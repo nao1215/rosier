@@ -1,5 +1,7 @@
-//! Devtools-only operation latency. Input → strict readiness → painted frame.
-//! This module and all its call sites are compiled out of ordinary builds.
+//! Operation latency, from input over strict readiness to the painted frame.
+//!
+//! This module and all its call sites are for devtools builds and compiled out
+//! of ordinary ones.
 use std::cell::RefCell;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -84,7 +86,8 @@ pub fn attach(cx: &mut gpui::App) {
     .detach();
 }
 
-/// Painted before the body: capture listeners see even consumed input.
+/// Listens for input. It is painted before the body, so its capture listeners
+/// see even consumed input.
 pub fn input_layer() -> gpui::AnyElement {
     gpui::canvas(
         |_, _, _| {},
@@ -124,8 +127,10 @@ pub fn input_layer() -> gpui::AnyElement {
     .into_any_element()
 }
 
-/// Check after layout/paint, when the grid has recorded its visible tiles.
-/// A second frame is forced; the callback rechecks both readiness and the
+/// Ends the operations under way once rosier has settled. Call it after
+/// layout/paint, when the grid has recorded its visible tiles.
+///
+/// A second frame is forced, and the callback rechecks both readiness and the
 /// input sequence, so a new input or deferred decode cannot end an old op.
 pub fn frame(window: &mut Window, cx: &mut Context<Rosier>) {
     if !TRACE.with_borrow(|t| t.as_ref().is_some_and(|t| !t.pending.is_empty())) {

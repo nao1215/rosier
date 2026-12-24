@@ -1,6 +1,8 @@
-//! Random steps through the real view: keys, splits, private mode, files
-//! that come and go. After each one the state must hold together, and at the
-//! end every pane must show the file it is on.
+//! Random steps through the real view, with keys, splits, private mode and
+//! files that come and go.
+//!
+//! After each one the state must hold together, and at the end every pane must
+//! show the file it is on.
 
 use super::*;
 use crate::library::PaneSource;
@@ -85,7 +87,7 @@ impl Drop for Steps {
     }
 }
 
-/// What must hold whatever was done before.
+/// Checks what must hold whatever was done before.
 fn check(r: &Rosier) {
     let files = r.lib.entries.len();
     assert!([1, 2, 4].contains(&r.panes.len()), "{} panes", r.panes.len());
@@ -125,7 +127,7 @@ fn check(r: &Rosier) {
     assert!(r.shown.iter().all(|&i| i < files), "the grid lists a file past the library's");
 }
 
-/// A random step, and what it was.
+/// Takes a random step and returns what it was.
 fn step(h: &mut Harness, rng: &mut Rng, made: &mut usize) -> String {
     let src = h._dir.0.join("Pictures");
     match rng.below(64) {
@@ -391,9 +393,11 @@ fn step(h: &mut Harness, rng: &mut Rng, made: &mut usize) -> String {
     }
 }
 
-/// The clock stands still in a test unless it is moved. Pictures no longer
-/// shown wait five seconds before they are let go, so without this every one
-/// a walk ever showed stays in memory (2 GB after 600 steps).
+/// Moves the test's clock on, which stands still otherwise.
+///
+/// Pictures no longer shown wait five seconds before they are let go, so
+/// without this every one a walk ever showed stays in memory (2 GB after 600
+/// steps).
 fn let_time_pass(h: &mut Harness) {
     h.cx.executor().advance_clock(std::time::Duration::from_secs(6));
     h.cx.run_until_parked();

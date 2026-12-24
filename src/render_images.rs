@@ -13,7 +13,7 @@ pub(crate) fn to_render_image(b: Bgra) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
 }
 
-/// A decoded picture for the renderer: one frame, or every frame of an
+/// A decoded picture for the renderer, as one frame, or every frame of an
 /// animation with its delay (gpui plays those by itself).
 fn render_decoded(d: thumb::Decoded) -> Option<Arc<RenderImage>> {
     if d.frames.is_empty() {
@@ -30,7 +30,7 @@ fn render_decoded(d: thumb::Decoded) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(frames)))
 }
 
-/// The most memory the frames of a small animation take once enlarged.
+/// The most memory in bytes the frames of a small animation take once enlarged.
 const ROOMY_FRAMES: usize = 64 << 20;
 
 /// `render_decoded` for a picture shown at `long` on its longer side (see
@@ -124,8 +124,8 @@ fn release(
     }
 }
 
-/// Releases an image taken from a slot; tuple slots extract their image at
-/// the call site so ownership stays explicit.
+/// Releases an image taken from a slot. Tuple slots extract their image at the
+/// call site so ownership stays explicit.
 pub(crate) fn clear_image(image: Option<Arc<RenderImage>>, cx: &mut gpui::App) {
     if let Some(image) = image {
         drop_images(vec![image], cx);
@@ -142,8 +142,8 @@ pub(crate) fn image_long(image: &RenderImage) -> u32 {
 mod tests {
     use super::*;
 
-    /// A small animation gets the same room for its edges as a picture; a
-    /// long one is left, as all its frames stay in memory.
+    /// A small animation gets the same room for its edges as a picture. A long
+    /// one is left, as all its frames stay in memory.
     #[test]
     fn a_small_animation_is_enlarged_unless_it_is_long() {
         let frame = || crate::pixels::Bgra { width: 100, height: 50, pixels: vec![9; 20_000] };

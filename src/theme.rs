@@ -1,12 +1,12 @@
 //! Design tokens. Every color, size and radius on screen comes from here.
 //!
-//! The chrome is graphite glass floating over a soft, blurred wash of
-//! whatever is selected, so the color on screen comes from the media. One
-//! rose accent (after the name) marks selection and favorites, nothing else.
-//! Spacing sits on a 4px grid.
+//! The chrome is graphite glass floating over a soft, blurred wash of whatever
+//! is selected, so the color on screen comes from the media. One rose accent
+//! (after the name) marks selection and favorites, nothing else. Spacing sits
+//! on a 4px grid.
 //!
 //! The library, the first screen and the dialogs follow the system's light or
-//! dark appearance; the viewer and everything drawn over pictures stay dark.
+//! dark appearance. The viewer and everything drawn over pictures stay dark.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,7 +32,7 @@ pub fn pinned_light() -> Option<bool> {
     })
 }
 
-/// Whether the system asks for light windows: on Linux and FreeBSD, the
+/// Whether the system asks for light windows. On Linux and FreeBSD this is the
 /// desktop's own preference, which leaves rosier dark when it states none.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub fn system_light(_: WindowAppearance) -> bool {
@@ -45,9 +45,11 @@ pub fn system_light(appearance: WindowAppearance) -> bool {
     matches!(appearance, WindowAppearance::Light | WindowAppearance::VibrantLight)
 }
 
-/// The appearance after the status bar button is pressed: following the
-/// system (`None`), then light, then dark, then the system again. A light
-/// or dark choice stays when the system later turns light or dark.
+/// The appearance after the status bar button is pressed.
+///
+/// It goes from following the system (`None`) to light, then dark, then the
+/// system again. A light or dark choice stays when the system later turns light
+/// or dark.
 pub fn next_scheme(choice: Option<bool>) -> Option<bool> {
     match choice {
         None => Some(true),
@@ -91,7 +93,7 @@ pub fn text_dim() -> Rgba {
 pub fn text_faint() -> Rgba {
     pick(rgb(0x85858b), rgb(0x5f5f66))
 }
-/// Hairlines: primary text at ~8%.
+/// Hairlines, in primary text at ~8%.
 pub fn line() -> Rgba {
     pick(rgba(0xededed14), rgba(0x1d1d1f1a))
 }
@@ -102,12 +104,12 @@ pub fn line() -> Rgba {
 pub fn glass_fill() -> Rgba {
     pick(rgba(0x1c1c216b), rgba(0xffffffa6))
 }
-/// The pane holding the grid: denser glass, so tiles sit on calm ground.
+/// The pane holding the grid, in denser glass so tiles sit on calm ground.
 pub fn glass_deep() -> Rgba {
     pick(rgba(0x111113a6), rgba(0xfbfbfc9e))
 }
-/// Edge of glass: a bright hairline, like light caught on a rim. Light
-/// glass catches more of it.
+/// Edge of glass, a bright hairline like light caught on a rim. Light glass
+/// catches more of it.
 pub fn glass_edge() -> Rgba {
     pick(rgba(0xffffff1f), rgba(0xffffffcc))
 }
@@ -122,11 +124,11 @@ pub fn raised() -> Rgba {
 pub fn raised_hover() -> Rgba {
     pick(rgba(0xffffff1a), rgba(0x00000012))
 }
-/// The selected segment or row: brighter glass.
+/// The selected segment or row, in brighter glass.
 pub fn raised_active() -> Rgba {
     pick(rgba(0xffffff24), rgba(0xffffffd9))
 }
-/// The title bar over the library's backdrop: the stage on dark, frosted
+/// The title bar over the library's backdrop. It is the stage on dark, frosted
 /// glass on light.
 pub fn titlebar_glass() -> Rgba {
     pick(stage(), rgba(0xffffff59))
@@ -141,30 +143,30 @@ pub fn knob_rim() -> Rgba {
 
 // ---- Accent and overlays ---------------------------------------------------
 
-/// The one accent: rose, after the app's name. Selection and favorites.
+/// The one accent, rose after the app's name, for selection and favorites.
 pub fn accent() -> Rgba {
     pick(media_accent(), rgb(0xc2335f))
 }
 pub fn accent_hover() -> Rgba {
     pick(media_accent_hover(), rgb(0xa82a52))
 }
-/// The accent of marks drawn over pictures: the dark scheme's in both.
+/// The accent of marks drawn over pictures, which is the dark scheme's in both.
 pub fn media_accent() -> Rgba {
     rgb(0xe8678f)
 }
 pub fn media_accent_hover() -> Rgba {
     rgb(0xf283a6)
 }
-/// Stars of a rating: warm gold, apart from the rose of favorites. Drawn
-/// over pictures, so the same in both schemes.
+/// Stars of a rating, in warm gold apart from the rose of favorites. They are
+/// drawn over pictures, so they are the same in both schemes.
 pub fn star() -> Rgba {
     rgb(0xf5c451)
 }
 pub fn accent_soft() -> Rgba {
     pick(rgba(0xe8678f2e), rgba(0xc2335f24))
 }
-/// Primary button: off-white with dark text on dark glass, the reverse on
-/// light glass.
+/// Primary button, off-white on dark glass and the reverse on light glass. Its
+/// text is the opposite.
 pub fn primary() -> Rgba {
     pick(rgb(0xededed), rgb(0x1d1d1f))
 }
@@ -194,7 +196,7 @@ pub fn card() -> Rgba {
 pub fn menu_fill() -> Rgba {
     pick(rgba(0x1c1c21f2), rgba(0xf7f7f9f2))
 }
-/// Laid over the screen behind a dialog.
+/// The dim laid over the screen behind a dialog.
 pub fn modal_dim() -> Rgba {
     pick(rgba(0x000000a8), rgba(0x00000052))
 }
@@ -237,14 +239,15 @@ pub const SIDEBAR_MIN: f32 = 200.0;
 /// The info panel's width in a pane wide enough for it.
 pub const INFO_W: f32 = 260.0;
 pub const SIDEBAR_MAX: f32 = 520.0;
-/// A sidebar dragged narrower than this (past SIDEBAR_MIN) closes when let go.
+/// A sidebar dragged narrower than this (past `SIDEBAR_MIN`) closes when let
+/// go.
 pub const SIDEBAR_CLOSE: f32 = 120.0;
 /// The grid width a narrow window keeps by taking dragged width back from
 /// the sidebar.
 pub const GRID_MIN_W: f32 = 240.0;
 
-/// The sidebar's width in a window `window_w` wide: the width set, less what
-/// the grid needs in a narrow window, but never under the default width.
+/// The sidebar's width in a window `window_w` wide. It is the width set, less
+/// what the grid needs in a narrow window, but never under the default width.
 pub fn sidebar_fit(set: f32, window_w: f32) -> f32 {
     set.min((window_w - 3.0 * GUTTER - GRID_MIN_W).max(SIDEBAR_W))
 }
@@ -254,9 +257,10 @@ pub const TREE_INDENT: f32 = 16.0;
 pub const TREE_STEP: f32 = 8.0;
 
 /// Indent of a folder row `depth` levels down (1 right under the source).
-/// Every level steps, however deep, as in VS Code, so the depth always
-/// shows. A deep name gets shorter instead, and a wider sidebar or the
-/// name's tooltip shows the rest.
+///
+/// Every level steps, however deep, as in VS Code, so the depth always shows. A
+/// deep name gets shorter instead, and a wider sidebar or the name's tooltip
+/// shows the rest.
 pub fn tree_indent(depth: usize) -> f32 {
     TREE_INDENT + TREE_STEP * depth.saturating_sub(1) as f32
 }
@@ -273,20 +277,20 @@ pub const TOOLBAR_H: f32 = 52.0;
 pub const STATUS_H: f32 = 32.0;
 pub const GRID_PAD: f32 = 12.0;
 pub const TILE_GAP: f32 = 4.0;
-/// Radii: panels, controls, small things (more below).
+/// Radius of panels. Those of controls and smaller things follow.
 pub const R_PANEL: f32 = 16.0;
 pub const RADIUS: f32 = 8.0;
 pub const R_SMALL: f32 = 6.0;
-/// Menus that open over the screen.
+/// Radius of menus that open over the screen.
 pub const R_MENU: f32 = 12.0;
-/// Badges, check boxes and the small buttons that show on hover.
+/// Radius of badges, check boxes and the small buttons that show on hover.
 pub const R_BADGE: f32 = 4.0;
-/// Library tiles: barely rounded, so the pictures keep their corners.
+/// Radius of library tiles, barely rounded so the pictures keep their corners.
 pub const R_TILE: f32 = 2.0;
 pub const CONTROL_H: f32 = 32.0;
 pub const ROW_H: f32 = 32.0;
 
-/// Tile size range for the toolbar slider.
+/// The narrowest and widest tile the status bar slider gives.
 pub const TILE_MIN: f32 = 110.0;
 pub const TILE_MAX: f32 = 420.0;
 pub const TILE_DEFAULT: f32 = 210.0;

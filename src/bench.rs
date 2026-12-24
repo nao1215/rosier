@@ -1,4 +1,5 @@
-//! Developer subcommands, built with `--features devtools` (see COMMANDS).
+//! Developer subcommands, built with `--features devtools` (see `COMMANDS`).
+//!
 //! `rosier bench <dir> [n]` measures scan time and thumbnail decode speed with
 //! no GUI and no disk cache, so numbers are comparable between runs.
 
@@ -78,7 +79,7 @@ fn bench(root: &Path, n: usize) -> Result<()> {
     Ok(())
 }
 
-/// `rosier warm <dir>`: build the whole thumbnail cache up front.
+/// Builds the whole thumbnail cache up front (`rosier warm <dir>`).
 fn warm(root: &Path) -> Result<()> {
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
     let t = Instant::now();
@@ -106,7 +107,7 @@ fn warm(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `rosier failures <dir>`: group thumbnail errors by message.
+/// Groups thumbnail errors by message (`rosier failures <dir>`).
 fn failures(root: &Path) -> Result<()> {
     let entries = media::scan(root).entries;
     let errs: Vec<String> = entries
@@ -126,8 +127,8 @@ fn failures(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `rosier decode <long side> <file>...`: how long each picture takes to
-/// open in the viewer at that long side, and to become a tile.
+/// Prints how long each picture takes to open in the viewer at that long side,
+/// and to become a tile (`rosier decode <long side> <file>...`).
 fn decode(long: u32, files: &[String]) -> Result<()> {
     for f in files {
         let path = Path::new(f);
@@ -176,9 +177,9 @@ fn decode(long: u32, files: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `rosier play <dir> [panes] [secs] [WxH]`: play the largest videos under
-/// `dir` at once, the way the split view does, and report delivered frame
-/// rate and CPU use. No window is opened.
+/// Plays the largest videos under `dir` at once, the way the split view does,
+/// and reports the delivered frame rate and CPU use (`rosier play <dir> [panes]
+/// [secs] [WxH]`). No window is opened.
 fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
     use crate::video::{Msg, Video};
     let mut vids: Vec<_> = media::scan(root).entries.into_iter().filter(|e| e.kind == Kind::Video).collect();
@@ -272,7 +273,7 @@ fn cpu_seconds() -> f64 {
 /// Subcommands this module adds when built with `--features devtools`.
 pub const COMMANDS: &[&str] = &["bench", "warm", "failures", "index", "play", "decode"];
 
-/// Runs one of COMMANDS with its arguments.
+/// Runs one of `COMMANDS` with its arguments.
 pub fn run_command(cmd: &str, args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
     let root = std::path::PathBuf::from(args.next().unwrap_or_else(|| ".".into()));
@@ -294,8 +295,8 @@ pub fn run_command(cmd: &str, args: Vec<String>) -> Result<()> {
     }
 }
 
-/// `rosier index <dir>`: adds <dir> to the library in ROSIER_DB (or the
-/// default database), syncs every folder and prints how long it took.
+/// Adds `<dir>` to the library in ROSIER_DB (or the default database), syncs
+/// every folder and prints how long it took (`rosier index <dir>`).
 fn index(root: &Path) -> Result<()> {
     use crate::db;
     use std::time::Instant;

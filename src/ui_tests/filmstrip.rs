@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// The filmstrip faded out takes no click. The second click of a double
-/// click on a tile landed on it, and another picture opened.
+/// The filmstrip faded out takes no click. The second click of a double click
+/// on a tile landed on it, and another picture opened.
 #[gpui::test]
 fn a_hidden_filmstrip_takes_no_click(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -16,9 +16,9 @@ fn a_hidden_filmstrip_takes_no_click(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].pos), pos);
 }
 
-/// A picture dragged down onto the filmstrip keeps following the pointer,
-/// and letting go over the strip ends the drag: the strip, over the pane,
-/// keeps the pointer from the pane's own listeners.
+/// A picture dragged down onto the filmstrip keeps following the pointer, and
+/// letting go over the strip ends the drag. The strip, over the pane, keeps the
+/// pointer from the pane's own listeners.
 #[gpui::test]
 fn a_pan_drag_follows_the_pointer_over_the_filmstrip(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -46,8 +46,8 @@ fn a_pan_drag_follows_the_pointer_over_the_filmstrip(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].drag.is_none()), "let go over the strip");
 }
 
-/// The filmstrip over a picture: clicking a thumbnail shows that picture,
-/// and the strip follows it.
+/// Clicking a thumbnail in the filmstrip over a picture shows that picture, and
+/// the strip follows it.
 #[gpui::test]
 fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -75,7 +75,7 @@ fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
 }
 
 /// A strip that stops being drawn under the pointer (the folder down to one
-/// picture here) lets go of it: it does not slide on, and the controls can
+/// picture here) lets go of it. It does not slide on, and the controls can
 /// hide.
 #[gpui::test]
 fn the_filmstrip_lets_go_of_the_pointer_when_it_goes(cx: &mut TestAppContext) {
@@ -101,8 +101,8 @@ fn the_filmstrip_lets_go_of_the_pointer_when_it_goes(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.strip_x, r.strip_edge.0)), (None, 0));
 }
 
-/// Sliding the filmstrip far keeps only the strip's own thumbnails marked
-/// as on screen: the ones slid past may be let go again.
+/// Sliding the filmstrip far keeps only the strip's own thumbnails marked as on
+/// screen. The ones slid past may be let go again.
 #[gpui::test]
 fn the_filmstrip_keeps_only_its_own_thumbnails_on_screen(cx: &mut TestAppContext) {
     // A folder far longer than the strip.

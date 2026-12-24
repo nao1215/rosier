@@ -5,8 +5,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 /// Whether operations are traced.
 pub static ON: AtomicBool = AtomicBool::new(false);
 
-/// Each seek needs a SEEK → PLAYBACK_RESTART → rendered frame sequence.
-/// Epochs travel with frames, so a queued pre-seek frame cannot satisfy it.
+/// What tells which seek a frame belongs to.
+///
+/// Each seek needs a SEEK → PLAYBACK_RESTART → rendered frame sequence. Epochs
+/// travel with frames, so a queued pre-seek frame cannot satisfy it.
 #[derive(Default)]
 pub struct VideoTrace {
     pub requested: AtomicU64,

@@ -1,4 +1,5 @@
-//! First run: welcome, pick folders, watch the library being read.
+//! The first run, which welcomes, lets the user pick folders, and shows the
+//! library being read.
 
 use gpui::{AnyElement, Context, div, img, prelude::*, px};
 

@@ -1,6 +1,6 @@
-//! The glass controls floating over a pane: the player bar with its seek
-//! bar, stars, volume and buttons, the view settings of the top bar, and the
-//! slider the seek bar and volume share.
+//! The glass controls floating over a pane. They are the player bar with its
+//! seek bar, stars, volume and buttons, the view settings of the top bar, and
+//! the slider the seek bar and volume share.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -52,9 +52,11 @@ impl SliderStyle {
     }
 }
 
-/// Top and width (a video's; a picture's bar fits its buttons) of the glass
-/// controls in a `w`x`h` pane. Fixed to the bottom of the pane: it must not
-/// follow the media when the user zooms or pans.
+/// Top and width of the glass controls in a `w`x`h` pane. The width is a
+/// video's, as a picture's bar fits its buttons.
+///
+/// They are fixed to the bottom of the pane and must not follow the media when
+/// the user zooms or pans.
 fn pill_geometry(w: f32, h: f32) -> (f32, f32) {
     let pill_w = (w - 24.0).clamp(120.0, 840.0);
     let top = (h - PILL_H - 16.0).max(8.0);
@@ -64,9 +66,11 @@ fn pill_geometry(w: f32, h: f32) -> (f32, f32) {
 /// Width of the frame shown over the seek bar.
 const PREVIEW_W: f32 = 168.0;
 
-/// What sits on the seek bar besides the position: the parts watched most,
-/// as a soft ridge just above it (one column per stretch, its height the
-/// share of the most watched), and a notch where each chapter starts.
+/// What sits on the seek bar besides the position.
+///
+/// It is the parts watched most, as a soft ridge just above the bar (one column
+/// per stretch, its height the share of the most watched), and a notch where
+/// each chapter starts.
 fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: Option<(f64, f64)>) -> AnyElement {
     let ridge = profile.map(|p| {
         div()
@@ -111,8 +115,8 @@ fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: Option<
     div().absolute().top_0().left_0().size_full().children(ridge).children(notches).children(span).into_any_element()
 }
 
-/// How far from the right edge of a pane `w` wide LIVE sits: left of the
-/// info panel when that shows, which can leave no room for it.
+/// How far from the right edge of a pane `w` wide LIVE sits, which is left of
+/// the info panel when that shows. None when that leaves no room for it.
 fn live_right(w: f32, info: bool) -> Option<f32> {
     if !info {
         return Some(16.0);
@@ -125,8 +129,8 @@ fn live_right(w: f32, info: bool) -> Option<f32> {
 const LIVE_ROOM: f32 = 80.0;
 
 impl Rosier {
-    /// Five stars on the control bar of pane `ix`: clicking the nth gives
-    /// the shown file n stars, clicking its own rating again takes it away.
+    /// Five stars on the control bar of pane `ix`. Clicking the nth gives the
+    /// shown file n stars, clicking its own rating again takes it away.
     pub(crate) fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Self>) -> AnyElement {
         let open = self.stars_open == Some(ix);
         let row = crate::ui::identified(SharedString::from(format!("stars-{ix}")))
@@ -198,8 +202,8 @@ impl Rosier {
         .into_any_element()
     }
 
-    /// The floating glass pill: transport, seek bar and volume (video),
-    /// toggles.
+    /// The floating glass pill of pane `ix`, with transport, the seek bar and
+    /// volume (video), and toggles.
     pub(crate) fn glass_controls(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         let pane = &self.panes[ix];
         let (pill_top, pill_w) = pill_geometry(w, h);
@@ -597,8 +601,8 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The A-B loop's ends over the seek bar of pane `ix`, at fractions `a`
-    /// and `b` of the video: a pink mark with its letter above, dragged
+    /// The A-B loop's ends over the seek bar of pane `ix`, at fractions `a` and
+    /// `b` of the video. Each is a pink mark with its letter above, dragged
     /// along the bar to set where the loop starts and ends.
     fn ab_marks(&self, ix: usize, a: f32, b: f32, cx: &mut Context<Self>) -> AnyElement {
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
@@ -678,7 +682,7 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// "LIVE" in the corner of a motion photo: plays its motion again.
+    /// "LIVE" in the corner of a motion photo, which plays its motion again.
     /// None while the info panel covers the width of a narrow pane.
     pub(crate) fn live_chip(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let playing = self.panes[ix].motion.is_some();
@@ -714,9 +718,10 @@ impl Rosier {
     }
 
     /// The volume of video pane `ix`, standing over its speaker button and
-    /// touching it, so the pointer goes up onto it without leaving both:
-    /// none at the bottom, `MAX_VOLUME` at the top, with a mark at 100 (as
-    /// recorded; above it is boosted).
+    /// touching it, so the pointer goes up onto it without leaving both.
+    ///
+    /// It is none at the bottom and `MAX_VOLUME` at the top, with a mark at 100
+    /// (as recorded, above which it is boosted).
     fn volume_column(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let full = (100.0 / MAX_VOLUME) as f32;
         let mark = div()
@@ -757,7 +762,8 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The wheel over the speaker or its volume: louder (up) or quieter by 5.
+    /// Makes the video louder (wheel up) or quieter by 5, for the wheel over
+    /// the speaker or its volume.
     fn wheel_volume(&mut self, ix: usize, ev: &gpui::ScrollEvent, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let n = notches(&mut self.wheel_rest, &ev.delta);
@@ -896,7 +902,7 @@ impl Rosier {
     }
 }
 
-/// A button in the player bar that shows text: A-B, the speed.
+/// A button in the player bar that shows text, as A-B and the speed do.
 fn text_button(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -913,11 +919,13 @@ fn text_button(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> {
         .hover(|s| s.bg(gpui::rgba(0xffffff30)))
 }
 
-/// Which parts of the player bar fit a pane `w` wide: the slideshow's (and
-/// a video's speed and tracks), and favourite and stars. Prev, play, next,
-/// the position and a video's speaker always stay. A button takes 36 px with
-/// its gap, the interval control 124, the stars at rest 44, the speed 44, a
-/// video's seek bar at least 120 with its times, and the A-B button 44.
+/// Which parts of the player bar fit a pane `w` wide, as the slideshow's (and a
+/// video's speed and tracks), and favourite and stars. Prev, play, next, the
+/// position and a video's speaker always stay.
+///
+/// A button takes 36 px with its gap, the interval control 124, the stars at
+/// rest 44, the speed 44, a video's seek bar at least 120 with its times, and
+/// the A-B button 44.
 pub(crate) fn bar_fits(is_video: bool, has_tracks: bool, w: f32) -> (bool, bool) {
     let room = w - 24.0;
     let core = if is_video { 16.0 + 108.0 + 104.0 + 120.0 + 36.0 + 44.0 } else { 16.0 + 108.0 + 60.0 };
@@ -935,8 +943,8 @@ pub(crate) fn bar_fits(is_video: bool, has_tracks: bool, w: f32) -> (bool, bool)
 const MORE_W: f32 = 36.0;
 
 impl Rosier {
-    /// The view settings of pane `ix` for the top bar: how the picture fits,
-    /// view lock and book view.
+    /// The view settings of pane `ix` for the top bar, which are how the
+    /// picture fills it, view lock and book view.
     pub(crate) fn view_settings(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(pane) = self.panes.get(ix) else { return Vec::new() };
         let is_video = pane.video.is_some();
@@ -977,13 +985,14 @@ impl Rosier {
     }
 }
 
-/// Follows a drag held on a slider, an A-B mark or the sidebar's edge over
-/// the whole window, so one that strays off it, or past its end, still sets
-/// it. Listening on every frame, and asking at each move whether it is
-/// `held`, also catches moves that come before the next frame. `on_move`
-/// gets where the pointer is while the left button is down; `on_release`
-/// runs once when it is let go (a button up, or a move with no button
-/// down), after `slider_held` is cleared.
+/// Follows a drag held on a slider, an A-B mark or the sidebar's edge over the
+/// whole window, so one that strays off it, or past its end, still sets it.
+///
+/// Listening on every frame, and asking at each move whether it is `held`, also
+/// catches moves that come before the next frame. `on_move` gets where the
+/// pointer is while the left button is down. `on_release` runs once when it is
+/// let go (a button up, or a move with no button down), after `slider_held` is
+/// cleared.
 pub(crate) fn follow_drag(
     window: &mut gpui::Window,
     view: gpui::WeakEntity<Rosier>,
@@ -1026,8 +1035,8 @@ pub(crate) fn follow_drag(
 mod tests {
     use super::*;
 
-    /// A narrower pane drops the slideshow's controls first, then favourite
-    /// and stars; prev, play, next and the position always stay.
+    /// A narrower pane drops the slideshow's controls first, then favourite and
+    /// stars. Prev, play, next and the position always stay.
     #[test]
     fn a_narrow_bar_leaves_out_parts_in_order() {
         assert_eq!(bar_fits(false, false, 640.0), (true, true));

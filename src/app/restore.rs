@@ -1,6 +1,6 @@
-//! What rosier remembers between runs: the session is saved as it changes,
-//! and the panes and the library's view come back at the next start. What is
-//! opened in private mode stays out of it.
+//! What rosier remembers between runs. The session is saved as it changes, and
+//! the panes and the library's view come back at the next start. What is opened
+//! in private mode stays out of it.
 
 use std::path::PathBuf;
 
@@ -54,9 +54,11 @@ impl Rosier {
         }
     }
 
-    /// Ctrl+Shift+N: private mode on or off. Going in, what was noted so
-    /// far is saved first. Coming out, a pane still showing what it opened
-    /// in private mode stays out of the record (see `Pane::opened_private`).
+    /// Turns private mode on or off (Ctrl+Shift+N).
+    ///
+    /// Going in, what was noted so far is saved first. Coming out, a pane still
+    /// showing what it opened in private mode stays out of the record (see
+    /// `Pane::opened_private`).
     pub(crate) fn toggle_private(&mut self, cx: &mut Context<Self>) {
         if !self.private {
             self.note_video_places();
@@ -84,9 +86,10 @@ impl Rosier {
             || matches!(&p.source, Some(PaneSource::Folder(d)) if self.looked.has(d))
     }
 
-    /// Writes the session when it changed since the last write. While a
-    /// pane shows a folder only looked at, the panes from before stay for
-    /// the next start, and only the settings are written.
+    /// Writes the session when it changed since the last write.
+    ///
+    /// While a pane shows a folder only looked at, the panes from before stay
+    /// for the next start, and only the settings are written.
     pub(crate) fn save_session(&mut self) {
         if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() || self.private {
             return;
@@ -106,7 +109,8 @@ impl Rosier {
         }
     }
 
-    /// The library settings of a session; the panes wait for the library.
+    /// Applies the library settings of a session. The panes wait for the
+    /// library.
     pub(super) fn apply_view(&mut self, s: &Session) {
         self.scope = s.scope.clone();
         self.kind = s.kind;
@@ -127,8 +131,8 @@ impl Rosier {
         self.focused = s.focused.min(s.split - 1);
     }
 
-    /// Puts the last session's panes back once the library is read: each
-    /// on the file it showed, if that file is still there.
+    /// Puts the last session's panes back once the library is read, each on the
+    /// file it showed if that file is still there.
     pub(super) fn restore_panes(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.restore.take() else { return };
         if let Scope::Folder(p) = &self.scope
@@ -179,9 +183,11 @@ impl Rosier {
         }
     }
 
-    /// Checks, off the main thread, whether any file the last session showed
-    /// is still there. None is: the viewer is not restored, or if it already
-    /// was (the library read first), the library opens. Started before the
+    /// Checks, off the main thread, whether any file the last session showed is
+    /// still there.
+    ///
+    /// If none is, the viewer is not restored, or if it already was (the
+    /// library was read first), the library opens. This starts before the
     /// library is read, so the answer usually comes first.
     pub(super) fn check_session_files(&mut self, s: &Session, cx: &mut Context<Self>) {
         let files: Vec<PathBuf> = s.panes.iter().flatten().filter_map(|p| p.file.clone()).collect();

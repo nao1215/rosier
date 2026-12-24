@@ -1,7 +1,9 @@
-//! The tones of the picture on screen: its histogram for the info panel,
-//! and the clipping overlay that marks where highlights and shadows lost
-//! their detail. Both are worked out from the picture as it is shown (fitted
-//! to the screen), which is the picture the user judges.
+//! The tones of the picture on screen, which are its histogram for the info
+//! panel, and the clipping overlay that marks where highlights and shadows lost
+//! their detail.
+//!
+//! Both are worked out from the picture as it is shown (fitted to the screen),
+//! which is the picture the user judges.
 
 /// Bins of the histogram, each 4 levels of 256 wide.
 pub const BINS: usize = 64;
@@ -23,10 +25,12 @@ pub struct Histogram {
 const HIGHLIGHT: [u8; 4] = [0x30, 0x30, 0xff, 0xff];
 const SHADOW: [u8; 4] = [0xff, 0x60, 0x20, 0xff];
 
-/// Whether a BGRA pixel is a clipped highlight, a channel at 255 (a blown
-/// sky, or a red flower gone flat), or a clipped shadow, black in every
-/// channel. A strong color with one channel at 0 keeps its detail in the
-/// others, so it is not marked.
+/// Whether a BGRA pixel is a clipped highlight, and whether it is a clipped
+/// shadow.
+///
+/// A highlight is clipped with a channel at 255 (a blown sky, or a red flower
+/// gone flat), a shadow when it is black in every channel. A strong color with
+/// one channel at 0 keeps its detail in the others, so it is not marked.
 fn clipped(px: &[u8; 4]) -> (bool, bool) {
     let c = &px[..3];
     (c.contains(&255), c == [0, 0, 0])
@@ -53,8 +57,8 @@ pub fn histogram(bgra: &[u8]) -> Histogram {
     Histogram { channels, highlights: share(highs), shadows: share(lows) }
 }
 
-/// The clipping overlay for `bgra`: red over clipped highlights, blue over
-/// clipped shadows, see-through elsewhere. `None` when nothing is clipped.
+/// The clipping overlay for `bgra`, red over clipped highlights, blue over
+/// clipped shadows and see-through elsewhere. `None` when nothing is clipped.
 pub fn clip_mask(bgra: &[u8]) -> Option<Vec<u8>> {
     let mut out = vec![0u8; bgra.len()];
     let mut any = false;

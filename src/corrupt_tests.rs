@@ -1,12 +1,14 @@
-//! Broken pictures, made from good ones by fixed rules: cut short, bytes
-//! flipped, sizes overwritten, garbage appended. Every decode path the
-//! viewer and the thumbnails use must give a picture or an error for each,
-//! in bounded time, without a panic. A crash in a C decoder (libjpeg-turbo,
-//! libwebp, libmpv) takes the whole test binary down, which fails CI too.
+//! Broken pictures, made from good ones by fixed rules, which are cut short,
+//! have bytes flipped, sizes overwritten or garbage appended.
 //!
-//! The rules come from a one-off run over public decoder test suites
-//! (PngSuite, Pillow, image-rs, libavif, libheif, libjpeg-turbo, libwebp,
-//! libtiff): truncated and bit-flipped files were most of what they hold.
+//! Every decode path the viewer and the thumbnails use must give a picture or
+//! an error for each, in bounded time, without a panic. A crash in a C decoder
+//! (libjpeg-turbo, libwebp, libmpv) takes the whole test binary down, which
+//! fails CI too.
+//!
+//! The rules come from a one-off run over public decoder test suites (PngSuite,
+//! Pillow, image-rs, libavif, libheif, libjpeg-turbo, libwebp, libtiff).
+//! Truncated and bit-flipped files were most of what they hold.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -19,11 +21,12 @@ use crate::pixels::Bgra;
 use crate::thumb;
 
 /// Slower than this for one broken file means a decoder loops or reads a
-/// made-up size; a good file of the same kind decodes in milliseconds. The
-/// time includes the wait for the decode gate, which the other tests share
-/// and which lets decodes in the order they came: on a 4-CPU runner a
-/// 232 KB EXR that decodes in 6 ms took 14 s behind them (2026-12-22), so
-/// the limit leaves room for that and still catches a decoder that loops.
+/// made-up size. A good file of the same kind decodes in milliseconds.
+///
+/// The time includes the wait for the decode gate, which the other tests share
+/// and which lets decodes in the order they came. On a 4-CPU runner a 232 KB
+/// EXR that decodes in 6 ms took 14 s behind them (2026-12-22), so the limit
+/// leaves room for that and still catches a decoder that loops.
 const LIMIT: Duration = Duration::from_secs(30);
 
 /// A picture with edges and gradients, so every encoder writes real data.
@@ -62,7 +65,7 @@ fn animated_gif() -> Vec<u8> {
     out
 }
 
-/// The good pictures, by file name: generated ones and the fixtures.
+/// The good pictures, by file name, which are generated ones and the fixtures.
 fn seeds() -> Vec<(String, Vec<u8>)> {
     let jpeg = {
         let img = picture(67, 45);
@@ -249,10 +252,11 @@ fn the_rules_keep_every_variant_distinct_and_deterministic() {
     assert!(a.iter().all(|(_, d)| d != &data), "every variant differs from the good file");
 }
 
-/// A RAR set with one volume broken by the same rules. The walk, opening
-/// the book and reading each page it lists end without a panic or a hang.
-/// The first volume always shows in the library, whatever is wrong with
-/// the others, and a page the book lists either reads or gives an error.
+/// A RAR set with one volume broken by the same rules gives no panic and no
+/// hang in the walk, opening the book and reading each page it lists.
+///
+/// The first volume always shows in the library, whatever is wrong with the
+/// others, and a page the book lists either reads or gives an error.
 #[test]
 fn broken_rar_volumes_are_refused_without_a_panic_or_a_hang() {
     let dir: PathBuf = crate::dirs::cache_root().join("corrupt-rar");
@@ -316,9 +320,11 @@ fn broken_rar_volumes_are_refused_without_a_panic_or_a_hang() {
     assert!(failures.is_empty(), "{} of {cases} broken sets:\n{}", failures.len(), failures.join("\n"));
 }
 
-/// Books of every other kind, broken by the same rules. Listing the pages,
-/// reading each one and making the tile end in a page or an error, without
-/// a panic (which `decoder::guard` would turn into an error) or a hang.
+/// Books of every other kind, broken by the same rules, give no panic (which
+/// `decoder::guard` would turn into an error) and no hang.
+///
+/// Listing the pages, reading each one and making the tile end in a page or an
+/// error.
 #[test]
 fn broken_books_are_refused_without_a_panic_or_a_hang() {
     use crate::book::tests::{pdf_of, sevenz_of, tar_of, zip_of};

@@ -1,9 +1,11 @@
 //! Settings of this process that keep freed memory from staying in use.
 
 /// Keeps memory that is not in use from staying resident.
+///
 /// The C libraries (Mesa, libmpv) allocate through glibc, which gives each
 /// thread that allocates its own arena. With dozens of worker threads these
 /// held about 220 MB for one open photo. Two arenas are enough.
+///
 /// mimalloc keeps freed pages committed for a while by default. Handing them
 /// back at once costs no measurable time. One 12 MP photo opened went from
 /// about 1,000 MB at its peak to 660 MB.
@@ -23,11 +25,12 @@ pub fn trim() {
     no_huge_pages();
 }
 
-/// Turns off transparent huge pages for rosier and every program it starts
-/// from now on (the video helpers, the desktop's menu refresh). mimalloc
-/// asks for them on its memory, and freed memory then stayed in use. After
-/// a scroll through 23,000 pictures, rosier and its video helper kept
-/// 563 MB with them and 432 MB without, and the grid paged as fast.
+/// Turns off transparent huge pages for rosier and every program it starts from
+/// now on (the video helpers, the desktop's menu refresh).
+///
+/// mimalloc asks for them on its memory, and freed memory then stayed in use.
+/// After a scroll through 23,000 pictures, rosier and its video helper kept 563
+/// MB with them and 432 MB without, and the grid paged as fast.
 fn no_huge_pages() {
     #[cfg(target_os = "linux")]
     // SAFETY: PR_SET_THP_DISABLE only sets a flag on this process, which

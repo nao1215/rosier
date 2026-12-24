@@ -1,8 +1,9 @@
-//! The library index, in one SQLite file under the user's data dir. It holds
-//! which folders are sources and what files they hold, and what rosier
-//! learned or was told about each file (favorites, stars, hidden files,
-//! where a video or book was left, dates taken, shapes, turns, bookmarks
-//! and page layouts). rosier never writes the media files themselves.
+//! The library index, in one SQLite file under the user's data dir.
+//!
+//! It holds which folders are sources and what files they hold, and what rosier
+//! learned or was told about each file (favorites, stars, hidden files, where a
+//! video or book was left, dates taken, shapes, turns, bookmarks and page
+//! layouts). rosier never writes the media files themselves.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -202,7 +203,8 @@ fn add_column(conn: &Connection, table: &str, column: &str) -> Result<()> {
     Ok(())
 }
 
-/// Inspection must not create a database or migrate its schema.
+/// Opens the database at `path` for reading only, for commands that only look
+/// at it. It must not create a database or migrate its schema.
 pub fn open_read_only(path: &Path) -> Result<Connection> {
     Ok(Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?)
 }
@@ -274,8 +276,8 @@ pub(crate) fn path_blob(p: &Path) -> &[u8] {
     p.as_os_str().as_encoded_bytes()
 }
 
-/// The path `path_blob` wrote as `b`. An older rosier may have written it,
-/// built with another Rust, so nothing is taken for granted of the bytes.
+/// The path `path_blob` wrote as `b`. An older rosier, built with another Rust,
+/// may have written it, so nothing is taken for granted of the bytes.
 #[cfg(not(windows))]
 fn blob_path(b: Vec<u8>) -> PathBuf {
     use std::os::unix::ffi::OsStringExt as _;
@@ -291,9 +293,9 @@ fn blob_path(b: Vec<u8>) -> PathBuf {
     }
 }
 
-/// The UTF-16 of a Windows path in the encoding `path_blob` keeps: UTF-8, in
-/// which half a surrogate pair, as a file name may have, takes three bytes
-/// of its own.
+/// The UTF-16 of a Windows path in the encoding `path_blob` keeps. That is
+/// UTF-8 in which half a surrogate pair, as a file name may have, takes three
+/// bytes of its own.
 #[cfg(any(windows, test))]
 fn wide(mut b: &[u8]) -> Vec<u16> {
     let mut out = Vec::with_capacity(b.len());
@@ -307,9 +309,12 @@ fn wide(mut b: &[u8]) -> Vec<u16> {
     out
 }
 
-/// A video's length and where playback stopped, in seconds; for a book,
-/// its page count and the page reading stopped at (counted from 0).
-/// `position` 0 means from the start (never watched or read, or finished).
+/// Where the user is in a video or a book.
+///
+/// For a video, `duration` is its length and `position` where playback stopped,
+/// in seconds. For a book they are its page count and the page reading stopped
+/// at (counted from 0). `position` 0 means from the start (never watched or
+/// read, or finished).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Watch {
     pub duration: Option<f64>,
@@ -331,17 +336,18 @@ pub fn sources(conn: &Connection) -> Result<Vec<Source>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Adds `path` as a source, unless a source already holds it (then its
-/// files are already in the library).
+/// Adds `path` as a source, unless a source already holds it, as its files are
+/// then already in the library.
 pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
     add_source_in(conn, path, false)
 }
 
-/// Adds `path` as a source, in private mode or not (see `add_source`). A folder
-/// new to the library in private mode is marked, so a crash does not leave
-/// it in for good (see `forget_private_sources`). One added outside private
-/// mode is the library's from then on. The folder and its mark are saved
-/// together or not at all.
+/// Adds `path` as a source, in private mode or not (see `add_source`).
+///
+/// A folder new to the library in private mode is marked, so a crash does not
+/// leave it in for good (see `forget_private_sources`). One added outside
+/// private mode is the library's from then on. The folder and its mark are
+/// saved together or not at all.
 pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()> {
     let path = crate::media::canonical_or_original(path);
     let tx = conn.unchecked_transaction()?;
@@ -376,9 +382,11 @@ fn is_private(conn: &Connection, source: i64) -> bool {
     conn.query_row("SELECT private FROM source WHERE id = ?1", [source], |r| r.get::<_, i64>(0)).is_ok_and(|p| p != 0)
 }
 
-/// The folders another rosier on this database added in private mode: those
-/// marked so and not among `own`. They are shown in that one alone. Shown
-/// here too, their thumbnails and names were kept.
+/// The folders another rosier on this database added in private mode, which are
+/// those marked so and not among `own`.
+///
+/// They are shown in that one alone. Shown here too, their thumbnails and names
+/// were kept.
 pub fn private_elsewhere(conn: &Connection, own: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let mut st = conn.prepare("SELECT path FROM source WHERE private != 0")?;
     let all = st.query_map([], |r| Ok(blob_path(r.get(0)?)))?.collect::<Result<Vec<_>, _>>()?;
@@ -450,8 +458,8 @@ pub fn visible_items(conn: &Connection) -> Result<Vec<Entry>> {
     Ok(items)
 }
 
-/// The file at `path`, if it is in the index, present and not hidden: one
-/// row of `visible_items`, read without reading the rest.
+/// The file at `path`, if it is in the index, present and not hidden. This is
+/// one row of `visible_items`, read without reading the rest.
 pub fn visible_item(conn: &Connection, path: &Path) -> Result<Option<Entry>> {
     if excluded(conn)?.iter().any(|x| path.starts_with(x)) {
         return Ok(None);
@@ -498,7 +506,7 @@ pub fn ratings(conn: &Connection) -> Result<HashMap<i64, u8>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Gives a file 1 to 5 stars; 0 takes its rating away.
+/// Gives a file 1 to 5 stars. 0 takes its rating away.
 pub fn set_rating(conn: &Connection, item_id: i64, stars: u8) -> Result<()> {
     if stars == 0 {
         conn.execute("DELETE FROM rating WHERE item_id = ?1", [item_id])?;
@@ -519,7 +527,7 @@ pub fn layouts(conn: &Connection) -> Result<HashMap<PathBuf, i64>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Remembers the book view of `path`; None forgets it.
+/// Remembers the book view of `path`. None forgets it.
 pub fn set_layout(conn: &Connection, path: &Path, bits: Option<i64>) -> Result<()> {
     match bits {
         Some(b) => conn.execute(
@@ -538,7 +546,7 @@ pub fn recent(conn: &Connection) -> Result<Vec<(PathBuf, i64)>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Remembers that `path` was opened at `at`; None forgets it. Only the last
+/// Remembers that `path` was opened at `at`. None forgets it. Only the last
 /// `recent::KEPT` are kept.
 pub fn set_recent(conn: &Connection, path: &Path, at: Option<i64>) -> Result<()> {
     let Some(at) = at else {
@@ -567,8 +575,8 @@ pub fn turns(conn: &Connection) -> Result<HashMap<PathBuf, u8>> {
     Ok(out)
 }
 
-/// Keeps the picture at `path` turned `quarter` quarters clockwise; 0 is
-/// as the file has it.
+/// Keeps the picture at `path` turned `quarter` quarters clockwise. 0 is as the
+/// file has it.
 pub fn set_turn(conn: &Connection, path: &Path, quarter: u8) -> Result<()> {
     if quarter.is_multiple_of(4) {
         conn.execute("DELETE FROM turn WHERE path = ?1", params![path_blob(path)])?;
@@ -592,8 +600,8 @@ pub fn bookmarks(conn: &Connection) -> Result<HashMap<PathBuf, std::collections:
     Ok(out)
 }
 
-/// Bookmarks page `page` of the book at `path`, or with `on` false takes
-/// the bookmark away.
+/// Bookmarks page `page` of the book at `path`, or takes the bookmark away with
+/// `on` false.
 pub fn set_bookmark(conn: &Connection, path: &Path, page: usize, on: bool) -> Result<()> {
     if on {
         conn.execute(
@@ -606,10 +614,12 @@ pub fn set_bookmark(conn: &Connection, path: &Path, page: usize, on: bool) -> Re
     Ok(())
 }
 
-/// Pages of a book the user set alone in a spread. The pairs after each one
-/// move by a page, for a book whose pairs came out of step, as after a
-/// missing or doubled page. They hold only for the file of this size and
-/// modification time, because another file under that name has other pages.
+/// Pages of a book the user set alone in a spread.
+///
+/// The pairs after each one move by a page, for a book whose pairs came out of
+/// step, as after a missing or doubled page. They hold only for the file of
+/// this size and modification time, because another file under that name has
+/// other pages.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BookShift {
     pub size: u64,
@@ -635,7 +645,8 @@ pub fn shifts(conn: &Connection) -> Result<HashMap<PathBuf, BookShift>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Remembers the pages of the book at `path` set alone; none forgets them.
+/// Remembers the pages of the book at `path` set alone. An empty set forgets
+/// them.
 pub fn set_shift(conn: &Connection, path: &Path, shift: &BookShift) -> Result<()> {
     if shift.pages.is_empty() {
         conn.execute("DELETE FROM book_shift WHERE path = ?1", [path_blob(path)])?;
@@ -676,13 +687,15 @@ pub fn shapes(conn: &Connection) -> Result<HashMap<i64, (u32, u32)>> {
 }
 
 /// True in SQL while item `?1` is still the version read, given as its size
-/// (`?2`), mtime (`?3`), nanoseconds (`?4`) and path (`?5`), as an id can go
-/// to another file. `Entry::same_version` says the same of two entries.
+/// (`?2`), mtime (`?3`), nanoseconds (`?4`) and path (`?5`).
+///
+/// The path is compared because an id can go to another file.
+/// `Entry::same_version` says the same of two entries.
 const STILL_THAT_FILE: &str = "EXISTS (SELECT 1 FROM item WHERE id = ?1 AND size = ?2 AND mtime = ?3 \
      AND (mtime_ns = ?4 OR mtime_ns = 0 OR ?4 = 0) AND path = ?5)";
 
-/// Writes `values` (`?6` on) with `insert`, up to its values, and `update`
-/// while the item is still the file `read`: a scan may have found it edited
+/// Writes `values` (`?6` on) with `insert`, up to its values, and `update`,
+/// while the item is still the file `read`. A scan may have found it edited
 /// since. Returns whether they were kept.
 fn keep_if_unchanged(
     conn: &Connection,
@@ -700,26 +713,29 @@ fn keep_if_unchanged(
     Ok(n > 0)
 }
 
-/// Keeps the width and height of the picture `read` (see
-/// `keep_if_unchanged`, as for the two below).
+/// Keeps the width and height of the picture `read`, if it is unchanged (see
+/// `keep_if_unchanged`).
 pub fn set_shape_if_unchanged(conn: &Connection, read: &Entry, wh: (u32, u32)) -> Result<bool> {
     let insert = "INSERT INTO shape (item_id, w, h) SELECT ?1, ?6, ?7";
     keep_if_unchanged(conn, read, insert, "w = excluded.w, h = excluded.h", &[&wh.0, &wh.1])
 }
 
-/// Keeps the date a picture was taken.
+/// Keeps the date the picture `read` was taken, if it is unchanged (see
+/// `keep_if_unchanged`).
 pub fn set_taken_if_unchanged(conn: &Connection, read: &Entry, at: i64) -> Result<bool> {
     let insert = "INSERT INTO taken (item_id, at) SELECT ?1, ?6";
     keep_if_unchanged(conn, read, insert, "at = excluded.at", &[&at])
 }
 
-/// Keeps a video's length or a book's page count.
+/// Keeps the length of the video or the page count of the book `read`, if it is
+/// unchanged (see `keep_if_unchanged`).
 pub fn set_duration_if_unchanged(conn: &Connection, read: &Entry, duration: f64) -> Result<bool> {
     let insert = "INSERT INTO watch (item_id, duration) SELECT ?1, ?6";
     keep_if_unchanged(conn, read, insert, "duration = excluded.duration", &[&duration])
 }
 
-/// Length and stopping point of every video rosier has seen.
+/// Length and stopping point of every video and book rosier has seen, by item
+/// id.
 pub fn watch(conn: &Connection) -> Result<HashMap<i64, Watch>> {
     let mut st = conn.prepare("SELECT item_id, duration, position, at, finished FROM watch")?;
     let rows = st.query_map([], |r| {
@@ -738,8 +754,8 @@ pub fn set_duration(conn: &Connection, item_id: i64, duration: f64) -> Result<()
     Ok(())
 }
 
-/// Saves where the user is in a video or a book (0 at its end), and whether
-/// the book was read to its end.
+/// Saves where the user is in a video or a book (0 at its end), and whether it
+/// was watched or read to its end.
 pub fn set_position(conn: &Connection, item_id: i64, w: &Watch) -> Result<()> {
     conn.execute(
         "INSERT INTO watch (item_id, duration, position, at, finished) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -800,8 +816,9 @@ pub fn set_excluded(conn: &Connection, path: &Path, hidden: bool) -> Result<()> 
     Ok(())
 }
 
-/// Forgets a source, its files (and their playlist entries) and the colors
-/// of its folders. The folder on disk is untouched.
+/// Forgets a source, its files (and their playlist entries) and the colors of
+/// its folders. The folder on disk is untouched.
+///
 /// Returns the ids of the files that went with it, missing ones too. SQLite
 /// gives them to the next files that come in.
 pub fn remove_source(conn: &Connection, id: i64) -> Result<HashSet<i64>> {
@@ -824,8 +841,8 @@ pub fn set_private(conn: &Connection, path: &Path, on: bool) -> Result<()> {
     Ok(())
 }
 
-/// Forgets the sources added in private mode: run as rosier starts, for
-/// those a crash or a kill left.
+/// Forgets the sources added in private mode that a crash or a kill left. The
+/// first viewer on the database runs it as it starts.
 pub fn forget_private_sources(conn: &Connection) -> Result<()> {
     let paths: Vec<Vec<u8>> = {
         let mut st = conn.prepare("SELECT path FROM source WHERE private != 0")?;
@@ -837,11 +854,12 @@ pub fn forget_private_sources(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Forgets the private source stored as `path`, and what is kept by path for
-/// it and under it (turns, a book's bookmarks, view and pages set alone). A
-/// folder removed by hand keeps those for when it is added again; one looked
-/// at in private mode leaves nothing. A folder that is the library's by now
-/// (added in another rosier, or a folder around it or in it was) stays as
+/// Forgets the private source stored as `path`, and what is kept by path for it
+/// and under it (turns, a book's bookmarks, view and pages set alone).
+///
+/// A folder removed by hand keeps those for when it is added again, but one
+/// looked at in private mode leaves nothing. A folder that is the library's by
+/// now (added in another rosier, or a folder around it or in it was) stays as
 /// it is.
 pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
     // Together with the source: the next start finds what is left to forget
@@ -869,7 +887,7 @@ fn delete_in(conn: &Connection, table: &'static str, path: &Path) -> Result<()> 
     Ok(())
 }
 
-/// Runs `f` so that its changes are all saved, or none when it fails. A
+/// Runs `f` so that its changes are all saved, or none when it fails. This is a
 /// savepoint, which also works inside a caller's transaction.
 fn all_or_nothing(conn: &Connection, f: impl FnOnce() -> Result<()>) -> Result<()> {
     conn.execute_batch("SAVEPOINT all_or_nothing")?;
@@ -982,9 +1000,9 @@ mod tests {
         assert_eq!(excluded(&c).unwrap(), vec![other], "only the other folder's hidden folder stays");
     }
 
-    /// A folder added in private mode is forgotten at the next start, when
-    /// rosier ended without quitting (killed, crashed, power cut), with what
-    /// is kept by path under it.
+    /// A folder added in private mode is forgotten at the next start, with what
+    /// is kept by path under it, when rosier ended without quitting (killed,
+    /// crashed, power cut).
     #[test]
     fn a_private_folder_left_by_a_crash_is_forgotten_at_the_next_start() {
         let (d, c) = tmpdb();
@@ -1013,10 +1031,11 @@ mod tests {
         assert_eq!(sources(&c).unwrap().len(), 2);
     }
 
-    /// Databases made by released versions, the first and the last, with a
-    /// folder, a file and what the user did to it. All of it is there once
-    /// this version has opened them, and a start does not take the folder
-    /// for one added in private mode.
+    /// Databases made by released versions, v0.1.0 and v0.15.0, with a folder,
+    /// a file and what the user did to it.
+    ///
+    /// All of it is there once this version has opened them, and a start does
+    /// not take the folder for one added in private mode.
     #[test]
     fn a_released_versions_database_keeps_everything() {
         for (version, schema) in [
@@ -1065,8 +1084,8 @@ mod tests {
         }
     }
 
-    /// The disk fills or rosier is killed between adding a private folder
-    /// and marking it: it is not there, or it is marked.
+    /// The disk fills or rosier is killed between adding a private folder and
+    /// marking it. The folder is then not there, or it is marked.
     #[test]
     fn a_private_folder_is_never_added_without_its_mark() {
         let (d, c) = tmpdb();
@@ -1092,8 +1111,8 @@ mod tests {
         assert_eq!(sources(&c).unwrap().len(), 1);
     }
 
-    /// A private folder around one of the library's: the library's own files
-    /// and their stars outlive it.
+    /// A private folder around one of the library's leaves the library's own
+    /// files and their stars when it is forgotten.
     #[test]
     fn a_private_folder_around_the_librarys_takes_nothing_with_it() {
         let (d, mut c) = tmpdb();
@@ -1168,8 +1187,8 @@ mod tests {
         assert!(sources(&c).unwrap().is_empty() && bookmarks(&c).unwrap().is_empty());
     }
 
-    /// An answer read from the file as it was before it was written over in
-    /// the same second at the same size.
+    /// An answer read from the file as it was is not kept for the file written
+    /// over it in the same second at the same size.
     #[test]
     fn an_answer_for_the_file_of_a_moment_ago_is_not_kept() {
         let (d, mut c) = tmpdb();

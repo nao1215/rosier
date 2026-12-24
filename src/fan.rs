@@ -1,5 +1,5 @@
-//! A folder's first pictures as a fan of cards, drawn into one image: gpui
-//! draws no picture turned.
+//! A folder's first pictures as a fan of cards, drawn into one image because
+//! gpui draws no picture turned.
 
 use anyhow::Result;
 
@@ -18,7 +18,7 @@ const PIVOT: f32 = 1.5;
 pub const ROUND: f32 = 0.09;
 const EDGE: f32 = 0.03;
 const SHADOW: f32 = 0.06;
-/// Behind a picture with clear parts.
+/// The card's color behind a picture with clear parts.
 const PAPER: [f32; 3] = [36.0, 32.0, 32.0];
 
 /// The size of a fan whose cards are `card` high.

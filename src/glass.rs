@@ -1,10 +1,11 @@
-//! The frosted strip behind the floating controls.
+//! The frosted strip behind the floating controls, and the blurred backdrop of
+//! the library.
 //!
-//! gpui cannot blur what is behind an element, so rosier makes the blur
-//! itself: the bottom part of each frame is shrunk and box-blurred into a
-//! tiny image. Blur at that size, then interpolate on the CPU to at least
-//! the displayed device size before uploading: magnifying a tiny sprite
-//! would sample neighbouring tiles in gpui's unpadded texture atlas.
+//! gpui cannot blur what is behind an element, so rosier makes the blur itself.
+//! The bottom part of each frame is shrunk and box-blurred into a tiny image,
+//! then interpolated on the CPU to at least the displayed device size before it
+//! is uploaded. Magnifying a tiny sprite would sample neighbouring tiles in
+//! gpui's unpadded texture atlas.
 
 use crate::pixels::Bgra;
 
@@ -53,8 +54,8 @@ pub fn strip(frame: &Bgra) -> Bgra {
     Bgra { width: ow, height: oh, pixels: px }
 }
 
-/// Converts a whole blurred strip to the controls' backdrop, capped at
-/// 512x128 and sampled at pixel centres. The UI supplies the rounded shape.
+/// Converts a whole blurred strip to the controls' backdrop, capped at 512x128
+/// and sampled at pixel centres. The UI supplies the rounded shape.
 fn backdrop_source(src: &Bgra) -> Bgra {
     let (sw, sh) = (src.width.max(1) as f32, src.height.max(1) as f32);
     let ow = src.width.clamp(1, 512);
@@ -73,21 +74,24 @@ fn backdrop_source(src: &Bgra) -> Bgra {
     Bgra { width: ow, height: oh, pixels: px }
 }
 
-/// Bound allocation sizes, rounding up so a texel is no larger than a
-/// device pixel. One extra texel allows for fractional layout coordinates.
-/// Above the caps we bound memory rather than guarantee atlas isolation.
+/// The size to draw a backdrop at for `device` pixels on screen, at most `cap`.
+///
+/// It is rounded up so a texel is no larger than a device pixel, and one extra
+/// texel allows for fractional layout coordinates. Above the caps, bounded
+/// memory comes before keeping neighbouring atlas tiles out.
 pub fn target_size(device: (f32, f32), cap: (u32, u32)) -> (u32, u32) {
     let axis = |n: f32, limit: u32| (n.ceil() as u32).saturating_add(1).clamp(1, limit);
     (axis(device.0, cap.0), axis(device.1, cap.1))
 }
 
-/// Expand only at upload time; decoded/ready caches keep the tiny strip.
+/// Expands the strip `src` to the controls' backdrop of `size`. Do this only at
+/// upload time, as the caches of decoded frames keep the tiny strip.
 pub fn backdrop(src: &Bgra, size: (u32, u32)) -> Bgra {
     bilinear(&backdrop_source(src), size)
 }
 
-/// Match a linear GPU sampler: destination pixel centres map to source
-/// pixel centres, clamped at the edge instead of reading the next tile.
+/// Scales `src` as a linear GPU sampler does. Destination pixel centres map to
+/// source pixel centres, clamped at the edge instead of reading the next tile.
 fn bilinear(src: &Bgra, (w, h): (u32, u32)) -> Bgra {
     assert!(w > 0 && h > 0 && src.width > 0 && src.height > 0);
     if (w, h) == (src.width, src.height) {
@@ -131,8 +135,8 @@ fn bilinear(src: &Bgra, (w, h): (u32, u32)) -> Bgra {
     Bgra { width: w, height: h, pixels }
 }
 
-/// Blur a tiny version of the selection, then expand it on the background
-/// executor before uploading the library backdrop.
+/// Blurs a tiny version of `b` and expands it to `size`, for the library
+/// backdrop. Run it on the background executor, before the upload.
 pub fn ambient(b: &Bgra, size: (u32, u32)) -> Bgra {
     let small = crate::resize::fit(b.clone(), 24).unwrap_or_else(|_| b.clone());
     let mut px = small.pixels;
@@ -255,7 +259,8 @@ mod tests {
         assert_eq!(target_size((3840.0, 2160.0), (4096, 4096)), (3841, 2161));
     }
 
-    /// Run with --release glass::tests::bench_backdrop -- --ignored --nocapture.
+    /// Run with `cargo test --release glass::tests::bench_backdrop -- --ignored
+    /// --nocapture`.
     #[test]
     #[ignore = "manual CPU interpolation benchmark"]
     fn bench_backdrop() {

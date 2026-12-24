@@ -1,5 +1,5 @@
-//! Folder colors on Windows and Linux: rows of rosier's database, by
-//! folder path. The colors of a library folder's folders go with it, when
+//! Folder colors on systems other than macOS, kept as rows of rosier's database
+//! by folder path. The colors of a library folder's folders go with it, when
 //! `db::remove_source` forgets it.
 
 use std::collections::HashMap;

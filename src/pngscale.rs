@@ -8,9 +8,11 @@
 
 use crate::pixels::Bgra;
 
-/// The most a shrunk picture may take. A thumbnail of a very long strip
-/// could otherwise ask for gigabytes before reading a row. Past this the
-/// picture goes to the whole decode, which has its own limits.
+/// The most bytes a shrunk picture may take.
+///
+/// A thumbnail of a very long strip could otherwise ask for gigabytes before
+/// reading a row. Past this the picture goes to the whole decode, which has its
+/// own limits.
 const MAX_OUT: u64 = 64 << 20;
 
 /// How many pixels a side of a `w`x`h` picture is shrunk by so its shorter
@@ -22,10 +24,12 @@ pub fn factor(w: u32, h: u32, min_short: u32) -> Option<u32> {
     (k >= 2 && out <= MAX_OUT).then_some(k)
 }
 
-/// `data` (a PNG file) at a whole fraction of its size whose shorter side
-/// is still at least `min_short`, and its full size. None when this does
-/// not apply (not a PNG, interlaced, holding an orientation, too small to
-/// shrink or too large) and the caller decodes it whole.
+/// `data` (a PNG file) at a whole fraction of its size whose shorter side is
+/// still at least `min_short`, and its full size.
+///
+/// None when this does not apply (not a PNG, interlaced, holding an
+/// orientation, too small to shrink or too large) and the caller decodes it
+/// whole.
 pub fn decode(data: &[u8], min_short: u32) -> Option<anyhow::Result<(Bgra, (u32, u32))>> {
     if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
         return None;

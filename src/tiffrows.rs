@@ -1,11 +1,13 @@
 //! TIFF pictures read a row of strips or tiles at a time.
 //!
-//! The image crate reads a TIFF from its first strip to its last on one
-//! thread, into memory for the whole picture. A 45 MP one from a camera took
-//! 2 s to open, and its thumbnail as long with 540 MB held, so few could be
-//! made at once. Its strips are packed each on its own. Here the viewer
-//! unpacks them on every core, and a thumbnail is shrunk as they are read
-//! from the file, with only one row of them held.
+//! The image crate reads a TIFF from its first strip to its last on one thread,
+//! into memory for the whole picture. A 45 MP one from a camera took 2 s to
+//! open, and its thumbnail as long with 540 MB held, so few could be made at
+//! once.
+//!
+//! Its strips are packed each on its own. Here the viewer unpacks them on every
+//! core, and a thumbnail is shrunk as they are read from the file, with only
+//! one row of them held.
 
 use std::io::{BufRead, Seek};
 
@@ -25,7 +27,8 @@ pub struct Rows<R: BufRead + Seek> {
     size: (u32, u32),
     /// A strip's or a tile's size.
     chunk: (u32, u32),
-    /// How many lie side by side (1 for strips), and how many such rows.
+    /// How many lie side by side (1 for strips). `down` is how many such rows
+    /// there are.
     across: u32,
     down: u32,
     channels: usize,
@@ -34,8 +37,9 @@ pub struct Rows<R: BufRead + Seek> {
 }
 
 impl<R: BufRead + Seek> Rows<R> {
-    /// None for what is left to the whole decode: colors other than gray and
-    /// RGB of 8 or 16 bits, and colors kept apart from each other.
+    /// Opens the TIFF in `reader`. None for what is left to the whole decode,
+    /// which is colors other than gray and RGB of 8 or 16 bits, and colors kept
+    /// apart from each other.
     pub fn open(reader: R) -> Option<Self> {
         use tiff::ColorType::{Gray, RGB, RGBA};
         let mut decoder = Decoder::new(reader).ok()?;
@@ -87,8 +91,8 @@ impl<R: BufRead + Seek> Rows<R> {
         factor(self.size.0, self.size.1, min_short).is_some()
     }
 
-    /// What reading holds at once: a row of strips or tiles, and it again as
-    /// 8-bit samples.
+    /// The bytes reading holds at once, for a row of strips or tiles as stored
+    /// and again as 8-bit samples.
     pub fn held(&self) -> u64 {
         let pixels = u64::from(self.size.0) * u64::from(self.chunk.1.min(self.size.1));
         pixels.saturating_mul(self.channels as u64 * if self.deep { 3 } else { 2 })
@@ -118,9 +122,9 @@ impl<R: BufRead + Seek> Rows<R> {
         Ok(out)
     }
 
-    /// The picture at a whole fraction of its size whose shorter side is
-    /// still at least `min_short`, as stored (see `orientation`), and its
-    /// full size. None when it is too small to shrink.
+    /// The picture at a whole fraction of its size whose shorter side is still
+    /// at least `min_short`, as stored (see `orientation`), and its full size.
+    /// None when it is too small to shrink.
     pub fn shrunk(&mut self, min_short: u32) -> Option<anyhow::Result<(Bgra, (u32, u32))>> {
         let k = factor(self.size.0, self.size.1, min_short)?;
         let mut shrink = Shrink::new(self.size, k, self.channels);

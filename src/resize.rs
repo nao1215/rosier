@@ -16,17 +16,19 @@ pub fn fit(b: Bgra, max_long: u32) -> Result<Bgra> {
     resize(&src, w, h)
 }
 
-/// From this long side a picture is drawn as it is: half a pixel of it is
+/// From this long side a picture is drawn as it is. Half a pixel of it is
 /// little on screen, and enlarging the pages of a comic would take several
 /// times their memory.
 const ROOM_ENOUGH: u32 = 512;
 
-/// `b` enlarged a whole number of times when it is under half of `long`,
-/// the longer side it is shown at. gpui packs small pictures side by side
-/// in one texture, and one drawn many times its size took in the pixels of
-/// the pictures next to it, half a pixel of its own deep. At half the size
-/// it is shown at, that is no more than a pixel on screen. One read smaller
-/// than the `full` picture is left: it is read again at the size needed.
+/// `b` enlarged a whole number of times when it is under half of `long`, the
+/// longer side it is shown at.
+///
+/// gpui packs small pictures side by side in one texture, and one drawn many
+/// times its size took in the pixels of the pictures next to it, half a pixel
+/// of its own deep. At half the size it is shown at, that is no more than a
+/// pixel on screen. One read smaller than the `full` picture is left, as it is
+/// read again at the size needed.
 pub fn roomy(b: Bgra, full: (u32, u32), long: u32) -> Bgra {
     let times = room((b.width, b.height), full, long);
     if times == 1 {
@@ -102,8 +104,8 @@ pub fn square(b: Bgra, side: u32) -> Result<Bgra> {
 mod tests {
     use super::*;
 
-    /// A small picture comes at half the size it is shown at or more, in
-    /// its own colors up to the edges; one large enough is left alone.
+    /// A small picture comes at half the size it is shown at or more, in its
+    /// own colors up to the edges. One large enough is left alone.
     #[test]
     fn a_small_picture_gets_room_for_its_edges() {
         let two = Bgra { width: 2, height: 1, pixels: vec![0, 0, 0, 255, 200, 200, 200, 255] };

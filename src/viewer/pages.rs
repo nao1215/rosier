@@ -1,5 +1,5 @@
-//! Book view: the pages of a book, or a folder's pictures, one or two at a
-//! time, with bookmarks and the pairs the user moved.
+//! Book view, which shows the pages of a book, or a folder's pictures, one or
+//! two at a time, with bookmarks and the pairs the user moved.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,13 +13,14 @@ use crate::media::{Entry, Kind};
 use crate::pane::PaneError;
 use crate::render_images::drop_images;
 
-/// What a decoded book view shows: its pages, direction and size.
+/// What a decoded book view shows, as its pages, direction, size and whether
+/// its margins are cut.
 pub(crate) fn book_key(pages: &[crate::media::Entry], rtl: bool, long: u32, crop: bool) -> crate::pane::BookKey {
     (pages.iter().map(|e| e.path.clone()).collect(), rtl, long, crop)
 }
 
 impl Rosier {
-    /// Shows pane `ix`'s book view, if it is in one: from the views decoded
+    /// Shows pane `ix`'s book view, if it is in one, from the views decoded
     /// ahead, or decoded now. Returns whether it was a book view.
     pub(crate) fn show_book(&mut self, ix: usize, generation: u64, cx: &mut Context<Self>) -> bool {
         if self.strip_at(ix).is_some() {
@@ -77,10 +78,12 @@ impl Rosier {
         true
     }
 
-    /// The pages of pane `ix`'s book as shown: each wide page cut in two
-    /// when "Split wide pages" is on (not in vertical scroll, where a wide
-    /// page takes the column's width), in reading order; otherwise the
-    /// book's own. The view stays on the same page of the book.
+    /// Puts the pages of pane `ix`'s book as they are to be shown, in reading
+    /// order. The view stays on the same page of the book.
+    ///
+    /// Each wide page is cut in two when "Split wide pages" is on (not in
+    /// vertical scroll, where a wide page takes the column's width). Otherwise
+    /// they are the book's own.
     pub(crate) fn split_book(&mut self, ix: usize) {
         let Some(p) = self.panes.get(ix) else { return };
         let (Some((b, _)), Some((pages, wide))) = (&p.book, &p.book_orig) else { return };
@@ -105,11 +108,13 @@ impl Rosier {
         }
     }
 
-    /// Reads, in the background, which pages of the book open in pane `ix`
-    /// are wide, all of them: the first read stopped after 1.5 s (a large
-    /// RAR or 7z) and took the rest as not wide, so a two-page scan late in
-    /// the book was paired with the next page. Once read, the pairs and
-    /// halves are made again, the page on screen staying where it is.
+    /// Reads, in the background, which pages of the book open in pane `ix` are
+    /// wide, all of them.
+    ///
+    /// The first read stopped after 1.5 s (a large RAR or 7z) and took the rest
+    /// as not wide, so a two-page scan late in the book was paired with the
+    /// next page. Once read, the pairs and halves are made again, the page on
+    /// screen staying where it is.
     pub(super) fn read_wide_pages(
         &mut self,
         path: PathBuf,
@@ -162,7 +167,7 @@ impl Rosier {
         .detach();
     }
 
-    /// The book's own page numbers (see Pane::page_orig) on screen in pane
+    /// The book's own page numbers (see `Pane::page_orig`) on screen in pane
     /// `ix`, halves of a wide page each counted with their side.
     pub(super) fn shown_original_pages(&self, ix: usize) -> Vec<(usize, Option<bool>)> {
         let p = &self.panes[ix];
@@ -177,8 +182,8 @@ impl Rosier {
             .collect()
     }
 
-    /// "Split wide pages" in the book menu: wide pages shown as their two
-    /// halves, or whole again, in every pane.
+    /// Shows wide pages as their two halves, or whole again, in every pane
+    /// ("Split wide pages" in the book menu).
     pub(crate) fn toggle_split_wide(&mut self, cx: &mut Context<Self>) {
         self.split_wide = !self.split_wide;
         for ix in 0..self.panes.len() {
@@ -196,8 +201,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// "Crop margins" in the book menu: book pages are shown without the
-    /// plain border around them, or with it again, in every pane.
+    /// Shows book pages without the plain border around them, or with it again,
+    /// in every pane ("Crop margins" in the book menu).
     pub(crate) fn toggle_crop(&mut self, cx: &mut Context<Self>) {
         self.crop_margins = !self.crop_margins;
         // Only pages turned one view at a time: a column in vertical scroll
@@ -213,10 +218,12 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Past either end of the book in pane `ix`: the next or previous
+    /// Steps past either end of the book in pane `ix`, to the next or previous
     /// volume of its folder by name, whatever order the list is in (see
-    /// `pane::book_step`). With shuffle on, the list's next item. Notes on
-    /// the pane whether the step went round, as the list order cannot tell.
+    /// `pane::book_step`).
+    ///
+    /// With shuffle on, it goes to the list's next item. It notes on the pane
+    /// whether the step went round, as the list order cannot tell.
     pub(super) fn step_book(&mut self, ix: usize, delta: isize) {
         let p = &self.panes[ix];
         let step = (!p.shuffle)
@@ -236,9 +243,9 @@ impl Rosier {
         }
     }
 
-    /// Which of pane `ix`'s pages stand alone in book view: in a folder,
-    /// anything but a picture (a video plays, a book opens); in a book, the
-    /// wide pages and those the user set alone.
+    /// Which of pane `ix`'s pages stand alone in book view. In a folder that is
+    /// anything but a picture (a video plays, a book opens), in a book the wide
+    /// pages and those the user set alone.
     pub(crate) fn alone(&self, ix: usize) -> impl Fn(usize) -> bool + '_ {
         let p = &self.panes[ix];
         let folder = p.book.is_none();
@@ -259,8 +266,8 @@ impl Rosier {
         self.lib.shifts.get(&e.path).filter(|s| (s.size, s.mtime, s.mtime_ns) == (e.size, e.mtime, e.mtime_ns))
     }
 
-    /// The page of pane `ix`'s book a bookmark goes on: the first page of
-    /// the view or row on screen.
+    /// The page of pane `ix`'s book a bookmark goes on, which is the first page
+    /// of the view or row on screen.
     pub(crate) fn bookmark_page(&self, ix: usize) -> Option<usize> {
         let p = self.panes.get(ix)?;
         let (_, pages) = p.book.as_ref()?;
@@ -281,8 +288,8 @@ impl Rosier {
         l.shown_pages(p.page, pages.len(), &alone).iter().any(|&k| marks.contains(&p.orig_page(k)))
     }
 
-    /// D or the ribbon: bookmarks the page on screen in pane `ix`'s book, or
-    /// takes away the bookmark of the pages on screen.
+    /// Bookmarks the page on screen in pane `ix`'s book, or takes away the
+    /// bookmark of the pages on screen (D or the ribbon).
     pub(crate) fn toggle_bookmark(&mut self, ix: usize, cx: &mut Context<Self>) {
         // As stars: only pages on screen. Right after a jump, the spread
         // before still shows while the one jumped to loads, and D would
@@ -336,7 +343,7 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Goes to page `page` of pane `ix`'s book: the view or row holding it.
+    /// Goes to the view or row of pane `ix`'s book that holds page `page`.
     pub(crate) fn go_to_page(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get(ix) else { return };
         let (Some((_, pages)), Some(l)) = (&p.book, p.layout) else { return };
@@ -418,10 +425,12 @@ impl Rosier {
         self.book_shift(ix).is_some_and(|s| !s.pages.is_empty())
     }
 
-    /// Shift+B: the pairs of pane `ix`'s spread from the view on screen on
-    /// move by a page. Its first page is set alone, or, already alone (the
-    /// cover, a wide page), the page after it; pressed again on a page set
-    /// alone, the page pairs again.
+    /// Moves the pairs of pane `ix`'s spread by a page, from the view on screen
+    /// on (Shift+B).
+    ///
+    /// Its first page is set alone, or, already alone (the cover, a wide page),
+    /// the page after it. Pressed again on a page set alone, the page pairs
+    /// again.
     pub(crate) fn shift_pages(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get(ix) else { return };
         let (Some(&(b, ref pages)), Some(layout)) = (p.book.as_ref(), p.layout) else { return };
@@ -482,9 +491,10 @@ impl Rosier {
     }
 
     /// How many of book `i`'s first pages pane `ix` has to know the sizes of
-    /// before it shows it (see `book::wide_pages`). At its start, that is
-    /// the first page, or the first two when they make a pair. Further on,
-    /// the pairs depend on every page before.
+    /// before it shows it (see `book::wide_pages`).
+    ///
+    /// At its start, that is the first page, or the first two when they make a
+    /// pair. Further on, the pairs depend on every page before.
     pub(crate) fn sizes_to_open(&self, ix: usize, i: usize) -> usize {
         let (p, path) = (&self.panes[ix], &self.lib.entries[i].path);
         let layout = self.lib.layouts.get(path).copied().unwrap_or_default();
@@ -497,8 +507,9 @@ impl Rosier {
         }
     }
 
-    /// Before showing pane `ix`'s item `i`: lists the pages when it is a
-    /// book, and sets the book view the folder or book was left in.
+    /// Lists the pages before pane `ix` shows item `i`, when it is a book, and
+    /// sets the book view the folder or book was left in.
+    ///
     /// Returns false while a book's pages still have to be listed.
     pub(crate) fn open_book(&mut self, ix: usize, i: usize) -> bool {
         let entry = &self.lib.entries[i];
@@ -554,9 +565,11 @@ impl Rosier {
         true
     }
 
-    /// Whether pane `ix` reads right to left: a book view of pictures laid
-    /// out right to left, not scrolled vertically. Left then goes on to the
-    /// next page and right back, and the bar's buttons follow.
+    /// Whether pane `ix` reads right to left, which is a book view of pictures
+    /// laid out right to left, not scrolled vertically.
+    ///
+    /// Left then goes on to the next page and right back, and the bar's buttons
+    /// follow.
     pub(crate) fn reads_rtl(&self, ix: usize) -> bool {
         let Some(p) = self.panes.get(ix) else { return false };
         p.layout.is_some_and(|l| l.rtl && !l.vertical)
@@ -574,7 +587,7 @@ impl Rosier {
     }
 
     /// The pictures pane `ix` shows side by side in book view, and whether
-    /// right to left; None outside book view (and for a video).
+    /// right to left. None outside book view (and for a video).
     pub(crate) fn book_view(&self, ix: usize) -> Option<(Vec<Entry>, bool)> {
         let p = &self.panes[ix];
         self.book_view_at(ix, if p.book.is_some() { p.page } else { p.pos })
@@ -610,8 +623,10 @@ impl Rosier {
     }
 
     /// Decodes the next view of pane `ix`'s book ahead, so turning the page
-    /// shows it at once. Going back that is the one before, and the one after
-    /// as well, for turning round: a view that was left is not kept.
+    /// shows it at once.
+    ///
+    /// Going back that is the one before, and the one after as well, for
+    /// turning round, as a view that was left is not kept.
     pub(crate) fn prefetch_spread(&mut self, ix: usize, cx: &mut Context<Self>) {
         #[cfg(feature = "devtools")]
         if crate::optrace::no_prefetch() {
@@ -654,8 +669,8 @@ impl Rosier {
         .detach();
     }
 
-    /// Book view on or off for the folder or book in pane `ix`, or another
-    /// layout; remembered for that folder or book.
+    /// Turns book view on or off for the folder or book in pane `ix`, or gives
+    /// it another layout. It is remembered for that folder or book.
     pub(crate) fn set_layout(&mut self, ix: usize, layout: Option<crate::book::Layout>, cx: &mut Context<Self>) {
         let Some(i) = self.panes.get(ix).and_then(|p| p.current()) else { return };
         let entry = &self.lib.entries[i];
@@ -689,7 +704,8 @@ impl Rosier {
         self.reload_current(ix, cx);
     }
 
-    /// B: book view on or off for a folder; one page or two for a book.
+    /// Turns book view on or off for a folder, or goes between one page and two
+    /// for a book (B).
     pub(crate) fn toggle_book(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get(ix) else { return };
         let next = match (p.book.is_some(), p.layout) {

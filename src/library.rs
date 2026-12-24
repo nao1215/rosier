@@ -1,9 +1,9 @@
-//! What the library holds and what each view of it shows: the indexed
-//! files, favorites, hidden folders, the sidebar counts, and the filters
-//! that pick and order the files for the grid and the panes.
+//! What the library holds and what each view of it shows: the indexed files,
+//! favorites, hidden folders, the sidebar counts, and the filters that pick and
+//! order the files for the grid and the panes.
 //!
-//! It draws nothing and reads no files, apart from checking whether a
-//! source folder is still there, so the rules are tested here directly.
+//! It draws nothing and reads no files, apart from checking whether a source
+//! folder is still there, so the rules are tested here directly.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -18,12 +18,12 @@ use crate::media::{self, Entry, Kind};
 pub enum Scope {
     All,
     Favorites,
-    /// Videos and books not watched or read to their end, never opened ones
-    /// too.
+    /// Videos and books not watched or read to their end, those never opened
+    /// included.
     Unfinished,
     /// Files rated `RATED_MIN` stars or more, the most stars first.
     Rated,
-    /// Videos stopped part way, the most recent first.
+    /// Videos and books stopped part way, the most recent first.
     Continue,
     /// Files hidden one by one from the rest of the library.
     Hidden,
@@ -61,7 +61,7 @@ pub enum SortBy {
     Name,
     Date,
     Size,
-    /// When the picture was taken (Exif); files without a date by their
+    /// When the picture was taken (Exif). Files without a date go by their
     /// modification time.
     Taken,
 }
@@ -74,9 +74,11 @@ pub enum Dir {
     Asc,
 }
 
-/// The sort after a click on the `clicked` sort button. A button sorts
-/// descending first, ascending on the next click, and the click after that
-/// turns sorting off: the list's own order, `(Name, None)`.
+/// The sort after a click on the `clicked` sort button.
+///
+/// A button sorts descending first and ascending on the next click. The click
+/// after that turns sorting off, which gives the list's own order, `(Name,
+/// None)`.
 pub fn next_sort(now: (SortBy, Option<Dir>), clicked: SortBy) -> (SortBy, Option<Dir>) {
     match now {
         (s, Some(Dir::Desc)) if s == clicked => (s, Some(Dir::Asc)),
@@ -85,9 +87,10 @@ pub fn next_sort(now: (SortBy, Option<Dir>), clicked: SortBy) -> (SortBy, Option
     }
 }
 
-/// Sorts `v` by `key`, keeping the current order among equal keys. Each key
-/// is taken once: a date taken is a lookup in a map, and one per comparison
-/// was seven million of them for 200,000 pictures.
+/// Sorts `v` by `key`, keeping the current order among equal keys.
+///
+/// Each key is taken once. A date taken is a lookup in a map, and one per
+/// comparison was seven million of them for 200,000 pictures.
 fn sort_on<K: Ord>(v: &mut [usize], dir: Dir, key: impl Fn(usize) -> K) {
     let key = |i: usize| {
         #[cfg(test)]
@@ -110,19 +113,21 @@ const RATED_MIN: u8 = 3;
 /// How many stretches a video is split into for its watch profile.
 const HEAT_BINS: usize = 100;
 
-/// Positions this close to the start or the end are not kept: the video
-/// starts from the beginning next time.
+/// Positions this many seconds from the start or the end are not kept, and the
+/// video starts from the beginning next time.
 const RESUME_MARGIN: f64 = 10.0;
 
-/// Whether a video of `dur` seconds is watched to its end at `pos`. The
-/// credits need not be. `RESUME_MARGIN` does not count here, or a clip of a
-/// few seconds would be finished as soon as it opened.
+/// Whether a video of `dur` seconds is watched to its end at `pos`. The credits
+/// need not be.
+///
+/// `RESUME_MARGIN` does not count here, or a clip of a few seconds would be
+/// finished as soon as it opened.
 pub fn at_video_end(pos: f64, dur: f64) -> bool {
     dur > 0.0 && pos >= dur * 0.95
 }
 
-/// How many files a sidebar row holds: all of them, and the pictures,
-/// videos and books among them, so the counts follow the kind filter.
+/// How many files a sidebar row holds, all of them and the pictures, videos and
+/// books among them, so the counts follow the kind filter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     pub all: usize,
@@ -175,7 +180,7 @@ pub struct SideFolder {
     /// The folder's name, after the names of the folders sharing its row.
     pub name: String,
     pub path: PathBuf,
-    /// The row's level in the tree: 1 right under the source.
+    /// The row's level in the tree, 1 right under the source.
     pub depth: usize,
     /// Whether the rows right after this one are its subfolders.
     pub has_subfolders: bool,
@@ -183,7 +188,7 @@ pub struct SideFolder {
     pub count: Counts,
 }
 
-/// Lookups over one list of files: built off the UI thread, then handed to
+/// Lookups over one list of files, built off the UI thread and then handed to
 /// `Library::set_index`.
 #[derive(Default)]
 pub struct Index {
@@ -198,9 +203,9 @@ pub struct Index {
     keys: Arc<Vec<Box<str>>>,
 }
 
-/// What the search compares a file with, which is its path below the
-/// library folder that holds it, folded (`query::key`). The folders above
-/// say nothing about the file, and would match every file at once.
+/// What the search compares each file with, which is its path below the library
+/// folder that holds it, folded (`query::key`). The folders above say nothing
+/// about the file, and would match every file at once.
 fn search_keys(sources: &[Source], items: &[Entry]) -> Vec<Box<str>> {
     items
         .iter()
@@ -245,13 +250,14 @@ impl Index {
     }
 }
 
-/// The files of a folder looked at from outside the library (a file opened
-/// from the file manager, or dropped on the window), put in with the
-/// library's `items` in path order. They take negative ids, which no row of
-/// the database has, so nothing about them is saved and the library's own
-/// lists leave them out. A file the library has too is the library's, so a
-/// folder looked at and then added keeps its place in the viewer, before
-/// and after the scan that takes its files in.
+/// Puts the files of a folder looked at from outside the library (a file opened
+/// from the file manager, or dropped on the window) in with the library's
+/// `items`, in path order.
+///
+/// They take negative ids, which no row of the database has, so nothing about
+/// them is saved and the library's own lists leave them out. A file the library
+/// has too is the library's, so a folder looked at and then added keeps its
+/// place in the viewer, before and after the scan that takes its files in.
 pub fn with_visit(items: Vec<Entry>, visit: &[Entry]) -> Vec<Entry> {
     if visit.is_empty() {
         return items;
@@ -296,8 +302,7 @@ impl Looked {
         other.dirs.iter().all(|d| self.has(d))
     }
 
-    /// These and the folder `dir` with its files `files` (see
-    /// `visit_entries`).
+    /// These and the folder `dir` with its files `files` (see `visit_entries`).
     /// A folder held already is read anew, and its files are `files` now.
     pub fn with(&self, dir: PathBuf, files: Vec<Entry>) -> Looked {
         let mut dirs = self.dirs.clone();
@@ -311,8 +316,8 @@ impl Looked {
         Looked { dirs, entries: Arc::new(entries) }
     }
 
-    /// These and the folders of `other`, as `other` read them (the later
-    /// read, when both hold a folder).
+    /// These and the folders of `other`. When both hold a folder, its files are
+    /// those of `other`, the later read.
     pub fn union(&self, other: &Looked) -> Looked {
         let mut all = self.clone();
         for d in &other.dirs {
@@ -322,8 +327,8 @@ impl Looked {
         all
     }
 
-    /// Only the folders in `dirs`. The ids of the files let go are given
-    /// anew if their folder is opened again (see `visit_entries`).
+    /// Only the folders in `dirs`. The files let go get new ids if their folder
+    /// is opened again (see `visit_entries`).
     pub fn keep(&self, dirs: &[PathBuf]) -> Looked {
         if self.dirs.iter().all(|d| dirs.contains(d)) {
             return self.clone();
@@ -378,8 +383,8 @@ pub fn visit_entries(mut entries: Vec<Entry>) -> Vec<Entry> {
 /// The ids `visit_entries` gave, by path, and the next one to give.
 static VISIT_IDS: std::sync::Mutex<Option<(i64, HashMap<PathBuf, i64>)>> = std::sync::Mutex::new(None);
 
-/// Lets go of the ids of the files at `paths` (their folder is no longer
-/// looked at).
+/// Lets go of the ids of the files at `paths`, whose folder is no longer looked
+/// at.
 fn forget_visit_ids<'a>(paths: impl Iterator<Item = &'a Path>) {
     let mut ids = VISIT_IDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((_, ids)) = ids.as_mut() {
@@ -426,10 +431,12 @@ fn sidebar(
     (counts, side)
 }
 
-/// The folders of one source in tree order: each folder before its
-/// subfolders, siblings in natural order. A folder with no files of its own
-/// and a single subfolder shares that subfolder's row ("2024/Trip"), as
-/// VS Code's Explorer compacts folders, so a deep chain takes one row.
+/// The folders of one source in tree order, each folder before its subfolders
+/// and siblings in natural order.
+///
+/// A folder with no files of its own and a single subfolder shares that
+/// subfolder's row ("2024/Trip"), as VS Code's Explorer compacts folders, so a
+/// deep chain takes one row.
 fn folder_tree(folders: HashMap<PathBuf, Counts>, holds_files: &dyn Fn(&Path) -> bool) -> Vec<SideFolder> {
     let mut tree: Vec<SideFolder> = folders
         .into_iter()
@@ -477,7 +484,8 @@ fn folder_tree(folders: HashMap<PathBuf, Counts>, holds_files: &dyn Fn(&Path) ->
 }
 
 /// Natural order compared one folder name at a time, so that a folder's
-/// subfolders come right after it ("a", "a/b", "a b"; not "a", "a b", "a/b").
+/// subfolders come right after it. That gives "a", "a/b", "a b" and not "a", "a
+/// b", "a/b".
 fn tree_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
     let (mut a, mut b) = (a.components(), b.components());
     loop {
@@ -491,9 +499,10 @@ fn tree_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
     }
 }
 
-/// A complete read of the library database, made off the UI thread. The
-/// early one for a picture opened from outside carries only sources, its
-/// index, favorites and excluded folders.
+/// What a read of the library database gave, made off the UI thread.
+///
+/// It is complete, except for the early one for a picture opened from outside,
+/// which carries only sources, its index, favorites and excluded folders.
 pub struct Snapshot {
     pub sources: Vec<Source>,
     pub index: Index,
@@ -526,37 +535,39 @@ pub struct Library {
     /// Files hidden one by one, by item id. They stay in `entries` (the
     /// hidden list shows them) but no other list does.
     pub hidden: HashSet<i64>,
-    /// Files hidden or shown again since the grid last changed list: they
-    /// stay where they are until then, so a tile does not vanish under the
-    /// pointer.
+    /// Files hidden or shown again since the grid last changed list. They stay
+    /// where they are until then, so a tile does not vanish under the pointer.
     pub lingering: HashSet<i64>,
     /// Stars (1 to 5) of rated files, by item id.
     pub ratings: HashMap<i64, u8>,
     /// Files whose stars, favorite or hidden state changed since the last
-    /// database read arrived: a read taken before the change keeps them as
-    /// they are now (see `apply`).
+    /// database read arrived. A read taken before the change keeps them as they
+    /// are now (see `apply`).
     touched: HashSet<i64>,
-    /// Files whose place, or whether they are finished, changed since then.
-    /// Kept apart from `touched`: the first files show before their marks
-    /// are read, so a place noted then says nothing about their stars.
+    /// Files whose place, or whether they are finished, changed since the last
+    /// database read arrived.
+    ///
+    /// They are kept apart from `touched` because the first files show before
+    /// their marks are read, so a place noted then says nothing about their
+    /// stars.
     noted: HashSet<i64>,
     /// How many database reads are under way.
     reads: usize,
     /// When pictures were taken (0: no date in the file), by item id.
     pub taken: HashMap<i64, i64>,
-    /// Width and height of pictures as shown, for the justified grid, by
-    /// item id. They come from the headers, (0, 0) when a header could not
-    /// be read, or from the whole-picture thumbnails.
+    /// Width and height of pictures as shown, for the justified grid, by item
+    /// id. They come from the headers, or from the whole-picture thumbnails.
+    /// (0, 0) when a header could not be read.
     pub shapes: HashMap<i64, (u32, u32)>,
     /// Length and stopping point of videos, and page count and page
     /// reached of books, by item id.
     pub watch: HashMap<i64, Watch>,
-    /// Seconds watched in each of `HEAT_BINS` stretches of a video, by item
-    /// id: parts watched again stand out.
+    /// Seconds watched in each of `HEAT_BINS` stretches of a video, by item id.
+    /// Parts watched again stand out.
     pub heat: HashMap<i64, Vec<f32>>,
-    /// Book view per folder or book, as the user left it (a folder with no
-    /// entry is shown one item at a time; a book with none, as a spread
-    /// read right to left).
+    /// Book view per folder or book, as the user left it. A folder with no
+    /// entry is shown one item at a time, and a book with none as a spread,
+    /// read right to left unless it says otherwise.
     pub layouts: HashMap<PathBuf, crate::book::Layout>,
     /// The folders and books opened last.
     pub recent: Recent,
@@ -564,14 +575,14 @@ pub struct Library {
     pub bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
     /// Pages set alone in a spread, by book.
     pub shifts: HashMap<PathBuf, BookShift>,
-    /// Files per source, and the folders under each at every depth, for the
-    /// sidebar.
+    /// Files per source, for the sidebar. `side_folders` holds the folders
+    /// under each at every depth.
     pub source_counts: Vec<Counts>,
     pub side_folders: Vec<Vec<SideFolder>>,
     /// Sources the last scan could not read in full, by source id.
     pub source_issues: HashMap<i64, SourceIssue>,
-    /// The colors of each folder the sidebar lists, once they are read:
-    /// none for a folder without colors.
+    /// The colors of each folder the sidebar lists, once they are read. An
+    /// empty list is a folder without colors.
     pub folder_colors: HashMap<PathBuf, Vec<Color>>,
     /// Each entry's path as the search compares it.
     keys: Arc<Vec<Box<str>>>,
@@ -590,11 +601,11 @@ pub enum PaneSource {
 /// Why a source's files may be out of date.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceIssue {
-    /// The folder is not there (a drive taken out, a folder moved): its
-    /// files are left out until it is back.
+    /// The folder is not there (a drive taken out, a folder moved). Its files
+    /// are left out until it is back.
     Missing,
     /// This many folders or files in it could not be read (permissions, I/O
-    /// errors): what was listed before stays.
+    /// errors). What was listed before stays.
     Unreadable(usize),
 }
 
@@ -611,8 +622,8 @@ impl SourceIssue {
 }
 
 impl Library {
-    /// A database read is under way, until `apply` takes what it gave or
-    /// `read_ended` says it failed.
+    /// Takes note that a database read is under way, until `apply` takes what
+    /// it gave or `read_ended` says it failed.
     pub fn read_started(&mut self) {
         self.reads += 1;
     }
@@ -621,9 +632,11 @@ impl Library {
         self.reads = self.reads.saturating_sub(1);
     }
 
-    /// A source went from the database, with the files `ids` and their
-    /// marks. The next read has none of them, and must not take the ones made
-    /// here for newer: the ids go to the next files that come in.
+    /// Lets go of the changes noted here for the files `ids`, whose source went
+    /// from the database with their marks.
+    ///
+    /// The next read has none of them, and must not take the ones made here for
+    /// newer, as the ids go to the next files that come in.
     pub fn source_removed(&mut self, ids: &HashSet<i64>) {
         self.touched.retain(|id| !ids.contains(id));
         self.noted.retain(|id| !ids.contains(id));
@@ -704,8 +717,8 @@ impl Library {
         }
     }
 
-    /// Follows what a scan changed in the database: what is kept by path of
-    /// the files renamed, and what was kept of those replaced or edited.
+    /// Follows what a scan changed in the database, for what is kept by path of
+    /// the files renamed, and for what was kept of those replaced or edited.
     pub fn apply_sync(&mut self, stats: &crate::db::SyncStats) {
         // Renamed first, as in the database: a file renamed in case and made
         // anew is new.
@@ -739,8 +752,8 @@ impl Library {
         }
     }
 
-    /// Forgets what is kept by id for `ids`: files dropped for new ones
-    /// under their names, whose ids SQLite may give the new files.
+    /// Forgets what is kept by id for `ids`. These are files dropped for new
+    /// ones under their names, and SQLite may give the new files the same ids.
     pub fn forget_ids(&mut self, ids: &[i64]) {
         let ids: HashSet<i64> = ids.iter().copied().collect();
         self.favorites.retain(|id| !ids.contains(id));
@@ -799,7 +812,7 @@ impl Library {
     }
 
     /// The folders of source `si` the sidebar lists, each with its place in
-    /// `side_folders[si]`: the subfolders of a folder not in `open` stay out.
+    /// `side_folders[si]`. The subfolders of a folder not in `open` stay out.
     pub fn listed_folders(&self, si: usize, open: &HashSet<PathBuf>) -> Vec<(usize, &SideFolder)> {
         let mut closed_depth: Option<usize> = None;
         let folders = self.side_folders.get(si).map_or(&[][..], Vec::as_slice);
@@ -829,7 +842,7 @@ impl Library {
         self.entries.get(i).is_some_and(|e| self.hidden.contains(&e.id))
     }
 
-    /// Whether entry `i` belongs in the lists other than the hidden one:
+    /// Whether entry `i` belongs in the lists other than the hidden one, being
     /// not hidden, or hidden only since the grid last changed list.
     fn listed(&self, i: usize) -> bool {
         let id = self.entries[i].id;
@@ -868,22 +881,23 @@ impl Library {
         self.find(&e.path).filter(|&i| self.entries[i].same_version(e))
     }
 
-    /// As `unchanged`, also under a name that changed in case only. For what
-    /// was read already: a read under way can fail under the old name.
+    /// As `unchanged`, also under a name that changed in case only. It is for
+    /// what was read already, as a read under way can fail under the old name.
     pub fn same_file(&self, e: &Entry) -> Option<usize> {
         self.find(&e.path).or_else(|| self.case_renamed(e)).filter(|&i| self.entries[i].same_version(e))
     }
 
-    /// As `unchanged`, for what is kept by id: the file still has the one it
-    /// had. SQLite can give a removed file's id to a file added since.
+    /// As `unchanged`, for what is kept by id. The file must still have the id
+    /// it had, as SQLite can give a removed file's id to a file added since.
     pub fn unchanged_with_id(&self, e: &Entry) -> Option<usize> {
         self.unchanged(e).filter(|&i| self.entries[i].id == e.id)
     }
 
-    /// Where file `i` of `old`, the list before this one, is now. By its id,
-    /// in one step. The path is compared too, as an id can go to another
-    /// file, and is searched for when it does not match. A file renamed in
-    /// case only (Photo.jpg to PHOTO.jpg) kept its id.
+    /// Where file `i` of `old`, the list before this one, is now.
+    ///
+    /// It is found by its id, in one step. The path is compared too, as an id
+    /// can go to another file, and is searched for when it does not match. A
+    /// file renamed in case only (Photo.jpg to PHOTO.jpg) kept its id.
     pub fn moved(&self, old: &[Entry], i: usize) -> Option<usize> {
         let was = old.get(i)?;
         let same_id = self.find_id(was.id);
@@ -954,9 +968,10 @@ impl Library {
         }
     }
 
-    /// How many files `Scope::Unfinished` holds under `kind`. A library is
-    /// mostly unfinished and the finished files are few, so those are taken
-    /// off the count of all, which leaves hidden ones out at once.
+    /// How many files `Scope::Unfinished` holds under `kind`.
+    ///
+    /// A library is mostly unfinished and the finished files are few, so those
+    /// are taken off the count of all, which leaves hidden ones out at once.
     fn count_unfinished(&self, kind: KindFilter) -> usize {
         let of = |k| {
             let all: usize = self.source_counts.iter().map(|c| c.of(k)).sum();
@@ -996,7 +1011,7 @@ impl Library {
         self.entries.get(i).and_then(|e| self.ratings.get(&e.id)).copied().unwrap_or(0)
     }
 
-    /// Gives entry `i` `stars` (0 to 5; 0 takes the rating away). Returns
+    /// Gives entry `i` `stars` (0 to 5, where 0 takes the rating away). Returns
     /// its item id and the stars, for the caller to save.
     pub fn set_rating(&mut self, i: usize, stars: u8) -> Option<(i64, u8)> {
         let id = self.entries.get(i)?.id;
@@ -1035,7 +1050,7 @@ impl Library {
         self.entries.iter().filter(|e| e.kind == Kind::Image && !self.shapes.contains_key(&e.id)).cloned().collect()
     }
 
-    /// Entry `i`'s width over height in the justified grid: what was read
+    /// Entry `i`'s width over height in the justified grid. It is what was read
     /// or learned, else a video's usual 16:9, a book's page or a square.
     pub fn shape(&self, i: usize) -> f32 {
         let Some(e) = self.entries.get(i) else { return 1.0 };
@@ -1078,13 +1093,13 @@ impl Library {
             .unwrap_or_else(|| crate::camera::on_local_clock(e.mtime as i64))
     }
 
-    /// The video's length in seconds, once known.
+    /// The video's length in seconds, or the book's page count, once known.
     pub fn duration(&self, i: usize) -> Option<f64> {
         self.watch.get(&self.entries.get(i)?.id)?.duration
     }
 
-    /// Where to start entry `i`: where the user stopped, unless that was
-    /// at the very start or end.
+    /// Where to start entry `i`, which is where the user stopped, unless that
+    /// was at the very start or end.
     pub fn resume_at(&self, i: usize) -> Option<f64> {
         let w = self.watch.get(&self.entries.get(i)?.id)?;
         (w.position > 0.0).then_some(w.position)
@@ -1097,11 +1112,12 @@ impl Library {
         (w.position > 0.0).then(|| (w.position / d).clamp(0.0, 1.0) as f32)
     }
 
-    /// Notes that entry `i` is at `pos` of `dur` seconds. Near the start
-    /// nothing is kept; near the end it counts as watched and starts over
-    /// next time. `finished` marks it as watched to its end, for good (see
-    /// `at_video_end`). Returns the item id and what to save, when that
-    /// changed.
+    /// Notes that entry `i` is at `pos` of `dur` seconds. Returns the item id
+    /// and what to save, when that changed.
+    ///
+    /// Near the start nothing is kept. Near the end it counts as watched and
+    /// starts over next time. `finished` marks it as watched to its end, for
+    /// good (see `at_video_end`).
     pub fn record(&mut self, i: usize, pos: f64, dur: f64, finished: bool, now: i64) -> Option<(i64, Watch)> {
         let id = self.entries.get(i)?.id;
         let w = self.watch.entry(id).or_default();
@@ -1121,10 +1137,11 @@ impl Library {
         Some((id, *w))
     }
 
-    /// Takes entry `i` off Continue watching by forgetting where it stopped,
-    /// as when it is watched or read to its end. Its length and its watched
-    /// parts stay. Returns the item id and what to save, or None when it had
-    /// no place to forget.
+    /// Takes entry `i` off Continue watching by forgetting where it stopped, as
+    /// when it is watched or read to its end.
+    ///
+    /// Its length and its watched parts stay. Returns the item id and what to
+    /// save, or None when it had no place to forget.
     pub fn forget_place(&mut self, i: usize) -> Option<(i64, Watch)> {
         let id = self.entries.get(i)?.id;
         let w = self.watch.get_mut(&id).filter(|w| w.position > 0.0)?;
@@ -1133,18 +1150,19 @@ impl Library {
         Some((id, *w))
     }
 
-    /// The page to open book entry `i` at: where reading stopped, unless
-    /// that was the first page or the book was read to its end.
+    /// The page to open book entry `i` at, which is where reading stopped,
+    /// unless that was the first page or the book was read to its end.
     pub fn resume_page(&self, i: usize) -> Option<usize> {
         let w = self.watch.get(&self.entries.get(i)?.id)?;
         (w.position >= 1.0).then_some(w.position as usize)
     }
 
-    /// Notes that book entry `i` of `pages` pages shows `page` first, where
-    /// `last` is the first page of its last view. On the first page nothing
-    /// is kept; on the last view it opens at its start next time. `finished`
-    /// marks it as read to its end, for good. Returns the item id and what to
-    /// save, when that changed.
+    /// Notes that book entry `i` of `pages` pages shows `page` first. `last` is
+    /// the first page of its last view. Returns the item id and what to save,
+    /// when that changed.
+    ///
+    /// On the first page nothing is kept, and on the last view it opens at its
+    /// start next time. `finished` marks it as read to its end, for good.
     pub fn record_page(
         &mut self,
         i: usize,
@@ -1177,8 +1195,8 @@ impl Library {
         self.entries.get(i).and_then(|e| self.watch.get(&e.id)).is_some_and(|w| w.finished)
     }
 
-    /// Takes the mark of a finished video or book off entry `i`. Returns the item id
-    /// and what to save, or None when it had none.
+    /// Takes the mark of a finished video or book off entry `i`. Returns the
+    /// item id and what to save, or None when it had none.
     pub fn unfinish(&mut self, i: usize) -> Option<(i64, Watch)> {
         let id = self.entries.get(i)?.id;
         let w = self.watch.get_mut(&id).filter(|w| w.finished)?;
@@ -1201,8 +1219,8 @@ impl Library {
     }
 
     /// Entry `i`'s watch profile, smoothed over neighboring stretches and
-    /// scaled to 0..=1, once some part of it has been watched about twice;
-    /// a video watched once through is flat and shows nothing.
+    /// scaled to 0..=1. None until some part of it has been watched about
+    /// twice, as a video watched once through is flat and shows nothing.
     pub fn heat_profile(&self, i: usize) -> Option<Vec<f32>> {
         let e = self.entries.get(i)?;
         let bins = self.heat.get(&e.id)?;
@@ -1269,8 +1287,9 @@ impl Library {
     }
 
     /// Which files the grid shows for `scope`, `kind` and `query`, in `sort`
-    /// order, run in `dir` (None: the way each sort runs by default). A
-    /// folder shows its subfolders' files too unless `subfolders` excludes
+    /// order, run in `dir` (None: the way each sort runs by default).
+    ///
+    /// A folder shows its subfolders' files too unless `subfolders` excludes
     /// them.
     pub fn shown_matching(
         &self,
@@ -1367,16 +1386,16 @@ impl Library {
         }
     }
 
-    /// The folder or book entry `i` counts as when it is opened: a book
+    /// The folder or book entry `i` counts as when it is opened. A book is
     /// itself, any other file its folder. None for a file only looked at.
     pub fn opened_as(&self, i: usize) -> Option<&Path> {
         let e = self.entries.get(i).filter(|e| kept(e.id))?;
         if e.kind == Kind::Book { Some(&e.path) } else { e.path.parent() }
     }
 
-    /// The files that stand for `path`, a folder or book opened before: the
-    /// first `n` directly in the folder, or the book. Empty when it is not in
-    /// the library now (hidden, or on a drive that is out).
+    /// The files that stand for `path`, a folder or book opened before. They
+    /// are the first `n` directly in the folder, or the book. Empty when it is
+    /// not in the library now (hidden, or on a drive that is out).
     pub fn stand_for(&self, path: &Path, n: usize) -> Vec<usize> {
         if let Some(files) = self.dirs.get(path) {
             return files.iter().copied().filter(|&i| self.listed(i)).take(n).collect();
@@ -1407,7 +1426,7 @@ pub(crate) mod tests {
         assert!(again[1].id < 0 && again[1].id != again[0].id);
     }
 
-    /// A tile's shape in the justified grid: what the file says, turned as
+    /// A tile's shape in the justified grid is what the file says, turned as
     /// the user turned it, and a usual one until that is known.
     #[test]
     fn a_shape_comes_from_the_file_and_follows_the_turn() {
@@ -1607,8 +1626,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// What a scan found edited, replaced and renamed: each loses what was
-    /// the old file's, keeps what is the user's, and the others keep all.
+    /// Of what a scan found edited, replaced and renamed, each loses what was
+    /// the old file's and keeps what is the user's. The others keep all.
     #[test]
     fn a_scans_changes_reach_what_is_kept_in_memory() {
         let mut lib = Library::default();
@@ -1766,8 +1785,8 @@ pub(crate) mod tests {
     }
 
     /// Stars, a favorite and a file hidden while the library was being read
-    /// stay when the read arrives: it was taken from the database before
-    /// them, and they went back off on screen until rosier started again.
+    /// stay when the read arrives. It was taken from the database before them,
+    /// and they went back off on screen until rosier started again.
     #[test]
     fn marks_made_while_the_library_was_read_stay_when_it_arrives() {
         let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
@@ -1865,9 +1884,9 @@ pub(crate) mod tests {
         lib
     }
 
-    /// Files of the same date under a folder and its subfolders keep one
-    /// order, the library's: they came in the order of a map of folders,
-    /// another on each rescan, and the sort by date kept it.
+    /// Files of the same date under a folder and its subfolders keep one order,
+    /// the library's. They came in the order of a map of folders, another on
+    /// each rescan, and the sort by date kept it.
     #[test]
     fn ties_under_subfolders_keep_the_library_order() {
         let mut items: Vec<Entry> =
@@ -2076,8 +2095,8 @@ pub(crate) mod tests {
         assert_eq!(found("clip.mkv", &Scope::All), vec![5]);
     }
 
-    /// How long one keystroke's search takes over 200,000 files:
-    /// `cargo test --release search_takes -- --ignored --nocapture`.
+    /// Prints how long one keystroke's search takes over 200,000 files. Run it
+    /// with `cargo test --release search_takes -- --ignored --nocapture`.
     #[test]
     #[ignore = "measures time"]
     fn search_takes_little_time_over_200k_files() {
@@ -2281,8 +2300,8 @@ pub(crate) mod tests {
         assert_eq!(lib.favorites, vec![5, 2]);
     }
 
-    /// A file dropped for a new one under its name gives its id away: the
-    /// new file, which SQLite may give the same id, starts with no marks.
+    /// A file dropped for a new one under its name gives its id away. The new
+    /// file, which SQLite may give the same id, starts with no marks.
     #[test]
     fn forgotten_ids_lose_their_marks() {
         let mut lib = sample();

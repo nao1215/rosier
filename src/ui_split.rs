@@ -1,6 +1,8 @@
-//! The split view: 1, 2 or 4 panes. The chosen pane, when it shows
-//! something, has the player bar and the filmstrip along its bottom; the
-//! top bar holds the layout and how the chosen pane shows pictures.
+//! The split view of 1, 2 or 4 panes.
+//!
+//! The chosen pane, when it shows something, has the player bar and the
+//! filmstrip along its bottom. The top bar holds the layout and how the chosen
+//! pane shows pictures.
 
 use gpui::{
     AnyElement, Context, HoverListenerMode, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window, div,
@@ -19,7 +21,7 @@ pub(crate) fn pinch_factor(delta: f32) -> f32 {
     (1.0 + delta).clamp(0.5, 2.0)
 }
 
-/// The lines of the info panel under this one's `label`.
+/// A line of the info panel, `value` under its `label`.
 fn info_line(label: SharedString, value: String) -> gpui::Div {
     div()
         .flex()
@@ -32,7 +34,7 @@ fn info_line(label: SharedString, value: String) -> gpui::Div {
 /// The most lines of a comic's summary the info panel shows.
 const SUMMARY_LINES: usize = 3;
 
-/// What a comic says about itself, for the info panel: the lines it has.
+/// What a comic says about itself, as the lines of the info panel it has.
 fn comic_rows(comic: crate::comic_info::ComicInfo) -> Vec<gpui::Div> {
     let series = comic.series.map(|series| match (comic.number, comic.volume) {
         (Some(number), _) => tf("info.series.number", &[("series", series), ("number", number)]),
@@ -54,8 +56,8 @@ fn comic_rows(comic: crate::comic_info::ComicInfo) -> Vec<gpui::Div> {
 }
 
 impl Rosier {
-    /// Ctrl + wheel or a pinch over pane `ix`: its picture `factor` times as
-    /// large around `at` in the window. A video stays as it is.
+    /// Makes pane `ix`'s picture `factor` times as large around `at` in the
+    /// window, for Ctrl + wheel or a pinch. A video stays as it is.
     fn zoom_under(&mut self, ix: usize, factor: f32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
         if self.panes[ix].sphere.is_some() {
             // A sphere's camera sees narrower (closer) or wider.
@@ -70,9 +72,9 @@ impl Rosier {
         }
     }
 
-    /// Listens to the whole window for a pan drag in pane `ix`: element
-    /// listeners hear the pointer only while it is over the element, not
-    /// over the filmstrip or the controls on top of it.
+    /// Listens to the whole window for a pan drag in pane `ix`. Element
+    /// listeners hear the pointer only while it is over the element, not over
+    /// the filmstrip or the controls on top of it.
     fn pan_drag_follower(&self, ix: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
         gpui::canvas(
@@ -111,9 +113,9 @@ impl Rosier {
         .size_0()
     }
 
-    /// Pane `ix`'s drag on to `(x, y)` in a window `window` in size: the
-    /// picture, or a 360° or 180° view, follows the pointer from where the
-    /// drag last was. Nothing without a drag.
+    /// Takes pane `ix`'s drag on to `(x, y)` in a window `window` in size. The
+    /// picture, or a 360° or 180° view, follows the pointer from where the drag
+    /// last was. Nothing without a drag.
     fn drag_to(&mut self, ix: usize, (x, y): (f32, f32), window: (f32, f32), cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let Some((lx, ly)) = p.drag else { return };
@@ -144,9 +146,9 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The pointer moved during a pan drag in pane `ix`: the picture
-    /// follows it; a move with the button up (let go outside the window)
-    /// ends the drag.
+    /// Makes the picture follow the pointer that moved during a pan drag in
+    /// pane `ix`. A move with the button up (let go outside the window) ends
+    /// the drag.
     fn pan_drag_moved(&mut self, ix: usize, ev: &MouseMoveEvent, window: (f32, f32), cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         match (p.drag, ev.pressed_button) {
@@ -175,9 +177,9 @@ impl Rosier {
         }
     }
 
-    /// The info panel (I): file, size and, of a picture, what the camera
-    /// recorded, on glass at the top right of a pane. In full screen it is
-    /// where the name is.
+    /// The info panel (I), on glass at the top right of a pane, with the file,
+    /// its size and, of a picture, what the camera recorded. In full screen it
+    /// is where the name is.
     fn info_panel(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pane = &self.panes[ix];
         let i = pane.current().filter(|_| self.show_info)?;
@@ -256,7 +258,7 @@ impl Rosier {
 
     /// The histogram of the picture on screen, red, green and blue over each
     /// other, with how much of it is clipped and the switch for the clipping
-    /// overlay (O). Nothing until it is worked out.
+    /// overlay (O). None until it is worked out.
     fn histogram_rows(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         // A column of vertical scroll is not one picture (see refresh_tones),
         // and a file that could not be opened has none: the picture still
@@ -348,9 +350,10 @@ impl Rosier {
         )
     }
 
-    /// The prompt an AI image generator wrote into the picture: which one,
-    /// the prompt and the negative prompt (a few lines of each, the copy
-    /// button takes all of it) and its settings.
+    /// The prompt an AI image generator wrote into the picture.
+    ///
+    /// It says which generator, the prompt and the negative prompt (a few lines
+    /// of each, while the copy button takes all of it) and its settings.
     fn generation_rows(&self, ix: usize, g: crate::ai_meta::Generation, cx: &mut Context<Self>) -> AnyElement {
         let dim = gpui::rgba(0xffffff90);
         let text_block = |key: &'static str, text: String, lines: usize| {
@@ -799,7 +802,7 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The wheel turned over pane `ix`, or over its filmstrip.
+    /// Handles the wheel turned over pane `ix`, or over its filmstrip.
     pub(crate) fn wheel_over_pane(&mut self, ix: usize, ev: &gpui::ScrollEvent, cx: &mut Context<Self>) {
         // Drawn before the panes were made fewer.
         if ix >= self.panes.len() {
@@ -1073,10 +1076,11 @@ const RIBBON_H: f32 = 41.6;
 const RIBBON_INSET: f32 = 16.0;
 const RIBBON_OPACITY: f32 = 0.75;
 
-/// Whole wheel notches in `delta`, up (away from the user) positive. A
-/// mouse wheel reports lines, one notch each; a touchpad reports pixels,
-/// which add up in `rest` until they make a notch, so a light swipe does
-/// not skip several items.
+/// Whole wheel notches in `delta`, up (away from the user) positive.
+///
+/// A mouse wheel reports lines, one notch each. A touchpad reports pixels,
+/// which add up in `rest` until they make a notch, so a light swipe does not
+/// skip several items.
 pub(crate) fn notches(rest: &mut f32, delta: &gpui::ScrollDelta) -> i32 {
     match delta {
         gpui::ScrollDelta::Lines(p) => {
@@ -1098,9 +1102,9 @@ pub(crate) fn notches(rest: &mut f32, delta: &gpui::ScrollDelta) -> i32 {
     }
 }
 
-/// How far one line of the wheel scrolls a column of pages, in layout
-/// pixels. A notch is three lines on Linux and Windows: 120 px, about what
-/// a browser scrolls.
+/// How far one line of the wheel scrolls a column of pages, in layout pixels. A
+/// notch is three lines on Linux and Windows, so 120 px, about what a browser
+/// scrolls.
 const STRIP_LINE_PX: f32 = 40.0;
 /// Narrower windows get a top bar with the layout and full screen only.
 pub(crate) const NARROW_W: f32 = 720.0;
@@ -1108,9 +1112,11 @@ pub(crate) const NARROW_W: f32 = 720.0;
 /// Touchpad travel that counts as one wheel notch.
 const WHEEL_NOTCH_PX: f32 = 60.0;
 
-/// One thing a pane draws, placed in the pane: a picture (fitted, or over
-/// its whole box for Stretch), a page of a column not decoded yet (None), or
-/// the full-detail part of a zoomed picture (`detail`, drawn as it is).
+/// One thing a pane draws, placed in the pane.
+///
+/// It is a picture (fitted, or over its whole box for Stretch), a page of a
+/// column not decoded yet (None), or the full-detail part of a zoomed picture
+/// (`detail`, drawn as it is).
 pub(crate) struct Layer {
     image: Option<std::sync::Arc<gpui::RenderImage>>,
     rect: (f32, f32, f32, f32),
@@ -1126,8 +1132,8 @@ impl Layer {
         self.image.as_ref().is_some_and(|i| std::sync::Arc::ptr_eq(i, image))
     }
 
-    /// The layer scaled by `s` and moved by `at`: 1 and the origin in the
-    /// pane itself, smaller in the picture in picture window.
+    /// The layer scaled by `s` and moved by `at`. They are 1 and the origin in
+    /// the pane itself, and smaller in the picture in picture window.
     pub(crate) fn element(&self, s: f32, at: (f32, f32)) -> AnyElement {
         let (x, y, w, h) = (at.0 + self.rect.0 * s, at.1 + self.rect.1 * s, self.rect.2 * s, self.rect.3 * s);
         match &self.image {
@@ -1146,13 +1152,15 @@ impl Layer {
 }
 
 impl Rosier {
-    /// What pane `ix`, `w` by `h`, shows, bottom first: the column of pages
-    /// of vertical scroll, or the picture as it is fitted, zoomed and panned
-    /// (the one before under it while it fades in, the full-detail part and
-    /// a motion photo's motion over it), and whether it is a column. Empty
-    /// when it shows no picture (nothing open, still loading, or it could not
-    /// be opened). The picture in picture window draws the same, scaled
-    /// down, so it shows each pane as the main window does.
+    /// What pane `ix`, `w` by `h`, shows, bottom first, and whether it is a
+    /// column of pages. Empty when it shows no picture (nothing open, still
+    /// loading, or it could not be opened).
+    ///
+    /// It is the column of pages of vertical scroll, or the picture as it is
+    /// fitted, zoomed and panned. The one before lies under it while it fades
+    /// in, and the full-detail part and a motion photo's motion over it. The
+    /// picture in picture window draws the same, scaled down, so it shows each
+    /// pane as the main window does.
     pub(crate) fn pane_layers(&self, ix: usize, w: f32, h: f32) -> (Vec<Layer>, bool) {
         let pane = &self.panes[ix];
         // Stretch draws the picture over the whole rectangle, out of shape.
@@ -1240,7 +1248,7 @@ impl Rosier {
     }
 }
 
-/// The magnifier: `image` in a frame, with a shadow on the page under it.
+/// The magnifier, `image` in a frame with a shadow on the page under it.
 fn magnifier(image: &std::sync::Arc<gpui::RenderImage>, (x, y, w, h): (f32, f32, f32, f32)) -> gpui::Div {
     let round = px(theme::R_PANEL);
     div()
@@ -1301,9 +1309,9 @@ mod tests {
         assert_eq!(notches(&mut rest, &pixels(70.0)), 2, "55 + 70 = 125: two");
     }
 
-    /// Ctrl + wheel zooms around the point under the pointer. The pointer is
-    /// in window coordinates, the pane below a 36 px title bar: the center
-    /// of the second row's pane is 36 px lower in the window.
+    /// Ctrl + wheel zooms around the point under the pointer. The pointer is in
+    /// window coordinates, the pane below a 36 px title bar, so the center of
+    /// the second row's pane is 36 px lower in the window.
     #[test]
     fn the_zoom_point_is_measured_below_the_title_bar() {
         let rect = (0.0, 300.0, 800.0, 300.0);

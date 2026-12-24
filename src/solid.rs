@@ -1,8 +1,10 @@
-//! The files of a solid 7z, decoded once and kept. A solid 7z packs its files
-//! as one stream, so a page can only be had by decoding all before it. They
-//! are decoded on a thread of their own and each can be read as soon as it is
-//! there. Read under the book's lock, the last page of a 175 MB book kept its
-//! first one off the screen for the six seconds the whole book takes.
+//! The files of a solid 7z, decoded once and kept.
+//!
+//! A solid 7z packs its files as one stream, so a page can only be had by
+//! decoding all before it. They are decoded on a thread of their own and each
+//! can be read as soon as it is there. Read under the book's lock, the last
+//! page of a 175 MB book kept its first one off the screen for the six seconds
+//! the whole book takes.
 
 use std::collections::HashMap;
 use std::ops::ControlFlow;
@@ -50,13 +52,14 @@ pub(crate) struct Sink(Arc<Shared>);
 pub(crate) struct Wait(Arc<Shared>, String);
 
 impl Solid {
-    /// The files `got` by the first read. `all` of the book's, or some.
+    /// Keeps the files `got` by the first read, which are `all` of the book's,
+    /// or some.
     pub(crate) fn new(got: HashMap<String, Vec<u8>>, all: bool) -> Self {
         let state = State { got, ended: all.then_some(None), closed: false };
         Self { shared: Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new() }), started: all }
     }
 
-    /// Runs `decode` on a thread, which gives every file to its sink.
+    /// Runs `decode` on a thread. It gives every file to its sink.
     pub(crate) fn start(&mut self, decode: impl FnOnce(&Sink) -> Result<()> + Send + 'static) {
         self.started = true;
         let sink = Sink(self.shared.clone());
@@ -71,8 +74,8 @@ impl Solid {
         }
     }
 
-    /// What to wait for before `name` can be taken: None when it is there,
-    /// or never will be.
+    /// What to wait for before `name` can be taken. None when it is there, or
+    /// never will be.
     pub(crate) fn wait_for(&self, name: &str) -> Option<Wait> {
         let state = self.shared.state();
         (state.ended.is_none() && !state.got.contains_key(name)).then(|| Wait(self.shared.clone(), name.to_owned()))
@@ -112,8 +115,8 @@ impl Drop for Solid {
 }
 
 impl Sink {
-    /// Whether to decode the file `name`: not one decoded by the first read.
-    /// Break: the book was closed.
+    /// Whether to decode the file `name`, which is not so for one decoded by
+    /// the first read. Break when the book was closed.
     pub(crate) fn wants(&self, name: &str) -> ControlFlow<(), bool> {
         let state = self.0.state();
         if state.closed { ControlFlow::Break(()) } else { ControlFlow::Continue(!state.got.contains_key(name)) }

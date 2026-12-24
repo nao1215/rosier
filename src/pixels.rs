@@ -1,5 +1,5 @@
-//! Decoded pictures as BGRA pixels, the order gpui draws, and the small
-//! helpers every decoder shares. Free of the C libraries, so the fuzz targets
+//! Decoded pictures as BGRA pixels, the order gpui draws, and the small helpers
+//! every decoder shares. This is free of the C libraries, so the fuzz targets
 //! (fuzz/) build it as it is.
 
 /// A decoded image in BGRA order (what gpui uploads as a texture).
@@ -18,7 +18,7 @@ impl Bgra {
     }
 }
 
-/// Turns RGBA pixels into BGRA, or BGRA into RGBA: the two differ only in
+/// Turns RGBA pixels into BGRA, or BGRA into RGBA, as the two differ only in
 /// where red and blue sit.
 pub fn swap_red_blue(pixels: &mut [u8]) {
     for px in pixels.as_chunks_mut::<4>().0 {
@@ -26,8 +26,8 @@ pub fn swap_red_blue(pixels: &mut [u8]) {
     }
 }
 
-/// (w, h) scaled down so the longer side is at most `max_long`, keeping
-/// the aspect ratio; never scaled up, and never below one pixel.
+/// (w, h) scaled down so the longer side is at most `max_long`, keeping the
+/// aspect ratio. Never scaled up, and never below one pixel.
 pub fn fit_size(w: u32, h: u32, max_long: u32) -> (u32, u32) {
     let long = w.max(h);
     if long <= max_long {

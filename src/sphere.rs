@@ -1,11 +1,10 @@
 //! 360° and 180° pictures and videos, looked around in on a flat screen.
 //!
-//! Such files are stored equirectangular: longitude across, latitude down.
-//! A 360° file covers the whole sphere; a 180° one (VR180) the half in
-//! front. VR videos hold two of them, one per eye, side by side or one over
-//! the other; one eye is enough without a headset. The pane shows what a
-//! camera at the centre sees: drag turns it, Ctrl + wheel widens or narrows
-//! its view.
+//! Such files are stored equirectangular, longitude across and latitude down. A
+//! 360° file covers the whole sphere, a 180° one (VR180) the half in front. VR
+//! videos hold two of them, one per eye, side by side or one over the other,
+//! and one eye is enough without a headset. The pane shows what a camera at the
+//! centre sees. Drag turns it, Ctrl + wheel widens or narrows its view.
 //!
 //! Pictures are projected here, from the full-size picture. Videos are
 //! projected by FFmpeg's v360 filter inside mpv, with the same angles.
@@ -19,9 +18,9 @@ use crate::pixels::Bgra;
 /// How much of the sphere the file covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cover {
-    /// The whole sphere: 360° across, 180° up and down.
+    /// The whole sphere, 360° across and 180° up and down.
     Full,
-    /// The half in front: 180° across, 180° up and down.
+    /// The half in front, 180° across and 180° up and down.
     Half,
 }
 
@@ -41,10 +40,12 @@ pub struct Mode {
     pub eyes: Eyes,
 }
 
-/// What V steps through, after flat: the kinds files come in, most common
-/// first (VR180 videos are nearly always side by side; 360° ones are one
-/// picture, or top and bottom). All six are in the round, so a file opened
-/// in a rarer mode its name gave (`_360_LR`) can come back to it.
+/// What V steps through, after flat.
+///
+/// They are the kinds files come in, most common first (VR180 videos are nearly
+/// always side by side, 360° ones are one picture, or top and bottom). All six
+/// are there, so a file opened in a rarer mode its name gave (`_360_LR`) can
+/// come back to it.
 pub const MODES: [Mode; 6] = [
     Mode { cover: Cover::Full, eyes: Eyes::One },
     Mode { cover: Cover::Half, eyes: Eyes::SideBySide },
@@ -107,9 +108,9 @@ impl Default for View {
 }
 
 impl View {
-    /// Turns the camera as a drag of (dx, dy) pixels over a pane `width`
-    /// pixels wide moves the picture: what was under the pointer follows
-    /// it, near enough.
+    /// Turns the camera as a drag of (dx, dy) pixels over a pane `width` pixels
+    /// wide moves the picture. What was under the pointer follows it, near
+    /// enough.
     pub fn drag(&mut self, dx: f32, dy: f32, width: f32) {
         let per_px = self.fov / width.max(1.0);
         self.yaw = wrap(self.yaw - dx * per_px);
@@ -121,16 +122,17 @@ impl View {
         self.fov = (self.fov * factor).clamp(FOV_MIN, FOV_MAX);
     }
 
-    /// Keeps a 180° file's camera on what was filmed, in a pane `w` × `h`:
-    /// no corner of the view reaches past the edge of the front half. A
-    /// video showed the filmed edge smeared across the back, and a view
+    /// Keeps a 180° file's camera on what was filmed, in a pane `w` × `h`, so
+    /// no corner of the view reaches past the edge of the front half.
+    ///
+    /// A video showed the filmed edge smeared across the back, and a view
     /// tilted up to the pole showed the back past it, black.
     ///
-    /// A ray through the view at (x, y), the image plane 1 away, points
-    /// into the front half while its depth after the tilt and the turn,
-    /// (cos pitch - y sin pitch) cos yaw - x sin yaw, is not negative. That
-    /// is least at a corner, so the tilt is held where the top (or bottom)
-    /// edge reaches the pole, and the turn where the corners reach the side.
+    /// A ray through the view at (x, y), the image plane 1 away, points into
+    /// the front half while its depth after the tilt and the turn, (cos pitch -
+    /// y sin pitch) cos yaw - x sin yaw, is not negative. That is least at a
+    /// corner, so the tilt is held where the top (or bottom) edge reaches the
+    /// pole, and the turn where the corners reach the side.
     pub fn keep_in(&mut self, cover: Cover, w: f32, h: f32) {
         if cover != Cover::Half {
             return;
@@ -196,9 +198,9 @@ pub fn project(src: &Bgra, mode: Mode, view: View, out: (u32, u32)) -> Bgra {
     Bgra { width: ow, height: oh, pixels }
 }
 
-/// The colour at (x, y) of the eye at (ex, ey) sized ew × eh, blended from
-/// its four nearest pixels; across the left and right edges a 360° picture
-/// wraps round.
+/// The colour at (x, y) of the eye at (ex, ey) sized ew × eh, blended from its
+/// four nearest pixels. Across the left and right edges a 360° picture wraps
+/// round.
 #[expect(clippy::too_many_arguments, reason = "called for every pixel, always with the same picture")]
 fn sample(src: &Bgra, ex: f32, ey: f32, ew: f32, eh: f32, x: f32, y: f32, wraps: bool) -> [u8; 4] {
     let (w, h) = (ew.max(1.0) as i64, eh.max(1.0) as i64);
@@ -242,10 +244,11 @@ pub fn video_filter(mode: Mode, view: View, w: u32, h: u32) -> String {
     )
 }
 
-/// The mode a file says it is in, when it says so plainly: a picture's
-/// Photo Sphere XMP, or a video's name in the conventions VR players read
-/// (`_180_LR`, `_360_TB`, `_3dh`, ...). Anything less certain stays flat;
-/// V switches by hand.
+/// The mode a file says it is in, when it says so plainly.
+///
+/// That is a picture's Photo Sphere XMP, or a video's name in the conventions
+/// VR players read (`_180_LR`, `_360_TB`, `_3dh`, ...). Anything less certain
+/// stays flat, and V switches by hand.
 pub fn detect(path: &Path, is_video: bool) -> Option<Mode> {
     if is_video {
         return from_name(path.file_stem()?.to_str()?);
@@ -261,9 +264,10 @@ pub fn detect(path: &Path, is_video: bool) -> Option<Mode> {
 }
 
 /// The number a video's name ends in when that alone names its mode, as
-/// `city_360` does. It says it weakly: `DASH_360` and `clip_180` are as
-/// often the height of an ordinary video, so the shape has to bear it out
-/// (see `shape_fits`).
+/// `city_360` does.
+///
+/// It says it weakly. `DASH_360` and `clip_180` are as often the height of an
+/// ordinary video, so the shape has to bear it out (see `shape_fits`).
 pub fn bare_number(path: &Path) -> Option<u32> {
     let stem = path.file_stem()?.to_str()?.to_ascii_lowercase();
     [("_360", 360), ("_180", 180)]
@@ -274,8 +278,8 @@ pub fn bare_number(path: &Path) -> Option<u32> {
         .map(|(_, n)| n)
 }
 
-/// Whether a video of `size` can be a 360° or 180° one (`degrees`): 2:1 for
-/// 360°, 1:1 or 2:1 for 180°.
+/// Whether a video of `size` can be a 360° or 180° one (`degrees`), which takes
+/// 2:1 for 360° and 1:1 or 2:1 for 180°.
 pub fn shape_fits(degrees: u32, size: (u32, u32)) -> bool {
     let is = |ratio: f32| (size.0 as f32 / size.1.max(1) as f32 / ratio - 1.0).abs() < 0.03;
     is(2.0) || (degrees == 180 && is(1.0))
@@ -291,8 +295,8 @@ fn from_xmp(head: &[u8]) -> Option<Mode> {
     rest.to_ascii_lowercase().starts_with("equirectangular").then_some(MODES[0])
 }
 
-/// The mode a video's name gives, read as DeoVR and HereSphere do: tokens
-/// split on `_`, `-`, `.`, spaces.
+/// The mode a video's name gives, read as DeoVR and HereSphere do from tokens
+/// split on `_`, `-`, `.` and spaces.
 fn from_name(stem: &str) -> Option<Mode> {
     let lower = stem.to_ascii_lowercase();
     let tokens: Vec<&str> = lower.split(['_', '-', '.', ' ']).filter(|t| !t.is_empty()).collect();
@@ -333,8 +337,8 @@ fn from_name(stem: &str) -> Option<Mode> {
 mod tests {
     use super::*;
 
-    /// An equirectangular test picture: each pixel's blue is its column,
-    /// its green its row, in 0..=255 across the eye; red says which eye.
+    /// An equirectangular test picture. Each pixel's blue is its column and its
+    /// green its row, in 0..=255 across the eye. Red says which eye.
     fn grid(w: u32, h: u32, eyes: Eyes) -> Bgra {
         let mut pixels = vec![0u8; (w * h * 4) as usize];
         let (ew, eh) = match eyes {

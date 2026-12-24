@@ -1,6 +1,7 @@
-//! The main view's state and everything the user can do to it. Drawing is
-//! in the `ui_*` modules and key handling in `keys`; the rules for what the
-//! library shows live in `library`, and pane behavior in `pane`.
+//! The main view's state and everything the user can do to it.
+//!
+//! Drawing is in the `ui_*` modules and key handling in `keys`. The rules for
+//! what the library shows live in `library`, and pane behavior in `pane`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -54,14 +55,15 @@ const NOTE_SHOWN: Duration = Duration::from_secs(6);
 /// How long a picture takes to fade into the next.
 pub const FADE: Duration = Duration::from_millis(350);
 
-/// Player controls fade out after this long without pointer movement.
+/// How long the controls stay up without pointer movement.
 pub const CONTROLS_IDLE: Duration = Duration::from_millis(2500);
 
-/// How long the controls stay after the pointer last moved: CONTROLS_IDLE,
-/// or in a devtools build ROSIER_CONTROLS_IDLE_MS. The screenshot tests set
-/// it long, so a shot of the controls taken on a slow runner still finds
-/// them up, and have the pointer rest at once (a .rest file beside
-/// ROSIER_BUSY_FILE, see report_busy) for the shots without them.
+/// `CONTROLS_IDLE`, or in a devtools build ROSIER_CONTROLS_IDLE_MS.
+///
+/// The screenshot tests set it long, so a shot of the controls taken on a slow
+/// runner still finds them up. For the shots without them, they have the
+/// pointer rest at once with a .rest file beside ROSIER_BUSY_FILE (see
+/// `report_busy`).
 pub fn controls_idle() -> Duration {
     #[cfg(feature = "devtools")]
     {
@@ -77,8 +79,8 @@ pub fn controls_idle() -> Duration {
     CONTROLS_IDLE
 }
 
-/// For the screenshot tests (tests/screens): keeps ROSIER_BUSY_FILE
-/// saying "busy" or "idle", so a step can wait until rosier has settled.
+/// Keeps ROSIER_BUSY_FILE saying "busy" or "idle" for the screenshot tests
+/// (tests/screens), so a step can wait until rosier has settled.
 #[cfg(feature = "devtools")]
 pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
     let Some(path) = std::env::var_os("ROSIER_BUSY_FILE").map(PathBuf::from) else { return };
@@ -134,9 +136,12 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
     .detach();
 }
 
-/// Keep screenshot fixtures on their approved, plain library background.
-/// Historically the tiny ambient sprite bled neighbouring atlas tiles;
-/// devtools can still omit it with ROSIER_NO_BACKDROP.
+/// Whether the backdrop behind the library is left out, which
+/// ROSIER_NO_BACKDROP asks for in a devtools build.
+///
+/// The screenshot tests set it, because their approved pictures have a plain
+/// background. The tiny sprite the backdrop once was let neighbouring atlas
+/// tiles show in it.
 fn no_backdrop() -> bool {
     #[cfg(feature = "devtools")]
     {
@@ -177,7 +182,8 @@ pub(crate) enum Mark {
     Shift(PathBuf, crate::library::BookShift),
     /// The book view of a folder or book (None: one item at a time).
     Layout(PathBuf, Option<i64>),
-    /// A folder or book opened, and when (None: taken off the list).
+    /// A folder or book opened, and when in ms since 1970 (None: taken off the
+    /// list).
     Recent(PathBuf, Option<i64>),
     /// The folders added in private mode, forgotten as rosier quits.
     ForgetPrivate(Vec<PathBuf>),
@@ -201,7 +207,8 @@ pub struct Rosier {
     #[cfg(test)]
     pub(crate) test_scheme_button: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     pub(crate) db_path: PathBuf,
-    /// Stars, favorites and hidden files to save, in the order given.
+    /// What the user marked or set, for the one writer that saves it in the
+    /// order given (see `start_marks`).
     marks: async_channel::Sender<Mark>,
     /// The last save that failed, shown for a while over the viewer too.
     pub(crate) save_error: Option<String>,
@@ -212,10 +219,10 @@ pub struct Rosier {
     pub(crate) indexing: bool,
     /// Another rescan was asked for while one ran.
     pub(crate) rescan_again: bool,
-    /// A rescan wrote changes to the database but left the library as it
-    /// was, because the sources changed while it ran and another rescan
-    /// was queued: that one must rebuild the library even when it finds
-    /// nothing new on disk.
+    /// A rescan wrote changes to the database but left the library as it was.
+    ///
+    /// The sources changed while it ran and another rescan was queued. That one
+    /// must rebuild the library even when it finds nothing new on disk.
     index_stale: bool,
     /// The index as the library was last read from it. It differs from the
     /// database once another rosier has put in what it found.
@@ -254,22 +261,23 @@ pub struct Rosier {
     reading_shapes: bool,
     /// Shapes came in since the justified rows were packed.
     reflow: bool,
-    /// When the justified rows were last packed again for shapes, and
-    /// whether a packing is already waiting for its turn.
+    /// When the justified rows were last packed again for shapes.
+    /// `reflow_waiting` says whether a packing is already waiting for its turn.
     last_reflow: Option<Instant>,
     reflow_waiting: bool,
     /// The tile the last reflow kept in place.
     flow_anchor: Option<(usize, f32, f32)>,
     pub(crate) list: ListState,
     pub(crate) selected: Option<usize>,
-    /// Tile resize keeps this entry under the pointer: (entry, where in the
-    /// tile the pointer was as a fraction of its height, pointer y in the list).
+    /// The entry a tile resize keeps under the pointer: (entry, where in the
+    /// tile the pointer was as a fraction of its height, pointer y in the
+    /// list).
     pub(crate) resize_anchor: Option<(usize, f32, f32)>,
     /// Where the grid was scrolled, in pixels, for a rebuild that has no
     /// tile to keep in place (the one at the top went).
     pub(crate) scroll_keep: Option<f32>,
-    /// The sidebar's scroll position, kept while the viewer is open (the
-    /// sidebar is not drawn there and would start again at the top).
+    /// The sidebar's scroll position, kept while the viewer is open. The
+    /// sidebar is not drawn there and would start again at the top.
     pub(crate) sidebar_scroll: gpui::ScrollHandle,
     /// Dragging the grid's scrollbar: where on the thumb it was grabbed.
     pub(crate) scroll_drag: Option<f32>,
@@ -292,20 +300,21 @@ pub struct Rosier {
     pub(crate) sidebar_w: f32,
     /// The width drawn in the window's current size (`theme::sidebar_fit`).
     pub(crate) sidebar_shown: f32,
-    /// While the sidebar's edge is dragged: where the pointer went down and
-    /// the width then.
+    /// Where the pointer went down on the sidebar's edge and the width then,
+    /// while the edge is dragged.
     pub(crate) sidebar_drag: Option<(f32, f32)>,
-    /// While the edge is dragged: the width the pointer asks for, before
-    /// the limits (under SIDEBAR_CLOSE, letting go closes the sidebar).
+    /// The width the pointer asks for while the edge is dragged, before the
+    /// limits. Let go under `SIDEBAR_CLOSE`, the sidebar closes.
     pub(crate) sidebar_pull: f32,
     /// Sidebar folders whose subfolders are listed under them.
     pub(crate) open_folders: HashSet<PathBuf>,
     /// Library folders whose folders are not listed under them. They are
     /// open until closed, unlike the folders in them.
     pub(crate) closed_sources: HashSet<PathBuf>,
-    /// While the sidebar has the keys (Tab), the row they are on.
+    /// The row the sidebar's cursor is on while the sidebar has the keys (Tab).
     pub(crate) side_cursor: Option<Scope>,
-    /// The keys moved the sidebar's cursor: it scrolls into view.
+    /// Set when the keys moved the sidebar's cursor, so that it scrolls into
+    /// view.
     pub(crate) side_cursor_moved: bool,
     /// Dates taken are being read in the background.
     reading_taken: bool,
@@ -314,8 +323,8 @@ pub struct Rosier {
     pub(crate) fade: bool,
     /// The info panel (I) is open in every pane showing a picture.
     pub(crate) show_info: bool,
-    /// O: red over the clipped highlights of the picture on screen, blue
-    /// over its clipped shadows. Off each time rosier starts.
+    /// O shows red over the clipped highlights of the picture on screen and
+    /// blue over its clipped shadows. Off each time rosier starts.
     pub(crate) show_clipping: bool,
     counting_pages: bool,
     /// Books whose pages could not be counted, not tried again this run.
@@ -325,7 +334,8 @@ pub struct Rosier {
     /// Zooming or panning one pane does the same in the others showing a
     /// picture (Y, or the link in the toolbar), to compare them side by side.
     pub(crate) sync_view: bool,
-    /// What is set for one pane goes to all, and what they last shared.
+    /// What is set for one pane goes to all. `settings_shared` is what they
+    /// last shared.
     pub(crate) sync_settings: bool,
     pub(crate) settings_shared: Option<crate::prefs::PanePreferences>,
     /// Book pages are shown without their margins (the book menu).
@@ -335,9 +345,10 @@ pub struct Rosier {
     /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
     /// and the session is not written. Off at every start.
     pub(crate) private: bool,
-    /// The library list open when private mode came on: the session keeps
-    /// it, not a folder looked at in private mode, until the list is
-    /// changed with private mode off.
+    /// The library list open when private mode came on.
+    ///
+    /// The session keeps it, not a folder looked at in private mode, until the
+    /// list is changed with private mode off.
     public_scope: Option<Scope>,
     /// Split pane waiting for the user to pick something in the grid.
     pub(crate) picking_for: Option<usize>,
@@ -345,7 +356,7 @@ pub struct Rosier {
     pub(crate) thumbs: ThumbCache<Arc<RenderImage>>,
     /// The pages in the filmstrip of the book on screen.
     pub(crate) page_thumbs: page_thumbs::PageThumbs,
-    /// What the workers were last asked for. The log says each change once,
+    /// What the workers were last asked for, so the log says each change once
     /// and an unchanged frame hands them nothing.
     thumbs_asked: thumbcache::Ask,
     /// Which way the grid moves, for the thumbnails made ahead.
@@ -356,8 +367,8 @@ pub struct Rosier {
 
     /// Onboarding: add rosier to the app menu when done.
     pub(crate) register_app: bool,
-    /// Height of rosier's own title bar: 0 unless the desktop leaves window
-    /// decorations to the app (GNOME on Wayland).
+    /// Height of rosier's own title bar. It is 0 unless the desktop leaves
+    /// window decorations to the app (GNOME on Wayland).
     pub(crate) titlebar_h: f32,
     /// The language list in the sidebar is open.
     pub(crate) lang_menu: bool,
@@ -383,19 +394,21 @@ pub struct Rosier {
     /// Folders a drop added to the library in private mode, forgotten when
     /// rosier quits.
     private_sources: Vec<PathBuf>,
-    /// Pane under the pointer and when the pointer last moved; controls
-    /// and the cursor hide after CONTROLS_IDLE without movement.
+    /// The pane under the pointer. The controls and the cursor hide when
+    /// `pointer_moved_at` is `CONTROLS_IDLE` ago.
     pub(crate) hover_pane: Option<usize>,
     /// Touchpad scrolling not yet worth a whole wheel notch.
     pub(crate) wheel_rest: f32,
-    /// The magnifier, while the right button or X holds it up, and how much
-    /// larger it shows things.
+    /// The magnifier, while the right button or X holds it up. `loupe_zoom` is
+    /// how much larger it shows things.
     pub(crate) loupe: Option<crate::viewer::loupe::Loupe>,
     pub(crate) loupe_zoom: f32,
     window_was_active: bool,
-    /// Where the press that last closed a menu from outside went down.
-    /// A press on the menu's own button closes it that way first; its
-    /// click must not open it again.
+    /// Where the press that last closed a menu from outside went down, and the
+    /// menu's name.
+    ///
+    /// A press on the menu's own button closes it that way first, and its click
+    /// must not open it again.
     menu_closed_at: Option<(gpui::Point<gpui::Pixels>, &'static str)>,
     pub(crate) pointer_moved_at: Instant,
     /// Whether controls were drawn in the last frame (for the idle timer).
@@ -403,14 +416,14 @@ pub struct Rosier {
     /// Where the pointer is over the filmstrip (window x), for its
     /// magnification; None when it is elsewhere.
     pub(crate) strip_x: Option<f32>,
-    /// The pane whose bottom bar the pointer rests on: the bar stays up
-    /// while it does, as the top bar and the filmstrip do.
+    /// The pane whose bottom bar the pointer rests on. The bar stays up while
+    /// it does, as the top bar and the filmstrip do.
     pub(crate) bar_hover: Option<usize>,
-    /// How far the filmstrip has been scrolled past the current picture
-    /// (by resting on its ends), and for which position of which pane.
+    /// How far the filmstrip has been scrolled past the current picture (by
+    /// resting on its ends), as (pane, position, shift).
     pub(crate) strip_shift: (usize, usize, f32),
-    /// The end of the filmstrip the pointer rests on: -1 left, 1 right; and
-    /// since when, and the last frame it moved on.
+    /// The end of the filmstrip the pointer rests on (-1 left, 1 right, 0
+    /// none), since when, and the last frame it moved on.
     pub(crate) strip_edge: (i8, Instant, Instant),
     /// How many thumbnails the filmstrip last had room for.
     pub(crate) strip_slots: usize,
@@ -429,8 +442,8 @@ pub struct Rosier {
     /// The pane whose volume column is up over its speaker button (the
     /// pointer is over them).
     pub(crate) vol_open: Option<usize>,
-    /// The slider the left button went down on and is still held: it
-    /// follows the pointer anywhere in the window until let go.
+    /// The slider the left button went down on and still holds. It follows the
+    /// pointer anywhere in the window until let go.
     pub(crate) slider_held: Option<gpui::SharedString>,
     /// When a slider was last let go (see `DRAG_TAIL`).
     pub(crate) slider_let_go: Option<Instant>,
@@ -438,10 +451,11 @@ pub struct Rosier {
     pub(crate) star_hover: Option<u8>,
     /// The layout menu under the top bar's layout button is open.
     pub(crate) layout_open: bool,
-    /// The slideshow interval button held down (pane, -1 or 1): repeats.
+    /// The slideshow interval button held down (pane, -1 or 1, since when),
+    /// which repeats.
     pub(crate) interval_held: Option<(usize, i32, Instant)>,
     /// Whether the press of the interval's - or + held now (or last) has
-    /// repeated: its click then adds nothing more.
+    /// repeated. Its click then adds nothing more.
     pub(crate) interval_repeated: bool,
     /// Two panes side by side instead of stacked (stacked fits wide video better).
     pub(crate) split_side: bool,
@@ -455,30 +469,35 @@ pub struct Rosier {
     ambient_size: (u32, u32),
     /// The backdrop for `ambient_for` is being made.
     ambient_loading: bool,
-    /// `ambient_for`'s thumbnail was not cached yet: try again when it is.
+    /// Set when `ambient_for`'s thumbnail was not cached yet, to try again when
+    /// it is.
     ambient_missing: bool,
 
-    /// Tests: rescans wait, to see what happens before the library notices.
+    /// Set by tests to make rescans wait, to see what happens before the
+    /// library notices.
     #[cfg(test)]
     pub(crate) hold_rescans: bool,
-    /// Columns glide only when a test moves them. gpui draws again at once in
-    /// tests, so a slideshow would glide to the end of its column in one step.
+    /// Set by tests so that columns glide only when a test moves them. gpui
+    /// draws again at once in tests, so a slideshow would glide to the end of
+    /// its column in one step.
     #[cfg(test)]
     pub(crate) hold_glides: bool,
     /// The last session, waiting for the library to put the panes back.
     pub(crate) restore: Option<Session>,
-    /// The last session's files are all gone (checked in the background at
-    /// start, as stat can block on a drive that is unplugged or asleep).
+    /// The last session's files are all gone. This is checked in the background
+    /// at start, as stat can block on a drive that is unplugged or asleep.
     session_files_gone: bool,
-    /// A dropped file outside the library: opened once its folder is read.
+    /// A dropped file outside the library and the pane it goes to, opened once
+    /// its folder is read.
     open_when_found: Option<(PathBuf, usize)>,
-    /// The folders of files opened from outside the library, and their
-    /// files (without subfolders), to step through while rosier runs. They
-    /// are not the library's, and rosier does not list, watch or save them
+    /// The folders of files opened from outside the library, with their files
+    /// (without subfolders), to step through while rosier runs.
+    ///
+    /// They are not the library's, and rosier does not list, watch or save them
     /// (`library::with_visit`).
     pub(crate) looked: crate::library::Looked,
-    /// The panes taken away by a smaller split, by their place in it, to
-    /// come back when there are that many again. Forgotten on quit.
+    /// The panes taken away by a smaller split, by their place in it. They come
+    /// back when there are that many again, and are forgotten on quit.
     pub(super) set_aside: std::collections::BTreeMap<usize, split::SetAside>,
     /// The command line's picture, decoding since startup (see `Early`).
     pub(crate) early: Option<crate::viewer::Early>,
@@ -495,15 +514,17 @@ pub struct Rosier {
     pub(crate) dropped_places: HashMap<i64, f64>,
     /// Videos whose watch profile changed since the last save.
     pub(crate) heat_unsaved: HashSet<i64>,
-    /// The video tile under the pointer in the library, playing muted once
-    /// the pointer has rested on it: its entry, the player, the newest frame.
+    /// The tile under the pointer in the library once the pointer has rested on
+    /// it, a video playing muted or a book flipping through its pages.
     pub(crate) tile_play: Option<tile_play::TilePlay>,
-    /// The pointer has moved over the window since it opened. Until then a
-    /// tile it happens to rest on (the window opened under it) does not
-    /// play or flip: `hover_waiting` keeps that tile's size for when it does.
+    /// Whether the pointer has moved over the window since it opened.
+    ///
+    /// Until then a tile it happens to rest on (the window opened under it)
+    /// does not play or flip. `hover_waiting` keeps that tile's size for when
+    /// it does.
     pub(crate) pointer_moved: bool,
     hover_waiting: Option<(u32, u32)>,
-    /// The library tile under the pointer, if it is a video.
+    /// The library tile under the pointer, if it is a video or a book.
     pub(crate) tile_hovered: Option<usize>,
     /// Counts tile hovers, so a late start for a tile already left is dropped.
     tile_hover_seq: u64,
@@ -750,10 +771,11 @@ impl Rosier {
     }
 
     /// Shows the picture or book decoded since rosier started (see `Early`)
-    /// from the first frame on, alone in its list. The rest of its folder
-    /// comes with the library. Waiting for the database and the folder's list
-    /// first cost one or two frames. A book in the library waits for it all
-    /// the same, to open where it was left.
+    /// from the first frame on, alone in its list.
+    ///
+    /// The rest of its folder comes with the library. Waiting for the database
+    /// and the folder's list first cost one or two frames. A book in the
+    /// library waits for it all the same, to open where it was left.
     fn show_early(&mut self, cx: &mut Context<Self>) {
         let (Some(early), Some((file, _))) = (&self.early, &self.open_when_found) else { return };
         let Some(outside) = early.outside() else { return self.show_alone(&file.clone(), cx) };
@@ -778,8 +800,8 @@ impl Rosier {
         self.replace_library(|lib| lib.set_index(index), cx);
     }
 
-    /// The system turned light or dark: without a choice from the button,
-    /// rosier follows it; a choice from the button stays.
+    /// Draws again when the system turned light or dark. rosier follows it
+    /// unless the user chose one with the button.
     pub(crate) fn system_scheme_changed(&mut self, cx: &mut Context<Self>) {
         cx.notify();
     }
@@ -790,8 +812,8 @@ impl Rosier {
         if self.loaded && self.lib.sources.is_empty() { Screen::Onboarding } else { Screen::Browse }
     }
 
-    /// Five times a second: advance image slideshows and refresh video
-    /// position/volume for the controls.
+    /// Calls `tick` five times a second, to advance image slideshows and
+    /// refresh video position and volume for the controls.
     fn spawn_clock(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
@@ -938,7 +960,8 @@ impl Rosier {
         }
     }
 
-    /// What the screenshot tests are waiting for, if anything.
+    /// What rosier is still busy with, for the screenshot tests. None once it
+    /// has settled.
     #[cfg(feature = "devtools")]
     pub(crate) fn busy_reason(&self) -> Option<&'static str> {
         // A pane still showing the item before (until the new one's picture or
@@ -992,9 +1015,11 @@ impl Rosier {
         .find_map(|(on, why)| on.then_some(why))
     }
 
-    /// Leaving the player for the library (unless picture in picture plays
-    /// on): the videos pause, and where they are is saved, since the timer
-    /// saving it runs only while they show.
+    /// Pauses the videos and saves where they are, as the player is left for
+    /// the library.
+    ///
+    /// The timer that saves places runs only while the videos show. With
+    /// picture in picture open they play on.
     pub(crate) fn leave_player(&mut self) {
         self.note_video_places();
         self.save_watch();
@@ -1019,11 +1044,11 @@ impl Rosier {
         .detach();
     }
 
-    /// Files or folders dropped on the window, or on pane `pane`. A folder
-    /// is shown in the library (added first if it is new); a picture or
-    /// video plays, in `pane` or the focused one. One from outside the
-    /// library plays with its folder, which is only looked at (see
-    /// `visit`).
+    /// Takes files or folders dropped on the window, or on pane `pane`.
+    ///
+    /// A folder is shown in the library (added first if it is new). A picture,
+    /// video or book opens in `pane` or the focused one. One from outside the
+    /// library opens with its folder, which is only looked at (see `looked`).
     pub(crate) fn dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, cx: &mut Context<Self>) {
         // Sources and files are kept by their canonical path (/private/var
         // on macOS, \\?\C:\ on Windows), so dropped ones are looked up the
@@ -1085,24 +1110,29 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The folders `add` are added for good: outside private mode, or picked
-    /// with "Add folder". One that a private drop added is the library's now,
-    /// and so is one inside them.
+    /// Makes the folders `add` the library's for good.
+    ///
+    /// They were added outside private mode, or picked with "Add folder". One
+    /// that a private drop added is the library's now, and so is one inside
+    /// them.
     fn keep_sources(&mut self, add: &[PathBuf]) {
         let add: Vec<PathBuf> = add.iter().map(|p| crate::media::canonical_or_original(p)).collect();
         self.private_sources.retain(|d| !add.iter().any(|a| d.starts_with(a)));
     }
 
-    /// Whether the file at `path` is in a folder added in private mode. What
-    /// is made of it stays off the disk after the mode too, as the folder is
-    /// forgotten at the end.
+    /// Whether the file at `path` is in a folder added in private mode. What is
+    /// made of it stays off the disk after the mode too, as the folder is
+    /// forgotten on quit.
     pub(crate) fn in_private_source(&self, path: &std::path::Path) -> bool {
         self.private_sources.iter().any(|dir| path.starts_with(dir))
     }
 
-    /// Forgets the folders a drop added in private mode (see `dropped`).
-    /// Run as rosier quits, by the writer of the marks: a bookmark made just
-    /// before is kept by path, and saved after the folder went it stayed.
+    /// Forgets the folders a drop added in private mode (see `dropped`), as
+    /// rosier quits.
+    ///
+    /// The writer of the marks does it, after the marks given before. A
+    /// bookmark made just before is kept by path, and stayed when it was saved
+    /// after the folder went.
     pub(crate) fn forget_private_sources(&mut self) {
         let dirs = std::mem::take(&mut self.private_sources);
         if !dirs.is_empty() {
@@ -1183,8 +1213,10 @@ impl Rosier {
     }
 
     /// Whether pane `ix` shows its current item, so stars and favorites given
-    /// there go to what is seen: a column in vertical scroll draws its pages
-    /// as they come; otherwise the item's own picture must have arrived.
+    /// there go to what is seen.
+    ///
+    /// A column in vertical scroll draws its pages as they come. Otherwise the
+    /// item's own picture must have arrived.
     pub(crate) fn mark_ready(&self, ix: usize) -> bool {
         self.strip_at(ix).is_some() || self.panes.get(ix).is_some_and(|p| p.on_screen())
     }
@@ -1200,11 +1232,13 @@ impl Rosier {
 
     // ---- Split view ------------------------------------------------------
 
-    /// Rebuilds pane `ix`'s list after the library changed: from its source,
-    /// or for a list opened from the library the files of `kept` still
-    /// there. The pane stays on `current`; when that is gone, on `next`, the
-    /// first file after it that is still there, or on what took its place.
-    /// Returns whether the pane now shows another file.
+    /// Rebuilds pane `ix`'s list after the library changed. Returns whether the
+    /// pane now shows another file.
+    ///
+    /// The list comes from its source, or for a list opened from the library
+    /// from the files of `kept` still there. The pane stays on `current`. When
+    /// that is gone it goes to `next`, the first file after it that is still
+    /// there, or to what took its place.
     fn refresh_pane_items(
         &mut self,
         ix: usize,
@@ -1230,10 +1264,11 @@ impl Rosier {
         self.play(ix, i, false, cx);
     }
 
-    /// Plays entry `i`, a file given from outside (the command line, or
-    /// dropped on the window), in pane `ix` with the rest of its folder:
-    /// what the library happens to list has nothing to do with it, and
-    /// right after start the library lists the file alone.
+    /// Plays entry `i`, a file given from outside (the command line, or dropped
+    /// on the window), in pane `ix` with the rest of its folder.
+    ///
+    /// What the library happens to list has nothing to do with it, and right
+    /// after start the library lists the file alone.
     fn play_file(&mut self, ix: usize, i: usize, cx: &mut Context<Self>) {
         self.play(ix, i, true, cx);
     }
@@ -1303,7 +1338,7 @@ impl Rosier {
         self.play_in_pane(ix, i, cx);
     }
 
-    /// I: opens or closes the info panel in every pane.
+    /// Opens or closes the info panel in every pane (I).
     pub(crate) fn toggle_info(&mut self, cx: &mut Context<Self>) {
         self.show_info = !self.show_info;
         if self.show_info {
@@ -1314,7 +1349,7 @@ impl Rosier {
         cx.notify();
     }
 
-    /// O: shows or hides the clipping overlay in every pane.
+    /// Shows or hides the clipping overlay in every pane (O).
     pub(crate) fn toggle_clipping(&mut self, cx: &mut Context<Self>) {
         self.show_clipping = !self.show_clipping;
         // Off, the overlays go: each is as large as the picture.
@@ -1330,10 +1365,11 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Works out, in the background, what the info panel's histogram and
-    /// the clipping overlay need for each pane's picture, once for each
-    /// picture, while either is on. Videos are left out, and so are the
-    /// columns of vertical scroll, which are not one picture.
+    /// Works out in the background what the info panel's histogram and the
+    /// clipping overlay need, while either is on.
+    ///
+    /// Each pane's picture is worked out once. Videos are left out, and so are
+    /// the columns of vertical scroll, which are not one picture.
     pub(crate) fn refresh_tones(&mut self, cx: &mut Context<Self>) {
         if !self.show_info && !self.show_clipping {
             return;
@@ -1412,7 +1448,9 @@ impl Rosier {
         }
     }
 
-    /// Reads the Exif lines for what pane `ix` shows, in the background.
+    /// Reads what the info panel says about the item pane `ix` shows, in the
+    /// background: a picture's Exif lines and prompt, or a book's
+    /// ComicInfo.xml.
     pub(crate) fn read_info(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(i) = self.panes.get(ix).and_then(|p| p.current()) else { return };
         if self.panes[ix].info.as_ref().is_some_and(|(at, _)| *at == i) {
@@ -1453,8 +1491,9 @@ impl Rosier {
         .detach();
     }
 
-    /// Calls `show_waiting_frame` once the drawing under way is done. Both
-    /// windows that draw panes ask for it: the main one, and PiP while the
+    /// Calls `show_waiting_frame` once the drawing under way is done.
+    ///
+    /// Both windows that draw panes ask for it: the main one, and PiP while the
     /// main one shows the library.
     pub(crate) fn show_waiting_frame_later(rosier: gpui::WeakEntity<Rosier>, generation: u64, cx: &mut gpui::App) {
         cx.defer(move |cx| {
@@ -1462,8 +1501,8 @@ impl Rosier {
         });
     }
 
-    /// Puts the video frame that waited for pane `ix`'s last one to be
-    /// drawn on screen, if the pane still shows the same item.
+    /// Puts on screen the video frame that waited for the last one to be drawn,
+    /// if a pane still shows `generation`'s item.
     pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Self>) {
         let Some(ix) = self.pane_of(generation) else { return };
         let pane = &mut self.panes[ix];
@@ -1481,7 +1520,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// A message from pane `ix`'s video. Returns whether to keep listening.
+    /// Handles a message from pane `ix`'s video. Returns whether to keep
+    /// listening.
     pub(crate) fn on_video(&mut self, ix: usize, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
         // The pane may have moved (1 pane kept from a split): found by generation.
         let ix = self.pane_of(generation).unwrap_or(ix);
@@ -1593,9 +1633,10 @@ impl Rosier {
         self.panes.len()
     }
 
-    /// Focuses pane `i`, or the last pane when `i` is past them: a click or
-    /// a wheel turn on a pane just removed reaches its old listener (gpui
-    /// sends mouse events to the frame before).
+    /// Focuses pane `i`, or the last pane when `i` is past them.
+    ///
+    /// A click or a wheel turn on a pane just removed reaches its old listener,
+    /// as gpui sends mouse events to the frame before.
     pub(crate) fn set_focus(&mut self, i: usize) {
         self.focused = i.min(self.panes.len().saturating_sub(1));
         let focused = self.focused;
@@ -1628,8 +1669,8 @@ impl Rosier {
         }
     }
 
-    /// Opens (or closes) picture in picture: the split view in a small,
-    /// chrome-less window kept above others.
+    /// Opens picture in picture (the split view in a small, chrome-less window
+    /// kept above others), or closes it.
     pub(crate) fn toggle_pip(&mut self, cx: &mut Context<Self>) {
         if self.pip_opening {
             return;
@@ -1670,8 +1711,8 @@ impl Rosier {
         });
     }
 
-    /// From PiP: bring the main window forward on the library, ready to
-    /// send a file to the focused PiP pane.
+    /// Brings the main window forward on the library, ready to send a file to
+    /// the focused PiP pane.
     pub(crate) fn show_library_for_pip(&mut self, cx: &mut Context<Self>) {
         self.screen = self.library_screen();
         self.bar_hover = None;
@@ -1697,8 +1738,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// "Follow the system": forgets the chosen language and uses the
-    /// system's, now and from then on.
+    /// Forgets the chosen language and uses the system's, now and at the next
+    /// starts.
     pub(crate) fn follow_system_language(&mut self, cx: &mut Context<Self>) {
         i18n::set(i18n::system_language());
         self.lang_menu = false;
@@ -1740,7 +1781,7 @@ impl Rosier {
         self.show_panes(cx);
     }
 
-    /// The player comes up, with every pane going on where it was.
+    /// Brings the player up, with every pane going on where it was.
     fn show_panes(&mut self, cx: &mut Context<Self>) {
         self.count_slides_anew();
         self.screen = Screen::Split;
@@ -1749,8 +1790,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The panes are about to show again: the time they were out of sight in
-    /// the library does not count for a slideshow.
+    /// Starts the slideshow count anew as the panes are about to show again.
+    /// The time they were out of sight in the library does not count.
     fn count_slides_anew(&mut self) {
         if self.screen != Screen::Split && self.pip.is_none() {
             for p in &mut self.panes {
@@ -1760,9 +1801,9 @@ impl Rosier {
     }
 }
 
-/// The window closed before the app quit (from the system, as on Windows):
-/// where the videos are is given to the writer here, which the quit then
-/// waits for.
+/// Saves what is not saved yet when the window closes before the app quits, as
+/// the system does it on Windows. The writer is given it here, and the quit
+/// then waits for the writer.
 impl Drop for Rosier {
     fn drop(&mut self) {
         self.save_video_places();
@@ -1772,9 +1813,10 @@ impl Drop for Rosier {
 }
 
 impl Rosier {
-    /// Tells the system what the window is called, for the task bar and for
-    /// the title bar some desktops draw: the file shown, but in private mode
-    /// rosier only.
+    /// Tells the system what the window is called, for the task bar and for the
+    /// title bar some desktops draw.
+    ///
+    /// It is the file shown, but in private mode only rosier.
     fn name_window(&mut self, window: &mut Window) {
         let app = i18n::t("app.title");
         let name = match self.title().filter(|_| !self.private) {

@@ -78,8 +78,8 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
     assert_eq!(h.wait_for(|r| r.lib.find(&path).and_then(|i| r.lib.duration(i))), Some(5.0));
 }
 
-/// Counted once and kept: each start does not open every book again, which
-/// kept their drives from being ejected.
+/// A book's pages are counted once and the count is kept. Each start opened
+/// every book again otherwise, which kept their drives from being ejected.
 #[gpui::test]
 fn a_book_page_count_is_kept_in_the_library(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -205,8 +205,8 @@ fn shift_b_past_wide_pages_moves_the_next_pair_in_both_panes(cx: &mut TestAppCon
     assert_eq!(h.read(|r| (r.panes[1].page, r.book_view(1).map(|v| v.0.len()))), (3, Some(1)), "pane 1: 3 alone");
 }
 
-/// D right after a jump, while the spread before still shows, marks
-/// nothing: the pages jumped to have not been seen.
+/// D right after a jump, while the spread before still shows, marks nothing, as
+/// the pages jumped to have not been seen.
 #[gpui::test]
 fn d_marks_no_page_before_it_shows(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -233,8 +233,8 @@ fn d_marks_no_page_before_it_shows(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.lib.bookmarks.get(&path).is_some_and(|m| !m.is_empty())));
 }
 
-/// D bookmarks the page on screen; the list goes back to it and takes it
-/// away, and the bookmark is kept in the database.
+/// D bookmarks the page on screen. The list goes back to it and takes it away,
+/// and the bookmark is kept in the database.
 #[gpui::test]
 fn d_bookmarks_a_page_and_the_list_goes_back_to_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -302,8 +302,8 @@ fn a_broken_page_leaves_the_other_page_of_its_spread(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].error.is_none()), "page 3 shows");
 }
 
-/// A book open while the library changes around it keeps reading the same
-/// book: its entry is looked up again.
+/// A book open while the library changes around it keeps reading the same book,
+/// because its entry is looked up again.
 #[gpui::test]
 fn an_open_book_follows_its_file_when_the_library_changes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -406,9 +406,10 @@ fn a_book_taken_off_continue_watching_stays_off_until_a_page_turns(cx: &mut Test
     assert_eq!(h.read(|r| r.lib.continue_entries()), vec![a], "a turned page brings it back");
 }
 
-/// A book opens where reading stopped, saved for the next start; from the
-/// cover or read to its end, it opens at the cover. Turning pages in it,
-/// Home too, is never taken back to that page.
+/// A book opens where reading stopped, saved for the next start. From the cover
+/// or read to its end, it opens at the cover.
+///
+/// Turning pages in it, Home too, is never taken back to that page.
 #[gpui::test]
 fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
     let (mut h, a, b) = two_comics(cx);
@@ -449,8 +450,8 @@ fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.lib.continue_entries().is_empty()));
 }
 
-/// A file added in front of an open book moves the book along the library;
-/// Home in it still goes to the cover, and the page kept is not put back.
+/// A file added in front of an open book moves the book along the library. Home
+/// in it still goes to the cover, and the page kept is not put back.
 #[gpui::test]
 fn home_in_a_book_moved_by_a_rescan_stays_at_the_cover(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -477,7 +478,8 @@ fn home_in_a_book_moved_by_a_rescan_stays_at_the_cover(cx: &mut TestAppContext) 
     assert_eq!(h.read(|r| r.lib.resume_page(moved)), None, "and the cover is what is kept");
 }
 
-/// End and at once on past the book, before a tick: it was read through.
+/// End and at once on past the book, before a tick, counts as reading it
+/// through.
 #[gpui::test]
 fn a_book_left_at_once_from_its_end_counts_as_read(cx: &mut TestAppContext) {
     let (mut h, a, _) = two_comics(cx);
@@ -509,9 +511,11 @@ fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut Tes
     assert_eq!(h.read(|r| r.panes[0].page), 5);
 }
 
-/// Volume 2 listed before volume 1 (larger, sorted by size): going on from
-/// 1 to 2 is not a step round the list, so no "back to the first" note, and
-/// a slideshow playing in order does not stop there.
+/// Going on from volume 1 to 2 is not a step round the list when volume 2 is
+/// listed first (larger, sorted by size).
+///
+/// There is no "back to the first" note, and a slideshow playing in order does
+/// not stop there.
 #[gpui::test]
 fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -559,9 +563,9 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     assert!(on(&mut h, v2), "the slideshow stopped at vol1's end");
 }
 
-/// "Split wide pages" shows a wide page as its two halves, the right one
-/// first in a book read right to left; a bookmark and the page reading
-/// stopped at keep to the book's own pages either way.
+/// "Split wide pages" shows a wide page as its two halves, the right one first
+/// in a book read right to left. A bookmark and the page reading stopped at
+/// keep to the book's own pages either way.
 #[gpui::test]
 fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -597,8 +601,8 @@ fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
     assert!(!h.read(|r| r.session().split_wide));
 }
 
-/// A wide last page split in two: on its first half the book is not read
-/// through yet, so it opens there again; on its second half it is.
+/// On the first half of a wide last page split in two the book is not read
+/// through yet, so it opens there again. On its second half it is.
 #[gpui::test]
 fn the_first_half_of_a_wide_last_page_keeps_the_place(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -665,8 +669,8 @@ fn crop_margins_shows_pages_without_their_border(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].zoom) > 7.0);
 }
 
-/// Past the last page of a book, the next volume of its folder by name,
-/// whatever order the list is in; past the first page, the one before.
+/// Past the last page of a book comes the next volume of its folder by name,
+/// whatever order the list is in. Past the first page comes the one before.
 #[gpui::test]
 fn the_end_of_a_book_goes_on_to_the_next_volume(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -821,8 +825,8 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
 }
 
 /// Ctrl + plus and minus (and Ctrl + wheel) make a column of pages wider or
-/// narrower, no wider than the pane, for as long as the book is open; the
-/// page in the middle stays there.
+/// narrower, no wider than the pane, for as long as the book is open. The page
+/// in the middle stays there.
 #[gpui::test]
 fn ctrl_plus_makes_a_column_of_pages_wider(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -1046,8 +1050,9 @@ fn a_pinch_zooms_the_picture_the_column_and_the_tiles(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.strip_scale(0)) < narrow);
 }
 
-/// A file new to the library before the book moved the book's number, and
-/// the column went back to its usual width.
+/// A rescan keeps the width of a book's column. A file new to the library
+/// before the book moved the book's number, and the column went back to its
+/// usual width.
 #[gpui::test]
 fn a_rescan_keeps_the_width_of_a_books_column(cx: &mut TestAppContext) {
     let dir = TempDir::new("column-width");
@@ -1068,9 +1073,9 @@ fn a_rescan_keeps_the_width_of_a_books_column(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.strip_scale(0)), width);
 }
 
-/// One book in two panes on different pages: each tick both noted theirs,
-/// so the place changed back and forth for good. The pane turned last says
-/// where reading goes on.
+/// One book in two panes on different pages is left at the page of the pane
+/// turned last. Each tick both noted theirs, so the place changed back and
+/// forth for good.
 #[gpui::test]
 fn one_book_in_two_panes_is_left_at_the_page_turned_last(cx: &mut TestAppContext) {
     let dir = TempDir::new("one-book-twice");
@@ -1095,8 +1100,9 @@ fn one_book_in_two_panes_is_left_at_the_page_turned_last(cx: &mut TestAppContext
     assert_eq!(page(&mut h), Some(1.0));
 }
 
-/// Pages that cannot be read were decoded again at every scroll, and a
-/// column of nothing else stayed black without a word.
+/// A column tries a page that cannot be read once, and says so when all are
+/// broken. They were decoded again at every scroll, and a column of nothing
+/// else stayed black without a word.
 #[gpui::test]
 fn a_column_tries_a_broken_page_once_and_says_when_all_are(cx: &mut TestAppContext) {
     let dir = TempDir::new("broken-column");
@@ -1123,8 +1129,8 @@ fn a_column_tries_a_broken_page_once_and_says_when_all_are(cx: &mut TestAppConte
     assert!(!h.update(|r, _| r.pane_layers(0, 800.0, 600.0).1), "the reason shows in place of the column");
 }
 
-/// Back at pages known to be broken, the column says so again: the error
-/// went when a page in between was read, and nothing set it anew.
+/// Back at pages known to be broken, the column says so again. The error went
+/// when a page in between was read, and nothing set it anew.
 #[gpui::test]
 fn a_column_says_again_that_its_pages_are_broken(cx: &mut TestAppContext) {
     let dir = TempDir::new("broken-end");
@@ -1461,8 +1467,8 @@ fn a_book_waits_only_for_the_sizes_it_shows_first(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.sizes_to_open(0, i)), 2, "a pair first");
 }
 
-/// A folder read as a book (two pages side by side) goes on that way into
-/// the next folder: the pane keeps its book view as it steps across.
+/// A folder read as a book (two pages side by side) goes on that way into the
+/// next folder, as the pane keeps its book view when it steps across.
 #[gpui::test]
 fn book_view_carries_on_into_the_next_folder(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -1487,8 +1493,8 @@ fn book_view_carries_on_into_the_next_folder(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].layout), Some(spread), "still two pages side by side");
 }
 
-/// Two pages side by side in a folder pair only pictures: a book among
-/// them stands alone, and turning the pages reaches it.
+/// Two pages side by side in a folder pair only pictures. A book among them
+/// stands alone, and turning the pages reaches it.
 #[gpui::test]
 fn two_pages_in_a_folder_leave_a_book_among_them_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -1611,9 +1617,10 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
     assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
 }
 
-/// A book tile flipping under the pointer stops once it scrolls out of
-/// sight: no pointer-leave reaches a tile that is not drawn, and it went on
-/// flipping, and holding its pages, while the grid showed other tiles.
+/// A book tile flipping under the pointer stops once it scrolls out of sight.
+///
+/// No pointer-leave reaches a tile that is not drawn, and it went on flipping,
+/// and holding its pages, while the grid showed other tiles.
 #[gpui::test]
 fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
     let dir = TempDir::new("flip-scroll");
@@ -1930,11 +1937,12 @@ fn regression_vertical_scroll_keeps_ready_image_uploaded(cx: &mut TestAppContext
     crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert!(!v.contains(&id), "ready image is still owned"));
 }
 
-/// Shuffle (R) in a folder read as pages (two side by side in vertical
-/// scroll here) keeps the pages: the pictures go in a random order made
-/// once, the one on screen first, and pair and follow each other in it.
-/// The next R (round and round) puts them back in the list's order. Shuffle used
-/// to show one picture at a time instead, the column's picture stretched
+/// Shuffle (R) in a folder read as pages (two side by side in vertical scroll
+/// here) keeps the pages. The pictures go in a random order made once, the one
+/// on screen first, and pair and follow each other in it.
+///
+/// The next R (round and round) puts them back in the list's order. Shuffle
+/// used to show one picture at a time instead, the column's picture stretched
 /// over the pane at the column's resolution.
 #[gpui::test]
 fn shuffle_in_vertical_scroll_keeps_the_pages_in_a_random_order(cx: &mut TestAppContext) {

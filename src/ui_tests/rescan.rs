@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// The picture on screen written over by another under the same name: the
-/// pane shows the new one after the rescan, not the one decoded before.
+/// When the picture on screen is written over by another under the same name,
+/// the pane shows the new one after the rescan, not the one decoded before.
 #[gpui::test]
 fn a_picture_written_over_while_it_shows_is_shown_again(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -20,8 +20,8 @@ fn a_picture_written_over_while_it_shows_is_shown_again(cx: &mut TestAppContext)
     assert_eq!(h.read(|r| r.panes[0].current()), h.read(|r| r.lib.find(&path)), "the same file");
 }
 
-/// A file in the grid written over by another under the same name: its tile
-/// gets the new file's thumbnail after the rescan, not an empty tile.
+/// When a file in the grid is written over by another under the same name, its
+/// tile gets the new file's thumbnail after the rescan, not an empty tile.
 #[gpui::test]
 fn a_tile_written_over_gets_the_new_thumbnail(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -86,9 +86,9 @@ fn the_library_opens_when_the_viewers_folder_is_gone(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.screen == Screen::Onboarding).then_some(())).is_some(), "back in the library");
 }
 
-/// A rescan finishing while the grid is scrolled down (Page Down through
-/// a folder still being read) leaves the view where it was; it used to
-/// jump back to the top.
+/// A rescan finishing while the grid is scrolled down (Page Down through a
+/// folder still being read) leaves the view where it was. It used to jump back
+/// to the top.
 #[gpui::test]
 fn a_rescan_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
     let dir = TempDir::new("rescan-scroll");
@@ -107,9 +107,10 @@ fn a_rescan_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.scroll_top()), before);
 }
 
-/// A rescan that moves the files leaves each prompt with its own picture:
-/// the panel kept its details by place in the library, and the picture
-/// that came to that place showed (and copied) another one's prompt.
+/// A rescan that moves the files leaves each prompt with its own picture.
+///
+/// The panel kept its details by place in the library, and the picture that
+/// came to that place showed (and copied) another one's prompt.
 #[gpui::test]
 fn prompts_stay_with_their_pictures_across_a_rescan(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -149,9 +150,9 @@ fn prompts_stay_with_their_pictures_across_a_rescan(cx: &mut TestAppContext) {
     assert_eq!(prompt(&mut h), Some(("b.png".into(), "a bird".into())));
 }
 
-/// The folder the grid shows was renamed outside: the grid said "Nothing
-/// here matches", and so it did after a restart. The nearest folder still
-/// there shows instead.
+/// When the folder the grid shows was renamed outside, the nearest folder still
+/// there shows instead. The grid said "Nothing here matches", and so it did
+/// after a restart.
 #[gpui::test]
 fn the_grid_leaves_a_folder_that_is_gone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -173,8 +174,8 @@ fn the_grid_leaves_a_folder_that_is_gone(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.shown.len()), 3);
 }
 
-/// The file shown is deleted with one before it: the next one shows, not the
-/// one after that. In a pane on screen and in one that is away.
+/// When the file shown is deleted with one before it, the next one shows, not
+/// the one after that. It does so in a pane on screen and in one that is away.
 #[gpui::test]
 fn the_next_file_takes_the_place_of_one_deleted_with_others(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -206,7 +207,7 @@ fn the_next_file_takes_the_place_of_one_deleted_with_others(cx: &mut TestAppCont
     assert_eq!((&*on[0].0, &*on[1].0), ("img_5.jpg", "img_5.jpg"));
 }
 
-/// A pane whose last file went shows none: the place it had in the list
+/// A pane whose last file went shows none, as the place it had in the list
 /// before is another file's by then.
 #[gpui::test]
 fn a_pane_emptied_by_a_rescan_shows_no_file(cx: &mut TestAppContext) {
@@ -289,9 +290,9 @@ fn regression_a_length_read_from_a_file_since_replaced_is_not_kept(cx: &mut Test
     });
 }
 
-/// A rescan asked for while one runs (the file watcher does this) used to
-/// find the database already up to date and leave the new file out of the
-/// library until something else changed.
+/// A rescan asked for while one runs (the file watcher does this) still shows
+/// the new file. It used to find the database already up to date and leave the
+/// file out of the library until something else changed.
 #[gpui::test]
 fn a_rescan_queued_behind_another_still_shows_the_new_file(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -524,8 +525,8 @@ fn a_rescan_keeps_the_full_size_picture(cx: &mut TestAppContext) {
     assert_eq!(full(&mut h), Some((moved, pixels)), "the one there is kept");
 }
 
-/// The last file of a pane goes while its full-size picture is decoded: the
-/// empty pane does not wait for it for good.
+/// When the last file of a pane goes while its full-size picture is decoded,
+/// the empty pane does not wait for it for good.
 #[gpui::test]
 fn a_pane_emptied_during_a_full_size_decode_is_done(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -615,11 +616,12 @@ fn regression_a_rescan_keeps_a_shuffled_lists_order(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), Some(order), "shuffle off goes back to the list");
 }
 
-/// The same for a pane that goes through its folder (a file opened from
-/// the file manager): a rescan made its random order again in the
-/// folder's order, the next pages no longer the ones shown before. A file
-/// new to the folder joins at the end, and shuffle off brings it in its
-/// place.
+/// A rescan keeps the random order of a pane that goes through its folder (a
+/// file opened from the file manager).
+///
+/// It made the random order again in the folder's order, the next pages no
+/// longer the ones shown before. A file new to the folder joins at the end, and
+/// shuffle off brings it in its place.
 #[gpui::test]
 fn a_rescan_keeps_a_shuffled_folders_order(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -690,8 +692,8 @@ fn a_rescan_moves_a_long_list_without_searching_for_each_file(cx: &mut TestAppCo
     assert!(compared < 500, "{compared} paths compared for 2000 files");
 }
 
-/// Tiles resized around the pointer just as a rescan takes away a file
-/// before them: the tile under the pointer is still the one kept in place.
+/// When tiles are resized around the pointer just as a rescan takes away a file
+/// before them, the tile under the pointer is still the one kept in place.
 #[gpui::test]
 fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -738,8 +740,8 @@ fn a_file_another_rosier_found_first_shows(cx: &mut TestAppContext) {
     assert!(shown.is_some(), "the file the other one found is missing here");
 }
 
-/// Two folders, one of which cannot be saved to the database. The other's
-/// new file shows, with the error, instead of staying in the database alone.
+/// When one of two folders cannot be saved to the database, the other's new
+/// file shows, with the error, instead of staying in the database alone.
 #[gpui::test]
 fn a_rescan_that_fails_on_one_folder_shows_what_the_others_have(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -765,8 +767,8 @@ fn a_rescan_that_fails_on_one_folder_shows_what_the_others_have(cx: &mut TestApp
     assert!(note.contains("disk full"), "and the error: {note:?}");
 }
 
-/// A library indexed before the nanoseconds of a file's time were kept. The
-/// first scan reads them, and the list on screen has them too.
+/// The first scan of a library indexed before the nanoseconds of a file's time
+/// were kept reads them, and the list on screen has them too.
 #[gpui::test]
 fn a_rescan_brings_the_nanoseconds_of_an_older_library(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -805,7 +807,8 @@ fn a_click_as_a_rescan_lands_opens_the_file_clicked(cx: &mut TestAppContext) {
     assert_eq!(opened, Some(clicked));
 }
 
-/// The same on the filmstrip.
+/// A click on the filmstrip as a rescan takes away a file listed before it
+/// shows the file that was clicked.
 #[gpui::test]
 fn a_filmstrip_click_as_a_rescan_lands_shows_the_file_clicked(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -831,7 +834,7 @@ fn a_filmstrip_click_as_a_rescan_lands_shows_the_file_clicked(cx: &mut TestAppCo
 }
 
 /// A drive not plugged in at start and plugged in while the library is on
-/// screen is read: its files show without opening anything.
+/// screen is read. Its files show without opening anything.
 #[gpui::test]
 fn regression_a_drive_plugged_in_while_browsing_is_read(cx: &mut TestAppContext) {
     let h = Harness::open(cx, true);
@@ -853,10 +856,12 @@ fn regression_a_drive_plugged_in_while_browsing_is_read(cx: &mut TestAppContext)
     assert_eq!(h.read(|r| r.lib.entries.len()), 11, "the drive's files show");
 }
 
-/// A drive taken out of its fixed mount point leaves the empty folder.
-/// rosier does not read it, so the drive's files stay in the library (with
-/// their stars and places) and are not taken for gone, and the folder
-/// shows as missing. Watching afresh, for another source, keeps it so.
+/// A drive taken out of its fixed mount point leaves the empty folder, which
+/// rosier does not read.
+///
+/// The drive's files thus stay in the library (with their stars and places) and
+/// are not taken for gone, and the folder shows as missing. Watching afresh,
+/// for another source, keeps it so.
 #[gpui::test]
 fn regression_an_empty_mount_point_is_not_read(cx: &mut TestAppContext) {
     use crate::library::SourceIssue;
@@ -924,8 +929,8 @@ fn regression_a_drive_plugged_in_again_is_read(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.lib.find(&src.join("trip/new.jpg"))).is_some(), "the new file shows");
 }
 
-/// A scan that ends while another is queued (files still being copied in)
-/// shows what it found: a library that keeps changing still updates.
+/// A scan that ends while another is queued (files still being copied in) shows
+/// what it found, so a library that keeps changing still updates.
 #[gpui::test]
 fn regression_a_scan_with_another_queued_still_shows_its_files(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

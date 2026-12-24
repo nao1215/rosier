@@ -14,14 +14,15 @@ pub const KEPT: usize = 200;
 pub struct Recent {
     /// Newest first, each with when it was opened (milliseconds since 1970).
     opened: Vec<(PathBuf, i64)>,
-    /// Those taken off, and when: a database read from before does not bring
-    /// them back.
+    /// Those taken off, and when, so that a database read from before does not
+    /// bring them back.
     dropped: HashMap<PathBuf, i64>,
 }
 
 impl Recent {
-    /// `path` was opened at `at`. None when it is the newest already, as on
-    /// every page turned in a book. Otherwise the time to save it with.
+    /// Takes note that `path` was opened at `at`, and gives the time to save it
+    /// with. None when it is the newest already, as on every page turned in a
+    /// book.
     pub fn open(&mut self, path: &Path, at: i64) -> Option<i64> {
         let newest = self.opened.first();
         if newest.is_some_and(|(p, _)| p == path) {
@@ -36,7 +37,7 @@ impl Recent {
         Some(at)
     }
 
-    /// Takes `path` off.
+    /// Takes `path` off, at the time `at`.
     pub fn forget(&mut self, path: &Path, at: i64) {
         let last = self.opened.iter().find(|(p, _)| p == path).map_or(at, |(_, last)| at.max(*last));
         self.opened.retain(|(p, _)| p != path);
@@ -81,8 +82,8 @@ impl Recent {
     }
 }
 
-/// What a file renamed from `from` to `to` renames here: the file (a book is
-/// kept by its own path) and, when that is what changed, its folder.
+/// What a file renamed from `from` to `to` renames here. That is the file (a
+/// book is kept by its own path) and, when that is what changed, its folder.
 pub fn renamed<'a>(from: &'a Path, to: &'a Path) -> impl Iterator<Item = (&'a Path, &'a Path)> {
     let folder = from.parent().zip(to.parent()).filter(|(a, b)| a != b);
     std::iter::once((from, to)).chain(folder)

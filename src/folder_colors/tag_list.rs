@@ -1,11 +1,12 @@
-//! Finder's tags as a folder holds them: a list of strings such as
-//! "Red\n6", the tag's name and, after the line break, its color number.
-//! The color of the last one is also the folder's label, three bits of its
-//! Finder info.
+//! Finder's tags as a folder holds them.
+//!
+//! They are a list of strings such as "Red\n6", the tag's name and, after the
+//! line break, its color number. The color of the last one is also the folder's
+//! label, three bits of its Finder info.
 
 use super::{Change, Color};
 
-/// The color of one tag; none for a tag without a color.
+/// The color of one tag. None for a tag without a color.
 fn color_of(tag: &str) -> Option<Color> {
     let (_, number) = tag.rsplit_once('\n')?;
     Color::numbered(number.parse().ok()?)

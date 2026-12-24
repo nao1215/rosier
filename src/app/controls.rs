@@ -1,5 +1,5 @@
-//! The controls over the panes: when they show, what is held or rested on in
-//! them, and what they set.
+//! The controls over the panes. This says when they show, what is held or
+//! rested on in them, and what they set.
 
 use std::time::{Duration, Instant};
 
@@ -14,9 +14,11 @@ use crate::render_images::{drop_images, to_render_image};
 const DRAG_TAIL: Duration = Duration::from_millis(150);
 
 impl Rosier {
-    /// The pointer is at `f` (0 to 1) over pane `ix`'s seek bar, or left it
-    /// (None). Grabs the frame there in the background, one at a time; the
-    /// latest spot is fetched once the one in flight is done.
+    /// Takes note that the pointer is at `f` (0 to 1) over pane `ix`'s seek
+    /// bar, or left it (None).
+    ///
+    /// Grabs the frame there in the background, one at a time. The latest spot
+    /// is fetched once the one in flight is done.
     pub(crate) fn hover_seek(&mut self, ix: usize, f: Option<f32>, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         p.seek_hover = f;
@@ -87,15 +89,15 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The speaker button or M: mutes pane `ix`, or lets it be heard again.
+    /// Mutes pane `ix`, or lets it be heard again (the speaker button or M).
     pub(crate) fn toggle_mute(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         p.toggle_mute();
         cx.notify();
     }
 
-    /// C or A: the next subtitle (then none) or audio track of the video in
-    /// pane `ix`, said over the pane by name.
+    /// Goes to the next subtitle (then none) or audio track of the video in
+    /// pane `ix` (C or A), and says its name over the pane.
     pub(crate) fn cycle_track(&mut self, ix: usize, kind: crate::mpv::TrackKind, cx: &mut Context<Self>) {
         use crate::mpv::TrackKind;
         let Some(p) = self.panes.get(ix) else { return };
@@ -118,8 +120,11 @@ impl Rosier {
         self.note_key(ix, format!("{what}: {name}"), cx);
     }
 
-    /// Whether pane `ix` shows its controls: the pointer is over it and has
-    /// moved recently, or the user is dragging.
+    /// Whether pane `ix` shows its controls.
+    ///
+    /// They show while the pointer is over the pane and has moved recently,
+    /// while it rests on a bar or a row, while a menu is open, and while the
+    /// user drags. They do not show under the magnifier.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
         // The page alone under the magnifier.
         if self.loupe.is_some() {
@@ -141,8 +146,8 @@ impl Rosier {
                     || self.panes.get(ix).is_some_and(|p| p.drag.is_some()))
     }
 
-    /// The interval's - or + is held on pane `ix`: after a moment it keeps
-    /// stepping until let go.
+    /// Keeps stepping the slideshow interval of pane `ix` while its - or + is
+    /// held, from a moment after the press until let go.
     pub(crate) fn hold_interval(&mut self, ix: usize, dir: i32, cx: &mut Context<Self>) {
         // This press only: one let go and pressed again quickly is another.
         let press = (ix, dir, Instant::now());
@@ -188,7 +193,8 @@ impl Rosier {
         }
     }
 
-    /// The pointer has rested as long as the controls wait, so they go now.
+    /// Makes the controls go now, as if the pointer had rested as long as they
+    /// wait.
     #[cfg(any(test, feature = "devtools"))]
     pub(crate) fn rest_pointer(&mut self, cx: &mut Context<Self>) {
         if let Some(t) = Instant::now().checked_sub(controls_idle()) {
@@ -206,7 +212,7 @@ impl Rosier {
         held
     }
 
-    /// Records pointer movement over pane `ix`.
+    /// Records pointer movement over pane `ix` (None: over no pane).
     pub(crate) fn pointer_moved(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
         let was = ix.is_some_and(|i| self.controls_visible(i));
         self.pointer_moved_at = Instant::now();

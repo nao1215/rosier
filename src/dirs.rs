@@ -1,10 +1,10 @@
 //! Where rosier keeps its library and its cache.
 //!
-//! Linux and macOS follow the XDG base directory spec: `$XDG_DATA_HOME` and
-//! `$XDG_CACHE_HOME`, or `~/.local/share` and `~/.cache` under HOME. Windows
-//! has no HOME as a rule: its own per-user folder, `%LOCALAPPDATA%`, holds
-//! both (an XDG variable set on purpose still wins). Only with none of them
-//! does anything go to the temporary folder, which the system may empty.
+//! Linux and macOS follow the XDG base directory spec, with `$XDG_DATA_HOME`
+//! and `$XDG_CACHE_HOME`, or `~/.local/share` and `~/.cache` under HOME.
+//! Windows has no HOME as a rule, so its own per-user folder, `%LOCALAPPDATA%`,
+//! holds both (an XDG variable set on purpose still wins). Only with none of
+//! them does anything go to the temporary folder, which the system may empty.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ pub fn data_home() -> Option<PathBuf> {
     xdg(|k| std::env::var_os(k), "XDG_DATA_HOME", ".local/share")
 }
 
-/// Rosier's own data folder: the library database, the session and the
+/// rosier's own data folder, for the library database, the session and the
 /// chosen language.
 pub fn rosier_data() -> PathBuf {
     rosier_data_in(&|k| std::env::var_os(k), cfg!(windows))
@@ -28,7 +28,7 @@ pub fn lang_file(db_path: &Path) -> PathBuf {
     db_path.with_file_name("lang")
 }
 
-/// Rosier's folder in the user's cache (a fresh one per test run).
+/// rosier's folder in the user's cache (a fresh one per test run).
 pub fn cache_root() -> PathBuf {
     // Tests must not fill the user's own cache.
     #[cfg(test)]
@@ -37,8 +37,9 @@ pub fn cache_root() -> PathBuf {
     rosier_cache()
 }
 
-/// Shared by test threads and background decoders. Statics are not dropped
-/// at exit, so register cleanup explicitly instead of leaving a static guard.
+/// The cache folder of a test run, shared by test threads and background
+/// decoders. Statics are not dropped at exit, so its cleanup is registered
+/// explicitly instead of left to a static guard.
 #[cfg(test)]
 fn test_cache_root() -> &'static Path {
     static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -55,17 +56,18 @@ fn test_cache_root() -> &'static Path {
     })
 }
 
-/// Rosier's cache folder: thumbnails and decoded pages.
+/// rosier's cache folder, for thumbnails and decoded pages.
 pub fn rosier_cache() -> PathBuf {
     rosier_cache_in(&|k| std::env::var_os(k), cfg!(windows))
 }
 
 /// Where earlier versions kept the data folder on Windows, in the order an
-/// earlier version started the same way would have looked:
-/// under HOME when one was set (Git Bash and MSYS set it, and HOME is then
-/// the user's profile folder), else in the temporary folder. Nothing when
-/// XDG_DATA_HOME is set (it was honoured before too) or elsewhere than
-/// Windows, where the folder has not moved.
+/// earlier version started the same way would have looked.
+///
+/// It was under HOME when one was set (Git Bash and MSYS set it, and HOME is
+/// then the user's profile folder), else in the temporary folder. Nothing when
+/// XDG_DATA_HOME is set (it was honoured before too) or elsewhere than Windows,
+/// where the folder has not moved.
 pub fn legacy_rosier_data() -> Vec<PathBuf> {
     if !cfg!(windows) {
         return Vec::new();
@@ -135,12 +137,14 @@ fn xdg(var: impl Fn(&str) -> Option<OsString>, key: &str, under_home: &str) -> O
 /// The small files kept beside the database: the session and the language.
 const SIDE_FILES: [&str; 2] = ["session", "lang"];
 
-/// Copies the library in `from` into `new`, which has none: first the
-/// session and language files, then the database through SQLite's
-/// `VACUUM INTO`, which writes one consistent copy (what is still in the
-/// write-ahead log included), under another name, renamed into place
-/// last: a stop half way leaves nothing that looks like a library. The old
-/// files are left as they were. The caller holds both libraries' locks.
+/// Copies the library in `from` into `new`, which has none. The caller holds
+/// both libraries' locks.
+///
+/// The session and language files go first. The database follows through
+/// SQLite's `VACUUM INTO`, which writes one consistent copy (what is still in
+/// the write-ahead log included). It is written under another name and renamed
+/// into place last, so a stop half way leaves nothing that looks like a
+/// library. The old files are left as they were.
 pub fn copy_library(from: &Path, new: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(new)?;
     // A copy a stopped run left behind.
@@ -175,8 +179,8 @@ pub fn old_library(old: &[PathBuf], new: &Path) -> Option<PathBuf> {
     old.iter().find(|d| d.join("rosier.db").is_file() && d.as_path() != new).cloned()
 }
 
-/// Where the library is: `new`, or while it has none, the old folder that
-/// still holds one (so a command run before the viewer reads it there).
+/// Where the library is. That is `new`, or while it has none, the old folder
+/// that still holds one (so a command run before the viewer reads it there).
 pub fn library_in(old: &[PathBuf], new: &Path) -> PathBuf {
     old_library(old, new).unwrap_or_else(|| new.to_path_buf())
 }

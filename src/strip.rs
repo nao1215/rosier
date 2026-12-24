@@ -1,11 +1,13 @@
-//! Vertical scroll for books: the pages one under another in a column,
-//! scrolled continuously, as comics made for phones are read. Where each
-//! page sits; the decoding and drawing are in viewer.rs and ui_split.rs.
+//! Vertical scroll for books, with the pages one under another in a column,
+//! scrolled continuously, as comics made for phones are read.
+//!
+//! This works out where each page sits. `viewer::column` decodes them and
+//! `ui_split` draws them.
 
 /// Space between pages, in layout pixels.
 pub const GAP: f32 = 6.0;
 
-/// Height over width of a page not decoded yet: a common comic page.
+/// Height over width of a page not decoded yet, as a common comic page has it.
 pub const GUESS: f32 = 1.42;
 
 /// How many pages before the top one stay decoded, and how many after the
@@ -13,25 +15,26 @@ pub const GUESS: f32 = 1.42;
 pub const BEHIND: usize = 1;
 pub const AHEAD: usize = 2;
 
-/// Width of the column in a `w`x`h` pane: the whole width, but no wider
+/// Width of the column in a `w`x`h` pane. It is the whole width, but no wider
 /// than three quarters of the height, so a page is not taller than a few
 /// screens.
 pub fn column(w: f32, h: f32) -> f32 {
     w.min(h * 0.75).max(1.0)
 }
 
-/// Where the column is scrolled to: page `top` starts `offset` pixels above
-/// the top of the pane (0 up to the page's height).
+/// Where the column is scrolled to. Page `top` starts `offset` pixels above the
+/// top of the pane (0 up to the page's height).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pos {
     pub top: usize,
     pub offset: f32,
 }
 
-/// `pos` scrolled down by `dy` pixels (up when negative) in a book of `n`
-/// pages whose heights `height` gives, in a pane `view` pixels tall. It
-/// stops at the first page's top and where the last page's bottom meets
-/// the pane's; the second value says whether it had to stop there.
+/// `pos` scrolled down by `dy` pixels (up when negative) in a book of `n` pages
+/// whose heights `height` gives, in a pane `view` pixels tall.
+///
+/// It stops at the first page's top and where the last page's bottom meets the
+/// pane's. The second value says whether it had to stop there.
 pub fn scroll(pos: Pos, dy: f32, n: usize, view: f32, height: impl Fn(usize) -> f32) -> (Pos, bool) {
     if n == 0 {
         return (Pos { top: 0, offset: 0.0 }, true);
@@ -56,8 +59,9 @@ pub fn scroll(pos: Pos, dy: f32, n: usize, view: f32, height: impl Fn(usize) -> 
     if past { (end, dy > 0.0) } else { (Pos { top, offset }, false) }
 }
 
-/// The furthest the column scrolls: the last page's bottom at the pane's
-/// bottom (or the last page's top, when it is shorter than the pane).
+/// The furthest the column scrolls, which is the last page's bottom at the
+/// pane's bottom, or the first page's top when all the pages together are
+/// shorter than the pane.
 pub fn end(n: usize, view: f32, height: impl Fn(usize) -> f32) -> Pos {
     let mut top = n.saturating_sub(1);
     let mut above = (view - height(top)).max(0.0);
@@ -90,13 +94,14 @@ pub fn visible(pos: Pos, n: usize, view: f32, height: impl Fn(usize) -> f32) -> 
     out
 }
 
-/// The smallest a column can be made: this part of its usual width.
+/// The smallest a column can be made, as a part of its usual width.
 pub const MIN_SCALE: f32 = 0.3;
 
-/// Where to scroll to after the pages changed size (the column was made
-/// wider or narrower) so that the point in the middle of the pane stays on
-/// the same place of the same page. `old` gives the heights before, `new`
-/// after.
+/// Where to scroll to after the pages changed size (the column was made wider
+/// or narrower), so that the point in the middle of the pane stays on the same
+/// place of the same page.
+///
+/// `old` gives the heights before, `new` after.
 pub fn rescale(pos: Pos, n: usize, view: f32, old: impl Fn(usize) -> f32, new: impl Fn(usize) -> f32) -> Pos {
     if n == 0 {
         return Pos { top: 0, offset: 0.0 };

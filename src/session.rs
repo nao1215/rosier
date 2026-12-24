@@ -1,7 +1,8 @@
-//! What rosier remembers between runs: how the library was shown and what
-//! each pane was showing. Kept as a small text file beside the database,
-//! one "key value" per line, so an unknown or broken line costs only that
-//! setting.
+//! What rosier remembers between runs, which is how the library was shown and
+//! what each pane was showing.
+//!
+//! It is kept as a small text file beside the database, one "key value" per
+//! line, so an unknown or broken line costs only that setting.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -48,16 +49,18 @@ pub struct PaneState {
     pub source: PaneSource,
     /// The file on screen.
     pub file: Option<PathBuf>,
-    /// Opened from the library: the pane goes through what the library
-    /// lists, in its order, instead of `source`'s files.
+    /// Whether it was opened from the library. The pane then goes through what
+    /// the library lists, in its order, instead of `source`'s files.
     pub listed: bool,
     pub preferences: PanePreferences,
 }
 
-/// Writes the session to `path` whole or not at all: to a file beside it,
-/// then moved over it. Written in place, rosier ended halfway (killed, the
-/// power cut) left a short file, and the settings past the cut went back
-/// to their defaults.
+/// Writes the session to `path` whole or not at all, to a file beside it that
+/// is then moved over it.
+///
+/// When it was written in place, rosier ended halfway (killed, the power cut)
+/// left a short file, and the settings past the cut went back to their
+/// defaults.
 pub fn write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         // A test's window closes after its folder was removed, and saving
@@ -77,8 +80,8 @@ pub fn file(db_path: &Path) -> PathBuf {
     db_path.with_file_name("session")
 }
 
-/// A path as one line, or None when it cannot be (not UTF-8, or holding a
-/// line break); that setting is then not remembered.
+/// A path as one line. None when it cannot be (not UTF-8, or holding a line
+/// break), and that setting is then not remembered.
 fn line_path(p: &Path) -> Option<&str> {
     p.to_str().filter(|s| !s.contains(['\n', '\r']))
 }

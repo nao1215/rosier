@@ -1,14 +1,16 @@
-//! What was typed in the search box, and whether a path matches it. A file
-//! stays when every word appears somewhere in its path below its library
+//! What was typed in the search box, and whether a path matches it.
+//!
+//! A file stays when every word appears somewhere in its path below its library
 //! folder, whichever way it is written, and no word typed after a hyphen does.
 
-/// `s` as the search compares it. Letters go to lower case, full-width
-/// Latin letters and digits to their ASCII forms, katakana (half-width too)
-/// to hiragana, and `\` to `/`, so a Windows path matches a query typed with
-/// either. Punctuation and spaces are left out, except the `/` between a
-/// folder and its files. Letters written with a combining mark are composed
-/// first, so a name from macOS ("が" as "か" and the mark) matches the word
-/// typed.
+/// `s` as the search compares it.
+///
+/// Letters go to lower case, full-width Latin letters and digits to their ASCII
+/// forms, katakana (half-width too) to hiragana, and `\` to `/`, so a Windows
+/// path matches a query typed with either. Punctuation and spaces are left out,
+/// except the `/` between a folder and its files. Letters written with a
+/// combining mark are composed first, so a name from macOS ("が" as "か" and the
+/// mark) matches the word typed.
 pub fn fold(s: &str) -> String {
     use unicode_normalization::{UnicodeNormalization as _, char::decompose_compatible};
     let mut out = String::with_capacity(s.len());
@@ -46,8 +48,8 @@ pub fn fold(s: &str) -> String {
     if out.is_ascii() { out } else { out.nfc().collect() }
 }
 
-/// What a path is searched in: folded, then its extension with the dot, which
-/// `fold` leaves out.
+/// What a path is searched in. It is the folded path, then its extension with
+/// the dot, which `fold` leaves out.
 pub fn key(path: &str) -> String {
     let mut key = fold(path);
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
@@ -63,8 +65,10 @@ fn slash(c: char) -> char {
     if c == '\\' { '/' } else { c }
 }
 
-/// The punctuation file names have, and spaces: Latin, the general ones (‐ – … “ ”) and CJK (、・「」
-/// 【】〜). Not the long vowel mark (ー), which is a letter, nor signs (★ ♪).
+/// Whether `c` is punctuation file names have, or a space.
+///
+/// This is Latin punctuation, the general ones (‐ – … “ ”) and CJK (、・「」
+/// 【】〜). The long vowel mark (ー), a letter, and signs (★ ♪) are not.
 fn left_out(c: char) -> bool {
     match c {
         '/' => false,
@@ -91,8 +95,9 @@ pub struct Query {
 }
 
 impl Query {
-    /// A word typed twice is looked for once. Past `MAX_WORDS` words the
-    /// rest are left out, so a long paste does not hold up the window.
+    /// Reads what was typed. A word typed twice is looked for once. Past
+    /// `MAX_WORDS` words the rest are left out, so a long paste does not hold
+    /// up the window.
     pub fn new(text: &str) -> Self {
         let mut query = Query::default();
         for typed in text.split_whitespace() {
@@ -119,7 +124,7 @@ impl Query {
         self.words.is_empty() && self.without.is_empty()
     }
 
-    /// Whether every word is in `key` (see the function), and none of
+    /// Whether every word is in `key` (see the function `key`), and none of
     /// those to leave out.
     pub fn matches(&self, key: &str) -> bool {
         self.words.iter().all(|w| key.contains(w.as_str())) && !self.without.iter().any(|w| key.contains(w.as_str()))
@@ -130,8 +135,9 @@ impl Query {
 mod tests {
     use super::*;
 
-    /// A name written decomposed (macOS, a ZIP made there: "が" as "か" and
-    /// a combining mark) matches the word typed composed, and the other way.
+    /// A name written decomposed (macOS, or a ZIP made there, with "が" as "か"
+    /// and a combining mark) matches the word typed composed, and the other
+    /// way.
     #[test]
     fn decomposed_names_match_composed_words() {
         assert_eq!(super::fold("J\u{30C}"), super::fold("j\u{30C}"), "composed in lower case alone");

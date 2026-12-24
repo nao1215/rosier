@@ -1,7 +1,8 @@
-//! The magnifier: while the right button or X is held over a picture or a
-//! page, a box around the pointer shows it larger. What it shows is decoded
-//! again for its size, so small lettering comes out sharp and a PDF page is
-//! drawn anew instead of its pixels blown up.
+//! The magnifier. While the right button or X is held over a picture or a page,
+//! a box around the pointer shows it larger.
+//!
+//! What it shows is decoded again for its size, so small lettering comes out
+//! sharp and a PDF page is drawn anew instead of its pixels blown up.
 
 use std::sync::Arc;
 
@@ -14,24 +15,26 @@ use crate::pixels::Bgra;
 use crate::render_images::{clear_image, swap_image, to_render_image};
 use crate::thumb;
 
-/// Its share of the pane's width, and the least and most that makes in
-/// layout pixels: about a speech bubble on a page fitted to the window,
-/// whether that is a quarter of a small one or a 4K screen.
+/// Its share of the pane's width. `WIDTHS` is the least and most that makes in
+/// layout pixels.
+///
+/// It is about a speech bubble on a page fitted to the window, whether that is
+/// a quarter of a small one or a 4K screen.
 const SHARE: f32 = 0.32;
 const WIDTHS: (f32, f32) = (360.0, 900.0);
 /// Its height, as a share of its width.
 const TALL: f32 = 2.0 / 3.0;
 /// The least it stays from the pane's edges.
 const INSET: f32 = 12.0;
-/// How much larger it shows what is under it: at first, one notch of the
-/// wheel, and the ends.
+/// How much larger it shows what is under it at first. `NOTCH` is what one
+/// notch of the wheel changes, and `ZOOMS` the ends.
 pub(crate) const FIRST_ZOOM: f32 = 2.0;
 const NOTCH: f32 = 1.25;
 const ZOOMS: (f32, f32) = (1.25, 8.0);
 
-/// A place in a pane: x, y, width and height in layout pixels.
+/// A place in a pane, x, y, width and height in layout pixels.
 type Rect = (f32, f32, f32, f32);
-/// The same in a picture, in pixels.
+/// A place in a picture, x, y, width and height in pixels.
 type Pixels = (u32, u32, u32, u32);
 
 /// What holds the magnifier up.
@@ -45,7 +48,7 @@ pub(crate) enum HeldBy {
 pub(crate) struct Loupe {
     pub(crate) pane: usize,
     held_by: HeldBy,
-    /// The pointer, from the pane's corner.
+    /// Where the pointer is, from the pane's corner.
     at: (f32, f32),
     /// What it last cut and where that goes in the pane. The box moves with
     /// it, so a slow cut never shows the wrong place.
@@ -74,13 +77,15 @@ struct Source {
     name: String,
     /// The long side it was asked at.
     long: u32,
-    /// None when it could not be read again: what the pane drew is used.
+    /// None when it could not be read again, and what the pane drew is used.
     image: Option<Arc<RenderImage>>,
-    /// Asked at a larger size, it came no larger: all the file has.
+    /// Whether it came no larger when asked at a larger size, so it is all the
+    /// file has.
     whole: bool,
 }
 
-/// One picture the pane draws: where, what of, and how to read it again.
+/// One picture the pane draws, with where it is, what it draws, and how to read
+/// it again.
 struct Part {
     rect: Rect,
     drawn: Option<Arc<RenderImage>>,
@@ -93,7 +98,7 @@ enum From {
 }
 
 impl From {
-    /// Names what is read, as it is shown: turned by the user, cut.
+    /// Names what is read, as it is shown, turned by the user and cut.
     fn name(&self) -> String {
         let file = |e: &Entry| format!("{:?} {}", e.path, crate::turn::of(&e.path));
         match self {
@@ -126,7 +131,7 @@ impl From {
     }
 }
 
-/// A cut to make: the pictures (by address) with their places, the part of
+/// A cut to make, with the pictures (by address) and their places, the part of
 /// the pane it shows and its size in screen pixels.
 #[derive(Clone, PartialEq, Debug)]
 struct Wanted {
@@ -135,8 +140,8 @@ struct Wanted {
     size: (u32, u32),
 }
 
-/// Where the magnifier goes in a `w`x`h` pane with the pointer `at`: around
-/// it, but inside the pane.
+/// Where the magnifier goes in a `w`x`h` pane with the pointer `at`. That is
+/// around it, but inside the pane.
 fn place(at: (f32, f32), w: f32, h: f32) -> Rect {
     let wide = (w * SHARE).clamp(WIDTHS.0, WIDTHS.1).round();
     let bw = wide.min(w - 2.0 * INSET).max(1.0);
@@ -152,9 +157,10 @@ fn area(b: Rect, at: (f32, f32), zoom: f32) -> Rect {
     (at.0 - (at.0 - b.0) / zoom, at.1 - (at.1 - b.1) / zoom, b.2 / zoom, b.3 / zoom)
 }
 
-/// What of a picture at `rect` lies in `area`: as fractions of the picture
-/// [x0, y0, x1, y1], and where that goes in a box of `size` pixels (x, y,
-/// width, height). None when none of it does.
+/// What of a picture at `rect` lies in `area`. None when none of it does.
+///
+/// It comes as fractions of the picture [x0, y0, x1, y1], and where that goes
+/// in a box of `size` pixels (x, y, width, height).
 fn piece(rect: Rect, area: Rect, size: (u32, u32)) -> Option<([f32; 4], Pixels)> {
     let (x0, x1) = (rect.0.max(area.0), (rect.0 + rect.2).min(area.0 + area.2));
     let (y0, y1) = (rect.1.max(area.1), (rect.1 + rect.3).min(area.1 + area.3));
@@ -231,7 +237,7 @@ impl Rosier {
         self.loupe.as_ref().is_some_and(|l| l.pane == ix)
     }
 
-    /// Takes the magnifier `held_by` holds up away.
+    /// Takes the magnifier away, if `held_by` holds it up.
     pub(crate) fn loupe_down(&mut self, held_by: HeldBy, cx: &mut Context<Self>) {
         if self.loupe.as_ref().is_some_and(|l| l.held_by == held_by) {
             self.close_loupe(cx);
@@ -246,7 +252,8 @@ impl Rosier {
         }
     }
 
-    /// The pointer moved to `at`, in window coordinates.
+    /// Moves the magnifier with the pointer to `at`, in window coordinates. It
+    /// goes away when it was held by the button and `button` says that is up.
     pub(crate) fn loupe_moved(&mut self, at: gpui::Point<gpui::Pixels>, button: bool, cx: &mut Context<Self>) {
         let top = self.titlebar_h;
         let Some(loupe) = self.loupe.as_mut() else { return };
@@ -261,8 +268,8 @@ impl Rosier {
         self.update_loupe(cx);
     }
 
-    /// The wheel turned `notches` over the magnifier: larger away from the
-    /// user, smaller towards them. Returns whether it is up.
+    /// Makes the magnifier show things larger (the wheel turned away from the
+    /// user) or smaller (towards them). Returns whether it is up.
     pub(crate) fn loupe_wheel(&mut self, delta: &gpui::ScrollDelta, cx: &mut Context<Self>) -> bool {
         let Some(ix) = self.loupe.as_ref().map(|l| l.pane).filter(|&ix| ix < self.panes.len()) else { return false };
         let n = crate::ui_split::notches(&mut self.wheel_rest, delta);
@@ -276,9 +283,9 @@ impl Rosier {
         true
     }
 
-    /// The still pictures pane `ix` draws, or none while the next one is
-    /// being read. None for a video, an animation, a view looked around in
-    /// and a pane with nothing to show.
+    /// The still pictures pane `ix` draws, empty while the next one is being
+    /// read. None for a video, an animation, a view looked around in and a pane
+    /// with nothing to show.
     fn loupe_parts(&self, ix: usize) -> Option<Vec<Part>> {
         let p = self.panes.get(ix)?;
         if p.video.is_some() || p.sphere.is_some() || p.error.is_some() || p.source.is_none() {
@@ -506,7 +513,8 @@ mod tests {
         assert!(view("0009.bmp").is_err(), "not one page over the place of two");
     }
 
-    /// How long the reading and one cut take, on the file in LOUPE_BENCH.
+    /// Prints how long the reading and one cut take, on the file in
+    /// LOUPE_BENCH.
     #[test]
     #[ignore = "a measurement"]
     fn bench_reading_and_cutting() {

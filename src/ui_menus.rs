@@ -1,5 +1,6 @@
-//! The menus above the player bar: how the picture fills the pane, the
-//! book layout, a video's speed, and the audio and subtitle tracks.
+//! The menus above the player bar and below the top bar, for how the picture
+//! fills the pane, the book layout, a video's speed, and the audio and subtitle
+//! tracks.
 
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
@@ -13,7 +14,7 @@ use crate::ui::{DrawnAs as _, icon};
 use crate::ui_controls::PILL_H;
 
 impl Rosier {
-    /// The fit menu: how the picture fills the pane, one choice a line.
+    /// The fit menu, for how the picture fills the pane, one choice a line.
     pub(crate) fn fit_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
         let current = pane.fit;
@@ -33,8 +34,8 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// A menu by the bar it opens from: closes when a press lands outside it
-    /// (`close` clears which menu is open).
+    /// A menu by the bar it opens from, `w` wide. It closes when a press lands
+    /// outside it.
     pub(crate) fn menu_panel(
         &self,
         menu: PaneMenu,
@@ -56,16 +57,16 @@ impl Rosier {
         }))
     }
 
-    /// The tallest a list over pane `ix`'s player bar gets before it scrolls:
-    /// what the pane leaves room for, clear of the top bar in a pane along
-    /// the top.
+    /// The tallest a list over pane `ix`'s player bar gets before it scrolls.
+    /// That is what the pane leaves room for, clear of the top bar in a pane
+    /// along the top.
     fn list_max_h(&self, ix: usize) -> gpui::Pixels {
         let (_, y, _, h) = self.panes[ix].rect;
         let top = if y == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
         px((h - 16.0 - PILL_H - 8.0 - top).clamp(96.0, 320.0))
     }
 
-    /// The "…" menu of a narrow player bar: the controls the bar has no
+    /// The "…" menu of a narrow player bar. It has the controls the bar has no
     /// room for, as they are in a wide bar, wrapped onto lines.
     pub(crate) fn more_menu_el(&self, ix: usize, w: f32, parts: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
         self.menu_panel(PaneMenu::More, ix, w, cx)
@@ -81,8 +82,9 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The book menu: book view off (folders only), one page or two, and
-    /// which way the pages read.
+    /// The book menu. It turns book view off (folders only), sets one page or
+    /// two, vertical scroll and which way the pages read, and moves the pairs,
+    /// crops margins and splits wide pages.
     pub(crate) fn book_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         use crate::book::Layout;
         let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
@@ -158,9 +160,10 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The bookmarks of pane `ix`'s book, at the foot of the book menu: each
-    /// page's picture and number, a click to go there and × to take the
-    /// bookmark away. Nothing while the book has none.
+    /// The bookmarks of pane `ix`'s book, at the foot of the book menu.
+    ///
+    /// Each has its page's picture and number, a click to go there and × to
+    /// take the bookmark away. Nothing while the book has none.
     fn bookmark_rows(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         // Pages past the book's end (a shorter file under the same name)
         // are left out.
@@ -317,7 +320,7 @@ pub(crate) fn menu_row(id: SharedString, label: String, on: bool) -> gpui::State
         )
 }
 
-/// A track's name as the file gives it: its title, its language, or both.
+/// A track's name as the file gives it, by its title, its language, or both.
 pub(crate) fn track_label(tr: &Track) -> String {
     let lang = tr.lang.as_deref().map(language_name);
     match (&tr.title, lang) {
@@ -328,8 +331,8 @@ pub(crate) fn track_label(tr: &Track) -> String {
     }
 }
 
-/// A language tag (ISO 639-1 or -2, as files carry them) as the language
-/// calls itself; unknown tags as they are.
+/// A language tag (ISO 639-1 or -2, as files carry them) as the language calls
+/// itself. Unknown tags stay as they are.
 fn language_name(code: &str) -> String {
     let name = match code.to_ascii_lowercase().as_str() {
         "en" | "eng" => "English",
