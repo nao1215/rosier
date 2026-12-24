@@ -1,0 +1,1208 @@
+//! One picture on screen: steps, zoom, the controls and slideshows.
+
+use super::*;
+
+/// A file the viewer cannot show says why: here its contents cannot be read.
+#[gpui::test]
+fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // From a picture that shows to the broken one: the reason and its name.
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let broken = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("broken.jpg"))).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, broken, cx));
+    let error = h.wait_for(|r| r.panes[0].error.clone()).unwrap();
+    assert_eq!((error.reason, error.name.as_deref()), ("pane.reason_format", Some("broken.jpg")));
+    // Gone and unreadable files are told apart.
+    let dir = h._dir.0.clone();
+    assert_eq!(crate::viewer::cannot_open(&dir.join("nothing.jpg")).reason, "pane.reason_missing");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = dir.join("locked.jpg");
+        std::fs::write(&locked, b"x").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads anything; the check only means something without it.
+        if std::fs::File::open(&locked).is_err() {
+            assert_eq!(crate::viewer::cannot_open(&locked).reason, "pane.reason_permission");
+        }
+    }
+}
+
+/// A picture opened while it is still being copied in says it cannot be
+/// shown. Once the copy is done it shows, with nothing pressed.
+#[gpui::test]
+fn a_picture_opened_half_copied_shows_once_it_is_whole(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("broken.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_for(|r| r.panes[0].error.is_some().then_some(())).is_some());
+    picture(&path, 77, 55, 200);
+    h.update(|r, cx| r.rescan(cx));
+    let shown = h.wait_for(|r| {
+        let p = &r.panes[0];
+        (p.full == (77, 55) && p.frame.is_some() && p.error.is_none()).then_some(())
+    });
+    assert!(shown.is_some(), "the whole picture shows");
+}
+
+/// Stars and favorites given in the viewer go to the picture on screen: right
+/// after a step, while the next picture is still loading, they wait; and a
+/// slideshow's time for a picture starts when it shows.
+#[gpui::test]
+fn marks_and_slideshow_wait_for_the_picture_to_show(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let first = h.read(|r| r.shown[1]);
+    h.update(|r, cx| r.play_in_pane(0, first, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.mark_target(0)), h.read(|r| r.panes[0].current()));
+    // A jump far away, in one go: the picture before is still on screen.
+    let (target, pending) = h.update(|r, cx| {
+        let far = r.panes[0].items.len() / 2 + 2;
+        r.panes[0].jump(far);
+        r.load_current(0, cx);
+        r.panes[0].slideshow = true;
+        r.panes[0].shown_at = std::time::Instant::now() - std::time::Duration::from_secs(60);
+        let due = r.panes[0].slide_due() && r.mark_ready(0);
+        (r.mark_target(0), (r.panes[0].on_screen(), due))
+    });
+    assert!(!pending.0, "far from the first picture, the next one is not decoded ahead");
+    assert_eq!(target, None, "no file to mark while the next one loads");
+    assert!(!pending.1, "the slideshow waits for it");
+    // Once it shows, it is the target.
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.mark_target(0)), h.read(|r| r.panes[0].current()));
+}
+
+#[gpui::test]
+fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let first = h.read(|r| r.panes[0].current());
+    let at = point(px(200.0), px(200.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    let wheel = |y: f32, modifiers| gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Lines(point(0.0, y)),
+        modifiers,
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    };
+    // Down: the next item; up: back again.
+    h.cx.simulate_event(wheel(-1.0, Modifiers::none()));
+    h.settle();
+    assert_ne!(h.read(|r| r.panes[0].current()), first);
+    h.cx.simulate_event(wheel(1.0, Modifiers::none()));
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].current()), first);
+    assert!(h.wait_frame(0));
+    // Ctrl + wheel zooms and stays on the same item.
+    let zoom = h.read(|r| r.panes[0].zoom);
+    h.cx.simulate_event(wheel(1.0, shortcut_mods()));
+    h.settle();
+    assert!(h.read(|r| r.panes[0].zoom) > zoom);
+    assert_eq!(h.read(|r| r.panes[0].current()), first);
+    // Zoomed with the pointer at the pane's center, the center stays put:
+    // the pointer is in window coordinates, below rosier's title bar.
+    h.update(|r, _| r.panes[0].reset_view());
+    let ((x, y, w, hgt), titlebar) = h.read(|r| (r.panes[0].rect, r.titlebar_h));
+    let center = point(px(x + w / 2.0), px(titlebar + y + hgt / 2.0));
+    h.cx.simulate_mouse_move(center, None, Modifiers::none());
+    h.cx.simulate_event(gpui::ScrollEvent { position: center, ..wheel(1.0, shortcut_mods()) });
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].pan), (0.0, 0.0));
+}
+
+/// Ctrl+R turns the picture on screen a quarter clockwise and keeps it in
+/// the library database, the file untouched; Ctrl+Shift+R turns it back.
+#[gpui::test]
+fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/turn");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("wide.png");
+    image::RgbImage::from_pixel(80, 40, image::Rgb([200, 30, 30])).save(&path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    let full = |h: &mut Harness, want: (u32, u32)| h.wait_for(|r| (r.panes[0].full == want).then_some(())).is_some();
+    assert!(full(&mut h, (80, 40)));
+    h.keys("ctrl-r");
+    assert!(full(&mut h, (40, 80)), "turned a quarter");
+    let db = h.read(|r| r.db_path.clone());
+    let kept = || crate::db::turns(&crate::db::open(&db).unwrap()).unwrap().get(&path).copied();
+    // Written by the one writer of marks, a moment later.
+    let kept_is = |h: &mut Harness, want: Option<u8>| h.wait_for(|_| (kept() == want).then_some(())).is_some();
+    assert!(kept_is(&mut h, Some(1)));
+    h.keys("ctrl-r");
+    assert!(full(&mut h, (80, 40)), "upside down");
+    assert!(kept_is(&mut h, Some(2)));
+    h.keys("ctrl-shift-r");
+    h.keys("ctrl-shift-r");
+    assert!(full(&mut h, (80, 40)));
+    assert!(kept_is(&mut h, None), "back as the file has it");
+    // Pressed twice before the first turn shows: both count, upside down.
+    h.update(|r, cx| {
+        r.turn_picture(0, 1, cx);
+        r.turn_picture(0, 1, cx);
+    });
+    assert!(kept_is(&mut h, Some(2)), "the second press is not lost");
+    assert!(full(&mut h, (80, 40)));
+    h.update(|r, cx| {
+        r.turn_picture(0, 3, cx);
+        r.turn_picture(0, 3, cx);
+    });
+    assert!(kept_is(&mut h, None));
+    assert_eq!(std::fs::read(&path).unwrap(), bytes, "the file is never written");
+    // Plain R still changes the play order.
+    let order = h.read(|r| r.panes[0].mode(false));
+    h.keys("r");
+    assert_ne!(h.read(|r| r.panes[0].mode(false)), order);
+}
+
+/// The mouse's side buttons go to the previous and next file.
+#[gpui::test]
+fn the_side_buttons_go_back_and_forward(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let first = h.read(|r| r.panes[0].current());
+    let side = |h: &mut Harness, dir: gpui::NavigationDirection| {
+        let at = point(px(400.0), px(300.0));
+        let button = gpui::MouseButton::Navigate(dir);
+        h.cx.simulate_event(gpui::MouseDownEvent {
+            button,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        h.cx.simulate_event(gpui::MouseUpEvent { button, position: at, modifiers: Modifiers::none(), click_count: 1 });
+        h.settle();
+    };
+    side(&mut h, gpui::NavigationDirection::Forward);
+    let next = h.read(|r| r.panes[0].current());
+    assert_ne!(next, first, "forward: the next file");
+    side(&mut h, gpui::NavigationDirection::Back);
+    assert_eq!(h.read(|r| r.panes[0].current()), first, "back: the one before");
+}
+
+/// A key pressed with the pointer resting over the picture leaves the
+/// controls up: the pointer is still over the pane.
+#[gpui::test]
+fn a_key_leaves_the_controls_under_the_pointer(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    h.cx.simulate_mouse_move(point(px(x0 + w / 4.0), px(y0 + ph / 2.0)), None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.controls_visible(0)));
+    h.keys("i");
+    assert_eq!(h.read(|r| r.hover_pane), Some(0));
+    assert!(h.read(|r| r.controls_visible(0)));
+}
+
+/// A step in a list of one picture has nowhere to go. It loaded the
+/// picture again, which lost its zoom, and a video its tracks and A-B loop.
+#[gpui::test]
+fn a_step_in_a_list_of_one_leaves_it_alone(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "late.jpg");
+    h.update(|r, _| r.panes[0].zoom = 2.0);
+    let generation = h.read(|r| r.panes[0].generation);
+    for keys in ["right", "left", "pagedown", "pageup"] {
+        h.keys(keys);
+        assert_eq!(h.read(|r| (r.panes[0].zoom, r.panes[0].generation)), (2.0, generation), "{keys}");
+    }
+    // One that failed to open is tried again.
+    h.update(|r, _| r.panes[0].error = Some(crate::viewer::cannot_open(Path::new("late.jpg"))));
+    h.keys("right");
+    assert_ne!(h.read(|r| r.panes[0].generation), generation);
+}
+
+/// The time spent in the library is not the picture's: back in the viewer
+/// a slideshow moved on at once.
+#[gpui::test]
+fn a_slideshow_counts_from_the_return_to_the_viewer(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_0.jpg");
+    let was = h.read(|r| r.panes[0].current());
+    h.keys("space escape");
+    h.update(|r, _| r.panes[0].shown_at = Instant::now() - Duration::from_secs(60));
+    h.keys("escape");
+    assert!(h.read(|r| r.screen == Screen::Split && r.panes[0].slideshow));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.panes[0].current()), was);
+    h.update(|r, _| r.panes[0].shown_at = Instant::now() - Duration::from_secs(60));
+    h.update(|r, cx| r.tick(cx));
+    assert_ne!(h.read(|r| r.panes[0].current()), was, "it still runs");
+}
+
+/// Going back picture by picture, each is decoded ahead as going on does,
+/// and the one just left is still there for turning round.
+#[gpui::test]
+fn the_picture_before_is_decoded_ahead_when_going_back(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_4.jpg");
+    assert!(h.wait_frame(0));
+    let at = |r: &Rosier, by: isize| r.panes[0].items[(r.panes[0].pos as isize + by) as usize];
+    assert!(h.wait_for(|r| r.panes[0].is_ready(at(r, 1)).then_some(())).is_some(), "opened, the next one");
+    for _ in 0..3 {
+        h.keys("left");
+        assert!(h.wait_frame(0));
+        assert!(h.wait_for(|r| r.panes[0].is_ready(at(r, -1)).then_some(())).is_some());
+        assert!(h.read(|r| r.panes[0].is_ready(at(r, 1))), "the one just left");
+    }
+    let shown = h.read(|r| r.panes[0].ready.len());
+    assert!(shown <= 3, "{shown} kept");
+    h.keys("right");
+    assert!(h.wait_for(|r| r.panes[0].is_ready(at(r, 1)).then_some(())).is_some(), "going on again");
+}
+
+/// The focus moved by the wheel closes the menus of the pane it left. They
+/// went on acting on that pane, or kept the keys without being drawn.
+#[gpui::test]
+fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter 2");
+    assert!(h.wait_frame(0));
+    let second = h.read(|r| r.shown[2]);
+    h.update(|r, cx| r.play_in_pane(1, second, cx));
+    assert!(h.wait_frame(1));
+    h.update(|r, cx| {
+        r.set_focus(0);
+        r.pane_menu = Some((0, PaneMenu::More));
+        cx.notify();
+    });
+    let (x, y, w, ph) = h.read(|r| r.panes[1].rect);
+    let at = point(px(x + w / 2.0), px(h.read(|r| r.titlebar_h) + y + ph * 0.6));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    wheel(&mut h, at, -1.0, Modifiers::none());
+    assert_eq!(h.read(|r| r.focused), 1);
+    assert_eq!(h.read(|r| r.pane_menu), None);
+    assert!(!h.read(|r| r.menu_open()), "the keys are back");
+}
+
+/// Pressing another menu's button with one open opens that one. It took a
+/// second press.
+#[gpui::test]
+fn another_menus_button_opens_it_at_once(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let width = h.cx.update(|window, _| f32::from(window.viewport_size().width));
+    let y = h.read(|r| r.titlebar_h) + 30.0;
+    h.cx.simulate_mouse_move(point(px(width / 2.0), px(y)), None, Modifiers::none());
+    let at = |h: &mut Harness, open: fn(&Rosier) -> bool| {
+        (0..60)
+            .map(|k| width / 2.0 - 240.0 + 8.0 * k as f32)
+            .find(|x| {
+                h.update(|r, cx| {
+                    r.close_menus();
+                    cx.notify();
+                });
+                press(h, point(px(*x), px(y)), 1);
+                h.read(open)
+            })
+            .expect("the button")
+    };
+    let fit = at(&mut h, |r| r.pane_menu.is_some_and(|m| m.1 == PaneMenu::Fit));
+    let book = at(&mut h, |r| r.pane_menu.is_some_and(|m| m.1 == PaneMenu::Book));
+    h.update(|r, cx| {
+        r.close_menus();
+        cx.notify();
+    });
+    press(&mut h, point(px(fit), px(y)), 1);
+    press(&mut h, point(px(book), px(y)), 1);
+    assert_eq!(h.read(|r| r.pane_menu), Some((0, PaneMenu::Book)), "one press");
+    press(&mut h, point(px(book), px(y)), 1);
+    assert_eq!(h.read(|r| r.pane_menu), None, "its own button closes it");
+}
+
+/// Windows can hand over the last moves of a drag after the button came up.
+/// They come without the button and off the slider, and closed the volume the
+/// moment it was let go. A move made later closes it as ever.
+#[gpui::test]
+fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let films = h._dir.0.join("Pictures/films");
+    std::fs::create_dir_all(&films).unwrap();
+    let movie = films.canonicalize().unwrap().join("movie.mkv");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv"), &movie).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&movie)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let hold = |r: &mut Rosier, cx: &mut gpui::Context<Rosier>| {
+        r.vol_open = Some(0);
+        r.slider_held = Some("vol-0".into());
+        cx.notify();
+    };
+    let (off, further) = (point(px(200.0), px(200.0)), point(px(210.0), px(210.0)));
+    // The button up first, then the move that was on its way.
+    h.update(hold);
+    h.settle();
+    h.cx.simulate_mouse_up(off, gpui::MouseButton::Left, Modifiers::none());
+    assert_eq!(h.read(|r| r.slider_held.clone()), None);
+    h.cx.simulate_mouse_move(further, None, Modifiers::none());
+    assert_eq!(h.read(|r| r.vol_open), Some(0), "late from the drag");
+    h.update(|r, _| r.slider_let_go = r.slider_let_go.map(|t| t - Duration::from_secs(1)));
+    h.cx.simulate_mouse_move(off, None, Modifiers::none());
+    assert_eq!(h.read(|r| r.vol_open), None, "the pointer moved on");
+    // The move first, before the button up.
+    h.update(hold);
+    h.settle();
+    h.cx.simulate_mouse_move(further, None, Modifiers::none());
+    assert_eq!(h.read(|r| (r.vol_open, r.slider_held.clone())), (Some(0), None));
+}
+
+/// The screenshot tests' rest file takes the controls down at once, as
+/// the pointer resting for the whole wait would.
+#[gpui::test]
+fn a_rest_takes_the_controls_down_at_once(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.cx.simulate_mouse_move(point(px(200.0), px(200.0)), None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.controls_visible(0)), "the pointer just moved");
+    h.update(|r, cx| r.rest_pointer(cx));
+    h.settle();
+    assert!(!h.read(|r| r.controls_visible(0)));
+    assert!(!h.read(|r| r.controls_shown));
+}
+
+/// The bottom bar stays up while the pointer rests on it, as the top bar
+/// does: hiding it took a button's tooltip away while it was being read.
+/// Off the bar, it hides once the pointer has rested.
+#[gpui::test]
+fn the_bar_stays_up_under_the_pointer(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    let rest = |h: &mut Harness| {
+        h.update(|r, cx| {
+            r.pointer_moved_at = std::time::Instant::now() - crate::app::CONTROLS_IDLE;
+            cx.notify();
+        });
+        h.settle();
+        h.read(|r| r.controls_visible(0))
+    };
+    // Over the picture first: the bar comes up, then the pointer goes onto
+    // it (16 px off the bottom, 48 px tall), low enough to miss the star in
+    // its middle, which opens a row of its own.
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
+    h.settle();
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph - 21.0)), None, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.bar_hover), Some(0), "the pointer is on the bar");
+    assert!(rest(&mut h), "resting on the bar keeps it up");
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.bar_hover), None);
+    assert!(!rest(&mut h), "resting off the bar hides it");
+}
+
+/// A slideshow waits while its picture is magnified, and goes on after.
+#[gpui::test]
+fn a_slideshow_waits_for_the_magnifier(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    let first = h.read(|r| r.panes[0].current());
+    h.keys("s");
+    assert!(h.read(|r| r.panes[0].slideshow));
+    let at = h.magnify();
+    let time_up = |h: &mut Harness| {
+        h.update(|r, cx| {
+            r.panes[0].shown_at = Instant::now() - Duration::from_secs(90);
+            r.tick(cx);
+        });
+        h.read(|r| r.panes[0].current())
+    };
+    assert_eq!(time_up(&mut h), first, "it moved on under the magnifier");
+    assert!(h.read(|r| r.loupe.is_some()));
+    h.cx.simulate_mouse_up(point(px(at.0), px(at.1)), gpui::MouseButton::Right, Modifiers::none());
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.panes[0].current()), first, "its time starts again");
+    assert_ne!(time_up(&mut h), first);
+}
+
+/// Held over a picture that is not decoded yet, it is away until the
+/// picture comes and then back.
+#[gpui::test]
+fn the_magnifier_waits_for_the_next_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    let (x, y, w, ph) = h.read(|r| r.panes[0].rect);
+    let top = h.read(|r| r.titlebar_h);
+    let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
+    h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
+    assert!(h.loupe_done());
+    // As while the next one is being read.
+    let shown = h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        let shown = std::mem::replace(&mut p.shown_gen, 0);
+        r.update_loupe(cx);
+        assert!(r.loupe.as_ref().is_some_and(|l| l.shown.is_none()), "held, and nothing old is shown");
+        shown
+    });
+    h.update(|r, cx| {
+        r.panes[0].shown_gen = shown;
+        r.update_loupe(cx);
+    });
+    assert!(h.loupe_done(), "back with the picture");
+}
+
+/// However the viewer comes back from the library, a slideshow counts from
+/// then: 1, 2 or 4, a picture chosen for another pane, or P.
+#[gpui::test]
+fn a_slideshow_counts_from_the_return_however_it_comes(cx: &mut TestAppContext) {
+    for way in ["2", "4", "choose", "p"] {
+        let mut h = Harness::open(cx, true);
+        four_panes(&mut h);
+        h.keys("2");
+        h.update(|r, _| r.panes[0].slideshow = true);
+        h.keys("escape");
+        let was = h.read(|r| r.panes[0].current());
+        h.update(|r, _| r.panes[0].shown_at = Instant::now() - Duration::from_secs(60));
+        match way {
+            "choose" => h.update(|r, cx| r.play_in_pane(1, 0, cx)),
+            _ => h.keys(way),
+        }
+        h.update(|r, cx| r.tick(cx));
+        assert_eq!(h.read(|r| r.panes[0].current()), was, "{way}");
+    }
+}
+
+/// Home and End leave alone a pane already there: loaded again, a video lost
+/// its tracks and A-B loop.
+#[gpui::test]
+fn an_end_already_reached_is_not_loaded_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    four_panes(&mut h);
+    h.keys("e");
+    for key in ["home", "end"] {
+        h.keys(key);
+        let before = h.read(|r| r.panes.iter().map(|p| p.generation).collect::<Vec<_>>());
+        h.keys(key);
+        assert_eq!(h.read(|r| r.panes.iter().map(|p| p.generation).collect::<Vec<_>>()), before, "{key}");
+    }
+}
+
+/// X does the same for as long as it is down. A page turned meanwhile shows
+/// in it, and leaving the viewer takes it away.
+#[gpui::test]
+fn x_holds_the_magnifier_up(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    let (x, y, w, ph) = h.read(|r| r.panes[0].rect);
+    h.cx.simulate_mouse_move(point(px(x + w / 2.0), px(y + ph / 2.0)), None, Modifiers::none());
+    let press = |h: &mut Harness, down: bool| {
+        let keystroke = gpui::Keystroke::parse("x").unwrap();
+        if down {
+            h.cx.simulate_event(gpui::KeyDownEvent { keystroke, is_held: false, prefer_character_input: false });
+        } else {
+            h.cx.simulate_event(gpui::KeyUpEvent { keystroke });
+        }
+        h.settle();
+    };
+    press(&mut h, true);
+    assert!(h.loupe_done(), "up while X is down");
+    // A move with no button pressed keeps it.
+    h.cx.simulate_mouse_move(point(px(x + w / 2.0 + 20.0), px(y + ph / 2.0)), None, Modifiers::none());
+    assert!(h.loupe_done());
+    let before = h.read(|r| r.loupe.as_ref().unwrap().shown.as_ref().unwrap().0.id);
+    h.keys("right");
+    h.update(|r, cx| r.tick(cx));
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    h.update(|r, cx| r.tick(cx));
+    assert!(h.loupe_done(), "still up on the next picture");
+    assert_ne!(h.read(|r| r.loupe.as_ref().unwrap().shown.as_ref().unwrap().0.id), before);
+    press(&mut h, false);
+    assert!(h.read(|r| r.loupe.is_none()), "gone with the key");
+    press(&mut h, true);
+    assert!(h.loupe_done());
+    h.keys("escape");
+    assert!(h.read(|r| r.loupe.is_none()), "not over the library");
+}
+
+/// A video whose name ends in a bare `_360` or `_180` opens looked around
+/// in only when it has the shape of a VR video (#309): an ordinary 360p one
+/// was bent. Paused or not, the frame after the first shows it so.
+#[gpui::test]
+fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/clips");
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let (flat, wide) = (root.join("fixtures/clip.webm"), root.join("screens/sphere/stage_180_LR.webm"));
+    for (from, name) in [(&flat, "DASH_360.webm"), (&wide, "city_360.webm"), (&flat, "flat_180_LR.webm")] {
+        std::fs::copy(from, dir.join(name)).unwrap();
+    }
+    let dir = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    use crate::sphere::Cover;
+    for paused in [false, true] {
+        for (name, cover) in [
+            ("DASH_360.webm", None),
+            ("city_360.webm", Some(Cover::Full)),
+            // Said plainly, it is VR whatever its shape.
+            ("flat_180_LR.webm", Some(Cover::Half)),
+        ] {
+            let path = dir.join(name);
+            let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+            h.update(|r, cx| {
+                // Again and again: on a slow computer the two seconds were
+                // over first, and the next video took the pane.
+                r.panes[0].repeat_one = true;
+                r.play_in_pane(0, i, cx);
+                r.panes[0].paused = paused;
+                if let Some(v) = &r.panes[0].video {
+                    v.set_paused(paused);
+                }
+            });
+            assert!(
+                h.wait_for(|r| {
+                    let p = &r.panes[0];
+                    (p.shown_gen == p.generation && p.frame.is_some() && p.sphere_named.is_none()).then_some(())
+                })
+                .is_some(),
+                "{name} shows, paused: {paused}"
+            );
+            assert_eq!(h.read(|r| r.panes[0].sphere.map(|m| m.cover)), cover, "{name}, paused: {paused}");
+        }
+    }
+}
+
+/// A move that comes in at a point outside the window in the middle of a
+/// drag is left out: on the Windows runner one came at the screen's (0, 0)
+/// while the pointer itself stayed on its path, and the turn or pan
+/// stopped at its limit on the way there did not come back on the way
+/// back. The drag goes on from the last point inside.
+#[gpui::test]
+fn regression_a_drag_leaves_out_a_move_outside_the_window(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    // A 180° view (V steps 360°, 180° 3D, 360° 3D, then 180°), turned
+    // right: a turn further right stops at the filmed half's edge.
+    h.keys("v v v v");
+    assert_eq!(h.read(|r| r.panes[0].sphere.map(|m| m.cover)), Some(crate::sphere::Cover::Half));
+    h.update(|r, cx| {
+        r.panes[0].sphere_view.yaw = 20.0;
+        cx.notify();
+    });
+    h.settle();
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    let (x, y) = (x0 + w / 2.0, y0 + ph / 2.0);
+    let left = Some(gpui::MouseButton::Left);
+    h.cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::none());
+    h.settle();
+    // Straight up, with one move at the window's corner on the way.
+    h.cx.simulate_mouse_down(point(px(x), px(y)), gpui::MouseButton::Left, Modifiers::none());
+    h.cx.simulate_mouse_move(point(px(x), px(y - 30.0)), left, Modifiers::none());
+    h.cx.simulate_mouse_move(point(px(-40.0), px(-40.0)), left, Modifiers::none());
+    h.cx.simulate_mouse_move(point(px(x), px(y - 150.0)), left, Modifiers::none());
+    h.settle();
+    let yaw = h.read(|r| r.panes[0].sphere_view.yaw);
+    assert!((yaw - 20.0).abs() < 1e-3, "a drag straight up does not turn sideways: yaw {yaw}");
+    assert!(h.read(|r| r.panes[0].sphere_view.pitch) < -3.0, "and it tilts");
+    h.cx.simulate_mouse_up(point(px(x), px(y - 150.0)), gpui::MouseButton::Left, Modifiers::none());
+    h.settle();
+}
+
+/// A drag whose last moves never came, only the release: the view goes
+/// to where the button was let go. On the Windows runner the last two of
+/// five moves did not arrive before the release, and the view stopped
+/// short of the drag.
+#[gpui::test]
+fn regression_a_drag_ends_where_the_button_is_let_go(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.keys("v v v v");
+    h.settle();
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    let (x, y) = (x0 + w / 2.0, y0 + ph / 2.0);
+    let left = Some(gpui::MouseButton::Left);
+    h.cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::none());
+    h.settle();
+    h.cx.simulate_mouse_down(point(px(x), px(y)), gpui::MouseButton::Left, Modifiers::none());
+    h.cx.simulate_mouse_move(point(px(x), px(y - 30.0)), left, Modifiers::none());
+    h.settle();
+    let short = h.read(|r| r.panes[0].sphere_view.pitch);
+    h.cx.simulate_mouse_up(point(px(x), px(y - 150.0)), gpui::MouseButton::Left, Modifiers::none());
+    h.settle();
+    let mut whole = crate::sphere::View::default();
+    whole.drag(0.0, -150.0, w);
+    let pitch = h.read(|r| r.panes[0].sphere_view.pitch);
+    assert!(
+        (pitch - whole.pitch).abs() < 1e-3,
+        "{pitch} after the release, {short} at the last move, {} the whole drag",
+        whole.pitch
+    );
+    assert!(h.read(|r| r.panes[0].drag.is_none()));
+}
+
+/// Holding the interval's + steps on until let go, and letting go adds no
+/// extra step; pressed again quickly, it does not step twice as fast.
+#[gpui::test]
+fn holding_the_interval_steps_once_per_beat(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let secs = |h: &mut Harness| h.read(|r| r.panes[0].interval.as_secs());
+    let start = secs(&mut h);
+    // Pressed, let go and pressed again within the first moment.
+    h.update(|r, cx| r.hold_interval(0, 1, cx));
+    h.update(|r, _| r.interval_held = None);
+    h.update(|r, cx| r.hold_interval(0, 1, cx));
+    h.cx.executor().advance_clock(Duration::from_millis(400 + 110 * 4 + 50));
+    h.settle();
+    let stepped = secs(&mut h) - start;
+    assert!((4..=5).contains(&stepped), "one press repeating: {stepped} steps");
+    assert!(h.read(|r| r.interval_repeated), "its click then adds nothing");
+}
+
+/// The database gives the numbers of a removed folder's files out again, so
+/// a mark still kept by number would go to the next picture that comes in.
+#[gpui::test]
+fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let n = h.read(|r| r.lib.entries.len());
+    let other = h._dir.0.join("Other");
+    for i in 0..4 {
+        picture(&other.join(format!("other_{i}.png")), 30, 30, i);
+    }
+    h.update(|r, cx| r.folders_picked(vec![other], cx));
+    assert!(h.wait_for(|r| (r.lib.entries.len() == n + 4 && !r.indexing).then_some(())).is_some());
+    h.update(|r, cx| {
+        let theirs = |r: &Rosier| (0..n + 4).filter(|&i| !r.lib.entries[i].path.starts_with(&src)).collect::<Vec<_>>();
+        for i in theirs(r) {
+            r.toggle_favorite(i, cx);
+            r.set_rating(i, 4, cx);
+            r.toggle_hidden(i, cx);
+        }
+    });
+    h.settle();
+    // One of them is gone from the list before the folder is.
+    std::fs::remove_file(h._dir.0.join("Other/other_3.png")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.lib.entries.len() == n + 3 && !r.indexing).then_some(())).is_some());
+    let id = h.read(|r| r.lib.sources.iter().find(|s| s.path != src).unwrap().id);
+    h.update(|r, cx| r.remove_source(id, cx));
+    assert!(h.wait_for(|r| (r.lib.entries.len() == n && !r.indexing).then_some(())).is_some());
+    for i in 0..4 {
+        picture(&src.join(format!("trip/new_{i}.png")), 30, 30, 9);
+    }
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.lib.entries.len() == n + 4 && !r.indexing).then_some(())).is_some());
+    for i in 0..n + 4 {
+        let marks = h.read(|r| (r.lib.is_favorite(i), r.lib.rating(i), r.lib.is_hidden(i)));
+        assert_eq!(marks, (false, 0, false), "picture {i}, just come in, has marks");
+    }
+}
+
+/// A folder that could not be taken out keeps what is not saved yet.
+#[gpui::test]
+fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (source, item) = h.read(|r| (r.lib.sources[0].id, r.lib.entries[0].id));
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
+    h.update(|r, cx| {
+        r.watch_unsaved.insert(item, crate::db::Watch::default());
+        r.remove_source(source, cx);
+    });
+    assert!(h.wait_for(|r| r.sync_note.as_ref().map(|_| ())).is_some(), "the failure is said");
+    assert!(h.read(|r| r.watch_unsaved.contains_key(&item)));
+}
+
+#[gpui::test]
+fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let first = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_0.jpg")).unwrap());
+    h.update(|r, _| r.select(first));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    let next = h.read(|r| r.panes[0].items[r.panes[0].pos + 1]);
+    for _ in 0..100 {
+        h.settle();
+        if h.read(|r| r.panes[0].is_ready(next)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(h.read(|r| r.panes[0].is_ready(next)));
+    // Right shows it in the same frame, with no decode in between.
+    h.cx.simulate_keystrokes("right");
+    assert_eq!(h.read(|r| r.panes[0].shown), Some(next));
+    // Left goes back to the kept picture just as fast.
+    h.cx.simulate_keystrokes("left");
+    assert_eq!(h.read(|r| r.panes[0].shown), Some(first));
+}
+
+/// From the library's All view, the next picture after a folder's last is
+/// the first of the next folder, as the tiles go.
+#[gpui::test]
+fn the_next_picture_can_be_in_the_next_folder(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let last_png = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("pngs/shot_2.png")).unwrap());
+    let after = h.read(|r| r.shown[r.shown.iter().position(|&i| i == last_png).unwrap() + 1]);
+    assert_ne!(
+        h.read(|r| r.lib.path(after).and_then(|p| p.parent()).map(Path::to_path_buf)),
+        h.read(|r| r.lib.path(last_png).and_then(|p| p.parent()).map(Path::to_path_buf)),
+        "the tile after is in another folder"
+    );
+    h.update(|r, _| r.select(last_png));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    h.keys("right");
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(after));
+    h.keys("left");
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(last_png));
+}
+
+#[gpui::test]
+fn zero_toggles_fit_and_actual_size(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].full), (32, 32));
+    h.keys("0");
+    // A 32 px picture at actual size is far smaller than the pane.
+    assert!(h.read(|r| r.panes[0].zoom) < 1.0);
+    h.keys("0");
+    assert_eq!(h.read(|r| r.panes[0].zoom), 1.0);
+}
+
+/// O marks the clipped parts of the picture, and the info panel shows its
+/// histogram: a picture whose left half is white and right half gray has
+/// half of it clipped, and only that half carries the red overlay.
+#[gpui::test]
+fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/tones");
+    std::fs::create_dir_all(&dir).unwrap();
+    let img = image::RgbImage::from_fn(64, 32, |x, _| {
+        if x < 32 { image::Rgb([255, 255, 255]) } else { image::Rgb([128, 128, 128]) }
+    });
+    img.save(dir.join("half.png")).unwrap();
+    let path = dir.join("half.png").canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.panes[0].tones.is_none()), "worked out only when asked for");
+    h.keys("i");
+    let share = h.wait_for(|r| r.panes[0].tones.as_ref().and_then(|t| t.histogram.as_ref()).map(|h| h.highlights));
+    assert!(share.is_some_and(|s| (s - 0.5).abs() < 0.05), "{share:?}");
+    h.keys("o");
+    let mask = h.wait_for(|r| r.panes[0].tones.as_ref().and_then(|t| t.mask.clone())).unwrap();
+    let bytes = mask.as_bytes(0).unwrap();
+    let w = i32::from(mask.size(0).width) as usize;
+    let at = |x: usize| &bytes[x * 4..x * 4 + 4];
+    assert_eq!(at(1)[3], 255, "the white half is marked");
+    assert_eq!(at(w - 2)[3], 0, "the gray half is not");
+    assert!(h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "drawn over the picture");
+    h.keys("o");
+    assert!(!h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "and taken away");
+    assert!(h.read(|r| r.panes[0].tones.as_ref().is_some_and(|t| t.mask.is_none())), "and let go of");
+    // On and off again before the overlay is made: it is not kept.
+    h.update(|r, _| r.panes[0].tones = None);
+    h.update(|r, cx| {
+        r.toggle_clipping(cx);
+        r.refresh_tones(cx);
+        r.toggle_clipping(cx);
+    });
+    assert!(h.wait_for(|r| r.panes[0].tones.as_ref().filter(|t| !t.busy).map(|_| ())).is_some());
+    assert!(h.read(|r| r.panes[0].tones.as_ref().is_some_and(|t| t.mask.is_none() && !t.masked)), "made off: dropped");
+}
+
+/// An animation decoded smaller than it is (one past the frame budget),
+/// zoomed in, gets no still cut-out of its first frame over it.
+#[gpui::test]
+fn a_zoomed_animation_gets_no_still_cut_out(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/anim/big.gif");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, crate::anim::tests::gif(4, 40, 20, 8)).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().unwrap())).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    let frames = h.wait_for(|r| r.panes[0].frame.as_ref().map(|f| f.frame_count()).filter(|n| *n > 1));
+    assert_eq!(frames, Some(4));
+    h.update(|r, _| {
+        let p = &mut r.panes[0];
+        // As decoded at a quarter of its size, and zoomed in.
+        p.full = (160, 80);
+        p.zoom = 3.0;
+    });
+    assert!(h.read(|r| !r.panes[0].wants_detail()), "the animation plays on, uncovered");
+}
+
+#[gpui::test]
+fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/anim/loop.gif");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, crate::anim::tests::gif(4, 40, 20, 8)).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    // The library keeps canonical paths (/private/var on macOS), and the
+    // rescan runs in the background.
+    let path = path.canonicalize().unwrap();
+    let found = h.wait_for(|r| r.lib.find(&path));
+    let i = found.expect("the rescan finds the GIF");
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    // The first frame shows at once; every frame follows.
+    let frames = h.wait_for(|r| r.panes[0].frame.as_ref().map(|f| f.frame_count()).filter(|n| *n > 1));
+    assert_eq!(frames, Some(4));
+    assert!(h.read(|r| !r.panes[0].partial));
+    assert_eq!(h.read(|r| r.panes[0].full), (40, 20));
+}
+
+#[gpui::test]
+fn the_sponsor_dialog_explains_then_opens_github_sponsors(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        r.show_sponsor = true;
+        cx.notify();
+    });
+    h.settle();
+    h.keys("escape");
+    assert!(h.read(|r| !r.show_sponsor), "Esc closes it");
+    assert_eq!(h.cx.opened_url(), None, "nothing opens until asked");
+    h.update(|r, _| r.show_sponsor = true);
+    h.update(|r, cx| r.open_sponsor_page(cx));
+    assert_eq!(h.cx.opened_url().as_deref(), Some(crate::ui_sponsor::SPONSOR_URL));
+    assert!(h.read(|r| !r.show_sponsor));
+}
+
+#[gpui::test]
+fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.fade), "on by default");
+    // `auto`: the slideshow moves on; otherwise the user steps.
+    let next = |h: &mut Harness, auto: bool| {
+        if auto {
+            h.update(|r, cx| {
+                r.panes[0].auto_step_next = true;
+                r.advance(0, 1, cx);
+            });
+        } else {
+            h.keys("right");
+        }
+        for _ in 0..100 {
+            h.settle();
+            if h.read(|r| r.panes[0].shown.is_some() && r.panes[0].shown == r.panes[0].current()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the next picture did not show");
+    };
+    next(&mut h, true);
+    assert!(h.read(|r| r.panes[0].fade_from.is_some()), "in a slideshow the picture before fades out");
+    // A step by the user shows the next picture at once.
+    next(&mut h, false);
+    assert!(h.read(|r| r.panes[0].fade_from.is_none()), "a step by the user does not fade");
+    // Turned off: the slideshow replaces pictures at once too.
+    h.update(|r, cx| {
+        r.fade = false;
+        cx.notify();
+    });
+    next(&mut h, true);
+    assert!(h.read(|r| r.panes[0].fade_from.is_none()));
+    // The choice is kept for next time.
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.read(|r| !r.fade));
+}
+
+#[gpui::test]
+fn a_locked_view_keeps_zoom_and_pan_for_the_next_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.zoom_pane(0, 3.0, (40.0, -20.0), cx));
+    let view = h.read(|r| (r.panes[0].zoom, r.panes[0].pan));
+    assert!(view.0 > 2.9, "{view:?}");
+    // Unlocked: the next picture starts fitted.
+    h.keys("right");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| (r.panes[0].zoom, r.panes[0].pan)), (1.0, (0.0, 0.0)));
+    // Locked: zoom and pan stay, and the picture is decoded sharp enough.
+    h.update(|r, cx| r.zoom_pane(0, 3.0, (40.0, -20.0), cx));
+    h.keys("z right");
+    assert!(h.read(|r| r.panes[0].lock_view));
+    assert!(h.wait_frame(0));
+    let shown = h.wait_for(|r| {
+        let p = &r.panes[0];
+        (p.frame.is_some() && p.decoded_long > p.px_size.0.max(p.px_size.1)).then_some(())
+    });
+    assert!(shown.is_some(), "decoded past the screen size for the kept zoom");
+    assert_eq!(h.read(|r| (r.panes[0].zoom, r.panes[0].pan)), view);
+    // Z again lets go: the next one is fitted.
+    h.keys("z right");
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].zoom), 1.0);
+}
+
+#[gpui::test]
+fn enlarged_pictures_are_scaled_up_without_smoothing(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // 16x16 of 1-pixel checks: on screen far past 2x.
+    let path = h._dir.0.join("Pictures/trip/pixels.png");
+    image::RgbImage::from_fn(16, 16, |x, y| {
+        if (x + y) % 2 == 0 { image::Rgb([0, 0, 0]) } else { image::Rgb([255, 255, 255]) }
+    })
+    .save(&path)
+    .unwrap();
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    // Fitted, it stays smooth; zoomed in, it is enlarged without smoothing.
+    assert!(!h.read(|r| r.panes[0].enlarged()));
+    h.update(|r, cx| r.zoom_pane(0, 1.5, (0.0, 0.0), cx));
+    assert!(h.read(|r| r.panes[0].enlarged()));
+    let cut =
+        h.wait_for(|r| r.panes[0].detail.as_ref().map(|(img, _)| (img.size(0), img.as_bytes(0).map(<[u8]>::to_vec))));
+    let (size, bytes) = cut.expect("a cut-out at screen size");
+    let (w, hgt) = (i32::from(size.width) as usize, i32::from(size.height) as usize);
+    assert!(w > 16 * 2 && hgt > 16 * 2, "cut at screen size, not the picture's 16 px: {w}x{hgt}");
+    // Hard edges: every pixel is black or white, nothing in between.
+    let bytes = bytes.expect("pixels");
+    assert!(bytes.as_chunks::<4>().0.iter().all(|p| p[0] < 8 || p[0] > 247), "no smoothed grays");
+}
+
+#[gpui::test]
+fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // 9000x300 of 1-pixel stripes: wider than a whole-view decode holds.
+    let dir = h._dir.0.join("Pictures/wide");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("stripes.png");
+    image::RgbImage::from_fn(
+        9000,
+        300,
+        |x, _| if x % 2 == 0 { image::Rgb([0, 0, 0]) } else { image::Rgb([255, 255, 255]) },
+    )
+    .save(&path)
+    .unwrap();
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path));
+    h.update(|r, cx| r.play_in_pane(0, i.unwrap(), cx));
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.panes[0].detail.is_none()), "fitted: the whole view is enough");
+    // Actual size: the visible part is cut from the full-size picture.
+    h.update(|r, cx| r.toggle_actual_size(0, cx));
+    let detail = h.wait_for(|r| r.panes[0].detail.as_ref().map(|(img, n)| (img.size(0), *n)));
+    let (size, n) = detail.expect("a cut-out at full detail");
+    let (pw, _) = h.read(|r| r.panes[0].px_size);
+    // One picture pixel per screen pixel across the pane.
+    let cut_w = i32::from(size.width) as f32;
+    let span = (n[2] - n[0]) * 9000.0;
+    assert!(
+        (cut_w - span).abs() <= 1.0 && cut_w <= pw as f32 + 1.0,
+        "cut {cut_w} for {span} px of the picture, pane {pw}"
+    );
+    assert!(h.read(|r| r.panes[0].full_res.is_some()));
+    // A new picture lets go of the full-size one.
+    h.keys("left");
+    assert!(h.read(|r| r.panes[0].full_res.is_none() && r.panes[0].detail.is_none()));
+}
+
+/// A letter or a digit held with Ctrl (Command on macOS) or Alt is no
+/// plain key: Ctrl+S did not start a slideshow on purpose, Ctrl+1 split
+/// nothing, Ctrl+C is not the subtitles key.
+#[gpui::test]
+fn keys_held_with_ctrl_or_alt_are_not_the_plain_keys(cx: &mut TestAppContext) {
+    let dir = TempDir::new("app");
+    let src = library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![src.join("trip/img_3.jpg")]);
+    assert!(h.wait_frame(0));
+    let state = |h: &mut Harness| h.read(|r| (r.panes[0].slideshow, r.panes.len(), r.panes[0].pos, r.show_info));
+    let before = state(&mut h);
+    // One at a time: two of them could undo each other.
+    for k in ["ctrl-s", "alt-s", "ctrl-l", "alt-4", "ctrl-i"] {
+        h.keys(k);
+        assert_eq!(state(&mut h), before, "{k}");
+    }
+    // The plain keys still work.
+    h.keys("s");
+    assert!(h.read(|r| r.panes[0].slideshow));
+}
+
+/// gpui takes the active window out of `App` while it handles an event, so
+/// an image released on the spot stays in that window's atlas. Every release
+/// waits for the event to end instead.
+#[gpui::test]
+fn regression_detail_and_faded_pictures_are_released_after_the_event(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    let (detail, faded) = h.update(|r, cx| {
+        let detail = ready_color(0, 10).image;
+        let faded = ready_color(0, 20).image;
+        let p = &mut r.panes[0];
+        p.detail = Some((detail.clone(), [0.0; 4]));
+        p.fade_from = Some((faded.clone(), std::time::Instant::now() - crate::app::FADE * 2));
+        crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        // Fitted: the cut-out is no longer wanted.
+        r.update_detail(0, cx);
+        r.end_fades(cx);
+        (detail.id, faded.id)
+    });
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| {
+        assert!(v.contains(&detail), "the cut-out goes once the view is fitted");
+        assert!(v.contains(&faded), "the faded picture goes once its fade ends");
+    });
+}
+
+#[gpui::test]
+fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    let (fading, unused) = h.update(|r, cx| {
+        let fading = ready_color(0, 10);
+        let unused = ready_color(1, 20);
+        let ids = (fading.image.id, unused.image.id);
+        let p = &mut r.panes[0];
+        p.fade_from = Some((fading.image.clone(), Instant::now()));
+        p.ready.push(fading);
+        p.book_ready.push(((vec![], false, 1280, false), unused));
+        crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        crate::render_images::drop_images(p.clear_ready(), cx);
+        ids
+    });
+    assert!(h.read(|r| r.panes[0].ready.is_empty() && r.panes[0].book_ready.is_empty()));
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| {
+        assert!(!v.contains(&fading), "fading image is still owned");
+        assert!(v.contains(&unused), "unowned cache images are released");
+    });
+}
+
+/// In order, the slideshow stops after the last picture (paused there)
+/// instead of going round to the first; round and round, it goes on.
+#[gpui::test]
+fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let last = h.read(|r| r.panes[0].items.len() - 1);
+    h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        p.jump(last);
+        r.load_current(0, cx);
+    });
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.panes[0].stop_at_end = true;
+        r.panes[0].slideshow = true;
+        r.panes[0].paused = false;
+        r.panes[0].auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert_eq!(h.read(|r| r.panes[0].pos), last, "stays on the last");
+    assert!(h.read(|r| r.panes[0].paused), "and pauses");
+    h.update(|r, cx| {
+        r.panes[0].stop_at_end = false;
+        r.panes[0].paused = false;
+        r.panes[0].auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert_eq!(h.read(|r| r.panes[0].pos), 0, "round to the first");
+    // The only item of its list (a folder with one video) stops too, not
+    // starting over.
+    h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        p.items.truncate(1);
+        p.jump(0);
+        p.stop_at_end = true;
+        p.paused = false;
+        p.auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert!(h.read(|r| r.panes[0].paused), "a lone item stops at its end");
+}
+
+/// Menus left open as what they belong to goes: the keys work all the same.
+#[gpui::test]
+fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    // The top bar's "…" in a window made wide, and menus of the viewer once
+    // the library shows.
+    h.update(|r, cx| {
+        r.top_more = true;
+        cx.notify();
+    });
+    h.settle();
+    assert!(!h.read(|r| r.menu_open()), "the window is not narrow");
+    h.update(|r, cx| {
+        r.pane_menu = Some((0, PaneMenu::More));
+        r.pane_menu = Some((0, PaneMenu::Fit));
+        r.go_browse(None, cx);
+    });
+    h.settle();
+    assert!(!h.read(|r| r.menu_open()));
+    // The bar's "…" over a video that ends.
+    h.update(|r, cx| {
+        r.go_split(cx);
+        r.pane_menu = Some((0, PaneMenu::More));
+        r.vol_open = Some(0);
+        r.slider_held = Some("vol-0".into());
+        let playing = r.panes[0].generation;
+        r.on_video(0, playing, crate::video::Msg::Ended, cx);
+        assert!(r.pane_menu.is_none() && r.vol_open.is_none() && r.slider_held.is_none());
+    });
+}
+
+/// The title bar names the file in the chosen pane, and so does the window
+/// for the system, but not in private mode.
+#[gpui::test]
+fn the_window_is_named_after_the_file_shown(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let named = |h: &mut Harness| (h.read(|r| r.title().map(|(name, _)| name)), h.read(|r| r.window_name.clone()));
+    assert_eq!(named(&mut h), (None, "Rosier".into()), "the library");
+    open_named(&mut h, "img_0.jpg");
+    h.keys("2");
+    open_named(&mut h, "img_1.jpg");
+    let (title, window) = named(&mut h);
+    assert_eq!(title.as_deref(), Some("img_1.jpg"));
+    assert!(window.starts_with("img_1.jpg — ") && window.ends_with(" — Rosier"), "{window}");
+    h.update(|r, cx| {
+        r.set_focus(0);
+        cx.notify();
+    });
+    h.settle();
+    assert_eq!(named(&mut h).0.as_deref(), Some("img_0.jpg"), "the pane chosen");
+    h.keys("ctrl-shift-n");
+    assert_eq!(named(&mut h), (Some("img_0.jpg".into()), "Rosier".into()), "private");
+    h.keys("escape");
+    assert_eq!(named(&mut h), (None, "Rosier".into()));
+}

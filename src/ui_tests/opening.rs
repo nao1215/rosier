@@ -1,0 +1,598 @@
+//! Files and folders given to rosier: on the command line, dropped, or picked.
+
+use super::*;
+
+/// Double-clicking a photo (rosier started with the file) opens that photo,
+/// not the library, with the other files of its folder to step through.
+/// It is only looked at. The library takes nothing in, and after quitting
+/// nothing of it is left.
+#[gpui::test]
+fn a_file_on_the_command_line_opens_in_the_viewer_without_joining_the_library(cx: &mut TestAppContext) {
+    let dir = TempDir::new("app");
+    let src = library(&dir.0);
+    let file = src.join("trip/img_3.jpg");
+    let mut h = Harness::open_in(cx, dir, vec![file.clone()]);
+    assert!(h.wait_frame(0), "the photo is shown");
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(file.canonicalize().unwrap()));
+    // The pane goes through the photo's own folder, not its subfolders.
+    assert!(h.wait_for(|r| (r.panes[0].items.len() == 6).then_some(())).is_some(), "the folder is queued");
+    h.keys("right");
+    let next = h.read(|r| r.panes[0].current());
+    assert_eq!(h.name(next), "img_4.jpg");
+    // Stars given while looking are not kept either.
+    h.update(|r, cx| {
+        let i = r.panes[0].current().unwrap();
+        r.set_rating(i, 5, cx);
+    });
+    assert_eq!(h.read(|r| r.lib.sources.len()), 0, "the folder is not a library folder");
+    assert_eq!(db_rows(&mut h), (Vec::new(), 0), "nothing is written to the library");
+    // Back from the viewer, the empty library asks for folders.
+    h.keys("escape");
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
+    let mut h = h.restart(cx);
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding, "the next start has nothing of it");
+    assert_eq!(db_rows(&mut h), (Vec::new(), 0));
+}
+
+/// Started again with a photo from a library that is already indexed: the
+/// photo shows, with its whole folder around it.
+#[gpui::test]
+fn a_file_on_the_command_line_opens_in_an_indexed_library(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    let Harness { cx: mut old, _dir: dir, .. } = h;
+    old.update(|window, _| window.remove_window());
+    let mut h = Harness::open_in(cx, dir, vec![file.clone()]);
+    assert!(h.wait_frame(0), "the photo is shown");
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(file));
+    assert_eq!(h.read(|r| r.lib.entries.len()), 11, "the whole library is read");
+    h.keys("left");
+    let prev = h.read(|r| r.panes[0].current());
+    assert_eq!(h.name(prev), "img_0.jpg");
+}
+
+/// A photo from outside the library, opened while the library has other
+/// folders, shows with its folder, and the library stays as it was.
+#[gpui::test]
+fn a_file_outside_the_library_is_looked_at_without_joining_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let before = db_rows(&mut h);
+    let elsewhere = h._dir.0.join("Downloads");
+    for i in 0..3u8 {
+        picture(&elsewhere.join(format!("dl_{i}.png")), 20, 20, i);
+    }
+    picture(&elsewhere.join("sub/deeper.png"), 20, 20, 9);
+    let Harness { cx: mut old, _dir: dir, .. } = h;
+    old.update(|window, _| window.remove_window());
+    let file = dir.0.join("Downloads/dl_1.png");
+    let mut h = Harness::open_in(cx, dir, vec![file.clone()]);
+    assert!(h.wait_frame(0), "the photo is shown");
+    assert!(h.wait_for(|r| (r.panes[0].items.len() == 3 && !r.indexing).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.lib.sources.len()), 1);
+    h.keys("escape");
+    assert_eq!(h.read(|r| (r.screen, r.shown.len())), (Screen::Browse, 11), "the library lists its own files");
+    assert_eq!(h.read(|r| r.lib.side_folders.iter().map(Vec::len).sum::<usize>()), 3, "the sidebar too");
+    assert_eq!(db_rows(&mut h), before);
+    // Added to the library after all, the folder's files are the library's
+    // and the viewer stays on the photo.
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&elsewhere), None, cx));
+    let added = h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(()));
+    assert!(added.is_some(), "the dropped folder joins the library");
+    assert_eq!(db_rows(&mut h).1, before.1 + 4);
+    let shown = h.read(|r| r.panes[0].current().map(|i| r.lib.entries[i].clone()));
+    let shown = shown.expect("the pane keeps its photo");
+    assert_eq!(shown.path, file.canonicalize().unwrap());
+    assert!(shown.id > 0, "and it is the library's file now");
+}
+
+/// Files from two folders outside the library are dropped on two panes.
+/// Each pane keeps its own, and stars given to one stay when the library reads
+/// itself again (a folder added meanwhile).
+#[gpui::test]
+fn two_folders_looked_at_stay_side_by_side(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (a, b) = (h._dir.0.join("A/one.png"), h._dir.0.join("B/two.png"));
+    picture(&a, 20, 20, 1);
+    picture(&b, 20, 20, 2);
+    let shown = |r: &Rosier, ix: usize| r.panes[ix].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&a), None, cx));
+    assert!(h.wait_frame(0));
+    h.keys("2");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&b), Some(1), cx));
+    assert!(h.wait_frame(1));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert_eq!(h.read(|r| shown(r, 0)), Some(a.canonicalize().unwrap()), "pane 1 keeps the first folder's file");
+    assert_eq!(h.read(|r| shown(r, 1)), Some(b.canonicalize().unwrap()));
+    h.update(|r, cx| {
+        let i = r.panes[0].current().unwrap();
+        r.set_rating(i, 4, cx);
+    });
+    let other = h._dir.0.join("More");
+    picture(&other.join("x.png"), 20, 20, 3);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&other), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    assert_eq!(h.read(|r| shown(r, 0)), Some(a.canonicalize().unwrap()));
+    assert_eq!(h.read(|r| r.panes[0].current().map(|i| r.lib.rating(i))), Some(4), "its stars stay while rosier runs");
+}
+
+/// rosier started on a file from outside the library, after a run that
+/// left a library photo open. The next ordinary start opens that photo
+/// again, as if the file had never been looked at.
+#[gpui::test]
+fn a_file_looked_at_leaves_the_session_before_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let photo = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    let h = h.restart(cx);
+    let Harness { cx: mut old, _dir: dir, .. } = h;
+    old.update(|window, _| window.remove_window());
+    let outside = dir.0.join("Downloads/dl.png");
+    picture(&outside, 20, 20, 1);
+    let mut h = Harness::open_in(cx, dir, vec![outside]);
+    assert!(h.wait_frame(0));
+    let mut h = h.restart(cx);
+    assert!(h.wait_frame(0), "the library photo opens again");
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(photo));
+}
+
+/// A folder is looked at, then added to the library and scanned. Its files
+/// are the library's only, so one deleted afterwards is gone from the
+/// lists, not kept by the copy made when it was looked at.
+#[gpui::test]
+fn a_folder_looked_at_and_added_leaves_no_copy(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let trip = h._dir.0.join("Trip");
+    picture(&trip.join("Day/a.png"), 20, 20, 1);
+    let file = trip.join("Day/a.png");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&trip), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    let canon = file.canonicalize().unwrap();
+    std::fs::remove_file(&file).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let gone = h.wait_for(|r| (!r.indexing && r.lib.find(&canon).is_none()).then_some(()));
+    let left: Vec<i64> =
+        h.read(|r| r.lib.entries.iter().filter(|e| e.path.ends_with("Day/a.png")).map(|e| e.id).collect());
+    assert!(gone.is_some(), "the deleted file is still listed: {left:?}");
+}
+
+/// A file made in a folder already looked at opens when it is dropped, as
+/// the folder is read again for it.
+#[gpui::test]
+fn a_new_file_in_a_folder_looked_at_opens(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (a, b) = (h._dir.0.join("Downloads/a.png"), h._dir.0.join("Downloads/b.png"));
+    picture(&a, 20, 20, 1);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&a), None, cx));
+    assert!(h.wait_frame(0));
+    picture(&b, 20, 20, 2);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&b), None, cx));
+    let b = b.canonicalize().unwrap();
+    let shown = h.wait_for(|r| {
+        let cur = r.panes[0].current().and_then(|i| r.lib.path(i));
+        (cur == Some(b.as_path()) && r.panes[0].items.len() == 2).then_some(())
+    });
+    assert!(shown.is_some(), "the new file opens with its folder");
+}
+
+/// A file dropped from outside, then a library tile opened before the
+/// dropped file's folder is read. The tile chosen last stays.
+#[gpui::test]
+fn a_tile_opened_after_a_drop_is_not_replaced_by_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let outside = h._dir.0.join("Downloads/dl.png");
+    picture(&outside, 20, 20, 1);
+    let tile = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.indexing)).unwrap();
+    h.cx.update(|_, cx| {
+        h.view.update(cx, |r, cx| {
+            r.dropped(std::slice::from_ref(&outside), None, cx);
+            r.open(i, cx);
+        });
+    });
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert!(h.wait_frame(0));
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(tile));
+}
+
+/// A file from outside dropped, then a library file dropped on the same
+/// pane while the first is read. The second stays.
+#[gpui::test]
+fn a_second_drop_on_a_pane_is_not_replaced_by_the_first(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let outside = h._dir.0.join("Downloads/dl.png");
+    picture(&outside, 20, 20, 1);
+    let tile = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    assert!(h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.indexing)).is_some());
+    h.cx.update(|_, cx| {
+        h.view.update(cx, |r, cx| {
+            r.dropped(std::slice::from_ref(&outside), Some(0), cx);
+            r.dropped(std::slice::from_ref(&tile), Some(0), cx);
+        });
+    });
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert!(h.wait_frame(0));
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(tile));
+}
+
+/// Folders looked at one after another in the same pane. Only the one it
+/// shows is kept, not every folder ever opened.
+#[gpui::test]
+fn folders_looked_at_and_left_are_let_go(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    for k in 0..3u8 {
+        let file = h._dir.0.join(format!("Out{k}/f.png"));
+        picture(&file, 20, 20, k);
+        h.update(|r, cx| r.dropped(std::slice::from_ref(&file), Some(0), cx));
+        let file = file.canonicalize().unwrap();
+        assert!(
+            h.wait_for(|r| (r.panes[0].current().and_then(|i| r.lib.path(i)) == Some(file.as_path())).then_some(()))
+                .is_some()
+        );
+    }
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    let looked = h.read(|r| r.lib.entries.iter().filter(|e| !crate::library::kept(e.id)).count());
+    assert_eq!(looked, 1, "only the folder on screen is kept");
+}
+
+#[gpui::test]
+fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
+    let src = library(&h._dir.0);
+    h.update(|r, cx| r.folders_picked(vec![src.clone(), src.clone()], cx));
+    assert_eq!(h.read(|r| r.pending_sources.len()), 1, "the same folder is listed once");
+    // The other keys do nothing on the first screen, and the shortcut sheet
+    // says so: Enter and full screen only.
+    h.keys("right 2 ctrl-enter");
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
+    assert_eq!(h.read(|r| r.help_groups().iter().map(|(_, rows)| rows.len()).sum::<usize>()), 2);
+    // Enter presses "Open" once a folder is listed.
+    h.keys("enter");
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.lib.entries.len()), 11);
+}
+
+#[gpui::test]
+fn a_click_on_the_drop_area_opens_the_folder_picker(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
+    // Down the middle of the window only the drop area takes a click. The
+    // buttons sit at the sides, and the words above it are not buttons.
+    // The clicks start below the title bar that rosier draws on macOS and
+    // Windows, where a press moves the window.
+    let size = h.cx.update(|window, _| window.viewport_size());
+    let x = size.width / 2.0;
+    let mut y = px(h.read(|r| r.titlebar_h) + 4.0);
+    while y < size.height && !h.cx.did_prompt_for_paths() {
+        h.cx.simulate_click(point(x, y), Modifiers::none());
+        h.settle();
+        y += px(12.0);
+    }
+    assert!(h.cx.did_prompt_for_paths(), "no click down the middle opened the folder picker");
+    let src = library(&h._dir.0);
+    let picked = src.clone();
+    h.cx.simulate_path_prompt_response(move |_| Some(vec![picked]));
+    h.settle();
+    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src]);
+}
+
+#[gpui::test]
+fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    let src = library(&h._dir.0);
+    let other = h._dir.0.join("Other/pic.png");
+    picture(&other, 16, 16, 2);
+    // The first screen takes folders only. A dropped picture does not bring
+    // its folder, and what does not exist is ignored.
+    let dropped = [src.clone(), other, h._dir.0.join("missing")];
+    h.update(|r, cx| r.dropped(&dropped, None, cx));
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding, "nothing opens before Open is pressed");
+    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src.clone()]);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&src), None, cx));
+    assert_eq!(h.read(|r| r.pending_sources.len()), 1, "dropped again: listed once");
+    // Two more folders dropped at once are both listed, each once.
+    let (third, fourth) = (h._dir.0.join("Third"), h._dir.0.join("Fourth"));
+    picture(&third.join("a.png"), 16, 16, 3);
+    picture(&fourth.join("b.png"), 16, 16, 4);
+    let more = [third.clone(), fourth.clone(), third.clone()];
+    h.update(|r, cx| r.dropped(&more, None, cx));
+    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src.clone(), third, fourth]);
+    h.update(|r, cx| r.finish_folder_step(cx));
+    assert_eq!(h.read(|r| r.lib.entries.len()), 13);
+}
+
+/// A picture in a hidden folder of the library (.thumbs) opened from the
+/// file manager is only looked at, as one outside the library is: the
+/// library's scan leaves hidden folders out, so put in the library it was
+/// gone again after the scan, and the viewer moved off it.
+#[gpui::test]
+fn a_file_in_a_hidden_folder_of_the_library_is_looked_at(cx: &mut TestAppContext) {
+    let dir = TempDir::new("app");
+    let src = library(&dir.0);
+    let hidden = src.join(".thumbs/x.png");
+    picture(&hidden, 20, 20, 5);
+    let mut h = Harness::open_in(cx, dir, vec![src, hidden.clone()]);
+    assert!(h.wait_frame(0));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.settle();
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(hidden.canonicalize().unwrap()), "still shown after the scan");
+}
+
+/// A picture saved into a library folder a moment ago, dropped before the
+/// library has seen it, opens at once, as one given on the command line
+/// does. It waited for a rescan, which a drive without file events (a NAS)
+/// never sends.
+#[gpui::test]
+fn a_new_file_in_a_library_folder_opens_when_dropped(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.indexing && !r.lib.entries.is_empty()).then_some(())).is_some());
+    h.update(|r, _| r.hold_rescans = true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let new = root.join("trip/new.png");
+    picture(&new, 24, 24, 3);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&new), None, cx));
+    assert!(h.wait_frame(0), "it opens without a rescan");
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(new));
+}
+
+/// Settings changed while a file from outside the library is shown are
+/// saved, and the panes from before stay for the next start. Before, a
+/// run started from such a file saved nothing: the light scheme or tile
+/// size chosen in it was lost.
+#[gpui::test]
+fn settings_changed_while_a_file_from_outside_shows_are_saved(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let before = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf)).unwrap();
+    h.update(|r, _| r.save_session());
+    let outside = h._dir.0.join("elsewhere/x.png");
+    picture(&outside, 20, 20, 5);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&outside), None, cx));
+    assert!(h.wait_for(|r| r.panes.iter().any(|p| r.looking_at(p)).then_some(())).is_some());
+    h.update(|r, _| r.scheme_choice = Some(true));
+    h.update(|r, _| r.save_session());
+    let session = h.read(|r| crate::session::file(&r.db_path));
+    let text = std::fs::read_to_string(&session).unwrap();
+    assert!(text.lines().any(|l| l == "scheme light"), "{text}");
+    assert!(text.contains(&*before.to_string_lossy()), "the pane from before stays: {text}");
+    assert!(!text.contains("elsewhere"), "{text}");
+}
+
+/// A hidden file opened from outside (a file manager) still opens, with
+/// the rest of its folder.
+#[gpui::test]
+fn a_hidden_file_opened_from_outside_shows(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let pic = root.join("trip/img_2.jpg");
+    let i = h.read(|r| r.lib.find(&pic).unwrap());
+    h.update(|r, cx| r.toggle_hidden(i, cx));
+    // Gone from the lists once the grid has changed list.
+    h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&pic), None, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(i));
+    assert!(h.read(|r| r.panes[0].items.len()) > 1, "with its folder");
+}
+
+/// A file dropped on what lies over a pane goes to the pane, and the side
+/// buttons of the mouse work there too.
+#[gpui::test]
+fn drops_and_side_buttons_work_over_the_filmstrip(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let strip = over_the_strip(&mut h);
+    h.cx.simulate_mouse_move(point(strip.x, strip.y - px(200.0)), None, Modifiers::none());
+    h.settle();
+    h.cx.simulate_mouse_move(strip, None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.strip_x.is_some()), "over the strip");
+    let first = h.read(|r| r.panes[0].current());
+    let (button, modifiers) = (gpui::MouseButton::Navigate(gpui::NavigationDirection::Forward), Modifiers::none());
+    h.cx.simulate_event(gpui::MouseDownEvent {
+        button,
+        position: strip,
+        modifiers,
+        click_count: 1,
+        first_mouse: false,
+    });
+    h.cx.simulate_event(gpui::MouseUpEvent { button, position: strip, modifiers, click_count: 1 });
+    h.settle();
+    assert_ne!(h.read(|r| r.panes[0].current()), first, "the side button");
+    let other = h.read(|r| r.lib.path(*r.panes[0].items.last().unwrap()).unwrap().to_path_buf());
+    let strip = over_the_strip(&mut h);
+    h.cx.simulate_mouse_move(strip, None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.strip_x.is_some()), "over the strip again");
+    let shows = |r: &Rosier| r.panes[0].current().and_then(|i| r.lib.path(i)) == Some(other.as_path());
+    assert!(!h.read(shows));
+    let paths = gpui::ExternalPaths(vec![other.clone()].into());
+    h.cx.simulate_event(gpui::FileDropEvent::Entered { position: strip, paths });
+    h.settle();
+    h.cx.simulate_event(gpui::FileDropEvent::Submit { position: strip });
+    assert!(h.wait_for(|r| shows(r).then_some(())).is_some(), "the file dropped");
+}
+
+#[gpui::test]
+fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    // A folder already in the library is shown in the grid.
+    h.update(|r, cx| r.dropped(&[src.join("trip")], None, cx));
+    assert_eq!(h.read(|r| (r.screen, r.shown.len())), (Screen::Browse, 7));
+    // A picture in the library plays at once, in the pane it was dropped on.
+    h.keys("2");
+    h.update(|r, cx| r.dropped(&[src.join("pngs/shot_2.png")], Some(1), cx));
+    assert!(h.wait_frame(1));
+    let cur = h.read(|r| r.panes[1].current());
+    assert_eq!(h.name(cur), "shot_2.png");
+    // A picture from elsewhere plays with its folder, which stays out of
+    // the library.
+    let elsewhere = h._dir.0.join("Downloads/new.png");
+    picture(&elsewhere, 20, 20, 1);
+    std::fs::write(h._dir.0.join("Downloads/notes.txt"), b"x").unwrap();
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&elsewhere), None, cx));
+    let mut played = false;
+    for _ in 0..200 {
+        h.settle();
+        let cur = h.read(|r| r.panes[r.focused].current());
+        if h.name(cur) == "new.png" {
+            played = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(played, "the dropped picture did not play");
+    assert_eq!(h.read(|r| r.lib.sources.len()), 1);
+    // Anything else is ignored.
+    let before = h.read(|r| r.lib.sources.len());
+    let others = [PathBuf::from("/no/such/file.jpg"), h._dir.0.join("Downloads/notes.txt")];
+    h.update(|r, cx| r.dropped(&others, None, cx));
+    assert_eq!(h.read(|r| r.lib.sources.len()), before);
+}
+
+#[gpui::test]
+fn glass_backdrop_tracks_resize_without_another_frame(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let before = h.read(|r| r.panes[0].glass.as_ref().unwrap().id);
+    h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
+    assert!(
+        h.wait_for(|r| {
+            let p = &r.panes[0];
+            let image = p.glass.as_ref()?;
+            (image.id != before && i32::from(image.size(0).width) == 1803 && i32::from(image.size(0).height) == 137)
+                .then_some(())
+        })
+        .is_some(),
+        "the 2x test display needs a new backdrop even for a still frame"
+    );
+    let stable = h.read(|r| r.panes[0].glass.as_ref().unwrap().id);
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].glass.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
+}
+
+#[gpui::test]
+fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // The 2x harness makes 512px tiles, while ambient uses the 320px
+    // disk cache. Seed that cache explicitly for this selection.
+    let (i, entry) = h.read(|r| {
+        r.lib
+            .entries
+            .iter()
+            .enumerate()
+            .find(|(_, e)| e.path.extension().is_some_and(|e| e == "png"))
+            .map(|(i, e)| (i, e.clone()))
+            .unwrap()
+    });
+    crate::thumb::make(&entry, crate::thumb::SQUARE_PX).unwrap();
+    h.update(|r, cx| {
+        r.selected = Some(i);
+        cx.notify();
+    });
+    let before = h.wait_for(|r| r.ambient.as_ref().map(|a| a.id)).expect("selection backdrop");
+    let selected = h.read(|r| r.selected);
+    h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
+    // The backdrop covers the library under the title bar (drawn by rosier
+    // on some platforms), at the 2x test scale.
+    let titlebar = h.read(|r| r.titlebar_h);
+    let want = crate::glass::target_size((901.0 * 2.0, (701.0 - titlebar) * 2.0), (4096, 4096));
+    assert!(
+        h.wait_for(|r| {
+            let image = r.ambient.as_ref()?;
+            let size = image.size(0);
+            (image.id != before && (i32::from(size.width) as u32, i32::from(size.height) as u32) == want).then_some(())
+        })
+        .is_some(),
+        "the library's backdrop must be expanded again after resizing"
+    );
+    assert_eq!(h.read(|r| r.selected), selected);
+    let stable = h.read(|r| r.ambient.as_ref().unwrap().id);
+    h.settle();
+    assert_eq!(h.read(|r| r.ambient.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
+}
+
+/// A picture rosier is started on is in its pane from the first frame,
+/// before the database or its folder is read. The rest of the folder comes
+/// around it after, and a file of the library keeps its stars.
+#[gpui::test]
+fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
+    for outside in [true, false] {
+        let mut h = Harness::open(cx, true);
+        let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+        let folder = if outside { h._dir.0.join("Downloads") } else { trip };
+        if outside {
+            for k in 1..=3 {
+                picture(&folder.join(format!("img_{k}.jpg")), 40, 30, k);
+            }
+        }
+        let file = folder.canonicalize().unwrap().join("img_2.jpg");
+        if let Some(i) = h.wait_for(|r| (!r.indexing).then(|| r.lib.find(&file))).unwrap() {
+            h.update(|r, cx| r.set_rating(i, 4, cx));
+        }
+        h.settle();
+        let Harness { cx: mut old, _dir: dir, view } = h;
+        drop(view);
+        old.update(|window, _| window.remove_window());
+        old.run_until_parked();
+        let db_path = dir.0.join("data/rosier.db");
+        let args = vec![file.clone()];
+        let early = crate::viewer::Early::start(&args, &db_path);
+        let mut at_once = None;
+        let window = cx.add_window(|_, cx| {
+            let r = Rosier::new(db_path, args, early, cx);
+            at_once = Some((r.screen, r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf)));
+            r
+        });
+        assert_eq!(at_once, Some((Screen::Split, Some(file.clone()))), "outside {outside}");
+        let view = window.root(cx).unwrap();
+        let mut h = Harness { view, cx: VisualTestContext::from_window(window.into(), cx), _dir: dir };
+        assert!(h.wait_frame(0));
+        let around = h.wait_for(|r| (!r.indexing && r.loaded && r.panes[0].items.len() >= 3).then_some(()));
+        assert!(around.is_some(), "the rest of the folder comes");
+        let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+        assert_eq!(shown, Some(file.clone()));
+        assert_eq!(h.read(|r| r.lib.rating(r.lib.find(&file).unwrap())), if outside { 0 } else { 4 });
+    }
+}
+
+/// A picture from another folder dropped on pane 2 opens there; what pane 1
+/// shows stays.
+#[gpui::test]
+fn regression_a_picture_dropped_on_one_pane_leaves_the_other(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let first = src.join("trip/img_2.jpg");
+    let img = h.wait_for(|r| r.lib.find(&first).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(img, cx));
+    assert!(h.wait_frame(0));
+    h.keys("2");
+    assert_eq!(h.read(|r| r.panes.len()), 2);
+    let other = h._dir.0.join("Elsewhere/new.jpg");
+    picture(&other, 32, 32, 3);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&other), Some(1), cx));
+    assert!(h.wait_frame(1));
+    let shown = |r: &Rosier, ix: usize| r.panes[ix].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
+    assert_eq!(h.read(|r| shown(r, 0)), Some(first), "pane 1 still shows its picture");
+    assert_eq!(h.read(|r| shown(r, 1)), Some(other.canonicalize().unwrap()));
+}
