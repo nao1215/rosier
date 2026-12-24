@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Going back through pictures or the pages of a book is as quick as going on, from the second step (#315). rosier now decodes the next one ahead in the direction you last went. It used to decode only the one after.
 - Dates taken and thumbnails of TIFF and camera RAW files read much less of each file (#310). The date takes at most a few hundred KB. A thumbnail takes about a tenth of a CR2, NEF, NRW, ARW, RW2, RAF, PEF or SRW file. CR3, ORF and most DNG files are still read whole for it.
+- TIFF files open faster, as rosier unpacks their strips on every core. A 45 MP one with LZW compression opens in 0.3 s, down from 2.0 s. Making its thumbnail no longer holds the whole picture in memory, so more are made at once, and a screen of them takes 5 s, down from 17 s.
+- A picture you open while the library still makes thumbnails no longer waits behind them. With large files that took over a second.
+- The wheel over the filmstrip steps through the pictures, as it does beside it.
 - The program is about 11% smaller on Linux. It leaves out an AVIF encoder it never used.
 
 ### Fixed
@@ -23,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A picture you left before its sharper version was ready is sharp when you come back to it. It used to stay blurred until you zoomed in.
 - Thumbnails of a folder added in private mode are no longer written to disk when you look at it after leaving the mode.
 - A picture you have zoomed into is not decoded at full size again each time another file is added to its folder.
+- Files dropped on rosier open when the last thing you did there was press a key. They were ignored.
+- The second press of a double click no longer falls on what the first one brought up. A double click on "Choose from library" also opened a tile, and one on a menu's row put the window in full screen.
+- A press on the player bar no longer pans the picture under it, and the right button on a bar or the details panel no longer opens the magnifier or picks the pane behind it.
+- The wheel over a video's bar, beside the seek bar, no longer goes to the next file.
+- A click outside a menu of the library closes it and does nothing else. It also opened the tile it fell on.
+- The search box gives the keys back when you click a heart, a slider or the scrollbar. The next F or arrow key still went to the box.
+- The keys work while the pointer rests on the layout button and its menu is open, and the key shown in the fit menu works in it.
+- A motion photo opened while it was still being copied plays whole later. The part copied by then was kept.
 
 ## [0.18.0] - 2026-12-23
 

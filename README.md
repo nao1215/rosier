@@ -213,6 +213,18 @@ AppImage: make it executable and run it.
 chmod +x rosier-*-x86_64-unknown-linux-gnu.AppImage
 ```
 
+[AM and AppMan](https://github.com/ivan-hc/AM) fetch the AppImage for you, add Rosier to the app menu and update it with your other apps. For every user of the computer:
+
+```sh
+am -i rosier
+```
+
+For your user only:
+
+```sh
+appman -i rosier
+```
+
 <details>
 <summary>Alpine</summary>
 
