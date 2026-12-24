@@ -49,7 +49,7 @@ export TMPDIR=~/rosier-bench/readme-out/tmp
 Every flow but library-23k runs over /tmp/Pictures (`setsid -w` keeps the shell waiting for it):
 
 ```sh
-ROSIER_SCREENS_FRAMES=1 ROSIER_SCREENS_LIB=/tmp/Pictures ROSIER_SCREENS_FLOWS=scripts/screens/readme setsid -w scripts/screens/capture.sh target/release/rosier ~/rosier-bench/readme-out/capture library library-light compare info picture-4k tour-library tour-owls video comics comics-vertical slideshow pip library-video motion-photo filmstrip folders search book-flip
+ROSIER_SCREENS_FRAMES=1 ROSIER_SCREENS_LIB=/tmp/Pictures ROSIER_SCREENS_FLOWS=scripts/screens/readme setsid -w scripts/screens/capture.sh target/release/rosier ~/rosier-bench/readme-out/capture library library-light compare info picture-4k tour-library tour-owls video comics comics-vertical slideshow pip library-video motion-photo filmstrip folders search book-flip recent
 ```
 
 ```sh

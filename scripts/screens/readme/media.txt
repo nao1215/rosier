@@ -55,3 +55,6 @@ cut search-type 0.3 end
 
 anim book-flip.webp crop 268 44 1012 512 width 800
 cut book-flip-tiles 0.3 end
+
+anim recent-row.webp width 960
+cut recent-row 0 end

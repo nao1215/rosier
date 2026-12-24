@@ -310,7 +310,7 @@ The two 4K street illustrations in the oneshots-4k folder were made for this REA
 
 ### Comics
 
-The comics folder, comics.webp, comics-vertical.webp and book-flip.webp show episodes 21 to 28 of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0), packed as CBZ files (each episode's title banner left out). Each episode's last page credits everyone who worked on it.
+The comics folder, comics.webp, comics-vertical.webp, book-flip.webp and recent-row.webp show episodes 21 to 28 of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0), packed as CBZ files (each episode's title banner left out). Each episode's last page credits everyone who worked on it.
 
 ### Videos
 
