@@ -140,6 +140,20 @@ fn a_folder_is_hidden_and_shown_again_with_the_mouse(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.shown.len() == all).then_some(())).is_some(), "and back");
 }
 
+/// The details show for a video as well, where the title bar is away.
+#[gpui::test]
+fn the_details_show_for_a_video(cx: &mut TestAppContext) {
+    let Some(mut h) = beside_a_paused_film(cx) else { return };
+    let panel = || floating().into_iter().any(|(name, _)| name == "info-panel");
+    assert!(!panel());
+    h.keys("1 i");
+    h.settle();
+    assert!(h.read(|r| r.panes[0].video.is_some()) && panel());
+    h.keys("i");
+    h.settle();
+    assert!(!panel());
+}
+
 /// Dragged past its end, the seek bar stops there, and lets go.
 #[gpui::test]
 fn the_playhead_is_dragged_along_the_seek_bar(cx: &mut TestAppContext) {

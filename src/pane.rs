@@ -68,6 +68,16 @@ pub struct Tones {
     pub busy: bool,
 }
 
+/// What shows over a pane for a moment.
+#[derive(Clone, Copy)]
+pub struct Note {
+    pub at: Instant,
+    /// A step went round, to the first item (true) or to the last.
+    pub round_to_first: Option<bool>,
+    /// The item and the page it came up over.
+    pub over: (Option<usize>, usize),
+}
+
 pub struct Pane {
     #[cfg(feature = "devtools")]
     pub trace: crate::optrace::PaneTrace,
@@ -126,12 +136,8 @@ pub struct Pane {
     /// `generation`, the last item's picture still shows (see `on_screen`).
     pub shown_gen: u64,
     pub shown_at: Instant,
-    /// A step by hand shows where it landed ("12 / 40 · name") for a
-    /// moment: since when, and whether it went round to the first item
-    /// (Some(true)) or the last (Some(false)). The text is made when drawn,
-    /// so it names the file shown even if a folder was still loading.
-    /// The item the step landed on: going round is said only while it shows.
-    pub note: Option<(Instant, Option<bool>, Option<usize>)>,
+    /// The note up now, if one is.
+    pub note: Option<Note>,
     /// What a key just did (a video's speed, volume, track or chapter),
     /// shown in the note's place while the note from the same moment is.
     pub key_note: Option<(Instant, String)>,

@@ -364,7 +364,7 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | −, + | | Slideshow interval |
 | Y | | Zoom and pan all panes together |
 | E | | Sync settings, so what is set for one pane goes to all and they step together |
-| I | | Info: camera, lens, exposure, date taken |
+| I | | Info: file name and size, camera, lens, exposure, date taken |
 | O | | Mark clipped highlights and shadows |
 | V | | 360° or 180° view |
 | `[` `]` | | Back or forward 10 s |

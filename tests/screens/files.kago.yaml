@@ -52,36 +52,35 @@ scenarios:
       - move: [905, 14]
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # Each step shows where the pane is ("9 / 10 · still.heic") for
-      # 1.5 s, and a picture slow to decode (HEIC on macOS) is shot just as
-      # it goes: the band it shows in is left out of these shots.
-      # Under Wayland the pointer rests on the top bar. A step to the
-      # next file and back, so the first shot shows the bars as every step
-      # after it does, not while they fade from the start.
+      # Under Wayland the pointer rests on the top bar, which would go at some
+      # point during the steps. It is put away first (busy.rest). A step to
+      # the next file and back leaves the pane as every step after it does.
       - key: right
       - key: left
-      - shot: {name: rotated-color-and-alpha, masks: [[240, "${top} + 64", 800, 48]]}
+      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: rotated-color-and-alpha
       - key: right
-      - shot: {name: broken-avif, masks: [[240, "${top} + 64", 800, 48]]}
+      - shot: broken-avif
       - key: right
-      - shot: {name: broken-heic, masks: [[240, "${top} + 64", 800, 48]]}
+      - shot: broken-heic
       - key: right
-      - shot: {name: broken-jxl, masks: [[240, "${top} + 64", 800, 48]]}
+      - shot: broken-jxl
       - key: right
-      - shot: {name: clean-aperture-rotated-mirrored, masks: [[240, "${top} + 64", 800, 48]]}
+      - shot: clean-aperture-rotated-mirrored
       - key: right
       # A few pixels drawn as wide as the window: its edges have its own
       # colors, none of what lies beside it in gpui's texture (#329).
-      - shot: {name: rotated-unknown-crop, masks: [[240, "${top} + 64", 800, 48]]}
+      - shot: rotated-unknown-crop
       - key: right
       # A color grid that shares a tile with its alpha grid: FFmpeg 9, which
       # macOS's libmpv uses, opens neither its own grid nor the tiles of it,
       # so there the picture says it cannot be opened (#145).
-      - shot: {name: shared-grid-tile, masks: [[240, "${top} + 64", 800, 48]]}
+      - shot: shared-grid-tile
       - key: right
-      - shot: {name: five-strip-grid, masks: [[240, "${top} + 64", 800, 48]]}
+      - shot: five-strip-grid
       - key: right
-      - shot: {name: heic, masks: [[240, "${top} + 64", 800, 48]]}
+      - shot: heic
       # Played in order, the video stops at its end, the last item, instead
       # of going round to the first picture: R once on the HEIC.
       - key: r
