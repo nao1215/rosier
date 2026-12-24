@@ -129,12 +129,14 @@ impl Heif {
     pub fn upright_size(&self) -> Option<(u32, u32)> {
         let item = self.item(self.primary)?;
         let stored = item.size().or_else(|| self.grid.as_ref().map(|g| g.size))?;
-        Some(item.properties.iter().fold(stored, |(w, h), p| match *p {
-            Property::Rotate(1 | 3) => (h, w),
-            // One that cannot be cut is shown whole.
-            Property::Clap(v) => crop(v, (w, h)).map_or((w, h), |(w, h, _, _)| (w, h)),
-            _ => (w, h),
-        }))
+        let shown = item.properties.iter().try_fold(stored, |(w, h), p| match *p {
+            Property::Rotate(1 | 3) => Some((h, w)),
+            Property::Clap(v) => crop(v, (w, h)).map(|(w, h, _, _)| (w, h)),
+            _ => Some((w, h)),
+        });
+        // One whose crop cannot be made is shown as it is stored, not turned
+        // either (see `filters`).
+        shown.or(Some(stored))
     }
 
     /// Whether the picture is HDR: its color box names PQ (16) or HLG (18)
@@ -770,7 +772,7 @@ mod tests {
         let mut h = Heif { primary: 1, items: vec![item], grid: None, thumbnails: vec![] };
         assert_eq!(h.upright_size(), Some((10, 8)), "cut, then turned");
         h.items[0].properties[0] = Property::Clap([0; 8]);
-        assert_eq!(h.upright_size(), Some((34, 12)), "a crop that cannot be made is left out");
+        assert_eq!(h.upright_size(), Some((12, 34)), "as stored, when the crop cannot be made");
         for index in [1, 3, 5, 7] {
             let mut bad = clap;
             bad[index] = 0;
