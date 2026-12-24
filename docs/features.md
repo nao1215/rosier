@@ -1,0 +1,81 @@
+---
+title: What rosier does
+---
+
+# What rosier does
+
+## Panes
+
+- Show 1, 2 or 4 panes. Each has its own folder, slideshow, shuffle, sound and mute.
+- A picture fits, fills or stretches to its pane, or shows at actual size.
+- Panes can zoom and pan together, and share settings and steps, when you ask for it.
+- An empty pane offers the folders and books you opened last.
+
+## Pictures
+
+| | |
+|:--|:--|
+| Everyday | JPEG (.jpg, .jpeg, .jfif, .jpe), PNG, APNG, GIF, WebP, BMP, TIFF, SVG |
+| Newer | AVIF, HEIC, JPEG XL, JPEG 2000 |
+| Camera RAW | CR2, CR3, NEF, NRW, ARW, DNG, ORF, RW2, RAF, PEF, SRW (the preview the camera stored) |
+| Graphics and games | PSD, TGA, ICO, QOI, DDS (DXT1, DXT3, DXT5) |
+| High dynamic range | OpenEXR, Radiance HDR |
+| Netpbm | PBM, PGM, PPM, PNM, PAM, PFM |
+
+- GIF, WebP and PNG animations play.
+- Embedded color profiles (Display P3, Adobe RGB) are shown as meant. OpenEXR, Radiance HDR and HDR pictures (PQ, HLG) are tone-mapped.
+- AVIF, HEIC and JPEG XL are read through libmpv, as videos are.
+- The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI).
+- O marks clipped highlights and shadows.
+
+## Books
+
+| | |
+|:--|:--|
+| Comic archives | ZIP, CBZ, RAR, CBR, 7z, CB7, TAR, CBT (one file may hold several volumes) |
+| Other books | PDF, picture EPUB, a folder of scans |
+| Pages | JPEG, PNG, GIF, WebP, BMP, TIFF (.tif) |
+
+- Read one page, two side by side, or one long column. Pages go right to left or left to right.
+- Pick a page in the filmstrip to go straight to it.
+- Hold the right mouse button or X to magnify small lettering. This works on photos too.
+- Rest the pointer on a book's tile to flip through its pages.
+- A check marks the comics, EPUBs and PDFs you have finished.
+
+## Videos
+
+- MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv.
+- Play at 0.25× to 4×, or step frame by frame.
+- Choose audio tracks, subtitles and chapters.
+- Turn the volume up to 150% for quiet videos.
+
+## 360° and VR180
+
+- Look around in 360° and 180° pictures and videos on a flat screen. Drag to turn, and use Ctrl + wheel to see closer.
+- 3D files (side by side, top and bottom) show one eye.
+- Photo Sphere pictures and videos named for VR players (`_180_LR`, `_360_TB`) open this way. V switches it.
+
+## Library
+
+- Search narrows the tiles as you type. It doesn't mind hiragana or katakana, hyphens or spaces. `-draft` leaves files out, and `.png` finds an extension.
+- Show photos, videos or books alone.
+- Sort by name, date taken, date modified or size. Click the button again to turn the order round.
+- Tiles are square, or keep the picture's shape and pack into rows.
+- Give files a favorite mark or 1 to 5 stars, and hide folders and files.
+- New files appear while rosier runs, and you can drag and drop files and folders in.
+
+## Sidebar
+
+- Folders open and close as a tree, library folders included.
+- Folders can have colors, red to gray and several at once. On macOS these are Finder tags, read and written.
+- Right-click a folder to open it in Finder, File Explorer or the file manager.
+- Drag the edge to change the width.
+
+## Where you left off
+
+rosier comes back to the same panes and library view. Videos and books open where you stopped, and Continue watching lists them. The × on a tile takes it off that list. One you stopped near its start or end starts over.
+
+## Looks and languages
+
+- The library follows the system's light or dark setting, or the one you pick with the appearance button in the status bar. The viewer stays dark.
+- 11 languages, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский.

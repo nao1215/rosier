@@ -94,16 +94,16 @@ More from the same machine:
 
 | | |
 |:--|:--|
-| Panes | 1, 2 or 4, each with its own folder, slideshow, shuffle, sound and mute; fit, fill, stretch or actual size; on request, zoom and pan in sync, and settings and steps in sync; an empty one offers the folders and books opened last |
-| Pictures | JPEG (also .jfif, .jpe), PNG (also .apng), GIF and WebP, animated or not; BMP, TIFF, AVIF, HEIC, JPEG XL, SVG, PSD, Netpbm (PBM, PGM, PPM, PNM, PAM, PFM), TGA, ICO, QOI, DDS (DXT1, DXT3, DXT5), OpenEXR and Radiance HDR (tone-mapped), JPEG 2000, camera RAW (CR2, CR3, NEF, NRW, ARW, DNG, ORF, RW2, RAF, PEF, SRW: the camera's preview); embedded color profiles (Display P3, Adobe RGB) shown as meant. AVIF, HEIC and JPEG XL are read through libmpv, as videos are. HDR pictures (PQ, HLG) are tone-mapped. The info panel shows the histogram and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI); O marks clipped highlights and shadows |
-| Books | Comic archives (ZIP, CBZ, RAR, CBR, 7z, CB7, TAR, CBT, also volumes kept in one archive), picture EPUBs and PDFs, with JPEG, PNG, GIF, WebP, BMP or TIFF (.tif) pages: one page, two side by side, or one long column to scroll; right to left or left to right; a folder of scans too. A magnifier for small lettering while the right mouse button or X is held, over photos as well. The filmstrip goes straight to the page you pick. Rest the pointer on a book's tile to flip through its pages; a check marks the comics, EPUBs and PDFs you have finished |
-| Video | MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv; 0.25× to 4×, frame steps, audio tracks, subtitles, chapters; volume up to 150% for quiet videos |
-| 360° and VR180 | 360° and 180° pictures and videos, looked around in on a flat screen: drag to turn, Ctrl + wheel to see closer. 3D files (side by side, top and bottom) show one eye. Photo Sphere pictures and videos named for VR players (`_180_LR`, `_360_TB`) open this way; V switches |
-| Picks up where you left off | Panes, library view, where you stopped in each video, and the page you reached in each book (Continue watching, where a × takes one off; near the start or the end, it starts over) |
-| Library | A search box that narrows the tiles as you type, whether a name has hiragana or katakana, hyphens or spaces, with `-draft` to leave files out and `.png` for an extension; photos, videos or books (comics, EPUBs and PDFs) alone; sort by name, date taken, date modified or size, either way (click the button again); square tiles, or pictures kept in shape and packed into rows; favorites, stars (1 to 5), hidden folders and files, new files appear while it runs, drag and drop |
-| Sidebar | A folder tree, library folders included, each closing and opening; colors on folders (red to gray, several to a folder; Finder tags on macOS, read and written); a right-click opens a folder in Finder, File Explorer or the file manager; drag its edge to make it wider or narrower |
-| Light and dark | Following the system, or light or dark picked with the appearance button in the status bar; the viewer stays dark |
-| Languages | 11, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский |
+| Panes | 1, 2 or 4 at once, each with its own folder and slideshow |
+| Pictures | JPEG, PNG, WebP, AVIF, HEIC, JPEG XL, camera RAW, PSD and more |
+| Comics | CBZ, CBR, CB7, CBT, PDF and picture EPUB, two pages at a time or one long column |
+| Videos | MP4, MKV, WebM, MOV and more, 0.25× to 4×, with subtitles |
+| 360° and VR180 | Look around with the mouse, no headset needed |
+| Library | Search as you type, sort, stars, favorites, folder colors |
+| Where you left off | Panes, videos and books open where you stopped |
+| Languages | 11, following the system |
+
+[Every format and feature](docs/features.md)
 
 ## Compared with other viewers
 
