@@ -38,18 +38,18 @@ fn read_with(path: &Path, lenient: bool) -> Option<exif::Exif> {
     if r.fill_buf().ok()?.starts_with(&[0xFF, 0xD8]) {
         return partial(reader.read_raw(jpeg_exif(&mut r)?));
     }
-    if let Some(about) = tiff_exif(path) {
-        return partial(reader.read_raw(about?));
-    }
     r.rewind().ok()?;
     // Chunk by chunk: the reader below takes a file whole, which for every
     // PNG and WebP of a library read tens of GB to find they have no date.
     match chunked_exif(&mut r) {
         Some(found) => partial(reader.read_raw(found?)),
-        None => {
-            r.rewind().ok()?;
-            partial(reader.read_from_container(&mut r))
-        }
+        None => match tiff_exif(path) {
+            Some(about) => partial(reader.read_raw(about?)),
+            None => {
+                r.rewind().ok()?;
+                partial(reader.read_from_container(&mut r))
+            }
+        },
     }
 }
 
