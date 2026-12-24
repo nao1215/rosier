@@ -55,7 +55,7 @@ pub(crate) fn strip_window(pos: usize, n: usize, slots: usize, shift: f32) -> (f
 /// grows and shrinks smoothly instead of jumping a step, and the picture
 /// under the pointer is the biggest, the first and last ones included.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Lens {
+struct Lens {
     /// What the sizes are measured from: the pointer, kept off an end of
     /// the list no farther than the middle of its picture there.
     pointer: f32,
@@ -74,7 +74,7 @@ pub(crate) struct Lens {
 
 /// The lens for a pointer at `x` over a glass `glass_w` wide, or None with
 /// no pointer over it.
-pub(crate) fn strip_lens(x: Option<f32>, glass_w: f32, (lo_end, hi_end): (f32, f32)) -> Option<Lens> {
+fn strip_lens(x: Option<f32>, glass_w: f32, (lo_end, hi_end): (f32, f32)) -> Option<Lens> {
     let (a, b) = (10.0, glass_w - 10.0);
     // Kept `margin` in from a glass end the list ends at.
     let keep = |x: f32, margin: f32| x + lo_end * (a + margin - x).max(0.0) - hi_end * (x - (b - margin)).max(0.0);
@@ -83,12 +83,12 @@ pub(crate) fn strip_lens(x: Option<f32>, glass_w: f32, (lo_end, hi_end): (f32, f
 
 impl Lens {
     /// Distance in pictures from the pointer to a picture resting at `x`.
-    pub(crate) fn dist(&self, x: f32) -> f32 {
+    fn dist(&self, x: f32) -> f32 {
         (x - self.pointer).abs() / (STRIP_SIDE + STRIP_GAP)
     }
 
     /// The side of a picture resting at `x`.
-    pub(crate) fn size(&self, x: f32) -> f32 {
+    fn size(&self, x: f32) -> f32 {
         step_at(&STRIP_STEPS, self.dist(x))
     }
 
@@ -96,7 +96,7 @@ impl Lens {
     /// the anchor. Where the list goes on past the glass, the outer ones
     /// slide out of it; where it ends, that side is drawn in so the end
     /// stays inside.
-    pub(crate) fn centre(&self, x: f32) -> f32 {
+    fn centre(&self, x: f32) -> f32 {
         let pitch = STRIP_SIDE + STRIP_GAP;
         let spread = |x: f32| (x - self.pointer).signum() * strip_reach((x - self.pointer).abs() / pitch);
         let (side, room, end) = if x >= self.pointer {
@@ -111,7 +111,7 @@ impl Lens {
 
 /// `table` read at distance `d` from the pointer (in pictures), between its
 /// steps in a straight line, its last value beyond them.
-pub(crate) fn step_at(table: &[f32; 6], d: f32) -> f32 {
+fn step_at(table: &[f32; 6], d: f32) -> f32 {
     let last = (table.len() - 1) as f32;
     let d = d.clamp(0.0, last);
     let i = d.floor() as usize;
@@ -122,7 +122,7 @@ pub(crate) fn step_at(table: &[f32; 6], d: f32) -> f32 {
 
 /// How far from the pointer a thumbnail `d` pictures away at rest sits:
 /// each bit of the way is as wide as the size plus gap there.
-pub(crate) fn strip_reach(d: f32) -> f32 {
+fn strip_reach(d: f32) -> f32 {
     let density = |t: f32| step_at(&STRIP_STEPS, t) + step_at(&STRIP_GAPS, t);
     let last = (STRIP_STEPS.len() - 1) as f32;
     let whole = d.min(last);

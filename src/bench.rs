@@ -229,26 +229,12 @@ fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
 /// The user and system CPU time this process has used, in seconds.
 #[cfg(unix)]
 fn cpu_seconds() -> f64 {
-    #[repr(C)]
-    struct Timeval {
-        tv_sec: i64,
-        tv_usec: i64,
-    }
-    #[repr(C)]
-    struct Rusage {
-        ru_utime: Timeval,
-        ru_stime: Timeval,
-        _rest: [i64; 14],
-    }
-    unsafe extern "C" {
-        fn getrusage(who: i32, usage: *mut Rusage) -> i32;
-    }
     // SAFETY: a struct of integers, for which all zeros is a value.
-    let mut ru: Rusage = unsafe { std::mem::zeroed() };
-    // SAFETY: `ru` has the layout of the system's struct rusage. 0 is
-    // RUSAGE_SELF.
-    unsafe { getrusage(0, &mut ru) };
-    let secs = |t: &Timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
+    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: getrusage only fills `ru`.
+    let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, &raw mut ru) };
+    assert_eq!(rc, 0, "getrusage: {}", std::io::Error::last_os_error());
+    let secs = |t: &libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
     secs(&ru.ru_utime) + secs(&ru.ru_stime)
 }
 
@@ -275,7 +261,10 @@ fn cpu_seconds() -> f64 {
     }
     let (mut creation, mut exit, mut kernel, mut user) =
         (FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default());
-    unsafe { GetProcessTimes(GetCurrentProcess(), &mut creation, &mut exit, &mut kernel, &mut user) };
+    // SAFETY: the handle is this process's own, and the four times are the
+    // caller's.
+    let ok = unsafe { GetProcessTimes(GetCurrentProcess(), &mut creation, &mut exit, &mut kernel, &mut user) };
+    assert_ne!(ok, 0, "GetProcessTimes: {}", std::io::Error::last_os_error());
     let secs = |t: &FileTime| ((u64::from(t.high) << 32) | u64::from(t.low)) as f64 / 1e7;
     secs(&kernel) + secs(&user)
 }

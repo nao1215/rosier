@@ -19,7 +19,7 @@ the way. Checked:
 What the machine does not tell (a virtual machine has no governor) is null
 in the state and is not held against it. Linux only.
 """
-import ctypes, glob, json, os, shutil, subprocess, sys, time
+import ctypes, glob, json, os, shutil, signal, subprocess, sys, time
 
 CLOCK = 0.9
 OTHERS = 0.5
@@ -145,6 +145,16 @@ def reap(group, wait=2.0):
                 time.sleep(0.01)
         except ChildProcessError:
             return
+
+
+def stop(p):
+    """Kills the process group of `p` and waits until all of it is gone."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    p.wait()
+    reap(p.pid)
 
 
 def state(root="/sys"):

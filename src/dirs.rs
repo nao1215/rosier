@@ -11,10 +11,7 @@ use std::path::{Path, PathBuf};
 
 /// `$XDG_DATA_HOME`, or `~/.local/share` when it is unset or empty (where
 /// the desktop entry goes on Linux).
-#[cfg_attr(
-    not(any(target_os = "linux", target_os = "freebsd")),
-    allow(dead_code, reason = "only Linux and FreeBSD need it")
-)]
+#[cfg(any(target_os = "linux", target_os = "freebsd", test))]
 pub fn data_home() -> Option<PathBuf> {
     xdg(|k| std::env::var_os(k), "XDG_DATA_HOME", ".local/share")
 }

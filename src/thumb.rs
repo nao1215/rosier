@@ -851,7 +851,7 @@ fn jpeg_shape(path: &Path) -> Option<(u32, u32)> {
 
 /// Scales to `height` px tall (never up), cropping the middle of anything
 /// wider than 3:1 or narrower than 1:3, as the justified grid shows it.
-pub fn whole_picture(b: Bgra, height: u32) -> Result<Bgra> {
+fn whole_picture(b: Bgra, height: u32) -> Result<Bgra> {
     let (w, h) = (b.width.max(1), b.height.max(1));
     let (cw, ch) = (w.min(h * 3), h.min(w * 3));
     let k = (f64::from(height) / f64::from(ch)).min(1.0);

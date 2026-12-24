@@ -898,8 +898,7 @@ impl Rosier {
                     p.full = size;
                     changed = true;
                 }
-                let tracks = v.tracks();
-                if tracks != p.tracks {
+                if let Some(tracks) = v.new_tracks() {
                     p.tracks = tracks;
                     changed = true;
                 }

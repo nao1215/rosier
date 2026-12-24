@@ -128,12 +128,7 @@ class Run:
     def close(self):
         self.done.set()
         self.watcher.join()
-        try:
-            os.killpg(self.p.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        self.p.wait()
-        ready.reap(self.p.pid)
+        ready.stop(self.p)
         time.sleep(0.5)
 
 

@@ -15,7 +15,7 @@ pub(crate) fn to_render_image(b: Bgra) -> Option<Arc<RenderImage>> {
 
 /// A decoded picture for the renderer: one frame, or every frame of an
 /// animation with its delay (gpui plays those by itself).
-pub(crate) fn render_decoded(d: thumb::Decoded) -> Option<Arc<RenderImage>> {
+fn render_decoded(d: thumb::Decoded) -> Option<Arc<RenderImage>> {
     if d.frames.is_empty() {
         return to_render_image(d.image);
     }
