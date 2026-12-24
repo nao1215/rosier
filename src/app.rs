@@ -906,6 +906,7 @@ impl Rosier {
                     changed |= !p.chapters.is_empty();
                 }
                 p.volume = vol;
+                let finished = p.video_finished(pos, dur);
                 // A just-started video reads 0 until it reaches its resume
                 // point; that must not wipe the point.
                 if pos > 0.5
@@ -914,7 +915,7 @@ impl Rosier {
                     && plays_listed
                     && let Some(i) = p.current()
                     && !still_dropped(&mut self.dropped_places, self.lib.entries.get(i).map(|e| e.id), pos)
-                    && let Some((id, w)) = self.lib.record(i, pos, dur, now)
+                    && let Some((id, w)) = self.lib.record(i, pos, dur, finished, now)
                 {
                     self.watch_unsaved.insert(id, w);
                 }
@@ -1560,12 +1561,13 @@ impl Rosier {
             }
             Msg::Ended => {
                 // Played to the end: next time it starts over.
+                let seen = pane.end_seen;
                 if !self.private
                     && !pane.opened_private
                     && let Some(i) = pane.current()
                     && plays_listed(&self.lib, pane, i)
                     && let Some(d) = self.lib.duration(i)
-                    && let Some((id, w)) = self.lib.record(i, d, d, now_secs())
+                    && let Some((id, w)) = self.lib.record(i, d, d, !seen, now_secs())
                 {
                     self.watch_unsaved.insert(id, w);
                 }

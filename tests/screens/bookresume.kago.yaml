@@ -189,8 +189,8 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # Continue watching, the fourth list.
-      - click: [80, "${top} + 182"]
+      # Continue watching, the fifth list.
+      - click: [80, "${top} + 216"]
       - move: [400, "${top} + 140"]
       - wait: {delay: 300ms}
       - shot: continue-hover

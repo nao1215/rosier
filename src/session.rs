@@ -96,6 +96,7 @@ impl Session {
             Scope::All => put("scope", "all"),
             Scope::Favorites => put("scope", "favorites"),
             Scope::Rated => put("scope", "rated"),
+            Scope::Unfinished => put("scope", "unfinished"),
             Scope::Continue => put("scope", "continue"),
             Scope::Hidden => put("scope", "hidden"),
             Scope::Folder(p) => {
@@ -192,6 +193,7 @@ impl Session {
                 ("scope", "all") => s.scope = Scope::All,
                 ("scope", "favorites") => s.scope = Scope::Favorites,
                 ("scope", "rated") => s.scope = Scope::Rated,
+                ("scope", "unfinished") => s.scope = Scope::Unfinished,
                 ("scope", "continue") => s.scope = Scope::Continue,
                 ("scope", "hidden") => s.scope = Scope::Hidden,
                 ("scope-folder", p) => s.scope = Scope::Folder(PathBuf::from(p)),
@@ -414,7 +416,7 @@ mod tests {
 
     #[test]
     fn every_scope_filter_and_sort_comes_back() {
-        for scope in [Scope::All, Scope::Favorites, Scope::Rated, Scope::Continue, Scope::Hidden] {
+        for scope in [Scope::All, Scope::Favorites, Scope::Unfinished, Scope::Rated, Scope::Continue, Scope::Hidden] {
             for (kind, sort, sort_dir) in [
                 (KindFilter::All, SortBy::Name, None),
                 (KindFilter::All, SortBy::Name, Some(Dir::Asc)),

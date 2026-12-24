@@ -917,6 +917,7 @@ impl Rosier {
         let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match &self.scope {
             Scope::All => vec![(t("side.all").into(), None)],
             Scope::Favorites => vec![(t("side.favorites").into(), None)],
+            Scope::Unfinished => vec![(t("side.unfinished").into(), None)],
             Scope::Rated => vec![(t("side.rated").into(), None)],
             Scope::Continue => vec![(t("side.continue").into(), None)],
             Scope::Hidden => vec![(t("side.hidden_files").into(), None)],
@@ -1293,6 +1294,32 @@ impl Rosier {
         meta
     }
 
+    /// The check in the badge of tile `i`, the file at `file`, once it was
+    /// watched or read to its end. A click takes it off.
+    fn finished_check(
+        &self,
+        i: usize,
+        file: &std::rc::Rc<Path>,
+        tip: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
+        let file = file.clone();
+        self.lib.is_finished(i).then(|| {
+            div()
+                .id(("tile-finished", i))
+                .cursor_pointer()
+                .tooltip(crate::ui::tip(t(tip)))
+                .child(icon(Icon::Check, 12.0, gpui::white()))
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(i) = this.lib.find(&file) {
+                        this.unfinish(i, cx);
+                    }
+                }))
+        })
+    }
+
     /// One tile, square or (justified) as wide as its slot: the thumbnail
     /// cropped to fill it, name and size on hover, a ring when selected, a
     /// heart when it is a favorite.
@@ -1361,7 +1388,15 @@ impl Rosier {
         // Videos show their length and books their page count once known;
         // how far a video was watched runs along the bottom edge.
         let badge = match entry.kind {
-            Kind::Video => Some(tile_badge(Icon::Play, 10.0, self.lib.duration(i).map(clock))),
+            // A check after it when it was watched to its end.
+            Kind::Video => {
+                Some(tile_badge(Icon::Play, 10.0, self.lib.duration(i).map(clock)).children(self.finished_check(
+                    i,
+                    &file,
+                    "tip.watched",
+                    cx,
+                )))
+            }
             // Books: a book mark with the page count once it is known.
             // A small pink bookmark after it when a page is bookmarked, and a
             // check when it was read to its end.
@@ -1374,24 +1409,7 @@ impl Rosier {
                 .when(self.lib.bookmarks.contains_key(&entry.path), |d| {
                     d.child(icon(Icon::Ribbon, 12.0, theme::media_accent()).w(px(7.5)).h(px(12.0)))
                 })
-                // A check once it was read to its end; a click takes it off.
-                .when(self.lib.is_finished(i), |d| {
-                    let file = file.clone();
-                    d.child(
-                        div()
-                            .id(("tile-finished", i))
-                            .cursor_pointer()
-                            .tooltip(crate::ui::tip(t("tip.finished")))
-                            .child(icon(Icon::Check, 12.0, gpui::white()))
-                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                if let Some(i) = this.lib.find(&file) {
-                                    this.unfinish(i, cx);
-                                }
-                            })),
-                    )
-                }),
+                .children(self.finished_check(i, &file, "tip.finished", cx)),
             ),
             Kind::Image => None,
         };
@@ -1602,7 +1620,7 @@ fn own_order(scope: &Scope) -> &'static str {
         Scope::Favorites => "tool.sort.added",
         Scope::Rated => "tool.sort.stars",
         Scope::Continue => "tool.sort.recent",
-        Scope::All | Scope::Folder(_) | Scope::Hidden => "tool.sort.path",
+        Scope::All | Scope::Folder(_) | Scope::Unfinished | Scope::Hidden => "tool.sort.path",
     }
 }
 
@@ -1646,6 +1664,7 @@ mod own_order_tests {
     fn each_list_names_its_own_order() {
         assert_eq!(own_order(&Scope::All), "tool.sort.path");
         assert_eq!(own_order(&Scope::Hidden), "tool.sort.path");
+        assert_eq!(own_order(&Scope::Unfinished), "tool.sort.path");
         assert_eq!(own_order(&Scope::Favorites), "tool.sort.added");
         assert_eq!(own_order(&Scope::Rated), "tool.sort.stars");
         assert_eq!(own_order(&Scope::Continue), "tool.sort.recent");

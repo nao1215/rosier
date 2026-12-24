@@ -887,6 +887,14 @@ impl Pane {
         (n > 0).then(|| (pos + n - 1) % n)
     }
 
+    /// Whether the video, `pos` seconds into its `dur`, is watched to its end
+    /// here. Not while it stands at an end whose mark was taken off.
+    pub fn video_finished(&mut self, pos: f64, dur: f64) -> bool {
+        let end = crate::library::at_video_end(pos, dur);
+        self.end_seen &= end;
+        end && !self.end_seen
+    }
+
     /// The position one step forward will go to.
     pub fn peek_next(&mut self, rng: &mut Rng) -> Option<usize> {
         let n = self.items.len();

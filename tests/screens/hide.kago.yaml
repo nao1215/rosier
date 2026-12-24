@@ -51,5 +51,5 @@ scenarios:
       - click: [80, "${top} + 114"]
       - click: [80, "${top} + 80"]
       - shot: gone
-      - click: [80, "${top} + 182"]
+      - click: [80, "${top} + 216"]
       - shot: hidden-list
