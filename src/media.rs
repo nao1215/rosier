@@ -125,7 +125,7 @@ const VIDEO: [&str; 15] =
 
 /// The extensions rosier offers to open from the file manager ("Open with"
 /// on Windows). They are every one it shows except `ARCHIVE`.
-#[cfg_attr(not(any(windows, test)), allow(dead_code, reason = "only Windows registers them"))]
+#[cfg(any(windows, test))]
 pub(crate) fn open_with_extensions() -> Vec<&'static str> {
     let mut exts = JPEG.to_vec();
     exts.extend(STILL);

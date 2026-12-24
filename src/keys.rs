@@ -405,9 +405,9 @@ impl Rosier {
             (Screen::Split, "pageup" | "pagedown") => {
                 let delta = if key == "pagedown" { 1 } else { -1 };
                 let p = &self.panes[f];
+                let chapters = p.video.as_ref().map_or_default(|v| v.chapters());
                 match &p.video {
-                    Some(v) if !v.chapters().is_empty() => {
-                        let chapters = v.chapters();
+                    Some(v) if !chapters.is_empty() => {
                         // The chapter it goes to: from the one mpv plays now.
                         // Guessed from the time shown, a step just before a
                         // chapter was taken for one a chapter further.

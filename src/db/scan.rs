@@ -1,0 +1,881 @@
+//! Brings the index in line with what is on the disk, folder by folder: new,
+//! edited, renamed and deleted files, and drives that were taken out.
+
+use super::*;
+
+/// What a source sync changed.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SyncStats {
+    /// Items whose file changed (size or time): their date taken is read
+    /// again, since the file may now say another, and a video's length,
+    /// place and watch profile are forgotten, since it may be another video.
+    pub changed_ids: Vec<i64>,
+    pub added: usize,
+    pub changed: usize,
+    pub missing: usize,
+    /// Folders and files that could not be read; their items were left as
+    /// they were.
+    pub unreadable: usize,
+    /// Files deleted while their folder was there and made again under the
+    /// same name. Their turns and bookmarks are forgotten with them.
+    pub replaced: Vec<PathBuf>,
+    /// The ids of the files `replaced` dropped. SQLite may give the new
+    /// file the same id, so what is kept in memory by id is dropped too.
+    pub replaced_ids: Vec<i64>,
+    /// Files renamed in case only on a folder that ignores case, from and
+    /// to. Their turns and bookmarks go with them.
+    pub renamed: Vec<(PathBuf, PathBuf)>,
+    /// Items indexed before rosier kept the nanoseconds of mtime, which
+    /// now has them: nothing changed for the user, but the index is read
+    /// again so the next change within a second is seen.
+    pub backfilled: usize,
+}
+
+impl SyncStats {
+    /// Adds what another source's sync changed. Every field is named, so one
+    /// added later is not left out here.
+    pub fn add(&mut self, other: SyncStats) {
+        let SyncStats { changed_ids, added, changed, missing, unreadable, replaced, replaced_ids, renamed, backfilled } =
+            other;
+        self.changed_ids.extend(changed_ids);
+        self.added += added;
+        self.changed += changed;
+        self.missing += missing;
+        self.unreadable += unreadable;
+        self.replaced.extend(replaced);
+        self.replaced_ids.extend(replaced_ids);
+        self.renamed.extend(renamed);
+        self.backfilled += backfilled;
+    }
+
+    pub fn is_empty(&self) -> bool {
+        // Unreadable paths alone change nothing in the index.
+        self.added == 0 && self.changed == 0 && self.missing == 0 && self.backfilled == 0 && self.renamed.is_empty()
+    }
+}
+
+fn kind_code(kind: Kind) -> i64 {
+    match kind {
+        Kind::Image => 0,
+        Kind::Video => 1,
+        Kind::Book => 2,
+    }
+}
+
+/// Puts one file into the index ahead of its source's scan, so a file
+/// opened from the command line shows before the rest of its folder is
+/// read. The scan then finds it known and leaves it alone. Does nothing for
+/// a file no source holds or rosier does not show.
+pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
+    let Some(src) = sources(conn)?.into_iter().find(|s| path.starts_with(&s.path)) else { return Ok(()) };
+    let Some(e) = media::entry(path.to_path_buf(), || std::fs::metadata(path).ok()) else { return Ok(()) };
+    conn.execute(
+        "INSERT OR IGNORE INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+        params![src.id, path_blob(&e.path), kind_code(e.kind), e.size as i64, e.mtime as i64, e.mtime_ns],
+    )?;
+    Ok(())
+}
+
+/// `item.missing` of a file deleted while its source folder was there.
+const GONE: i64 = 1;
+/// `item.missing` of a file whose source folder, or the drive below it that
+/// has the file, was not there (a drive taken out).
+const OUT: i64 = 2;
+
+/// Rescans one source and reconciles the index with what is on disk.
+pub fn sync_source(conn: &mut Connection, src: &Source) -> Result<SyncStats> {
+    sync_source_with(conn, src, cfg!(any(windows, target_os = "macos")))
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// Run once by the next sync right after its scan of the disk: another
+    /// rosier syncing in between, in the tests.
+    static AFTER_SCAN: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether `dir` is on another device than its parent folder: a mount
+/// point with its drive in. None where that cannot be told (not Unix).
+fn own_device(dir: &Path) -> Option<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let parent = dir.parent()?;
+        Some(std::fs::metadata(dir).ok()?.dev() != std::fs::metadata(parent).ok()?.dev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// [`sync_source`] on a folder whose names ignore case (`ignore_case`) or not.
+fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> Result<SyncStats> {
+    sync_scan(conn, src, ignore_case, media::scan(&src.path), &own_device)
+}
+
+/// Which of the drives seen below `src` are out now: nothing of theirs was
+/// found, and their folder is gone or on the device around it. Notes the
+/// drives `scan` found, for when they go.
+fn drives_out(
+    tx: &rusqlite::Transaction,
+    src: &Source,
+    scan: &media::Scan,
+    own_device: &dyn Fn(&Path) -> Option<bool>,
+) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    let known: Vec<PathBuf> = {
+        let mut st = tx.prepare("SELECT path FROM drive WHERE source_id = ?1")?;
+        let rows = st.query_map([src.id], |r| r.get(0))?;
+        rows.map(|r| r.map(blob_path)).collect::<Result<_, _>>()?
+    };
+    for d in &known {
+        if scan.drives.contains(d) || own_device(d) == Some(true) {
+            continue;
+        }
+        if scan.entries.iter().any(|e| e.path.starts_with(d)) {
+            // A plain folder with files of its own by now.
+            tx.execute("DELETE FROM drive WHERE source_id = ?1 AND path = ?2", params![src.id, path_blob(d)])?;
+        } else {
+            out.push(d.clone());
+        }
+    }
+    for d in scan.drives.iter().filter(|d| !known.contains(d)) {
+        tx.execute("INSERT INTO drive (source_id, path) VALUES (?1, ?2)", params![src.id, path_blob(d)])?;
+    }
+    Ok(out)
+}
+
+/// Reconciles the index with what `scan` found in `src`, `own_device`
+/// telling whether a folder is a mount point with its drive in.
+fn sync_scan(
+    conn: &mut Connection,
+    src: &Source,
+    ignore_case: bool,
+    scan: media::Scan,
+    own_device: &dyn Fn(&Path) -> Option<bool>,
+) -> Result<SyncStats> {
+    let scanned = &scan.entries;
+    #[cfg(test)]
+    if let Some(hook) = AFTER_SCAN.with(|h| h.take()) {
+        hook();
+    }
+    // What the database knows is read with the write lock held: another
+    // rosier on the same library (opened twice) can add the same new file
+    // between a read and the writes, which then failed on the duplicate.
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    // Taken out of the library meanwhile, by another rosier. Its id may be
+    // another folder's by now, whose files are not these.
+    let still: Option<Vec<u8>> =
+        tx.query_row("SELECT path FROM source WHERE id = ?1", [src.id], |r| r.get(0)).optional()?;
+    if still.is_none_or(|p| p != path_blob(&src.path)) {
+        return Ok(SyncStats::default());
+    }
+    // Not there at all (a drive taken out): its files keep their marks
+    // for when it is back, edited elsewhere or not. A mount point the drive
+    // left empty (/mnt/nas, WSL's /mnt/d) is a folder still: its files were
+    // last seen on a device of its own, and it is on its parent's now. A
+    // folder emptied by hand stays on its device, and its files are gone.
+    let mounted_before: bool =
+        tx.query_row("SELECT mounted FROM source WHERE id = ?1", [src.id], |r| r.get::<_, i64>(0)).unwrap_or(0) != 0;
+    let mount_now = own_device(&src.path);
+    let unmounted = scanned.is_empty() && mounted_before && mount_now == Some(false);
+    let source_there = src.path.is_dir() && !unmounted;
+    if !scanned.is_empty()
+        && let Some(m) = mount_now
+        && m != mounted_before
+    {
+        tx.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, i64::from(m)])?;
+    }
+    let drives_out = drives_out(&tx, src, &scan, own_device)?;
+    let mut known: HashMap<Vec<u8>, (i64, media::Version, i64)> = {
+        let mut st = tx.prepare("SELECT path, id, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
+        let rows = st.query_map([src.id], |r| {
+            let was = media::Version {
+                size: r.get::<_, i64>(2)? as u64,
+                mtime: r.get::<_, i64>(3)? as u64,
+                mtime_ns: r.get(4)?,
+            };
+            Ok((r.get(0)?, (r.get(1)?, was, r.get(5)?)))
+        })?;
+        rows.collect::<Result<_, _>>()?
+    };
+    let mut stats = SyncStats::default();
+    // Where names ignore case, a file renamed in case only ("Photo.jpg" to
+    // "PHOTO.jpg") is the same file, found by its name folded.
+    let fold = |p: &[u8]| String::from_utf8_lossy(p).to_lowercase();
+    let mut folded: HashMap<String, Vec<u8>> =
+        if ignore_case { known.keys().map(|k| (fold(k), k.clone())).collect() } else { HashMap::new() };
+    // A name still on disk as it was is that file's own, even where a
+    // volume tells case apart after all (case-sensitive APFS).
+    let on_disk: HashSet<&[u8]> =
+        if ignore_case { scanned.iter().map(|e| path_blob(&e.path)).collect() } else { HashSet::new() };
+    {
+        let mut insert = tx.prepare(
+            "INSERT INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+        )?;
+        let mut update =
+            tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, mtime_ns = ?5, missing = 0 WHERE id = ?1")?;
+        let mut forget_taken = tx.prepare("DELETE FROM taken WHERE item_id = ?1")?;
+        let mut forget_shape = tx.prepare("DELETE FROM shape WHERE item_id = ?1")?;
+        let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
+        let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
+        let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
+        // A picture's turn and a book's bookmarks are kept by path.
+        let mut forget_turn = tx.prepare("DELETE FROM turn WHERE path = ?1")?;
+        let mut forget_bookmarks = tx.prepare("DELETE FROM bookmark WHERE path = ?1")?;
+        let mut rename = tx.prepare("UPDATE item SET path = ?2 WHERE id = ?1")?;
+        let mut rename_turn = tx.prepare("UPDATE turn SET path = ?2 WHERE path = ?1")?;
+        let mut rename_bookmarks = tx.prepare("UPDATE bookmark SET path = ?2 WHERE path = ?1")?;
+        let mut rename_layout = tx.prepare("UPDATE book_layout SET path = ?2 WHERE path = ?1")?;
+        let mut rename_recent = tx.prepare("UPDATE OR REPLACE recent SET path = ?2 WHERE path = ?1")?;
+        let mut rename_shift = tx.prepare("UPDATE book_shift SET path = ?2 WHERE path = ?1")?;
+        for e in scanned {
+            let kind = kind_code(e.kind);
+            let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
+            let mut found = known.remove(path_blob(&e.path));
+            if found.is_none()
+                && ignore_case
+                && let key = fold(path_blob(&e.path))
+                && folded
+                    .get(&key)
+                    .is_some_and(|old| !on_disk.contains(old.as_slice()) && !scan.unseen(&blob_path(old.clone())))
+                && let Some(old) = folded.remove(&key)
+                && let Some(was) = known.remove(&old)
+            {
+                rename.execute(params![was.0, path_blob(&e.path)])?;
+                // What an earlier file of the new name left (a folder removed
+                // keeps turns and bookmarks by path) gives way to the file's
+                // own.
+                for table in ["turn", "bookmark", "book_layout", "book_shift"] {
+                    tx.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
+                }
+                rename_turn.execute(params![old, path_blob(&e.path)])?;
+                rename_bookmarks.execute(params![old, path_blob(&e.path)])?;
+                rename_layout.execute(params![old, path_blob(&e.path)])?;
+                for (was, now) in crate::recent::renamed(&blob_path(old.clone()), &e.path) {
+                    rename_recent.execute(params![path_blob(was), path_blob(now)])?;
+                }
+                rename_shift.execute(params![old, path_blob(&e.path)])?;
+                stats.renamed.push((blob_path(old), e.path.clone()));
+                found = Some(was);
+            }
+            // Deleted while its folder was there, and another file under
+            // its name now (an image generator counting from 1 again): a new
+            // file, without the old one's favourite, stars or place.
+            if let Some((id, was, GONE)) = &found
+                && !was.same_as(e.version())
+            {
+                forget_item.execute([id])?;
+                forget_turn.execute([path_blob(&e.path)])?;
+                forget_bookmarks.execute([path_blob(&e.path)])?;
+                stats.replaced.push(e.path.clone());
+                stats.replaced_ids.push(*id);
+                found = None;
+            }
+            match found {
+                None => {
+                    insert.execute(params![src.id, path_blob(&e.path), kind, size, mtime, ns])?;
+                    stats.added += 1;
+                }
+                Some((id, was, missing)) => {
+                    let missing = missing != 0;
+                    let edited = !was.same_as(e.version());
+                    if edited || missing {
+                        update.execute(params![id, kind, size, mtime, ns])?;
+                        stats.changed += 1;
+                    } else if was.mtime_ns != e.mtime_ns {
+                        // Indexed before the nanoseconds were kept.
+                        update.execute(params![id, kind, size, mtime, ns])?;
+                        stats.backfilled += 1;
+                    }
+                    // Edited (not only back from a drive taken out): the date
+                    // taken it had may not be the file's any more, nor a
+                    // video's length or where the user stopped in it.
+                    if edited {
+                        forget_taken.execute([id])?;
+                        forget_shape.execute([id])?;
+                        forget_watch.execute([id])?;
+                        forget_heat.execute([id])?;
+                        stats.changed_ids.push(id);
+                    }
+                }
+            }
+        }
+        // Whatever is left in `known` was not found on disk this time.
+        let mut gone = tx.prepare("UPDATE item SET missing = ?2 WHERE id = ?1")?;
+        for (path, (id, _, missing)) in known {
+            let path = blob_path(path);
+            // Not read this time (no permission, an I/O error) is not gone.
+            if scan.unseen(&path) {
+                continue;
+            }
+            let out = !source_there || drives_out.iter().any(|d| path.starts_with(d));
+            let how = if out { OUT } else { GONE };
+            if missing == 0 {
+                gone.execute([id, how])?;
+                stats.missing += 1;
+            } else if missing == OUT && how == GONE {
+                // Its drive is back without it: deleted meanwhile.
+                gone.execute([id, GONE])?;
+            }
+        }
+    }
+    tx.commit()?;
+    stats.unreadable = scan.unreadable.len();
+    Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::tmpdb;
+    use super::*;
+
+    #[test]
+    fn an_unreadable_folder_keeps_its_items_and_a_removed_disk_hides_them() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(folder.join("sub")).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        std::fs::write(folder.join("sub/inner.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_rating(&c, id, 5).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let sub = folder.join("sub");
+            std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o000)).unwrap();
+            // Root reads every folder; the check only means something without it.
+            if std::fs::read_dir(&sub).is_err() {
+                let s = sync_source(&mut c, &src).unwrap();
+                assert_eq!((s.missing, s.unreadable), (0, 1));
+                assert_eq!(present_items(&c).unwrap().len(), 2, "inner.jpg was not seen, not deleted");
+            }
+            std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // A disk taken out: its items go missing, keeping their ratings.
+        std::fs::rename(&folder, d.0.join("offline")).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().missing, 2);
+        assert!(present_items(&c).unwrap().is_empty());
+        std::fs::rename(d.0.join("offline"), &folder).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().changed, 2);
+        assert_eq!(ratings(&c).unwrap()[&id], 5);
+    }
+
+    #[test]
+    fn regression_a_new_file_under_a_deleted_files_name_starts_without_its_marks() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("ComfyUI_00001_.png"), b"first").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_favorite(&c, id, true).unwrap();
+        set_rating(&c, id, 5).unwrap();
+        let path = present_items(&c).unwrap()[0].path.clone();
+        set_turn(&c, &path, 1).unwrap();
+        set_bookmark(&c, &path, 2, true).unwrap();
+        // Deleted while its folder is there, then another picture is saved
+        // under the same name (an image generator counting from 1 again).
+        std::fs::remove_file(folder.join("ComfyUI_00001_.png")).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().missing, 1);
+        std::fs::write(folder.join("ComfyUI_00001_.png"), b"another picture").unwrap();
+        sync_source(&mut c, &src).unwrap();
+        assert_eq!(present_items(&c).unwrap().len(), 1);
+        assert!(favorites(&c).unwrap().is_empty(), "the new picture is not a favorite");
+        assert!(ratings(&c).unwrap().is_empty(), "the new picture has no stars");
+        assert!(turns(&c).unwrap().is_empty(), "nor the old one's turn");
+        assert!(bookmarks(&c).unwrap().is_empty(), "nor its bookmarks");
+    }
+
+    /// The id of a file dropped for a new one under its name is given back,
+    /// as SQLite may give the new file that id.
+    #[test]
+    fn a_replaced_file_gives_back_its_id() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("ComfyUI_00001_.png"), b"first").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        std::fs::remove_file(folder.join("ComfyUI_00001_.png")).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        std::fs::write(folder.join("ComfyUI_00001_.png"), b"another picture").unwrap();
+        let stats = sync_source(&mut c, &src).unwrap();
+        assert_eq!(stats.replaced_ids, vec![id]);
+        // The last id freed: the new file has it again.
+        assert_eq!(present_items(&c).unwrap()[0].id, id);
+    }
+
+    #[test]
+    fn a_case_rename_onto_a_name_with_old_marks_still_scans() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let old = present_items(&c).unwrap()[0].path.clone();
+        set_turn(&c, &old, 1).unwrap();
+        // A turn left under the new name by a file there before (a folder
+        // removed keeps turns by path).
+        let new = old.with_file_name("PHOTO.jpg");
+        set_turn(&c, &new, 3).unwrap();
+        std::fs::rename(folder.join("Photo.jpg"), folder.join("PHOTO.jpg")).unwrap();
+        sync_source_with(&mut c, &src, true).expect("the scan goes through");
+        assert_eq!(turns(&c).unwrap().get(&new), Some(&1), "the file keeps its own turn");
+    }
+
+    #[test]
+    fn two_files_that_differ_in_case_keep_their_own_marks() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_rating(&c, id, 4).unwrap();
+        // A volume that tells case apart (case-sensitive APFS) holds another
+        // file beside it, named in capitals. It sorts first. Where the
+        // volume ignores case (Windows, macOS by default) there is no such
+        // second file to make.
+        if folder.join("PHOTO.jpg").exists() {
+            return;
+        }
+        std::fs::write(folder.join("PHOTO.jpg"), b"another").unwrap();
+        sync_source_with(&mut c, &src, true).unwrap();
+        let items = present_items(&c).unwrap();
+        assert_eq!(items.len(), 2);
+        let lower = items.iter().find(|e| e.path.ends_with("photo.jpg")).unwrap();
+        assert_eq!(lower.id, id, "the file keeps its own row");
+        assert_eq!(ratings(&c).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_name_changed_in_case_only_keeps_the_file_on_a_folder_that_ignores_case() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_rating(&c, id, 4).unwrap();
+        set_hidden_item(&c, id, true).unwrap();
+        // Windows and macOS ignore case, so Explorer renames Photo.jpg to
+        // PHOTO.jpg in place.
+        std::fs::rename(folder.join("Photo.jpg"), folder.join("PHOTO.jpg")).unwrap();
+        sync_source_with(&mut c, &src, true).unwrap();
+        let items = present_items(&c).unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(items[0].path.ends_with("PHOTO.jpg"));
+        assert_eq!(items[0].id, id, "the same file, with its stars");
+        assert_eq!(ratings(&c).unwrap()[&id], 4);
+        assert!(hidden_items(&c).unwrap().contains(&id), "and still hidden");
+    }
+
+    #[test]
+    fn a_file_edited_while_its_disk_was_out_keeps_its_marks() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_favorite(&c, id, true).unwrap();
+        set_rating(&c, id, 4).unwrap();
+        // The disk is taken out, the photo edited on another computer, and
+        // the disk put back.
+        std::fs::rename(&folder, d.0.join("offline")).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().missing, 1);
+        std::fs::write(d.0.join("offline/photo.jpg"), b"edited elsewhere").unwrap();
+        std::fs::rename(d.0.join("offline"), &folder).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        assert_eq!(present_items(&c).unwrap()[0].id, id);
+        assert_eq!(favorites(&c).unwrap(), vec![id]);
+        assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    /// A mount point left empty while its drive is out (/mnt/nas, WSL's
+    /// /mnt/d) is a folder still: its files are out, not deleted, and keep
+    /// their marks when they come back edited. (Seen through `own_device`:
+    /// mounted, the folder is on a device of its own; unmounted, on its
+    /// parent's.)
+    #[test]
+    fn a_files_marks_survive_an_empty_mount_point() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("nas");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        let mounted = |_: &Path| Some(true);
+        let unmounted = |_: &Path| Some(false);
+        sync_scan(&mut c, &src, false, media::scan(&src.path), &mounted).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_favorite(&c, id, true).unwrap();
+        set_rating(&c, id, 4).unwrap();
+        // Unmounted: the folder stays, empty.
+        std::fs::rename(&folder, d.0.join("drive")).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(sync_scan(&mut c, &src, false, media::scan(&src.path), &unmounted).unwrap().missing, 1);
+        // Edited on another computer, then mounted again.
+        std::fs::write(d.0.join("drive/photo.jpg"), b"edited elsewhere").unwrap();
+        std::fs::remove_dir(&folder).unwrap();
+        std::fs::rename(d.0.join("drive"), &folder).unwrap();
+        sync_scan(&mut c, &src, false, media::scan(&src.path), &mounted).unwrap();
+        assert_eq!(present_items(&c).unwrap()[0].id, id);
+        assert_eq!(favorites(&c).unwrap(), vec![id]);
+        assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    /// The same for a drive mounted at a folder inside the library folder
+    /// (Photos/NAS): out, whether its folder stays empty or goes with it,
+    /// its files are away. A file deleted beside it is gone all the same,
+    /// and so is one deleted from the drive while it is in.
+    #[test]
+    fn marks_survive_a_drive_inside_the_folder_going_out() {
+        for folder_stays in [true, false] {
+            let (d, mut c) = tmpdb();
+            let photos = d.0.join("photos");
+            let nas = photos.join("nas");
+            std::fs::create_dir_all(nas.join("2026")).unwrap();
+            for f in ["here.jpg", "nas/2026/a.jpg", "nas/b.jpg"] {
+                std::fs::write(photos.join(f), b"x").unwrap();
+            }
+            add_source(&c, &photos).unwrap();
+            let src = sources(&c).unwrap().remove(0);
+            // As the library has it: the temp folder is behind a link on
+            // macOS, and Windows gives the path in its verbatim form.
+            let photos = src.path.clone();
+            let nas = photos.join("nas");
+            let sync = |c: &mut Connection, mounted: bool| {
+                let mut scan = media::scan(&src.path);
+                if mounted {
+                    scan.drives = vec![nas.clone()];
+                }
+                let own = |p: &Path| p.exists().then_some(mounted && p == nas);
+                sync_scan(c, &src, false, scan, &own).unwrap()
+            };
+            sync(&mut c, true);
+            let ids: Vec<i64> = present_items(&c).unwrap().iter().map(|e| e.id).collect();
+            assert_eq!(ids.len(), 3);
+            for id in &ids {
+                set_rating(&c, *id, 4).unwrap();
+            }
+            // The drive goes out, and the file beside it is deleted.
+            std::fs::rename(&nas, d.0.join("drive")).unwrap();
+            if folder_stays {
+                std::fs::create_dir(&nas).unwrap();
+            }
+            std::fs::remove_file(photos.join("here.jpg")).unwrap();
+            assert_eq!(sync(&mut c, false).missing, 3);
+            // Both edited elsewhere, and all three are back.
+            std::fs::write(d.0.join("drive/2026/a.jpg"), b"edited elsewhere").unwrap();
+            std::fs::write(d.0.join("drive/b.jpg"), b"edited elsewhere").unwrap();
+            std::fs::write(photos.join("here.jpg"), b"another file").unwrap();
+            if folder_stays {
+                std::fs::remove_dir(&nas).unwrap();
+            }
+            std::fs::rename(d.0.join("drive"), &nas).unwrap();
+            sync(&mut c, true);
+            let rated = |c: &Connection| {
+                let stars = ratings(c).unwrap();
+                let items = present_items(c).unwrap();
+                let rated = items.iter().filter(|e| stars.contains_key(&e.id));
+                rated.map(|e| e.path.strip_prefix(&photos).unwrap().to_path_buf()).collect::<Vec<_>>()
+            };
+            assert_eq!(rated(&c), [Path::new("nas/2026/a.jpg"), Path::new("nas/b.jpg")], "stays: {folder_stays}");
+            // Deleted from the drive while it is in: another file under the
+            // name is a new one.
+            std::fs::remove_file(nas.join("b.jpg")).unwrap();
+            sync(&mut c, true);
+            std::fs::write(nas.join("b.jpg"), b"yet another").unwrap();
+            sync(&mut c, true);
+            assert_eq!(rated(&c), [Path::new("nas/2026/a.jpg")]);
+            // Deleted while the drive is out: so is one that comes under its
+            // name once the drive has been back without it.
+            std::fs::rename(&nas, d.0.join("drive")).unwrap();
+            sync(&mut c, false);
+            std::fs::remove_file(d.0.join("drive/2026/a.jpg")).unwrap();
+            std::fs::rename(d.0.join("drive"), &nas).unwrap();
+            sync(&mut c, true);
+            std::fs::write(nas.join("2026/a.jpg"), b"a new one of that name").unwrap();
+            sync(&mut c, true);
+            assert!(rated(&c).is_empty(), "stays: {folder_stays}");
+        }
+    }
+
+    /// Two rosiers on one library (opened twice from the file manager)
+    /// both find a new file: the one that writes second found it known by
+    /// then, and its rescan failed on the duplicate path.
+    #[test]
+    fn two_rosiers_finding_the_same_new_file_both_sync() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"a").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        std::fs::write(folder.join("new.jpg"), b"new").unwrap();
+        let (db, other_src) = (d.0.join("t.db"), src.clone());
+        AFTER_SCAN.with(|h| {
+            h.set(Some(Box::new(move || {
+                let mut other = open(&db).unwrap();
+                sync_source(&mut other, &other_src).unwrap();
+            })));
+        });
+        sync_source(&mut c, &src).unwrap();
+        assert_eq!(present_items(&c).unwrap().len(), 2);
+    }
+
+    /// A sync while another rosier writes waits for it, instead of failing
+    /// at once with "database is locked" (rusqlite waits up to 5 s).
+    #[test]
+    fn a_sync_waits_for_another_rosiers_write() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"a").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        let db = d.0.join("t.db");
+        let (held, release) = std::sync::mpsc::channel::<()>();
+        let writer = std::thread::spawn(move || {
+            let mut other = open(&db).unwrap();
+            let tx = other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+            held.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            tx.commit().unwrap();
+        });
+        release.recv().unwrap();
+        sync_source(&mut c, &src).unwrap();
+        writer.join().unwrap();
+        assert_eq!(present_items(&c).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_edited_file_forgets_its_shape() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let e = present_items(&c).unwrap().remove(0);
+        assert!(set_shape_if_unchanged(&c, &e, (40, 30)).unwrap());
+        assert_eq!(shapes(&c).unwrap().get(&e.id), Some(&(40, 30)));
+        // Read from another version of the file: not kept.
+        assert!(!set_shape_if_unchanged(&c, &Entry { size: e.size + 1, ..e.clone() }, (1, 1)).unwrap());
+        assert_eq!(shapes(&c).unwrap().get(&e.id), Some(&(40, 30)));
+        // Rewritten (another size): read again.
+        std::fs::write(folder.join("photo.jpg"), b"xy").unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![e.id]);
+        assert_eq!(shapes(&c).unwrap().get(&e.id), None);
+    }
+
+    #[test]
+    fn an_edited_file_forgets_its_date_taken() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_taken(&c, id, 1_000).unwrap();
+        // Unchanged: kept.
+        assert!(sync_source(&mut c, &src).unwrap().changed_ids.is_empty());
+        assert_eq!(taken(&c).unwrap().get(&id), Some(&1_000));
+        // Rewritten (another size): read again.
+        std::fs::write(folder.join("photo.jpg"), b"xy").unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![id]);
+        assert_eq!(taken(&c).unwrap().get(&id), None);
+    }
+
+    #[test]
+    fn a_file_rewritten_within_the_same_second_at_the_same_size_is_edited() {
+        use std::time::Duration;
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("a.bmp");
+        let write = |bytes: &[u8], ms: u64| {
+            std::fs::write(&file, bytes).unwrap();
+            let f = std::fs::File::options().write(true).open(&file).unwrap();
+            f.set_modified(UNIX_EPOCH + Duration::from_millis(1_000_000 + ms)).unwrap();
+        };
+        write(b"red", 100);
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_taken(&c, id, 5).unwrap();
+        write(b"blu", 700);
+        let e = &present_items(&c).unwrap()[0];
+        if e.mtime_ns == 0 {
+            eprintln!("this file system keeps whole seconds: skipped");
+            return;
+        }
+        assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![id]);
+        assert_eq!(taken(&c).unwrap().get(&id), None, "read again");
+        assert_eq!(present_items(&c).unwrap()[0].mtime, 1000);
+    }
+
+    #[test]
+    fn an_index_from_before_the_nanoseconds_is_filled_in_without_edits() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        let ns = present_items(&c).unwrap()[0].mtime_ns;
+        // As an older rosier left it.
+        c.execute("UPDATE item SET mtime_ns = 0", []).unwrap();
+        set_taken(&c, id, 5).unwrap();
+        let stats = sync_source(&mut c, &src).unwrap();
+        assert!(stats.changed_ids.is_empty() && stats.changed == 0, "nothing the user did");
+        assert_eq!(stats.backfilled, usize::from(ns != 0));
+        assert_eq!(stats.is_empty(), ns == 0);
+        assert_eq!(taken(&c).unwrap().get(&id), Some(&5), "kept");
+        assert_eq!(present_items(&c).unwrap()[0].mtime_ns, ns);
+    }
+
+    /// A folder taken out while it was scanned, and another added under its
+    /// id: what the scan found is not written to that one.
+    #[test]
+    fn a_scan_is_not_written_to_the_folder_that_took_the_id() {
+        let (d, mut c) = tmpdb();
+        let (a, b) = (d.0.join("a"), d.0.join("b"));
+        for f in [&a, &b] {
+            std::fs::create_dir_all(f).unwrap();
+        }
+        std::fs::write(a.join("a.jpg"), b"x").unwrap();
+        add_source(&c, &a).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        let (db, other) = (d.0.join("t.db"), b);
+        AFTER_SCAN.with(|h| {
+            h.set(Some(Box::new(move || {
+                let c = open(&db).unwrap();
+                remove_source(&c, 1).unwrap();
+                add_source(&c, &other).unwrap();
+            })));
+        });
+        assert!(sync_source(&mut c, &src).unwrap().is_empty());
+        assert_eq!(sources(&c).unwrap()[0].id, src.id, "the id is used again");
+        assert!(present_items(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_replaced_video_forgets_its_length_and_place() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("clip.webm"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_position(&c, id, &Watch { duration: Some(60.0), position: 30.0, at: 1, ..Default::default() }).unwrap();
+        set_heat(&c, id, &[1.0, 2.0]).unwrap();
+        // Unchanged, or back from a drive taken out: kept.
+        sync_source(&mut c, &src).unwrap();
+        std::fs::rename(&folder, d.0.join("offline")).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        std::fs::rename(d.0.join("offline"), &folder).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        assert_eq!(watch(&c).unwrap()[&id].position, 30.0);
+        assert_eq!(heat(&c).unwrap()[&id], vec![1.0, 2.0]);
+        // Another video under the same name: neither is its.
+        std::fs::write(folder.join("clip.webm"), b"xy").unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![id]);
+        assert!(watch(&c).unwrap().is_empty());
+        assert!(heat(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn sync_tracks_added_changed_and_missing_files() {
+        let (d, mut c) = tmpdb();
+        let media = d.0.join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        std::fs::write(media.join("a.jpg"), b"x").unwrap();
+        std::fs::write(media.join("b.mp4"), b"y").unwrap();
+        add_source(&c, &media).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        assert_eq!(sync_source(&mut c, &src).unwrap(), SyncStats { added: 2, ..SyncStats::default() });
+        assert!(sync_source(&mut c, &src).unwrap().is_empty());
+        // Moved out (to the trash, say) and back: the same row comes back
+        // instead of a new one.
+        std::fs::rename(media.join("a.jpg"), d.0.join("a.jpg")).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().missing, 1);
+        assert_eq!(present_items(&c).unwrap().len(), 1);
+        std::fs::rename(d.0.join("a.jpg"), media.join("a.jpg")).unwrap();
+        let s = sync_source(&mut c, &src).unwrap();
+        assert_eq!((s.added, s.changed), (0, 1));
+    }
+
+    #[test]
+    fn a_file_added_ahead_is_in_the_index_before_the_scan_and_once_after() {
+        let (d, mut c) = tmpdb();
+        std::fs::create_dir_all(d.0.join("media/sub")).unwrap();
+        // Sources are kept canonical (/private/var on macOS).
+        let media = d.0.join("media").canonicalize().unwrap();
+        std::fs::write(media.join("a.jpg"), b"x").unwrap();
+        std::fs::write(media.join("sub/b.jpg"), b"y").unwrap();
+        std::fs::write(media.join("notes.txt"), b"z").unwrap();
+        add_source(&c, &media).unwrap();
+        add_file(&c, &media.join("a.jpg")).unwrap();
+        // Not shown by rosier, or outside every source: left out.
+        add_file(&c, &media.join("notes.txt")).unwrap();
+        add_file(&c, &d.0.join("elsewhere.jpg")).unwrap();
+        let items = present_items(&c).unwrap();
+        assert_eq!(items.iter().map(|e| e.path.clone()).collect::<Vec<_>>(), vec![media.join("a.jpg")]);
+        let src = sources(&c).unwrap().remove(0);
+        assert_eq!(sync_source(&mut c, &src).unwrap(), SyncStats { added: 1, ..SyncStats::default() });
+        assert_eq!(present_items(&c).unwrap().len(), 2);
+    }
+
+    /// A folder and a book renamed in case only are still among those opened
+    /// last, once and by their new names.
+    #[test]
+    fn what_was_opened_follows_a_change_of_case() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(folder.join("trip")).unwrap();
+        for file in ["trip/a.jpg", "trip/b.jpg", "vol.cbz"] {
+            std::fs::write(folder.join(file), b"x").unwrap();
+        }
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        for (k, name) in ["trip", "vol.cbz", "Trip"].into_iter().enumerate() {
+            set_recent(&c, &src.path.join(name), Some(k as i64)).unwrap();
+        }
+        std::fs::rename(folder.join("trip"), folder.join("Trip")).unwrap();
+        std::fs::rename(folder.join("vol.cbz"), folder.join("Vol.cbz")).unwrap();
+        sync_source_with(&mut c, &src, true).unwrap();
+        let mut names: Vec<_> = recent(&c).unwrap().into_iter().map(|(p, _)| p).collect();
+        names.sort();
+        assert_eq!(names, [src.path.join("Trip"), src.path.join("Vol.cbz")]);
+    }
+}

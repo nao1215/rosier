@@ -10,8 +10,13 @@ pub fn webp_orientation(data: &[u8]) -> u8 {
         .read_from_container(&mut std::io::Cursor::new(data))
         .ok()
         .and_then(|e| e.get_field(exif::Tag::Orientation, exif::In::PRIMARY).and_then(|f| f.value.get_uint(0)))
-        .filter(|o| (1..=8).contains(o))
-        .map_or(1, |o| o as u8)
+        .map_or(1, known)
+}
+
+/// `o` when it is an EXIF orientation, else 1. It is looked at as wide as
+/// the file has it: 262 is none, though its low byte is 6.
+pub fn known(o: impl TryInto<u8>) -> u8 {
+    o.try_into().ok().filter(|o| (1..=8).contains(o)).unwrap_or(1)
 }
 
 /// Turns a decoded still WebP upright by its EXIF orientation, and its
@@ -30,13 +35,13 @@ pub fn upright_size<T>((w, h): (T, T), o: u8) -> (T, T) {
 
 /// The EXIF orientation (1 to 8) of a JPEG, or 1 when it has none.
 pub fn jpeg_orientation(data: &[u8]) -> u8 {
-    exif_in_jpeg(data).and_then(tiff_orientation).filter(|o| (1..=8).contains(o)).unwrap_or(1)
+    exif_in_jpeg(data).and_then(tiff_orientation).map_or(1, known)
 }
 
 /// The EXIF orientation (1 to 8) in the body of one JPEG APP1 segment, or 1
 /// when the segment is not Exif (XMP shares the marker) or has none.
 pub fn app1_orientation(body: &[u8]) -> u8 {
-    body.strip_prefix(b"Exif\0\0").and_then(tiff_orientation).filter(|o| (1..=8).contains(o)).unwrap_or(1)
+    body.strip_prefix(b"Exif\0\0").and_then(tiff_orientation).map_or(1, known)
 }
 
 /// The TIFF block of the JPEG's EXIF segment (APP1 "Exif\0\0").
@@ -45,9 +50,9 @@ fn exif_in_jpeg(data: &[u8]) -> Option<&[u8]> {
 }
 
 /// Reads tag 0x0112 from IFD0 of a TIFF block.
-fn tiff_orientation(t: &[u8]) -> Option<u8> {
+fn tiff_orientation(t: &[u8]) -> Option<u16> {
     let t = crate::meta::Tiff::new(t)?;
-    Some(t.u16(t.entry(0x0112)? + 8)? as u8)
+    t.u16(t.entry(0x0112)? + 8)
 }
 
 /// Turns `b` upright for EXIF orientation `o`.

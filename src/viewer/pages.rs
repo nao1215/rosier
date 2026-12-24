@@ -506,13 +506,8 @@ impl Rosier {
         if entry.kind == Kind::Book {
             if p.book.as_ref().is_none_or(|(b, _)| *b != i) {
                 // The pages are listed off the UI thread first.
-                p.book = None;
-                p.wide = Arc::default();
-                p.book_orig = None;
-                p.says_rtl = None;
-                p.page_orig = Arc::default();
+                p.close_book();
                 p.layout = None;
-                p.resumed = false;
                 return false;
             }
             let chosen = self.lib.layouts.get(&entry.path).copied();
@@ -541,13 +536,8 @@ impl Rosier {
             let start = layout.view_start_in(page, &self.alone(ix));
             self.panes[ix].page = start;
         } else {
-            p.book = None;
-            p.wide = Arc::default();
-            p.book_orig = None;
-            p.says_rtl = None;
-            p.page_orig = Arc::default();
+            p.close_book();
             p.page = 0;
-            p.resumed = false;
             // The pane's own book view, kept across folders; else the one
             // remembered for this folder.
             p.layout = p.folder_layout.or_else(|| entry.path.parent().and_then(|d| self.lib.layouts.get(d)).copied());

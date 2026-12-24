@@ -2,6 +2,22 @@
 
 use super::*;
 
+/// A library with two comics of six pages, a.cbz and b.cbz, and where they
+/// are in it.
+fn two_comics(cx: &mut TestAppContext) -> (Harness, usize, usize) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut paths = ["a.cbz", "b.cbz"].map(|name| dir.join(name));
+    for path in &mut paths {
+        comic(path, (1..=6).map(|k| png(60, 90, k * 30)));
+        *path = path.canonicalize().unwrap();
+    }
+    h.update(|r, cx| r.rescan(cx));
+    let [a, b] = paths.map(|path| h.wait_for(|r| r.lib.find(&path)).unwrap());
+    (h, a, b)
+}
+
 /// The rows a page holds come from the list's real height, also when the
 /// search box takes a row above the tiles (no title bar of rosier's).
 #[gpui::test]
@@ -353,16 +369,7 @@ fn a_tall_last_page_is_read_through_only_at_its_end(cx: &mut TestAppContext) {
 /// Another book opens at its cover, not at the page the last one was on.
 #[gpui::test]
 fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
-    let mut h = Harness::open(cx, true);
-    let dir = h._dir.0.join("Pictures/comics");
-    let page = |v: u8| png(60, 90, v);
-    std::fs::create_dir_all(&dir).unwrap();
-    for name in ["a.cbz", "b.cbz"] {
-        comic(&dir.join(name), (1..=6).map(|k| page(k * 30)));
-    }
-    h.update(|r, cx| r.rescan(cx));
-    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
-    let b = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
+    let (mut h, a, b) = two_comics(cx);
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
     h.keys("left left");
@@ -404,16 +411,7 @@ fn a_book_taken_off_continue_watching_stays_off_until_a_page_turns(cx: &mut Test
 /// Home too, is never taken back to that page.
 #[gpui::test]
 fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
-    let mut h = Harness::open(cx, true);
-    let dir = h._dir.0.join("Pictures/comics");
-    let page = |v: u8| png(60, 90, v);
-    std::fs::create_dir_all(&dir).unwrap();
-    for name in ["a.cbz", "b.cbz"] {
-        comic(&dir.join(name), (1..=6).map(|k| page(k * 30)));
-    }
-    h.update(|r, cx| r.rescan(cx));
-    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
-    let b = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
+    let (mut h, a, b) = two_comics(cx);
     let open = |h: &mut Harness, k: usize| {
         h.update(|r, cx| r.play_in_pane(0, k, cx));
         assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == k).then_some(())).is_some());
@@ -482,15 +480,7 @@ fn home_in_a_book_moved_by_a_rescan_stays_at_the_cover(cx: &mut TestAppContext) 
 /// End and at once on past the book, before a tick: it was read through.
 #[gpui::test]
 fn a_book_left_at_once_from_its_end_counts_as_read(cx: &mut TestAppContext) {
-    let mut h = Harness::open(cx, true);
-    let dir = h._dir.0.join("Pictures/comics");
-    let page = |v: u8| png(60, 90, v);
-    std::fs::create_dir_all(&dir).unwrap();
-    for name in ["a.cbz", "b.cbz"] {
-        comic(&dir.join(name), (1..=6).map(|k| page(k * 30)));
-    }
-    h.update(|r, cx| r.rescan(cx));
-    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
+    let (mut h, a, _) = two_comics(cx);
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
     h.keys("left");
@@ -505,16 +495,7 @@ fn a_book_left_at_once_from_its_end_counts_as_read(cx: &mut TestAppContext) {
 /// not on the page reading stopped at.
 #[gpui::test]
 fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut TestAppContext) {
-    let mut h = Harness::open(cx, true);
-    let dir = h._dir.0.join("Pictures/comics");
-    let page = |v: u8| png(60, 90, v);
-    std::fs::create_dir_all(&dir).unwrap();
-    for name in ["a.cbz", "b.cbz"] {
-        comic(&dir.join(name), (1..=6).map(|k| page(k * 30)));
-    }
-    h.update(|r, cx| r.rescan(cx));
-    let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
-    let b = h.wait_for(|r| r.lib.find(&dir.join("b.cbz").canonicalize().ok()?)).unwrap();
+    let (mut h, a, b) = two_comics(cx);
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
     h.keys("left");
