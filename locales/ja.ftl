@@ -58,8 +58,8 @@ grid-pick-banner = ファイルをクリックすると、ペイン { $n } で�
 grid-pip-banner = クリックしたファイルを、ピクチャーインピクチャーのペインで再生します
 grid-pick-cancel = やめる
 
-pane-empty-title = ペイン { $n } は空です
 pane-empty-pick = ライブラリから選ぶ
+recent-forget = この一覧から外す
 pane-loading = 読み込み中…
 pane-wrapped-first = 先頭に戻りました
 pane-wrapped-last = 最後に移りました

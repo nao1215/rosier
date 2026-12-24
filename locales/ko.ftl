@@ -58,8 +58,8 @@ grid-pick-banner = 파일을 클릭하면 { $n }번 창에서 엽니다. 앞뒤 
 grid-pip-banner = 파일을 클릭하면 PIP 창에서 재생합니다
 grid-pick-cancel = 취소
 
-pane-empty-title = { $n }번 창이 비어 있습니다
 pane-empty-pick = 보관함에서 선택
+recent-forget = 이 목록에서 제거
 pane-loading = 불러오는 중…
 pane-wrapped-first = 처음으로 돌아왔습니다
 pane-wrapped-last = 마지막으로 이동했습니다

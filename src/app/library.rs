@@ -132,6 +132,7 @@ impl Rosier {
                 let taken = db::taken(&conn)?;
                 let shapes = db::shapes(&conn)?;
                 let layouts = db::layouts(&conn)?;
+                let recent = db::recent(&conn)?;
                 let shifts = db::shifts(&conn)?;
                 let bookmarks = db::bookmarks(&conn)?;
                 crate::turn::load(db::turns(&conn)?);
@@ -147,6 +148,7 @@ impl Rosier {
                     taken,
                     shapes,
                     layouts,
+                    recent,
                     shifts,
                     bookmarks,
                 };

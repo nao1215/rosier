@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An empty pane offers the folders and books you opened last, newest first (#320). A folder is a fan of its first three pictures, and a book flips through its pages under the pointer. A click, or the arrow keys and Enter, opens one there and goes on to the next empty pane. Resting the pointer on either end slides the row, as in the filmstrip. Right-click an item to take it off the list. Private mode adds nothing to it.
+
 ## [0.18.0] - 2026-12-23
 
 ### Added

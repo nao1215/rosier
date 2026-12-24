@@ -1,0 +1,244 @@
+//! The row of folders and books opened last in an empty pane.
+
+use super::*;
+
+/// Ten folders f0 to f9 of three pictures each and a comic, opened in turn
+/// from the library (the comic last), then two panes, the second empty.
+fn opened_all(cx: &mut TestAppContext, tag: &str) -> Harness {
+    let dir = TempDir::new(tag);
+    let src = dir.0.join("Pictures");
+    for f in 0..10u8 {
+        for i in 0..3u8 {
+            picture(&src.join(format!("f{f}/p{i}.png")), 32, 32, f * 20 + i);
+        }
+    }
+    comic(&src.join("vol.cbz"), (0..4).map(|k| png(20, 30, k * 60)));
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let first = h.read(|r| {
+        let named =
+            |i: &usize| r.lib.path(*i).unwrap().ends_with("p0.png") || r.lib.path(*i).unwrap().ends_with("vol.cbz");
+        (0..r.lib.entries.len()).filter(named).collect::<Vec<_>>()
+    });
+    assert_eq!(first.len(), 11);
+    for i in first {
+        h.update(|r, cx| r.open(i, cx));
+        assert!(h.wait_frame(0));
+    }
+    h.keys("2");
+    h
+}
+
+/// The items of the row, by name.
+fn row(h: &mut Harness) -> Vec<String> {
+    h.read(|r| {
+        let items = r.recent.as_ref().map(|row| row.items.clone()).unwrap_or_default();
+        items.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    })
+}
+
+/// The middle of the row's item `k`.
+fn item(k: usize) -> gpui::Point<gpui::Pixels> {
+    crate::ui::drawn_bounds(&format!("recent-{k}")).expect("the item is drawn").center()
+}
+
+fn hover(h: &mut Harness, at: gpui::Point<gpui::Pixels>) {
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    h.settle();
+}
+
+fn folder_of(h: &mut Harness, ix: usize) -> String {
+    h.read(|r| match &r.panes[ix].source {
+        Some(crate::pane::PaneSource::Folder(d)) => d.file_name().unwrap().to_string_lossy().into_owned(),
+        _ => String::new(),
+    })
+}
+
+/// The empty pane offers what was opened, newest first. A click opens it
+/// there and the next empty pane gets the row, with the one just opened
+/// first. The last pane filled keeps the focus.
+#[gpui::test]
+fn a_click_fills_the_pane_and_goes_to_the_next(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-fill");
+    assert_eq!(row(&mut h)[..4], ["vol.cbz", "f9", "f8", "f7"]);
+    h.keys("4");
+    assert_eq!(h.read(|r| r.focused), 1);
+    assert!(h.wait_for(|r| r.recent.as_ref().is_some_and(|row| !row.fans.is_empty()).then_some(())).is_some());
+    h.cx.simulate_click(item(2), Modifiers::none());
+    h.settle();
+    assert_eq!((folder_of(&mut h, 1), h.read(|r| (r.focused, r.panes[1].items.len()))), ("f8".into(), (2, 3)));
+    assert_eq!(row(&mut h)[..4], ["f8", "vol.cbz", "f9", "f7"], "in the next pane, in the new order");
+    h.cx.simulate_click(item(1), Modifiers::none());
+    assert!(h.wait_for(|r| r.panes[2].book.is_some().then_some(())).is_some());
+    h.cx.simulate_click(item(0), Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| (r.focused, r.recent.is_none())), (3, true), "all full");
+}
+
+/// The second press of a double click on an item does nothing: it lands on
+/// what came up in the row's place.
+#[gpui::test]
+fn a_double_click_opens_once(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-double");
+    let at = item(1);
+    hover(&mut h, at);
+    press(&mut h, at, 1);
+    assert_eq!(folder_of(&mut h, 1), "f9");
+    assert!(h.wait_frame(1));
+    let before = h.read(|r| (r.focused, r.panes[1].pos));
+    press(&mut h, at, 2);
+    assert_eq!(h.read(|r| (r.focused, r.panes[1].pos)), before);
+    assert!(!h.cx.update(|window, _| window.is_fullscreen()));
+    // A double click later on is one again.
+    press(&mut h, at, 1);
+    press(&mut h, at, 2);
+    assert!(h.cx.update(|window, _| window.is_fullscreen()));
+}
+
+/// Resting on the half-shown item slides the row and does not open it, up
+/// to the end of the list. The row stays there when the pointer goes.
+#[gpui::test]
+fn the_ends_slide_the_row(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-slide");
+    h.cx.simulate_resize(gpui::size(px(900.0), px(700.0)));
+    h.settle();
+    h.keys("4");
+    let bounds = crate::ui::drawn_bounds("recent-row").unwrap();
+    let max = h.read(|r| r.recent.as_ref().unwrap().track.max);
+    assert!(max > 0.0);
+    let (left, right) =
+        (point(bounds.left() + px(30.0), bounds.center().y), point(bounds.right() - px(30.0), bounds.center().y));
+    hover(&mut h, left);
+    assert!(h.read(|r| !r.recent.as_ref().unwrap().sliding()), "nothing before the first");
+    hover(&mut h, right);
+    assert!(h.read(|r| r.recent.as_ref().unwrap().sliding()));
+    press(&mut h, right, 1);
+    assert_eq!(folder_of(&mut h, 1), "", "half shown, it stays shut");
+    let slid = |r: &Rosier| r.recent.as_ref().is_some_and(|row| row.scroll == max && !row.sliding()).then_some(());
+    assert!(h.wait_for(slid).is_some(), "slid to the end and stopped");
+    hover(&mut h, point(bounds.center().x, bounds.top() - px(60.0)));
+    assert_eq!(h.read(|r| r.recent.as_ref().unwrap().scroll), max);
+    hover(&mut h, left);
+    assert!(h.wait_for(|r| r.recent.as_ref().is_some_and(|row| row.scroll == 0.0).then_some(())).is_some());
+    wheel(&mut h, bounds.center(), -1.0, Modifiers::none());
+    assert_eq!(h.read(|r| r.recent.as_ref().unwrap().scroll), crate::ui_recent::PITCH, "a notch, an item");
+    wheel(&mut h, bounds.center(), 3.0, Modifiers::none());
+    assert_eq!(h.read(|r| r.recent.as_ref().unwrap().scroll), 0.0);
+}
+
+#[gpui::test]
+fn the_keys_choose_and_open(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-keys");
+    h.keys("enter");
+    assert_eq!(folder_of(&mut h, 1), "", "nothing chosen yet");
+    h.keys("right right left end left");
+    assert_eq!(h.read(|r| r.recent.as_ref().unwrap().chosen), Some(9));
+    h.keys("home right enter");
+    assert_eq!(folder_of(&mut h, 1), "f9");
+    // A pane with a picture has its keys back.
+    let pos = h.read(|r| r.panes[1].pos);
+    h.keys("right");
+    assert_eq!(h.read(|r| r.panes[1].pos), pos + 1);
+}
+
+/// Its menu takes one off, for good.
+#[gpui::test]
+fn one_taken_off_stays_off(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-forget");
+    let at = item(1);
+    for down in [true, false] {
+        let button = gpui::MouseButton::Right;
+        match down {
+            true => h.cx.simulate_mouse_down(at, button, Modifiers::none()),
+            false => h.cx.simulate_mouse_up(at, button, Modifiers::none()),
+        }
+        h.settle();
+    }
+    assert!(h.read(|r| r.menu_open() && r.loupe.is_none()));
+    h.keys("escape");
+    assert!(h.read(|r| !r.menu_open() && r.screen == Screen::Split), "Esc closes the menu alone");
+    h.cx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
+    h.cx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
+    h.settle();
+    let forget = crate::ui::drawn_bounds("recent-forget").unwrap().center();
+    h.cx.simulate_click(forget, Modifiers::none());
+    h.settle();
+    assert_eq!(row(&mut h)[..3], ["vol.cbz", "f8", "f7"]);
+    assert_eq!(folder_of(&mut h, 1), "", "the click is not for the item");
+    let mut h = h.restart(cx);
+    h.keys("2");
+    assert!(h.wait_for(|r| r.recent.is_some().then_some(())).is_some());
+    assert_eq!(row(&mut h)[..3], ["vol.cbz", "f8", "f7"], "after a restart too");
+}
+
+/// What counts: stepping by hand into the next folder does, a slideshow
+/// going there does not, and nothing does in private mode.
+#[gpui::test]
+fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-counts");
+    let newest = |h: &mut Harness| {
+        h.read(|r| r.lib.recent.paths().next().unwrap().file_name().unwrap().to_string_lossy().into_owned())
+    };
+    h.keys("1 escape");
+    let last_of = |h: &mut Harness, folder: &str| {
+        let end = Path::new(folder).join("p2.png");
+        h.read(|r| (0..r.lib.entries.len()).find(|&i| r.lib.path(i).unwrap().ends_with(&end)).unwrap())
+    };
+    let i = last_of(&mut h, "f3");
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(newest(&mut h), "f3");
+    h.keys("right");
+    assert_eq!(newest(&mut h), "f4", "stepped into");
+    let i = last_of(&mut h, "f6");
+    h.keys("escape");
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.panes[0].auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert!(h.read(|r| r.lib.path(r.panes[0].current().unwrap()).unwrap().ends_with("f7/p0.png")));
+    assert_eq!(newest(&mut h), "f6", "the slideshow went on by itself");
+    h.keys("ctrl-shift-n escape");
+    let i = last_of(&mut h, "f1");
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(newest(&mut h), "f6", "private");
+}
+
+/// The pages of the book under the pointer flip, as in the library, and
+/// stop when it leaves.
+#[gpui::test]
+fn a_book_flips_under_the_pointer(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-flip");
+    hover(&mut h, item(1));
+    assert!(h.read(|r| r.tile_play.is_none()));
+    hover(&mut h, item(0));
+    let flips = |r: &Rosier| r.tile_play.as_ref().is_some_and(|tp| tp.frame.is_some()).then_some(());
+    h.cx.executor().advance_clock(Duration::from_millis(600));
+    assert!(h.wait_for(flips).is_some());
+    h.update(|r, cx| r.tick(cx));
+    assert!(h.read(|r| r.tile_play.is_some()), "the clock leaves it on");
+    hover(&mut h, item(1));
+    assert!(h.read(|r| r.tile_play.is_none()));
+}
+
+/// A folder taken out of the library goes from the list with it, and a pane
+/// too small for the row shows only its button.
+#[gpui::test]
+fn no_row_without_room_or_history(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-none");
+    h.cx.simulate_resize(gpui::size(px(700.0), px(560.0)));
+    h.settle();
+    h.keys("4");
+    assert!(h.read(|r| r.panes[r.focused].source.is_none() && r.recent.is_none()));
+    h.cx.simulate_resize(gpui::size(px(1280.0), px(800.0)));
+    h.settle();
+    assert!(h.read(|r| r.recent.is_some()));
+    let id = h.read(|r| r.lib.sources[0].id);
+    h.update(|r, cx| r.remove_source(id, cx));
+    assert!(h.wait_for(|r| r.lib.entries.is_empty().then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.lib.recent.paths().count(), r.recent.is_none())), (0, true));
+    let conn = crate::db::open(&h._dir.0.join("data/rosier.db")).unwrap();
+    assert!(crate::db::recent(&conn).unwrap().is_empty());
+}

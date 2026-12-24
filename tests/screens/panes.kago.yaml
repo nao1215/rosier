@@ -1,6 +1,6 @@
 # With two panes, the bar and the filmstrip are in the chosen pane and act
-# on it; an empty chosen pane (the new one) has neither, so nothing covers
-# its "Choose from library".
+# on it; an empty chosen pane (the new one) has neither, but the row of the
+# folders opened last.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
@@ -69,15 +69,15 @@ scenarios:
       - key: '4'
       - wait: {delay: 400ms}
       # "Choose from library" in each empty pane, then a picture.
-      - click: [960, 255]
+      - click: [960, "${top} + 190"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [890, 200]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - click: [320, 646]
+      - click: [320, 604]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [1140, 200]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - click: [960, 646]
+      - click: [960, 604]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [390, 450]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
@@ -127,7 +127,7 @@ scenarios:
       - key: '2'
       - wait: {delay: 400ms}
       - key: space
-      - click: [640, 651]
+      - click: [640, 604]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [890, 200]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

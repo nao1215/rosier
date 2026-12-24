@@ -61,8 +61,8 @@ grid-pick-banner = Haz clic en un archivo para abrirlo en el panel { $n }; avanz
 grid-pip-banner = Haz clic en un archivo para reproducirlo en el panel flotante
 grid-pick-cancel = Cancelar
 
-pane-empty-title = El panel { $n } está vacío
 pane-empty-pick = Elegir de la biblioteca
+recent-forget = Quitar de esta lista
 pane-loading = Cargando…
 pane-wrapped-first = De vuelta al primero
 pane-wrapped-last = Al último

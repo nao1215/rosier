@@ -61,8 +61,8 @@ grid-pick-banner = Cliquez sur un fichier pour l’ouvrir dans le volet { $n } ;
 grid-pip-banner = Cliquez sur un fichier pour le lire dans le volet incrusté
 grid-pick-cancel = Annuler
 
-pane-empty-title = Le volet { $n } est vide
 pane-empty-pick = Choisir dans la bibliothèque
+recent-forget = Retirer de cette liste
 pane-loading = Chargement…
 pane-wrapped-first = Retour au premier
 pane-wrapped-last = Au dernier

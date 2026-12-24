@@ -132,6 +132,8 @@ impl Rosier {
             || self.top_more
             // The pointer resting on the filmstrip (it may be scrolling it).
             || self.strip_x.is_some() && self.hover_pane == Some(ix)
+            // Or on the row of an empty pane, where it chooses.
+            || self.recent.as_ref().is_some_and(|row| row.ix == ix && row.x.is_some())
             // Or on the bar: a button's tooltip must not vanish with it.
             || self.bar_hover == Some(ix) && self.hover_pane == Some(ix)
             || self.hover_pane == Some(ix)
@@ -174,6 +176,11 @@ impl Rosier {
     /// Whether the player bar of pane `ix` shows. With several panes there
     /// is one bar, for the chosen pane, up while any pane shows controls.
     pub(crate) fn bar_visible(&self, ix: usize) -> bool {
+        // Not under the pointer that just opened an item of an empty pane's
+        // row: a second click would land on it.
+        if self.recent_clicked.is_some_and(|at| self.pointer_moved_at <= at) {
+            return false;
+        }
         if self.panes.len() > 1 {
             self.controls_shown || self.pane_menu.is_some_and(|(at, _)| at == ix)
         } else {

@@ -85,7 +85,7 @@ impl Rosier {
             cx.background_executor().timer(TILE_PLAY_DELAY).await;
             let _ = this.update(cx, |this, cx| {
                 if this.tile_hover_seq == seq
-                    && this.screen == Screen::Browse
+                    && (this.screen == Screen::Browse || this.recent_flips(i))
                     && this.thumbs.visible.contains(&i)
                     && this.lib.path(i) == Some(path.as_path())
                 {

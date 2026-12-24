@@ -61,8 +61,8 @@ grid-pick-banner = Datei anklicken, um sie in Bereich { $n } zu öffnen; weiter 
 grid-pip-banner = Datei anklicken, um sie im Bild-im-Bild-Bereich abzuspielen
 grid-pick-cancel = Abbrechen
 
-pane-empty-title = Bereich { $n } ist leer
 pane-empty-pick = Aus Mediathek wählen
+recent-forget = Aus dieser Liste entfernen
 pane-loading = Wird geladen…
 pane-wrapped-first = Zurück zum ersten
 pane-wrapped-last = Zum letzten

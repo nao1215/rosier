@@ -1,0 +1,100 @@
+# The row of the folders and books opened last, in the chosen empty pane:
+# fans and covers, newest first; the one under the pointer has a white edge
+# and its name; resting on the half-shown one slides the row; a click fills
+# the pane and the next empty one gets the row.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: recent
+app:
+  # A library of seven folders of one to three pictures and a book.
+  command: >-
+    mkdir -p lib && for d in 1 2 3 4 5 6 7; do mkdir -p "lib/day $d" &&
+    for p in $(seq 0 $(( (d + 1) % 3 ))); do cp "${specdir}/library/pic_0$(( (d + p * 3) % 10 )).jpg" "lib/day $d/$p.jpg"; done; done &&
+    cp "${specdir}/library/volumes/vol1.cbz" lib/vol1.cbz &&
+    "${env:ROSIER_BIN}" index lib > /dev/null && exec "${env:ROSIER_BIN}"
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    # A flipping book stays on the page a shot is taken of.
+    ROSIER_TILE_FLIP_MS: '600000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: recent
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      # Through the whole library by hand: each folder on the way counts.
+      - key: right
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - key: pagedown
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: '4'
+      - move: [960, 100]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 400ms}
+      - shot: row
+      # A folder, then the book, its pages flipping.
+      - move: [831, 342]
+      - wait: {delay: 400ms}
+      - shot: folder
+      - move: [735, 342]
+      - wait: {delay: 700ms}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: book
+      # The right end slides it to the last ones.
+      - move: [1205, 342]
+      - wait: {delay: 2500ms}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: slid
+      # The menu, then away with Esc, and a click on the folder.
+      - click: [1015, 342]
+        button: right
+      - wait: {delay: 400ms}
+      - shot: menu
+      - key: esc
+      - click: [1015, 342]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 400ms}
+      - shot: next-pane
+      # The keys choose one there.
+      - key: right
+      - key: right
+      - wait: {delay: 400ms}
+      - shot: keys
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 400ms}
+      - shot: last-pane

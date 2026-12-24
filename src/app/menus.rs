@@ -61,7 +61,12 @@ impl Rosier {
             PaneMenu::Speed | PaneMenu::Tracks => self.panes.get(ix).is_some_and(|p| p.video.is_some()),
             _ => true,
         });
-        self.lang_menu || self.folder_menu.is_some() || self.layout_open || self.top_more || of_pane
+        self.lang_menu
+            || self.folder_menu.is_some()
+            || self.recent_menu.is_some()
+            || self.layout_open
+            || self.top_more
+            || of_pane
     }
 
     /// Closes the menus the screen, `width` wide, has no place for. Left
@@ -87,6 +92,7 @@ impl Rosier {
         let open = self.menu_open();
         self.lang_menu = false;
         self.folder_menu = None;
+        self.recent_menu = None;
         self.layout_open = false;
         self.pane_menu = None;
         self.top_more = false;

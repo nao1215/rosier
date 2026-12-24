@@ -95,7 +95,7 @@ scenarios:
       - key: '2'
       - shot: split-2-side
       # The empty pane picks its picture from the library.
-      - click: [960, 456]
+      - click: [960, 409]
       - shot: picking-for-pane-2
       - click: [888, "${top} + 378"]
       - move: [900, 12]

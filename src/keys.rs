@@ -273,6 +273,9 @@ impl Rosier {
         if self.screen == Screen::Split && plays && self.panes[f].current().is_none() {
             return;
         }
+        if self.screen == Screen::Split && !mods.modified() && self.recent_key(key, cx) {
+            return;
+        }
         match (self.screen, key) {
             (Screen::Browse, "right" | "l") => self.step_selection(1),
             (Screen::Browse, "left" | "h") => self.step_selection(-1),

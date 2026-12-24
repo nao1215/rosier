@@ -193,6 +193,7 @@ impl Rosier {
                             }
                             Mark::Shift(path, shift) => db::set_shift(c, &path, &shift),
                             Mark::Layout(path, bits) => db::set_layout(c, &path, bits),
+                            Mark::Recent(path, at) => db::set_recent(c, &path, at),
                         }
                     })();
                     if let Err(e) = saved {
@@ -275,7 +276,9 @@ impl Rosier {
             | Mark::Hidden(id, _)
             | Mark::Watch(id, _)
             | Mark::Heat(id, _) => crate::library::kept(*id),
-            Mark::Turn(p, _) | Mark::Bookmarks(p, _) | Mark::Shift(p, _) | Mark::Layout(p, _) => held(p),
+            Mark::Turn(p, _) | Mark::Bookmarks(p, _) | Mark::Shift(p, _) | Mark::Layout(p, _) | Mark::Recent(p, _) => {
+                held(p)
+            }
         };
         if keep {
             let _ = self.marks.try_send(mark);
