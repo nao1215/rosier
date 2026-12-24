@@ -48,17 +48,16 @@ mod tests {
     use super::*;
     use crate::db;
 
-    /// A database in a folder of its own, removed by the caller.
-    fn scratch(name: &str) -> (PathBuf, Connection) {
-        let dir = std::env::temp_dir().join(format!("rosier-folder-colors-db-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    /// A database in a folder of its own, removed when dropped.
+    fn scratch(name: &str) -> (crate::test_dir::TempDir, Connection) {
+        let dir = crate::test_dir::TempDir::new(name);
         let conn = db::open(&dir.join("t.db")).unwrap();
         (dir, conn)
     }
 
     #[test]
     fn a_folder_keeps_its_colors_in_the_order_they_were_put_on() {
-        let (dir, conn) = scratch("order");
+        let (_dir, conn) = scratch("order");
         db::add_source(&conn, Path::new("/m")).unwrap();
         let (a, b) = (PathBuf::from("/m/Series A"), PathBuf::from("/m/Series B"));
         for color in [Color::Blue, Color::Red, Color::Blue, Color::Gray] {
@@ -85,12 +84,11 @@ mod tests {
         let left = read(&conn, &all).unwrap();
         assert_eq!(left, HashMap::from([(a, vec![]), (b, vec![Color::Green]), (c, vec![])]), "only that folder's");
         drop(conn);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_toggle_goes_by_the_colors_saved() {
-        let (dir, conn) = scratch("toggle");
+        let (_dir, conn) = scratch("toggle");
         db::add_source(&conn, Path::new("/m")).unwrap();
         let a = PathBuf::from("/m/Series A");
         let colors = |conn: &Connection| read(conn, std::slice::from_ref(&a)).unwrap()[&a].clone();
@@ -100,7 +98,6 @@ mod tests {
         change(&conn, &a, Change::Toggle(Color::Red)).unwrap();
         assert!(colors(&conn).is_empty());
         drop(conn);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -134,6 +131,5 @@ mod tests {
         change(&conn, &inside, Change::Toggle(Color::Green)).unwrap();
         assert!(read(&conn, std::slice::from_ref(&inside)).unwrap()[&inside].is_empty());
         drop(conn);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

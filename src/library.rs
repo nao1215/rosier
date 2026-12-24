@@ -215,7 +215,7 @@ fn search_keys(sources: &[Source], items: &[Entry]) -> Vec<Box<str>> {
 impl Index {
     /// The files indexed, to build another index from.
     pub fn into_entries(self) -> Vec<Entry> {
-        Arc::try_unwrap(self.entries).unwrap_or_else(|a| a.to_vec())
+        Arc::unwrap_or_clone(self.entries)
     }
 
     /// Indexes `items` (in natural path order) for the given sources.
@@ -1840,15 +1840,13 @@ pub(crate) mod tests {
 
     #[test]
     fn a_source_issue_comes_from_the_folder_and_the_scan() {
-        let dir = std::env::temp_dir().join(format!("rosier-issue-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("issue");
         assert_eq!(SourceIssue::of(&dir, 0), None);
         assert_eq!(SourceIssue::of(&dir, 3), Some(SourceIssue::Unreadable(3)));
         assert_eq!(SourceIssue::of(&dir.join("gone"), 0), Some(SourceIssue::Missing));
         let file = dir.join("a.jpg");
         std::fs::write(&file, b"x").unwrap();
         assert_eq!(SourceIssue::of(&file, 0), Some(SourceIssue::Missing), "a file where the folder was");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn sample() -> Library {

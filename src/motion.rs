@@ -272,8 +272,7 @@ pub(crate) mod tests {
 
     #[test]
     fn finds_the_video_of_pixel_samsung_and_iphone_motion_photos() {
-        let dir = std::env::temp_dir().join(format!("rosier-motion-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("motion");
         let mp4 = fake_mp4();
         // Pixel: the XMP gives the length from the end.
         let pixel = dir.join("PXL_1.MP.jpg");
@@ -327,15 +326,13 @@ pub(crate) mod tests {
         std::fs::write(dir.join("trailer.mov"), &mp4).unwrap();
         assert!(!is_live_video(&dir.join("trailer.mov")));
         assert_eq!(find(&dir.join("trailer.jpg")), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The identifier is found where the two parts read meet, and a MOV is
     /// read once, not at every scan.
     #[test]
     fn a_live_photos_mov_is_read_whole_and_once() {
-        let dir = std::env::temp_dir().join(format!("rosier-live-once-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("live-once");
         std::fs::write(dir.join("a.jpg"), live_still(ID)).unwrap();
         let mov = dir.join("a.mov");
         let key = [b"com.apple.quicktime.content.identifier", ID.as_bytes()].concat();
@@ -350,7 +347,6 @@ pub(crate) mod tests {
         std::fs::write(&mov, b"another").unwrap();
         assert!(!is_live_video(&mov));
         assert_eq!(READ_HERE.get(), 2);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A JPEG whose Exif has a maker's note with `id` in it, as an iPhone
@@ -378,8 +374,7 @@ pub(crate) mod tests {
     /// of its own (#311).
     #[test]
     fn a_live_photos_mov_pairs_only_with_its_own_still() {
-        let dir = std::env::temp_dir().join(format!("rosier-live-pair-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("live-pair");
         let (one, two) = ("1B6E2C5A-7A0B-4F0E-9D1C-0A1B2C3D4E5F", "9F8E7D6C-5B4A-4321-8765-FEDCBA987654");
         let mov = |id: &str| {
             let mut v = fake_mp4();
@@ -412,7 +407,6 @@ pub(crate) mod tests {
         std::fs::write(dir.join("IMG_3.JPG"), live_still(two)).unwrap();
         assert!(is_live_video(&dir.join("IMG_2.MOV")));
         assert!(!is_live_video(&dir.join("IMG_3.MOV")));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// How long looking costs for a photo that is not a motion photo

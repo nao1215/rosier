@@ -65,6 +65,8 @@ mod solid;
 mod sphere;
 mod strip;
 #[cfg(test)]
+mod test_dir;
+#[cfg(test)]
 mod test_tiff;
 mod theme;
 mod thumb;
@@ -253,7 +255,10 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     i18n::init(std::fs::read_to_string(dirs::lang_file(&db_path)).ok().as_deref());
     // The menu entry's program is gone (moved or deleted): point it here.
     std::thread::spawn(desktop::refresh);
-    std::thread::spawn(thumb::remove_old_cache);
+    std::thread::spawn(|| {
+        thumb::remove_old_cache();
+        loose_page::forget_left();
+    });
     let platform = gpui_platform::current_platform(false);
     gpui::Application::with_platform(platform.clone()).with_assets(assets::Assets).run(move |cx: &mut App| {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]

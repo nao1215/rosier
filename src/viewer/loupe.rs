@@ -485,8 +485,7 @@ mod tests {
 
     #[test]
     fn a_spread_is_read_whole_and_a_half_page_at_its_own_size() {
-        let dir = std::env::temp_dir().join(format!("rosier-loupe-read-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("loupe-read");
         let pdf = dir.join("wide.pdf");
         crate::book::tests::pdf_sized(&pdf, 2, (1000, 500));
         let page = |name: &str| crate::media::Entry {
@@ -505,7 +504,6 @@ mod tests {
         };
         assert!(view("0002.bmp").is_ok());
         assert!(view("0009.bmp").is_err(), "not one page over the place of two");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// How long the reading and one cut take, on the file in LOUPE_BENCH.

@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn the_library_is_copied_once_from_an_old_folder_with_what_is_in_its_log() {
-        let root = std::env::temp_dir().join(format!("rosier-move-{}", std::process::id()));
+        let root = crate::test_dir::TempDir::new("move");
         let (old, new) = (root.join("old"), root.join("new"));
         std::fs::create_dir_all(old.join("thumbs")).unwrap();
         // A library with a rating still in the write-ahead log: the
@@ -264,7 +264,6 @@ mod tests {
         std::fs::write(bad.join("rosier.db"), "not a database").unwrap();
         assert!(copy_library(&bad, &dest).is_err());
         assert!(!dest.join("rosier.db").exists() && !dest.join("rosier.db.moving").exists());
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

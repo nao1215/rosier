@@ -47,19 +47,40 @@ pub struct Entry {
     /// Last modified, in whole seconds since the epoch.
     pub mtime: u64,
     /// The rest of that time, in nanoseconds; 0 where the file system
-    /// keeps whole seconds or the index has not read it yet.
+    /// keeps whole seconds or the index has not read it yet. A book in
+    /// several volumes has the sizes and times of all of them mixed in, so
+    /// it only tells one state of the set from another.
     pub mtime_ns: u32,
+}
+
+/// The size and time that tell one content of a file from another.
+#[derive(Debug, Clone, Copy)]
+pub struct Version {
+    pub size: u64,
+    pub mtime: u64,
+    pub mtime_ns: u32,
+}
+
+impl Version {
+    /// A file rewritten within the same second at the same size differs in
+    /// `mtime_ns` alone. A 0 there is not known (an index from before rosier
+    /// kept it), not a difference.
+    pub fn same_as(self, other: Version) -> bool {
+        self.size == other.size
+            && self.mtime == other.mtime
+            && (self.mtime_ns == other.mtime_ns || self.mtime_ns == 0 || other.mtime_ns == 0)
+    }
 }
 
 impl Entry {
     /// Whether `self` and `other` are the same content of a file, by size
-    /// and time. A file rewritten within the same second at the same size
-    /// differs in `mtime_ns` alone. A 0 there is not known (an index from
-    /// before rosier kept it), not a difference.
+    /// and time.
     pub fn same_version(&self, other: &Entry) -> bool {
-        self.size == other.size
-            && self.mtime == other.mtime
-            && (self.mtime_ns == other.mtime_ns || self.mtime_ns == 0 || other.mtime_ns == 0)
+        self.version().same_as(other.version())
+    }
+
+    pub fn version(&self) -> Version {
+        Version { size: self.size, mtime: self.mtime, mtime_ns: self.mtime_ns }
     }
 
     pub fn is_jpeg(&self) -> bool {
@@ -626,9 +647,8 @@ mod tests {
 
     #[test]
     fn missing_path_keeps_its_original_spelling() {
-        let path = std::env::temp_dir()
-            .join(format!("rosier-missing-path-{}", std::process::id()))
-            .join("missing/../photo.jpg");
+        let temp = crate::test_dir::TempDir::new("missing-path");
+        let path = temp.join("missing/../photo.jpg");
         assert!(!path.exists());
         assert_eq!(super::canonical_or_original(&path), path);
     }
@@ -636,22 +656,16 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn existing_symlink_resolves_to_its_target() {
-        struct RemoveFile(std::path::PathBuf);
-        impl Drop for RemoveFile {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_file(&self.0);
-            }
-        }
-        let link = RemoveFile(std::env::temp_dir().join(format!("rosier-path-symlink-{}", std::process::id())));
+        let temp = crate::test_dir::TempDir::new("path-symlink");
+        let link = temp.join("link");
         let target = std::env::current_exe().unwrap();
-        std::os::unix::fs::symlink(&target, &link.0).unwrap();
-        assert_eq!(super::canonical_or_original(&link.0), target.canonicalize().unwrap());
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert_eq!(super::canonical_or_original(&link), target.canonicalize().unwrap());
     }
 
     #[test]
     fn unreadable_files_are_reported_and_deleted_ones_dropped() {
-        let root = std::env::temp_dir().join(format!("rosier-metadata-error-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_dir::TempDir::new("metadata-error");
         for n in ["a.jpg", "b.jpg", "c.jpg"] {
             std::fs::write(root.join(n), b"x").unwrap();
         }
@@ -665,7 +679,6 @@ mod tests {
         assert_eq!(scan.unreadable, [root.join("a.jpg")]);
         assert!(scan.unseen(&root.join("a.jpg")) && !scan.unseen(&root.join("b.jpg")));
         assert!(super::scan(&root.join("not-there")).entries.is_empty(), "a missing folder lists nothing");
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// Pictures decoding on every thread of rayon's global pool for over a
@@ -673,8 +686,8 @@ mod tests {
     /// whole folder read as unreadable and the library came out empty.
     #[test]
     fn a_scan_finds_the_files_while_the_global_pool_is_busy() {
-        let root = super::canonical_or_original(&std::env::temp_dir())
-            .join(format!("rosier-busy-pool-{}", std::process::id()));
+        let temp = crate::test_dir::TempDir::new("busy-pool");
+        let root = super::canonical_or_original(&temp);
         std::fs::create_dir_all(root.join("sub")).unwrap();
         std::fs::write(root.join("a.jpg"), b"x").unwrap();
         std::fs::write(root.join("sub/b.png"), b"x").unwrap();
@@ -693,14 +706,13 @@ mod tests {
         let names: Vec<_> = scan.entries.iter().map(|e| e.path.clone()).collect();
         assert_eq!(names, [root.join("a.jpg"), root.join("sub/b.png")]);
         assert!(scan.unreadable.is_empty(), "{:?}", scan.unreadable);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn rosiers_own_thumbnails_are_not_taken_in() {
         // The Windows layout: the cache inside the profile the user added.
-        let root =
-            super::canonical_or_original(&std::env::temp_dir()).join(format!("rosier-own-dirs-{}", std::process::id()));
+        let temp = crate::test_dir::TempDir::new("own-dirs");
+        let root = super::canonical_or_original(&temp);
         let cache = root.join("AppData/Local/rosier/cache");
         std::fs::create_dir_all(&cache).unwrap();
         std::fs::write(cache.join("0f3a9c.jpg"), b"x").unwrap();
@@ -710,7 +722,6 @@ mod tests {
         assert_eq!(names, [root.join("photo.jpg")]);
         // The user can still add the folder itself.
         assert_eq!(super::scan_skipping(&cache, std::slice::from_ref(&cache)).entries.len(), 1);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

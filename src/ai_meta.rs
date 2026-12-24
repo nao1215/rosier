@@ -381,7 +381,8 @@ mod tests {
         chunk.extend(crc32(&body).to_be_bytes());
         let at = png.len() - 12;
         png.splice(at..at, chunk);
-        let path = std::env::temp_dir().join(format!("rosier-late-text-{}.png", std::process::id()));
+        let temp = crate::test_dir::TempDir::new("late-text");
+        let path = temp.join("file.png");
         std::fs::write(&path, &png).unwrap();
         let g = read(&path);
         assert_eq!(g.unwrap().prompt, "a fox");
@@ -394,7 +395,6 @@ mod tests {
         png.splice(33..33, chunk);
         std::fs::write(&path, &png).unwrap();
         let g = read(&path);
-        let _ = std::fs::remove_file(&path);
         assert_eq!(g.unwrap().prompt, "a fox");
     }
 
@@ -551,8 +551,7 @@ mod tests {
 
     #[test]
     fn a_huge_compressed_text_is_not_inflated() {
-        let dir = std::env::temp_dir().join(format!("rosier-ai-meta-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("ai-meta");
         let path = dir.join("bomb.png");
         {
             let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
@@ -565,7 +564,6 @@ mod tests {
         }
         let g = read(&path).unwrap();
         assert_eq!(g.prompt, "a cat");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Every picture of the generators sd-parsers keeps for its tests

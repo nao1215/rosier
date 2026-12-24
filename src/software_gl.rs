@@ -68,15 +68,12 @@ mod tests {
 
     #[test]
     fn finds_render_nodes() {
-        let dir = std::env::temp_dir().join(format!("rosier-dri-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("dri");
         assert!(!has_render_node(&dir));
         std::fs::write(dir.join("card0"), b"").unwrap();
         assert!(!has_render_node(&dir));
         std::fs::write(dir.join("renderD128"), b"").unwrap();
         assert!(has_render_node(&dir));
         assert!(!has_render_node(&dir.join("missing")));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

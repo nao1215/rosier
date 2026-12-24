@@ -84,20 +84,26 @@ fn whole_module(file: &Path) -> String {
     out
 }
 
-/// `text` without the items marked `#[cfg(test)]` at its top level. rustfmt
-/// ends such an item with a line that is only its closing brace, or that ends
-/// with a semicolon.
+/// `text` without the items marked `#[cfg(test)]`. rustfmt ends such an item
+/// with a line as far in as its first, which is only its closing brace or
+/// ends with a semicolon.
 fn without_tests(text: &str) -> String {
     let mut kept = String::new();
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
-        if line != "#[cfg(test)]" {
+        let Some(indent) = line.strip_suffix("#[cfg(test)]").filter(|i| i.trim().is_empty()) else {
             kept.extend([line, "\n"]);
             continue;
+        };
+        let note = |l: &str| l.trim_start().starts_with("#[") || l.trim_start().starts_with("//");
+        let first = lines.by_ref().find(|l| !note(l)).unwrap_or_default();
+        if !first.ends_with([';', '}', ',']) {
+            let ends = |l: &str| l == "}" || (!l.starts_with(' ') && l.ends_with(';'));
+            lines.by_ref().find(|l| l.strip_prefix(indent).is_some_and(ends));
         }
-        let first = lines.by_ref().find(|l| !l.starts_with("#[") && !l.starts_with("//")).unwrap_or_default();
-        if !first.ends_with(';') && !first.ends_with('}') {
-            lines.by_ref().find(|l| *l == "}" || (!l.starts_with(' ') && l.ends_with(';')));
+        // Its doc comment came before the mark.
+        while let Some(doc) = kept.trim_end().rfind('\n').filter(|&n| kept[n..].trim_start().starts_with("///")) {
+            kept.truncate(doc + 1);
         }
     }
     kept
