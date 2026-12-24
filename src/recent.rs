@@ -51,12 +51,13 @@ impl Recent {
         }
     }
 
-    /// `from` has the name `to` now.
+    /// The file `from` has the name `to` now, and with it maybe its folder.
     pub fn rename(&mut self, from: &Path, to: &Path) {
-        for (p, _) in &mut self.opened {
-            if p == from {
-                *p = to.to_path_buf();
-            }
+        for (from, to) in renamed(from, to) {
+            let Some(k) = self.opened.iter().position(|(p, _)| p == from) else { continue };
+            self.opened[k].0 = to.to_path_buf();
+            let mut seen = false;
+            self.opened.retain(|(p, _)| p != to || !std::mem::replace(&mut seen, true));
         }
     }
 
@@ -78,6 +79,13 @@ impl Recent {
     pub fn paths(&self) -> impl Iterator<Item = &Path> {
         self.opened.iter().map(|(p, _)| p.as_path())
     }
+}
+
+/// What a file renamed from `from` to `to` renames here: the file (a book is
+/// kept by its own path) and, when that is what changed, its folder.
+pub fn renamed<'a>(from: &'a Path, to: &'a Path) -> impl Iterator<Item = (&'a Path, &'a Path)> {
+    let folder = from.parent().zip(to.parent()).filter(|(a, b)| a != b);
+    std::iter::once((from, to)).chain(folder)
 }
 
 #[cfg(test)]
@@ -134,5 +142,15 @@ mod tests {
         assert_eq!(r.paths().count(), KEPT);
         r.rename(Path::new("/203"), Path::new("/B"));
         assert_eq!(names(&r)[..2], ["/204", "/B"]);
+        // A folder renamed is told by the files in it.
+        r.open(Path::new("/lib/trip"), 900);
+        for file in ["a.jpg", "b.jpg"] {
+            r.rename(&Path::new("/lib/trip").join(file), &Path::new("/lib/Trip").join(file));
+        }
+        assert_eq!(names(&r)[..2], ["/lib/Trip", "/204"]);
+        // Opened under both names, it is there once.
+        r.open(Path::new("/lib/trip"), 901);
+        r.rename(Path::new("/lib/trip/a.jpg"), Path::new("/lib/Trip/a.jpg"));
+        assert_eq!(names(&r)[..2], ["/lib/Trip", "/204"]);
     }
 }

@@ -99,7 +99,7 @@ fn a_double_click_opens_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_ends_slide_the_row(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-slide");
-    h.cx.simulate_resize(gpui::size(px(900.0), px(700.0)));
+    h.cx.simulate_resize(gpui::size(px(900.0), px(800.0)));
     h.settle();
     h.keys("4");
     let bounds = crate::ui::drawn_bounds("recent-row").unwrap();
@@ -109,6 +109,13 @@ fn the_ends_slide_the_row(cx: &mut TestAppContext) {
         (point(bounds.left() + px(30.0), bounds.center().y), point(bounds.right() - px(30.0), bounds.center().y));
     hover(&mut h, left);
     assert!(h.read(|r| !r.recent.as_ref().unwrap().sliding()), "nothing before the first");
+    // Come up under a resting pointer, the row does not slide. The half-shown
+    // item there has no white edge and stays shut.
+    let x = h.read(|r| r.recent.as_ref().unwrap().track.w) - 20.0;
+    h.update(|r, cx| r.point_recent(Some(x), false, 1.0, cx));
+    assert!(h.read(|r| r.recent.as_ref().is_some_and(|row| !row.sliding() && row.marked().is_none())));
+    press(&mut h, right, 1);
+    assert_eq!(folder_of(&mut h, 1), "");
     hover(&mut h, right);
     assert!(h.read(|r| r.recent.as_ref().unwrap().sliding()));
     press(&mut h, right, 1);
@@ -204,6 +211,25 @@ fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     assert_eq!(newest(&mut h), "f6", "private");
+}
+
+/// A folder gone from the library for a while (its drive out) comes back to
+/// its place in the row that is up.
+#[gpui::test]
+fn one_that_was_away_comes_back_to_its_place(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-away");
+    let before = row(&mut h);
+    let dir = h.read(|r| r.lib.sources[0].path.join("f8"));
+    let away = h._dir.0.join("away");
+    let count = h.read(|r| r.lib.entries.len());
+    std::fs::rename(&dir, &away).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.lib.entries.len() < count).then_some(())).is_some());
+    assert!(!row(&mut h).contains(&"f8".to_string()));
+    std::fs::rename(&away, &dir).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.lib.entries.len() == count).then_some(())).is_some());
+    assert_eq!(row(&mut h), before);
 }
 
 /// The pages of the book under the pointer flip, as in the library, and
