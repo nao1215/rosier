@@ -53,6 +53,8 @@ jobs:
           config: |
             paths-ignore:
               - src/ui_tests.rs
+              - src/ui_tests
+              - src/corrupt_tests.rs
               - tests
               - fuzz
         env:

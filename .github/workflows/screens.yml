@@ -75,7 +75,7 @@ jobs:
           # Asked of GitHub, as a checkout took most of this job's time and
           # the heavy jobs wait for it. A file moved counts by both names.
           paths=$(gh api --paginate "${PULL}/files?per_page=100" --jq '.[] | .filename, .previous_filename // empty')
-          if grep -qE '^(src/|assets/|locales/|build\.rs|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|packaging/windows/fetch-libmpv\.sh|tests/screens/|scripts/screens/(light-specs|kago-retry|check-light)\.sh|tests/fixtures/|\.github/workflows/screens(-run)?\.yml)' <<< "${paths}"; then
+          if grep -qE '^(src/|assets/|locales/|build\.rs|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|packaging/windows/fetch-libmpv\.sh|tests/screens/|scripts/screens/(pick-specs|light-specs|kago-retry|check-light)\.sh|tests/fixtures/|\.github/workflows/screens(-run)?\.yml)' <<< "${paths}"; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
           else
             echo "code=false" >> "${GITHUB_OUTPUT}"
@@ -84,17 +84,32 @@ jobs:
   # The same specs on X11 (rosier under Xwayland on labwc, its own title
   # bar), on Wayland (rosier native on sway, which keeps the decorations:
   # no title bar of rosier's) and on Windows (the runner's interactive
-  # desktop, rosier's own title bar), each split over four jobs
-  # (screens-run.yml). Each keeps its images under
-  # __screens__/linux-<display>-<size> or __screens__/windows-<size>.
+  # desktop, rosier's own title bar), each split over as many jobs as make
+  # them end at about the same time (screens-run.yml). Each keeps its images
+  # under __screens__/linux-<display>-<size> or __screens__/windows-<size>.
+  # One spec, when approving one, needs one job for each display.
   screens:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/screens-run.yml
     with:
-      displays: '["x11", "wayland", "windows"]'
-      shards: 4
-      shard-list: "[1, 2, 3, 4]"
+      jobs: >-
+        ${{ inputs.spec && '[
+          {"display": "x11", "shard": 1, "shards": 1},
+          {"display": "wayland", "shard": 1, "shards": 1},
+          {"display": "windows", "shard": 1, "shards": 1}
+        ]' || '[
+          {"display": "windows", "shard": 1, "shards": 5},
+          {"display": "windows", "shard": 2, "shards": 5},
+          {"display": "windows", "shard": 3, "shards": 5},
+          {"display": "windows", "shard": 4, "shards": 5},
+          {"display": "windows", "shard": 5, "shards": 5},
+          {"display": "x11", "shard": 1, "shards": 3},
+          {"display": "x11", "shard": 2, "shards": 3},
+          {"display": "x11", "shard": 3, "shards": 3},
+          {"display": "wayland", "shard": 1, "shards": 2},
+          {"display": "wayland", "shard": 2, "shards": 2}
+        ]' }}
       approve: ${{ inputs.approve == true }}
       spec: ${{ inputs.spec || '' }}
 
@@ -109,9 +124,12 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/screens-run.yml
     with:
-      displays: '["macos"]'
-      shards: 3
-      shard-list: "[1, 2, 3]"
+      jobs: >-
+        ${{ inputs.spec && '[{"display": "macos", "shard": 1, "shards": 1}]' || '[
+          {"display": "macos", "shard": 1, "shards": 3},
+          {"display": "macos", "shard": 2, "shards": 3},
+          {"display": "macos", "shard": 3, "shards": 3}
+        ]' }}
       approve: ${{ inputs.approve == true }}
       spec: ${{ inputs.spec || '' }}
 

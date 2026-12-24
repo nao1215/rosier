@@ -127,16 +127,31 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: cargo build --release --locked --features devtools,vendored-turbojpeg
 
+  # Each system has code the others do not compile.
   clippy:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    name: clippy (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Without it, a slow mirror took this job 4 minutes of its 5.
+      - name: Restore downloaded packages
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rosier-apt
+          key: apt-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: apt-${{ runner.arch }}-
 
       - name: Set up the build
         uses: ./.github/actions/setup-build
@@ -155,6 +170,7 @@ jobs:
       # they use can break it. ClusterFuzzLite builds it once a week only. Its
       # lock file is not in the repository.
       - name: Check that the fuzz crate builds
+        if: runner.os == 'Linux'
         run: cargo check --manifest-path fuzz/Cargo.toml --lib
 
   fmt:
