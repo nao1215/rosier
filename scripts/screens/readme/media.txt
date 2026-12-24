@@ -18,7 +18,7 @@ cut slideshow-four 2.0 10.5 Four slideshows at once
 cut slideshow-pip 0 7.5 Picture in picture over the library
 
 anim library-23k.webp width 880
-cut library-23k-scroll 0.3 21.0
+cut library-23k-scroll 0.3 end
 
 anim comics.webp width 960
 cut comics-read 0.5 end
