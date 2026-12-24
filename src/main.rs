@@ -23,6 +23,7 @@ mod dirs;
 mod exif_block;
 mod exts;
 mod fan;
+mod files;
 mod folder_colors;
 mod formats;
 mod glass;

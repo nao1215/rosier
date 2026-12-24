@@ -399,7 +399,7 @@ impl Rosier {
         }
         self.bookmark_thumbs.insert(entry.path.clone(), None);
         // In private mode the picture stays in memory.
-        let keep = !self.private && !self.panes[ix].opened_private;
+        let keep = !self.private && !self.panes[ix].opened_private && !self.in_private_source(&entry.path);
         cx.spawn(async move |this, cx| {
             let work = entry.clone();
             let made =

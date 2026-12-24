@@ -1074,6 +1074,13 @@ impl Rosier {
         self.private_sources.retain(|d| !add.contains(d));
     }
 
+    /// Whether the file at `path` is in a folder added in private mode. What
+    /// is made of it stays off the disk after the mode too, as the folder is
+    /// forgotten at the end.
+    pub(crate) fn in_private_source(&self, path: &std::path::Path) -> bool {
+        self.private_sources.iter().any(|dir| path.starts_with(dir))
+    }
+
     /// Forgets the folders a drop added in private mode (see `dropped`).
     /// Run as rosier quits.
     fn forget_private_sources(&mut self) {
@@ -1398,6 +1405,7 @@ impl Rosier {
         }
         let Some(e) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image) else { return };
         let read_from = e.clone();
+        let generation = self.panes[ix].generation;
         let path = e.path.clone();
         cx.spawn(async move |this, cx| {
             let info = cx
@@ -1412,12 +1420,11 @@ impl Rosier {
                 // The file read, where it is now: a rescan meanwhile may
                 // have moved it, or found it written over (its details are
                 // then read again).
-                let Some(i) = this.lib.find(&read_from.path) else { return };
-                if !this.lib.entries[i].same_version(&read_from) {
-                    return;
-                }
-                if let Some(p) = this.panes.get_mut(ix).filter(|p| p.current() == Some(i)) {
-                    p.info = Some((i, info));
+                let Some(i) = this.lib.unchanged(&read_from) else { return };
+                // The pane may have moved (1 pane kept from a split).
+                let Some(ix) = this.pane_of(generation) else { return };
+                if this.panes[ix].current() == Some(i) {
+                    this.panes[ix].info = Some((i, info));
                     cx.notify();
                 }
             });

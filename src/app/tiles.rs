@@ -292,7 +292,10 @@ impl Rosier {
         // runner a tile written over stayed empty while rosier said it was
         // idle.
         log::info!("thumbnails: asking for {:?}", ask.tiles);
-        let jobs = self.thumbs.jobs(&ask, &self.lib.entries);
+        let mut jobs = self.thumbs.jobs(&ask, &self.lib.entries);
+        for job in &mut jobs {
+            job.keep &= !self.in_private_source(&job.entry.path);
+        }
         self.thumbs_asked = ask;
         self.pool.set_wanted(jobs);
     }

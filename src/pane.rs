@@ -145,9 +145,11 @@ pub struct Pane {
     pub drag: Option<(f32, f32)>,
     /// Pane rectangle in window coordinates at the last layout.
     pub rect: (f32, f32, f32, f32),
-    /// Long side the current image was decoded at, to know when zooming in
-    /// needs a sharper decode.
+    /// Long side the current image was decoded at, or is being decoded at
+    /// again, to know when zooming in needs a sharper decode.
     pub decoded_long: u32,
+    /// Long side `frame` was decoded at.
+    pub frame_long: u32,
     /// `frame` is only the first frame of an animation; the rest is being
     /// decoded (see `Rosier::show_ready`).
     pub partial: bool,
@@ -438,6 +440,7 @@ impl Pane {
             drag: None,
             rect: (0.0, 0.0, 1.0, 1.0),
             decoded_long: 0,
+            frame_long: 0,
             partial: false,
             shown: None,
             full: (0, 0),
@@ -634,7 +637,9 @@ impl Pane {
             let r = Ready {
                 complete: true,
                 entry,
-                long: self.decoded_long,
+                // Not what is asked for: a sharper one on the way is
+                // dropped with the step.
+                long: self.frame_long,
                 image: image.clone(),
                 strip: strip.clone(),
                 full: self.full,
@@ -1726,6 +1731,23 @@ mod tests {
         p.keep_book_ready(key(3), ready(0));
         assert!(p.take_book_ready(&key(1)).is_some() && p.take_book_ready(&key(3)).is_some());
         assert!(p.take_book_ready(&key(4)).is_none());
+    }
+
+    /// A picture left while a sharper decode is on its way is kept as what
+    /// it is, so coming back to it asks for the sharper one again.
+    #[test]
+    fn a_picture_left_before_it_was_sharp_is_not_kept_as_sharp() {
+        let mut p = pane(2);
+        let shown = ready(0);
+        p.shown = Some(0);
+        p.frame = Some(shown.image);
+        p.glass_src = Some(shown.strip);
+        (p.decoded_long, p.frame_long) = (1000, 1000);
+        assert!(p.request_sharper(2000));
+        p.pos = 1;
+        p.begin_item(false);
+        assert!(p.take_ready(0, 2000).is_none(), "it was never decoded that large");
+        assert_eq!(p.take_ready(0, 1000).map(|r| r.long), Some(1000));
     }
 
     #[test]

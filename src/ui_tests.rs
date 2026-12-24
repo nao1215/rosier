@@ -8086,6 +8086,82 @@ fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
     crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert_eq!(v.len(), 1));
 }
 
+/// A rescan that moves the picture shown in the list leaves its full-size
+/// decode alone, under way or done. An image generator writing files into the
+/// folder had it decoded again each time.
+#[gpui::test]
+fn a_rescan_keeps_the_full_size_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let path = src.join("zoomed.png");
+    image::RgbImage::from_pixel(9000, 100, image::Rgb([9, 90, 200])).save(&path).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    let (tx, rx) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.test_gates.insert("full_res", rx);
+        r.play_in_pane(0, i, cx);
+    });
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.toggle_actual_size(0, cx));
+    assert_eq!(h.read(|r| r.panes[0].full_res_loading), Some(i));
+    let before_it = |h: &mut Harness, name: &str| {
+        picture(&src.join(name), 8, 8, 1);
+        h.update(|r, cx| r.rescan(cx));
+        h.wait_for(|r| r.lib.find(&src.join(name))).unwrap();
+        h.read(|r| r.lib.find(&path).unwrap())
+    };
+    let moved = before_it(&mut h, "a1.png");
+    assert_ne!(moved, i);
+    tx.close();
+    assert!(h.wait_for(|r| r.panes[0].detail.is_some().then_some(())).is_some(), "the decode under way is used");
+    let full = |h: &mut Harness| h.read(|r| r.panes[0].full_res.as_ref().map(|(i, b)| (*i, std::sync::Arc::as_ptr(b))));
+    let (at, pixels) = full(&mut h).unwrap();
+    assert_eq!(at, moved);
+    let moved = before_it(&mut h, "a2.png");
+    assert_eq!(full(&mut h), Some((moved, pixels)), "the one there is kept");
+}
+
+/// A folder dropped in private mode stays listed after the mode, but its
+/// thumbnails stay off the disk then too: it is forgotten at the end.
+#[gpui::test]
+fn a_private_folder_leaves_no_thumbnails_after_the_mode(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("elsewhere");
+    picture(&dir.join("secret.png"), 40, 30, 3);
+    picture(&dir.join("sub/other.png"), 40, 30, 4);
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&dir), None, cx));
+    let dir = dir.canonicalize().unwrap();
+    let i = h.wait_for(|r| r.lib.find(&dir.join("secret.png")));
+    assert!(i.is_some());
+    h.keys("ctrl-shift-n");
+    h.keys("escape");
+    assert!(!h.read(|r| r.private));
+    let old = h.read(|r| r.thumbs.side());
+    h.update(|r, cx| {
+        r.set_scope(Scope::Folder(dir.clone()), cx);
+        // Made again, at a size of their own.
+        let gone = r.thumbs.set_side(old + 7);
+        crate::render_images::drop_images(gone, cx);
+    });
+    let made = |r: &Rosier| {
+        let i = r.lib.find(&dir.join("secret.png"))?;
+        r.thumbs.get(i).is_some().then(|| r.lib.entries[i].clone())
+    };
+    let entry = h.wait_for(made).expect("its tile is made");
+    let side = h.read(|r| r.thumbs.side());
+    assert!(crate::thumb::cached(&entry, side).is_none() && crate::thumb::cached(&entry, old + 7).is_none());
+    // One of the library's own is kept on disk.
+    h.update(|r, cx| r.set_scope(Scope::All, cx));
+    let own = h.wait_for(|r| {
+        let i = (0..r.lib.entries.len()).find(|&i| r.lib.path(i).unwrap().ends_with("img_1.jpg"))?;
+        r.thumbs.get(i).is_some().then(|| r.lib.entries[i].clone())
+    });
+    let side = h.read(|r| r.thumbs.side());
+    assert!(crate::thumb::cached(&own.unwrap(), side).is_some());
+}
+
 #[gpui::test]
 fn regression_recreated_pane_rejects_old_full_resolution(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
