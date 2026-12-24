@@ -32,6 +32,9 @@ pub(crate) struct PageThumbs {
     wanted: VecDeque<Page>,
     making: HashSet<Page>,
     workers: usize,
+    /// Goes up when the book or the size changes: a page still being made
+    /// for the one before is not taken for this one's.
+    epoch: u64,
 }
 
 impl PageThumbs {
@@ -50,6 +53,11 @@ impl PageThumbs {
         self.shown.len()
     }
 
+    /// The strip is not on screen: no more are made until it is back.
+    pub(crate) fn rest(&mut self) {
+        self.wanted.clear();
+    }
+
     /// The next page to make, with the book and size it is for.
     fn next(&mut self) -> Option<(Entry, u32, Page)> {
         let (book, long) = self.of.clone()?;
@@ -59,6 +67,11 @@ impl PageThumbs {
             }
         }
         None
+    }
+
+    /// Whether `page`, asked for at `epoch`, is still waited for.
+    fn arrived(&mut self, epoch: u64, page: &Page) -> bool {
+        epoch == self.epoch && self.making.remove(page)
     }
 
     /// Keeps the picture made for `page`. Returns those let go for it.
@@ -77,6 +90,7 @@ impl PageThumbs {
     /// Forgets the book. Returns its pictures.
     fn clear(&mut self) -> Vec<Arc<RenderImage>> {
         self.of = None;
+        self.epoch += 1;
         self.order.clear();
         self.shown.clear();
         self.wanted.clear();
@@ -93,7 +107,7 @@ fn page_of(book: &Entry, name: &str) -> Page {
 /// book that is unpacked from its start again for every page: a strip of
 /// them would hold up the page being read for minutes.
 fn make(book: &Entry, name: &str, long: u32) -> Option<crate::pixels::Bgra> {
-    if crate::book::starts_over(&book.path) {
+    if crate::book::starts_over(&book.path, name) {
         return None;
     }
     crate::thumb::decode_first_for_tile(&crate::book::page_entry(book, name), long).ok().map(|d| d.image)
@@ -126,16 +140,13 @@ impl Rosier {
                             this.page_thumbs.workers -= 1;
                             cx.notify();
                         }
-                        next
+                        next.map(|next| (this.page_thumbs.epoch, next))
                     });
-                    let Ok(Some((book, long, page))) = next else { return };
-                    let (from, name) = (book.clone(), page.0.clone());
-                    let made = cx.background_executor().spawn(async move { make(&from, &name, long) }).await;
+                    let Ok(Some((epoch, (book, long, page)))) = next else { return };
+                    let name = page.0.clone();
+                    let made = cx.background_executor().spawn(async move { make(&book, &name, long) }).await;
                     let _ = this.update(cx, |this, cx| {
-                        // The strip may be another book's by now.
-                        if !this.page_thumbs.of.as_ref().is_some_and(|(e, side)| e.path == book.path && *side == long)
-                            || !this.page_thumbs.making.remove(&page)
-                        {
+                        if !this.page_thumbs.arrived(epoch, &page) {
                             return;
                         }
                         let gone = this.page_thumbs.keep(page, made.and_then(to_render_image));
@@ -174,12 +185,42 @@ mod tests {
         assert!(!t.images.contains_key(&page(2)), "the oldest of the others");
     }
 
+    fn strip_of_a_book() -> PageThumbs {
+        let kind = crate::media::Kind::Book;
+        let book = Entry { id: 1, path: "/b.cbz".into(), kind, size: 1, mtime: 1, mtime_ns: 0 };
+        PageThumbs { of: Some((book, 140)), ..Default::default() }
+    }
+
+    /// The book was written over while a page was made: the old page does
+    /// not go in the new book's strip, nor keep its page out.
+    #[test]
+    fn a_page_of_the_book_before_is_left_out() {
+        let mut t = strip_of_a_book();
+        t.wanted.push_back(page(3));
+        let (before, of) = (t.epoch, t.of.clone());
+        t.next().unwrap();
+        t.clear();
+        t.of = of;
+        t.wanted.push_back(page(3));
+        t.next().unwrap();
+        assert!(!t.arrived(before, &page(3)), "from the book before");
+        assert!(t.arrived(t.epoch, &page(3)), "still waited for");
+    }
+
+    #[test]
+    fn a_strip_off_the_screen_asks_for_no_more() {
+        let mut t = strip_of_a_book();
+        t.wanted = VecDeque::from([page(3), page(4)]);
+        t.next().unwrap();
+        t.rest();
+        assert!(t.next().is_none());
+        assert!(t.arrived(0, &page(3)), "the one under way is kept");
+    }
+
     /// A page is made once, though two workers ask.
     #[test]
     fn a_page_is_given_to_one_worker() {
-        let book =
-            Entry { id: 1, path: "/b.cbz".into(), kind: crate::media::Kind::Book, size: 1, mtime: 1, mtime_ns: 0 };
-        let mut t = PageThumbs { of: Some((book, 140)), ..Default::default() };
+        let mut t = strip_of_a_book();
         t.wanted = VecDeque::from([page(3), page(3), page(4)]);
         assert_eq!(t.next().unwrap().2, page(3));
         assert_eq!(t.next().unwrap().2, page(4));

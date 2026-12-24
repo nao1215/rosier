@@ -212,10 +212,14 @@ pub fn cheap_pages(path: &Path, first: &str) -> Option<Vec<String>> {
     lock(&open(path, None).ok()?).ok()?.cheap_names(first)
 }
 
-/// Whether each page of the book at `path` is unpacked from its start again
-/// (see `Archive::starts_over`).
-pub(crate) fn starts_over(path: &Path) -> bool {
-    open(path, None).is_ok_and(|a| lock(&a).is_ok_and(|a| a.starts_over()))
+/// Whether page `name` of the book at `path` is in an archive unpacked from
+/// its start again for every page (see `Archive::starts_over`). It may be in
+/// a book inside that one.
+pub(crate) fn starts_over(path: &Path, name: &str) -> bool {
+    let name = half_of(name).map_or(name, |(_, page)| page);
+    let inner = name.match_indices('/').map(|(k, _)| &name[..k]).find(|n| is_book(Path::new(n)));
+    let from = inner.and_then(|n| open(path, Some(n)).ok()).map_or_else(|| open(path, None), Ok);
+    from.is_ok_and(|a| lock(&a).is_ok_and(|a| a.starts_over()))
 }
 
 /// The pages of the book at `path`, in reading order: an EPUB's spine, or
