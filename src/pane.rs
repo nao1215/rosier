@@ -898,6 +898,15 @@ impl Pane {
         Some(self.book_ready.remove(k).1)
     }
 
+    /// Whether the book view for `key` is decoded already. It is wanted now,
+    /// so the others go first when another comes.
+    pub fn still_wants_book(&mut self, key: &BookKey) -> bool {
+        let Some(k) = self.book_ready.iter().position(|(k2, _)| k2 == key) else { return false };
+        let wanted = self.book_ready.remove(k);
+        self.book_ready.push(wanted);
+        true
+    }
+
     /// Keeps a book view decoded ahead; returns the images let go.
     pub fn keep_book_ready(&mut self, key: BookKey, r: Ready) -> Vec<Arc<RenderImage>> {
         let mut out = Vec::new();
@@ -1703,6 +1712,20 @@ mod tests {
         p.decoded_long = 1000;
         assert!(p.request_sharper(2000));
         assert!(p.sharper_arrived(2000));
+    }
+
+    /// Of the two book views kept, the one wanted again stays when the next
+    /// comes, though it was decoded first.
+    #[test]
+    fn a_book_view_wanted_again_is_not_the_one_let_go() {
+        let key = |long: u32| -> BookKey { (Vec::new(), false, long, false) };
+        let mut p = pane(1);
+        p.keep_book_ready(key(1), ready(0));
+        p.keep_book_ready(key(4), ready(0));
+        assert!(p.still_wants_book(&key(1)) && !p.still_wants_book(&key(3)));
+        p.keep_book_ready(key(3), ready(0));
+        assert!(p.take_book_ready(&key(1)).is_some() && p.take_book_ready(&key(3)).is_some());
+        assert!(p.take_book_ready(&key(4)).is_none());
     }
 
     #[test]
