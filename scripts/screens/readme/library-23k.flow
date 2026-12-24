@@ -29,6 +29,8 @@ ctrlwheel 760 400 4
 wait 1500
 ctrlwheel 760 400 -4
 wait 1200
+# The selection is out of sight by now: the first picks a tile in view.
+key Return
 key Return
 wait 1500
 ctrlwheel 640 420 -4
