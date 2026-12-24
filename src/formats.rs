@@ -3,14 +3,16 @@
 //! embedded, not a development of the sensor data), and Photoshop files
 //! (the flattened picture saved with them, read here: no PSD library).
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
 use resvg::{tiny_skia, usvg};
 
+use crate::bytes::{Blocks, Bytes};
 use crate::pixels::Bgra;
 
-/// Raw formats laid out as TIFF, which carry a JPEG preview.
+/// Camera RAW files, which carry a JPEG preview.
 pub const RAW: [&str; 11] = ["cr2", "cr3", "nef", "nrw", "arw", "dng", "orf", "rw2", "raf", "pef", "srw"];
 
 /// Draws an SVG so its longer side is `max_long` pixels (vector pictures
@@ -313,19 +315,17 @@ fn unpack_bits(mut src: &[u8], out: &mut [u8]) {
 /// in the Olympus maker note) and CR3 (an ISO media file), the largest
 /// JPEG found in the file is taken.
 pub fn raw_preview(data: &[u8]) -> Option<(&[u8], u8)> {
-    if data.starts_with(b"FUJIFILMCCD-RAW") {
-        let at = u32::from_be_bytes(data.get(84..88)?.try_into().ok()?) as usize;
-        let len = u32::from_be_bytes(data.get(88..92)?.try_into().ok()?) as usize;
-        let jpeg = data.get(at..at.checked_add(len)?)?;
-        return (jpeg.starts_with(&[0xFF, 0xD8]) && is_plain_jpeg(jpeg)).then_some((jpeg, 1));
+    if is_raf(data) {
+        return raf_preview(data).and_then(|j| Some((data.get(j)?, 1)));
     }
     let (named, orientation) = tiff_preview(data).unwrap_or((None, 1));
+    let named = named.and_then(|j| data.get(j));
     let size = |j: &[u8]| extent(j).map_or(0, |e| e.0 as u64 * e.1 as u64);
     // A named preview as large as a screen is the one. Otherwise the
     // largest JPEG in the file, if it is larger, as in ORF (whose preview is
     // in the maker note) and CR3. The raw file's orientation goes with it.
     if let Some(j) = named
-        && extent(j).is_some_and(|(w, h, _)| w.max(h) >= 1280)
+        && fills_a_screen(j)
     {
         return Some((j, orientation));
     }
@@ -334,6 +334,35 @@ pub fn raw_preview(data: &[u8]) -> Option<(&[u8], u8)> {
         (_, Some(j)) => Some((j, orientation)),
         (found, None) => found.map(|j| (j, orientation)),
     }
+}
+
+/// As `raw_preview`, of the raw file at `path`, reading only the directories
+/// and the preview they name. None when the whole file has to be searched:
+/// it names none, or a small one.
+pub fn raw_preview_in(path: &std::path::Path) -> Option<(Vec<u8>, u8)> {
+    let file = Blocks::open(path).ok()?;
+    if is_raf(&file) {
+        return Some((file.range(raf_preview(&file)?)?, 1));
+    }
+    let (named, orientation) = tiff_preview(&file)?;
+    let jpeg = file.range(named?)?;
+    fills_a_screen(&jpeg).then_some((jpeg, orientation))
+}
+
+fn fills_a_screen(j: &[u8]) -> bool {
+    extent(j).is_some_and(|(w, h, _)| w.max(h) >= 1280)
+}
+
+fn is_raf(data: &(impl Bytes + ?Sized)) -> bool {
+    data.at(0).is_some_and(|b: [u8; 15]| b == *b"FUJIFILMCCD-RAW")
+}
+
+/// Where a Fujifilm RAF's header says its preview is.
+fn raf_preview(data: &(impl Bytes + ?Sized)) -> Option<Range<usize>> {
+    let at = u32::from_be_bytes(data.at(84)?) as usize;
+    let len = u32::from_be_bytes(data.at(88)?) as usize;
+    let jpeg = at..at.checked_add(len)?;
+    is_plain_jpeg(data, &jpeg).then_some(jpeg)
 }
 
 /// The width and height of a plain JPEG at the start of `j`, and where it
@@ -452,9 +481,9 @@ fn largest_jpeg(data: &[u8]) -> Option<&[u8]> {
 
 /// The largest JPEG preview a TIFF-based raw file names in its IFDs, and
 /// the orientation it records, which is kept when it names no preview.
-fn tiff_preview(data: &[u8]) -> Option<(Option<&[u8]>, u8)> {
+fn tiff_preview(data: &(impl Bytes + ?Sized)) -> Option<(Option<Range<usize>>, u8)> {
     let t = crate::meta::Tiff::new(data)?;
-    let mut best: Option<&[u8]> = None;
+    let mut best: Option<Range<usize>> = None;
     let mut orientation = 1;
     let mut queue = vec![t.u32(4)? as usize];
     let mut seen = 0;
@@ -499,10 +528,10 @@ fn tiff_preview(data: &[u8]) -> Option<(Option<&[u8]>, u8)> {
         for (at, len) in candidates {
             let (Some(at), Some(len)) = (at, len) else { continue };
             let Some(end) = (at as usize).checked_add(len as usize) else { continue };
-            let Some(jpeg) = data.get(at as usize..end) else { continue };
+            let jpeg = at as usize..end;
             // Lossless (sensor) JPEG in DNG starts the same way but is not
             // a picture; baseline and progressive previews have SOF0/1/2.
-            if jpeg.starts_with(&[0xFF, 0xD8]) && is_plain_jpeg(jpeg) && best.is_none_or(|b| jpeg.len() > b.len()) {
+            if best.as_ref().is_none_or(|b| jpeg.len() > b.len()) && is_plain_jpeg(data, &jpeg) {
                 best = Some(jpeg);
             }
         }
@@ -510,13 +539,30 @@ fn tiff_preview(data: &[u8]) -> Option<(Option<&[u8]>, u8)> {
     Some((best, orientation))
 }
 
-/// Whether a JPEG is a picture a normal decoder reads (baseline, extended
-/// or progressive), not the lossless kind raw files keep sensor data in.
-fn is_plain_jpeg(j: &[u8]) -> bool {
+/// Whether `jpeg` is all in `data` and is a picture a normal decoder reads
+/// (baseline, extended or progressive), not the lossless kind raw files keep
+/// sensor data in.
+fn is_plain_jpeg(data: &(impl Bytes + ?Sized), jpeg: &Range<usize>) -> bool {
     // The first frame header says which kind; the image data starts after.
-    crate::meta::segments(j)
-        .find(|(m, _)| matches!(m, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF))
-        .is_some_and(|(m, _)| matches!(m, 0xC0..=0xC2))
+    let kind = || {
+        if data.at::<2>(jpeg.start)? != [0xFF, 0xD8] || jpeg.end.checked_sub(1).and_then(|e| data.at::<1>(e)).is_none()
+        {
+            return None;
+        }
+        let mut at = jpeg.start + 2;
+        loop {
+            let [ff, marker, a, b] = data.at(at).filter(|_| at + 4 <= jpeg.end)?;
+            let len = usize::from(u16::from_be_bytes([a, b]));
+            if ff != 0xFF || matches!(marker, 0xD9 | 0xDA) || len < 2 || at + 2 + len > jpeg.end {
+                return None;
+            }
+            if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) {
+                return Some(marker);
+            }
+            at += 2 + len;
+        }
+    };
+    matches!(kind(), Some(0xC0..=0xC2))
 }
 
 #[cfg(test)]
@@ -676,6 +722,42 @@ pub(crate) mod tests {
         // A RAF whose offsets run past the end, and a cut JPEG, give none.
         assert_eq!(raw_preview(&raf[..120]), None);
         assert_eq!(raw_preview(&boxes[..30]), None);
+    }
+
+    /// From the file, the preview is the one found in the whole of it, and
+    /// the sensor data is not read. A file that names none, or a small one,
+    /// is left to be searched whole.
+    #[test]
+    fn a_named_preview_is_read_alone() {
+        let path = std::env::temp_dir().join(format!("rosier-raw-in-{}.nef", std::process::id()));
+        let large = jpeg(1280, 40);
+        let sensor = vec![0x55; 3 << 20];
+        let named = |preview: &Vec<u8>| {
+            tiff(
+                &[(0x0112, 3, 1, 6), (0x0201, 4, 1, BLOB1), (0x0202, 4, 1, preview.len() as u32)],
+                &[],
+                &[sensor.clone(), preview.clone()],
+            )
+        };
+        let raw = named(&large);
+        std::fs::write(&path, &raw).unwrap();
+        assert_eq!(raw_preview_in(&path), Some((large.clone(), 6)));
+        assert_eq!(raw_preview(&raw), Some((&large[..], 6)));
+        let file = Blocks::open(&path).unwrap();
+        tiff_preview(&file).unwrap();
+        assert!(file.read_in() <= 3 * (64 << 10), "{}", file.read_in());
+        for whole in [named(&jpeg(64, 48)), raw[..raw.len() - 1].to_vec(), b"\0\0\0\x18ftypcrx ".to_vec(), Vec::new()] {
+            std::fs::write(&path, whole).unwrap();
+            assert_eq!(raw_preview_in(&path), None);
+        }
+        let mut raf = b"FUJIFILMCCD-RAW 0201FF383501".to_vec();
+        raf.resize(100, 0);
+        raf[84..88].copy_from_slice(&100u32.to_be_bytes());
+        raf[88..92].copy_from_slice(&(large.len() as u32).to_be_bytes());
+        raf.extend_from_slice(&large);
+        std::fs::write(&path, &raf).unwrap();
+        assert_eq!(raw_preview_in(&path), Some((large, 1)));
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
