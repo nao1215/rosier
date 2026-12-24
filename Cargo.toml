@@ -80,6 +80,10 @@ unicode-segmentation = "1.13"
 # The search composes names written decomposed (macOS: "が" as "か" and a
 # combining mark), so they match the words typed.
 unicode-normalization = "0.1"
+# JPEG XL, by the format's own project (Chrome and Firefox use it). libmpv
+# read it before, but Homebrew's FFmpeg, in the macOS app, has no JPEG XL.
+jxl = "0.8"
+bytemuck = "1.25.2"
 
 # packaging/linux/rpm.sh: `cargo generate-rpm` packs the files it staged
 # under target/rpmroot.

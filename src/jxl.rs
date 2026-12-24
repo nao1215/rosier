@@ -6,6 +6,13 @@
 //! first frame at once. Stills keep FFmpeg's own choice, which was faster
 //! on some (a spline-heavy one took 1.1 s piped, 0.47 s as it is).
 
+use crate::pixels::Bgra;
+use anyhow::Context as _;
+use jxl::api::{
+    AlphaMode, Event, JxlColorEncoding, JxlColorProfile, JxlColorType, JxlDecoder, JxlDecoderOptions, JxlOutputBuffer,
+    JxlParallelRunner, JxlParallelRunnerFun, JxlPixelFormat, JxlPrimaries, JxlTransferFunction, ProfileLevel,
+};
+
 /// Whether the JPEG XL `data` (a bare codestream or in its container) says
 /// it holds an animation. False for anything it cannot read.
 pub fn is_animated(data: &[u8]) -> bool {
@@ -69,6 +76,147 @@ fn animated(cs: &[u8]) -> Option<bool> {
         preview_header(&mut r)?;
     }
     r.bit()
+}
+
+/// Whether `data` starts as a JPEG XL picture does.
+pub fn is_jxl(data: &[u8]) -> bool {
+    data.starts_with(&[0xff, 0x0a]) || data.starts_with(b"\0\0\0\x0cJXL \r\n\x87\n")
+}
+
+/// Decodes the JPEG XL picture `data`, upright and in sRGB: its only frame,
+/// or an animation's first. HDR is tone-mapped. `threads` is how many cores
+/// it may use. A picture of more than `most` bytes decoded is refused.
+pub fn decode(data: &[u8], threads: usize, most: u64) -> anyhow::Result<Bgra> {
+    let mut options = JxlDecoderOptions::default();
+    options.max_profile_level = ProfileLevel::Main10;
+    options.alpha_mode = AlphaMode::Unpremultiplied;
+    options.sample_limit = Some(usize::try_from(most).unwrap_or(usize::MAX));
+    let mut decoder = JxlDecoder::new(options);
+    let mut runner = Runner(threads.max(1));
+    let mut input = data;
+    // To the size and the colors.
+    loop {
+        match decoder.process(&mut input, None, Some(&mut runner))? {
+            Event::BasicInfo => break,
+            Event::NeedMoreInput { .. } | Event::Complete => anyhow::bail!("cut short"),
+            _ => {}
+        }
+    }
+    let info = decoder.basic_info().context("no header")?;
+    let (w, h) = info.size;
+    let extra = info.extra_channels.len();
+    let profile = decoder.embedded_color_profile().context("no colors")?;
+    if profile.is_cmyk() {
+        anyhow::bail!("CMYK is not supported");
+    }
+    // HDR and linear light need more than 8 bits until they are sRGB.
+    let deep = matches!(
+        profile.transfer_function(),
+        Some(JxlTransferFunction::PQ | JxlTransferFunction::HLG | JxlTransferFunction::Linear)
+    );
+    let mut format = if deep { JxlPixelFormat::rgba_f32(extra) } else { JxlPixelFormat::rgba8(extra) };
+    if !deep {
+        format.color_type = JxlColorType::Bgra;
+    }
+    let row = w * if deep { 16 } else { 4 };
+    if row as u64 * h as u64 > most {
+        anyhow::bail!("{w}x{h} is too large to decode");
+    }
+    decoder.set_pixel_format(format)?;
+    let mut frame = |pixels: &mut [u8]| -> anyhow::Result<()> {
+        let mut out = [JxlOutputBuffer::new(pixels, h, row)];
+        loop {
+            match decoder.process(&mut input, Some(&mut out), Some(&mut runner))? {
+                Event::FrameComplete { .. } => return Ok(()),
+                Event::NeedMoreInput { .. } | Event::Complete => anyhow::bail!("cut short"),
+                _ => {}
+            }
+        }
+    };
+    let (width, height) = (u32::try_from(w)?, u32::try_from(h)?);
+    if deep {
+        let mut light = vec![0f32; w * h * 4];
+        frame(bytemuck::cast_slice_mut(&mut light))?;
+        if let Some(JxlColorProfile::Simple(encoding)) = decoder.output_color_profile() {
+            to_linear_srgb(&mut light, encoding);
+        }
+        let light = image::Rgba32FImage::from_raw(width, height, light).context("wrong size")?;
+        return Ok(Bgra::from_rgba(width, height, crate::linear::to_srgb8(light, false).into_raw()));
+    }
+    let mut pixels = vec![0; row * h];
+    frame(&mut pixels)?;
+    let mut picture = Bgra { width, height, pixels };
+    // Pictures in other colors than sRGB, such as Display P3, are converted
+    // by the profile. A gray one's values are sRGB's.
+    if let Some(icc) = decoder.output_color_profile().and_then(|p| p.try_as_icc()) {
+        crate::icc::to_srgb(&mut picture, &icc);
+    }
+    Ok(picture)
+}
+
+/// Runs a decode's pieces on rayon's threads, this many at once.
+struct Runner(usize);
+
+impl JxlParallelRunner for Runner {
+    fn run(&mut self, num: usize, piece: &JxlParallelRunnerFun<'_>) -> jxl::error::Result<()> {
+        use rayon::prelude::*;
+        (0..num).into_par_iter().with_max_len(1).try_for_each(piece)
+    }
+
+    fn num_threads(&self) -> usize {
+        self.0
+    }
+}
+
+/// Makes the RGBA values `light`, encoded as `encoding` says, linear light in
+/// sRGB's primaries, where 1.0 is the white of an SDR screen (100 nits, as
+/// mpv counts it).
+fn to_linear_srgb(light: &mut [f32], encoding: &JxlColorEncoding) {
+    use rayon::prelude::*;
+    let (transfer, wide) = match encoding {
+        JxlColorEncoding::RgbColorSpace { transfer_function, primaries, .. } => (transfer_function, primaries),
+        JxlColorEncoding::GrayscaleColorSpace { transfer_function, .. } => (transfer_function, &JxlPrimaries::SRGB),
+        JxlColorEncoding::XYB { .. } => return,
+    };
+    // To BT.709's primaries, from BT.2020's and from Display P3's.
+    let matrix = match wide {
+        JxlPrimaries::BT2100 => {
+            Some([[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.0182, -0.1006, 1.1187]])
+        }
+        JxlPrimaries::P3 => Some([[1.2249, -0.2247, 0.0], [-0.0420, 1.0419, 0.0], [-0.0197, -0.0786, 1.0979]]),
+        _ => None,
+    };
+    light.par_chunks_mut(4 * 4096).for_each(|part| {
+        for p in part.as_chunks_mut::<4>().0 {
+            let mut c = [p[0], p[1], p[2]];
+            match transfer {
+                JxlTransferFunction::PQ => c = c.map(pq),
+                JxlTransferFunction::HLG => c = hlg(c),
+                _ => {}
+            }
+            if let Some(m) = &matrix {
+                c = m.map(|row| (row[0] * c[0] + row[1] * c[1] + row[2] * c[2]).max(0.0));
+            }
+            p[..3].copy_from_slice(&c);
+        }
+    });
+}
+
+/// PQ's value `v` (SMPTE ST 2084) as light, 1.0 at 100 nits.
+fn pq(v: f32) -> f32 {
+    let p = v.clamp(0.0, 1.0).powf(32.0 / 2523.0);
+    100.0 * ((p - 0.835_937_5).max(0.0) / (18.851_563 - 18.6875 * p)).powf(8192.0 / 1305.0)
+}
+
+/// HLG's values (ITU-R BT.2100) as the light of a 1,000-nit screen, 1.0 at
+/// 100 nits.
+fn hlg(c: [f32; 3]) -> [f32; 3] {
+    let scene = c.map(|v| {
+        let v = v.clamp(0.0, 1.0);
+        if v <= 0.5 { v * v / 3.0 } else { (((v - 0.559_910_7) / 0.178_832_77).exp() + 0.284_668_92) / 12.0 }
+    });
+    let y = 0.2627 * scene[0] + 0.6780 * scene[1] + 0.0593 * scene[2];
+    scene.map(|v| 10.0 * v * y.max(1e-6).powf(0.2))
 }
 
 /// The size of the JPEG XL picture `data` as it is shown, turned upright.
