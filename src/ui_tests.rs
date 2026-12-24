@@ -3236,6 +3236,10 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
     assert_eq!(h.read(note), "Back to the first");
     h.keys("left");
     assert_eq!(h.read(note), "To the last");
+    // Gone on to another page of the same book, it is not there any more.
+    h.update(|r, _| r.panes[0].page += 1);
+    assert_eq!(h.read(note), "");
+    h.update(|r, _| r.panes[0].page = 0);
     // Moved on another way meanwhile (the filmstrip): it did not go round.
     h.keys("home right");
     h.keys("end right");

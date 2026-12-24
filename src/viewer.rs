@@ -21,7 +21,7 @@ use gpui::{Context, RenderImage};
 
 use crate::app::{FADE, PaneMenu, Rosier, Screen};
 use crate::media::{Entry, Kind};
-use crate::pane::{Pane, PaneError, Ready};
+use crate::pane::{Note, Pane, PaneError, Ready};
 use crate::render_images::{clear_image, drop_images, render_shown, swap_image, to_render_image};
 use crate::video::Video;
 use crate::{db, glass, i18n, thumb};
@@ -265,7 +265,7 @@ impl Rosier {
         // A note is of the item it came up over.
         if let Some(p) = self.panes.get_mut(ix) {
             let current = p.current();
-            p.note.take_if(|note| note.2 != current);
+            p.note.take_if(|note| note.over.0 != current);
         }
         let view = self.synced_view(ix);
         let pane = &mut self.panes[ix];
@@ -1032,15 +1032,15 @@ impl Rosier {
 
     /// Shows a note over pane `ix` for a moment: that it went round, or what
     /// `note_key` puts there (see `note_over`).
-    pub(crate) fn note(&mut self, ix: usize, wrapped_to_first: Option<bool>, cx: &mut Context<Self>) {
+    pub(crate) fn note(&mut self, ix: usize, round_to_first: Option<bool>, cx: &mut Context<Self>) {
         let at = Instant::now();
-        let item = self.panes[ix].current();
-        self.panes[ix].note = Some((at, wrapped_to_first, item));
+        let p = &mut self.panes[ix];
+        p.note = Some(Note { at, round_to_first, over: (p.current(), p.page) });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(NOTE_TIME).await;
             let _ = this.update(cx, |this, cx| {
                 // Found by its note: the pane may have moved (see `set_split`).
-                if let Some(p) = this.panes.iter_mut().find(|p| p.note.is_some_and(|(shown, _, _)| shown == at)) {
+                if let Some(p) = this.panes.iter_mut().find(|p| p.note.is_some_and(|note| note.at == at)) {
                     p.note = None;
                     cx.notify();
                 }
@@ -1105,20 +1105,22 @@ impl Rosier {
     pub(crate) fn note_key(&mut self, ix: usize, text: String, cx: &mut Context<Self>) {
         self.note(ix, None, cx);
         let p = &mut self.panes[ix];
-        p.key_note = p.note.map(|(at, _, _)| (at, text));
+        p.key_note = p.note.map(|note| (note.at, text));
     }
 
     /// The note over pane `ix` while it shows: what a key just did, or
     /// "Back to the first" (or "To the last") when a step went round.
     pub(crate) fn note_over(&self, ix: usize) -> Option<String> {
         let p = &self.panes[ix];
-        let (at, wrapped_to_first, _) = p.note?;
+        let note = p.note?;
         if let Some((key_at, text)) = &p.key_note
-            && *key_at == at
+            && *key_at == note.at
         {
             return Some(text.clone());
         }
-        wrapped_to_first
+        // Moved on since, it is no longer there.
+        note.round_to_first
+            .filter(|_| note.over == (p.current(), p.page))
             .map(|first| i18n::t(if first { "pane.wrapped_first" } else { "pane.wrapped_last" }).to_string())
     }
 

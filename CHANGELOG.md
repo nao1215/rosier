@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A click outside a menu of the library closes it and does nothing else. It also opened the tile it fell on.
 - The search box gives the keys back when you click a heart, a slider or the scrollbar. The next F or arrow key still went to the box.
 - The keys work while the pointer rests on the layout button and its menu is open, and the key shown in the fit menu works in it.
+- The details (I) show for a video too, with its name, place, folder and size. Its button did nothing there.
 - A motion photo opened while it was still being copied plays whole later. The part copied by then was kept.
 
 ## [0.18.0] - 2026-12-23

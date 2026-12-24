@@ -141,11 +141,12 @@ impl Rosier {
         }
     }
 
-    /// The info panel (I): file, size and what the camera recorded, on
-    /// glass at the top right of a pane showing a picture.
+    /// The info panel (I): file, size and, of a picture, what the camera
+    /// recorded, on glass at the top right of a pane. In full screen it is
+    /// where the name is.
     fn info_panel(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pane = &self.panes[ix];
-        let i = pane.current().filter(|_| self.show_info && pane.video.is_none())?;
+        let i = pane.current().filter(|_| self.show_info)?;
         let e = self.lib.entries.get(i)?;
         let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map(|(_, info)| info.clone()).unwrap_or_default();
         let name = e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
