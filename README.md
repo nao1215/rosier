@@ -187,7 +187,7 @@ On macOS 14 and earlier, right-clicking Rosier.app and choosing Open does the sa
 
 ### Linux
 
-| Package | For | libmpv (video, AVIF, HEIC, JPEG XL) |
+| Package | For | libmpv (video, AVIF, HEIC) |
 |:--|:--|:--|
 | `.deb` | Debian, Ubuntu, Linux Mint | installed with it |
 | `.rpm` | Fedora, openSUSE | installed with it when your repositories have it |
