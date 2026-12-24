@@ -57,3 +57,26 @@ scenarios:
       - click: [255, "${top} + 30"]
       - wait: {delay: 500ms}
       - shot: top-more
+  # The shortcuts do not fit a window this small: the sheet scrolls to its
+  # end and back, by key and by wheel, and opens at its top again.
+  - name: narrow-help
+    steps:
+      - click: [100, 12]
+      - move: [105, 14]
+      - move: [100, 12]
+      - key: question
+      - wait: {delay: 500ms}
+      - shot: top
+      - key: end
+      - wait: {delay: 500ms}
+      - shot: end
+      - move: [240, 350]
+      - wheel: [240, 350, -5]
+      - wait: {delay: 500ms}
+      - shot: wheel
+      - key: end
+      - wait: {delay: 500ms}
+      - key: esc
+      - key: question
+      - wait: {delay: 500ms}
+      - shot: top-again
