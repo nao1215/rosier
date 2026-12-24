@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - JPEG XL opens in the macOS app. The libmpv inside the app cannot read the format, so rosier showed an error.
+- Seek back in a video, close its pane right away and open it again, and the video is where you went back to. It could come back at the later place.
 - JPEG XL pictures had wrong colors in several cases. Gray pictures had their dark parts too light, and bright parts of HDR pictures turned white.
 
 ## [0.19.0] - 2026-12-24
