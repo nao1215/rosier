@@ -1015,6 +1015,7 @@ impl Rosier {
             });
             let wrap = round.then_some(delta > 0);
             self.note_position(ix, wrap, cx);
+            self.note_opened(ix);
         }
     }
 
@@ -1237,6 +1238,7 @@ impl Rosier {
             self.load_current(ix, cx);
         }
         self.note_position(ix, None, cx);
+        self.note_opened(ix);
     }
 
     /// "5 / 15": where pane `ix` is in its folder, or in book view which

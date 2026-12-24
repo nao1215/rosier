@@ -9,7 +9,7 @@ use gpui::{
 
 use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
-use crate::i18n::{t, tf};
+use crate::i18n::t;
 use crate::pane;
 use crate::ui::{button, icon, primary_button};
 use crate::{grid, theme};
@@ -451,6 +451,12 @@ impl Rosier {
         } else if self.tick_strip(tix) {
             window.request_animation_frame();
         }
+        let recent = if self.panes[tix].source.is_none() {
+            self.recent_row(tix, (rx, ry, rw, rh), window, cx)
+        } else {
+            self.close_recent(cx);
+            None
+        };
         let (strip_in_bar, strip_alone) = if self.panes.len() > 1 { (strip, None) } else { (None, strip) };
         let shared_bar = (self.panes.len() > 1 && has).then(|| {
             div()
@@ -654,6 +660,7 @@ impl Rosier {
             .bg(gpui::black())
             .children(grid_rows)
             .children(shared_bar)
+            .children(recent)
             .children(strip_alone)
             .child(top_zone)
             .into_any_element()
@@ -784,8 +791,8 @@ impl Rosier {
             .when(self.split() > 1, |d| d.border_1().border_color(theme::stage()))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    if this.focused != ix {
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    if !this.after_recent(ev.click_count) && this.focused != ix {
                         this.set_focus(ix);
                         cx.notify();
                     }
@@ -802,9 +809,9 @@ impl Rosier {
                     this.loupe_at(ev.position, crate::viewer::loupe::HeldBy::Button, cx);
                 }),
             )
-            .on_click(cx.listener(|_, ev: &gpui::ClickEvent, window, cx| {
+            .on_click(cx.listener(|this, ev: &gpui::ClickEvent, window, cx| {
                 // Double-click a pane for real full screen (and back).
-                if ev.click_count() == 2 {
+                if ev.click_count() == 2 && !this.after_recent(2) {
                     window.toggle_fullscreen();
                     cx.notify();
                 }
@@ -899,21 +906,8 @@ impl Rosier {
                 .items_center()
                 .justify_center()
                 .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_3()
-                        .child(icon(Icon::Split4, 36.0, theme::text_faint()))
-                        .child(
-                            div()
-                                .text_color(theme::text_dim())
-                                .child(tf("pane.empty.title", &[("n", (ix + 1).to_string())])),
-                        )
-                        .child(
-                            primary_button(("pane-pick", ix), t("pane.empty.pick"))
-                                .on_click(cx.listener(move |this, _, _, cx| this.go_browse(Some(ix), cx))),
-                        ),
+                    primary_button(("pane-pick", ix), t("pane.empty.pick"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.go_browse(Some(ix), cx))),
                 )
                 .children(focused.then(focus_ring))
                 .into_any_element();

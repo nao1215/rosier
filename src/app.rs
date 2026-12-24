@@ -18,6 +18,7 @@ mod library;
 mod marks;
 mod menus;
 mod readers;
+mod recent;
 mod restore;
 mod sidebar;
 mod split;
@@ -26,6 +27,7 @@ mod tiles;
 
 use marks::{plays_listed, still_dropped};
 pub(crate) use menus::PaneMenu;
+pub(crate) use recent::{Fan, RecentRow};
 
 pub(crate) use folder_colors::FolderMenu;
 
@@ -173,6 +175,8 @@ pub(crate) enum Mark {
     Shift(PathBuf, crate::library::BookShift),
     /// The book view of a folder or book (None: one item at a time).
     Layout(PathBuf, Option<i64>),
+    /// A folder or book opened, and when (None: taken off the list).
+    Recent(PathBuf, Option<i64>),
 }
 
 pub struct Rosier {
@@ -400,6 +404,12 @@ pub struct Rosier {
     pub(crate) strip_edge: (i8, Instant, Instant),
     /// How many thumbnails the filmstrip last had room for.
     pub(crate) strip_slots: usize,
+    /// The row of folders and books opened last, while an empty pane shows it.
+    pub(crate) recent: Option<RecentRow>,
+    /// The item of that row whose menu is open, and where.
+    pub(crate) recent_menu: Option<(PathBuf, gpui::Point<gpui::Pixels>)>,
+    /// When a click opened an item of the row (see `after_recent`).
+    pub(crate) recent_clicked: Option<Instant>,
     /// The pane whose star row is open (the pointer is over it).
     pub(crate) stars_open: Option<usize>,
     /// The pane whose volume column is up over its speaker button (the
@@ -638,6 +648,9 @@ impl Rosier {
             strip_shift: (0, 0, 0.0),
             strip_edge: (0, Instant::now(), Instant::now()),
             strip_slots: 1,
+            recent: None,
+            recent_menu: None,
+            recent_clicked: None,
             stars_open: None,
             vol_open: None,
             slider_held: None,
@@ -821,7 +834,8 @@ impl Rosier {
             }
         }
         // A tile preview stops once the library is left.
-        if self.screen != Screen::Browse && self.tile_play.is_some() {
+        let on_row = self.recent.as_ref().is_some_and(RecentRow::flipping);
+        if self.screen != Screen::Browse && self.tile_play.is_some() && !on_row {
             self.hover_tile(None, (0, 0), cx);
         }
         let now = now_secs();
@@ -931,11 +945,12 @@ impl Rosier {
         // A book tile under the resting pointer, before its first page
         // shows: a shot taken then would have the still cover or the page,
         // depending on the moment.
-        let flip_pending = self.screen == Screen::Browse
-            && self.tile_hovered.is_some_and(|i| {
+        let flip_pending = self.tile_hovered.is_some_and(|i| {
+            (self.screen == Screen::Browse || self.recent_flips(i)) && {
                 self.lib.entries.get(i).is_some_and(|e| e.kind == Kind::Book)
                     && !self.tile_play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some())
-            });
+            }
+        });
         [
             (self.indexing, "indexing"),
             (self.probing, "video lengths"),
@@ -1133,8 +1148,12 @@ impl Rosier {
         {
             self.scope = Scope::All;
         }
-        let gone = |this: &mut Self, ids: HashSet<i64>| {
+        let dir = self.lib.sources.iter().find(|s| s.id == id).map(|s| s.path.clone());
+        let gone = move |this: &mut Self, ids: HashSet<i64>| {
             this.lib.source_removed(&ids);
+            if let Some(dir) = &dir {
+                this.forget_recent_under(dir);
+            }
             this.watch_unsaved.retain(|id, _| !ids.contains(id));
             this.heat_unsaved.retain(|id| !ids.contains(id));
         };
@@ -1251,6 +1270,7 @@ impl Rosier {
         self.set_focus(ix);
         self.resume_videos();
         self.load_current(ix, cx);
+        self.note_opened(ix);
         cx.notify();
     }
 
@@ -1727,6 +1747,7 @@ impl Render for Rosier {
         let csd = ui::own_titlebar(window);
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
         if self.screen != Screen::Split {
+            self.close_recent(cx);
             self.let_go_of_strip();
         }
         // The key or button let go over another window is not heard.

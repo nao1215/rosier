@@ -61,8 +61,8 @@ grid-pick-banner = Clique em um arquivo para abri-lo no painel { $n }; ele avan�
 grid-pip-banner = Clique em um arquivo para reproduzi-lo no painel picture-in-picture
 grid-pick-cancel = Cancelar
 
-pane-empty-title = O painel { $n } está vazio
 pane-empty-pick = Escolher da biblioteca
+recent-forget = Remover desta lista
 pane-loading = Carregando…
 pane-wrapped-first = De volta ao primeiro
 pane-wrapped-last = Para o último

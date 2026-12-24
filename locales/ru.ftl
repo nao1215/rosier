@@ -62,8 +62,8 @@ grid-pick-banner = Нажмите на файл, чтобы открыть ег�
 grid-pip-banner = Нажмите на файл, чтобы воспроизвести его в панели «картинка в картинке»
 grid-pick-cancel = Отмена
 
-pane-empty-title = Панель { $n } пуста
 pane-empty-pick = Выбрать из библиотеки
+recent-forget = Убрать из этого списка
 pane-loading = Загрузка…
 pane-wrapped-first = Снова к первому
 pane-wrapped-last = К последнему

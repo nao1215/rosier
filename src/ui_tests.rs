@@ -13,6 +13,7 @@ use crate::mpv::TrackKind;
 
 mod aside;
 mod random;
+mod recent;
 
 #[gpui::test]
 fn tiled_planar_tiff_opened_directly_finishes(cx: &mut TestAppContext) {

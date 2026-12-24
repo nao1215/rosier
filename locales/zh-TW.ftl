@@ -58,8 +58,8 @@ grid-pick-banner = 按一下檔案，即可在窗格 { $n } 中開啟；前後�
 grid-pip-banner = 按一下檔案，在子母畫面窗格中播放
 grid-pick-cancel = 取消
 
-pane-empty-title = 窗格 { $n } 是空的
 pane-empty-pick = 從圖庫中選擇
+recent-forget = 從此清單中移除
 pane-loading = 正在載入…
 pane-wrapped-first = 回到第一個
 pane-wrapped-last = 到最後一個

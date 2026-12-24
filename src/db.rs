@@ -120,6 +120,11 @@ CREATE TABLE IF NOT EXISTS folder_color (
     color INTEGER NOT NULL CHECK (color BETWEEN 1 AND 7),
     PRIMARY KEY (path, color)
 );
+-- Folders and books opened, and when last (milliseconds since 1970).
+CREATE TABLE IF NOT EXISTS recent (
+    path BLOB PRIMARY KEY,
+    at   INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS playlist (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL UNIQUE,
@@ -639,6 +644,7 @@ fn sync_scan(
         let mut rename_turn = tx.prepare("UPDATE turn SET path = ?2 WHERE path = ?1")?;
         let mut rename_bookmarks = tx.prepare("UPDATE bookmark SET path = ?2 WHERE path = ?1")?;
         let mut rename_layout = tx.prepare("UPDATE book_layout SET path = ?2 WHERE path = ?1")?;
+        let mut rename_recent = tx.prepare("UPDATE recent SET path = ?2 WHERE path = ?1")?;
         let mut rename_shift = tx.prepare("UPDATE book_shift SET path = ?2 WHERE path = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
@@ -657,12 +663,13 @@ fn sync_scan(
                 // What an earlier file of the new name left (a folder removed
                 // keeps turns and bookmarks by path) gives way to the file's
                 // own.
-                for table in ["turn", "bookmark", "book_layout", "book_shift"] {
+                for table in ["turn", "bookmark", "book_layout", "book_shift", "recent"] {
                     tx.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
                 }
                 rename_turn.execute(params![old, path_blob(&e.path)])?;
                 rename_bookmarks.execute(params![old, path_blob(&e.path)])?;
                 rename_layout.execute(params![old, path_blob(&e.path)])?;
+                rename_recent.execute(params![old, path_blob(&e.path)])?;
                 rename_shift.execute(params![old, path_blob(&e.path)])?;
                 stats.renamed.push((blob_path(old), e.path.clone()));
                 found = Some(was);
@@ -800,6 +807,31 @@ pub fn set_layout(conn: &Connection, path: &Path, bits: Option<i64>) -> Result<(
         )?,
         None => conn.execute("DELETE FROM book_layout WHERE path = ?1", [path_blob(path)])?,
     };
+    Ok(())
+}
+
+/// The folders and books opened last, and when.
+pub fn recent(conn: &Connection) -> Result<Vec<(PathBuf, i64)>> {
+    let mut st = conn.prepare("SELECT path, at FROM recent ORDER BY at DESC")?;
+    let rows = st.query_map([], |r| Ok((blob_path(r.get(0)?), r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Remembers that `path` was opened at `at`; None forgets it. Only the last
+/// `recent::KEPT` are kept.
+pub fn set_recent(conn: &Connection, path: &Path, at: Option<i64>) -> Result<()> {
+    let Some(at) = at else {
+        conn.execute("DELETE FROM recent WHERE path = ?1", [path_blob(path)])?;
+        return Ok(());
+    };
+    conn.execute(
+        "INSERT INTO recent (path, at) VALUES (?1, ?2) ON CONFLICT(path) DO UPDATE SET at = max(at, excluded.at)",
+        params![path_blob(path), at],
+    )?;
+    conn.execute(
+        "DELETE FROM recent WHERE path NOT IN (SELECT path FROM recent ORDER BY at DESC LIMIT ?1)",
+        [crate::recent::KEPT as i64],
+    )?;
     Ok(())
 }
 
@@ -1134,6 +1166,11 @@ fn forget_source(conn: &Connection, path: &Path) -> Result<()> {
             let inside = path.join("");
             conn.execute(
                 "DELETE FROM folder_color WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
+                params![path_blob(path), path_blob(&inside)],
+            )?;
+            // What was opened in it.
+            conn.execute(
+                "DELETE FROM recent WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
                 params![path_blob(path), path_blob(&inside)],
             )?;
             // Its hidden folders too. The sidebar lists them, and adding the
@@ -2160,5 +2197,22 @@ mod tests {
         remove_source(&c, src.id).unwrap();
         assert!(watch(&c).unwrap().is_empty(), "removing the source forgets its videos");
         assert!(heat(&c).unwrap().is_empty());
+    }
+
+    /// Only the last opened are kept, and an older time does not take a
+    /// place back.
+    #[test]
+    fn the_folders_opened_last_are_kept() {
+        let (_d, c) = tmpdb();
+        for i in 0..crate::recent::KEPT as i64 + 3 {
+            set_recent(&c, Path::new(&format!("/{i}")), Some(i)).unwrap();
+        }
+        set_recent(&c, Path::new("/100"), Some(1000)).unwrap();
+        set_recent(&c, Path::new("/100"), Some(5)).unwrap();
+        set_recent(&c, Path::new("/202"), None).unwrap();
+        let kept = recent(&c).unwrap();
+        assert_eq!(kept.len(), crate::recent::KEPT - 1);
+        assert_eq!(kept[..2], [("/100".into(), 1000), ("/201".into(), 201)]);
+        assert_eq!(kept.last().unwrap().0, Path::new("/3"));
     }
 }

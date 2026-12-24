@@ -264,7 +264,11 @@ fn spread_ready(p: &Pane, key: &BookKey) -> bool {
 }
 
 pub fn settled(r: &Rosier) -> bool {
-    if !r.loaded || r.busy_reason().is_some() || r.strip_edge.0 != 0 {
+    if !r.loaded
+        || r.busy_reason().is_some()
+        || r.strip_edge.0 != 0
+        || r.recent.as_ref().is_some_and(|row| row.sliding())
+    {
         return false;
     }
     if r.screen == Screen::Browse

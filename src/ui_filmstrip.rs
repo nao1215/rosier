@@ -163,9 +163,7 @@ impl Rosier {
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f32().min(0.1);
         let held = now.duration_since(since).as_secs_f32();
-        // Pictures a second: 2 at first, then faster and faster (the gain
-        // itself grows), at most 24.
-        let speed = (2.0 + 4.0 * held + 3.0 * held * held).min(24.0);
+        let speed = crate::ui_recent::slide_speed(held);
         // Kept where the strip can show it, so going back moves at once.
         let shift = self.strip_shift(ix) + edge as f32 * speed * dt;
         let (centre, _, _) = strip_window(p.pos, p.items.len(), self.strip_slots, shift);
@@ -265,7 +263,10 @@ impl Rosier {
                     .when(k == cur, |d| d.border_2().border_color(theme::accent()))
                     .when(k != cur, |d| d.opacity(0.85))
                     .children(thumb)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                        if this.after_recent(ev.click_count()) {
+                            return;
+                        }
                         let Some(i) = this.lib.find(&file) else { return };
                         // `k` first: a list may hold a file twice.
                         let Some(items) = this.panes.get(ix).map(|p| &p.items) else { return };
@@ -275,6 +276,7 @@ impl Rosier {
                             // A jump by the user, like a key: shown at once, no fade.
                             this.panes[ix].jump(k);
                             this.load_current(ix, cx);
+                            this.note_opened(ix);
                         }
                     }))
             })

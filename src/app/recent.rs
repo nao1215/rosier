@@ -1,0 +1,256 @@
+//! The folders and books opened last: what counts as opened, and the row of
+//! them an empty pane offers (drawn in `ui_recent`).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use gpui::{Context, RenderImage};
+
+use super::{Mark, Rosier, Screen};
+use crate::media::Kind;
+use crate::render_images::drop_images;
+use crate::ui_recent::{COVER_W, PITCH, SIDE, Track, slide_speed};
+
+/// The row an empty pane shows while it is the chosen one.
+pub(crate) struct RecentRow {
+    /// The pane it is in.
+    pub(crate) ix: usize,
+    /// Newest first. Read once, so nothing moves under the pointer.
+    pub(crate) items: Vec<PathBuf>,
+    pub(crate) track: Track,
+    /// How far it is slid, in layout pixels.
+    pub(crate) scroll: f32,
+    /// Where the pointer is over it, from the left of the first item at rest.
+    pub(crate) x: Option<f32>,
+    /// The end the pointer rests on (-1 left, 1 right, 0 none), since when,
+    /// and the last frame it slid.
+    edge: (i8, Instant, Instant),
+    /// The item the keys chose, until the pointer moves over the row.
+    pub(crate) chosen: Option<usize>,
+    /// The book under the pointer, whose pages flip.
+    flips: Option<PathBuf>,
+    pub(crate) fans: HashMap<PathBuf, Fan>,
+}
+
+/// A folder's fan as drawn last: from which thumbnails, how high its cards
+/// are in pixels and whether they have the white edge.
+pub(crate) struct Fan {
+    pub(crate) of: (Vec<gpui::ImageId>, u32, bool),
+    pub(crate) image: Arc<RenderImage>,
+}
+
+impl RecentRow {
+    /// The item under the pointer. None while it slides, as another comes
+    /// under the pointer before a click lands.
+    pub(crate) fn pointed(&self) -> Option<usize> {
+        let x = self.x.filter(|_| self.edge.0 == 0)?;
+        self.track.item_at(x, self.scroll, self.items.len())
+    }
+
+    /// The item shown as chosen, by the keys or the pointer.
+    pub(crate) fn marked(&self) -> Option<usize> {
+        self.chosen.or_else(|| self.pointed())
+    }
+
+    pub(crate) fn sliding(&self) -> bool {
+        self.edge.0 != 0
+    }
+
+    /// Whether the pointer rests on a book, or did until its pages stopped.
+    pub(crate) fn flipping(&self) -> bool {
+        self.flips.is_some()
+    }
+}
+
+impl Rosier {
+    /// Pane `ix` shows a file the user opened or went on to: its folder, or
+    /// the book, is the one opened last. Not in private mode, nor for a file
+    /// only looked at.
+    pub(crate) fn note_opened(&mut self, ix: usize) {
+        let Some(p) = self.panes.get(ix).filter(|_| !self.private) else { return };
+        let Some(path) = p.current().and_then(|i| self.lib.opened_as(i)).map(Path::to_path_buf) else { return };
+        if let Some(at) = self.lib.recent.open(&path, now_ms()) {
+            self.save(Mark::Recent(path, Some(at)));
+        }
+    }
+
+    /// Takes `path` off the folders and books opened last.
+    pub(crate) fn forget_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.lib.recent.forget(path, now_ms());
+        self.save(Mark::Recent(path.to_path_buf(), None));
+        if let Some(row) = &mut self.recent {
+            row.items.retain(|p| p != path);
+            row.chosen = None;
+        }
+        self.recent_menu = None;
+        cx.notify();
+    }
+
+    /// `dir` went from the library, with what was opened in it.
+    pub(super) fn forget_recent_under(&mut self, dir: &Path) {
+        self.lib.recent.forget_under(dir, now_ms());
+    }
+
+    /// The row for pane `ix`, `w` wide: the one there, or a new one that
+    /// starts at the item opened last. False when there is nothing to show.
+    pub(crate) fn ready_recent(&mut self, ix: usize, w: f32, cx: &mut Context<Self>) -> bool {
+        if self.recent.as_ref().is_some_and(|row| row.ix != ix) {
+            self.close_recent(cx);
+        }
+        let mut row = self.recent.take().unwrap_or_else(|| {
+            let now = Instant::now();
+            let there = |p: &&Path| !self.lib.stand_for(p, 1).is_empty();
+            RecentRow {
+                ix,
+                items: self
+                    .lib
+                    .recent
+                    .paths()
+                    .filter(there)
+                    .take(crate::recent::SHOWN)
+                    .map(Path::to_path_buf)
+                    .collect(),
+                track: Track::default(),
+                scroll: 0.0,
+                x: None,
+                edge: (0, now, now),
+                chosen: None,
+                flips: None,
+                fans: HashMap::new(),
+            }
+        });
+        // One gone since (deleted, hidden, its drive out).
+        row.items.retain(|p| !self.lib.stand_for(p, 1).is_empty());
+        if row.items.is_empty() {
+            drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
+            return false;
+        }
+        row.track = Track::new(w, row.items.len());
+        row.scroll = row.scroll.clamp(0.0, row.track.max);
+        row.chosen = row.chosen.map(|k| k.min(row.items.len() - 1));
+        self.recent = Some(row);
+        true
+    }
+
+    /// The row is no longer drawn.
+    pub(crate) fn close_recent(&mut self, cx: &mut Context<Self>) {
+        self.recent_menu = None;
+        let Some(row) = self.recent.take() else { return };
+        if row.flips.is_some() {
+            self.hover_tile(None, (0, 0), cx);
+        }
+        drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
+    }
+
+    /// The pointer is at `x` over the row (None: off it). `moved` when it
+    /// moved there, and not the row under it: only then it rests on an end.
+    pub(crate) fn point_recent(&mut self, x: Option<f32>, moved: bool, scale: f32, cx: &mut Context<Self>) {
+        let Some(row) = &mut self.recent else { return };
+        row.x = x;
+        if moved {
+            row.chosen = None;
+        }
+        let edge = x.map_or(0, |x| row.track.end_at(x, row.scroll));
+        if edge != row.edge.0 && (moved || edge == 0) {
+            let now = Instant::now();
+            row.edge = (edge, now, now);
+        }
+        self.flip_recent(scale, cx);
+        cx.notify();
+    }
+
+    /// Flips the pages of the book under the pointer, and of no other.
+    fn flip_recent(&mut self, scale: f32, cx: &mut Context<Self>) {
+        let Some(row) = &self.recent else { return };
+        let book = row.pointed().map(|k| &row.items[k]).and_then(|p| Some((self.lib.find(p)?, p.clone())));
+        let book = book.filter(|&(i, _)| self.lib.entries[i].kind == Kind::Book);
+        if book.as_ref().map(|(_, p)| p) == row.flips.as_ref() {
+            return;
+        }
+        let i = book.as_ref().map(|&(i, _)| i);
+        if let Some(row) = &mut self.recent {
+            row.flips = book.map(|(_, p)| p);
+        }
+        self.hover_tile(i, ((COVER_W * scale) as u32, (SIDE * scale) as u32), cx);
+    }
+
+    /// Whether the row has the pointer on the book `i`, for its pages.
+    pub(crate) fn recent_flips(&self, i: usize) -> bool {
+        self.screen == Screen::Split
+            && self.recent.as_ref().and_then(|row| row.flips.as_deref()).is_some_and(|p| self.lib.path(i) == Some(p))
+    }
+
+    /// Slides the row while the pointer rests on one of its ends, as the
+    /// filmstrip does, and stops where the list ends. True while it moves.
+    pub(crate) fn tick_recent(&mut self, scale: f32, cx: &mut Context<Self>) -> bool {
+        let Some(row) = &mut self.recent else { return false };
+        let (edge, since, last) = row.edge;
+        if edge == 0 {
+            return false;
+        }
+        let now = Instant::now();
+        let dt = now.duration_since(last).as_secs_f32().min(0.1);
+        let by = slide_speed(now.duration_since(since).as_secs_f32()) * dt * PITCH;
+        row.edge.2 = now;
+        self.scroll_recent(f32::from(edge) * by, scale, cx);
+        self.recent.as_ref().is_some_and(RecentRow::sliding)
+    }
+
+    /// Moves the row on by `by` layout pixels.
+    pub(crate) fn scroll_recent(&mut self, by: f32, scale: f32, cx: &mut Context<Self>) {
+        let Some(row) = &mut self.recent else { return };
+        row.scroll = (row.scroll + by).clamp(0.0, row.track.max);
+        let x = row.x;
+        self.point_recent(x, false, scale, cx);
+    }
+
+    /// The keys of the row in the chosen pane. False for one it leaves alone.
+    pub(crate) fn recent_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let Some(row) = self.recent.as_mut().filter(|row| row.ix == self.focused) else { return false };
+        let last = row.items.len() - 1;
+        let to = match (key, row.marked()) {
+            ("right" | "l", at) => at.map_or(0, |k| (k + 1).min(last)),
+            ("left" | "h", at) => at.map_or(0, |k| k.saturating_sub(1)),
+            ("home", _) => 0,
+            ("end", _) => last,
+            ("enter", at) => {
+                if let Some(path) = at.map(|k| row.items[k].clone()) {
+                    self.open_recent(&path, cx);
+                }
+                return true;
+            }
+            _ => return false,
+        };
+        row.chosen = Some(to);
+        row.scroll = row.track.showing(to, row.scroll);
+        cx.notify();
+        true
+    }
+
+    /// Opens `path` from the row in its pane: a folder at its first file, a
+    /// book where it was left. The next empty pane becomes the chosen one.
+    pub(crate) fn open_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let ix = self.recent.as_ref().map_or(self.focused, |row| row.ix);
+        let Some(&i) = self.lib.stand_for(path, 1).first() else { return };
+        self.close_recent(cx);
+        self.play(ix, i, true, cx);
+        if let Some(next) = self.panes.iter().position(|p| p.source.is_none()) {
+            self.set_focus(next);
+        }
+    }
+
+    /// Whether a press is the second one of a double click that opened an
+    /// item of the row. It is not for what came up in the row's place.
+    pub(crate) fn after_recent(&mut self, clicks: usize) -> bool {
+        if clicks < 2 {
+            self.recent_clicked = None;
+        }
+        self.recent_clicked.is_some()
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}

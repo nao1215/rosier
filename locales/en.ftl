@@ -61,8 +61,8 @@ grid-pick-banner = Click a file to open it in pane { $n }; it steps on through t
 grid-pip-banner = Click a file to play it in the picture-in-picture pane
 grid-pick-cancel = Cancel
 
-pane-empty-title = Pane { $n } is empty
 pane-empty-pick = Choose from library
+recent-forget = Remove from this list
 pane-loading = Loading…
 pane-wrapped-first = Back to the first
 pane-wrapped-last = To the last

@@ -495,6 +495,7 @@ pub struct Snapshot {
     pub taken: HashMap<i64, i64>,
     pub shapes: HashMap<i64, (u32, u32)>,
     pub layouts: HashMap<PathBuf, i64>,
+    pub recent: Vec<(PathBuf, i64)>,
     pub shifts: HashMap<PathBuf, BookShift>,
     pub bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
 }
@@ -546,6 +547,8 @@ pub struct Library {
     /// entry is shown one item at a time; a book with none, as a spread
     /// read right to left).
     pub layouts: HashMap<PathBuf, crate::book::Layout>,
+    /// The folders and books opened last.
+    pub recent: Recent,
     /// Bookmarked pages, by book.
     pub bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
     /// Pages set alone in a spread, by book.
@@ -564,6 +567,7 @@ pub struct Library {
 }
 
 pub use crate::db::BookShift;
+use crate::recent::Recent;
 
 /// Where a pane takes its items from.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -666,6 +670,7 @@ impl Library {
         self.bookmarks = s.bookmarks;
         self.layouts = s.layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
         self.layouts.extend(layouts);
+        self.recent.merge(s.recent);
         // Before the index: it leaves them out of the counts.
         self.hidden = s.hidden;
         self.replace(s.sources, s.index, s.favorites, s.excluded);
@@ -698,6 +703,7 @@ impl Library {
             if let Some(b) = self.bookmarks.remove(from) {
                 self.bookmarks.insert(to.clone(), b);
             }
+            self.recent.rename(from, to);
             if let Some(l) = self.layouts.remove(from) {
                 self.layouts.insert(to.clone(), l);
             }
@@ -1294,6 +1300,23 @@ impl Library {
         }
     }
 
+    /// The folder or book entry `i` counts as when it is opened: a book
+    /// itself, any other file its folder. None for a file only looked at.
+    pub fn opened_as(&self, i: usize) -> Option<&Path> {
+        let e = self.entries.get(i).filter(|e| kept(e.id))?;
+        if e.kind == Kind::Book { Some(&e.path) } else { e.path.parent() }
+    }
+
+    /// The files that stand for `path`, a folder or book opened before: the
+    /// first `n` directly in the folder, or the book. Empty when it is not in
+    /// the library now (hidden, or on a drive that is out).
+    pub fn stand_for(&self, path: &Path, n: usize) -> Vec<usize> {
+        if let Some(files) = self.dirs.get(path) {
+            return files.iter().copied().filter(|&i| self.listed(i)).take(n).collect();
+        }
+        self.find(path).filter(|&i| self.listed(i)).into_iter().collect()
+    }
+
     /// Files directly in `dir`, not in its subfolders, in natural order.
     fn own_files(&self, dir: &Path) -> Vec<usize> {
         self.dirs.get(dir).map(|v| v.iter().copied().filter(|&i| self.listed(i)).collect()).unwrap_or_default()
@@ -1514,6 +1537,7 @@ pub(crate) mod tests {
             taken: HashMap::new(),
             shapes: HashMap::new(),
             layouts: HashMap::new(),
+            recent: Vec::new(),
             shifts: HashMap::new(),
             bookmarks: HashMap::new(),
         }
@@ -1696,6 +1720,7 @@ pub(crate) mod tests {
             taken: HashMap::new(),
             shapes: HashMap::new(),
             layouts: HashMap::new(),
+            recent: Vec::new(),
             shifts: HashMap::new(),
             bookmarks: HashMap::new(),
         };

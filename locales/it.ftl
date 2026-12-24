@@ -61,8 +61,8 @@ grid-pick-banner = Fai clic su un file per aprirlo nel riquadro { $n }; si prose
 grid-pip-banner = Fai clic su un file per riprodurlo nel riquadro picture-in-picture
 grid-pick-cancel = Annulla
 
-pane-empty-title = Il riquadro { $n } è vuoto
 pane-empty-pick = Scegli dalla libreria
+recent-forget = Rimuovi da questo elenco
 pane-loading = Caricamento…
 pane-wrapped-first = Di nuovo al primo
 pane-wrapped-last = All’ultimo
