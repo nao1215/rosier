@@ -32,10 +32,10 @@ pub fn decode_svg(data: &[u8], max_long: u32) -> Result<Bgra> {
     // tiny-skia keeps premultiplied RGBA; the viewer wants straight BGRA.
     let mut pixels = pixmap.take();
     for px in pixels.as_chunks_mut::<4>().0 {
-        let a = px[3] as u32;
+        let a = u32::from(px[3]);
         if a > 0 && a < 255 {
             for c in &mut px[..3] {
-                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+                *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
             }
         }
         px.swap(0, 2);
@@ -320,7 +320,7 @@ pub fn raw_preview(data: &[u8]) -> Option<(&[u8], u8)> {
     }
     let (named, orientation) = tiff_preview(data).unwrap_or((None, 1));
     let named = named.and_then(|j| data.get(j));
-    let size = |j: &[u8]| extent(j).map_or(0, |e| e.0 as u64 * e.1 as u64);
+    let size = |j: &[u8]| extent(j).map_or(0, |e| u64::from(e.0) * u64::from(e.1));
     // A named preview as large as a screen is the one. Otherwise the
     // largest JPEG in the file, if it is larger, as in ORF (whose preview is
     // in the maker note) and CR3. The raw file's orientation goes with it.
@@ -405,8 +405,8 @@ fn extent_within(j: &[u8], budget: &mut usize) -> Option<(u32, u32, usize)> {
             // Lossless frames (sensor data), not a picture.
             0xC3 | 0xC7 | 0xCB | 0xCF => return None,
             0xC0..=0xC2 | 0xC5 | 0xC6 | 0xC9 | 0xCA | 0xCD | 0xCE => {
-                let h = u16::from_be_bytes([*j.get(at + 5)?, *j.get(at + 6)?]) as u32;
-                let w = u16::from_be_bytes([*j.get(at + 7)?, *j.get(at + 8)?]) as u32;
+                let h = u32::from(u16::from_be_bytes([*j.get(at + 5)?, *j.get(at + 6)?]));
+                let w = u32::from(u16::from_be_bytes([*j.get(at + 7)?, *j.get(at + 8)?]));
                 size = Some((w, h));
             }
             // The coded data after a scan runs to the next marker. In it
@@ -469,7 +469,7 @@ fn largest_jpeg(data: &[u8]) -> Option<&[u8]> {
         match extent_within(&data[at..], &mut budget) {
             _ if budget == 0 => break,
             Some((w, h, len)) => {
-                let pixels = w as u64 * h as u64;
+                let pixels = u64::from(w) * u64::from(h);
                 if best.is_none_or(|(p, _)| pixels > p) {
                     best = Some((pixels, &data[at..at + len]));
                 }
@@ -667,7 +667,7 @@ pub(crate) mod tests {
         let raw = tiff(
             &[(0x0112, 3, 1, 6), (0x0201, 4, 1, BLOB0), (0x0202, 4, 1, small.len() as u32), (0x014A, 4, 1, SUB0)],
             &[vec![(0x0103, 3, 1, 7), (0x0111, 4, 1, BLOB1), (0x0117, 4, 1, large.len() as u32)]],
-            &[small.clone(), large.clone()],
+            &[small, large.clone()],
         );
         let (preview, orientation) = raw_preview(&raw).unwrap();
         assert_eq!(preview, &large[..]);

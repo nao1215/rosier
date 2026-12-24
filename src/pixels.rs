@@ -33,8 +33,8 @@ pub fn fit_size(w: u32, h: u32, max_long: u32) -> (u32, u32) {
     if long <= max_long {
         return (w, h);
     }
-    let s = max_long as f64 / long as f64;
-    (((w as f64 * s).round() as u32).max(1), ((h as f64 * s).round() as u32).max(1))
+    let s = f64::from(max_long) / f64::from(long);
+    (((f64::from(w) * s).round() as u32).max(1), ((f64::from(h) * s).round() as u32).max(1))
 }
 
 #[cfg(test)]

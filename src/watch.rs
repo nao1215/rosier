@@ -388,7 +388,7 @@ mod tests {
         let (tx, rx) = async_channel::bounded(1);
         let (tags_tx, tags_rx) = async_channel::unbounded();
         let t = std::thread::spawn(move || {
-            gather(&ev_rx, &tx, &tags_tx, Duration::from_millis(50), Duration::from_secs(5))
+            gather(&ev_rx, &tx, &tags_tx, Duration::from_millis(50), Duration::from_secs(5));
         });
         for _ in 0..20 {
             ev_tx.send(Change::Files).unwrap();
@@ -410,7 +410,7 @@ mod tests {
         let (tx, rx) = async_channel::bounded(1);
         let (tags_tx, tags_rx) = async_channel::unbounded();
         let t = std::thread::spawn(move || {
-            gather(&ev_rx, &tx, &tags_tx, Duration::from_millis(50), Duration::from_secs(5))
+            gather(&ev_rx, &tx, &tags_tx, Duration::from_millis(50), Duration::from_secs(5));
         });
         let (a, b) = (PathBuf::from("/m/Series A"), PathBuf::from("/m/Series B"));
         for paths in [vec![a.clone()], vec![a.clone()], vec![b.clone(), a.clone()]] {

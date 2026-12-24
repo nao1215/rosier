@@ -388,7 +388,7 @@ mod tests {
                         MOST.fetch_max(now, Ordering::SeqCst);
                         std::thread::sleep(std::time::Duration::from_millis(100));
                         HELD.fetch_sub(size, Ordering::SeqCst);
-                    })
+                    });
                 });
             }
         });

@@ -270,7 +270,7 @@ fn one_row<const N: usize>(tag: u8, above: &[u8], line: &mut [u8]) -> Option<()>
         AVERAGE => {
             for (px, up) in pixels.iter_mut().zip(above.as_chunks::<N>().0) {
                 for ((x, a), b) in px.iter_mut().zip(left).zip(up) {
-                    *x = x.wrapping_add(((u16::from(a) + u16::from(*b)) >> 1) as u8);
+                    *x = x.wrapping_add(u8::midpoint(a, *b));
                 }
                 left = *px;
             }
@@ -305,7 +305,11 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 /// Eight 16-bit lanes, four for each of two rows, on SSE2.
 #[cfg(target_arch = "x86_64")]
 mod lanes {
-    use std::arch::x86_64::*;
+    use std::arch::x86_64::{
+        __m128i, _mm_add_epi8, _mm_add_epi16, _mm_and_si128, _mm_andnot_si128, _mm_castpd_si128, _mm_castsi128_pd,
+        _mm_cmpgt_epi16, _mm_cvtsi64_si128, _mm_cvtsi128_si64, _mm_max_epi16, _mm_min_epi16, _mm_or_si128,
+        _mm_packus_epi16, _mm_setzero_si128, _mm_shuffle_pd, _mm_srli_epi16, _mm_sub_epi16, _mm_unpacklo_epi8,
+    };
 
     pub type Lanes = __m128i;
 

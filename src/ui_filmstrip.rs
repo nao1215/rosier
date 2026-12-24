@@ -130,7 +130,7 @@ pub(crate) fn strip_reach(d: f32) -> f32 {
     let mut t = 0.0;
     while t < whole {
         let dt = (whole - t).min(0.25);
-        x += (density(t) + density(t + dt)) / 2.0 * dt;
+        x += f32::midpoint(density(t), density(t + dt)) * dt;
         t += dt;
     }
     x + (d - whole).max(0.0) * (STRIP_SIDE + STRIP_GAP)
@@ -218,7 +218,7 @@ impl Rosier {
         let held = now.duration_since(since).as_secs_f32();
         let speed = crate::ui_recent::slide_speed(held);
         // Kept where the strip can show it, so going back moves at once.
-        let shift = self.strip_shift(ix) + edge as f32 * speed * dt;
+        let shift = self.strip_shift(ix) + f32::from(edge) * speed * dt;
         let (centre, _, _) = strip_window(reel.at, reel.n, self.strip_slots, shift);
         self.strip_shift = (ix, reel.at, centre - reel.at as f32);
         self.strip_edge.2 = now;
@@ -554,7 +554,7 @@ mod tests {
     fn the_strip_magnifies_smoothly() {
         assert_eq!(step_at(&STRIP_STEPS, 0.0), STRIP_STEPS[0]);
         assert_eq!(step_at(&STRIP_STEPS, 1.0), STRIP_STEPS[1]);
-        assert_eq!(step_at(&STRIP_STEPS, 0.5), (STRIP_STEPS[0] + STRIP_STEPS[1]) / 2.0);
+        assert_eq!(step_at(&STRIP_STEPS, 0.5), f32::midpoint(STRIP_STEPS[0], STRIP_STEPS[1]));
         assert_eq!(step_at(&STRIP_STEPS, 9.0), STRIP_SIDE, "far away: the size at rest");
         let mut last = 0.0;
         for i in 1..=400 {

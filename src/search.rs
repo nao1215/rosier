@@ -411,9 +411,10 @@ impl EntityInputHandler for SearchInput {
         self.marked = (!text.is_empty()).then(|| start..start + text.len());
         let start16 = self.offset_to_utf16(start);
         let len16 = text.encode_utf16().count();
-        self.selected = selected_utf16
-            .map(|s| self.range_from_utf16(&(start16 + s.start.min(len16)..start16 + s.end.min(len16))))
-            .unwrap_or_else(|| start + text.len()..start + text.len());
+        self.selected = selected_utf16.map_or_else(
+            || start + text.len()..start + text.len(),
+            |s| self.range_from_utf16(&(start16 + s.start.min(len16)..start16 + s.end.min(len16))),
+        );
         self.reversed = false;
         window.notify_text_input_changed(&self.focus);
         self.changed(cx);

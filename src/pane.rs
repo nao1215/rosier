@@ -1462,7 +1462,7 @@ impl Pane {
 /// then as large as fits in that.
 pub fn full_res_long(full: (u32, u32)) -> u32 {
     const MAX_PIXELS: f64 = 250e6;
-    let (w, h) = (full.0.max(1) as f64, full.1.max(1) as f64);
+    let (w, h) = (f64::from(full.0.max(1)), f64::from(full.1.max(1)));
     let long = w.max(h);
     if w * h <= MAX_PIXELS {
         return long as u32;
@@ -1513,7 +1513,7 @@ pub fn fraction_at(x: f32, left: f32, width: f32) -> f32 {
 /// may be no frame to grab.
 pub fn preview_second(f: f32, dur: f64) -> f64 {
     let step = (dur / 100.0).max(1.0);
-    ((f as f64 * dur / step).round() * step).min(dur - 0.5).max(0.0)
+    ((f64::from(f) * dur / step).round() * step).min(dur - 0.5).max(0.0)
 }
 
 /// Of `items` (a pane's position and file), the book in the folder of

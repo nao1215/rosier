@@ -79,7 +79,7 @@ pub fn attach(cx: &mut gpui::App) {
         return;
     }
     cx.intercept_keystrokes(|ev, window, cx| {
-        input(format!("key:{}", ev.keystroke.display(cx.platform_info().os)), window)
+        input(format!("key:{}", ev.keystroke.display(cx.platform_info().os)), window);
     })
     .detach();
 }

@@ -244,16 +244,43 @@ pub struct Player {
     rctx: *mut MpvRenderContext,
 }
 
-// mpv's client API is thread-safe. The render context and mpv_wait_event are
-// only ever used by one thread (the thumbnail caller or a video thread);
-// other threads only send commands and read or set properties.
+// SAFETY: mpv's client API may be called from any thread, so a player can
+// move to another one.
 unsafe impl Send for Player {}
+// SAFETY: the render context and mpv_wait_event are only ever used by one
+// thread (the thumbnail caller or a video thread). Other threads only send
+// commands and read or set properties, which mpv locks itself.
 unsafe impl Sync for Player {}
+
+/// A type mpv_get_property writes a property's value as.
+///
+/// # Safety
+///
+/// `FORMAT` must be the mpv format whose value has this type's layout.
+unsafe trait Property: Default {
+    const FORMAT: c_int;
+}
+
+// SAFETY: MPV_FORMAT_INT64 is an int64_t.
+unsafe impl Property for i64 {
+    const FORMAT: c_int = FORMAT_INT64;
+}
+
+// SAFETY: MPV_FORMAT_DOUBLE is a double.
+unsafe impl Property for f64 {
+    const FORMAT: c_int = FORMAT_DOUBLE;
+}
+
+// SAFETY: MPV_FORMAT_FLAG is an int, 0 or 1.
+unsafe impl Property for c_int {
+    const FORMAT: c_int = FORMAT_FLAG;
+}
 
 impl Player {
     /// Creates a player. `opts` are mpv options set before initialization.
     pub fn new(opts: &[(&str, &str)]) -> Result<Self> {
         let api = api()?;
+        // SAFETY: mpv_create takes nothing and returns null when it fails.
         let h = unsafe { (api.create)() };
         if h.is_null() {
             bail!("mpv_create failed");
@@ -269,35 +296,21 @@ impl Player {
             ("demuxer-lavf-o", LOCAL_ONLY),
         ];
         for (k, v) in BARE.iter().chain(&base).chain(opts) {
-            let (k, v) = (cstr(k), cstr(v));
-            let rc = unsafe { (p.api.set_option_string)(p.h, k.as_ptr(), v.as_ptr()) };
-            if rc < 0 {
-                bail!("mpv option {}: {}", k.to_string_lossy(), err(rc));
-            }
+            p.option(k, v)?;
         }
         for (k, v) in NO_BUILT_IN_SCRIPTS {
-            let (k, v) = (cstr(k), cstr(v));
-            unsafe { (p.api.set_option_string)(p.h, k.as_ptr(), v.as_ptr()) };
+            // Refused by an mpv built without the script.
+            let _ = p.option(k, v);
         }
         if let Some(lists) = audio_outputs() {
-            let k = cstr("ao");
-            for list in lists {
-                let v = cstr(list);
-                if unsafe { (p.api.set_option_string)(p.h, k.as_ptr(), v.as_ptr()) } >= 0 {
-                    break;
-                }
-            }
+            // The first list this mpv takes.
+            let _ = lists.iter().any(|list| p.option("ao", list).is_ok());
         }
         // Tests decode real audio tracks without connecting to the user's
         // sound server, whose sockets may be visible but sandboxed.
         #[cfg(test)]
-        {
-            let (k, v) = (cstr("ao"), cstr("null"));
-            let rc = unsafe { (p.api.set_option_string)(p.h, k.as_ptr(), v.as_ptr()) };
-            if rc < 0 {
-                bail!("mpv test audio output: {}", err(rc));
-            }
-        }
+        p.option("ao", "null")?;
+        // SAFETY: the handle is live and not initialized yet.
         let rc = unsafe { (p.api.initialize)(p.h) };
         if rc < 0 {
             bail!("mpv_initialize: {}", err(rc));
@@ -308,6 +321,8 @@ impl Player {
             MpvRenderParam { kind: PARAM_API_TYPE, data: api.as_ptr() as *mut c_void },
             MpvRenderParam { kind: PARAM_INVALID, data: ptr::null_mut() },
         ];
+        // SAFETY: the list ends with PARAM_INVALID, and it and the name in it
+        // outlive the call.
         let rc = unsafe { (p.api.render_context_create)(&mut p.rctx, p.h, params.as_mut_ptr()) };
         if rc < 0 {
             bail!("mpv_render_context_create: {}", err(rc));
@@ -315,6 +330,18 @@ impl Player {
         Ok(p)
     }
 
+    /// Sets an option, before the player is initialized.
+    fn option(&self, name: &str, value: &str) -> Result<()> {
+        let (k, v) = (cstr(name), cstr(value));
+        // SAFETY: the handle is live, and mpv copies both strings.
+        let rc = unsafe { (self.api.set_option_string)(self.h, k.as_ptr(), v.as_ptr()) };
+        if rc < 0 {
+            bail!("mpv option {name}: {}", err(rc));
+        }
+        Ok(())
+    }
+
+    /// Runs an mpv command, its name first.
     pub fn command(&self, args: &[&str]) -> Result<()> {
         self.command_c(args.iter().map(|a| cstr(a)).collect(), args.first().copied())
     }
@@ -327,6 +354,8 @@ impl Player {
     fn command_c(&self, owned: Vec<CString>, name: Option<&str>) -> Result<()> {
         let mut ptrs: Vec<*const c_char> = owned.iter().map(|c| c.as_ptr()).collect();
         ptrs.push(ptr::null());
+        // SAFETY: the list ends with a null, and the strings it points to are
+        // in `owned`, which outlives the call.
         let rc = unsafe { (self.api.command)(self.h, ptrs.as_mut_ptr()) };
         if rc < 0 {
             bail!("mpv {name:?}: {}", err(rc));
@@ -334,8 +363,10 @@ impl Player {
         Ok(())
     }
 
+    /// Sets the property `name` of a player that is running.
     pub fn set(&self, name: &str, value: &str) -> Result<()> {
         let (k, v) = (cstr(name), cstr(value));
+        // SAFETY: the handle is live, and mpv copies both strings.
         let rc = unsafe { (self.api.set_property_string)(self.h, k.as_ptr(), v.as_ptr()) };
         if rc < 0 {
             bail!("mpv set {name}: {}", err(rc));
@@ -343,36 +374,49 @@ impl Player {
         Ok(())
     }
 
-    fn get_i64(&self, name: &str) -> Option<i64> {
+    /// The property `name`, or None when mpv has no value for it now.
+    fn get<T: Property>(&self, name: &str) -> Option<T> {
         let k = cstr(name);
-        let mut v: i64 = 0;
-        let rc =
-            unsafe { (self.api.get_property)(self.h, k.as_ptr(), FORMAT_INT64, &mut v as *mut i64 as *mut c_void) };
+        let mut v = T::default();
+        // SAFETY: mpv writes a value of `T::FORMAT`, which is what a `T` is.
+        let rc = unsafe { (self.api.get_property)(self.h, k.as_ptr(), T::FORMAT, (&raw mut v).cast()) };
         (rc >= 0).then_some(v)
+    }
+
+    fn get_i64(&self, name: &str) -> Option<i64> {
+        self.get(name)
+    }
+
+    pub fn get_flag(&self, name: &str) -> Option<bool> {
+        self.get::<c_int>(name).map(|v| v != 0)
+    }
+
+    pub fn get_f64(&self, name: &str) -> Option<f64> {
+        self.get(name)
     }
 
     pub fn get_string(&self, name: &str) -> Option<String> {
         let k = cstr(name);
         let mut v: *mut c_char = ptr::null_mut();
-        let rc = unsafe {
-            (self.api.get_property)(self.h, k.as_ptr(), FORMAT_STRING, &mut v as *mut *mut c_char as *mut c_void)
-        };
+        // SAFETY: for MPV_FORMAT_STRING mpv writes a pointer to a string.
+        let rc = unsafe { (self.api.get_property)(self.h, k.as_ptr(), FORMAT_STRING, (&raw mut v).cast()) };
         if rc < 0 || v.is_null() {
             return None;
         }
-        // SAFETY: mpv returned a NUL-terminated string it allocated; it is
-        // copied and then handed back to mpv_free.
+        // SAFETY: mpv returned a NUL-terminated string it allocated, copied
+        // here.
         let out = unsafe { CStr::from_ptr(v) }.to_string_lossy().into_owned();
+        // SAFETY: the string is mpv's, and nothing points to it any more.
         unsafe { (self.api.free)(v as *mut c_void) };
         Some(out)
     }
 
-    /// Start times of the file's chapters, in seconds.
     /// The chapter playing, as mpv counts it: -1 before the first.
     pub fn chapter(&self) -> Option<i64> {
         self.get_i64("chapter")
     }
 
+    /// Start times of the file's chapters, in seconds.
     pub fn chapters(&self) -> Vec<f64> {
         let n = self.get_i64("chapter-list/count").unwrap_or(0);
         (0..n).filter_map(|i| self.get_f64(&format!("chapter-list/{i}/time"))).collect()
@@ -397,22 +441,6 @@ impl Player {
                 })
             })
             .collect()
-    }
-
-    pub fn get_flag(&self, name: &str) -> Option<bool> {
-        let k = cstr(name);
-        let mut v: c_int = 0;
-        let rc =
-            unsafe { (self.api.get_property)(self.h, k.as_ptr(), FORMAT_FLAG, &mut v as *mut c_int as *mut c_void) };
-        (rc >= 0).then_some(v != 0)
-    }
-
-    pub fn get_f64(&self, name: &str) -> Option<f64> {
-        let k = cstr(name);
-        let mut v: f64 = 0.0;
-        let rc =
-            unsafe { (self.api.get_property)(self.h, k.as_ptr(), FORMAT_DOUBLE, &mut v as *mut f64 as *mut c_void) };
-        (rc >= 0).then_some(v)
     }
 
     /// Waits up to `timeout` for the next event.
@@ -440,10 +468,10 @@ impl Player {
 
     /// True when mpv has a new video frame to render.
     pub fn frame_ready(&self) -> bool {
+        // SAFETY: a player has its render context from `new` on.
         unsafe { (self.api.render_context_update)(self.rctx) & UPDATE_FRAME != 0 }
     }
 
-    /// Displayed video size (after rotation and aspect correction).
     /// How far, in clockwise degrees, the stored frame turns to stand
     /// upright: 90 for a phone video shot upright. Players start with
     /// `video-rotate=no`, because libmpv's software renderer fails an
@@ -480,6 +508,8 @@ impl Player {
             MpvRenderParam { kind: PARAM_SW_POINTER, data: pixels.as_mut_ptr() as *mut c_void },
             MpvRenderParam { kind: PARAM_INVALID, data: ptr::null_mut() },
         ];
+        // SAFETY: the list ends with PARAM_INVALID, all it points to outlives
+        // the call, and `pixels` holds `h` lines of `stride` bytes.
         let rc = unsafe { (self.api.render_context_render)(self.rctx, params.as_mut_ptr()) };
         if rc < 0 {
             bail!("mpv render: {}", err(rc));
@@ -500,6 +530,8 @@ impl Drop for Player {
     fn drop(&mut self) {
         #[cfg(test)]
         DROPPED_HERE.set(DROPPED_HERE.get() + 1);
+        // SAFETY: both are freed once, here, the render context first as mpv
+        // asks.
         unsafe {
             if !self.rctx.is_null() {
                 (self.api.render_context_free)(self.rctx);
@@ -986,21 +1018,19 @@ const NO_BUILT_IN_SCRIPTS: [(&str, &str); 8] = [
 ];
 
 fn quiet_logging(api: &'static Api) {
-    use std::sync::OnceLock;
-    struct Keep(#[allow(dead_code)] *mut MpvHandle);
-    unsafe impl Send for Keep {}
-    unsafe impl Sync for Keep {}
-    static KEEP: OnceLock<Keep> = OnceLock::new();
-    KEEP.get_or_init(|| unsafe {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: the handle is this closure's alone, null is checked, and mpv
+    // copies the strings. It is never destroyed, which is the point.
+    ONCE.call_once(|| unsafe {
         let h = (api.create)();
-        if !h.is_null() {
-            for (k, v) in BARE.into_iter().chain(NO_BUILT_IN_SCRIPTS) {
-                let (k, v) = (cstr(k), cstr(v));
-                (api.set_option_string)(h, k.as_ptr(), v.as_ptr());
-            }
-            (api.initialize)(h);
+        if h.is_null() {
+            return;
         }
-        Keep(h)
+        for (k, v) in BARE.into_iter().chain(NO_BUILT_IN_SCRIPTS) {
+            let (k, v) = (cstr(k), cstr(v));
+            (api.set_option_string)(h, k.as_ptr(), v.as_ptr());
+        }
+        (api.initialize)(h);
     });
 }
 
@@ -1210,7 +1240,7 @@ mod tests {
         let rot = original.windows(4).position(|w| w == b"irot").unwrap();
         let mir = original.windows(4).position(|w| w == b"imor").unwrap();
         let path = std::env::temp_dir().join(format!("rosier-heif-transform-{}.avif", std::process::id()));
-        let mut data = original.clone();
+        let mut data = original;
         data[rot + 4] = 0;
         std::fs::write(&path, &data).unwrap();
         let (base, full) = grab(&path, "0", 1920, true).unwrap();
@@ -1357,7 +1387,7 @@ mod tests {
         let heif = |name: &str| heif_fixture(name);
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let mut files = vec![clip()];
-        for dir in [fixtures.clone(), heif("")] {
+        for dir in [fixtures, heif("")] {
             files.extend(std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()));
         }
         files.retain(|f| {
@@ -1482,7 +1512,7 @@ mod tests {
         for (name, text) in [
             ("list.mp4", format!("#EXTM3U\n{url}\n")),
             ("list.avif", format!("#EXTM3U\n{url}\n")),
-            ("segments.mp4", segments.clone()),
+            ("segments.mp4", segments),
             ("pls.mkv", format!("[playlist]\nNumberOfEntries=1\nFile1={url}\n")),
         ] {
             let path = dir.join(name);

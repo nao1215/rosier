@@ -118,7 +118,7 @@ mod tests {
     /// How long a 16-megapixel picture takes,
     /// `cargo test --release linear::tests::time -- --ignored --nocapture`.
     #[test]
-    #[ignore]
+    #[ignore = "measures time"]
     fn time_over_16_megapixels() {
         let (w, h) = (4518u32, 3456u32);
         let px: Vec<f32> = (0..w * h * 4).map(|k| (k % 997) as f32 / 300.0).collect();
@@ -150,7 +150,7 @@ mod tests {
         // brighter than white, so it is tone-mapped, and green is not
         // clipped to white.
         let px = vec![1.0, 0.5, 0.25, 0.25];
-        let out = to_srgb8(Rgba32FImage::from_raw(1, 1, px.clone()).unwrap(), true);
+        let out = to_srgb8(Rgba32FImage::from_raw(1, 1, px).unwrap(), true);
         assert_eq!(out.as_raw()[0], 255);
         assert!(out.as_raw()[1] < 255, "{:?}", out.as_raw());
         // A float TIFF stores colour straight, so 0.25 stays 0.25.

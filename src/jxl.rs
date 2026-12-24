@@ -276,7 +276,7 @@ impl Bits<'_> {
     }
 
     fn bits(&mut self, n: u32) -> Option<u32> {
-        (0..n).try_fold(0, |v, k| Some(v | (self.bit()? as u32) << k))
+        (0..n).try_fold(0, |v, k| Some(v | u32::from(self.bit()?) << k))
     }
 }
 

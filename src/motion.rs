@@ -418,7 +418,7 @@ pub(crate) mod tests {
     /// How long looking costs for a photo that is not a motion photo
     /// (`cargo test --release -- --ignored motion_lookup_cost --nocapture`).
     #[test]
-    #[ignore]
+    #[ignore = "measures time, on a photo of your own"]
     fn motion_lookup_cost() {
         let path = std::path::PathBuf::from(std::env::var("ROSIER_MOTION_PHOTO").expect("a JPEG to look at"));
         let t = std::time::Instant::now();

@@ -185,7 +185,7 @@ impl Rosier {
                     anyhow::Ok(names)
                 })
                 .await;
-            let picks = names.as_ref().map(|n| flip_pages(n.len())).unwrap_or_default();
+            let picks = names.as_ref().map_or_default(|n| flip_pages(n.len()));
             if picks.is_empty() {
                 let _ = this.update(cx, give_up);
                 return;

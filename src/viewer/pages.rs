@@ -383,7 +383,7 @@ impl Rosier {
     /// Makes the small pictures of pane `ix`'s bookmarked pages for the book
     /// menu, off the UI thread.
     pub(crate) fn make_bookmark_thumbs(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let marks: Vec<usize> = self.book_bookmarks(ix).map(|m| m.iter().copied().collect()).unwrap_or_default();
+        let marks: Vec<usize> = self.book_bookmarks(ix).map_or_default(|m| m.iter().copied().collect());
         for page in marks {
             self.make_bookmark_thumb(ix, page, cx);
         }

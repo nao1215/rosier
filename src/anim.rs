@@ -136,7 +136,7 @@ const APNG_FLOOR_MS: f64 = 10.5;
 /// How long a frame shows: `delay`, or 100 ms when it is under `floor_ms`.
 fn shown_for(delay: image::Delay, floor_ms: f64) -> Duration {
     let (num, den) = delay.numer_denom_ms();
-    let ms = num as f64 / den.max(1) as f64;
+    let ms = f64::from(num) / f64::from(den.max(1));
     if ms < floor_ms { Duration::from_millis(100) } else { Duration::from_secs_f64(ms / 1000.0) }
 }
 
@@ -153,11 +153,11 @@ pub(crate) mod tests {
             enc.set_repeat(Repeat::Infinite).unwrap();
             for k in 0..n {
                 let buf = image::RgbaImage::from_pixel(
-                    w as u32,
-                    h as u32,
+                    u32::from(w),
+                    u32::from(h),
                     image::Rgba([k.wrapping_mul(40), 0, 255 - k.wrapping_mul(40), 255]),
                 );
-                let delay = image::Delay::from_numer_denom_ms(delay_cs as u32 * 10, 1);
+                let delay = image::Delay::from_numer_denom_ms(u32::from(delay_cs) * 10, 1);
                 enc.encode_frame(image::Frame::from_parts(buf, 0, 0, delay)).unwrap();
             }
         }
@@ -170,7 +170,7 @@ pub(crate) mod tests {
         {
             let mut enc = png::Encoder::new(&mut out, w, h);
             enc.set_color(png::ColorType::Rgba);
-            enc.set_animated(n as u32, 0).unwrap();
+            enc.set_animated(u32::from(n), 0).unwrap();
             enc.set_frame_delay(delay_ms, 1000).unwrap();
             let mut wr = enc.write_header().unwrap();
             for k in 0..n {
@@ -201,7 +201,7 @@ pub(crate) mod tests {
             png[start + 4 + at..start + 8 + at].copy_from_slice(&20_000u32.to_be_bytes());
             png[start + 8 + at..start + 12 + at].copy_from_slice(&12_000u32.to_be_bytes());
             let crc = !png[start..start + 4 + len].iter().fold(!0u32, |c, &b| {
-                (0..8).fold(c ^ b as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xedb8_8320 } else { c >> 1 })
+                (0..8).fold(c ^ u32::from(b), |c, _| if c & 1 == 1 { c >> 1 ^ 0xedb8_8320 } else { c >> 1 })
             });
             png[start + 4 + len..start + 8 + len].copy_from_slice(&crc.to_be_bytes());
         };

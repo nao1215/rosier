@@ -38,7 +38,7 @@ impl PipView {
         let r = rosier.clone();
         cx.on_release(move |_, app| {
             // Deferred: the window may close while Rosier is mid-update.
-            let r = r.clone();
+            let r = r;
             app.defer(move |app| {
                 r.update(app, |this, cx| {
                     this.pip = None;

@@ -331,7 +331,7 @@ pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()
     }
     tx.execute(
         "INSERT INTO source (path, added, private) VALUES (?1, ?2, ?3)",
-        params![path_blob(&path), now(), private as i64],
+        params![path_blob(&path), now(), i64::from(private)],
     )?;
     let parent = tx.last_insert_rowid();
     // Keep item ids: favorites, ratings and playback history refer to them.
@@ -615,7 +615,7 @@ fn sync_scan(
         && let Some(m) = mount_now
         && m != mounted_before
     {
-        tx.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, m as i64])?;
+        tx.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, i64::from(m)])?;
     }
     let drives_out = drives_out(&tx, src, &scan, own_device)?;
     let mut known: HashMap<Vec<u8>, (i64, Entry, i64)> = HashMap::new();
@@ -1112,7 +1112,7 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<HashSet<i64>> {
 #[cfg(test)]
 pub fn set_private(conn: &Connection, path: &Path, on: bool) -> Result<()> {
     let path = crate::media::canonical_or_original(path);
-    conn.execute("UPDATE source SET private = ?2 WHERE path = ?1", params![path_blob(&path), on as i64])?;
+    conn.execute("UPDATE source SET private = ?2 WHERE path = ?1", params![path_blob(&path), i64::from(on)])?;
     Ok(())
 }
 
@@ -1586,7 +1586,7 @@ mod tests {
             h.set(Some(Box::new(move || {
                 let mut other = open(&db).unwrap();
                 sync_source(&mut other, &other_src).unwrap();
-            })))
+            })));
         });
         sync_source(&mut c, &src).unwrap();
         assert_eq!(present_items(&c).unwrap().len(), 2);
@@ -1889,13 +1889,13 @@ mod tests {
         std::fs::write(a.join("a.jpg"), b"x").unwrap();
         add_source(&c, &a).unwrap();
         let src = sources(&c).unwrap().remove(0);
-        let (db, other) = (d.0.join("t.db"), b.clone());
+        let (db, other) = (d.0.join("t.db"), b);
         AFTER_SCAN.with(|h| {
             h.set(Some(Box::new(move || {
                 let c = open(&db).unwrap();
                 remove_source(&c, 1).unwrap();
                 add_source(&c, &other).unwrap();
-            })))
+            })));
         });
         assert!(sync_source(&mut c, &src).unwrap().is_empty());
         assert_eq!(sources(&c).unwrap()[0].id, src.id, "the id is used again");
@@ -1939,7 +1939,7 @@ mod tests {
         assert!(!set_duration_if_unchanged(&c, &before, 1.0).unwrap());
         assert!(shapes(&c).unwrap().is_empty() && taken(&c).unwrap().is_empty() && watch(&c).unwrap().is_empty());
         // Another file under the id, of the same size and time.
-        let other = Entry { path: folder.join("b.jpg"), ..now.clone() };
+        let other = Entry { path: folder.join("b.jpg"), ..now };
         assert!(!set_shape_if_unchanged(&c, &other, (1, 1)).unwrap());
         assert!(!set_taken_if_unchanged(&c, &other, 1).unwrap());
         assert!(!set_duration_if_unchanged(&c, &other, 1.0).unwrap());

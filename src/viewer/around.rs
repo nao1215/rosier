@@ -15,7 +15,7 @@ pub(super) fn sphere_size(px: (u32, u32)) -> (u32, u32) {
     if w <= MAX {
         return (w, h);
     }
-    (MAX, (h as u64 * MAX as u64 / w as u64).max(1) as u32)
+    (MAX, (u64::from(h) * u64::from(MAX) / u64::from(w)).max(1) as u32)
 }
 
 impl Rosier {

@@ -548,8 +548,7 @@ mod tests {
         }
         let pool = Pool::new(1);
         let fixtures = std::env::var_os("ROSIER_MPV_BENCH_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"));
+            .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"), PathBuf::from);
         let stem = std::env::var("ROSIER_MPV_BENCH_STEM").unwrap_or_else(|_| "still".into());
         for extension in ["heic", "avif", "jxl"] {
             let path = fixtures.join(format!("{stem}.{extension}"));

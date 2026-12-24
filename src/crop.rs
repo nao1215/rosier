@@ -132,7 +132,7 @@ pub fn trim(pages: &mut [(&mut Bgra, &mut (u32, u32))]) {
             pixels.extend_from_slice(&b.pixels[(y * w + x0) * 4..(y * w + x1) * 4]);
         }
         let scaled =
-            |n: u32, a: usize, z: usize, of: usize| ((n as u64 * (z - a) as u64) / of.max(1) as u64).max(1) as u32;
+            |n: u32, a: usize, z: usize, of: usize| ((u64::from(n) * (z - a) as u64) / of.max(1) as u64).max(1) as u32;
         **full = (scaled(full.0, x0, x1, w), scaled(full.1, y0, y1, h));
         **b = Bgra { width: (x1 - x0) as u32, height: (y1 - y0) as u32, pixels };
     });

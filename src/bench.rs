@@ -47,7 +47,7 @@ fn bench(root: &Path, n: usize) -> Result<()> {
                 || std::fs::read(&e.path)
                     .ok()
                     .and_then(|d| crate::decoder::guard(&e.path, || crate::turbo::dimensions(&d)).ok())
-                    .is_some_and(|(w, h)| (w as f64 * h as f64) / 1e6 >= min_mp)
+                    .is_some_and(|(w, h)| (f64::from(w) * f64::from(h)) / 1e6 >= min_mp)
         })
         .collect();
     let s = sample(&imgs, n);
@@ -153,7 +153,7 @@ fn decode(long: u32, files: &[String]) -> Result<()> {
         if let Some(dir) = std::env::var_os("ROSIER_DECODE_OUT") {
             let mut rgba = d.image.pixels.clone();
             crate::pixels::swap_red_blue(&mut rgba);
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
             image::RgbaImage::from_raw(d.image.width, d.image.height, rgba)
                 .map(|img| img.save(Path::new(&dir).join(format!("{name}.png"))));
         }
@@ -162,7 +162,7 @@ fn decode(long: u32, files: &[String]) -> Result<()> {
         let tile_t = t.elapsed();
         println!(
             "{:>12}: viewer {:>4}x{:<4} in {:>6.1} ms (full {}x{}), tile {}x{} in {:>6.1} ms",
-            path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            path.file_name().map_or_default(|n| n.to_string_lossy().into_owned()),
             d.image.width,
             d.image.height,
             view.as_secs_f64() * 1e3,
@@ -243,8 +243,10 @@ fn cpu_seconds() -> f64 {
     unsafe extern "C" {
         fn getrusage(who: i32, usage: *mut Rusage) -> i32;
     }
+    // SAFETY: a struct of integers, for which all zeros is a value.
     let mut ru: Rusage = unsafe { std::mem::zeroed() };
-    // RUSAGE_SELF
+    // SAFETY: `ru` has the layout of the system's struct rusage. 0 is
+    // RUSAGE_SELF.
     unsafe { getrusage(0, &mut ru) };
     let secs = |t: &Timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
     secs(&ru.ru_utime) + secs(&ru.ru_stime)

@@ -38,7 +38,7 @@ pub fn draw(pictures: &[(&[u8], (u32, u32))], card: u32, edged: bool) -> Result<
             let (w, h) = (of.0.max(1) as f32, of.1.max(1) as f32);
             let k = (w / cw).min(h / ch);
             let (nw, nh) = (cw * k / w, ch * k / h);
-            let n = [(1.0 - nw) / 2.0, (1.0 - nh) / 2.0, (1.0 + nw) / 2.0, (1.0 + nh) / 2.0];
+            let n = [(1.0 - nw) / 2.0, (1.0 - nh) / 2.0, f32::midpoint(1.0, nw), f32::midpoint(1.0, nh)];
             resize::cut_from(of, pixels, n.map(|v| v.clamp(0.0, 1.0)), (cw as u32, ch as u32), false)
         })
         .collect::<Result<Vec<_>>>()?;

@@ -117,10 +117,10 @@ fn exposure_line(
 ) -> Option<String> {
     let mut parts = Vec::new();
     if let Some((n, d)) = f_number {
-        parts.push(format!("f/{}", trim(n as f64 / d as f64)));
+        parts.push(format!("f/{}", trim(f64::from(n) / f64::from(d))));
     }
     if let Some((n, d)) = time {
-        let secs = n as f64 / d as f64;
+        let secs = f64::from(n) / f64::from(d);
         // 1/250 s, but 0.6 s, which no 1/n is near.
         let below = (1.0 / secs).round();
         parts.push(if secs >= 1.0 || n == 0 || (secs * below - 1.0).abs() > 0.05 {
@@ -133,14 +133,14 @@ fn exposure_line(
         parts.push(format!("ISO {iso}"));
     }
     if let Some((n, d)) = focal {
-        parts.push(format!("{} mm", trim(n as f64 / d as f64)));
+        parts.push(format!("{} mm", trim(f64::from(n) / f64::from(d))));
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// 2.8 stays 2.8, 8.0 prints as 8.
 fn trim(v: f64) -> String {
-    let s = format!("{:.1}", v);
+    let s = format!("{v:.1}");
     s.strip_suffix(".0").map(str::to_string).unwrap_or(s)
 }
 
@@ -473,7 +473,7 @@ pub(crate) mod tests {
         later.extend(std::iter::repeat_n(7, 0x4000));
         later.extend_from_slice(&[0xFF, 0xFF]);
         later.extend_from_slice(&with[2..]);
-        assert_eq!(exif(&later), Some(block.clone()));
+        assert_eq!(exif(&later), Some(block));
         // An Exif segment after the start of scan is not looked for.
         let sos = with.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
         let app1 = with.windows(2).position(|w| w == [0xFF, 0xE1]).unwrap();

@@ -1002,8 +1002,7 @@ impl Rosier {
         // A step forward that ends where it began went round too: the only
         // item of its list (a folder with one video) comes back to itself.
         let wrapped = volume_round
-            .map(|r| r && delta > 0)
-            .unwrap_or(delta > 0 && (p.pos < before || (p.pos == before && p.page <= before_page)));
+            .map_or(delta > 0 && (p.pos < before || (p.pos == before && p.page <= before_page)), |r| r && delta > 0);
         if !by_hand && wrapped && p.stop_at_end && !p.shuffle && !p.repeat_one {
             let p = &mut self.panes[ix];
             (p.pos, p.page, p.scroll) = (before, before_page, before_scroll);

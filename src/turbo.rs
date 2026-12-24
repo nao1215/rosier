@@ -72,6 +72,8 @@ struct Handle(TjHandle);
 
 impl Drop for Handle {
     fn drop(&mut self) {
+        // SAFETY: the handle came from tjInit*, and is destroyed once. Null is
+        // allowed.
         unsafe { tjDestroy(self.0) };
     }
 }
@@ -79,11 +81,14 @@ impl Drop for Handle {
 impl Handle {
     /// Creates a decoder and reads its header; pixel decoding reuses it.
     fn with_header(data: &[u8]) -> Result<(Self, c_int, c_int)> {
+        // SAFETY: takes nothing, and returns null when it fails.
         let h = Self(unsafe { tjInitDecompress() });
         if h.0.is_null() {
             bail!("tjInitDecompress failed");
         }
         let (mut w, mut ht, mut ss, mut cs) = (0, 0, 0, 0);
+        // SAFETY: the pointer and length are one slice, and the four numbers
+        // outlive the call.
         let rc = unsafe {
             tjDecompressHeader3(h.0, data.as_ptr(), data.len() as c_ulong, &mut w, &mut ht, &mut ss, &mut cs)
         };
@@ -100,6 +105,8 @@ impl Handle {
     }
 
     fn error(&self) -> String {
+        // SAFETY: libjpeg-turbo returns a NUL-terminated string in the handle,
+        // copied before the handle is used again.
         unsafe { CStr::from_ptr(tjGetErrorStr2(self.0)) }.to_string_lossy().into_owned()
     }
 }
@@ -131,6 +138,8 @@ pub fn decode_scaled(data: &[u8], min_long_side: u32) -> Result<Bgra> {
         bail!("jpeg decode: {sw}x{sh} is too large");
     }
     let mut pixels = vec![0u8; bytes as usize];
+    // SAFETY: `data` is one slice, and `pixels` holds `sh` lines of `pitch`
+    // bytes, what the header read just before says it writes.
     let rc = unsafe {
         tjDecompress2(
             h.0,
@@ -145,6 +154,7 @@ pub fn decode_scaled(data: &[u8], min_long_side: u32) -> Result<Bgra> {
         )
     };
     // A non-fatal warning (e.g. a truncated file) still yields usable pixels.
+    // SAFETY: the handle is live.
     if rc != 0 && unsafe { tjGetErrorCode(h.0) } != TJERR_WARNING {
         bail!("jpeg decode: {}", h.error());
     }
@@ -156,6 +166,7 @@ pub fn encode(b: &Bgra, quality: u8) -> Result<Vec<u8>> {
     if b.pixels.len() < (b.width as usize) * (b.height as usize) * 4 {
         bail!("jpeg encode: buffer smaller than {}x{}", b.width, b.height);
     }
+    // SAFETY: takes nothing, and returns null when it fails.
     let h = Handle(unsafe { tjInitCompress() });
     if h.0.is_null() {
         bail!("tjInitCompress failed");
@@ -175,11 +186,13 @@ pub fn encode(b: &Bgra, quality: u8) -> Result<Vec<u8>> {
             &mut buf,
             &mut size,
             TJSAMP_420,
-            quality.clamp(1, 100) as c_int,
+            c_int::from(quality.clamp(1, 100)),
             TJFLAG_FASTDCT,
         )
     };
+    // SAFETY: libjpeg-turbo wrote `size` bytes at `buf`.
     let out = (!buf.is_null()).then(|| unsafe { std::slice::from_raw_parts(buf, size as usize) }.to_vec());
+    // SAFETY: `buf` is libjpeg-turbo's or null, and was copied above.
     unsafe { tjFree(buf) };
     if rc != 0 {
         bail!("jpeg encode: {}", h.error());
