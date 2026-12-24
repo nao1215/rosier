@@ -335,7 +335,9 @@ impl Rosier {
                                 .overflow_hidden()
                                 .rounded(px(theme::RADIUS / 2.0))
                                 .bg(gpui::rgb(0x3a3a40))
-                                .children(image.map(|image| img(image.clone()).size_full()))
+                                .children(
+                                    image.map(|image| img(image.clone()).size_full().rounded(px(theme::RADIUS / 2.0))),
+                                )
                                 // Dimmed without being seen through: pages
                                 // are mostly white, and overlap.
                                 .child({
