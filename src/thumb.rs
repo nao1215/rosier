@@ -52,7 +52,8 @@ pub fn remove_old_cache() {
 /// of RAM. Each decode enters with what its pixels take, so many small
 /// pictures decode together and big ones wait for room. One bigger than
 /// the whole budget still goes, alone. They go in the order they came, so
-/// small ones do not keep passing a big one that waits.
+/// small ones do not keep passing a big one that waits. What the viewer
+/// shows goes before the thumbnails that wait.
 pub(crate) struct Gate {
     state: std::sync::Mutex<GateState>,
     free: std::sync::Condvar,
@@ -62,9 +63,22 @@ pub(crate) struct Gate {
 struct GateState {
     /// What the decodes inside hold.
     busy: u64,
-    /// The ticket of the next to come, and of the next to go in.
+    /// The line the viewer's decodes wait in, and the thumbnails'.
+    lines: [Line; 2],
+}
+
+/// The ticket of the next to come, and of the next to go in.
+struct Line {
     next: u64,
     serving: u64,
+}
+
+/// Which line a decode waits in at a `Gate`.
+#[derive(Clone, Copy)]
+enum Turn {
+    /// The viewer's, which someone is waiting to see.
+    First,
+    Thumbnail,
 }
 
 static HEAVY: Gate = Gate::new(HEAVY_BUDGET);
@@ -87,7 +101,8 @@ pub(crate) struct Slot(&'static Gate, u64);
 
 impl Gate {
     pub(crate) const fn new(budget: u64) -> Self {
-        let state = GateState { busy: 0, next: 0, serving: 0 };
+        const EMPTY: Line = Line { next: 0, serving: 0 };
+        let state = GateState { busy: 0, lines: [EMPTY; 2] };
         Gate { state: std::sync::Mutex::new(state), free: std::sync::Condvar::new(), budget }
     }
 
@@ -100,23 +115,33 @@ impl Gate {
     /// How many have come to the gate, for the tests.
     #[cfg(test)]
     fn tickets(&self) -> u64 {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).next
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).lines.iter().map(|l| l.next).sum()
     }
 
     /// Waits for the decodes that came before, then until `cost` bytes fit
     /// beside the decodes running, or until none run.
     pub(crate) fn enter(&'static self, cost: u64) -> Slot {
+        self.enter_as(Turn::Thumbnail, cost)
+    }
+
+    /// `enter`, in the line of `turn`.
+    fn enter_as(&'static self, turn: Turn, cost: u64) -> Slot {
         let cost = cost.clamp(1, self.budget);
         #[cfg(test)]
         ENTERED.set(ENTERED.get() + 1);
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let ticket = st.next;
-        st.next += 1;
-        while st.serving != ticket || (st.busy > 0 && st.busy + cost > self.budget) {
+        let line = turn as usize;
+        let ticket = st.lines[line].next;
+        st.lines[line].next += 1;
+        // Those in the lines before this one go first.
+        while st.lines[..line].iter().any(|l| l.serving != l.next)
+            || st.lines[line].serving != ticket
+            || (st.busy > 0 && st.busy + cost > self.budget)
+        {
             st = self.free.wait(st).unwrap_or_else(|e| e.into_inner());
         }
         st.busy += cost;
-        st.serving += 1;
+        st.lines[line].serving += 1;
         // The next in line may fit beside this one.
         self.free.notify_all();
         Slot(self, cost)
@@ -406,6 +431,15 @@ impl DecodeFor {
         Ok(Decoded::still(image, full))
     }
 
+    /// Waits for room for a decode of `cost`, in the line for its purpose.
+    fn enter(&self, cost: u64) -> Slot {
+        let turn = match self {
+            Self::Viewer { .. } => Turn::First,
+            Self::Square(_) => Turn::Thumbnail,
+        };
+        HEAVY.enter_as(turn, cost)
+    }
+
     /// The long side a picture of unknown shape is decoded at, at least.
     fn least_long(&self) -> u32 {
         match *self {
@@ -481,12 +515,12 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
         return purpose.still(crate::icc::correct(data, b), full);
     }
     let min_long = purpose.least_long();
-    if let Some(b) = decode_other(e, data, min_long) {
+    if let Some(b) = decode_other(e, data, &purpose) {
         let (b, full) = b?;
         return purpose.still(b, full);
     }
     if crate::formats::is_webp(data) {
-        let slot = HEAVY.enter(crate::formats::webp_cost(data, min_long));
+        let slot = purpose.enter(crate::formats::webp_cost(data, min_long));
         if let Some(r) = crate::formats::decode_webp(data, min_long) {
             let (b, full) = r?;
             let (b, full) = orient::webp_upright(data, crate::icc::correct(data, b), full);
@@ -500,7 +534,7 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
         DecodeFor::Viewer { all_frames: true, .. } => HEAVY_BUDGET / HEAVY_SLOTS,
         _ => decode_cost(data),
     };
-    let _slot = HEAVY.enter(cost);
+    let _slot = purpose.enter(cost);
     if let DecodeFor::Viewer { max_long, all_frames, .. } = purpose {
         if !all_frames && let Ok(Some((image, full))) = crate::anim::first(data, max_long) {
             return Ok(Decoded { image, full, frames: Vec::new(), more: true });
@@ -531,10 +565,11 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
 }
 
 /// SVG, camera raw and Photoshop files, by extension (None for others).
-/// `min_long` is the long side wanted: SVGs are drawn at it, and a raw
-/// file's JPEG preview is decoded at reduced size when that is enough.
-fn decode_other(e: &Entry, data: &[u8], min_long: u32) -> Option<Result<(Bgra, (u32, u32))>> {
+/// SVGs are drawn at the long side wanted, and a raw file's JPEG preview is
+/// decoded at reduced size when that is enough.
+fn decode_other(e: &Entry, data: &[u8], purpose: &DecodeFor) -> Option<Result<(Bgra, (u32, u32))>> {
     use crate::formats;
+    let min_long = purpose.least_long();
     let ext = crate::media::ext_lower(&e.path)?;
     let sized = |b: Bgra| {
         let full = (b.width, b.height);
@@ -543,7 +578,7 @@ fn decode_other(e: &Entry, data: &[u8], min_long: u32) -> Option<Result<(Bgra, (
     Some(match ext.as_str() {
         "svg" => formats::decode_svg(data, min_long).map(sized),
         "psd" => {
-            let _slot = HEAVY.enter(HEAVY_BUDGET / HEAVY_SLOTS);
+            let _slot = purpose.enter(HEAVY_BUDGET / HEAVY_SLOTS);
             formats::decode_psd(data).map(sized)
         }
         e if formats::RAW.contains(&e) => match formats::raw_preview(data) {
@@ -899,6 +934,34 @@ mod tests {
             });
         });
         assert_eq!(*ORDER.lock().unwrap(), ["big", "small"]);
+    }
+
+    /// The picture on screen does not wait behind the thumbnails that came
+    /// before it, only for one that is being made to end.
+    #[test]
+    fn the_viewer_goes_before_the_thumbnails_that_wait() {
+        use std::sync::Mutex;
+        use std::time::Duration;
+
+        use super::Turn;
+        static GATE: super::Gate = super::Gate::new(100);
+        static ORDER: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+        let inside = GATE.enter(100);
+        std::thread::scope(|s| {
+            let mut come = 1;
+            for (name, turn) in [("a", Turn::Thumbnail), ("b", Turn::Thumbnail), ("shown", Turn::First)] {
+                s.spawn(move || {
+                    let _slot = GATE.enter_as(turn, 100);
+                    ORDER.lock().unwrap().push(name);
+                });
+                come += 1;
+                while GATE.tickets() < come {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            drop(inside);
+        });
+        assert_eq!(*ORDER.lock().unwrap(), ["shown", "a", "b"]);
     }
 
     #[test]
