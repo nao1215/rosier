@@ -6,6 +6,7 @@ use gpui::{AnyElement, Context, HoverListenerMode, MouseMoveEvent, div, img, pre
 
 use crate::app::Rosier;
 use crate::theme;
+use crate::ui::DrawnAs as _;
 use crate::ui_controls::PILL_H;
 
 /// Side of a filmstrip thumbnail at rest, the gap between two, and the two
@@ -263,10 +264,7 @@ impl Rosier {
                     .when(k == cur, |d| d.border_2().border_color(theme::accent()))
                     .when(k != cur, |d| d.opacity(0.85))
                     .children(thumb)
-                    .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        if this.after_recent(ev.click_count()) {
-                            return;
-                        }
+                    .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
                         let Some(i) = this.lib.find(&file) else { return };
                         // `k` first: a list may hold a file twice.
                         let Some(items) = this.panes.get(ix).map(|p| &p.items) else { return };
@@ -286,6 +284,7 @@ impl Rosier {
         visible.then(|| {
             div()
                 .id(("filmstrip", ix))
+                .floats_as(|| "filmstrip".into())
                 .absolute()
                 .left(px(glass_left))
                 .bottom(px(bottom))
@@ -300,6 +299,10 @@ impl Rosier {
                 // split view that pane would become the chosen one).
                 .map(|d| {
                     d.occlude()
+                        // The wheel steps here as on the picture.
+                        .on_scroll(
+                            cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| this.wheel_over_pane(ix, ev, cx)),
+                        )
                         .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
                             // In the area's own x (it starts at origin_x).
                             let x = f32::from(ev.position.x) - origin_x;

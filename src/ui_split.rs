@@ -11,7 +11,7 @@ use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::i18n::t;
 use crate::pane;
-use crate::ui::{button, icon, primary_button};
+use crate::ui::{DrawnAs as _, FloatsOver as _, button, icon, primary_button};
 use crate::{grid, theme};
 
 /// How many times larger one step of a pinch makes things.
@@ -183,6 +183,7 @@ impl Rosier {
         Some(
             crate::ui::glass(theme::R_PANEL)
                 .id(("info-panel", ix))
+                .floats_as(|| "info-panel".into())
                 .absolute()
                 .top(px(top))
                 .right(px(theme::GUTTER))
@@ -193,8 +194,7 @@ impl Rosier {
                 .max_h(px((pane.rect.3 - top - theme::GUTTER).max(80.0)))
                 .overflow_y_scroll()
                 .on_scroll(|_, _, cx| cx.stop_propagation())
-                // Two quick presses in it were a double click on the pane.
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .keeps_presses()
                 .p_3()
                 .flex()
                 .flex_col()
@@ -515,6 +515,7 @@ impl Rosier {
         let more_menu = (narrow && self.top_more).then(|| {
             crate::ui::menu_surface()
                 .id("top-more")
+                .floats_as(|| "top-more".into())
                 .occlude()
                 .absolute()
                 .top(px(52.0))
@@ -534,6 +535,7 @@ impl Rosier {
         // Floating glass toolbar, shown with the pane controls or while the
         // pointer is near the top.
         let toolbar = crate::ui::floating_bar(theme::R_PANEL)
+            .floats_as(|| "top-bar".into())
             .flex()
             .flex_row()
             .items_center()
@@ -598,6 +600,7 @@ impl Rosier {
                         })
                         .child(
                             crate::ui::floating_bar(theme::R_PANEL)
+                                .floats_as(|| "private-bar".into())
                                 .flex()
                                 .items_center()
                                 .h(px(theme::TOOLBAR_H - 8.0))
@@ -638,6 +641,7 @@ impl Rosier {
                     })
                     .child(
                         crate::ui::floating_bar(theme::R_PANEL)
+                            .floats_as(|| "details-bar".into())
                             .flex()
                             .items_center()
                             .h(px(theme::TOOLBAR_H - 8.0))
@@ -699,6 +703,7 @@ impl Rosier {
         let menu = self.layout_open.then(|| {
             div()
                 .id("layout-menu")
+                .floats_as(|| "layout-menu".into())
                 // The panes under it must not see the pointer, which would
                 // close it (see pointer_moved).
                 .occlude()
@@ -763,6 +768,44 @@ impl Rosier {
             .into_any_element()
     }
 
+    /// The wheel turned over pane `ix`, or over its filmstrip.
+    pub(crate) fn wheel_over_pane(&mut self, ix: usize, ev: &gpui::ScrollEvent, cx: &mut Context<Self>) {
+        // Drawn before the panes were made fewer.
+        if ix >= self.panes.len() {
+            return;
+        }
+        if self.loupe_wheel(&ev.delta, cx) {
+            return;
+        }
+        if self.focused != ix {
+            self.set_focus(ix);
+            cx.notify();
+        }
+        if crate::keys::shortcut(&ev.modifiers) {
+            let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
+            if dy != 0.0 {
+                self.zoom_under(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, ev.position, cx);
+            }
+            return;
+        }
+        // A column of pages scrolls with the wheel.
+        if self.strip_at(ix).is_some() {
+            let dy = match ev.delta {
+                gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
+                gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
+            };
+            // Scrolled back from the end, a slideshow glides on.
+            self.panes[ix].glide_stopped = false;
+            self.scroll_strip(ix, dy, cx);
+            return;
+        }
+        let n = notches(&mut self.wheel_rest, &ev.delta);
+        if n != 0 {
+            // Wheel up (away from the user) goes back.
+            self.step_by_hand(ix, -n as isize, cx);
+        }
+    }
+
     fn render_pane(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         // Idle over playing media: hide the pointer with the controls.
         if self.hover_pane == Some(ix) && !self.controls_visible(ix) && self.loupe.is_none() {
@@ -791,8 +834,8 @@ impl Rosier {
             .when(self.split() > 1, |d| d.border_1().border_color(theme::stage()))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                    if !this.after_recent(ev.click_count) && this.focused != ix {
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    if this.focused != ix {
                         this.set_focus(ix);
                         cx.notify();
                     }
@@ -809,9 +852,9 @@ impl Rosier {
                     this.loupe_at(ev.position, crate::viewer::loupe::HeldBy::Button, cx);
                 }),
             )
-            .on_click(cx.listener(|this, ev: &gpui::ClickEvent, window, cx| {
+            .on_click(cx.listener(|_, ev: &gpui::ClickEvent, window, cx| {
                 // Double-click a pane for real full screen (and back).
-                if ev.click_count() == 2 && !this.after_recent(2) {
+                if ev.click_count() == 2 {
                     window.toggle_fullscreen();
                     cx.notify();
                 }
@@ -820,42 +863,7 @@ impl Rosier {
             // picture around the pointer. Drag pans while zoomed in. The
             // pane under the wheel becomes the focused one, as with a click,
             // so the keys pressed next act on the pane just moved.
-            .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
-                // Drawn before the panes were made fewer.
-                if ix >= this.panes.len() {
-                    return;
-                }
-                if this.loupe_wheel(&ev.delta, cx) {
-                    return;
-                }
-                if this.focused != ix {
-                    this.set_focus(ix);
-                    cx.notify();
-                }
-                if crate::keys::shortcut(&ev.modifiers) {
-                    let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
-                    if dy != 0.0 {
-                        this.zoom_under(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, ev.position, cx);
-                    }
-                    return;
-                }
-                // A column of pages scrolls with the wheel.
-                if this.strip_at(ix).is_some() {
-                    let dy = match ev.delta {
-                        gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
-                        gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
-                    };
-                    // Scrolled back from the end, a slideshow glides on.
-                    this.panes[ix].glide_stopped = false;
-                    this.scroll_strip(ix, dy, cx);
-                    return;
-                }
-                let n = notches(&mut this.wheel_rest, &ev.delta);
-                if n != 0 {
-                    // Wheel up (away from the user) goes back.
-                    this.step_by_hand(ix, -n as isize, cx);
-                }
-            }))
+            .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| this.wheel_over_pane(ix, ev, cx)))
             // Two fingers on a touchpad zoom as Ctrl + wheel does.
             .on_pinch(cx.listener(move |this, ev: &gpui::PinchEvent, _, cx| {
                 if ix >= this.panes.len() {
@@ -907,6 +915,7 @@ impl Rosier {
                 .justify_center()
                 .child(
                     primary_button(("pane-pick", ix), t("pane.empty.pick"))
+                        .drawn_as(|| format!("pane-pick-{ix}"))
                         .on_click(cx.listener(move |this, _, _, cx| this.go_browse(Some(ix), cx))),
                 )
                 .children(focused.then(focus_ring))
@@ -951,6 +960,7 @@ impl Rosier {
                     root = root.child(
                         div()
                             .id(SharedString::from(format!("ribbon-{ix}")))
+                            .floats_as(|| "ribbon".into())
                             .absolute()
                             .left(px(x))
                             .top(px(top))
@@ -961,7 +971,7 @@ impl Rosier {
                             // pane, whose bars (and this ribbon) then went
                             // away before the click. The press and the click
                             // stay here instead, so they turn no page.
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .keeps_presses()
                             .tooltip(crate::ui::tip(t(tip)))
                             .opacity(RIBBON_OPACITY)
                             .when(marked, |d| d.child(shape(Icon::Ribbon, theme::accent())))

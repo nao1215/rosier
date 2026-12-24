@@ -64,7 +64,7 @@ impl Rosier {
                 // while the sidebar had them.
                 self.side_cursor = None;
             }
-            SearchEvent::Leave => self.side_cursor = None,
+            SearchEvent::Leave | SearchEvent::Enter => self.side_cursor = None,
         }
         cx.notify();
     }

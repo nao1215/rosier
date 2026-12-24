@@ -136,14 +136,11 @@ impl Rosier {
                 // phase so the list does not scroll at the same time.
                 .child(
                     gpui::canvas(
-                        |_, _, _| {},
-                        move |bounds, _, window, _| {
+                        // Hears nothing under a dialog or a menu, which lie over it.
+                        |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+                        move |bounds, hitbox: gpui::Hitbox, window, _| {
                             // Around the tile under the pointer: it stays put.
                             let resize = move |factor: f32, at: gpui::Point<gpui::Pixels>, app: &mut gpui::App| {
-                                // Its bounds say nothing of a dialog over it.
-                                if zoom_view.read_with(app, |this, _| this.dialog_open()).unwrap_or(true) {
-                                    return;
-                                }
                                 let _ = zoom_view.update(app, |this, cx| {
                                     this.resize_tiles(
                                         factor,
@@ -155,15 +152,16 @@ impl Rosier {
                                 app.stop_propagation();
                             };
                             let resize_by_pinch = resize.clone();
-                            window.on_mouse_event(move |ev: &gpui::PinchEvent, phase, _window, app| {
-                                if phase == gpui::DispatchPhase::Capture && bounds.contains(&ev.position) {
+                            let pinched = hitbox.clone();
+                            window.on_mouse_event(move |ev: &gpui::PinchEvent, phase, window, app| {
+                                if phase == gpui::DispatchPhase::Capture && pinched.should_handle_scroll(window) {
                                     resize_by_pinch(crate::ui_split::pinch_factor(ev.delta), ev.position, app);
                                 }
                             });
-                            window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, _window, app| {
+                            window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, window, app| {
                                 if phase != gpui::DispatchPhase::Capture
                                     || !crate::keys::shortcut(&ev.modifiers)
-                                    || !bounds.contains(&ev.position)
+                                    || !hitbox.should_handle_scroll(window)
                                 {
                                     return;
                                 }
@@ -392,11 +390,14 @@ impl Rosier {
         };
         // A press outside both panels closes the menu. Set on one panel,
         // it closed the menu before a click on the other picked a color.
-        let panel = panel.id("folder-menu-panels").on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-            this.menu_closed_by(ev, "folder-menu");
-            this.folder_menu = None;
-            cx.notify();
-        }));
+        let panel = panel.id("folder-menu-panels").floats_as(|| "folder-menu".into()).occlude().on_mouse_down_out(
+            cx.listener(|this, ev, _, cx| {
+                this.menu_closed_by(ev, "folder-menu");
+                this.folder_menu = None;
+                this.keep_from_tiles(ev, cx);
+                cx.notify();
+            }),
+        );
         let placed = gpui::anchored().snap_to_window_with_margin(px(8.0));
         let placed = match menu.at {
             Some(at) => placed.position(at),
@@ -883,6 +884,7 @@ impl Rosier {
                 let cur = crate::i18n::current();
                 crate::ui::menu_surface()
                     .id("lang-menu")
+                    .floats_as(|| "lang-menu".into())
                     // Clicks on the list must not reach the folder rows below.
                     .occlude()
                     .absolute()
@@ -895,6 +897,7 @@ impl Rosier {
                     .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
                         this.menu_closed_by(ev, "lang-menu");
                         this.lang_menu = false;
+                        this.keep_from_tiles(ev, cx);
                         cx.notify();
                     }))
                     // First: follow the system.
@@ -1124,8 +1127,8 @@ impl Rosier {
                 .w(px(10.0))
                 .child(
                     gpui::canvas(
-                        |_, _, _| {},
-                        move |bounds, _, window, _| {
+                        |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+                        move |bounds, hitbox: gpui::Hitbox, window, _| {
                             let Some(bar) =
                                 grid::Scrollbar::new(f32::from(bounds.size.height), view_h, content, top_px)
                             else {
@@ -1151,11 +1154,10 @@ impl Rosier {
                             {
                                 let view = view.clone();
                                 let scroll_to = scroll_to.clone();
-                                window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, _, app| {
+                                window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, window, app| {
                                     if phase != gpui::DispatchPhase::Bubble
                                         || ev.button != MouseButton::Left
-                                        || !bounds.contains(&ev.position)
-                                        || view.read_with(app, |this, _| this.dialog_open()).unwrap_or(true)
+                                        || !hitbox.is_hovered_at(ev.position, window)
                                     {
                                         return;
                                     }
@@ -1400,6 +1402,7 @@ impl Rosier {
         let is_fav = self.lib.is_favorite(i);
         let fav = div()
             .id(("tile-fav", i))
+            .floats_as(|| format!("tile-fav-{i}"))
             .absolute()
             .top_2()
             .right_2()

@@ -17,6 +17,7 @@ mod folder_colors;
 mod library;
 mod marks;
 mod menus;
+mod presses;
 mod readers;
 mod recent;
 mod restore;
@@ -408,8 +409,10 @@ pub struct Rosier {
     pub(crate) recent: Option<RecentRow>,
     /// The item of that row whose menu is open, and where.
     pub(crate) recent_menu: Option<(PathBuf, gpui::Point<gpui::Pixels>)>,
-    /// When a click opened an item of the row (see `after_recent`).
+    /// When a click opened an item of the row, until the next click.
     pub(crate) recent_clicked: Option<Instant>,
+    /// What was on screen when a click began (see `second_press`).
+    pub(crate) pressed_on: Option<presses::OnScreen>,
     /// The pane whose star row is open (the pointer is over it).
     pub(crate) stars_open: Option<usize>,
     /// The pane whose volume column is up over its speaker button (the
@@ -651,6 +654,7 @@ impl Rosier {
             recent: None,
             recent_menu: None,
             recent_clicked: None,
+            pressed_on: None,
             stars_open: None,
             vol_open: None,
             slider_held: None,
@@ -1750,6 +1754,8 @@ impl Drop for Rosier {
 
 impl Render for Rosier {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        ui::forget_drawn();
         let light =
             theme::pinned_light().or(self.scheme_choice).unwrap_or_else(|| theme::system_light(window.appearance()));
         theme::set_light(self.screen != Screen::Split && light);
@@ -1821,6 +1827,8 @@ impl Render for Rosier {
                     this.loupe_down(HeldBy::Key, cx);
                 }
             }))
+            // First, so it hears a press before what the press closes.
+            .child(self.second_press(cx))
             .child(self.side_buttons(cx))
             .child(self.loupe_follower(cx))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))

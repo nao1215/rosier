@@ -26,6 +26,8 @@ pub enum SearchEvent {
     Confirm,
     /// Esc on an empty box gives the keys back.
     Leave,
+    /// A click gave it the keys.
+    Enter,
 }
 
 pub struct SearchInput {
@@ -230,6 +232,7 @@ impl SearchInput {
         }
         self.selecting = true;
         window.focus(&self.focus, cx);
+        cx.emit(SearchEvent::Enter);
         let at = self.index_for(ev.position);
         if ev.modifiers.shift { self.select_to(at, cx) } else { self.move_to(at, cx) }
     }
@@ -624,6 +627,14 @@ impl Render for SearchInput {
             .cursor(CursorStyle::IBeam)
             .on_key_down(cx.listener(Self::on_key))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            // A press anywhere else gives the keys back. The view under the
+            // box did that, but does not hear of a press that a heart, a
+            // slider or the scrollbar keeps.
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                if this.focus.is_focused(window) {
+                    window.focus(&this.back, cx);
+                }
+            }))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
