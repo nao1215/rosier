@@ -34,7 +34,7 @@ title: What rosier does
 |:--|:--|
 | Comic archives | ZIP, CBZ, RAR, CBR, 7z, CB7, TAR, CBT (one file may hold several volumes) |
 | Other books | PDF, picture EPUB, a folder of scans |
-| Pages | JPEG, PNG, GIF, WebP, BMP, TIFF (.tif) |
+| Pages | JPEG, PNG, GIF, WebP, BMP, TIFF (.tif), AVIF, JPEG XL |
 
 - Read one page, two side by side, or one long column. Pages go right to left or left to right.
 - A comic with a ComicInfo.xml opens in the direction it says. The info panel shows its series, title, authors and summary.

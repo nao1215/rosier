@@ -125,6 +125,16 @@ impl Heif {
         self.items.iter().find(|i| i.id == id)
     }
 
+    /// The size of the picture as it is shown, turned upright. A crop is not
+    /// counted: this tells a wide page from a tall one.
+    pub fn upright_size(&self) -> Option<(u32, u32)> {
+        let item = self.item(self.primary)?;
+        let (w, h) = item.size().or_else(|| self.grid.as_ref().map(|g| g.size))?;
+        let turns: u32 =
+            item.properties.iter().map(|p| if let Property::Rotate(q) = p { u32::from(*q) } else { 0 }).sum();
+        Some(if turns % 2 == 1 { (h, w) } else { (w, h) })
+    }
+
     /// Whether the picture is HDR: its color box names PQ (16) or HLG (18)
     /// as the transfer, on the primary item or, for a grid, on its first
     /// tile (where encoders put it).

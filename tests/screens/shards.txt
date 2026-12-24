@@ -4,6 +4,7 @@
 # (1 to 4) on X11, Wayland and Windows, the third (1 to 3) on macOS, which
 # runs on fewer jobs as a plan runs at most five macOS jobs at once. A spec
 # not listed here runs in the job its place in name order picks.
+avifbook 3 1
 book 3 2
 bookflip 4 1
 bookmarks 2 3
