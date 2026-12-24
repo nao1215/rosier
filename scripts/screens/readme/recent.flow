@@ -1,0 +1,92 @@
+# recent-row.webp: four panes filled from the row of folders and books
+# opened last: a click on a folder, a comic flipping under the pointer, and
+# the row slid on by resting on its right end.
+idle
+# Opened once each, unrecorded, so they are in the row. The owls come last.
+click 150 299
+idle
+click 400 250
+idle
+key Escape
+idle
+click 150 333
+idle
+click 400 250
+idle
+key Escape
+idle
+click 150 435
+idle
+click 400 250
+idle
+key Escape
+idle
+click 150 469
+idle
+click 400 250
+idle
+key Escape
+idle
+click 150 673
+idle
+click 400 250
+idle
+key Escape
+idle
+click 150 401
+idle
+click 400 250
+idle
+key Escape
+idle
+click 150 605
+idle
+click 400 250
+idle
+key Escape
+idle
+click 150 639
+idle
+click 400 250
+idle
+key Escape
+idle
+click 150 537
+idle
+click 400 250
+idle
+move 900 12
+wait 3000
+record row
+wait 700
+key 4
+wait 1200
+move 960 300
+wait 300
+move 927 342
+wait 500
+move 831 342
+wait 900
+click 831 342
+wait 1200
+move 300 700
+wait 300
+move 287 733
+wait 400
+move 383 733
+wait 2800
+click 383 733
+wait 1200
+move 900 700
+wait 300
+move 1100 733
+wait 400
+move 1204 733
+wait 2200
+move 1015 733
+wait 900
+click 1015 733
+wait 700
+move 900 12
+wait 1500
+stop

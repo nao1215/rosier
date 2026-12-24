@@ -89,8 +89,8 @@ More from the same machine:
 | ![A motion photo opens: its few seconds of motion play once over the still, then it rests on the still](docs/images/motion-photo.webp) | ![Over a photo, the thumbnails around it grow under the pointer; resting on the right end slides them on into the next folders, and a click shows that photo](docs/images/filmstrip.webp) |
 | Search narrows the tiles as you type | A comic's tile flips through its pages |
 | ![Typing owl in the search box leaves only the owls, one letter at a time; typing sunset leaves the sunsets, and Esc brings every picture back](docs/images/search.webp) | ![The pointer rests on a comic's tile, which shows its pages one after another, and then on the next comic's](docs/images/book-flip.webp) |
-| Colors and a menu on sidebar folders | |
-| ![A right-click on a sidebar folder opens its menu. Color shows the colors beside it, and the folder takes the one picked. Then the library folder closes and opens with the arrow left of its icon](docs/images/folders.webp) | |
+| Colors and a menu on sidebar folders | Panes filled from what you opened last |
+| ![A right-click on a sidebar folder opens its menu. Color shows the colors beside it, and the folder takes the one picked. Then the library folder closes and opens with the arrow left of its icon](docs/images/folders.webp) | ![An empty pane shows fans of the folders opened last. A click opens the sea folder there, and the row goes on to the next empty pane. A comic flips through its pages and opens. The row then slides on to a folder of flowers, which fills the last pane](docs/images/recent-row.webp) |
 
 | | |
 |:--|:--|
