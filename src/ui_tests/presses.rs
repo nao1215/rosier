@@ -174,7 +174,9 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     for (from, to) in [("tests/fixtures/tracks.mkv", "a.mkv"), ("tests/fixtures/clip.webm", "b.webm")] {
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join(from), films.join(to)).unwrap();
     }
-    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    // As the library has it: macOS and Windows write temporary paths another way.
+    let src = h.read(|r| r.lib.sources[0].path.clone());
     let open = |h: &mut Harness, name: &str| {
         let i = h.wait_for(|r| r.lib.find(&src.join(name))).expect("in the library");
         h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -370,6 +372,10 @@ fn the_layouts_leave_the_keys_alone(cx: &mut TestAppContext) {
         cx.notify();
     });
     let zoom = h.read(|r| r.panes[0].zoom);
+    let i = h.read(|r| r.panes[0].current()).unwrap();
+    h.update(|r, cx| r.set_rating(i, 3, cx));
+    h.keys("ctrl-0");
+    assert_eq!(h.read(|r| (r.lib.rating(i), r.panes[0].zoom)), (3, zoom), "only 0 itself");
     h.keys("0");
     assert_ne!(h.read(|r| r.panes[0].zoom), zoom, "0 is in the menu");
 }

@@ -272,7 +272,7 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
                 continue;
             }
         }
-        let image = if heavy && reads_whole(&job.entry) && thumb::tiff_rows(&job.entry).is_none() {
+        let image = if heavy && reads_whole(&job.entry) && thumb::tiff_rows(&job.entry, job.side).is_none() {
             make_heavy(job.entry.size, || thumb::make_kept(&job.entry, job.side, job.keep).ok())
         } else {
             thumb::make_kept(&job.entry, job.side, job.keep).ok()
