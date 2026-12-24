@@ -151,6 +151,11 @@ jobs:
       - name: Run clippy
         run: cargo clippy --locked --all-features --all-targets -- -D warnings
 
+      # It takes in some of rosier's source files one by one, so a new module
+      # they use can break it. ClusterFuzzLite builds it once a week only.
+      - name: Check that the fuzz crate builds
+        run: cargo check --locked --manifest-path fuzz/Cargo.toml --lib
+
   fmt:
     needs: changes
     if: needs.changes.outputs.code == 'true'

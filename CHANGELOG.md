@@ -14,10 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Going back through pictures or the pages of a book is as quick as going on, from the second step (#315). rosier now decodes the next one ahead in the direction you last went. It used to decode only the one after.
 - Dates taken and thumbnails of TIFF and camera RAW files read much less of each file (#310). The date takes at most a few hundred KB. A thumbnail takes about a tenth of a CR2, NEF, NRW, ARW, RW2, RAF, PEF or SRW file. CR3, ORF and most DNG files are still read whole for it.
+- The program is about 11% smaller on Linux. It leaves out an AVIF encoder it never used.
 
 ### Fixed
 
-- Olympus ORF and Panasonic RW2 files have a date taken. New files get it when they are added.
+- Pages no longer go missing from a ZIP comic whose file names are in Shift JIS, GBK or another old East Asian encoding. Names with characters such as 十, 表 or ソ were taken for folders, and the rest showed as garbled text.
+- Canon CR3, Fujifilm RAF, Olympus ORF and Panasonic RW2 files show the camera, exposure and date in the info panel, and sort by date taken. Files already in the library are read again once.
+- A picture you left before its sharper version was ready is sharp when you come back to it. It used to stay blurred until you zoomed in.
+- Thumbnails of a folder added in private mode are no longer written to disk when you look at it after leaving the mode.
+- A picture you have zoomed into is not decoded at full size again each time another file is added to its folder.
 
 ## [0.18.0] - 2026-12-23
 
