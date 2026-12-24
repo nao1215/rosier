@@ -1416,7 +1416,9 @@ impl Rosier {
         if self.panes[ix].info.as_ref().is_some_and(|(at, _)| *at == i) {
             return;
         }
-        let Some(e) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image) else { return };
+        // A book is asked again only for an open panel: it was as it opened.
+        let wanted = |kind| kind == Kind::Image || kind == Kind::Book && self.show_info;
+        let Some(e) = self.lib.entries.get(i).filter(|e| wanted(e.kind)) else { return };
         let read_from = e.clone();
         let generation = self.panes[ix].generation;
         let path = e.path.clone();
@@ -1424,6 +1426,10 @@ impl Rosier {
             let info = cx
                 .background_executor()
                 .spawn(async move {
+                    if crate::media::kind_of(&path) == Some(Kind::Book) {
+                        let comic = crate::book::comic_info(&path, None);
+                        return crate::camera::Info { comic, ..Default::default() };
+                    }
                     let mut info = crate::camera::info(&path);
                     info.generation = crate::ai_meta::read(&path);
                     info

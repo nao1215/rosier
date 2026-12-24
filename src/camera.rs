@@ -48,6 +48,8 @@ pub struct Info {
     pub taken: Option<String>,
     /// The prompt an AI image generator wrote into the file.
     pub generation: Option<crate::ai_meta::Generation>,
+    /// What a comic archive says about itself.
+    pub comic: Option<crate::comic_info::ComicInfo>,
 }
 
 /// Reads the panel's lines from the picture at `path`; empty when it has
@@ -86,6 +88,7 @@ fn info_inner(path: &Path) -> Info {
         taken: capture_datetime(&exif)
             .map(|d| format!("{:04}-{:02}-{:02} {:02}:{:02}", d.year, d.month, d.day, d.hour, d.minute)),
         generation: None,
+        comic: None,
     }
 }
 

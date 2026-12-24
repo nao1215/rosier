@@ -9,7 +9,7 @@ use gpui::{
 
 use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::pane;
 use crate::ui::{DrawnAs as _, FloatsOver as _, button, icon, primary_button};
 use crate::{grid, theme};
@@ -17,6 +17,40 @@ use crate::{grid, theme};
 /// How many times larger one step of a pinch makes things.
 pub(crate) fn pinch_factor(delta: f32) -> f32 {
     (1.0 + delta).clamp(0.5, 2.0)
+}
+
+/// The lines of the info panel under this one's `label`.
+fn info_line(label: SharedString, value: String) -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_0p5()
+        .child(div().text_xs().text_color(gpui::rgba(0xffffff90)).child(label))
+        .child(div().text_sm().text_color(gpui::white()).child(value))
+}
+
+/// The most lines of a comic's summary the info panel shows.
+const SUMMARY_LINES: usize = 3;
+
+/// What a comic says about itself, for the info panel: the lines it has.
+fn comic_rows(comic: crate::comic_info::ComicInfo) -> Vec<gpui::Div> {
+    let series = comic.series.map(|series| match (comic.number, comic.volume) {
+        (Some(number), _) => tf("info.series.number", &[("series", series), ("number", number)]),
+        (None, Some(volume)) => tf("info.series.volume", &[("series", series), ("volume", volume)]),
+        (None, None) => series,
+    });
+    [
+        ("info.series", series, None),
+        ("info.title", comic.title, None),
+        ("info.by", comic.by, None),
+        ("info.summary", comic.summary, Some(SUMMARY_LINES)),
+    ]
+    .into_iter()
+    .filter_map(|(label, value, lines)| {
+        let line = info_line(t(label).into(), value?);
+        Some(line.when_some(lines, |d, lines| d.line_clamp(lines)))
+    })
+    .collect()
 }
 
 impl Rosier {
@@ -171,14 +205,6 @@ impl Rosier {
             (t("info.exposure"), exif.exposure),
             (t("info.taken"), exif.taken),
         ];
-        let line = |label: SharedString, value: String| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .child(div().text_xs().text_color(gpui::rgba(0xffffff90)).child(label))
-                .child(div().text_sm().text_color(gpui::white()).child(value))
-        };
         // Panes along the top keep clear of the top bar.
         let top = if pane.rect.1 == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
         Some(
@@ -220,7 +246,8 @@ impl Rosier {
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(place))
                 .children(folder.map(|f| div().text_xs().text_color(gpui::rgba(0xffffff90)).child(f)))
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
-                .children(rows.into_iter().filter_map(|(label, v)| v.map(|v| line(label.into(), v))))
+                .children(rows.into_iter().filter_map(|(label, v)| v.map(|v| info_line(label.into(), v))))
+                .children(exif.comic.into_iter().flat_map(comic_rows))
                 .children(self.histogram_rows(ix, cx))
                 .children(exif.generation.map(|g| self.generation_rows(ix, g, cx)))
                 .into_any_element(),
@@ -248,7 +275,7 @@ impl Rosier {
         let percent = |share: f32| {
             if share > 0.0 && share < 0.001 { "<0.1%".to_string() } else { format!("{:.1}%", share * 100.0) }
         };
-        let clipped = crate::i18n::tf("info.clipped", &[("high", percent(h.highlights)), ("low", percent(h.shadows))]);
+        let clipped = tf("info.clipped", &[("high", percent(h.highlights)), ("low", percent(h.shadows))]);
         let on = self.show_clipping;
         let chart = gpui::canvas(
             |_, _, _| {},

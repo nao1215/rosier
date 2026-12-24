@@ -37,6 +37,7 @@ title: What rosier does
 | Pages | JPEG, PNG, GIF, WebP, BMP, TIFF (.tif) |
 
 - Read one page, two side by side, or one long column. Pages go right to left or left to right.
+- A comic with a ComicInfo.xml opens in the direction it says. The info panel shows its series, title, authors and summary.
 - Pick a page in the filmstrip to go straight to it.
 - Hold the right mouse button or X to magnify small lettering. This works on photos too.
 - Rest the pointer on a book's tile to flip through its pages.

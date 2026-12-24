@@ -243,6 +243,9 @@ pub struct Pane {
     /// The book's own pages and which are wide, as read; `book` holds them
     /// with wide pages cut in two when "Split wide pages" is on.
     pub book_orig: Option<BookPages>,
+    /// Whether the book on screen says it is read right to left. A layout the
+    /// user chose for it comes first.
+    pub says_rtl: Option<bool>,
     /// For each page of `book`, its number among the book's own pages;
     /// empty when they are the same. Bookmarks, the page reading stopped at
     /// and pages set alone are kept in the book's own numbers.
@@ -481,6 +484,7 @@ impl Pane {
             book: None,
             wide: Arc::default(),
             book_orig: None,
+            says_rtl: None,
             page_orig: Arc::default(),
             page: 0,
             back_at: None,
@@ -595,6 +599,7 @@ impl Pane {
         self.motion = None;
         self.book = None;
         self.book_orig = None;
+        self.says_rtl = None;
         self.wide = Arc::default();
         self.page_orig = Arc::default();
         self.shown = None;
