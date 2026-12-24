@@ -1,5 +1,6 @@
-# A comic with two AVIF pages and a JPEG XL one: Left goes on from the cover
-# to pages 2 and 3, one of each format, side by side.
+# A comic of AVIF pages: Left goes on from the cover to pages 2 and 3, side by
+# side. JPEG XL pages are left to the unit tests, because Homebrew's FFmpeg,
+# which the macOS runs use, reads none.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
