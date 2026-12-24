@@ -163,11 +163,7 @@ impl Rosier {
         if let Some(empty) = self.panes.iter().position(|p| p.source.is_none()) {
             self.set_focus(empty);
         }
-        self.count_slides_anew();
-        self.screen = Screen::Split;
-        self.load_waiting_panes(cx);
-        self.resume_videos();
-        cx.notify();
+        self.show_panes(cx);
     }
 
     /// Goes up to `n` panes. Each pane goes to its own place (the one looked

@@ -168,8 +168,7 @@ impl Rosier {
         for (e, d) in batch {
             // Replaced while it was read (a copy heard of half written):
             // the answer is for the old file. The new one is read in turn.
-            let now = self.lib.find_id(e.id).map(|i| &self.lib.entries[i]);
-            if !now.is_some_and(|now| now.path == e.path && now.same_version(&e)) {
+            if self.lib.unchanged_with_id(&e).is_none() {
                 log::info!("lengths: {} changed while read, answer {d:?} left out", e.path.display());
                 continue;
             }
@@ -220,12 +219,7 @@ impl Rosier {
                         // Read from the file as it was: a scan that found it
                         // edited since has the date read again.
                         for (e, at) in read {
-                            if this
-                                .lib
-                                .find(&e.path)
-                                .and_then(|i| this.lib.entries.get(i))
-                                .is_some_and(|now| now.same_version(&e))
-                            {
+                            if this.lib.unchanged_with_id(&e).is_some() {
                                 this.lib.taken.insert(e.id, at);
                             }
                         }
@@ -320,14 +314,7 @@ impl Rosier {
                     .update(cx, |this, cx| {
                         let mut moved = false;
                         for (e, wh) in read {
-                            // By id, and still at the same path. SQLite can
-                            // give a removed file's id to a file added since.
-                            let Some(i) = this.lib.find_id(e.id).filter(|&i| this.lib.entries[i].path == e.path) else {
-                                continue;
-                            };
-                            if !this.lib.entries.get(i).is_some_and(|now| now.same_version(&e)) {
-                                continue;
-                            }
+                            let Some(i) = this.lib.unchanged_with_id(&e) else { continue };
                             let before = this.lib.shape(i);
                             // A thumbnail may have told it meanwhile.
                             this.lib
@@ -411,12 +398,7 @@ impl Rosier {
                 for (e, n) in counted {
                     // Counted in the file as it was: a scan that found it
                     // edited since has it counted again.
-                    let same = this
-                        .lib
-                        .find(&e.path)
-                        .and_then(|i| this.lib.entries.get(i))
-                        .is_some_and(|now| now.same_version(&e));
-                    if !same {
+                    if this.lib.unchanged_with_id(&e).is_none() {
                         continue;
                     }
                     match n {

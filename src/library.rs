@@ -857,6 +857,12 @@ impl Library {
         self.find(&e.path).filter(|&i| self.entries[i].same_version(e))
     }
 
+    /// As `unchanged`, for what is kept by id: the file still has the one it
+    /// had. SQLite can give a removed file's id to a file added since.
+    pub fn unchanged_with_id(&self, e: &Entry) -> Option<usize> {
+        self.unchanged(e).filter(|&i| self.entries[i].id == e.id)
+    }
+
     /// Where file `i` of `old`, the list before this one, is now. By its id,
     /// in one step. The path is compared too, as an id can go to another
     /// file, and is searched for when it does not match. A file renamed in

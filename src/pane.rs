@@ -687,6 +687,17 @@ impl Pane {
         gone
     }
 
+    /// Puts page (or, in a folder, file) `top` at the top of the column,
+    /// scrolled `offset` into it.
+    pub fn put_at_top(&mut self, top: usize, offset: f32) {
+        if self.book.is_some() {
+            self.page = top;
+        } else {
+            self.pos = top;
+        }
+        self.scroll = offset;
+    }
+
     pub fn current(&self) -> Option<usize> {
         self.items.get(self.pos).copied()
     }

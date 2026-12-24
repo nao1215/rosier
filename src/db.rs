@@ -1134,13 +1134,20 @@ pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
         }
         forget_source(conn, path)?;
         for table in ["turn", "bookmark", "book_layout", "book_shift"] {
-            conn.execute(
-                &format!("DELETE FROM {table} WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2"),
-                params![path_blob(path), path_blob(&path.join(""))],
-            )?;
+            delete_in(conn, table, path)?;
         }
         Ok(())
     })
+}
+
+/// Deletes what `table` keeps for the folder at `path` and for all in it,
+/// whose paths go on after its own and a separator.
+fn delete_in(conn: &Connection, table: &'static str, path: &Path) -> Result<()> {
+    conn.execute(
+        &format!("DELETE FROM {table} WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2"),
+        params![path_blob(path), path_blob(&path.join(""))],
+    )?;
+    Ok(())
 }
 
 /// Runs `f` so that its changes are all saved, or none when it fails. A
@@ -1164,23 +1171,11 @@ pub fn remove_source_at(conn: &Connection, path: &Path) -> Result<()> {
 fn forget_source(conn: &Connection, path: &Path) -> Result<()> {
     all_or_nothing(conn, || {
         if conn.execute("DELETE FROM source WHERE path = ?1", [path_blob(path)])? > 0 {
-            // The folders in it: their paths go on after its own and a separator.
-            let inside = path.join("");
-            conn.execute(
-                "DELETE FROM folder_color WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
-                params![path_blob(path), path_blob(&inside)],
-            )?;
-            // What was opened in it.
-            conn.execute(
-                "DELETE FROM recent WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
-                params![path_blob(path), path_blob(&inside)],
-            )?;
+            delete_in(conn, "folder_color", path)?;
+            delete_in(conn, "recent", path)?;
             // Its hidden folders too. The sidebar lists them, and adding the
             // folder again would find them still hidden.
-            conn.execute(
-                "DELETE FROM excluded WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
-                params![path_blob(path), path_blob(&inside)],
-            )?;
+            delete_in(conn, "excluded", path)?;
         }
         Ok(())
     })

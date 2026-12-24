@@ -120,13 +120,7 @@ impl Rosier {
             |r| self.row_height(ix, rows[r], pw * to),
         );
         let top = rows.get(pos.top).copied().unwrap_or(0);
-        let p = &mut self.panes[ix];
-        if p.book.is_some() {
-            p.page = top;
-        } else {
-            p.pos = top;
-        }
-        p.scroll = pos.offset;
+        self.panes[ix].put_at_top(top, pos.offset);
         self.fill_strip(ix, cx);
         cx.notify();
     }
@@ -216,13 +210,8 @@ impl Rosier {
         let (pos, stopped) = crate::strip::scroll(pos, dy, rows.len(), h, |r| self.row_height(ix, rows[r], pw));
         let top = rows.get(pos.top).copied().unwrap_or(0);
         let before = self.panes[ix].current();
+        self.panes[ix].put_at_top(top, pos.offset);
         let p = &mut self.panes[ix];
-        if p.book.is_some() {
-            p.page = top;
-        } else {
-            p.pos = top;
-        }
-        p.scroll = pos.offset;
         // Another picture at the top is one the user went to now: kept out
         // of the record if that was in private mode (see `load_current`).
         if p.current() != before {

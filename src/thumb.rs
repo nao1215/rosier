@@ -182,7 +182,7 @@ fn cache_path_turned(e: &Entry, side: u32, q: u8) -> PathBuf {
     // Pictures libmpv decodes (AVIF, HEIC, JPEG XL) are tone-mapped when
     // HDR now: their thumbnails made before that, blown out, are made again
     // once under a new name.
-    if e.kind == Kind::Image && e.decoded_by_mpv() {
+    if e.decoded_by_mpv() {
         h = fnv1a(b"tone-mapped", h);
     }
     // And those whose color profile was left out before (see `mpv::grab`),
