@@ -173,7 +173,18 @@ fn migrate(conn: &Connection) -> Result<()> {
     // a crash, at the next start.
     add_column(conn, "source", "private")?;
     // Books read to their end.
-    add_column(conn, "watch", "finished")
+    add_column(conn, "watch", "finished")?;
+    // These say when they were taken, which rosier could not read up to
+    // 0.18.0: those noted as without a date are looked at once more.
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < 1 {
+        conn.execute_batch(
+            "DELETE FROM taken WHERE at = 0 AND item_id IN (SELECT id FROM item
+                WHERE lower(substr(CAST(path AS TEXT), -4)) IN ('.cr3', '.raf', '.orf', '.rw2'));
+             PRAGMA user_version = 1;",
+        )?;
+    }
+    Ok(())
 }
 
 /// Adds the integer `column`, 0 in every row, to a `table` made without it.
@@ -2218,6 +2229,38 @@ mod tests {
         let mut names: Vec<_> = recent(&c).unwrap().into_iter().map(|(p, _)| p).collect();
         names.sort();
         assert_eq!(names, [src.path.join("Trip"), src.path.join("Vol.cbz")]);
+    }
+
+    /// RAW files whose date rosier could not read are looked at again, once.
+    #[test]
+    fn dates_that_could_not_be_read_are_read_again() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        for file in ["a.CR3", "b.raf", "c.nef", "d.orf"] {
+            std::fs::write(folder.join(file), b"x").unwrap();
+        }
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let undated = |c: &Connection| {
+            for e in present_items(c).unwrap() {
+                set_taken(c, e.id, if e.path.ends_with("d.orf") { 5 } else { 0 }).unwrap();
+            }
+        };
+        let dated = |c: &Connection| {
+            let taken = taken(c).unwrap();
+            let items = present_items(c).unwrap().into_iter().filter(|e| taken.contains_key(&e.id));
+            let mut names: Vec<_> = items.map(|e| e.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        };
+        undated(&c);
+        c.execute_batch("PRAGMA user_version = 0").unwrap();
+        let c = open(&d.0.join("t.db")).unwrap();
+        assert_eq!(dated(&c), ["c.nef", "d.orf"]);
+        undated(&c);
+        assert_eq!(dated(&open(&d.0.join("t.db")).unwrap()).len(), 4, "once");
     }
 
     /// Only the last opened are kept, and an older time does not take a
