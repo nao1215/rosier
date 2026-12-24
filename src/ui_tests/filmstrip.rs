@@ -1,0 +1,132 @@
+//! The filmstrip along the bottom.
+
+use super::*;
+
+/// The filmstrip faded out takes no click. The second click of a double
+/// click on a tile landed on it, and another picture opened.
+#[gpui::test]
+fn a_hidden_filmstrip_takes_no_click(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    assert!(!h.read(|r| r.controls_visible(0)));
+    let pos = h.read(|r| r.panes[0].pos);
+    let at = over_the_strip(&mut h);
+    press(&mut h, at, 1);
+    assert_eq!(h.read(|r| r.panes[0].pos), pos);
+}
+
+/// A picture dragged down onto the filmstrip keeps following the pointer,
+/// and letting go over the strip ends the drag: the strip, over the pane,
+/// keeps the pointer from the pane's own listeners.
+#[gpui::test]
+fn a_pan_drag_follows_the_pointer_over_the_filmstrip(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    h.update(|r, cx| {
+        r.panes[0].zoom = 4.0;
+        cx.notify();
+    });
+    h.settle();
+    let (x, top) = (x0 + w / 2.0, y0 + ph / 3.0);
+    // Controls up first, so the strip is there to go over.
+    h.cx.simulate_mouse_move(point(px(x), px(top)), None, Modifiers::none());
+    h.settle();
+    h.cx.simulate_mouse_down(point(px(x), px(top)), gpui::MouseButton::Left, Modifiers::none());
+    let bottom = y0 + ph - 108.0;
+    h.cx.simulate_mouse_move(point(px(x), px(bottom)), Some(gpui::MouseButton::Left), Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.strip_x.is_some()), "the pointer is over the strip");
+    let pan = h.read(|r| r.panes[0].pan);
+    assert!((pan.1 - (bottom - top)).abs() < 0.5, "the picture came along: {pan:?}");
+    h.cx.simulate_mouse_up(point(px(x), px(bottom)), gpui::MouseButton::Left, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.panes[0].drag.is_none()), "let go over the strip");
+}
+
+/// The filmstrip over a picture: clicking a thumbnail shows that picture,
+/// and the strip follows it.
+#[gpui::test]
+fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let ((x0, y0, w, ph), pos, n) = h.read(|r| (r.panes[0].rect, r.panes[0].pos, r.panes[0].items.len()));
+    // Controls up, then onto the thumbnail two after the current one.
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
+    h.settle();
+    let slots = crate::ui_filmstrip::strip_slots(w, n);
+    let (centre, _, _) = crate::ui_filmstrip::strip_window(pos, n, slots, 0.0);
+    let k = pos + 2;
+    // A thumbnail at rest: centred on its slot, its middle 108 px above the
+    // pane's bottom (bar 16 + 48 + 10, strip padding 6, half of 56).
+    let at = point(px(x0 + w / 2.0 + (k as f32 - centre) * 62.0), px(y0 + ph - 108.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.strip_x.is_some()), "the pointer is over the strip");
+    h.cx.simulate_click(at, Modifiers::none());
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].pos), k);
+    assert_eq!(h.read(|r| r.panes[0].current()), h.read(|r| Some(r.panes[0].items[k])));
+    // A click is not a step of the slideshow: no fade.
+    assert!(h.read(|r| r.panes[0].fade_from.is_none()));
+}
+
+/// A strip that stops being drawn under the pointer (the folder down to one
+/// picture here) lets go of it: it does not slide on, and the controls can
+/// hide.
+#[gpui::test]
+fn the_filmstrip_lets_go_of_the_pointer_when_it_goes(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
+    h.settle();
+    // On the strip's very right end.
+    let slots = h.read(|r| crate::ui_filmstrip::strip_slots(w, r.panes[0].items.len()));
+    let glass_w = slots as f32 * 62.0 - 6.0 + 20.0;
+    let at = point(px(x0 + f32::midpoint(w, glass_w) - 10.0), px(y0 + ph - 108.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| (r.strip_x.is_some(), r.strip_edge.0)), (true, 1), "resting on the end");
+    h.update(|r, cx| {
+        r.panes[0].items.truncate(1);
+        r.panes[0].pos = 0;
+        cx.notify();
+    });
+    h.settle();
+    assert_eq!(h.read(|r| (r.strip_x, r.strip_edge.0)), (None, 0));
+}
+
+/// Sliding the filmstrip far keeps only the strip's own thumbnails marked
+/// as on screen: the ones slid past may be let go again.
+#[gpui::test]
+fn the_filmstrip_keeps_only_its_own_thumbnails_on_screen(cx: &mut TestAppContext) {
+    // A folder far longer than the strip.
+    let dir = TempDir::new("app");
+    let src = dir.0.join("Pictures");
+    for i in 0..60u8 {
+        picture(&src.join(format!("long/p_{i:02}.jpg")), 32, 24, i.wrapping_mul(4));
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.wait_for(|r| (r.lib.entries.len() >= 60).then_some(()));
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let n = h.read(|r| r.panes[0].items.len());
+    // Every position in turn, as sliding the strip would show them.
+    for pos in 0..n {
+        h.update(|r, cx| {
+            let p = r.panes[0].pos;
+            r.strip_shift = (0, p, pos as f32 - p as f32);
+            cx.notify();
+        });
+        h.settle();
+    }
+    let (visible, wanted) = h.read(|r| (r.thumbs.visible.len(), r.thumbs.wanted.len()));
+    assert!(n >= 60);
+    assert!(visible <= 17, "{visible} thumbnails held as on screen");
+    assert!(wanted <= 17, "{wanted} thumbnails asked for");
+}
