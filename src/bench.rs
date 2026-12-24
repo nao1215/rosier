@@ -235,6 +235,7 @@ fn cpu_seconds() -> f64 {
     // SAFETY: getrusage only fills `ru`.
     let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, &raw mut ru) };
     assert_eq!(rc, 0, "getrusage: {}", std::io::Error::last_os_error());
+    #[allow(clippy::cast_lossless, reason = "microseconds are 32 bits wide on macOS only")]
     let secs = |t: &libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
     secs(&ru.ru_utime) + secs(&ru.ru_stime)
 }

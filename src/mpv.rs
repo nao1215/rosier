@@ -241,7 +241,7 @@ const LOCAL_ONLY: &str = "protocol_whitelist=%16%file,crypto,data";
 
 /// How many tracks there are, and the ids of the audio and subtitles that play
 /// (see `Player::track_state`).
-pub type TrackState = (i64, Option<i64>, Option<i64>);
+pub type TrackState = (i64, [Option<i64>; 4]);
 
 /// One mpv player that renders into memory.
 pub struct Player {
@@ -428,10 +428,14 @@ impl Player {
         (0..n).filter_map(|i| self.get_f64(&format!("chapter-list/{i}/time"))).collect()
     }
 
-    /// What `tracks` depends on, cheap to ask for. It is how many there are,
-    /// and the audio and subtitles that play.
+    /// What `tracks` depends on, cheap to ask for: how many tracks there are,
+    /// and the audio and subtitles picked and playing.
+    ///
+    /// A track picked plays a moment later. Until then `tracks` still marks the
+    /// one before as selected.
     pub fn track_state(&self) -> TrackState {
-        (self.get_i64("track-list/count").unwrap_or(0), self.get_i64("aid"), self.get_i64("sid"))
+        let ids = ["aid", "sid", "current-tracks/audio/id", "current-tracks/sub/id"];
+        (self.get_i64("track-list/count").unwrap_or(0), ids.map(|name| self.get_i64(name)))
     }
 
     /// The file's audio and subtitle tracks, in mpv's order.

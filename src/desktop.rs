@@ -408,7 +408,7 @@ mod imp {
     }
 
     fn write_shortcut_at(lnk: PathBuf, exe: &std::path::Path) -> anyhow::Result<PathBuf> {
-        let dir = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
+        let dir = exe.parent().map_or_default(|p| p.display().to_string());
         // WScript.Shell makes .lnk files without any extra dependency. The
         // icon comes from the exe's own resources.
         let script = format!(

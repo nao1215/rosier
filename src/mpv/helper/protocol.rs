@@ -119,7 +119,7 @@ fn path_bytes(path: &std::path::Path) -> Vec<u8> {
 fn path_from(bytes: Vec<u8>) -> Result<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     ensure!(bytes.len().is_multiple_of(2), "invalid decoder path");
-    let wide: Vec<_> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+    let wide: Vec<_> = bytes.as_chunks().0.iter().map(|&b| u16::from_le_bytes(b)).collect();
     Ok(OsString::from_wide(&wide).into())
 }
 

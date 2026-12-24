@@ -969,6 +969,7 @@ pub(crate) mod tests {
     }
 
     /// The one-page book `name` in `d`, opened now, as the cache holds it.
+    #[cfg(unix)]
     fn opened_now(d: &Path, name: &str) -> (std::path::PathBuf, Vec<Opened>) {
         let book = d.join(name);
         zip_of(&book, &[("01.pgm", b"P5\n1 1\n255\n\x80")]);
