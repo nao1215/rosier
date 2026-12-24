@@ -184,6 +184,9 @@ impl Render for PipView {
             }))
         });
         let bar = crate::ui::glass(20.0)
+            .id("pip-bar")
+            // Two quick clicks beside a button closed the window.
+            .on_click(|_, _, cx| cx.stop_propagation())
             .absolute()
             .bottom(px(8.0))
             .left(px(8.0))

@@ -9,7 +9,7 @@ use crate::i18n::{t, tf};
 use crate::mpv::{Track, TrackKind};
 use crate::pane;
 use crate::theme;
-use crate::ui::icon;
+use crate::ui::{DrawnAs as _, icon};
 use crate::ui_controls::PILL_H;
 
 impl Rosier {
@@ -42,7 +42,7 @@ impl Rosier {
         w: f32,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let d = crate::ui::menu_surface().id((menu.id(), ix)).occlude().absolute();
+        let d = crate::ui::menu_surface().id((menu.id(), ix)).floats_as(|| menu.id().into()).occlude().absolute();
         // Opened from the top bar: hangs below it; from the player bar: above.
         let d = if menu.below_top_bar() {
             d.top(px(52.0)).right(px(0.0))

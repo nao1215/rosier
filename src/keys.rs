@@ -144,7 +144,12 @@ impl Rosier {
             return;
         }
         if key == "f11"
-            || (key == "escape" && window.is_fullscreen() && !self.show_help && !self.show_sponsor && !self.menu_open())
+            || (key == "escape"
+                && window.is_fullscreen()
+                && !self.show_help
+                && !self.show_sponsor
+                && !self.menu_open()
+                && !self.layout_open)
         {
             // A menu may have no place in the other layout.
             self.close_menus();
@@ -181,7 +186,9 @@ impl Rosier {
             self.folder_menu_key(key, cx);
             return;
         }
-        if self.menu_open() {
+        // The fit menu shows the key of one of its rows.
+        let of_menu = key == "0" && self.pane_menu.is_some_and(|(_, menu)| menu == crate::app::PaneMenu::Fit);
+        if self.menu_open() && !of_menu {
             return;
         }
         // Tab gives the keys to the sidebar. There the arrows, Home, End and

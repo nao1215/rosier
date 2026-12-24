@@ -18,12 +18,30 @@ pub fn icon(i: Icon, size: f32, color: impl Into<gpui::Hsla>) -> Svg {
 /// with `drawn_bounds`. Outside tests it does nothing.
 pub trait DrawnAs: ParentElement + Styled + Sized {
     fn drawn_as(self, name: impl FnOnce() -> String) -> Self;
+    /// `drawn_as` for what floats over something else, placed `absolute`.
+    /// The UI tests press every one of them and look at what is under it.
+    fn floats_as(self, name: impl FnOnce() -> String) -> Self;
 }
 
 #[cfg(test)]
 thread_local! {
     static DRAWN: std::cell::RefCell<std::collections::HashMap<String, gpui::Bounds<gpui::Pixels>>> =
         Default::default();
+    static FLOATING: std::cell::RefCell<std::collections::BTreeMap<String, gpui::Bounds<gpui::Pixels>>> =
+        Default::default();
+}
+
+/// Forgets where everything was drawn, as a new frame starts.
+#[cfg(test)]
+pub fn forget_drawn() {
+    DRAWN.with_borrow_mut(|d| d.clear());
+    FLOATING.with_borrow_mut(|d| d.clear());
+}
+
+/// What floats in the last frame, by name.
+#[cfg(test)]
+pub fn floating() -> Vec<(String, gpui::Bounds<gpui::Pixels>)> {
+    FLOATING.with_borrow(|d| d.iter().map(|(name, bounds)| (name.clone(), *bounds)).collect())
 }
 
 impl<E: ParentElement + Styled + Sized> DrawnAs for E {
@@ -41,9 +59,26 @@ impl<E: ParentElement + Styled + Sized> DrawnAs for E {
     fn drawn_as(self, _: impl FnOnce() -> String) -> Self {
         self
     }
+
+    #[cfg(test)]
+    fn floats_as(self, name: impl FnOnce() -> String) -> Self {
+        let name = name();
+        self.child(
+            gpui::canvas(move |bounds, _, _| FLOATING.with_borrow_mut(|d| d.insert(name, bounds)), |_, _, _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+        )
+    }
+
+    #[cfg(not(test))]
+    fn floats_as(self, _: impl FnOnce() -> String) -> Self {
+        self
+    }
 }
 
-/// Where the element named `name` with `drawn_as` was last drawn.
+/// Where the last frame drew the element named `name` with `drawn_as`.
 #[cfg(test)]
 pub fn drawn_bounds(name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
     DRAWN.with_borrow(|d| d.get(name).copied())
@@ -108,13 +143,25 @@ pub fn glass_sheen(radius: f32) -> Div {
     ))
 }
 
-/// A `glass` bar that floats over the panes. A press, the wheel or a pinch on
-/// it stays on it, where it went on to the pane under the bar and gave that
-/// pane the focus. It is not occluded, as the pane and the top of the window
-/// keep their hover, which keeps the bar up.
+/// What floats over a pane and leaves it its hover, which keeps the bars up,
+/// so it cannot `occlude`.
+pub trait FloatsOver: InteractiveElement + Sized {
+    /// A press on it stays on it. It went on to the pane under it, which took
+    /// the focus, panned, or with the right button opened the magnifier. The
+    /// side buttons go on, as they step wherever the pointer is.
+    fn keeps_presses(self) -> Self {
+        self.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+    }
+}
+
+impl<E: InteractiveElement> FloatsOver for E {}
+
+/// A `glass` bar that floats over the panes. A press, the wheel or a pinch
+/// on it stays on it.
 pub fn floating_bar(radius: f32) -> Div {
     glass(radius)
-        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .keeps_presses()
         .on_scroll(|_, _, cx| cx.stop_propagation())
         .on_pinch(|_, _, cx| cx.stop_propagation())
         .child(glass_sheen(radius))

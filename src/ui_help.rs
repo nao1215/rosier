@@ -158,7 +158,7 @@ impl Rosier {
         self.show_help = !self.show_help;
         if self.show_help {
             self.help_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
-            self.folder_menu = None;
+            self.close_menus();
         }
         cx.notify();
     }

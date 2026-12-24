@@ -17,7 +17,7 @@ use crate::i18n::{t, tf};
 use crate::mpv::TrackKind;
 use crate::pane::MAX_VOLUME;
 use crate::theme;
-use crate::ui::icon;
+use crate::ui::{DrawnAs as _, FloatsOver as _, icon};
 use crate::ui_split::notches;
 
 pub(crate) const PILL_H: f32 = 48.0;
@@ -489,9 +489,11 @@ impl Rosier {
 
         let pill = crate::ui::media_glass(pane.glass.clone(), crate::ui::GlassShape::Pill)
             .id(("pill", ix))
-            // Clicks on the bar stay on it: two quick clicks on a button were
-            // a double click on the pane under it, which goes full screen.
-            .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            .floats_as(|| "pill".into())
+            .keeps_presses()
+            // The wheel on the seek bar seeks. A little beside it, it went to
+            // the next file.
+            .when(is_video, |d| d.on_scroll(|_, _, cx| cx.stop_propagation()))
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered {
@@ -686,10 +688,11 @@ impl Rosier {
         let right = live_right(self.panes[ix].rect.2, self.show_info)?;
         let chip = div()
             .id(("live", ix))
+            .floats_as(|| "live".into())
             .absolute()
             .top(px(top))
             .right(px(right))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .keeps_presses()
             .px_2()
             .py_1()
             .flex()
@@ -728,6 +731,7 @@ impl Rosier {
             .bg(gpui::rgba(0xffffffa0));
         crate::ui::menu_surface()
             .id(("vol-col", ix))
+            .floats_as(|| "volume".into())
             .occlude()
             .absolute()
             .left_0()

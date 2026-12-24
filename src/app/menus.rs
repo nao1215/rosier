@@ -53,7 +53,8 @@ impl Rosier {
         self.pane_menu == Some((ix, menu))
     }
 
-    /// Whether a menu is open: language, folder colors, layout or a pane's.
+    /// Whether a menu that has the keys is open: language, folder colors or a
+    /// pane's. The layouts open under the pointer in passing, and leave them.
     pub(crate) fn menu_open(&self) -> bool {
         // The speed and track menus show only over a video: left set after
         // the video ended (the next item a picture), they are not open.
@@ -61,12 +62,7 @@ impl Rosier {
             PaneMenu::Speed | PaneMenu::Tracks => self.panes.get(ix).is_some_and(|p| p.video.is_some()),
             _ => true,
         });
-        self.lang_menu
-            || self.folder_menu.is_some()
-            || self.recent_menu.is_some()
-            || self.layout_open
-            || self.top_more
-            || of_pane
+        self.lang_menu || self.folder_menu.is_some() || self.recent_menu.is_some() || self.top_more || of_pane
     }
 
     /// Closes the menus the screen, `width` wide, has no place for. Left
@@ -81,6 +77,7 @@ impl Rosier {
             self.lang_menu = false;
         } else {
             self.pane_menu = None;
+            self.layout_open = false;
         }
         if self.screen != Screen::Split || width >= crate::ui_split::NARROW_W {
             self.top_more = false;
@@ -89,7 +86,7 @@ impl Rosier {
 
     /// Closes every open menu. Returns whether one was open.
     pub(crate) fn close_menus(&mut self) -> bool {
-        let open = self.menu_open();
+        let open = self.menu_open() || self.layout_open;
         self.lang_menu = false;
         self.folder_menu = None;
         self.recent_menu = None;
@@ -122,6 +119,14 @@ impl Rosier {
     /// be on its own button (see `click_closed`).
     pub(crate) fn menu_closed_by(&mut self, ev: &gpui::MouseDownEvent, name: &'static str) {
         self.menu_closed_at = Some((ev.position, name));
+    }
+
+    /// The press that closes a menu of the library does only that. On a tile
+    /// it opened the file as well.
+    pub(crate) fn keep_from_tiles(&self, ev: &gpui::MouseDownEvent, cx: &mut Context<Self>) {
+        if ev.button == gpui::MouseButton::Left {
+            cx.stop_propagation();
+        }
     }
 
     /// Whether `ev`, a click on the button of the menu called `name`, is the

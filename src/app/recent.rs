@@ -237,15 +237,6 @@ impl Rosier {
             self.set_focus(next);
         }
     }
-
-    /// Whether a press is the second one of a double click that opened an
-    /// item of the row. It is not for what came up in the row's place.
-    pub(crate) fn after_recent(&mut self, clicks: usize) -> bool {
-        if clicks < 2 {
-            self.recent_clicked = None;
-        }
-        self.recent_clicked.is_some()
-    }
 }
 
 fn now_ms() -> i64 {
