@@ -27,7 +27,7 @@ mod split;
 pub(crate) mod tile_play;
 mod tiles;
 
-use marks::{plays_listed, still_dropped};
+use marks::{note_place, plays_listed};
 pub(crate) use menus::PaneMenu;
 pub(crate) use recent::{Fan, RecentRow};
 
@@ -179,6 +179,8 @@ pub(crate) enum Mark {
     Layout(PathBuf, Option<i64>),
     /// A folder or book opened, and when (None: taken off the list).
     Recent(PathBuf, Option<i64>),
+    /// The folders added in private mode, forgotten as rosier quits.
+    ForgetPrivate(Vec<PathBuf>),
 }
 
 pub struct Rosier {
@@ -906,18 +908,10 @@ impl Rosier {
                     changed |= !p.chapters.is_empty();
                 }
                 p.volume = vol;
-                let finished = p.video_finished(pos, dur);
-                // A just-started video reads 0 until it reaches its resume
-                // point; that must not wipe the point.
-                if pos > 0.5
-                    && !self.private
-                    && !p.opened_private
-                    && plays_listed
-                    && let Some(i) = p.current()
-                    && !still_dropped(&mut self.dropped_places, self.lib.entries.get(i).map(|e| e.id), pos)
-                    && let Some((id, w)) = self.lib.record(i, pos, dur, finished, now)
-                {
-                    self.watch_unsaved.insert(id, w);
+                if self.private {
+                    p.video_finished(pos, dur);
+                } else {
+                    self.watch_unsaved.extend(note_place(&mut self.lib, &mut self.dropped_places, p, (pos, dur), now));
                 }
             }
         }
@@ -1108,16 +1102,12 @@ impl Rosier {
     }
 
     /// Forgets the folders a drop added in private mode (see `dropped`).
-    /// Run as rosier quits.
+    /// Run as rosier quits, by the writer of the marks: a bookmark made just
+    /// before is kept by path, and saved after the folder went it stayed.
     fn forget_private_sources(&mut self) {
         let dirs = std::mem::take(&mut self.private_sources);
-        if dirs.is_empty() {
-            return;
-        }
-        if let Ok(conn) = db::open(&self.db_path) {
-            for d in &dirs {
-                let _ = db::forget_private_source(&conn, d);
-            }
+        if !dirs.is_empty() {
+            self.save(Mark::ForgetPrivate(dirs));
         }
     }
 

@@ -620,7 +620,7 @@ mod tests {
 
     #[test]
     fn an_old_library_an_older_viewer_has_open_is_not_copied() {
-        let root = std::env::temp_dir().join(format!("rosier-copy-lock-{}", std::process::id()));
+        let root = crate::test_dir::TempDir::new("copy-lock");
         let (old, new) = (root.join("old"), root.join("new"));
         std::fs::create_dir_all(&old).unwrap();
         crate::db::add_source(&crate::db::open(&old.join("rosier.db")).unwrap(), &root.join("Pictures")).unwrap();
@@ -637,7 +637,6 @@ mod tests {
         let first = viewer_lock(&new.join("rosier.db")).unwrap();
         copy_old_library(&olds, &new).unwrap();
         drop(first);
-        std::fs::remove_dir_all(&root).unwrap();
     }
     use crate::{Command as MainCommand, parse_args};
 
@@ -710,8 +709,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn dangling_database_symlink_keeps_the_same_lock_after_creation() {
-        let root = std::env::temp_dir().join(format!("rosier-dangling-lock-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_dir::TempDir::new("dangling-lock");
         let db = root.join("library.db");
         let alias = root.join("alias.db");
         std::os::unix::fs::symlink("library.db", &alias).unwrap();
@@ -721,13 +719,11 @@ mod tests {
         assert_eq!(exit_code(&database_lock(&db, false).unwrap_err()), 4);
         release(guard);
         assert!(!gui_running(&alias).unwrap());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn the_viewer_waits_for_a_writing_command_then_shares_the_lock() {
-        let root = std::env::temp_dir().join(format!("rosier-viewer-lock-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_dir::TempDir::new("viewer-lock");
         let db = root.join("library.db");
         let writer = database_lock(&db, false).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -745,12 +741,11 @@ mod tests {
         assert!(gui_running(&db).unwrap());
         assert_eq!(exit_code(&database_lock(&db, false).unwrap_err()), 4);
         drop(held);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn only_the_first_viewer_forgets_a_private_folder_left_behind() {
-        let root = std::env::temp_dir().join(format!("rosier-viewer-private-{}", std::process::id()));
+        let root = crate::test_dir::TempDir::new("viewer-private");
         let db = root.join("rosier.db");
         std::fs::create_dir_all(root.join("secret")).unwrap();
         let conn = crate::db::open(&db).unwrap();
@@ -774,7 +769,6 @@ mod tests {
         assert!(waiting.join().unwrap().is_some());
         assert!(crate::db::sources(&conn).unwrap().is_empty());
         drop(conn);
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

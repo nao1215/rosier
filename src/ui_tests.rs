@@ -10,6 +10,7 @@ use gpui::{Entity, ListOffset, Modifiers, TestAppContext, VisualTestContext, poi
 use crate::app::{PaneMenu, Rosier, Screen};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::mpv::TrackKind;
+use crate::test_dir::TempDir;
 
 mod aside;
 mod book_strip;
@@ -44,30 +45,6 @@ fn tiled_planar_tiff_finishes_and_other_images_still_open(cx: &mut TestAppContex
     h.update(|r, cx| r.open(1, cx));
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.panes[0].error.is_none()));
-}
-
-/// A temporary folder removed when dropped.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(tag: &str) -> Self {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let p = std::env::temp_dir().join(format!(
-            "rosier-ui-{tag}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).unwrap();
-        TempDir(p)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 
 /// Writes a small gradient picture; the extension picks the format.
@@ -7018,6 +6995,9 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     }
     go(&mut h, 0.5);
     assert!(!h.read(|r| r.lib.is_finished(i)), "half way");
+    let listed = h.read(|r| r.test_recomputed);
+    h.update(|r, _| assert!(!r.save_watch() && r.watch_unsaved.is_empty()));
+    assert_eq!(h.read(|r| r.test_recomputed), listed, "a place in it changes nothing in the list");
     go(&mut h, 0.98);
     assert!(h.read(|r| r.lib.is_finished(i)));
     h.update(|r, _| r.save_watch());
@@ -8911,6 +8891,27 @@ fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut Te
         r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, left)), cx);
         assert!(r.resize_anchor.is_none() && r.scroll_keep.is_some());
     });
+}
+
+/// A bookmark made just before quitting goes with the folder dropped in
+/// private mode: it is kept by path, and one saved after the folder was
+/// forgotten stayed.
+#[gpui::test]
+fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let secret = h._dir.0.join("secret");
+    std::fs::create_dir_all(&secret).unwrap();
+    crate::book::tests::zip_of(&secret.join("a.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    let book = secret.canonicalize().unwrap().join("a.cbz");
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
+    assert!(h.wait_for(|r| r.lib.find(&book).filter(|_| !r.indexing)).is_some());
+    h.keys("ctrl-shift-n");
+    h.update(|r, _| r.save(crate::app::Mark::Bookmarks(book.clone(), vec![(1, true)])));
+    let mut h = h.restart(cx);
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    assert!(crate::db::bookmarks(&conn).unwrap().is_empty());
+    assert!(crate::db::sources(&conn).unwrap().iter().all(|s| !book.starts_with(&s.path)));
 }
 
 /// "Add folder" in private mode, on a folder around the library's own. It is

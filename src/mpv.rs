@@ -1239,7 +1239,8 @@ mod tests {
         let original = std::fs::read(heif_fixture("clop_irot_imor.avif")).unwrap();
         let rot = original.windows(4).position(|w| w == b"irot").unwrap();
         let mir = original.windows(4).position(|w| w == b"imor").unwrap();
-        let path = std::env::temp_dir().join(format!("rosier-heif-transform-{}.avif", std::process::id()));
+        let temp = crate::test_dir::TempDir::new("heif-transform");
+        let path = temp.join("file.avif");
         let mut data = original;
         data[rot + 4] = 0;
         std::fs::write(&path, &data).unwrap();
@@ -1264,7 +1265,6 @@ mod tests {
                 }
             }
         }
-        std::fs::remove_file(&path).unwrap();
         let mut pixels = Vec::new();
         for y in 6..16usize {
             pixels.extend_from_slice(&base.pixels[(y * 12 + 4) * 4..(y * 12 + 12) * 4]);
@@ -1291,7 +1291,8 @@ mod tests {
         for name in ["p3-tagged.heic", "p3-untagged.heic", "p3-grid.heic"] {
             let path = fixtures.join(name);
             // The same without its profile: the red as stored.
-            let plain = std::env::temp_dir().join(format!("rosier-no-profile-{}-{name}", std::process::id()));
+            let temp = crate::test_dir::TempDir::new("no-profile");
+            let plain = temp.join(name);
             let mut data = std::fs::read(&path).unwrap();
             let at = data.windows(8).position(|w| w == b"colrprof").unwrap();
             data[at..at + 4].copy_from_slice(b"free");
@@ -1308,7 +1309,6 @@ mod tests {
             data[at + 8..at + 60].fill(0);
             std::fs::write(&plain, data).unwrap();
             stored("with a broken profile");
-            std::fs::remove_file(&plain).unwrap();
             let icc = crate::heif::read(&path).unwrap().profile(&Default::default()).unwrap().to_vec();
             // The red it was made with, by the profile alone.
             let mut want = Bgra { width: 1, height: 1, pixels: vec![30, 30, 200, 255] };
@@ -1334,7 +1334,8 @@ mod tests {
         assert_eq!(full, (1024, 770));
         let original = std::fs::read(path).unwrap();
         let dimg = original.windows(4).position(|w| w == b"dimg").unwrap();
-        let path = std::env::temp_dir().join(format!("rosier-heif-grid-{}.avif", std::process::id()));
+        let temp = crate::test_dir::TempDir::new("heif-grid");
+        let path = temp.join("file.avif");
         for order in [[4usize, 3, 2, 1, 0], [0, 1, 2, 3, 3]] {
             let mut data = original.clone();
             let mut pixels = Vec::new();
@@ -1359,7 +1360,6 @@ mod tests {
                 &Bgra { width: 1024, height: 750, pixels: interior(&pixels) },
             );
         }
-        std::fs::remove_file(path).unwrap();
         let (_, full) = grab(&heif_fixture("color_grid_alpha_grid_tile_shared_in_dimg.avif"), "0", 1920, true).unwrap();
         assert_eq!(full, (80, 80));
     }
@@ -1397,7 +1397,8 @@ mod tests {
         });
         files.sort();
         assert!(files.len() > 5, "{files:?}");
-        let bad = std::env::temp_dir().join(format!("rosier-kept-{}.avif", std::process::id()));
+        let temp = crate::test_dir::TempDir::new("kept");
+        let bad = temp.join("file.avif");
         std::fs::write(&bad, b"no picture").unwrap();
         let mut kept = Kept::default();
         let mut reused = 0;
@@ -1422,7 +1423,6 @@ mod tests {
                 assert!(kept.0.is_none(), "the player that failed is gone");
             }
         }
-        let _ = std::fs::remove_file(&bad);
         assert!(reused > files.len(), "{reused} of {} from the kept player", files.len() * 2);
         assert!(probe_duration_inner(&mut kept, &clip()).unwrap() > 0.0);
         assert!(kept.0.is_some(), "reading a length keeps it too");
@@ -1446,8 +1446,7 @@ mod tests {
             eprintln!("libmpv not found: skipped");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("rosier-subs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("subs");
         let video = dir.join("film.webm");
         std::fs::copy(clip(), &video).unwrap();
         std::fs::write(dir.join("film.srt"), "1\n00:00:00,000 --> 00:00:01,000\nhi\n").unwrap();
@@ -1459,7 +1458,6 @@ mod tests {
             p.wait_event(Duration::from_millis(50));
             subs = p.tracks().iter().filter(|t| t.kind == TrackKind::Sub).count();
         }
-        std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(subs, 1);
     }
 
@@ -1471,14 +1469,12 @@ mod tests {
             eprintln!("libmpv not found: skipped");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("rosier-thumb-subs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("thumb-subs");
         let video = dir.join("film.webm");
         std::fs::copy(clip(), &video).unwrap();
         let (plain, _) = grab_once(&mut Kept::default(), &video, "0", 256, false, false).unwrap();
         std::fs::write(dir.join("film.srt"), "1\n00:00:00,000 --> 00:00:09,000\nHELLO HELLO\nHELLO HELLO\n").unwrap();
         let (beside, _) = grab_once(&mut Kept::default(), &video, "0", 256, false, false).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
         assert!(plain.pixels == beside.pixels);
     }
 
@@ -1505,8 +1501,7 @@ mod tests {
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         server.set_nonblocking(true).unwrap();
         let url = format!("http://{}/a.ts", server.local_addr().unwrap());
-        let dir = std::env::temp_dir().join(format!("rosier-playlist-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("playlist");
         let segments =
             format!("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\n{url}\n#EXT-X-ENDLIST\n");
         for (name, text) in [
@@ -1521,6 +1516,5 @@ mod tests {
             assert!(grab_once(&mut Kept::default(), &path, "0", 64, false, false).is_err(), "{name}");
             assert!(server.accept().is_err(), "{name} was followed");
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

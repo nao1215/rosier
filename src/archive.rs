@@ -856,8 +856,7 @@ mod tests {
     /// its page sizes read: each parse copied and read the whole file.
     #[test]
     fn a_pdf_is_parsed_once_for_all_its_pages() {
-        let dir = std::env::temp_dir().join(format!("rosier-pdfonce-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("pdfonce");
         let path = dir.join("pages.pdf");
         crate::book::tests::pdf_of(&path, 3);
         let before = PDF_PARSES.get();
@@ -867,7 +866,6 @@ mod tests {
         }
         assert_eq!(a.pdf_sizes().map(|s| s.len()), Some(3));
         assert_eq!(PDF_PARSES.get() - before, 1, "parsed once");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// The first read of a solid 7z decodes the page and the few after it,
@@ -875,8 +873,7 @@ mod tests {
     /// stored.
     #[test]
     fn a_solid_7z_decodes_a_few_pages_for_a_tile_and_the_rest_when_read_on() {
-        let dir = std::env::temp_dir().join(format!("rosier-solid7z-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("solid7z");
         let path = dir.join("solid.cb7");
         let pages: Vec<(String, Vec<u8>)> =
             (0..10).map(|k| (format!("{k:02}.jpg"), (0..4000).map(|i| (i * 13 + k) as u8).collect())).collect();
@@ -896,7 +893,6 @@ mod tests {
         assert_eq!(decoded(&a), (1 + SOLID_AHEAD, false), "a tile's page comes from the first pass");
         assert_eq!(a.read("09.jpg", u64::MAX).unwrap(), pages[9].1);
         assert_eq!(decoded(&a).0, 10, "a page past them decodes the whole book");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A page whose paper is made up huge (a MediaBox 100,000 points
@@ -904,8 +900,7 @@ mod tests {
     /// 25,000 pixels square, 2.5 GB.
     #[test]
     fn a_page_of_made_up_size_is_drawn_within_the_cap() {
-        let dir = std::env::temp_dir().join(format!("rosier-hugepdf-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("hugepdf");
         let path = dir.join("huge.pdf");
         crate::book::tests::pdf_sized(&path, 1, (100_000, 100_000));
         let mut a = Archive::open(&path).unwrap();
@@ -913,7 +908,6 @@ mod tests {
         let _ = a.picture("0001.bmp", u64::MAX);
         let drawn = PDF_PIXELS.get() - before;
         assert!(drawn <= PDF_PIXELS_MAX as u64, "drew {drawn} pixels");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A ZIP member whose header says it is small, its data a bomb that
@@ -941,22 +935,19 @@ mod tests {
             }
         }
         assert!(patched >= 2, "both headers patched ({patched})");
-        let dir = std::env::temp_dir().join(format!("rosier-zipbomb-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("zipbomb");
         let path = dir.join("bomb.cbz");
         std::fs::write(&path, &zip).unwrap();
         let mut a = Archive::open(&path).unwrap();
         let err = a.read("p.jpg", 1000).unwrap_err().to_string();
         assert!(err.contains("larger than its declared"), "{err}");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A solid 7z's pages a tile flips through all come from its first
     /// read: none of them decodes the whole book.
     #[test]
     fn the_cheap_pages_of_a_solid_7z_read_without_decoding_it_all() {
-        let dir = std::env::temp_dir().join(format!("rosier-cheap7z-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("cheap7z");
         let path = dir.join("solid.cb7");
         let pages: Vec<(String, Vec<u8>)> =
             (0..20).map(|k| (format!("{k:02}.jpg"), (0..4000).map(|i| (i * 11 + k) as u8).collect())).collect();
@@ -979,7 +970,6 @@ mod tests {
         let zip = dir.join("plain.cbz");
         crate::book::tests::zip_of(&zip, &[("1.jpg", b"one")]);
         assert_eq!(Archive::open(&zip).unwrap().cheap_names("1.jpg"), None);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// The files a solid 7z's first read keeps follow the order stored, not
@@ -987,8 +977,7 @@ mod tests {
     /// not one of them, and reading it decoded the whole book.
     #[test]
     fn the_cheap_names_of_a_solid_7z_follow_the_order_stored() {
-        let dir = std::env::temp_dir().join(format!("rosier-cheaporder-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("cheaporder");
         let path = dir.join("solid.cb7");
         let mut files: Vec<(String, Vec<u8>)> =
             vec![("00.jpg".into(), vec![1; 500]), ("ComicInfo.xml".into(), b"<x/>".to_vec())];
@@ -1007,15 +996,13 @@ mod tests {
         }
         let Inner::SevenZ { solid: Some(solid), .. } = &a.0 else { panic!("a solid 7z") };
         assert!(!solid.started, "no read past the first one's files decoded the whole book");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A 7z of two solid blocks: the first read stops in the first block and
     /// does not go on to decode the second.
     #[test]
     fn a_first_read_of_a_two_block_7z_stops_in_the_first_block() {
-        let dir = std::env::temp_dir().join(format!("rosier-twoblock7z-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("twoblock7z");
         let path = dir.join("two.cb7");
         let pages: Vec<(String, Vec<u8>)> =
             (0..20).map(|k| (format!("{k:02}.jpg"), (0..4000).map(|i| (i * 7 + k) as u8).collect())).collect();
@@ -1031,7 +1018,6 @@ mod tests {
         let Inner::SevenZ { solid: Some(solid), .. } = &a.0 else { panic!("a solid 7z") };
         assert!(!solid.started && !solid.has("10.jpg"), "the second block is left: {:?}", solid.decoded());
         assert_eq!(a.read("15.jpg", u64::MAX).unwrap(), pages[15].1);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Every page of a RAR set reads from its first volume, the page split
@@ -1045,10 +1031,7 @@ mod tests {
             (rars::ArchiveVersion::Rar40, |k| if k == 0 { "story.rar".into() } else { format!("story.r{:02}", k - 1) }),
         ];
         for (format, name) in sets {
-            let dir =
-                std::env::temp_dir().join(format!("rosier-rar-set-{}-{format:?}-{}", std::process::id(), name(1)));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
+            let dir = crate::test_dir::TempDir::new("rar-set");
             rar_set(&dir, format, 6, 40_000, name);
             let mut a = Archive::open(&dir.join(name(0))).unwrap();
             let names = a.names();
@@ -1058,7 +1041,6 @@ mod tests {
                 assert_eq!(data.len(), 40_000, "{n}");
                 assert_eq!(data[1], (7 + k) as u8, "{n}");
             }
-            std::fs::remove_dir_all(&dir).unwrap();
         }
     }
 

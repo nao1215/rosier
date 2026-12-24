@@ -731,7 +731,8 @@ pub(crate) mod tests {
     /// is left to be searched whole.
     #[test]
     fn a_named_preview_is_read_alone() {
-        let path = std::env::temp_dir().join(format!("rosier-raw-in-{}.nef", std::process::id()));
+        let temp = crate::test_dir::TempDir::new("raw-in");
+        let path = temp.join("file.nef");
         let large = jpeg(1280, 40);
         let sensor = vec![0x55; 3 << 20];
         let named = |preview: &Vec<u8>| {
@@ -759,7 +760,6 @@ pub(crate) mod tests {
         raf.extend_from_slice(&large);
         std::fs::write(&path, &raf).unwrap();
         assert_eq!(raw_preview_in(&path), Some((large, 1)));
-        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

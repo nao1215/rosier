@@ -109,15 +109,13 @@ mod tests {
     /// little on it was drawn larger than the one beside it.
     #[test]
     fn a_cropped_spread_keeps_its_pages_at_one_scale() {
-        let dir = std::env::temp_dir().join(format!("rosier-crop-spread-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TempDir::new("crop-spread");
         let left = page_file(&dir, "1.png", [20, 30, 180, 270]);
         let right = page_file(&dir, "2.png", [20, 60, 180, 220]);
         let long = 300;
         assert_eq!(decode_pages(std::slice::from_ref(&right), false, long, true).unwrap().full, (160, 160));
         // Both from 30 to 270, and each without its sides.
         assert_eq!(decode_pages(&[left, right], false, long, true).unwrap().full, (320, 240));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

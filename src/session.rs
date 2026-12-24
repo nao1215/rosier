@@ -507,7 +507,7 @@ mod tests {
 
     #[test]
     fn a_session_is_written_whole_with_no_file_left_beside_it() {
-        let dir = std::env::temp_dir().join(format!("rosier-session-write-{}", std::process::id()));
+        let dir = crate::test_dir::TempDir::new("session-write");
         let path = dir.join("session");
         super::write(&path, "scope all\n").unwrap();
         super::write(&path, "scope favorites\n").unwrap();
@@ -536,6 +536,5 @@ mod tests {
                 assert_eq!(std::fs::read_to_string(&path).unwrap(), "scope all\n");
             }
         }
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

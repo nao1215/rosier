@@ -227,11 +227,8 @@ mod tests {
         0x00, 0x00, 0x00, 0x00, 0x18,
     ];
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rosier-folder-colors-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn scratch(name: &str) -> crate::test_dir::TempDir {
+        crate::test_dir::TempDir::new(name)
     }
 
     fn stored_tags(dir: &Path) -> Vec<String> {
@@ -330,7 +327,6 @@ mod tests {
         let found = read(&[tagged.clone(), plain.clone(), no_color.clone(), dir.join("missing")]);
         let read_ones = HashMap::from([(tagged, vec![Color::Red, Color::Blue]), (plain, vec![]), (no_color, vec![])]);
         assert_eq!(found, read_ones, "not the folder that cannot be read");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// What rosier writes is what macOS reads, and what macOS writes is
@@ -365,7 +361,6 @@ mod tests {
         assert_eq!(system::tag_names(&dir), ["Work"], "the tag without a color stays");
         assert_eq!(system::label(&dir), 0);
         assert!(colors(&dir).is_empty());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A folder labeled before macOS had tags: it has the label's color,
@@ -391,7 +386,6 @@ mod tests {
         assert!(system::tag_names(&dir).is_empty());
         assert_eq!(system::label(&dir), 0);
         assert_eq!(read(std::slice::from_ref(&dir)), HashMap::from([(dir.clone(), vec![])]));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -408,7 +402,6 @@ mod tests {
         set_attribute(&dir, TAGS, b"not a property list").unwrap();
         assert!(change(&dir, Change::Put(Color::Red), &english()).is_err());
         assert_eq!(attribute(&dir, TAGS).unwrap().as_deref(), Some(&b"not a property list"[..]));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -421,7 +414,6 @@ mod tests {
         assert!(change(&dir, Change::Put(Color::Green), &english()).is_err());
         assert_eq!(stored_tags(&dir), ["Red\n6", "Blue\n4"]);
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The tags are written and the label is not: the tags go back, byte for
@@ -435,7 +427,6 @@ mod tests {
         set_attribute(&dir, TAGS, RED_BLUE).unwrap();
         assert!(change_with(&dir, Change::Put(Color::Green), &english(), full).is_err());
         assert_eq!(attribute(&dir, TAGS).unwrap().as_deref(), Some(RED_BLUE));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -454,6 +445,5 @@ mod tests {
         change(&dir, Change::Take(Color::Blue), &english()).unwrap();
         info[9] = 0x0c;
         assert_eq!(attribute(&dir, FINDER_INFO).unwrap(), Some(info.to_vec()), "red, the rest as it was");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

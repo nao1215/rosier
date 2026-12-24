@@ -37,7 +37,7 @@ mod tests {
     /// A write that fails leaves the old file and nothing beside it.
     #[test]
     fn a_failed_write_leaves_nothing_behind() {
-        let dir = std::env::temp_dir().join(format!("rosier-write-{}", std::process::id()));
+        let dir = crate::test_dir::TempDir::new("write");
         std::fs::create_dir_all(dir.join("taken/by a folder")).unwrap();
         write_whole(&dir.join("a.jpg"), b"one", false).unwrap();
         write_whole(&dir.join("a.jpg"), b"two", true).unwrap();
@@ -48,6 +48,5 @@ mod tests {
         let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         left.sort();
         assert_eq!(left, ["a.jpg", "taken"]);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

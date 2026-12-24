@@ -271,11 +271,37 @@ pub(crate) fn path_blob(p: &Path) -> &[u8] {
     p.as_os_str().as_encoded_bytes()
 }
 
+/// The path `path_blob` wrote as `b`. An older rosier may have written it,
+/// built with another Rust, so nothing is taken for granted of the bytes.
+#[cfg(not(windows))]
 fn blob_path(b: Vec<u8>) -> PathBuf {
-    // SAFETY: every blob was written by `path_blob` on this platform, so it
-    // is a valid encoding of an OS string here. The database lives in this
-    // user's data directory and is not shared between systems.
-    PathBuf::from(unsafe { std::ffi::OsString::from_encoded_bytes_unchecked(b) })
+    use std::os::unix::ffi::OsStringExt as _;
+    std::ffi::OsString::from_vec(b).into()
+}
+
+#[cfg(windows)]
+fn blob_path(b: Vec<u8>) -> PathBuf {
+    use std::os::windows::ffi::OsStringExt as _;
+    match String::from_utf8(b) {
+        Ok(path) => path.into(),
+        Err(e) => std::ffi::OsString::from_wide(&wide(e.as_bytes())).into(),
+    }
+}
+
+/// The UTF-16 of a Windows path in the encoding `path_blob` keeps: UTF-8, in
+/// which half a surrogate pair, as a file name may have, takes three bytes
+/// of its own.
+#[cfg(any(windows, test))]
+fn wide(mut b: &[u8]) -> Vec<u16> {
+    let mut out = Vec::with_capacity(b.len());
+    let half = |w: &[u8]| w[0] == 0xED && w[1] & 0xE0 == 0xA0 && w[2] & 0xC0 == 0x80;
+    while let Some(k) = b.windows(3).position(half) {
+        out.extend(String::from_utf8_lossy(&b[..k]).encode_utf16());
+        out.push(0xD000 | u16::from(b[k + 1] & 0x3F) << 6 | u16::from(b[k + 2] & 0x3F));
+        b = &b[k + 3..];
+    }
+    out.extend(String::from_utf8_lossy(b).encode_utf16());
+    out
 }
 
 /// A video's length and where playback stopped, in seconds; for a book,
@@ -618,16 +644,18 @@ fn sync_scan(
         tx.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, i64::from(m)])?;
     }
     let drives_out = drives_out(&tx, src, &scan, own_device)?;
-    let mut known: HashMap<Vec<u8>, (i64, Entry, i64)> = HashMap::new();
-    {
-        let mut st =
-            tx.prepare("SELECT id, path, kind, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
-        let rows = st.query_map([src.id], |r| Ok((r.get::<_, Vec<u8>>(1)?, (entry_row(r)?, r.get::<_, i64>(6)?))))?;
-        for row in rows {
-            let (path, (e, missing)) = row?;
-            known.insert(path, (e.id, e, missing));
-        }
-    }
+    let mut known: HashMap<Vec<u8>, (i64, media::Version, i64)> = {
+        let mut st = tx.prepare("SELECT path, id, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
+        let rows = st.query_map([src.id], |r| {
+            let was = media::Version {
+                size: r.get::<_, i64>(2)? as u64,
+                mtime: r.get::<_, i64>(3)? as u64,
+                mtime_ns: r.get(4)?,
+            };
+            Ok((r.get(0)?, (r.get(1)?, was, r.get(5)?)))
+        })?;
+        rows.collect::<Result<_, _>>()?
+    };
     let mut stats = SyncStats::default();
     // Where names ignore case, a file renamed in case only ("Photo.jpg" to
     // "PHOTO.jpg") is the same file, found by its name folded.
@@ -636,7 +664,8 @@ fn sync_scan(
         if ignore_case { known.keys().map(|k| (fold(k), k.clone())).collect() } else { HashMap::new() };
     // A name still on disk as it was is that file's own, even where a
     // volume tells case apart after all (case-sensitive APFS).
-    let on_disk: HashSet<&[u8]> = scanned.iter().map(|e| path_blob(&e.path)).collect();
+    let on_disk: HashSet<&[u8]> =
+        if ignore_case { scanned.iter().map(|e| path_blob(&e.path)).collect() } else { HashSet::new() };
     {
         let mut insert = tx.prepare(
             "INSERT INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
@@ -661,9 +690,9 @@ fn sync_scan(
             let kind = kind_code(e.kind);
             let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
             let mut found = known.remove(path_blob(&e.path));
-            let key = fold(path_blob(&e.path));
             if found.is_none()
                 && ignore_case
+                && let key = fold(path_blob(&e.path))
                 && folded
                     .get(&key)
                     .is_some_and(|old| !on_disk.contains(old.as_slice()) && !scan.unseen(&blob_path(old.clone())))
@@ -691,7 +720,7 @@ fn sync_scan(
             // its name now (an image generator counting from 1 again): a new
             // file, without the old one's favourite, stars or place.
             if let Some((id, was, GONE)) = &found
-                && !was.same_version(e)
+                && !was.same_as(e.version())
             {
                 forget_item.execute([id])?;
                 forget_turn.execute([path_blob(&e.path)])?;
@@ -707,7 +736,7 @@ fn sync_scan(
                 }
                 Some((id, was, missing)) => {
                     let missing = missing != 0;
-                    let edited = !was.same_version(e);
+                    let edited = !was.same_as(e.version());
                     if edited || missing {
                         update.execute(params![id, kind, size, mtime, ns])?;
                         stats.changed += 1;
@@ -1195,6 +1224,26 @@ fn forget_source(conn: &Connection, path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_dir::TempDir;
+
+    /// The bytes older versions wrote for a Windows path, half a surrogate
+    /// pair in it or not, read back as the same UTF-16.
+    #[test]
+    fn a_windows_path_reads_back_as_it_was() {
+        assert_eq!(wide("C:\\絵 📷.png".as_bytes()), "C:\\絵 📷.png".encode_utf16().collect::<Vec<_>>());
+        // U+D800 alone, and U+DFFF alone after a letter.
+        assert_eq!(wide(b"\xED\xA0\x80"), [0xD800]);
+        assert_eq!(wide(b"a\xED\xBF\xBFb"), [0x61, 0xDFFF, 0x62]);
+        // U+D7FF, the last letter before them, is no half.
+        assert_eq!(wide("\u{D7FF}".as_bytes()), [0xD7FF]);
+        assert_eq!(wide(b"cut\xED\xA0"), [0x63, 0x75, 0x74, 0xFFFD, 0xFFFD]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt as _;
+            let name: PathBuf = std::ffi::OsString::from_wide(&[0x61, 0xD83D, 0x62]).into();
+            assert_eq!(blob_path(path_blob(&name).to_vec()), name);
+        }
+    }
 
     #[test]
     fn the_database_lives_in_a_rosier_folder() {
@@ -1232,36 +1281,10 @@ mod tests {
         assert_eq!(heat(&c).unwrap()[&id], vec![1.0, 2.0]);
     }
 
-    fn tmpdb() -> (tempdir::Dir, Connection) {
-        let d = tempdir::Dir::new();
+    fn tmpdb() -> (TempDir, Connection) {
+        let d = TempDir::new("db");
         let c = open(&d.0.join("t.db")).unwrap();
         (d, c)
-    }
-
-    mod tempdir {
-        pub struct Dir(pub std::path::PathBuf);
-        impl Dir {
-            /// A fresh directory per call. Tests run in parallel, and the
-            /// clock alone is too coarse on macOS to tell two calls apart, so
-            /// a counter makes each name unique within the process.
-            pub fn new() -> Self {
-                use std::sync::atomic::{AtomicU64, Ordering};
-                static NEXT: AtomicU64 = AtomicU64::new(0);
-                let p = std::env::temp_dir().join(format!(
-                    "rosier-test-{}-{}",
-                    std::process::id(),
-                    NEXT.fetch_add(1, Ordering::Relaxed)
-                ));
-                let _ = std::fs::remove_dir_all(&p);
-                std::fs::create_dir_all(&p).unwrap();
-                Dir(p)
-            }
-        }
-        impl Drop for Dir {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
     }
 
     #[test]
@@ -1750,7 +1773,7 @@ mod tests {
             ("0.1.0", include_str!("../tests/fixtures/schema-v0.1.0.sql")),
             ("0.15.0", include_str!("../tests/fixtures/schema-v0.15.0.sql")),
         ] {
-            let d = tempdir::Dir::new();
+            let d = TempDir::new("db");
             let path = d.0.join("old.db");
             {
                 let c = Connection::open(&path).unwrap();
@@ -1961,7 +1984,7 @@ mod tests {
 
     #[test]
     fn an_older_database_gets_the_nanoseconds_column() {
-        let d = tempdir::Dir::new();
+        let d = TempDir::new("db");
         let path = d.0.join("old.db");
         {
             let c = Connection::open(&path).unwrap();
@@ -1980,8 +2003,7 @@ mod tests {
 
     #[test]
     fn removing_a_source_tells_the_ids_that_went() {
-        let dir = std::env::temp_dir().join(format!("rosier-removed-ids-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = TempDir::new("removed-ids");
         for f in ["a/1.jpg", "a/2.jpg", "b/1.jpg"] {
             std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
             std::fs::write(dir.join(f), b"x").unwrap();
@@ -2000,7 +2022,6 @@ mod tests {
         sync_source(&mut c, &a).unwrap();
         assert_eq!(remove_source(&c, a.id).unwrap().len(), 2);
         assert!(remove_source(&c, a.id).unwrap().is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
