@@ -1,7 +1,7 @@
 // What rosier does itself with a picture's bytes: animations, large PNGs
-// shrunk while they are read, the way up, animated JPEG XL, and margins.
+// and TIFFs shrunk while they are read, the way up, animated JPEG XL, and margins.
 #![no_main]
-use rosier_fuzz::{anim, crop, jxl, orient, pngscale};
+use rosier_fuzz::{anim, crop, jxl, orient, pngscale, tiffrows};
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let _ = orient::jpeg_orientation(data);
@@ -20,7 +20,10 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let _ = anim::decode(data, 256);
     let first = anim::first(data, 256);
     let shrunk = pngscale::decode(data, 64);
-    let mut pages: Vec<_> = first.into_iter().flatten().chain(shrunk.and_then(Result::ok)).collect();
+    let rows = tiffrows::Rows::open(std::io::Cursor::new(data)).and_then(|mut rows| rows.shrunk(64));
+    let _ = tiffrows::whole(data, 8 << 20);
+    let small = [shrunk, rows].into_iter().flatten().filter_map(Result::ok);
+    let mut pages: Vec<_> = first.into_iter().flatten().chain(small).collect();
     for (picture, _) in &pages {
         assert_eq!(picture.pixels.len(), picture.width as usize * picture.height as usize * 4);
     }

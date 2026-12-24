@@ -3,6 +3,7 @@
 //! kept in a disk cache and handed to the UI as BGRA pixels.
 
 use std::fs;
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -449,6 +450,35 @@ impl DecodeFor {
     }
 }
 
+/// The TIFF file `e`, when its rows can be read from the disk as they are
+/// shrunk, so its thumbnail does not hold the file.
+pub(crate) fn tiff_rows(e: &Entry) -> Option<crate::tiffrows::Rows<std::io::BufReader<fs::File>>> {
+    if !is_tiff(&e.path) {
+        return None;
+    }
+    crate::tiffrows::Rows::open(std::io::BufReader::new(fs::File::open(&e.path).ok()?))
+}
+
+fn is_tiff(path: &Path) -> bool {
+    crate::media::ext_lower(path).is_some_and(|ext| ext == "tif" || ext == "tiff")
+}
+
+/// The thumbnail of `rows`, upright. None when it cannot be made this way
+/// (too small to shrink, or broken), and the whole decode says why.
+fn shrunk_tiff<R: std::io::BufRead + std::io::Seek>(
+    mut rows: crate::tiffrows::Rows<R>,
+    side: u32,
+    purpose: &DecodeFor,
+) -> Option<Decoded> {
+    let _slot = purpose.enter(rows.held());
+    let (mut b, full) = rows.shrunk(side)?.ok()?;
+    if let Some(icc) = rows.profile() {
+        crate::icc::to_srgb(&mut b, &icc);
+    }
+    let o = rows.orientation();
+    purpose.still(orient::apply(b, o), orient::upright_size(full, o)).ok()
+}
+
 fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
     // A tile's PDF page is drawn at the tile's size.
     let page = match purpose {
@@ -465,6 +495,12 @@ fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
             let (b, full) = decode_preview(&jpeg, orientation, purpose.least_long())?;
             purpose.still(b, full)
         });
+    }
+    if let DecodeFor::Square(side) = purpose
+        && let Some(rows) = tiff_rows(e)
+        && let Ok(Some(d)) = crate::decoder::guard(&e.path, AssertUnwindSafe(|| Ok(shrunk_tiff(rows, side, &purpose))))
+    {
+        return Ok(d);
     }
     let picture = crate::book::read_picture_at(&e.path, page)?;
     // A decoder that panics (tiff 0.11.3 asserts on tiled TIFFs with
@@ -514,6 +550,13 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
     {
         return purpose.still(crate::icc::correct(data, b), full);
     }
+    if let DecodeFor::Square(side) = purpose
+        && is_tiff(&e.path)
+        && let Some(rows) = crate::tiffrows::Rows::open(std::io::Cursor::new(data))
+        && let Some(d) = shrunk_tiff(rows, side, &purpose)
+    {
+        return Ok(d);
+    }
     let min_long = purpose.least_long();
     if let Some(b) = decode_other(e, data, &purpose) {
         let (b, full) = b?;
@@ -544,7 +587,14 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
         }
     }
     let ext = crate::media::ext_lower(&e.path);
-    let b = decode_generic(data, ext.as_deref())?;
+    let b = match is_tiff(&e.path).then(|| crate::tiffrows::whole(data, MAX_DECODED_BYTES)).flatten() {
+        Some(Ok(b)) => {
+            let o = crate::tiffrows::Rows::open(std::io::Cursor::new(data)).map_or(1, |rows| rows.orientation());
+            crate::icc::correct(data, orient::apply(b, o))
+        }
+        // Left to the image crate, which also says what is wrong with it.
+        _ => decode_generic(data, ext.as_deref())?,
+    };
     let full = (b.width, b.height);
     purpose.still(b, full)
 }

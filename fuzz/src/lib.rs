@@ -44,6 +44,9 @@ pub mod query;
 #[path = "../../src/resize.rs"]
 pub mod resize;
 
+#[path = "../../src/tiffrows.rs"]
+pub mod tiffrows;
+
 /// The Exif block of `data`, found as the app finds it, and read.
 pub fn exif(data: &[u8]) -> Option<usize> {
     let mut r = std::io::Cursor::new(data);
