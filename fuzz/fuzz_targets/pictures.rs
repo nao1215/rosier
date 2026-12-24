@@ -1,5 +1,5 @@
 // What rosier does itself with a picture's bytes: animations, large PNGs
-// and TIFFs shrunk while they are read, the way up, animated JPEG XL, and margins.
+// and TIFFs shrunk while they are read, the way up, JPEG XL, and margins.
 #![no_main]
 use rosier_fuzz::{anim, crop, jxl, orient, pngscale, tiffrows};
 
@@ -8,6 +8,13 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let _ = orient::webp_orientation(data);
     let _ = orient::app1_orientation(data);
     let _ = jxl::is_animated(data);
+    let _ = jxl::upright_size(data);
+    if jxl::is_jxl(data) {
+        if let Ok(picture) = jxl::decode(data, 1, 4 << 20) {
+            assert_eq!(picture.pixels.len(), picture.width as usize * picture.height as usize * 4);
+        }
+        return;
+    }
     // The size a file claims decides the memory; these are the small ones.
     let small = image::ImageReader::new(std::io::Cursor::new(data))
         .with_guessed_format()
