@@ -1350,6 +1350,10 @@ mod tests {
     /// and a file that does not open costs only the player it broke.
     #[test]
     fn a_kept_player_takes_nothing_from_the_file_before() {
+        if !can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
         let heif = |name: &str| heif_fixture(name);
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let mut files = vec![clip()];
