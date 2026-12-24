@@ -224,9 +224,7 @@ pub fn playable(path: &Path, clip: &Clip, keep: bool) -> Option<PathBuf> {
                 f.seek(SeekFrom::Start(*start)).ok()?;
                 let mut data = Vec::with_capacity(*len as usize);
                 f.take(*len).read_to_end(&mut data).ok()?;
-                let tmp = out.with_extension("tmp");
-                std::fs::write(&tmp, &data).ok()?;
-                std::fs::rename(&tmp, &out).ok()?;
+                crate::files::write_whole(&out, &data, false).ok()?;
             }
             Some(out)
         }

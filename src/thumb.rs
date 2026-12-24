@@ -3,7 +3,6 @@
 //! kept in a disk cache and handed to the UI as BGRA pixels.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -724,10 +723,7 @@ fn write_cache(path: &Path, jpeg: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("tmp");
-    fs::File::create(&tmp)?.write_all(jpeg)?;
-    fs::rename(tmp, path)?;
-    Ok(())
+    Ok(crate::files::write_whole(path, jpeg, false)?)
 }
 
 /// The cached thumbnail, if there is one. Cheap: one small JPEG decode.

@@ -551,13 +551,14 @@ impl Rosier {
                 continue;
             }
             p.shown = p.shown.and_then(|i| self.lib.moved(&old, i));
+            // Its full-size picture too: decoded again, it took a second and
+            // hundreds of MB beside the one it had.
+            let same = |i: usize| self.lib.unchanged(old.get(i)?);
+            p.full_res = p.full_res.take().and_then(|(i, full)| Some((same(i)?, full)));
+            p.full_res_loading = p.full_res_loading.and_then(same);
             // The info panel's details follow their file to its new place;
             // left at the old one, another file there showed them.
-            p.info = p.info.take().and_then(|(i, info)| {
-                let was = old.get(i)?;
-                let k = self.lib.find(&was.path)?;
-                self.lib.entries[k].same_version(was).then_some((k, info))
-            });
+            p.info = p.info.take().and_then(|(i, info)| Some((self.lib.unchanged(old.get(i)?)?, info)));
             // The picture shown was written over (another size or time): the
             // new one shows. Not a video, which a recorder may still be
             // writing to: it would start over at every rescan.

@@ -851,6 +851,12 @@ impl Library {
         self.entries.binary_search_by(|e| media::natural_cmp(&e.path, path)).ok()
     }
 
+    /// Where the file `e` is now, for what was read from it meanwhile. None
+    /// when it is gone or was written over.
+    pub fn unchanged(&self, e: &Entry) -> Option<usize> {
+        self.find(&e.path).filter(|&i| self.entries[i].same_version(e))
+    }
+
     /// Where file `i` of `old`, the list before this one, is now. By its id,
     /// in one step. The path is compared too, as an id can go to another
     /// file, and is searched for when it does not match. A file renamed in

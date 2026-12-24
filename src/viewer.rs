@@ -192,7 +192,7 @@ impl Rosier {
         }
         let path = entry.path.clone();
         let generation = p.generation;
-        let keep = !self.private && !p.opened_private;
+        let keep = !self.private && !p.opened_private && !self.in_private_source(&path);
         cx.spawn(async move |this, cx| {
             let clip = cx
                 .background_executor()
@@ -553,6 +553,7 @@ impl Rosier {
             && r.full.0 == r.full.1 * 2;
         pane.shown = Some(r.entry);
         pane.decoded_long = r.long;
+        pane.frame_long = r.long;
         pane.full = r.full;
         pane.partial = r.partial;
         pane.glass_src = Some(r.strip);
@@ -773,6 +774,7 @@ impl Rosier {
                     let long = crate::pane::full_res_long(pane.full);
                     #[cfg(test)]
                     let gate = self.test_gates.remove("full_res");
+                    let read_from = e.clone();
                     cx.spawn(async move |this, cx| {
                         let res = cx
                             .background_executor()
@@ -789,6 +791,8 @@ impl Rosier {
                             }
                             // The pane may have moved (1 pane kept from a split): found by generation.
                             let Some(ix) = this.pane_of(generation) else { return };
+                            // A rescan may have moved the file in the list.
+                            let Some(entry) = this.lib.unchanged(&read_from) else { return };
                             let p = &mut this.panes[ix];
                             if p.full_res_loading == Some(entry) {
                                 p.full_res_loading = None;
@@ -838,6 +842,7 @@ impl Rosier {
         pane.detail_again = false;
         #[cfg(test)]
         let gate = self.test_gates.remove("detail");
+        let Some(read_from) = self.lib.entries.get(entry).cloned() else { return };
         cx.spawn(async move |this, cx| {
             let res = cx.background_executor().spawn(async move { crate::resize::cut(&full, n, size, nearest) }).await;
             #[cfg(test)]
@@ -855,9 +860,10 @@ impl Rosier {
                     clear_image(image, cx);
                     return;
                 };
+                let entry = this.lib.unchanged(&read_from);
                 let p = &mut this.panes[ix];
                 p.detail_busy = false;
-                if p.shown != Some(entry) {
+                if entry.is_none() || p.shown != entry {
                     clear_image(image, cx);
                     return;
                 }
@@ -944,6 +950,7 @@ impl Rosier {
                     && pane.sharper_arrived(need)
                 {
                     swap_image(&mut pane.frame, image, cx);
+                    pane.frame_long = need;
                     pane.partial = false;
                 }
                 cx.notify();

@@ -68,23 +68,8 @@ pub fn write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
         }
         std::fs::create_dir_all(dir)?;
     }
-    // One of its own for each rosier: two may run on one library, and with
-    // the same name one moved the other's half-written file into place.
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    let write = || {
-        use std::io::Write as _;
-        let mut new = std::fs::File::options();
-        new.write(true).create(true).truncate(true);
-        // For this user alone: it names the files last opened.
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
-        new.open(&tmp)?.write_all(text.as_bytes())
-    };
-    let moved = write().and_then(|()| std::fs::rename(&tmp, path));
-    if moved.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    moved
+    // For this user alone: it names the files last opened.
+    crate::files::write_whole(path, text.as_bytes(), true)
 }
 
 /// Where the session is kept: beside the library database.
@@ -537,10 +522,18 @@ mod tests {
         super::write(&path, "scope all\n").unwrap();
         assert_eq!(std::fs::read_to_string(&other).unwrap(), "sco");
         // One that cannot be written leaves the last one whole.
-        let blocked = path.with_extension(format!("{}.tmp", std::process::id()));
-        std::fs::create_dir(&blocked).unwrap();
-        assert!(super::write(&path, "scope favorites\n").is_err());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "scope all\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+            mode(0o500);
+            let written = super::write(&path, "scope favorites\n");
+            mode(0o700);
+            // Root writes anywhere.
+            if written.is_err() {
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), "scope all\n");
+            }
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
