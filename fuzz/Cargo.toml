@@ -19,6 +19,7 @@ moxcms = "0.9"
 fast_image_resize = "6.2.0"
 kamadak-exif = "0.6"
 png = "0.18"
+tiff = "0.11.3"
 unicode-normalization = "0.1"
 
 [lib]

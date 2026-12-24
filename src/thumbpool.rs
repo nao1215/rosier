@@ -34,7 +34,8 @@ fn make_heavy<T>(size: u64, make: impl FnOnce() -> T) -> T {
 /// Whether making `e`'s thumbnail holds its whole file in memory, so it
 /// waits for room in `READ_BUDGET`: a picture, and a PDF book, read whole
 /// when it opens. Videos and the pictures mpv decodes are read by mpv, a
-/// frame at a time, and other books a page at a time.
+/// frame at a time, and other books a page at a time. Most TIFFs are not held
+/// either, which their first bytes say (`thumb::tiff_rows`).
 fn reads_whole(e: &Entry) -> bool {
     use crate::media::Kind;
     match e.kind {
@@ -271,7 +272,7 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
                 continue;
             }
         }
-        let image = if heavy && reads_whole(&job.entry) {
+        let image = if heavy && reads_whole(&job.entry) && thumb::tiff_rows(&job.entry).is_none() {
             make_heavy(job.entry.size, || thumb::make_kept(&job.entry, job.side, job.keep).ok())
         } else {
             thumb::make_kept(&job.entry, job.side, job.keep).ok()

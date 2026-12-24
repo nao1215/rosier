@@ -5566,6 +5566,7 @@ dependencies = [
  "sevenz-rust2",
  "sys-locale",
  "tar",
+ "tiff",
  "turbojpeg-sys",
  "unicode-normalization",
  "unicode-segmentation",

@@ -16,7 +16,7 @@ const MAX_OUT: u64 = 64 << 20;
 /// How many pixels a side of a `w`x`h` picture is shrunk by so its shorter
 /// side stays at least `min_short`. None when it would not shrink, or when
 /// the result would be larger than `MAX_OUT`.
-fn factor(w: u32, h: u32, min_short: u32) -> Option<u32> {
+pub fn factor(w: u32, h: u32, min_short: u32) -> Option<u32> {
     let k = w.min(h) / min_short.max(1);
     let out = u64::from(w.div_ceil(k.max(1))) * u64::from(h.div_ceil(k.max(1))) * 4;
     (k >= 2 && out <= MAX_OUT).then_some(k)
@@ -57,27 +57,33 @@ pub fn decode(data: &[u8], min_short: u32) -> Option<anyhow::Result<(Bgra, (u32,
     }))
 }
 
-/// Reads every row of `reader` (a `w`x`h` picture of `channels` 8-bit
-/// samples) and averages each `k` by `k` block into one pixel, its colour
-/// weighted by alpha. Blocks at the right and bottom edges are cut short.
-fn shrink<R: std::io::BufRead + std::io::Seek>(
-    reader: &mut png::Reader<R>,
-    (w, h): (u32, u32),
-    k: u32,
+/// Averages each `k` by `k` block of a picture into one pixel, its colour
+/// weighted by alpha, from its rows as they come. Blocks at the right and
+/// bottom edges are cut short.
+pub struct Shrink {
+    k: usize,
     channels: usize,
-) -> anyhow::Result<Bgra> {
-    let (ow, oh) = (w.div_ceil(k) as usize, h.div_ceil(k) as usize);
-    let k = k as usize;
-    // For each output pixel of the band of rows being read, red, green and
-    // blue times alpha, then alpha, then how many pixels went in.
-    let mut sums = vec![[0u64; 5]; ow];
-    let mut out = Vec::with_capacity(ow * oh * 4);
-    let mut rows = 0;
-    while let Some(row) = reader.next_row()? {
-        let row = row.data();
-        for (block, px) in sums.iter_mut().zip(row.chunks(k * channels)) {
-            for p in px.chunks_exact(channels) {
-                let (rgb, a) = match channels {
+    size: (usize, usize),
+    /// For each output pixel of the band of rows being read, red, green and
+    /// blue times alpha, then alpha, then how many pixels went in.
+    sums: Vec<[u64; 5]>,
+    rows: usize,
+    out: Vec<u8>,
+}
+
+impl Shrink {
+    /// For a `w`x`h` picture of `channels` 8-bit samples a pixel.
+    pub fn new((w, h): (u32, u32), k: u32, channels: usize) -> Self {
+        let size = (w.div_ceil(k) as usize, h.div_ceil(k) as usize);
+        let out = Vec::with_capacity(size.0 * size.1 * 4);
+        Self { k: k as usize, channels, size, sums: vec![[0; 5]; size.0], rows: 0, out }
+    }
+
+    /// Takes the next row.
+    pub fn row(&mut self, row: &[u8]) {
+        for (block, px) in self.sums.iter_mut().zip(row.chunks(self.k * self.channels)) {
+            for p in px.chunks_exact(self.channels) {
+                let (rgb, a) = match self.channels {
                     1 => ([p[0]; 3], 255),
                     2 => ([p[0]; 3], p[1]),
                     3 => ([p[0], p[1], p[2]], 255),
@@ -91,17 +97,36 @@ fn shrink<R: std::io::BufRead + std::io::Seek>(
                 block[4] += 1;
             }
         }
-        rows += 1;
-        if rows == k {
-            flush(&mut sums, &mut out);
-            rows = 0;
+        self.rows += 1;
+        if self.rows == self.k {
+            flush(&mut self.sums, &mut self.out);
+            self.rows = 0;
         }
     }
-    if rows > 0 {
-        flush(&mut sums, &mut out);
+
+    /// The small picture, once every row went in.
+    pub fn finish(mut self) -> anyhow::Result<Bgra> {
+        if self.rows > 0 {
+            flush(&mut self.sums, &mut self.out);
+        }
+        let (w, h) = self.size;
+        anyhow::ensure!(self.out.len() == w * h * 4, "the picture ended early");
+        Ok(Bgra { width: w as u32, height: h as u32, pixels: self.out })
     }
-    anyhow::ensure!(out.len() == ow * oh * 4, "the picture ended early");
-    Ok(Bgra { width: ow as u32, height: oh as u32, pixels: out })
+}
+
+/// Shrinks the `w`x`h` picture of `channels` 8-bit samples in `reader`.
+fn shrink<R: std::io::BufRead + std::io::Seek>(
+    reader: &mut png::Reader<R>,
+    size: (u32, u32),
+    k: u32,
+    channels: usize,
+) -> anyhow::Result<Bgra> {
+    let mut shrink = Shrink::new(size, k, channels);
+    while let Some(row) = reader.next_row()? {
+        shrink.row(row.data());
+    }
+    shrink.finish()
 }
 
 /// Turns one band's sums into a row of BGRA pixels and empties them.
