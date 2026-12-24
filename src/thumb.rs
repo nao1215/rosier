@@ -20,6 +20,17 @@ use crate::turbo;
 /// many pixels wide; larger tiles get 512 or 768 (see `side_for`).
 pub const SQUARE_PX: u32 = 320;
 
+/// The size held in memory for tiles no wider than this. A window full of
+/// them shows 170, and at 320 pixels each the budget held little more, so
+/// Page Down held down ran ahead of what could be kept ready. On the disk
+/// they are 320 pixels still.
+const SMALL_PX: u32 = 160;
+
+/// The size on the disk of thumbnails held at `side`.
+fn on_disk(side: u32) -> u32 {
+    if px(side) == SMALL_PX { side & WHOLE | SQUARE_PX } else { side }
+}
+
 /// Set on a thumbnail size for the whole picture, `px` tall and as wide
 /// as its shape (cropped past 3:1), instead of its middle square: the
 /// justified grid's tiles.
@@ -858,8 +869,48 @@ fn write_cache(path: &Path, jpeg: &[u8]) -> Result<()> {
 
 /// The cached thumbnail, if there is one. Cheap: one small JPEG decode.
 pub fn cached(e: &Entry, side: u32) -> Option<Bgra> {
-    let data = fs::read(cache_path(e, side)).ok()?;
-    crate::decoder::guard(&e.path, || turbo::decode_scaled(&data, u32::MAX)).ok()
+    let disk = on_disk(side);
+    let data = fs::read(cache_path(e, disk)).ok()?;
+    crate::decoder::guard(&e.path, || {
+        if side == disk {
+            return turbo::decode_scaled(&data, u32::MAX);
+        }
+        let (w, h) = turbo::dimensions(&data)?;
+        turbo::decode_scaled(&data, if halves(h) { w.max(h).div_ceil(2) } else { u32::MAX })
+    })
+    .ok()
+}
+
+/// A thumbnail of `e` turned `q` quarters at `side`, from a larger one of the
+/// same shape made before. The tiles were made smaller since, and the file
+/// itself takes many times longer to read.
+fn from_larger(e: &Entry, side: u32, q: u8) -> Option<Bgra> {
+    let larger = [512, 768].into_iter().filter(|&s| s > px(side));
+    let data = larger.map(|s| cache_path_turned(e, side & WHOLE | s, q)).find_map(|p| fs::read(p).ok())?;
+    crate::decoder::guard(&e.path, || {
+        let b = turbo::decode_scaled(&data, u32::MAX)?;
+        // Made of a small picture, it is no larger than what is wanted.
+        if b.height <= px(side) {
+            return Ok(b);
+        }
+        let wide = (u64::from(b.width) * u64::from(px(side)) / u64::from(b.height)).max(1) as u32;
+        crate::resize::cut(&b, [0.0, 0.0, 1.0, 1.0], (wide, px(side)), false)
+    })
+    .ok()
+}
+
+/// Whether a thumbnail `h` pixels tall on the disk is held at half its size
+/// for `SMALL_PX`. Those of small pictures are smaller already.
+fn halves(h: u32) -> bool {
+    h >= SMALL_PX * 2
+}
+
+/// `b` at half its size, each pixel the average of four.
+fn halved(b: Bgra) -> Result<Bgra> {
+    if !halves(b.height) {
+        return Ok(b);
+    }
+    crate::resize::cut(&b, [0.0, 0.0, 1.0, 1.0], (b.width.div_ceil(2), b.height.div_ceil(2)), false)
 }
 
 /// Deletes the cached thumbnails of `e` (the file as it was), of every
@@ -904,8 +955,12 @@ fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     // Turned while it was made (Ctrl+R), which of the two turns it has is
     // not known: it is not kept, and is made again under the new one.
     let q = crate::turn::of(&e.path);
-    let path = cache_path_turned(e, side, q);
-    let b = generate(e, side)?;
+    let disk = on_disk(side);
+    let path = cache_path_turned(e, disk, q);
+    let b = match from_larger(e, disk, q) {
+        Some(b) => b,
+        None => generate(e, disk)?,
+    };
     #[cfg(test)]
     MADE.with_borrow_mut(|f| f.take().map(|f| f()));
     if keep && crate::turn::of(&e.path) == q && !written_over(e) {
@@ -913,7 +968,7 @@ fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
         // A failed cache write only costs speed next time.
         let _ = write_cache(&path, &jpeg);
     }
-    Ok(b)
+    if side == disk { Ok(b) } else { halved(b) }
 }
 
 /// Whether making a thumbnail for `e` is slow or memory-hungry (video, or
@@ -924,7 +979,9 @@ pub fn is_heavy(e: &Entry) -> bool {
 
 /// Square thumbnail size for tiles `tile_px` physical pixels wide.
 pub fn side_for(tile_px: f32) -> u32 {
-    if tile_px <= SQUARE_PX as f32 {
+    if tile_px <= SMALL_PX as f32 {
+        SMALL_PX
+    } else if tile_px <= SQUARE_PX as f32 {
         SQUARE_PX
     } else if tile_px <= 512.0 {
         512
@@ -1151,6 +1208,64 @@ mod tests {
         assert!(super::cache_path_turned(&e, 16, 1).exists());
         crate::turn::forget(&e.path);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Tiles of 160 pixels and less hold half of the 320 on the disk, the
+    /// same picture whether just made or read back. One of a small picture
+    /// is not made smaller still.
+    #[test]
+    fn small_tiles_hold_half_of_what_is_on_the_disk() {
+        assert_eq!((side_for(110.0), side_for(160.0), side_for(161.0)), (160, 160, 320));
+        let dir = std::env::temp_dir().join(format!("rosier-smallthumb-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let picture = |name: &str, w: u32, h: u32| {
+            let pixels = (0..w * h).flat_map(|i| [(i % w * 255 / w) as u8, (i / w * 255 / h) as u8, 90, 255]).collect();
+            let path = dir.join(name);
+            fs::write(&path, turbo::encode(&Bgra { width: w, height: h, pixels }, 95).unwrap()).unwrap();
+            crate::library::tests::entry(9, path.to_str().unwrap(), Kind::Image, u64::from(w), 1)
+        };
+        let (large, small) = (picture("large.jpg", 1200, 900), picture("small.jpg", 200, 180));
+        for (side, big, little) in [(160, (160, 160), (180, 180)), (160 | WHOLE, (213, 160), (200, 180))] {
+            for (e, want) in [(&large, big), (&small, little)] {
+                let made = make(e, side).unwrap();
+                assert_eq!((made.width, made.height), want, "{side:x}");
+                let read = cached(e, side).unwrap();
+                assert_eq!((read.width, read.height), want);
+                let far = made.pixels.iter().zip(&read.pixels).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                assert!(far <= 12, "{far} apart");
+                let disk = cached(e, side & WHOLE | SQUARE_PX).unwrap();
+                assert_eq!(disk.height, if want == big { 320 } else { 180 }, "on the disk as before");
+                forget(e);
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Made for larger tiles before, a thumbnail for smaller ones comes from
+    /// that one. The file is not read, and here it is gone.
+    #[test]
+    fn a_smaller_thumbnail_comes_from_a_larger_one() {
+        let dir = std::env::temp_dir().join(format!("rosier-fromlarger-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.jpg");
+        let pixels = (0..900 * 700u32).flat_map(|i| [(i % 900 / 4) as u8, (i / 900 / 3) as u8, 50, 255]).collect();
+        fs::write(&path, turbo::encode(&Bgra { width: 900, height: 700, pixels }, 95).unwrap()).unwrap();
+        let e = crate::library::tests::entry(9, path.to_str().unwrap(), Kind::Image, 77, 1);
+        for whole in [0, WHOLE] {
+            let straight = make(&e, SQUARE_PX | whole).unwrap();
+            forget(&e);
+            make(&e, 512 | whole).unwrap();
+            let file = fs::read(&path).unwrap();
+            fs::remove_file(&path).unwrap();
+            let from = make(&e, SQUARE_PX | whole).unwrap();
+            assert_eq!((from.width, from.height), (straight.width, straight.height));
+            let far = from.pixels.iter().zip(&straight.pixels).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            assert!(far <= 12, "{far} apart");
+            assert!(make(&e, 768 | whole).is_err(), "a larger one needs the file");
+            fs::write(&path, file).unwrap();
+            forget(&e);
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

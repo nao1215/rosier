@@ -1210,28 +1210,42 @@ impl Rosier {
         )
     }
 
-    /// Queues thumbnails for the rows past the screen: two screens below,
-    /// one above, nearest first. The list draws its overdraw rows only on
-    /// its first frame after a rebuild, so they cannot be relied on to ask
-    /// for them; without this, every Page Down started on empty tiles.
+    /// Queues thumbnails for the rows past the screen, nearest first. At
+    /// rest that is two screens below and one above. While the grid moves it
+    /// is every row the budget has room for, on the way it goes: a page held
+    /// down for shows for two frames, and one asked for once it was on
+    /// screen came too late for either. The list draws its overdraw rows
+    /// only on its first frame after a rebuild, so they cannot be relied on
+    /// to ask for them.
     pub(crate) fn want_rows_ahead(&mut self) {
         let h = self.cell_w.max(1.0);
         let n = self.rows.rows.len();
+        let top = self.scroll_top();
+        let moving = self.grid_motion.at(top);
         // Tiles on screen still waiting come first: made alongside them,
         // the rows ahead slowed a folder's first screen by a tenth.
-        if n == 0 || !self.thumbs.wanted.is_empty() {
+        if n == 0 || moving.is_none() && !self.thumbs.wanted.is_empty() {
             return;
         }
-        let top = self.scroll_top();
         let page = self.page_rows();
         let first = ((top / h).floor() as usize).min(n - 1);
         let last = (((top + self.grid_h) / h).ceil() as usize).min(n);
-        let below = last..(last + 2 * page).min(n);
-        let above = first.saturating_sub(page)..first;
-        for row in below.chain(above.rev()) {
-            for k in 0..self.rows.rows[row].len() {
-                let i = self.rows.rows[row][k];
-                self.thumbs.want_ahead(i);
+        // The screen's own rows too while it moves. A key may have moved the
+        // grid since the frame was drawn, and the page it moved to is then
+        // neither among the tiles drawn nor past the screen. Left out, it was
+        // let go just before it showed.
+        let (screen, down, up) = match moving {
+            None => (first..first, 2 * page, page),
+            Some(true) => (first..last, n, 0),
+            Some(false) => (first..last, 0, n),
+        };
+        let below = last..(last + down).min(n);
+        let above = first.saturating_sub(up)..first;
+        for row in screen.chain(below).chain(above.rev()) {
+            for &i in &self.rows.rows[row] {
+                if !self.thumbs.want_ahead(i) {
+                    return;
+                }
             }
         }
     }

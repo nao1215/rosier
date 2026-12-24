@@ -2,9 +2,10 @@
 //! kept as they change.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::{Context, ListOffset, Window, px};
+use gpui::{Context, ListOffset, RenderImage, Window, px};
 
 use super::{Rosier, no_backdrop};
 use crate::library::{Scope, Subfolders};
@@ -300,13 +301,33 @@ impl Rosier {
         self.pool.set_wanted(jobs);
     }
 
-    pub(super) fn on_thumb(&mut self, d: thumbpool::Done, cx: &mut Context<Self>) {
+    /// Takes every thumbnail made by now, `first` before them. Returns
+    /// whether one of them is used.
+    ///
+    /// Each frame does this before it draws. One at a time and in turn with
+    /// the keys, none was taken for a dozen frames while Page Down was held,
+    /// though all were made, and then hundreds at once stopped the window for
+    /// up to 0.4 s.
+    pub(crate) fn take_thumbs(&mut self, first: Option<thumbpool::Done>, cx: &mut Context<Self>) -> bool {
+        let mut next = first.or_else(|| self.thumbs_made.try_recv().ok());
+        let (mut any, mut gone) = (false, Vec::new());
+        while let Some(d) = next {
+            let (used, old) = self.on_thumb(d, cx);
+            any |= used;
+            gone.extend(old);
+            next = self.thumbs_made.try_recv().ok();
+        }
+        gone.extend(self.thumbs.evict());
+        drop_images(gone, cx);
+        any
+    }
+
+    fn on_thumb(&mut self, d: thumbpool::Done, cx: &mut Context<Self>) -> (bool, Option<Arc<RenderImage>>) {
         let whole = d.image.as_ref().filter(|_| d.side & thumb::WHOLE != 0).map(|b| (b.width, b.height));
         // An image the renderer cannot take counts as unreadable.
         let image = d.image.and_then(to_render_image);
-        let (used, evicted) = self.thumbs.finish(d.i, d.side, d.epoch, image);
+        let (used, old) = self.thumbs.take(d.i, d.side, d.epoch, image);
         log::info!("thumbnails: tile {} made, {}", d.i, if used { "shown" } else { "not used" });
-        drop_images(evicted, cx);
         // A whole picture says its shape, for files whose header did not;
         // only one taken for this list (an older one may be another file's).
         if used
@@ -321,9 +342,7 @@ impl Rosier {
             self.ambient_missing = false;
             self.ambient_for = None;
         }
-        if used {
-            cx.notify();
-        }
+        (used, old)
     }
 
     pub(crate) fn select(&mut self, i: usize) {

@@ -321,9 +321,57 @@ impl Layout {
     }
 }
 
+/// How long after its last step the grid still counts as moving, and how
+/// soon the step before must have been. A key held down repeats well within
+/// it.
+const STILL_MOVING: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Which way the grid last scrolled, and when.
+#[derive(Default)]
+pub struct Motion {
+    top: f32,
+    last: Option<Step>,
+}
+
+struct Step {
+    down: bool,
+    at: std::time::Instant,
+    /// The step before went the same way, just before.
+    again: bool,
+}
+
+impl Motion {
+    /// Takes where the grid is now. Some(true) while it keeps moving down,
+    /// and Some(false) while it keeps moving up. One step is none yet.
+    pub fn at(&mut self, top: f32) -> Option<bool> {
+        if top != self.top {
+            let down = top > self.top;
+            let again = self.last.as_ref().is_some_and(|l| l.down == down && l.at.elapsed() < STILL_MOVING);
+            self.last = Some(Step { down, at: std::time::Instant::now(), again });
+            self.top = top;
+        }
+        self.last.as_ref().filter(|l| l.again && l.at.elapsed() < STILL_MOVING).map(|l| l.down)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motion_tells_which_way_until_it_rests() {
+        let mut m = Motion::default();
+        assert_eq!(m.at(0.0), None, "it starts at the top");
+        assert_eq!(m.at(500.0), None, "one step is no motion");
+        assert_eq!(m.at(900.0), Some(true));
+        assert_eq!(m.at(900.0), Some(true), "between two repeats of the key");
+        assert_eq!(m.at(400.0), None, "the first step back");
+        assert_eq!(m.at(300.0), Some(false));
+        let step = m.last.as_mut().unwrap();
+        step.at = step.at.checked_sub(STILL_MOVING).unwrap();
+        assert_eq!(m.at(300.0), None);
+        assert_eq!(m.at(200.0), None, "a step after a rest is the first again");
+    }
 
     #[test]
     fn the_scrollbar_thumb_shows_the_part_on_screen() {
