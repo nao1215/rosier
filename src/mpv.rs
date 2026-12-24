@@ -995,12 +995,6 @@ const BARE: [(&str, &str); 7] = [
     ("input-default-bindings", "no"),
 ];
 
-/// Keeps one silent mpv instance alive for the whole process.
-///
-/// libmpv routes FFmpeg's log output through the first mpv instance. Once
-/// that instance is destroyed while others still run (as happens when many
-/// thumbnail players come and go), FFmpeg's debug lines leak to stderr. A
-/// long-lived instance with all messages off keeps them quiet.
 /// Turns off the scripts built into mpv, which `load-scripts` does not
 /// cover. Each started a Lua thread in every player, a video thumbnail's
 /// included, and rosier uses none of them. An mpv too old to have one of
@@ -1017,6 +1011,12 @@ const NO_BUILT_IN_SCRIPTS: [(&str, &str); 8] = [
     ("load-context-menu", "no"),
 ];
 
+/// Keeps one silent mpv instance alive for the whole process.
+///
+/// libmpv routes FFmpeg's log output through the first mpv instance. Once
+/// that instance is destroyed while others still run (as happens when many
+/// thumbnail players come and go), FFmpeg's debug lines leak to stderr. A
+/// long-lived instance with all messages off keeps them quiet.
 fn quiet_logging(api: &'static Api) {
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: the handle is this closure's alone, null is checked, and mpv

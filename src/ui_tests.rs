@@ -2251,8 +2251,6 @@ fn a_book_page_count_is_kept_in_the_library(cx: &mut TestAppContext) {
     assert_eq!(kept.get(&id).and_then(|w| w.duration), Some(3.0));
 }
 
-/// In private mode the tile shows the count, but the library keeps no
-/// record of the books looked at.
 /// A folder dropped in private mode is marked in the database before
 /// rosier quits, so a crash cannot leave it in the library for good.
 #[gpui::test]
@@ -2271,6 +2269,8 @@ fn a_folder_dropped_in_private_mode_is_marked_at_once(cx: &mut TestAppContext) {
     assert!(crate::db::sources(&conn).unwrap().iter().all(|s| s.path != root), "forgotten");
 }
 
+/// In private mode the tile shows the count, but the library keeps no
+/// record of the books looked at.
 #[gpui::test]
 fn a_book_counted_in_private_mode_is_not_kept(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -2397,8 +2397,6 @@ fn shift_b_past_wide_pages_moves_the_next_pair_in_both_panes(cx: &mut TestAppCon
     assert_eq!(h.read(|r| (r.panes[1].page, r.book_view(1).map(|v| v.0.len()))), (3, Some(1)), "pane 1: 3 alone");
 }
 
-/// D bookmarks the page on screen; the list goes back to it and takes it
-/// away, and the bookmark is kept in the database.
 /// D right after a jump, while the spread before still shows, marks
 /// nothing: the pages jumped to have not been seen.
 #[gpui::test]
@@ -2427,6 +2425,8 @@ fn d_marks_no_page_before_it_shows(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.lib.bookmarks.get(&path).is_some_and(|m| !m.is_empty())));
 }
 
+/// D bookmarks the page on screen; the list goes back to it and takes it
+/// away, and the bookmark is kept in the database.
 #[gpui::test]
 fn d_bookmarks_a_page_and_the_list_goes_back_to_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -2608,9 +2608,6 @@ fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].page), 0);
 }
 
-/// A book opens where reading stopped, saved for the next start; from the
-/// cover or read to its end, it opens at the cover. Turning pages in it,
-/// Home too, is never taken back to that page.
 /// A book taken off Continue watching stays off while it is open at the
 /// same page, and comes back once a page is turned.
 #[gpui::test]
@@ -2638,6 +2635,9 @@ fn a_book_taken_off_continue_watching_stays_off_until_a_page_turns(cx: &mut Test
     assert_eq!(h.read(|r| r.lib.continue_entries()), vec![a], "a turned page brings it back");
 }
 
+/// A book opens where reading stopped, saved for the next start; from the
+/// cover or read to its end, it opens at the cover. Turning pages in it,
+/// Home too, is never taken back to that page.
 #[gpui::test]
 fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -2778,9 +2778,6 @@ fn the_last_change_before_quitting_is_kept(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.split()), 2);
 }
 
-/// Private mode (Ctrl+Shift+N) keeps no history: the page a book is read
-/// to is not noted and the session is not written; out of it, both are
-/// again.
 /// A book opened in private mode, and its view changed (B) once private
 /// mode is off, is still the one opened in private and stays out of the
 /// session.
@@ -2804,6 +2801,9 @@ fn a_book_opened_in_private_keeps_out_of_the_session_when_its_view_changes(cx: &
     assert!(h.read(|r| r.session().panes[0].is_none()), "the book opened in private is not recorded");
 }
 
+/// Private mode (Ctrl+Shift+N) keeps no history: the page a book is read
+/// to is not noted and the session is not written; out of it, both are
+/// again.
 #[gpui::test]
 fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -4528,8 +4528,6 @@ fn the_bar_stays_up_under_the_pointer(cx: &mut TestAppContext) {
     assert!(!rest(&mut h), "resting off the bar hides it");
 }
 
-/// The filmstrip over a picture: clicking a thumbnail shows that picture,
-/// and the strip follows it.
 /// A narrow window keeps every control: what the bars have no room for is
 /// in their "…" menus, which close with Esc and keep the keys meanwhile.
 #[gpui::test]
@@ -5584,6 +5582,8 @@ fn regression_a_drag_ends_where_the_button_is_let_go(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].drag.is_none()));
 }
 
+/// The filmstrip over a picture: clicking a thumbnail shows that picture,
+/// and the strip follows it.
 #[gpui::test]
 fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

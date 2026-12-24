@@ -144,8 +144,6 @@ fn trim(v: f64) -> String {
     s.strip_suffix(".0").map(str::to_string).unwrap_or(s)
 }
 
-/// Days from 1970-01-01 to the given date (proleptic Gregorian), after
-/// Howard Hinnant's `days_from_civil`.
 /// The time `t`, in seconds since 1970, as a clock here showed it, counted
 /// as [`taken`] counts a camera's.
 pub fn on_local_clock(t: i64) -> i64 {
@@ -167,6 +165,8 @@ pub fn on_local_clock(t: i64) -> i64 {
     days * 86_400 + i64::from(tm.tm_hour) * 3600 + i64::from(tm.tm_min) * 60 + i64::from(tm.tm_sec)
 }
 
+/// Days from 1970-01-01 to the given date (proleptic Gregorian), after
+/// Howard Hinnant's `days_from_civil`.
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);

@@ -350,10 +350,10 @@ pub struct StripPage {
     pub animated: bool,
 }
 
-/// A book view's pages, direction and decode size.
 /// A book's page names and which of them are wide.
 pub type BookPages = (Arc<Vec<String>>, Arc<Vec<bool>>);
 
+/// A book view's pages, direction and decode size.
 pub type BookKey = (Vec<PathBuf>, bool, u32, bool);
 
 /// Requests from a removed pane must never match a new pane in its slot.
@@ -1199,8 +1199,6 @@ impl Pane {
         }
     }
 
-    /// One step faster (`dir` > 0) or slower along `SPEEDS`; 0 goes back
-    /// to normal speed.
     /// Plays a video at `speed` (one of `SPEEDS`), here and in the videos
     /// after it.
     pub fn set_speed(&mut self, speed: f64) {
@@ -1210,6 +1208,8 @@ impl Pane {
         }
     }
 
+    /// One step faster (`dir` > 0) or slower along `SPEEDS`; 0 goes back
+    /// to normal speed.
     pub fn step_speed(&mut self, dir: i32) {
         let k = SPEEDS.iter().position(|&s| s >= self.speed).unwrap_or(SPEEDS.len() - 1);
         self.speed = match dir.signum() {
@@ -1324,15 +1324,15 @@ pub fn zoomed(fit: (f32, f32, f32, f32), w: f32, h: f32, zoom: f32, pan: (f32, f
     (w / 2.0 - zw / 2.0 + pan.0, h / 2.0 - zh / 2.0 + pan.1, zw, zh)
 }
 
+/// Screen pixels per picture pixel from which a picture is enlarged
+/// without smoothing.
+const NEAREST_FROM: f32 = 2.0;
+
 /// The part of a `full`-sized picture placed at `place` (x, y, width,
 /// height in logical pixels) that a `w`x`h` pane shows, as fractions of
 /// the picture [x0, y0, x1, y1], and the size to cut it at: its source
 /// pixels, but no more than the screen pixels it covers (`px_scale` device
 /// pixels per logical pixel). None when nothing of it is on screen.
-/// Screen pixels per picture pixel from which a picture is enlarged
-/// without smoothing.
-const NEAREST_FROM: f32 = 2.0;
-
 pub fn visible_part(
     full: (u32, u32),
     place: (f32, f32, f32, f32),
@@ -1500,7 +1500,6 @@ impl Rng {
     }
 }
 
-/// "1:05" or "1:02:05".
 /// Where `x` falls along a bar starting at `left` and `width` wide, from 0
 /// at its left end to 1 at its right; outside it, the nearer end.
 pub fn fraction_at(x: f32, left: f32, width: f32) -> f32 {

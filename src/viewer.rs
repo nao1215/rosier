@@ -902,8 +902,6 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Decodes pane `ix`'s picture again with a long side of `need`, after
-    /// zooming in past what was decoded.
     /// Pane `ix` grew (fewer panes, a larger window): what it shows was
     /// decoded for its size before, so it is decoded again for this one
     /// when that is much larger, and a column's pages are filled in again.
@@ -927,6 +925,8 @@ impl Rosier {
         }
     }
 
+    /// Decodes pane `ix`'s picture again with a long side of `need`, after
+    /// zooming in past what was decoded.
     pub(crate) fn sharpen(&mut self, ix: usize, need: u32, cx: &mut Context<Self>) {
         let p = &self.panes[ix];
         let Some(i) = p.current() else { return };
@@ -1280,8 +1280,6 @@ impl Rosier {
         }
     }
 
-    /// The pictures pane `ix` shows side by side in book view, and whether
-    /// right to left; None outside book view (and for a video).
     /// R: the next play order for pane `ix` (in order, shuffled, one again
     /// and again). A folder in book view or vertical scroll shows its
     /// pictures one at a time while shuffled, and as pages again after, so

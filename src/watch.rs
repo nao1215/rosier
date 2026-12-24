@@ -116,7 +116,6 @@ fn parent_device(dir: &std::path::Path) -> Option<u64> {
     device(dir.parent()?)
 }
 
-/// A folder that is not watched.
 /// What `Watch::away` gives.
 pub struct Away(Arc<Mutex<Vec<Unwatched>>>);
 
@@ -127,6 +126,7 @@ impl Away {
     }
 }
 
+/// A folder that is not watched.
 #[derive(Clone)]
 struct Unwatched {
     dir: PathBuf,
