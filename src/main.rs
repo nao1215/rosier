@@ -36,6 +36,7 @@ mod jxl;
 mod keys;
 mod library;
 mod linear;
+mod loose_page;
 mod media;
 mod memory;
 mod meta;

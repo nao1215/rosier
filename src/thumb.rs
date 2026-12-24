@@ -342,7 +342,7 @@ fn decode_with(e: &Entry, max_long: u32, all_frames: bool, page: PageSize) -> Re
     // The viewer's grabs take the foreground helpers, not the thumbnails'
     // share, so a page of HEIC tiles does not hold up the picture opened.
     let d = if e.decoded_by_mpv() {
-        let (image, full) = crate::mpv::grab(&e.path, "0", max_long, true)?;
+        let (image, full) = grab(e, max_long, true)?;
         Decoded::still(image, full)
     } else {
         let mut d = decode_still(e, DecodeFor::Viewer { max_long, all_frames, page })?;
@@ -352,6 +352,17 @@ fn decode_with(e: &Entry, max_long: u32, all_frames: bool, page: PageSize) -> Re
         d
     };
     Ok(turned(e, d))
+}
+
+/// The picture `e`, one libmpv decodes, and its full size (see `mpv::grab`).
+/// A page of a book is put in a file of its own for it.
+fn grab(e: &Entry, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
+    if e.path.is_file() {
+        return crate::mpv::grab(&e.path, "0", max_long, viewer);
+    }
+    let data = crate::book::read_picture_at(&e.path, PageSize::Viewer)?.into_bytes();
+    let page = crate::loose_page::LoosePage::new(&data, &crate::media::ext_lower(&e.path).unwrap_or_default())?;
+    crate::mpv::grab(page.path(), "0", max_long, viewer)
 }
 
 /// The half of a wide book page the entry names (see `book::half_of`):
@@ -605,7 +616,7 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
 fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     let b = if e.decoded_by_mpv() {
         let _slot = MPV.enter(1);
-        crate::mpv::grab_frame(&e.path, "0", side * 2)?
+        grab(e, side * 2, false)?.0
     } else {
         decode_still(e, DecodeFor::Square(side))?.image
     };
@@ -1637,6 +1648,37 @@ mod orientation_tests {
             let e = entry(4, lib.join(name).to_str().unwrap(), Kind::Image, 1, 1);
             assert_eq!(header_shape(&e), Some((160, 120)), "{name}");
         }
+    }
+
+    /// AVIF and JPEG XL pages come out of a book as the same files do on
+    /// their own, for the viewer, a tile and half of a page.
+    #[test]
+    fn pages_of_a_book_decode_through_libmpv() {
+        if !crate::mpv::can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let dir = std::env::temp_dir().join(format!("rosier-book-mpv-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("b.cbz");
+        let (avif, jxl) =
+            (fs::read(fixtures.join("still.avif")).unwrap(), fs::read(fixtures.join("still.jxl")).unwrap());
+        crate::book::tests::zip_of(&path, &[("1.avif", &avif), ("2.JXL", &jxl), ("3.avif", b"broken")]);
+        let book = entry(1, path.to_str().unwrap(), Kind::Book, 1, 1);
+        let names = crate::book::pages(&path).unwrap();
+        assert_eq!(names, ["1.avif", "2.JXL", "3.avif"]);
+        for (name, alone) in [("1.avif", "still.avif"), ("2.JXL", "still.jxl")] {
+            let page = decode_image(&crate::book::page_entry(&book, name), 4000).unwrap();
+            let file = entry(1, fixtures.join(alone).to_str().unwrap(), Kind::Image, 1, 1);
+            let file = decode_image(&file, 4000).unwrap();
+            assert!(page.full == file.full && page.image.pixels == file.image.pixels, "{name}");
+            let half = decode_image(&crate::book::page_entry(&book, &format!("#left/{name}")), 4000).unwrap();
+            assert_eq!(half.full.0, page.full.0.div_ceil(2), "{name}");
+        }
+        assert!(decode_image(&crate::book::page_entry(&book, "3.avif"), 100).is_err());
+        assert_eq!(generate(&book, 32).unwrap().width, 32, "the cover on its tile");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

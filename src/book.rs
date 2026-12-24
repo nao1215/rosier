@@ -17,7 +17,8 @@ use anyhow::{Context as _, Result, bail};
 /// Pictures a page can be, besides the NETPBM formats `is_page` also takes.
 /// Formats libmpv decodes (AVIF, HEIC, JPEG XL) are left out, because it
 /// reads files and not bytes held in memory.
-const PAGE_EXTS: [&str; 11] = ["jpg", "jpeg", "jpe", "jfif", "png", "apng", "gif", "webp", "bmp", "tif", "tiff"];
+const PAGE_EXTS: [&str; 13] =
+    ["jpg", "jpeg", "jpe", "jfif", "png", "apng", "gif", "webp", "bmp", "tif", "tiff", "avif", "jxl"];
 
 /// Pages larger than this are skipped rather than read into memory.
 const PAGE_MAX: u64 = 256 << 20;
@@ -469,6 +470,13 @@ fn wide_pages_inner(
 
 /// The size of the picture whose first bytes are `data`, turned upright.
 fn upright_size(data: &[u8]) -> Option<(u32, u32)> {
+    // The image crate reads neither of these.
+    if let Some(size) = crate::jxl::upright_size(data) {
+        return Some(size);
+    }
+    if data.get(4..8) == Some(b"ftyp") {
+        return crate::heif::read_from(&mut std::io::Cursor::new(data))?.upright_size();
+    }
     let (w, h) =
         image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?.into_dimensions().ok()?;
     let o = match image::guess_format(data).ok()? {
@@ -1808,6 +1816,24 @@ pub(crate) mod tests {
             &own.join("comic.cbz"),
             &[("p1.jpg", &a), ("p2.jpg", &b), ("p3.jpg", &c), ("ComicInfo.xml", says.as_bytes())],
         );
+    }
+
+    /// The sizes of AVIF and JPEG XL pages come from their first bytes, so a
+    /// wide one stands alone in a spread.
+    #[test]
+    fn avif_and_jpeg_xl_pages_say_their_sizes() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let size = |name: &str| upright_size(&std::fs::read(fixtures.join(name)).unwrap());
+        let png = size("still.png");
+        assert!(png.is_some() && size("still.avif") == png && size("still.jxl") == png);
+        assert_eq!(size("heif/sofa_grid1x5_420.avif"), Some((1024, 770)), "made of tiles");
+        assert_eq!(upright_size(b"\xff\x0a"), None);
+        assert_eq!(upright_size(b"\0\0\0\x18ftypavif"), None);
+        let d = dir();
+        let path = d.path().join("b.cbz");
+        let wide = std::fs::read(fixtures.join("heif/sofa_grid1x5_420.avif")).unwrap();
+        zip_of(&path, &[("1.png", &png_of((20, 30))), ("2.avif", &wide), ("3.png", &png_of((20, 30)))]);
+        assert_eq!(wide_pages(&path, &pages(&path).unwrap(), usize::MAX).0, [false, true, false]);
     }
 
     #[test]

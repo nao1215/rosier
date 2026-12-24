@@ -1,4 +1,4 @@
-//! Whether a JPEG XL file is animated, read from its header.
+//! Whether a JPEG XL file is animated, and its size, read from its header.
 //!
 //! libmpv opens an animated JPEG XL with FFmpeg's jpegxl_anim demuxer, and
 //! libjxl then fails on every packet without end ("invalid signature"), so
@@ -71,23 +71,34 @@ fn animated(cs: &[u8]) -> Option<bool> {
     r.bit()
 }
 
-fn size_header(r: &mut Bits) -> Option<()> {
-    let u32_size = |r: &mut Bits| {
+/// The size of the JPEG XL picture `data` as it is shown, turned upright.
+/// None for anything else.
+pub fn upright_size(data: &[u8]) -> Option<(u32, u32)> {
+    let cs = codestream(data)?;
+    let mut r = Bits { data: cs.strip_prefix(&[0xff, 0x0a])?, at: 0 };
+    let (w, h) = size_header(&mut r)?;
+    // Not all_default, with extra_fields: the orientation, as Exif counts
+    // it less one.
+    let turned = !r.bit()? && r.bit()? && r.bits(3)? >= 4;
+    Some(if turned { (h, w) } else { (w, h) })
+}
+
+/// The width and height a SizeHeader gives.
+fn size_header(r: &mut Bits) -> Option<(u32, u32)> {
+    let small = r.bit()?;
+    let side = |r: &mut Bits| {
+        if small {
+            return Some((r.bits(5)? + 1) * 8);
+        }
         let n = [9, 13, 18, 30][r.bits(2)? as usize];
-        r.bits(n)
+        Some(r.bits(n)? + 1)
     };
-    if r.bit()? {
-        r.bits(5)?;
-        if r.bits(3)? == 0 {
-            r.bits(5)?;
-        }
-    } else {
-        u32_size(r)?;
-        if r.bits(3)? == 0 {
-            u32_size(r)?;
-        }
-    }
-    Some(())
+    let h = side(r)?;
+    let (num, den) = match r.bits(3)? {
+        0 => return Some((side(r)?, h)),
+        ratio => [(1, 1), (12, 10), (4, 3), (3, 2), (16, 9), (5, 4), (2, 1)][ratio as usize - 1],
+    };
+    Some((u32::try_from(u64::from(h) * num / den).ok()?, h))
 }
 
 fn preview_header(r: &mut Bits) -> Option<()> {
@@ -178,6 +189,20 @@ mod tests {
         assert!(!is_animated(&header(|o| {
             o.put(0, 1).put(0, 1).put(1, 1);
         })));
+    }
+
+    #[test]
+    fn the_size_is_read_as_it_is_shown() {
+        let plain = |o: &mut Out| _ = o.put(1, 1);
+        assert_eq!(upright_size(&header(plain)), Some((1000, 600)));
+        let turned = |k: u32| header(move |o| _ = o.put(0, 1).put(1, 1).put(k, 3));
+        assert_eq!(upright_size(&turned(2)), Some((1000, 600)), "upside down");
+        assert_eq!(upright_size(&turned(5)), Some((600, 1000)), "on its side");
+        // A small size, its width given by a ratio.
+        let mut o = Out::default();
+        o.put(1, 1).put(8, 5).put(5, 3).put(1, 1);
+        assert_eq!(upright_size(&[vec![0xff, 0x0a], o.bytes].concat()), Some((128, 72)), "16:9");
+        assert_eq!(upright_size(b"GIF89a"), None);
     }
 
     #[test]
