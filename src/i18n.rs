@@ -343,7 +343,8 @@ mod tests {
         }
     }
 
-    /// Every `.rs` file under src, with its text.
+    /// Every `.rs` file under src, with its text. The UI tests are left out,
+    /// because they name buttons by the key of their text and a number.
     fn sources() -> Vec<(String, String)> {
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -357,6 +358,7 @@ mod tests {
         }
         let mut files = Vec::new();
         walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        files.retain(|f| !f.components().any(|c| c.as_os_str() == "ui_tests"));
         files.into_iter().map(|f| (f.display().to_string(), std::fs::read_to_string(&f).unwrap())).collect()
     }
 
