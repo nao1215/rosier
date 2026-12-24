@@ -1,5 +1,5 @@
-//! How many panes the player shows, and the panes a smaller split takes
-//! away: they come back, on their pictures, when there is room again.
+//! How many panes the player shows, and the panes a smaller split takes away.
+//! They come back, on their pictures, when there is room again.
 
 use std::path::Path;
 
@@ -14,12 +14,13 @@ use crate::render_images::drop_images;
 /// A pane taken away, with its pictures and its video closed.
 pub(crate) struct SetAside {
     pane: Pane,
-    /// Its file went, and it is on the next one, which it never showed.
+    /// Set when its file went and it is on the next one, which it never showed.
     moved_on: bool,
 }
 
 impl SetAside {
-    /// None for an empty pane. Its images are taken already.
+    /// Sets a pane aside, whose images are taken already. None for an empty
+    /// pane.
     fn of(mut p: Pane, lib: &Library) -> Option<Self> {
         p.source.as_ref()?;
         let path = p.current().and_then(|i| lib.path(i)).map(|path| path.to_path_buf());
@@ -35,7 +36,7 @@ impl SetAside {
         }
     }
 
-    /// The library changed from `old`: the same files, where they are now.
+    /// Points the pane at the same files after the library changed from `old`.
     pub(super) fn follow(&mut self, lib: &Library, old: &[Entry]) {
         let p = &mut self.pane;
         let moved = |v: &[usize]| -> Vec<usize> { v.iter().filter_map(|&i| lib.moved(old, i)).collect() };
@@ -64,9 +65,10 @@ impl SetAside {
         }
     }
 
-    /// The pane again, on its file or on what took that one's place. With no
-    /// file left it is empty but for the settings. A file it did not show
-    /// before is opened in the mode it is now (`private`).
+    /// Gives the pane back, on its file or on what took that one's place.
+    ///
+    /// With no file left it is empty but for the settings. A file it did not
+    /// show before is opened in the mode it is now (`private`).
     fn come_back(self, lib: &Library, private: bool) -> Pane {
         let mut p = self.pane;
         let on = p.current();
@@ -104,7 +106,8 @@ impl SetAside {
         p
     }
 
-    /// File `i` was made a favorite: it comes last, as in a pane on screen.
+    /// Adds file `i`, made a favorite, at the end of the list, as in a pane on
+    /// screen.
     pub(super) fn made_favorite(&mut self, i: usize) {
         let p = &mut self.pane;
         if p.listed && p.source == Some(PaneSource::Favorites) && !p.items.contains(&i) {
@@ -166,9 +169,10 @@ impl Rosier {
         self.show_panes(cx);
     }
 
-    /// Goes up to `n` panes. Each pane goes to its own place (the one looked
-    /// at alone stood in the first), and the free ones take the pane set
-    /// aside there, or an empty one.
+    /// Goes up to `n` panes.
+    ///
+    /// Each pane goes to its own place (the one looked at alone stood in the
+    /// first). The free places take the pane set aside there, or an empty one.
     fn more_panes(&mut self, n: usize) {
         let focused = self.panes.get(self.focused).map(|p| p.generation);
         let waiting = self.open_when_found.take().and_then(|(f, ix)| Some((f, self.panes.get(ix)?.generation)));

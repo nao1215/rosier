@@ -151,8 +151,9 @@ impl SearchInput {
         cx.notify();
     }
 
-    /// The keys the box handles itself. The rest (letters, digits) come in
-    /// as text from the system. While the IME composes, every key is its.
+    /// Handles the keys that are the box's own. The rest (letters, digits) come
+    /// in as text from the system. While the IME composes, every key goes to
+    /// it.
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // Under a dialog the keys are the dialog's.
         if self.marked.is_some() || !self.enabled {

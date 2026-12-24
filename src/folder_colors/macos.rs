@@ -1,7 +1,8 @@
-//! Folder colors on macOS: the folder's Finder tags. Finder keeps them in
-//! an extended attribute, a property list of strings, and the folder's
-//! label in its Finder info. A folder labeled before macOS had tags has
-//! only the label, which macOS reads as the tag of that color.
+//! Folder colors on macOS, which are the folder's Finder tags.
+//!
+//! Finder keeps them in an extended attribute, a property list of strings, and
+//! the folder's label in its Finder info. A folder labeled before macOS had
+//! tags has only the label, which macOS reads as the tag of that color.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
@@ -89,8 +90,7 @@ fn c_path(path: &Path) -> io::Result<CString> {
     CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
 }
 
-/// The bytes of the attribute `name`; none when the file has no such
-/// attribute.
+/// The bytes of the attribute `name`. None when the file has no such attribute.
 fn attribute(path: &Path, name: &CStr) -> io::Result<Option<Vec<u8>>> {
     let path = c_path(path)?;
     // SAFETY: both names are NUL-terminated; a null buffer asks for the size.
@@ -119,7 +119,7 @@ fn set_attribute(path: &Path, name: &CStr, data: &[u8]) -> io::Result<()> {
     }
 }
 
-/// Removes the attribute `name`; one already gone is fine.
+/// Removes the attribute `name`. One already gone is fine.
 fn remove_attribute(path: &Path, name: &CStr) -> io::Result<()> {
     let path = c_path(path)?;
     // SAFETY: both names are NUL-terminated.
@@ -130,8 +130,8 @@ fn remove_attribute(path: &Path, name: &CStr) -> io::Result<()> {
     if err.raw_os_error() == Some(libc::ENOATTR) { Ok(()) } else { Err(err) }
 }
 
-/// The strings of a property list that is an array of strings; no data is
-/// an empty list.
+/// The strings of a property list that is an array of strings. No data is an
+/// empty list. None for anything else.
 fn tag_list(plist: &[u8]) -> Option<Vec<String>> {
     use core_foundation::data::CFData;
     use core_foundation::propertylist::{CFPropertyList, create_with_data, kCFPropertyListImmutable};
@@ -144,7 +144,7 @@ fn tag_list(plist: &[u8]) -> Option<Vec<String>> {
     strings(&list.downcast_into::<CFArray>()?)
 }
 
-/// The items of `array`; none when one is not a string.
+/// The items of `array`. None when one is not a string.
 fn strings(array: &CFArray) -> Option<Vec<String>> {
     array
         .iter()
@@ -363,8 +363,8 @@ mod tests {
         assert!(colors(&dir).is_empty());
     }
 
-    /// A folder labeled before macOS had tags: it has the label's color,
-    /// and keeps it when another color is put on.
+    /// A folder labeled before macOS had tags has the label's color, and keeps
+    /// it when another color is put on.
     #[test]
     fn a_label_without_tags_is_the_tag_of_its_color() {
         let dir = scratch("label-only");
@@ -416,8 +416,8 @@ mod tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    /// The tags are written and the label is not: the tags go back, byte for
-    /// byte, or away where there were none.
+    /// When the tags are written and the label is not, the tags go back byte
+    /// for byte, or away where there were none.
     #[test]
     fn tags_go_back_when_the_label_cannot_be_set() {
         let dir = scratch("undo");

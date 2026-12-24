@@ -20,7 +20,7 @@ fn picture_in_picture_takes_space_and_the_arrows(cx: &mut TestAppContext) {
     assert!(!h.update(|r, cx| r.pip_key("x", cx)));
 }
 
-/// A video that stops playing with an error: the slideshow says so for its
+/// When a video stops playing with an error, the slideshow says so for its
 /// interval and goes on to the next file.
 #[gpui::test]
 fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
@@ -50,8 +50,8 @@ fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
     });
 }
 
-/// A change made just before quitting is in the next session: the session
-/// was written only on the timer, every second.
+/// A change made just before quitting is in the next session. The session was
+/// written only on the timer, every second.
 #[gpui::test]
 fn the_last_change_before_quitting_is_kept(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -267,7 +267,8 @@ fn p_and_esc_close_picture_in_picture(cx: &mut TestAppContext) {
     }
 }
 
-/// So does a video, in its first seconds too, which are not noted.
+/// A video that was away comes back where it was, in its first seconds too,
+/// which are not noted.
 #[gpui::test]
 fn a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {
@@ -295,7 +296,8 @@ fn a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[1].paused));
 }
 
-/// Away again before mpv has read the file, it still comes back there.
+/// A video put away again before mpv has read the file still comes back where
+/// it was.
 #[gpui::test]
 fn a_video_put_away_twice_keeps_its_place(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {
@@ -358,9 +360,9 @@ fn picture_in_picture_opens_and_closes(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.pip.is_none()));
 }
 
-/// Picture in picture opened from the library after a restart, before the
-/// player was shown. The panes the session restored load for it, instead
-/// of a black window.
+/// When picture in picture is opened from the library after a restart, before
+/// the player was shown, the panes the session restored load for it, instead of
+/// a black window.
 #[gpui::test]
 fn pip_opened_from_a_restored_library_shows_the_panes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -432,9 +434,9 @@ fn regression_frame_waiting_while_only_pip_draws_goes_up(cx: &mut TestAppContext
     assert_eq!(h.read(|r| r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width))), Some(4));
 }
 
-/// The A-B button puts a loop over the whole video, with A and B marks on
-/// the seek bar; dragged in, they set the loop's ends (kept apart and
-/// inside the video), and the button again takes the loop away.
+/// The A-B button puts a loop over the whole video, with A and B marks on the
+/// seek bar. Dragged in, they set the loop's ends (kept apart and inside the
+/// video), and the button again takes the loop away.
 #[gpui::test]
 fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {
@@ -535,10 +537,11 @@ fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppCon
     .unwrap_or_else(|| panic!("the playhead stays past B ({a}..{b})"));
 }
 
-/// A video that ends while its seek bar is held lets go of it: the next
-/// one took over the drag, and a menu no longer closed when the pointer
-/// moved away. The bar is no longer drawn, so the button let go is never
-/// heard there.
+/// A video that ends while its seek bar is held lets go of it.
+///
+/// The next one took over the drag, and a menu no longer closed when the
+/// pointer moved away. The bar is no longer drawn, so the button let go is
+/// never heard there.
 #[gpui::test]
 fn a_video_ending_under_a_held_seek_bar_lets_go_of_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -1251,8 +1254,8 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
     }
 }
 
-/// A video whose file goes while the library is on screen is followed by
-/// the next one paused: it does not start playing behind the library.
+/// A video whose file goes while the library is on screen is followed by the
+/// next one paused, so it does not start playing behind the library.
 #[gpui::test]
 fn a_video_replaced_behind_the_library_stays_paused(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {
@@ -1278,9 +1281,9 @@ fn a_video_replaced_behind_the_library_stays_paused(cx: &mut TestAppContext) {
     });
 }
 
-/// A video written over while it plays (a new export under the same name)
-/// keeps playing the old one; where it is in that one is not recorded as
-/// the new file's.
+/// A video written over while it plays (a new export under the same name) keeps
+/// playing the old one. Where it is in that one is not recorded as the new
+/// file's.
 #[gpui::test]
 fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_file(cx: &mut TestAppContext) {
     if !crate::mpv::can_load() {

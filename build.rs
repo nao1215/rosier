@@ -1,6 +1,6 @@
-//! Windows: builds the app icon and name into rosier.exe, so Explorer, the
-//! taskbar and the Start menu shortcut show them. Other systems take the
-//! icon from the desktop entry (Linux) or the app bundle (macOS).
+//! Builds the app icon and name into rosier.exe on Windows, so Explorer, the
+//! taskbar and the Start menu shortcut show them. Other systems take the icon
+//! from the desktop entry (Linux) or the app bundle (macOS).
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/rosier.ico");

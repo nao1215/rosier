@@ -1,6 +1,8 @@
-//! Turns the list of shown files into what the grid draws: one continuous
-//! wall of rows with no headers, either `cols` square tiles a row or
-//! pictures kept in shape and packed to fill each row (justified).
+//! Turns the list of shown files into what the grid draws.
+//!
+//! That is one continuous wall of rows with no headers, either `cols` square
+//! tiles a row or pictures kept in shape and packed to fill each row
+//! (justified).
 
 use std::path::{Path, PathBuf};
 
@@ -12,22 +14,22 @@ const NOT_SHOWN: usize = usize::MAX;
 pub struct Layout {
     /// Entry indices on each row, left to right.
     pub rows: Vec<Vec<usize>>,
-    /// For every entry index: the row of its tile, or NOT_SHOWN.
+    /// For every entry index, the row of its tile, or `NOT_SHOWN`.
     row_by_entry: Vec<usize>,
     /// Entry indices in the order the grid shows them.
     pub order: Vec<usize>,
-    /// Position of each entry in `order` (usize::MAX when not shown).
+    /// Position of each entry in `order` (`usize::MAX` when not shown).
     order_pos: Vec<usize>,
-    /// For every entry index: where its slot (tile plus the gap after it)
+    /// For every entry index, where its slot (tile plus the gap after it)
     /// starts in its row and how wide it is, in px.
     spans: Vec<(f32, f32)>,
-    /// Square rows: the distance between columns (0 for justified rows).
+    /// The distance between columns in square rows, 0 for justified rows.
     pitch: f32,
 }
 
-/// The narrowest and widest a picture's tile gets in the justified grid,
-/// as width over height: a panorama or a long strip is cropped to this
-/// instead of taking a whole row or a sliver of one.
+/// The narrowest a picture's tile gets in the justified grid, as width over
+/// height. `SHAPE_MAX` is the widest. A panorama or a long strip is cropped to
+/// them instead of taking a whole row or a sliver of one.
 pub const SHAPE_MIN: f32 = 1.0 / 3.0;
 pub const SHAPE_MAX: f32 = 3.0;
 
@@ -46,11 +48,11 @@ pub fn row_offset(top: f32, row_h: f32) -> (usize, f32) {
     (ix as usize, top - ix * row_h)
 }
 
-/// The library's scrollbar: a thumb in a track `track` px tall, for a list
+/// The library's scrollbar, a thumb in a track `track` px tall, for a list
 /// `content` px tall seen through `view` px and scrolled `top` px down.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scrollbar {
-    /// Height of the thumb: the part of the list on screen, but at least
+    /// Height of the thumb. It is the part of the list on screen, but at least
     /// 32 px (or the whole track, when shorter) so it can be grabbed.
     pub thumb: f32,
     /// How far the thumb's top is below the track's.
@@ -62,7 +64,8 @@ pub struct Scrollbar {
 }
 
 impl Scrollbar {
-    /// None when the whole list fits and there is nothing to scroll.
+    /// Lays the scrollbar out. None when the whole list fits and there is
+    /// nothing to scroll.
     pub fn new(track: f32, view: f32, content: f32, top: f32) -> Option<Self> {
         if view <= 0.0 || content <= view + 1.0 {
             return None;
@@ -81,7 +84,7 @@ impl Scrollbar {
     }
 }
 
-/// Folder title as the user thinks of it: relative to its source, or the
+/// Folder title as the user thinks of it, relative to its source, or the
 /// source's own name for files at the source root.
 pub fn folder_title(dir: &Path, sources: &[Source]) -> String {
     for s in sources {
@@ -126,14 +129,15 @@ pub fn build(entry_count: usize, shown: &[usize], cols: usize, pitch: f32) -> La
     layout
 }
 
-/// Packs `shown` into rows `pitch` px tall (tile plus gap) across `width`
-/// px (the row's tiles and the gap after each), keeping each picture's
-/// shape: `shape(i)` is entry `i`'s width over height. A row takes
-/// pictures until the next would overflow it, or takes that one too when
-/// squeezing is the smaller change, then every tile in it stretches or
+/// Packs `shown` into rows `pitch` px tall (tile plus gap) across `width` px
+/// (the row's tiles and the gap after each), keeping each picture's shape.
+/// `shape(i)` is entry `i`'s width over height.
+///
+/// A row takes pictures until the next would overflow it, or takes that one too
+/// when squeezing is the smaller change. Then every tile in it stretches or
 /// shrinks by the same factor to fill the width. The tile keeps the row's
-/// height and crops the little that no longer fits. The last row is left
-/// at its natural widths.
+/// height and crops the little that no longer fits. The last row is left at its
+/// natural widths.
 pub fn justify(
     entry_count: usize,
     shown: &[usize],
@@ -196,8 +200,8 @@ pub fn justify(
     layout
 }
 
-/// How much the tiles of `n` slots `used` px wide in all must grow (over
-/// 1) or shrink to fill `room`; the gaps stay as they are.
+/// How much the tiles of `n` slots `used` px wide in all must grow (over 1) or
+/// shrink to fill `room`. The gaps stay as they are.
 fn fill_factor(room: f32, used: f32, n: usize, gap: f32) -> f32 {
     let gaps = n as f32 * gap;
     ((room - gaps).max(1.0) / (used - gaps).max(1.0)).max(f32::MIN_POSITIVE)
@@ -243,9 +247,11 @@ impl Layout {
         self.push_row(&slots);
     }
 
-    /// Square rows `pitch` px apart from now on: the slots keep their
-    /// columns at the new width. For the window resized with the same
-    /// columns; justified rows are packed again instead.
+    /// Sets square rows `pitch` px apart from now on, the slots keeping their
+    /// columns at the new width.
+    ///
+    /// For the window resized with the same columns. Justified rows are packed
+    /// again instead.
     pub fn set_pitch(&mut self, pitch: f32) {
         if self.pitch == 0.0 || (self.pitch - pitch).abs() < 0.01 {
             return;
@@ -277,8 +283,8 @@ impl Layout {
     }
 
     /// The entry `step` rows away whose tile is nearest straight above or
-    /// below: the same column in square rows (the last of a short last
-    /// row), the most overlapping tile in justified ones.
+    /// below. In square rows that is the same column (the last of a short last
+    /// row), in justified ones the most overlapping tile.
     fn vertical(&self, from: usize, step: isize) -> Option<usize> {
         let r = self.row_of(from)?;
         let r = r.checked_add_signed(step)?;
@@ -298,10 +304,11 @@ impl Layout {
         items.iter().copied().min_by(|&a, &b| dist(a).total_cmp(&dist(b)))
     }
 
-    /// The entry at (`x`, `y`) in the list's viewport when the list is
-    /// scrolled `top` px down and rows are `row_h` px tall, with where in
-    /// its tile the point falls (fraction of the row height). Past the end
-    /// of a short row: its last tile.
+    /// The entry at (`x`, `y`) in the list's viewport, with where in its tile
+    /// the point falls (as a fraction of the row height).
+    ///
+    /// The list is scrolled `top` px down and rows are `row_h` px tall. Past
+    /// the end of a short row it is the row's last tile.
     pub fn hit(&self, top: f32, x: f32, y: f32, row_h: f32) -> Option<(usize, f32)> {
         let s = top + y;
         let row = (s / row_h).floor().max(0.0) as usize;
@@ -336,13 +343,14 @@ pub struct Motion {
 struct Step {
     down: bool,
     at: std::time::Instant,
-    /// The step before went the same way, just before.
+    /// Whether the step before went the same way, just before.
     again: bool,
 }
 
 impl Motion {
-    /// Takes where the grid is now. Some(true) while it keeps moving down,
-    /// and Some(false) while it keeps moving up. One step is none yet.
+    /// Takes note of where the grid is now. Some(true) while it keeps moving
+    /// down, and Some(false) while it keeps moving up. A single step does not
+    /// count yet and gives None.
     pub fn at(&mut self, top: f32) -> Option<bool> {
         if top != self.top {
             let down = top > self.top;

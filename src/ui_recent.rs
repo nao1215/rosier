@@ -1,5 +1,5 @@
-//! The row of folders and books opened last, at the bottom of an empty pane:
-//! its geometry and drawing. What it does is in `app::recent`.
+//! The geometry and drawing of the row of folders and books opened last, at the
+//! bottom of an empty pane. What it does is in `app::recent`.
 
 use std::path::Path;
 
@@ -18,21 +18,22 @@ pub(crate) const SIDE: f32 = 78.0;
 pub(crate) const COVER_W: f32 = SIDE * fan::CARD_W;
 const GAP: f32 = 18.0;
 pub(crate) const PITCH: f32 = SIDE + GAP;
-/// The cards of a fan, a little lower than a cover: turned, they reach as
-/// far.
+/// The height of a fan's cards, a little lower than a cover, as turned they
+/// reach as far.
 const CARD_H: f32 = 70.0;
 /// Room beside the outermost items, for the fan that is wider than its place.
 const MARGIN: f32 = 16.0;
 /// The row's height, and how far its items are above the pane's bottom.
 const ROW_H: f32 = 124.0;
 const BOTTOM: f32 = 28.0;
-/// The smallest pane that gets a row: "Choose from library" stays clear.
+/// The narrowest pane that gets a row, so that "Choose from library" stays
+/// clear.
 const MIN_W: f32 = 320.0;
 const MIN_H: f32 = 340.0;
-/// The widest name.
+/// The widest a name gets.
 const NAME_W: f32 = 300.0;
 
-/// The part of the row in sight: how wide it is and how far it slides.
+/// The part of the row in sight, with how wide it is and how far it slides.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Track {
     pub(crate) w: f32,
@@ -40,8 +41,8 @@ pub(crate) struct Track {
 }
 
 impl Track {
-    /// For `n` items in a pane `pane_w` wide: all of them, or as many as fit
-    /// and half of the next, which shows that the row goes on.
+    /// Lays out `n` items in a pane `pane_w` wide. All of them show, or as many
+    /// as fit and half of the next, which shows that the row goes on.
     pub(crate) fn new(pane_w: f32, n: usize) -> Track {
         let room = pane_w - 2.0 * (MARGIN + 16.0);
         let all = n as f32 * PITCH - GAP;
@@ -58,7 +59,8 @@ impl Track {
         (at >= 0.0 && x > -MARGIN && x < self.w + MARGIN).then_some((at / PITCH) as usize).filter(|&k| k < n)
     }
 
-    /// The end `x` is on: where the row goes on, its half-shown item.
+    /// The end `x` is on, -1 or 1, where the row goes on with its half-shown
+    /// item. 0 when on neither.
     pub(crate) fn end_at(&self, x: f32, scroll: f32) -> i8 {
         if x < PITCH / 2.0 && scroll > 0.0 {
             -1
@@ -84,8 +86,9 @@ impl Track {
     }
 }
 
-/// Items a second the row slides after `held` seconds, as the filmstrip: 2
-/// at first, then faster and faster (the gain itself grows), at most 24.
+/// Items a second the row slides after `held` seconds, as the filmstrip does.
+/// It is 2 at first, then faster and faster (the gain itself grows), at most
+/// 24.
 pub(crate) fn slide_speed(held: f32) -> f32 {
     (2.0 + 4.0 * held + 3.0 * held * held).min(24.0)
 }
@@ -254,8 +257,8 @@ impl Rosier {
         self.tile_play.as_ref().filter(|tp| tp.entry == i)?.frame.as_ref()
     }
 
-    /// The book `i` while it flips, each page whole in the cover's place. The
-    /// pointer is on it, so it has the white edge.
+    /// The book `i` while it flips, each page whole in the cover's place. It
+    /// has the white edge, as the pointer is on it.
     fn recent_flipping(&self, i: usize) -> AnyElement {
         div()
             .w(px(COVER_W))

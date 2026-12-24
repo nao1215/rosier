@@ -1,4 +1,4 @@
-//! EXIF orientation: phones and cameras store a portrait photo as landscape
+//! EXIF orientation. Phones and cameras store a portrait photo as landscape
 //! pixels plus a tag saying how to turn it. Every picture rosier shows is
 //! turned upright with that tag first.
 
@@ -13,8 +13,8 @@ pub fn webp_orientation(data: &[u8]) -> u8 {
         .map_or(1, known)
 }
 
-/// `o` when it is an EXIF orientation, else 1. It is looked at as wide as
-/// the file has it: 262 is none, though its low byte is 6.
+/// `o` when it is an EXIF orientation, else 1. It is looked at as wide as the
+/// file has it, as 262 is none though its low byte is 6.
 pub fn known(o: impl TryInto<u8>) -> u8 {
     o.try_into().ok().filter(|o| (1..=8).contains(o)).unwrap_or(1)
 }

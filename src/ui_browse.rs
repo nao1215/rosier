@@ -1,4 +1,5 @@
-//! The library browser: sidebar, toolbar, grid of tiles, status bar.
+//! The library browser, with its sidebar, toolbar, grid of tiles and status
+//! bar.
 
 use std::path::Path;
 
@@ -18,14 +19,14 @@ use crate::ui::{DrawnAs, button, glass, glass_sheen, icon, segment, segmented};
 use crate::ui_menus::menu_row;
 use crate::{grid, theme};
 
-/// The search box's width at most.
+/// The most the search box is wide.
 pub(crate) const SEARCH_W: f32 = 240.0;
 /// The row the search box takes above the tiles when rosier draws no title
 /// bar, which is its 8 px margin and its 26 px height (`search.rs`).
 const SEARCH_ROW_H: f32 = 34.0;
 
-/// A folder's colors after its name, as dots: the ones the sidebar shows,
-/// each over the edge of the one before, as Finder draws them.
+/// A folder's colors after its name, as dots. They are the ones the sidebar
+/// shows, each over the edge of the one before, as Finder draws them.
 fn color_dots(colors: &[Color]) -> Div {
     let dots = crate::folder_colors::shown(colors).iter().enumerate().map(|(k, &color)| {
         div().size(px(8.0)).rounded_full().bg(theme::folder_color(color)).when(k > 0, |dot| dot.ml(px(-3.0)))
@@ -34,9 +35,11 @@ fn color_dots(colors: &[Color]) -> Div {
 }
 
 impl Rosier {
-    /// The library's ambient backdrop: the stage, and on it the selection
-    /// blurred to a wash of its colors under a scrim. It fills the window,
-    /// title bar included, and the glass panels float over it.
+    /// The library's ambient backdrop, which is the stage and on it the
+    /// selection blurred to a wash of its colors under a scrim.
+    ///
+    /// It fills the window, title bar included, and the glass panels float over
+    /// it.
     pub(crate) fn browse_backdrop(&self) -> Div {
         div()
             .absolute()
@@ -270,7 +273,7 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The strip between the sidebar and the grid: dragged, it sets the
+    /// The strip between the sidebar and the grid. Dragging it sets the
     /// sidebar's width.
     fn render_sidebar_edge(&self, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
@@ -333,10 +336,11 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The menu of the sidebar folder `dir`, if it is open. A right-click
-    /// opens "Open in" and "Color ▸" where it was, and the colors show to
-    /// the right of "Color ▸" while the pointer is on it. C opens the colors
-    /// alone, below the folder's row, its parent.
+    /// The menu of the sidebar folder `dir`, if it is open.
+    ///
+    /// A right-click opens "Open in" and "Color ▸" where it was, and the colors
+    /// show to the right of "Color ▸" while the pointer is on it. C opens the
+    /// colors alone, below the folder's row, which is the menu's parent.
     fn render_folder_menu(&self, dir: &Path, cx: &Context<Self>) -> Option<Div> {
         let menu = self.folder_menu.as_ref().filter(|menu| menu.dir == dir)?;
         let column = |panel: gpui::Stateful<Div>| panel.occlude().p_1().flex().flex_col();
@@ -404,9 +408,11 @@ impl Rosier {
     }
 
     /// The arrow that closes the library folder `dir` (the `si`th), in the
-    /// margin left of its icon. It shows while the pointer is on the row,
-    /// and always while the folder is closed, so the rows of an open
-    /// library look as they did before it could close.
+    /// margin left of its icon.
+    ///
+    /// It shows while the pointer is on the row, and always while the folder is
+    /// closed, so the rows of an open library look as they did before it could
+    /// close.
     fn source_chevron(&self, si: usize, dir: &Path, cx: &Context<Self>) -> gpui::Stateful<Div> {
         let open = !self.closed_sources.contains(dir);
         let chevron = icon(Icon::Chevron, 10.0, theme::text_faint());
@@ -436,8 +442,8 @@ impl Rosier {
             }))
     }
 
-    /// `row`, the sidebar folder `dir`, with its menu, which a right-click
-    /// opens there.
+    /// Gives `row`, that of the sidebar folder `dir`, its menu, which a
+    /// right-click opens there.
     fn with_folder_menu(&self, row: gpui::Stateful<Div>, dir: &Path, cx: &Context<Self>) -> gpui::Stateful<Div> {
         let clicked = dir.to_path_buf();
         row.on_mouse_down(
@@ -1095,11 +1101,11 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// A thin scrollbar on the grid's right edge: shows how far down the
+    /// A thin scrollbar on the grid's right edge. It shows how far down the
     /// library you are, and can be dragged or clicked to jump.
     ///
-    /// Rows all have the same height, so the position is computed from the
-    /// row count instead of the list's measured (partial) heights.
+    /// Rows all have the same height, so the position is computed from the row
+    /// count instead of the list's measured (partial) heights.
     fn scrollbar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let row_h = self.cell_w.max(1.0);
         let rows = self.rows.rows.len();
@@ -1211,13 +1217,15 @@ impl Rosier {
         )
     }
 
-    /// Queues thumbnails for the rows past the screen, nearest first. At
-    /// rest that is two screens below and one above. While the grid moves it
-    /// is every row the budget has room for, on the way it goes: a page held
-    /// down for shows for two frames, and one asked for once it was on
-    /// screen came too late for either. The list draws its overdraw rows
-    /// only on its first frame after a rebuild, so they cannot be relied on
-    /// to ask for them.
+    /// Queues thumbnails for the rows past the screen, nearest first.
+    ///
+    /// At rest that is two screens below and one above. While the grid moves it
+    /// is every row the budget has room for, on the way it goes. With Page Down
+    /// held, a page shows for two frames, and one asked for once it was on
+    /// screen came too late for either.
+    ///
+    /// The list draws its overdraw rows only on its first frame after a
+    /// rebuild, so they cannot be relied on to ask for them.
     pub(crate) fn want_rows_ahead(&mut self) {
         let h = self.cell_w.max(1.0);
         let n = self.rows.rows.len();
@@ -1263,8 +1271,8 @@ impl Rosier {
         div().flex().flex_row().px(px(theme::GRID_PAD)).pb(px(theme::TILE_GAP)).children(tiles).into_any_element()
     }
 
-    /// The status bar's words after the list's name: how many files, the
-    /// selected one, and what is still going on.
+    /// The status bar's words after the list's name, with how many files there
+    /// are, the selected one, and what is still going on.
     pub(crate) fn status_meta(&self) -> Vec<String> {
         let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
         if self.private {
@@ -1320,9 +1328,9 @@ impl Rosier {
         })
     }
 
-    /// One tile, square or (justified) as wide as its slot: the thumbnail
-    /// cropped to fill it, name and size on hover, a ring when selected, a
-    /// heart when it is a favorite.
+    /// One tile, square or (justified) as wide as its slot. It has the
+    /// thumbnail cropped to fill it, name and size on hover, a ring when
+    /// selected and a heart when it is a favorite.
     fn tile(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let entry = &self.lib.entries[i];
         // What a click acts on. A rescan can land after the tiles were drawn
@@ -1593,7 +1601,7 @@ impl Rosier {
     }
 }
 
-/// The mark in a tile's corner: an icon and, once known, a label.
+/// The mark in a tile's corner, an icon and, once known, a label.
 fn tile_badge(ic: Icon, size: f32, label: Option<String>) -> gpui::Div {
     div()
         .absolute()
@@ -1612,9 +1620,9 @@ fn tile_badge(ic: Icon, size: f32, label: Option<String>) -> gpui::Div {
         )
 }
 
-/// The name of a list's own order, the first of the sort buttons: paths for
-/// folders, when added for favorites, stars for rated, most recent first
-/// for videos to continue.
+/// The message key naming a list's own order, the first of the sort buttons. It
+/// is by path for folders, when added for favorites, stars for rated, and most
+/// recent first for videos and books to continue.
 fn own_order(scope: &Scope) -> &'static str {
     match scope {
         Scope::Favorites => "tool.sort.added",
@@ -1671,8 +1679,8 @@ mod own_order_tests {
     }
 }
 
-/// How much a picture `w` x `h` is scaled in a tile `tile_w` x `side`: to
-/// cover it, 2 px over on every side, or with `whole` to fit inside it.
+/// How much a picture `w` x `h` is scaled in a tile `tile_w` x `side`. It
+/// covers the tile, 2 px over on every side, or with `whole` fits inside it.
 pub(crate) fn tile_scale(tile_w: f32, side: f32, w: f32, h: f32, whole: bool) -> f32 {
     if whole { (tile_w / w).min(side / h) } else { ((tile_w + 4.0) / w).max((side + 4.0) / h) }
 }

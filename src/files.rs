@@ -3,8 +3,9 @@
 use std::io::Write as _;
 use std::path::Path;
 
-/// Writes `data` to the file at `path`, whole or not at all: beside it first,
-/// then moved over it. `private` keeps it readable by this user alone.
+/// Writes `data` to the file at `path`, whole or not at all. It is written
+/// beside it first, then moved over it. `private` keeps it readable by this
+/// user alone.
 pub fn write_whole(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);

@@ -1,5 +1,5 @@
 //! The desktop's light or dark preference on Linux and FreeBSD, read from the
-//! XDG desktop portal. gpui reports "no preference" as light; rosier stays
+//! XDG desktop portal. gpui reports "no preference" as light, but rosier stays
 //! dark then.
 
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// Ten folders f0 to f9 of three pictures each and a comic, opened in turn
-/// from the library (the comic last), then two panes, the second empty.
+/// Opens ten folders f0 to f9 of three pictures each and a comic in turn from
+/// the library (the comic last), then two panes, the second empty.
 fn opened_all(cx: &mut TestAppContext, tag: &str) -> Harness {
     let dir = TempDir::new(tag);
     let src = dir.0.join("Pictures");
@@ -74,8 +74,8 @@ fn a_click_fills_the_pane_and_goes_to_the_next(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.focused, r.recent.is_none())), (3, true), "all full");
 }
 
-/// The second press of a double click on an item does nothing: it lands on
-/// what came up in the row's place.
+/// The second press of a double click on an item does nothing, though it lands
+/// on what came up in the row's place.
 #[gpui::test]
 fn a_double_click_opens_once(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-double");
@@ -147,7 +147,7 @@ fn the_keys_choose_and_open(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[1].pos), pos + 1);
 }
 
-/// Its menu takes one off, for good.
+/// The menu of an item takes it off the row for good.
 #[gpui::test]
 fn one_taken_off_stays_off(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-forget");
@@ -177,8 +177,8 @@ fn one_taken_off_stays_off(cx: &mut TestAppContext) {
     assert_eq!(row(&mut h)[..3], ["vol.cbz", "f8", "f7"], "after a restart too");
 }
 
-/// What counts: stepping by hand into the next folder does, a slideshow
-/// going there does not, and nothing does in private mode.
+/// Only what the user opens counts. Stepping by hand into the next folder does,
+/// a slideshow going there does not, and nothing does in private mode.
 #[gpui::test]
 fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-counts");

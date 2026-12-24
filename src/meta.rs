@@ -1,12 +1,12 @@
-//! The containers pictures keep their metadata in: the segments at the
-//! start of a JPEG, and TIFF blocks (EXIF, and raw files themselves).
+//! The containers pictures keep their metadata in, which are the segments at
+//! the start of a JPEG, and TIFF blocks (EXIF, and raw files themselves).
 //! Orientation, color profiles and raw previews are read through these.
 
 use crate::bytes::Bytes;
 
-/// The metadata segments of a JPEG, as (marker, body), up to where the
-/// image data starts. Stops early at anything malformed, and yields
-/// nothing for data that is not a JPEG.
+/// The metadata segments of a JPEG, as (marker, body), up to where the image
+/// data starts. Stops early at anything malformed, and yields nothing for data
+/// that is not a JPEG.
 pub fn segments(data: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
     let mut i = if data.starts_with(&[0xFF, 0xD8]) { 2 } else { data.len() };
     std::iter::from_fn(move || {
@@ -75,7 +75,7 @@ impl<B: Bytes> Tiff<B> {
         }
     }
 
-    /// Every LONG value of entry `e` (inline when one, else at the offset).
+    /// Every LONG value of entry `e`, at most 16 of them.
     pub fn offsets(&self, e: usize) -> Vec<usize> {
         let n = self.u32(e + 4).unwrap_or(0).min(16) as usize;
         let at = if n <= 1 { e + 8 } else { self.u32(e + 8).unwrap_or(0) as usize };
@@ -92,9 +92,12 @@ impl<B: Bytes> Tiff<B> {
         (0..self.u16(ifd).unwrap_or(0) as usize).map(move |k| ifd + 2 + k * 12)
     }
 
-    /// The first IFD and the Exif IFD, `exif` (in the same block unless it
-    /// is another's first), as a TIFF of their own with their small values:
-    /// what says about the picture, without the picture.
+    /// The first IFD and the Exif IFD, `exif`, with their small values, as a
+    /// TIFF of their own. It says what they do about the picture, without the
+    /// picture.
+    ///
+    /// `exif` comes with the TIFF block it lies in, which is this one, or
+    /// another whose first IFD it is.
     pub fn about(&self, exif: Option<(&Self, usize)>) -> Option<Vec<u8>> {
         let exif = exif.filter(|(t, _)| t.le == self.le);
         let mut left = 4 << 20;
@@ -134,9 +137,10 @@ impl<B: Bytes> Tiff<B> {
     }
 
     /// The values of the IFD at `ifd`, without the long ones, a camera's own
-    /// notes and what points elsewhere in the file. All of them together
-    /// take no more than `left` bytes, which goes down by what they took, as
-    /// thousands of entries can point at the same megabyte.
+    /// notes and what points elsewhere in the file.
+    ///
+    /// All of them together take no more than `left` bytes, which goes down by
+    /// what they took, as thousands of entries can point at the same megabyte.
     fn small_values(&self, ifd: usize, left: &mut usize) -> Vec<Value> {
         const LONGEST: usize = 1 << 20;
         const MAKER_NOTE: u16 = 0x927C;

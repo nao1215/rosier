@@ -19,7 +19,7 @@ fn the_library_shows_when_every_file_the_viewer_showed_is_gone(cx: &mut TestAppC
     assert!(h.wait_for(|r| (r.screen == Screen::Browse).then_some(())).is_some(), "back in the library");
 }
 
-/// The last session showed a file that has moved since: rosier opens on
+/// When the last session showed a file that has moved since, rosier opens on
 /// the library, not on a viewer that can never load it.
 #[gpui::test]
 fn a_session_whose_file_moved_opens_the_library(cx: &mut TestAppContext) {
@@ -50,9 +50,9 @@ fn a_session_whose_file_moved_opens_the_library(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
 }
 
-/// A session that names the panes' folders but no file (written by hand,
-/// as the README recordings do) reopens the viewer: with no file listed,
-/// none of them is gone.
+/// A session that names the panes' folders but no file (written by hand, as the
+/// README recordings do) reopens the viewer. With no file listed, none of them
+/// is gone.
 #[gpui::test]
 fn a_session_with_no_file_reopens_the_viewer(cx: &mut TestAppContext) {
     let dir = TempDir::new("session-no-file");
@@ -114,9 +114,9 @@ fn the_scheme_button_cycles_and_the_session_keeps_the_choice(cx: &mut TestAppCon
     assert_eq!(scheme_line(), None);
 }
 
-/// A file hidden from the grid stays (dimmed) until the grid changes list,
-/// then shows only in the hidden list, also after a restart; shown again
-/// from there, it comes back to the library.
+/// A file hidden from the grid stays (dimmed) until the grid changes list, then
+/// shows only in the hidden list, also after a restart. Shown again from there,
+/// it comes back to the library.
 #[gpui::test]
 fn files_hide_one_by_one_and_come_back_from_the_hidden_list(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -162,7 +162,7 @@ fn files_hide_one_by_one_and_come_back_from_the_hidden_list(cx: &mut TestAppCont
     assert_eq!(h.read(counts), before);
 }
 
-/// Stars, favorites and hidden files are saved in the order given: quick
+/// Stars, favorites and hidden files are saved in the order given, so quick
 /// changes of mind end with the last one in the database.
 #[gpui::test]
 fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
@@ -225,7 +225,7 @@ fn the_library_selects_what_the_viewer_showed_after_a_rescan(cx: &mut TestAppCon
     assert_eq!(h.selected_name(), "c.jpg");
 }
 
-/// Fewer panes and then more again: the ones away come back where they
+/// With fewer panes and then more again, the ones away come back where they
 /// were, on their pictures and with their settings. The one looked at alone
 /// goes back to its own place, on the picture it went on to.
 #[gpui::test]
@@ -327,8 +327,8 @@ fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
     assert_eq!(h.read(orders), was);
 }
 
-/// The file of a pane that is away is deleted: the one that takes its place
-/// starts from its own beginning.
+/// When the file of a pane that is away is deleted, the one that takes its
+/// place starts from its own beginning.
 #[gpui::test]
 fn a_place_goes_with_its_file(cx: &mut TestAppContext) {
     let mut h = a_comic_and_a_picture(cx);

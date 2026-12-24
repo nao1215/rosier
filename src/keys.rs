@@ -7,11 +7,11 @@ use crate::i18n;
 use crate::mpv::TrackKind;
 use crate::viewer::loupe::HeldBy;
 
-/// How far Up and Down move a vertical scroll: a part of the pane's height.
+/// How far Up and Down move a vertical scroll, as a part of the pane's height.
 const ARROW_SCROLL: f32 = 0.15;
 
-/// Whether the key rosier's shortcuts use is held. That is Command on
-/// macOS, as Mac apps do, and Control elsewhere. The help sheet names it
+/// Whether the key rosier's shortcuts use is held, which is Command on macOS,
+/// as in Mac apps, and Control elsewhere. The help sheet names it
 /// (`ui::shortcut_key`).
 pub(crate) fn shortcut(mods: &gpui::Modifiers) -> bool {
     shortcut_on(mods, cfg!(target_os = "macos"))
@@ -22,8 +22,8 @@ fn shortcut_on(mods: &gpui::Modifiers, mac: bool) -> bool {
 }
 
 impl Rosier {
-    /// The mouse's side buttons: back goes to the previous file or page of
-    /// the focused pane, forward to the next, whichever way a book reads.
+    /// Handles the mouse's side buttons. Back goes to the previous file or page
+    /// of the focused pane, forward to the next, whichever way a book reads.
     pub(crate) fn nav_button(&mut self, forward: bool, cx: &mut Context<Self>) {
         if self.screen == Screen::Split && self.panes.get(self.focused).is_some() {
             self.step_by_hand(self.focused, if forward { 1 } else { -1 }, cx);

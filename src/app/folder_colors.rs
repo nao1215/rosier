@@ -11,17 +11,19 @@ use crate::folder_colors::{self, Change, Color};
 use crate::i18n;
 use crate::watch::{self, Changed};
 
-/// A folder and what saves the change to its colors, for the color writer.
+/// A folder, and what saves the change to its colors. The color writer runs it.
 pub(crate) type ColorSave = (PathBuf, Box<dyn FnOnce() -> anyhow::Result<()> + Send>);
 
-/// The menu of a sidebar folder. A right-click opens it with two rows,
-/// "Open in" the file manager and "Color ▸", which shows the colors beside
-/// it, a row for each color and then "Remove all". C opens the colors alone.
+/// The menu of a sidebar folder.
+///
+/// A right-click opens it with two rows, "Open in" the file manager and "Color
+/// ▸". The second shows the colors beside it, a row for each color and then
+/// "Remove all". C opens the colors alone.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FolderMenu {
     pub dir: PathBuf,
-    /// Where a right-click opened it. Opened with a key, it hangs below
-    /// the folder's row.
+    /// Where a right-click opened it. None when a key did, and then it hangs
+    /// below the folder's row.
     pub at: Option<Point<Pixels>>,
     /// Whether the two rows show. C opens the colors without them.
     pub top: bool,
@@ -34,12 +36,12 @@ pub(crate) struct FolderMenu {
 
 impl FolderMenu {
     pub const REMOVE_ALL: usize = Color::ALL.len();
-    /// The rows of the menu a right-click opens.
+    /// The rows of the menu a right-click opens, this one and `COLOR`.
     pub const OPEN: usize = 0;
     pub const COLOR: usize = 1;
 
-    /// Picking `row` of the colors puts its color on the folder, or takes it
-    /// off if the folder has it then.
+    /// What picking `row` of the colors does. It puts that color on the folder,
+    /// or takes it off if the folder has it by then.
     fn picked(row: usize) -> Change {
         Color::ALL.get(row).map_or(Change::TakeAll, |color| Change::Toggle(*color))
     }
@@ -94,9 +96,11 @@ impl Rosier {
         self.read_colors(changed, cx);
     }
 
-    /// The watcher saw extended attributes change, where Finder keeps a
-    /// folder's tags: the colors of those folders are read again, or of
-    /// every folder when it cannot say where.
+    /// Reads folder colors again after the watcher saw extended attributes
+    /// change, where Finder keeps a folder's tags.
+    ///
+    /// It reads those of the changed folders, or of every folder when the
+    /// watcher cannot say where.
     pub(crate) fn attributes_changed(&mut self, changed: Changed, cx: &mut Context<Self>) {
         match changed {
             Changed::Paths(paths) => self.reread_folder_colors(paths, cx),
@@ -104,9 +108,8 @@ impl Rosier {
         }
     }
 
-    /// Reads the colors of `folders` in the background. Folders asked for
-    /// while a pass runs are read after it, which may have passed them
-    /// already.
+    /// Reads the colors of `folders` in the background. Folders asked for while
+    /// a pass runs are read after it, since it may have passed them already.
     fn read_colors(&mut self, folders: Vec<PathBuf>, cx: &mut Context<Self>) {
         if folders.is_empty() {
             return;
@@ -185,8 +188,8 @@ impl Rosier {
     }
 
     /// Makes `change` to the colors of the folder `dir`, after the changes
-    /// asked for before it, and says so when it could not be saved: the
-    /// folder then keeps the colors it had.
+    /// asked for before it. When it cannot be saved, the status bar says so and
+    /// the folder keeps the colors it had.
     pub(crate) fn change_folder_colors(&mut self, dir: PathBuf, change: Change, cx: &mut Context<Self>) {
         let save = folder_colors::change(&self.db_path, &dir, change);
         if self.color_writer.try_send((dir, Box::new(save))).is_ok() {
@@ -195,8 +198,8 @@ impl Rosier {
         }
     }
 
-    /// The writer made a change to the colors of `dir`. They are read back,
-    /// and a save that failed is said in the status bar.
+    /// Reads the colors of `dir` back after the writer changed them. The status
+    /// bar tells of a save that failed.
     fn colors_saved(&mut self, dir: PathBuf, saved: anyhow::Result<()>, cx: &mut Context<Self>) {
         self.colors_saving = self.colors_saving.saturating_sub(1);
         if let Err(e) = saved {
@@ -223,8 +226,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The pointer went onto "Color ▸" (`on`) or onto "Open in". The
-    /// colors show beside "Color ▸" while the pointer is on it.
+    /// Shows the colors beside "Color ▸" when the pointer went onto it (`on`),
+    /// and closes them when it went onto "Open in".
     pub(crate) fn hover_folder_menu_color(&mut self, on: bool, cx: &mut Context<Self>) {
         let Some(menu) = &mut self.folder_menu else { return };
         if menu.top && menu.colors != on {
@@ -234,9 +237,10 @@ impl Rosier {
         }
     }
 
-    /// A key while the folder menu is open. Up and Down move through the
-    /// rows shown last, Enter picks the one they are on, Right goes into the
-    /// colors and Left back out of them.
+    /// Handles a key while the folder menu is open.
+    ///
+    /// Up and Down move through the rows shown last, and Enter picks the one
+    /// they are on. Right goes into the colors and Left back out of them.
     pub(crate) fn folder_menu_key(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(menu) = &mut self.folder_menu else { return };
         let last = if menu.colors { FolderMenu::REMOVE_ALL } else { FolderMenu::COLOR };

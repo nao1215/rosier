@@ -1,6 +1,8 @@
 //! Bytes looked up by position, in memory or in a file read only where it is
-//! looked at. A camera RAW of 30 MB says in its first few KB when it was
-//! taken and where its preview is.
+//! looked at.
+//!
+//! A camera RAW of 30 MB says in its first few KB when it was taken and where
+//! its preview is.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -26,8 +28,8 @@ impl<B: Bytes + ?Sized> Bytes for &B {
     }
 }
 
-/// How much of a file one read takes in: more than the directories of a RAW
-/// file at once, little for a drive to pass over.
+/// How much of a file one read takes in. It is more than the directories of a
+/// RAW file at once, and little for a drive to pass over.
 const BLOCK: usize = 64 << 10;
 
 /// A file, read a block at a time as its bytes are asked for.
@@ -41,8 +43,8 @@ impl Blocks {
         Ok(Self { file: RefCell::new(File::open(path)?), read: RefCell::default() })
     }
 
-    /// The bytes of `range`, read past the blocks, which keep the small
-    /// parts only. None when the file ends before it does.
+    /// The bytes of `range`, read without going through the blocks, which keep
+    /// the small parts only. None when the file ends before `range` does.
     pub fn range(&self, range: Range<usize>) -> Option<Vec<u8>> {
         let mut file = self.file.borrow_mut();
         // Checked first: a broken file can name a range of gigabytes.

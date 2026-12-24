@@ -38,11 +38,12 @@ impl Rosier {
         }
     }
 
-    /// Listens over the whole window for the second press of a double click
-    /// and drops it when the first changed what is on screen. It fell on what
-    /// came up there. A double click on "Choose from library" also opened the
-    /// tile in the middle of the library, and one on a menu's row made the
-    /// pane under the menu full screen.
+    /// Listens over the whole window for the second press of a double click and
+    /// drops it when the first changed what is on screen.
+    ///
+    /// It fell on what came up there. A double click on "Choose from library"
+    /// also opened the tile in the middle of the library, and one on a menu's
+    /// row made the pane under the menu full screen.
     pub(super) fn second_press(&self, cx: &mut Context<Self>) -> impl gpui::IntoElement + use<> {
         use gpui::Styled as _;
         let view = cx.entity().downgrade();
@@ -71,10 +72,12 @@ impl Rosier {
         .size_0()
     }
 
-    /// Listens over the whole window for files dragged in from outside after
-    /// a key. gpui takes the pointer to be over nothing from a key until the
-    /// mouse moves, and does not count such a drag as moving it, so the files
-    /// dropped were lost. The move is sent again as the mouse's.
+    /// Listens over the whole window for files dragged in from outside after a
+    /// key, and sends their move again as the mouse's.
+    ///
+    /// gpui takes the pointer to be over nothing from a key until the mouse
+    /// moves, and does not count such a drag as moving it, so the files dropped
+    /// were lost.
     pub(super) fn files_after_a_key(&self) -> impl gpui::IntoElement + use<> {
         use gpui::Styled as _;
         gpui::canvas(

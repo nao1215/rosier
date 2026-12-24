@@ -1,7 +1,9 @@
-//! Picture formats the image crate does not read: SVG (drawn with resvg,
-//! which gpui already uses), camera RAW files (the JPEG preview the camera
-//! embedded, not a development of the sensor data), and Photoshop files
-//! (the flattened picture saved with them, read here: no PSD library).
+//! Picture formats the image crate does not read.
+//!
+//! They are SVG (drawn with resvg, which gpui already uses), camera RAW files
+//! (the JPEG preview the camera embedded, not a development of the sensor
+//! data), and Photoshop files (the flattened picture saved with them, read here
+//! without a PSD library).
 
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -15,8 +17,8 @@ use crate::pixels::Bgra;
 /// Camera RAW files, which carry a JPEG preview.
 pub const RAW: [&str; 11] = ["cr2", "cr3", "nef", "nrw", "arw", "dng", "orf", "rw2", "raf", "pef", "srw"];
 
-/// Draws an SVG so its longer side is `max_long` pixels (vector pictures
-/// are drawn at the size they are shown, never larger than 4096).
+/// Draws an SVG so its longer side is `max_long` pixels. Vector pictures are
+/// drawn at the size they are shown, never larger than 4096.
 pub fn decode_svg(data: &[u8], max_long: u32) -> Result<Bgra> {
     let tree =
         usvg::Tree::from_data(data, &usvg::Options::default(), &svg_resolvers(data)).context("reading the SVG")?;
@@ -43,10 +45,11 @@ pub fn decode_svg(data: &[u8], max_long: u32) -> Result<Bgra> {
     Ok(Bgra { width: pw, height: ph, pixels })
 }
 
-/// Where drawing `data` finds fonts. Only text needs them, and loading every
-/// system font took about 11 s on a Windows CI runner (60 ms on Linux), so
-/// an SVG without text never waits for them. They load once, on the first
-/// SVG with text.
+/// Where drawing `data` finds fonts.
+///
+/// Only text needs them, and loading every system font took about 11 s on a
+/// Windows CI runner (60 ms on Linux), so an SVG without text never waits for
+/// them. They load once, on the first SVG with text.
 fn svg_resolvers(data: &[u8]) -> usvg::Resolvers<'static> {
     if !has_text(data) {
         return usvg::Resolvers::default();
@@ -55,7 +58,7 @@ fn svg_resolvers(data: &[u8]) -> usvg::Resolvers<'static> {
     usvg::Resolvers { font: &*FONTS, ..Default::default() }
 }
 
-/// Whether the SVG may draw text: a `text` element, with or without a
+/// Whether the SVG may draw text with a `text` element, with or without a
 /// namespace prefix. A gzipped SVG (SVGZ) cannot be searched and counts as
 /// text.
 fn has_text(data: &[u8]) -> bool {
@@ -75,10 +78,12 @@ pub fn is_webp(data: &[u8]) -> bool {
     data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP"
 }
 
-/// What decoding the still WebP `data` to a long side of `min_long` holds,
-/// for the heavy gate: a lossless one decodes its whole picture before it
-/// scales, a lossy one only the rows it scales. 0 for an animated one or
-/// one libwebp cannot read (left to the decode after).
+/// The bytes that decoding the still WebP `data` to a long side of `min_long`
+/// holds, for the heavy gate.
+///
+/// A lossless one decodes its whole picture before it scales, a lossy one only
+/// the rows it scales. 0 for an animated one or one libwebp cannot read (left
+/// to the decode after).
 pub fn webp_cost(data: &[u8], min_long: u32) -> u64 {
     use libwebp_sys as w;
     // SAFETY: libwebp reads `data` within its length into the zeroed
@@ -100,11 +105,12 @@ pub fn webp_cost(data: &[u8], min_long: u32) -> u64 {
     if f.format == 1 { px(out) * 2 } else { px((fw, fh)) * 2 + px(out) }
 }
 
-/// A still WebP (None for an animated one, which the animation decoder
-/// plays), decoded by libwebp with threads and scaled down while decoding
-/// so its longer side is at least `min_long` (never enlarged): 2.8 times
-/// the speed of the pure-Rust decoder on an 8K picture.
-/// Returns the picture and its full size.
+/// Decodes a still WebP with libwebp and returns the picture and its full size.
+/// None for an animated one, which the animation decoder plays.
+///
+/// It uses threads and scales down while decoding, so the longer side is at
+/// least `min_long` (never enlarged). This was 2.8 times the speed of the
+/// pure-Rust decoder on an 8K picture.
 pub fn decode_webp(data: &[u8], min_long: u32) -> Option<Result<(Bgra, (u32, u32))>> {
     use libwebp_sys as w;
     // SAFETY: libwebp reads `data` within its length; the config is
@@ -148,8 +154,10 @@ pub fn decode_webp(data: &[u8], min_long: u32) -> Option<Result<(Bgra, (u32, u32
 }
 
 /// The flattened picture a Photoshop file (PSD, or PSB for large ones) was
-/// saved with: the image data section at its end, after the layers, which
-/// are skipped. 8- and 16-bit RGB and grayscale, raw or PackBits.
+/// saved with.
+///
+/// It is the image data section at the end of the file, after the layers, which
+/// are skipped. 8- and 16-bit RGB and grayscale are read, raw or PackBits.
 pub fn decode_psd(d: &[u8]) -> Result<Bgra> {
     let be16 = |o: usize| d.get(o..o + 2).map(|b| u16::from_be_bytes([b[0], b[1]]) as usize);
     let be32 = |o: usize| d.get(o..o + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize);
@@ -245,8 +253,8 @@ pub fn decode_psd(d: &[u8]) -> Result<Bgra> {
     Ok(crate::icc::correct(d, Bgra { width: width as u32, height: height as u32, pixels }))
 }
 
-/// Whether the channel after the colors is the picture's transparency: the
-/// layer count in `section` (layers and masks, after its length) is
+/// Whether the channel after the colors is the picture's transparency, which it
+/// is when the layer count in `section` (layers and masks, after its length) is
 /// negative. Otherwise it is a selection saved with the picture.
 fn psd_is_transparent(section: &[u8], psb: bool) -> bool {
     /// A length of `n` bytes at the start of `d`, and what follows it.
@@ -285,7 +293,7 @@ fn psd_is_transparent(section: &[u8], psb: bool) -> bool {
     found().unwrap_or(false)
 }
 
-/// Unpacks one PackBits scanline into `out`; a broken line leaves the rest 0.
+/// Unpacks one PackBits scanline into `out`. A broken line leaves the rest 0.
 fn unpack_bits(mut src: &[u8], out: &mut [u8]) {
     let mut o = 0;
     while let Some((&n, rest)) = src.split_first() {
@@ -337,8 +345,8 @@ pub fn raw_preview(data: &[u8]) -> Option<(&[u8], u8)> {
 }
 
 /// As `raw_preview`, of the raw file at `path`, reading only the directories
-/// and the preview they name. None when the whole file has to be searched:
-/// it names none, or a small one.
+/// and the preview they name. None when the whole file has to be searched, as
+/// it names no preview or a small one.
 pub fn raw_preview_in(path: &std::path::Path) -> Option<(Vec<u8>, u8)> {
     let file = Blocks::open(path).ok()?;
     if is_raf(&file) {
@@ -445,9 +453,11 @@ fn extent_within(j: &[u8], budget: &mut usize) -> Option<(u32, u32, usize)> {
     }
 }
 
-/// The JPEG with the most pixels anywhere in `data`, looked for from each
-/// start of image. One found is skipped as a whole, so the thumbnail inside
-/// a preview's EXIF is not looked at, nor its coded data.
+/// The JPEG with the most pixels anywhere in `data`, looked for from each start
+/// of image.
+///
+/// One found is skipped as a whole, so neither the thumbnail inside a preview's
+/// EXIF nor its coded data is looked at.
 fn largest_jpeg(data: &[u8]) -> Option<&[u8]> {
     let mut best: Option<(u64, &[u8])> = None;
     let mut from = 0;
@@ -948,8 +958,9 @@ pub(crate) mod tests {
         assert!(b.pixels[2] > 200, "a Display P3 red is redder in sRGB: {:?}", b.pixels);
     }
 
-    /// Found by fuzzing: a 52-byte file whose header claims 255 channels of
-    /// 16-bit samples asked for 4.4 GB before reading a single plane.
+    /// A header bigger than its file is refused before room is made for it. A
+    /// 52-byte file whose header claims 255 channels of 16-bit samples asked
+    /// for 4.4 GB before reading a single plane. Found by fuzzing.
     #[test]
     fn a_header_bigger_than_its_file_is_refused_before_allocating() {
         let mut d = b"8BPS".to_vec();

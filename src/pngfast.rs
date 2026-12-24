@@ -1,19 +1,20 @@
 //! PNG pictures of 8-bit samples, read whole and faster than the `png` crate
 //! reads them.
 //!
-//! Two thirds of a 4K PNG's time went into undoing the row filter named
-//! Paeth, where each pixel waits for the one to its left. Here four rows go
-//! at once, each a pixel behind the one above, so the waits overlap. A
-//! picture to show is inflated in one piece by libdeflate, the quickest. For
+//! Two thirds of a 4K PNG's time went into undoing the row filter named Paeth,
+//! where each pixel waits for the one to its left. Here four rows go at once,
+//! each a pixel behind the one above, so the waits overlap.
+//!
+//! A picture to show is inflated in one piece by libdeflate, the quickest. For
 //! a thumbnail the rows come a few at a time, since a dozen are made at once
-//! and room for that many whole pictures took longer to get than it saved.
-//! What this does not read (interlaced, other bit depths, palettes,
-//! transparent colours, a broken file) is left to the `png` crate.
+//! and room for that many whole pictures took longer to get than it saved. What
+//! this does not read (interlaced, other bit depths, palettes, transparent
+//! colours, a broken file) is left to the `png` crate.
 
 use crate::pixels::Bgra;
 
-/// Deflate packs at most this many bytes into one. A header that claims
-/// more than its data can hold is not given the memory it asks for.
+/// Deflate packs at most this many bytes into one, so a header that claims more
+/// than its data can hold is not given the memory it asks for.
 const MOST_INFLATED: u64 = 1032;
 
 /// The rows of a picture, with their filters undone.
@@ -37,7 +38,8 @@ impl Shape {
         (self.width, self.height)
     }
 
-    /// Samples a pixel: gray, gray and alpha, RGB or RGBA.
+    /// Samples a pixel has, 1 for gray, 2 for gray and alpha, 3 for RGB and 4
+    /// for RGBA.
     pub fn channels(&self) -> usize {
         self.channels
     }
@@ -138,9 +140,11 @@ pub fn each_row(data: &[u8], mut take: impl FnMut(&[u8])) -> Option<()> {
     (inflater.is_done() && left == 0).then_some(())
 }
 
-/// The picture's data, in its IDAT chunks. None when the file is cut short,
-/// claims more than they can hold, has a needed chunk whose checksum is
-/// wrong, or has a chunk that changes how it is shown.
+/// The picture's data, in its IDAT chunks.
+///
+/// None when the file is cut short, claims more than they can hold, has a
+/// needed chunk whose checksum is wrong, or has a chunk that changes how it is
+/// shown.
 fn packed<'a>(data: &'a [u8], shape: &Shape) -> Option<Vec<&'a [u8]>> {
     let mut rest = data.get(8..)?;
     let mut parts = Vec::new();
@@ -201,7 +205,7 @@ const SUB: u8 = 1;
 const UP: u8 = 2;
 const AVERAGE: u8 = 3;
 const PAETH: u8 = 4;
-/// Rows of different filters, for `four_rows`.
+/// Stands for rows of different filters, for `four_rows`.
 const MIXED: u8 = 255;
 
 /// Undoes the filters of the rows in `bytes`, the first byte of each naming
@@ -357,8 +361,9 @@ mod lanes {
         _mm_or_si128(a, b)
     }
 
-    /// As `super::paeth`, which it was checked against for every input. All
-    /// of it hangs on where `3c - a - b` lies, which takes fewer steps one
+    /// As `super::paeth`, which it was checked against for every input.
+    ///
+    /// All of it hangs on where `3c - a - b` lies, which takes fewer steps one
     /// after the other than three distances do.
     #[inline]
     #[target_feature(enable = "sse2")]
@@ -371,7 +376,7 @@ mod lanes {
     }
 }
 
-/// The same on NEON.
+/// Eight 16-bit lanes, four for each of two rows, on NEON.
 #[cfg(target_arch = "aarch64")]
 mod lanes {
     use std::arch::aarch64::*;
@@ -431,9 +436,10 @@ mod lanes {
 }
 
 /// Undoes the filters of the four rows in `rows` under the row `above`. All
-/// have the filter `ONLY`, or each its own when that is `MIXED`. On each step
-/// row `k` takes its pixel `i - k`. The pixel above it is what the row before
-/// made on the step before, so nothing is read back from memory.
+/// have the filter `ONLY`, or each its own when that is `MIXED`.
+///
+/// On each step row `k` takes its pixel `i - k`. The pixel above it is what the
+/// row before made on the step before, so nothing is read back from memory.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "sse2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -448,7 +454,8 @@ fn four_rows<const N: usize, const ONLY: u8>(above: &[u8], rows: &mut [u8], row:
         }
         u32::from_le_bytes(px)
     }
-    /// The four bytes that start at pixel `i`: a pixel and what follows.
+    /// The four bytes that start at pixel `i`, which are a pixel and what
+    /// follows.
     fn inner<const N: usize>(line: &[u8], i: usize) -> u32 {
         line[i * N..].first_chunk().map_or(0, |b| u32::from_le_bytes(*b))
     }
@@ -537,7 +544,7 @@ mod tests {
         out
     }
 
-    /// The slow answer: the `png` crate's.
+    /// The slow answer, which is the `png` crate's.
     fn reference(data: &[u8]) -> Bgra {
         let img = image::load_from_memory(data).unwrap().into_rgba8();
         Bgra::from_rgba(img.width(), img.height(), img.into_raw())

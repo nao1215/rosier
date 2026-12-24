@@ -9,15 +9,17 @@ use exif::Reader;
 use crate::bytes::{Blocks, Bytes as _};
 use crate::meta::{EXIF_IFD, Tiff};
 
-/// The Exif of the picture at `path`. A JPEG is read only up to its image
-/// data: kamadak-exif goes on through the whole compressed image when no
-/// Exif segment comes first, about a millisecond for a 4 MB photo, which
-/// added up to 20 s of "dates taken" for 20,000 pictures without Exif.
+/// The Exif of the picture at `path`.
+///
+/// A JPEG is read only up to its image data. kamadak-exif goes on through the
+/// whole compressed image when no Exif segment comes first, about a millisecond
+/// for a 4 MB photo, which added up to 20 s of "dates taken" for 20,000
+/// pictures without Exif.
 pub(crate) fn read(path: &Path) -> Option<exif::Exif> {
     read_with(path, false)
 }
 
-/// As `read`, keeping what was read before a fault: AUTOMATIC1111 writes an
+/// As `read`, keeping what was read before a fault. AUTOMATIC1111 writes an
 /// Exif whose last directory points on to another, which the strict reader
 /// refuses whole.
 pub(crate) fn read_lenient(path: &Path) -> Option<exif::Exif> {
@@ -54,8 +56,10 @@ fn read_with(path: &Path, lenient: bool) -> Option<exif::Exif> {
 }
 
 /// The Exif of a TIFF or a camera RAW file as a small TIFF, gathered from the
-/// file's directories. The reader above takes such a file whole, 30 MB and
-/// more, and knows only plain TIFFs. None for another format.
+/// file's directories. None for another format.
+///
+/// kamadak-exif takes such a file whole, 30 MB and more, and knows only plain
+/// TIFFs.
 fn tiff_exif(path: &Path) -> Option<Option<Vec<u8>>> {
     let file = Blocks::open(path).ok()?;
     let in_itself = |t: &Tiff<&Blocks>| {
@@ -156,8 +160,8 @@ pub(crate) fn chunked_exif(r: &mut (impl Read + Seek)) -> Option<Option<Vec<u8>>
     })
 }
 
-/// The Exif block (after "Exif\0\0") of the JPEG `r` is at the start of,
-/// read segment by segment; None once the image data or the end is reached.
+/// The Exif block (after "Exif\0\0") of the JPEG `r` is at the start of, read
+/// segment by segment. None once the image data or the end is reached.
 pub(crate) fn jpeg_exif(r: &mut impl Read) -> Option<Vec<u8>> {
     let mut soi = [0; 2];
     r.read_exact(&mut soi).ok()?;

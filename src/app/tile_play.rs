@@ -1,5 +1,5 @@
-//! A tile under the resting pointer: a video plays muted in it, a book flips
-//! through its pages.
+//! A tile under the resting pointer. A video plays muted in it, and a book
+//! flips through its pages.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +29,7 @@ pub(crate) struct TilePlay {
 /// Pages a book's tile flips through at most, spread over the book.
 const TILE_FLIP_PAGES: usize = 12;
 
-/// Which of a book's `n` pages its tile flips through: all of a short
+/// Which of a book's `n` pages its tile flips through. It is all of a short
 /// book, else `TILE_FLIP_PAGES` spread evenly from the cover to the last.
 pub(crate) fn flip_pages(n: usize) -> Vec<usize> {
     if n <= TILE_FLIP_PAGES {
@@ -38,8 +38,8 @@ pub(crate) fn flip_pages(n: usize) -> Vec<usize> {
     (0..TILE_FLIP_PAGES).map(|k| k * (n - 1) / (TILE_FLIP_PAGES - 1)).collect()
 }
 
-/// How long each page of a flipping book tile shows: TILE_FLIP_PAGE, or in
-/// a devtools build ROSIER_TILE_FLIP_MS. The screenshot tests set it long,
+/// How long each page of a flipping book tile shows. It is `TILE_FLIP_PAGE`, or
+/// in a devtools build ROSIER_TILE_FLIP_MS, which the screenshot tests set long
 /// so the first page holds still for the shot.
 pub fn tile_flip_page() -> Duration {
     #[cfg(feature = "devtools")]
@@ -57,10 +57,11 @@ pub fn tile_flip_page() -> Duration {
 }
 
 impl Rosier {
-    /// The pointer entered (`Some`) or left (`None`) library tile `i`. A video
-    /// tile starts playing, muted, once the pointer has rested on it.
-    /// The pointer rests on tile `i` (None: on none), drawn `px` (width,
-    /// height) physical pixels.
+    /// Takes note that the pointer is on tile `i` (None: on none), drawn `px`
+    /// (width, height) physical pixels.
+    ///
+    /// Once it has rested there for `TILE_PLAY_DELAY`, a video starts playing,
+    /// muted, and a book starts flipping. What the tile before played stops.
     pub(crate) fn hover_tile(&mut self, i: Option<usize>, px: (u32, u32), cx: &mut Context<Self>) {
         self.tile_hover_seq += 1;
         if let Some(old) = self.tile_play.take()
@@ -100,8 +101,8 @@ impl Rosier {
         .detach();
     }
 
-    /// The pointer moved over the window: from now on a tile under it plays
-    /// or flips, the one it rests on first.
+    /// Lets a tile under the pointer play or flip from now on, as the pointer
+    /// moved over the window. The one it rests on is first.
     pub(crate) fn pointer_seen(&mut self, cx: &mut Context<Self>) {
         if self.pointer_moved {
             return;
@@ -148,9 +149,9 @@ impl Rosier {
         .detach();
     }
 
-    /// Flips book `i`'s tile through its pages (see `flip_pages`), each
-    /// whole in the tile, until the pointer leaves it. Pages are read once
-    /// and kept while it flips.
+    /// Flips book `i`'s tile through its pages (see `flip_pages`), each whole
+    /// in the tile, until the pointer leaves it. The pages are read once and
+    /// kept while it flips.
     pub(super) fn start_tile_flip(&mut self, i: usize, px: (u32, u32), cx: &mut Context<Self>) {
         let book = self.lib.entries[i].clone();
         let seq = self.tile_hover_seq;

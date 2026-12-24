@@ -123,8 +123,8 @@ fn the_filmstrip_of_a_book_stops_at_its_ends(cx: &mut TestAppContext) {
     assert!(held <= 17, "{held} pages held as on screen");
 }
 
-/// Every page of a 7z too large to keep unpacked is unpacked from its start.
-/// The strip leaves such a book's pictures out and still goes to its pages.
+/// The strip leaves out the pictures of a 7z too large to keep unpacked, as
+/// every page of it is unpacked from its start. It still goes to its pages.
 #[gpui::test]
 fn a_huge_7z_has_numbers_without_pictures(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

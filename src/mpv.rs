@@ -40,8 +40,8 @@ struct MpvRenderParam {
     data: *mut c_void,
 }
 
-/// How long a grab waits for a file to open in the helper; the caller
-/// waits longer (see `helper::deadline`), so this one's error comes back.
+/// How long a grab waits for a file to open in the helper. The caller waits
+/// longer (see `helper::deadline`), so this one's error comes back.
 pub(crate) const GRAB_WAIT: Duration = Duration::from_secs(15);
 
 /// How long reading a video's length waits for it in the helper (see
@@ -63,10 +63,10 @@ const FORMAT_DOUBLE: c_int = 5;
 const EVENT_SHUTDOWN: c_int = 1;
 const EVENT_END_FILE: c_int = 7;
 const EVENT_PLAYBACK_RESTART: c_int = 21;
-/// `mpv_end_file_reason`: playback stopped because of an error.
+/// libmpv's `mpv_end_file_reason` for playback stopped because of an error.
 const END_FILE_REASON_ERROR: c_int = 4;
 
-/// The start of `mpv_event_end_file`.
+/// The start of libmpv's `mpv_event_end_file`.
 #[repr(C)]
 struct MpvEventEndFile {
     reason: c_int,
@@ -90,8 +90,10 @@ pub enum Event {
 }
 
 /// libmpv's functions, loaded when first needed instead of linked at build
-/// time. rosier then builds anywhere without libmpv, and the release
-/// archives ship the library next to the program.
+/// time.
+///
+/// rosier then builds anywhere without libmpv, and the release archives ship
+/// the library next to the program.
 struct Api {
     _lib: libloading::Library,
     create: unsafe extern "C" fn() -> *mut MpvHandle,
@@ -111,8 +113,8 @@ struct Api {
     render_context_free: unsafe extern "C" fn(*mut MpvRenderContext),
 }
 
-/// Names to try, most specific first. A copy next to the executable (or in
-/// the app bundle's Frameworks folder on macOS) wins over the system's.
+/// The libmpv files to try, most specific first. A copy next to the executable
+/// (or in the app bundle's Frameworks folder on macOS) wins over the system's.
 fn candidates() -> Vec<std::path::PathBuf> {
     let names: &[&str] = if cfg!(windows) {
         &["libmpv-2.dll", "mpv-2.dll", "mpv-1.dll"]
@@ -183,8 +185,8 @@ fn load() -> Result<Api, String> {
     Err(format!("libmpv could not be loaded ({last})"))
 }
 
-/// libmpv, loaded the first time anything needs it (a picture-only start
-/// never pays for loading it), with its silent first player made at once.
+/// libmpv, loaded the first time anything needs it, with its silent first
+/// player made at once. A picture-only start never pays for loading it.
 fn api() -> Result<&'static Api> {
     use std::sync::OnceLock;
     static API: OnceLock<Result<Api, String>> = OnceLock::new();
@@ -233,11 +235,12 @@ pub struct Track {
     pub selected: bool,
 }
 
-/// What FFmpeg may read through (%16% is the length of the list, which has
-/// mpv's own separator in it).
+/// What FFmpeg may read through. %16% is the length of the list, which has
+/// mpv's own separator in it.
 const LOCAL_ONLY: &str = "protocol_whitelist=%16%file,crypto,data";
 
-/// See `Player::track_state`.
+/// How many tracks there are, and the ids of the audio and subtitles that play
+/// (see `Player::track_state`).
 pub type TrackState = (i64, Option<i64>, Option<i64>);
 
 /// One mpv player that renders into memory.
@@ -414,7 +417,7 @@ impl Player {
         Some(out)
     }
 
-    /// The chapter playing, as mpv counts it: -1 before the first.
+    /// The chapter playing, as mpv counts it, with -1 before the first.
     pub fn chapter(&self) -> Option<i64> {
         self.get_i64("chapter")
     }
@@ -425,8 +428,8 @@ impl Player {
         (0..n).filter_map(|i| self.get_f64(&format!("chapter-list/{i}/time"))).collect()
     }
 
-    /// What `tracks` depends on, cheap to ask for: how many there are, and
-    /// the audio and subtitles that play.
+    /// What `tracks` depends on, cheap to ask for. It is how many there are,
+    /// and the audio and subtitles that play.
     pub fn track_state(&self) -> TrackState {
         (self.get_i64("track-list/count").unwrap_or(0), self.get_i64("aid"), self.get_i64("sid"))
     }
@@ -481,11 +484,13 @@ impl Player {
         unsafe { (self.api.render_context_update)(self.rctx) & UPDATE_FRAME != 0 }
     }
 
-    /// How far, in clockwise degrees, the stored frame turns to stand
-    /// upright: 90 for a phone video shot upright. Players start with
-    /// `video-rotate=no`, because libmpv's software renderer fails an
-    /// assertion (mp_image_crop) and aborts the whole process when it turns
-    /// a frame a quarter itself; `upright` turns the rendered frame instead.
+    /// How far, in clockwise degrees, the stored frame turns to stand upright,
+    /// such as 90 for a phone video shot upright.
+    ///
+    /// Players start with `video-rotate=no`, because libmpv's software renderer
+    /// fails an assertion (mp_image_crop) and aborts the whole process when it
+    /// turns a frame a quarter itself. `upright` turns the rendered frame
+    /// instead.
     pub fn rotation(&self) -> u32 {
         self.get_i64("video-dec-params/rotate").map_or(0, |r| r.rem_euclid(360) as u32)
     }
@@ -565,7 +570,7 @@ pub fn upright(frame: Bgra, rotation: u32) -> Bgra {
 }
 
 /// The stored size of a frame that is `upright` after turning `rotation`
-/// degrees clockwise; the same function turns a stored size upright.
+/// degrees clockwise. The same function turns a stored size upright.
 pub fn stored_shape(upright: (u32, u32), rotation: u32) -> (u32, u32) {
     if rotation == 90 || rotation == 270 { (upright.1, upright.0) } else { upright }
 }
@@ -588,36 +593,41 @@ fn opaque(pixels: &mut [u8]) {
     }
 }
 
-/// Hardware decoders that hand frames back to memory, for each platform:
-/// VA-API (Linux), NVDEC, VideoToolbox (macOS) and D3D11VA (Windows). mpv
-/// takes the first that works and decodes in software otherwise.
+/// Hardware decoders that hand frames back to memory, for each platform.
+///
+/// They are VA-API (Linux), NVDEC, VideoToolbox (macOS) and D3D11VA (Windows).
+/// mpv takes the first that works and decodes in software otherwise.
 pub const HWDEC_COPY: &str = "vaapi-copy,nvdec-copy,videotoolbox-copy,d3d11va-copy";
 
-/// HDR video (PQ or HLG) turned into SDR for an ordinary screen: the
-/// software renderer converts colors but cannot tone-map, so highlights
+/// The filter that turns HDR video (PQ or HLG) into SDR for an ordinary screen.
+///
+/// The software renderer converts colors but cannot tone-map, so highlights
 /// above 100 nits all came out white. libplacebo (in FFmpeg) tone-maps with
-/// Hable on the GPU through Vulkan: 4K60 plays every frame on 2 cores,
-/// where the CPU chain below took 9 and fell to 49 fps. nv12 out: BGRA
-/// made it slower (four bytes a pixel back from the GPU against 1.5).
+/// Hable on the GPU through Vulkan. 4K60 plays every frame on 2 cores, where
+/// `HDR_TO_SDR_CPU` took 9 and fell to 49 fps. The output is nv12, as BGRA made
+/// it slower (four bytes a pixel back from the GPU against 1.5).
 pub const HDR_TO_SDR: &str =
     "lavfi=[libplacebo=tonemapping=hable:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=nv12]";
 
-/// The same on the CPU with FFmpeg's zscale and tonemap, for an FFmpeg
-/// without libplacebo or a machine without Vulkan. Where FFmpeg lacks
-/// these too, mpv drops the filter and the video plays as before.
+/// `HDR_TO_SDR` on the CPU with FFmpeg's zscale and tonemap, for an FFmpeg
+/// without libplacebo or a machine without Vulkan. Where FFmpeg lacks these
+/// too, mpv drops the filter and the video plays without tone mapping.
 pub const HDR_TO_SDR_CPU: &str = "lavfi=[zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p]";
 
 /// How long a still picture's tone mapping may take to show up before the
 /// picture is shown without it.
 const STILL_TONE_MAP_WAIT: Duration = Duration::from_secs(3);
 
-/// The CPU chain of `HDR_TO_SDR_CPU` for a still picture, which is one
-/// frame and so gains nothing from the GPU, and comes out the same on
-/// every machine. It keeps full color (no 4:2:0) so edges do not bleed.
-/// For a thumbnail (`shrink`) it first makes the longer side at most that:
-/// tone mapping a 12 MP picture in floats on the thumbnail's one thread
-/// took 0.7 s more. The viewer's picture keeps its size, which mpv reports
-/// as the picture's.
+/// The CPU chain of `HDR_TO_SDR_CPU` for a still picture.
+///
+/// A still is one frame, so it gains nothing from the GPU, and it comes out the
+/// same on every machine. The chain keeps full color (no 4:2:0) so edges do not
+/// bleed.
+///
+/// For a thumbnail (`shrink`) it first makes the longer side at most that. Tone
+/// mapping a 12 MP picture in floats on the thumbnail's one thread took 0.7 s
+/// more. The viewer's picture keeps its size, which mpv reports as the
+/// picture's.
 pub fn hdr_still_to_sdr(shrink: Option<u32>) -> String {
     let scale = shrink.map_or(String::new(), |l| {
         // Even sides: a 4:2:0 picture scaled to an odd height (5760 x 3840
@@ -654,8 +664,8 @@ const STILL: [(&str, &str); 7] = [
     ("video-rotate", "no"),
 ];
 
-/// What a file may change, with the values the others need. All of them are
-/// set before every file, so none is left from the file before.
+/// The options a file may change, with the values the others need. All of them
+/// are set before every file, so none is left from the file before.
 const PER_FILE: [(&str, &str); 8] = [
     ("start", "none"),
     ("hwdec", "no"),
@@ -670,9 +680,10 @@ const PER_FILE: [(&str, &str); 8] = [
 /// How long a player may take to let go of its file before it is given up.
 const STOP_WAIT: Duration = Duration::from_millis(500);
 
-/// The player that opens stills and thumbnails one after the other. Making
-/// one took 15 ms, a quarter of a small HEIC's thumbnail. One that failed
-/// is never used again.
+/// The player that opens stills and thumbnails one after the other.
+///
+/// Making one took 15 ms, a quarter of a small HEIC's thumbnail. One that
+/// failed is never used again.
 #[derive(Default)]
 pub(crate) struct Kept(Option<Player>);
 
@@ -710,8 +721,8 @@ impl Kept {
     }
 }
 
-/// `grab_inner` with a player of its own, let go of off this thread: that
-/// can take 0.2 s.
+/// `grab_inner` with a player of its own, let go of off this thread because
+/// that can take 0.2 s.
 fn grab_alone(path: &Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
     let mut kept = Kept::default();
     let grabbed = grab_inner(&mut kept, path, start, max_long, viewer);
@@ -726,8 +737,10 @@ pub fn grab_frame(path: &std::path::Path, start: &str, max_long: u32) -> Result<
 }
 
 /// `grab_frame`, with the full size of the picture as mpv shows it (turned
-/// upright by its rotation tag). For the viewer (`viewer`), the decoder
-/// uses every core; thumbnails, made many at a time, use one each.
+/// upright by its rotation tag).
+///
+/// For the viewer (`viewer`), the decoder uses every core. Thumbnails, made
+/// many at a time, use one each.
 pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
     helper::grab(path, start, max_long, viewer)
 }
@@ -916,17 +929,18 @@ pub(crate) fn head_of(path: &Path, n: u64) -> Vec<u8> {
     out
 }
 
-/// Whether the FFmpeg that reports `version` puts a grid together itself:
-/// releases from 9 on, and builds from git ("N-129782-ga08586ab6"). Those
-/// are nightly builds of FFmpeg's master, which has had the grid track since
-/// before 9.0; the Windows zip carries one (shinchiro's libmpv), on which
+/// Whether the FFmpeg that reports `version` puts a grid together itself, as
+/// releases from 9 on do, and builds from git ("N-129782-ga08586ab6").
+///
+/// Those are nightly builds of FFmpeg's master, which has had the grid track
+/// since before 9.0. The Windows zip carries one (shinchiro's libmpv), on which
 /// rosier's own tile graph never started and every grid showed "Can't read".
 fn composes_grids(version: &str) -> bool {
     version.starts_with("N-") || ffmpeg_major(version).is_some_and(|major| major >= 9)
 }
 
 /// The major version in FFmpeg's version string ("9.1", "n8.0.1",
-/// "8.0.1-3ubuntu1"); a build from git ("N-121000-g…") gives none.
+/// "8.0.1-3ubuntu1"). A build from git ("N-121000-g…") gives none.
 fn ffmpeg_major(version: &str) -> Option<u32> {
     let v = version.strip_prefix('n').unwrap_or(version);
     let digits: String = v.chars().take_while(char::is_ascii_digit).collect();
@@ -957,12 +971,14 @@ fn probe_duration_inner(kept: &mut Kept, path: &std::path::Path) -> Result<f64> 
     bail!("timed out reading the duration")
 }
 
-/// The audio outputs mpv may try, when its own order could hang: with no
-/// PipeWire server, libpipewire sometimes never returns from the failed
-/// connection (it waits on a loop that does not wake), mpv stops, and the
+/// The audio outputs mpv may try when its own order could hang, as lists to try
+/// in turn in case this libmpv lacks some of the outputs. None leaves the order
+/// to mpv.
+///
+/// With no PipeWire server, libpipewire sometimes never returns from the failed
+/// connection (it waits on a loop that does not wake). mpv then stops, and the
 /// video stays black. PipeWire is left out then, and so is ALSA when its
-/// default device is PipeWire's, which would play nothing anyway. The lists
-/// are tried in turn in case this libmpv lacks some of the outputs.
+/// default device is PipeWire's, which would play nothing anyway.
 fn audio_outputs() -> Option<&'static [&'static str]> {
     if !cfg!(target_os = "linux") || pipewire_running() {
         return None;
@@ -977,7 +993,7 @@ fn audio_outputs() -> Option<&'static [&'static str]> {
     })
 }
 
-/// Whether a PipeWire server can be reached: its socket is where libpipewire
+/// Whether a PipeWire server can be reached, with its socket where libpipewire
 /// looks for it.
 fn pipewire_running() -> bool {
     let env = |k| std::env::var_os(k).filter(|v| !v.is_empty());
@@ -992,8 +1008,8 @@ fn pipewire_running() -> bool {
         .any(|dir| Path::new(&dir).join(name).exists())
 }
 
-/// mpv as a library alone: nothing of the user's own setup, no output on the
-/// terminal and no keys.
+/// Options that make mpv a library alone, with nothing of the user's own setup,
+/// no output on the terminal and no keys.
 const BARE: [(&str, &str); 7] = [
     ("config", "no"),
     ("terminal", "no"),
@@ -1004,10 +1020,12 @@ const BARE: [(&str, &str); 7] = [
     ("input-default-bindings", "no"),
 ];
 
-/// Turns off the scripts built into mpv, which `load-scripts` does not
-/// cover. Each started a Lua thread in every player, a video thumbnail's
-/// included, and rosier uses none of them. An mpv too old to have one of
-/// these options refuses it, and that refusal is ignored.
+/// Options that turn off the scripts built into mpv, which `load-scripts` does
+/// not cover.
+///
+/// Each started a Lua thread in every player, a video thumbnail's included, and
+/// rosier uses none of them. An mpv too old to have one of these options
+/// refuses it, and that refusal is ignored.
 const NO_BUILT_IN_SCRIPTS: [(&str, &str); 8] = [
     ("load-stats-overlay", "no"),
     ("load-console", "no"),
@@ -1185,9 +1203,11 @@ mod tests {
         }
     }
 
-    /// tests/fixtures/rotated.mp4 is a 64x36 blue frame with a red block in
-    /// its top-left corner, tagged to turn 90° clockwise, as a phone stores
-    /// a video shot upright: it shows 36x64 with the block top right.
+    /// Checks a frame of tests/fixtures/rotated.mp4, which is a 64x36 blue
+    /// frame with a red block in its top-left corner, tagged to turn 90°
+    /// clockwise, as a phone stores a video shot upright.
+    ///
+    /// It shows 36x64 with the block top right.
     fn assert_rotated_fixture(b: &Bgra) {
         assert!(b.height > b.width, "upright, not stored: {}x{}", b.width, b.height);
         let px = |x: u32, y: u32| {
@@ -1384,9 +1404,11 @@ mod tests {
         assert_eq!(&buf[1..], &[0, 0, 0, 255, 0, 0, 0, 255]);
     }
 
-    /// One player opens every kind of file in turn, and each comes out as
-    /// it does from a new player: no filter, track or graph stays behind,
-    /// and a file that does not open costs only the player it broke.
+    /// One player opens every kind of file in turn, and each comes out as it
+    /// does from a new player.
+    ///
+    /// No filter, track or graph stays behind, and a file that does not open
+    /// costs only the player it broke.
     #[test]
     fn a_kept_player_takes_nothing_from_the_file_before() {
         if !can_load() {
@@ -1470,8 +1492,8 @@ mod tests {
         assert_eq!(subs, 1);
     }
 
-    /// A tile shows the picture, not the line that was being said: a
-    /// subtitle file beside the video was drawn into its thumbnail.
+    /// A tile shows the picture, not the line that was being said. A subtitle
+    /// file beside the video was drawn into its thumbnail.
     #[test]
     fn thumbnails_have_no_subtitles() {
         if !can_load() {

@@ -9,16 +9,16 @@ use gpui::RenderImage;
 
 use crate::video::Video;
 
-/// Why a pane cannot show its file: the reason's message key (translated
-/// when drawn, so a change of language reaches it) and the file's name,
-/// kept for when the file has left the pane's list.
+/// Why a pane cannot show its file. The reason is a message key, translated
+/// when drawn so a change of language reaches it. The file's name is kept for
+/// when the file has left the pane's list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaneError {
     pub reason: &'static str,
     pub name: Option<String>,
 }
 
-/// The play order button's four: in order stopping after the last,
+/// What the play order button steps through: in order stopping after the last,
 /// shuffled, round and round, and one again and again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlayOrder {
@@ -31,8 +31,8 @@ pub enum PlayOrder {
 /// Video speeds the speed keys step through.
 pub const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 
-/// How many decoded pictures a pane keeps ready besides the one on screen:
-/// the next one, the previous one, and one spare.
+/// How many decoded pictures a pane keeps ready besides the one on screen,
+/// which are the next one, the previous one, and one spare.
 const READY_MAX: usize = 3;
 
 /// A decoded picture that can be shown at once.
@@ -55,8 +55,8 @@ pub struct Ready {
 pub use crate::library::PaneSource;
 pub use crate::prefs::{Fit, MAX_VOLUME, PanePreferences};
 
-/// What `crate::tones` worked out for the picture `of`: its histogram, and
-/// its clipping overlay once asked for (`None` inside when nothing is
+/// What `crate::tones` worked out for the picture `of`, which is its histogram,
+/// and its clipping overlay once asked for (`None` inside when nothing is
 /// clipped). Both stay `None` while the work runs.
 pub struct Tones {
     pub of: std::sync::Weak<RenderImage>,
@@ -91,14 +91,16 @@ pub struct Pane {
     pub listed: bool,
     pub slideshow: bool,
     pub shuffle: bool,
-    /// See PanePreferences::repeat_one and stop_at_end.
+    /// Whether one item plays again and again. This and `stop_at_end` are as in
+    /// `PanePreferences`.
     pub repeat_one: bool,
     pub stop_at_end: bool,
-    /// A shuffled folder read as pages (two side by side, or in vertical
-    /// scroll) has its items in a random order made once, the picture on
-    /// screen first, and steps through them in that order, so the pages
-    /// still pair and follow each other. This is the list's own order, to
-    /// go back to.
+    /// The list's own order, to go back to, while a shuffled folder is read as
+    /// pages (two side by side, or in vertical scroll).
+    ///
+    /// Its `items` are then in a random order made once, the picture on screen
+    /// first, and steps go through them in that order, so the pages still pair
+    /// and follow each other.
     pub unshuffled: Option<Vec<usize>>,
     /// Zoom and pan carry over to the next picture (Z), to compare the
     /// same spot across a series.
@@ -110,30 +112,30 @@ pub struct Pane {
     pub interval: Duration,
     /// Paused by the user (slideshow timer and video both stop).
     pub paused: bool,
-    /// What is on screen: a decoded image or the latest video frame.
+    /// What is on screen, a decoded image or the latest video frame.
     pub frame: Option<Arc<RenderImage>>,
     /// The part of the blurred strip under the glass controls, ready to draw.
     pub glass: Option<Arc<RenderImage>>,
     /// Latest blurred bottom strip of `frame` (small, CPU side).
     pub glass_src: Option<crate::pixels::Bgra>,
     pub video: Option<Video>,
-    /// The file `video` plays, as it was when opened. Written over since (a
-    /// new export under its name), it plays on, but where it is in it is
-    /// not the new file's.
+    /// The file `video` plays, as it was when opened. When the file is written
+    /// over (a new export under its name), the old one plays on, but where it
+    /// is in it is not the new file's.
     pub video_of: Option<crate::media::Entry>,
     /// Playback position and duration in seconds, polled from mpv.
     pub time: (f64, f64),
     /// 0..=100.
     pub volume: f64,
-    /// Video playback speed (1 = normal); kept for the next video too.
+    /// Video playback speed (1 = normal), kept for the next video too.
     pub speed: f64,
-    /// The video's A-B loop: its start and end in seconds, while set. Kept
-    /// in memory only, for this video.
+    /// The video's A-B loop as its start and end in seconds, while set. Kept in
+    /// memory only, for this video.
     pub ab: Option<(f64, f64)>,
     /// Bumped whenever the shown item changes, so late results are ignored.
     pub generation: u64,
-    /// The generation whose picture is on screen: until it equals
-    /// `generation`, the last item's picture still shows (see `on_screen`).
+    /// The generation whose picture is on screen. Until it equals `generation`,
+    /// the last item's picture still shows (see `on_screen`).
     pub shown_gen: u64,
     pub shown_at: Instant,
     /// The note up now, if one is.
@@ -144,7 +146,8 @@ pub struct Pane {
     pub error: Option<PaneError>,
     /// Size of the media area in physical pixels at the last layout.
     pub px_size: (u32, u32),
-    /// Zoom over the fitted size (1 = fit) and pan in logical pixels.
+    /// Zoom over the fitted size (1 = fit). `pan` is how far the picture is
+    /// moved, in logical pixels.
     pub zoom: f32,
     pub pan: (f32, f32),
     /// Last pointer position while dragging to pan.
@@ -156,8 +159,8 @@ pub struct Pane {
     pub decoded_long: u32,
     /// Long side `frame` was decoded at.
     pub frame_long: u32,
-    /// `frame` is only the first frame of an animation; the rest is being
-    /// decoded (see `Rosier::show_ready`).
+    /// Whether `frame` is only the first frame of an animation, whose rest is
+    /// being decoded (see `Rosier::show_ready`).
     pub partial: bool,
     /// Entry of the picture in `frame` (None for video frames).
     pub shown: Option<usize>,
@@ -168,8 +171,8 @@ pub struct Pane {
     /// With shuffle on, the position the next step forward goes to, picked
     /// early so that picture can be decoded ahead.
     upcoming: Option<usize>,
-    /// With shuffle on, the positions shown before, the latest last: Left
-    /// goes back through them. Kept in memory only.
+    /// With shuffle on, the positions shown before, the latest last. Left goes
+    /// back through them. Kept in memory only.
     shuffle_back: Vec<usize>,
     /// Where Right goes again after going back with Left, the nearest last.
     shuffle_ahead: Vec<usize>,
@@ -181,50 +184,55 @@ pub struct Pane {
     pub chapters: Vec<f64>,
     /// Where the pointer is over the seek bar (0 to 1), while it is.
     pub seek_hover: Option<f32>,
-    /// The frame under the pointer on the seek bar: for which second.
+    /// The frame under the pointer on the seek bar, and for which second it is.
     pub preview: Option<(u32, Arc<RenderImage>)>,
     /// A preview frame is being grabbed.
     pub preview_busy: bool,
-    /// The picture shown before, fading out since then.
+    /// The picture shown before, and since when it fades out.
     pub fade_from: Option<(Arc<RenderImage>, Instant)>,
-    /// The picture at full size, once zooming needs more than the whole
-    /// view was decoded at: (entry, pixels).
+    /// The picture at full size as (entry, pixels), once zooming needs more
+    /// than the whole view was decoded at.
     pub full_res: Option<(usize, Arc<crate::pixels::Bgra>)>,
     /// The entry whose full-size picture is being decoded.
     pub full_res_loading: Option<usize>,
     /// The visible part cut from `full_res` at screen resolution, and which
     /// part ([x0, y0, x1, y1] fractions of the picture).
     pub detail: Option<(Arc<RenderImage>, [f32; 4])>,
-    /// A cut is being made; `detail_again` asks for another once it is done.
+    /// Whether a cut is being made. `detail_again` asks for another once it is
+    /// done.
     pub detail_busy: bool,
     pub detail_again: bool,
-    /// The item on screen is looked around in as a 360° or 180° picture or
-    /// video (V), and where the camera looks.
+    /// The kind of 360° or 180° picture or video the item on screen is looked
+    /// around in as (V), None when it is flat. `sphere_view` is where the
+    /// camera looks.
     pub sphere: Option<crate::sphere::Mode>,
     pub sphere_view: crate::sphere::View,
-    /// The mode the video's name gives only weakly, with the degrees it
-    /// says: taken at the first frame, if the video has the shape for it.
+    /// The mode the video's name gives only weakly, with the degrees it says.
+    /// It is taken at the first frame, if the video has the shape for it.
     pub sphere_named: Option<(crate::sphere::Mode, u32)>,
-    /// What the camera sees of a picture, made from `full_res`; for a
-    /// video, mpv projects the frames.
+    /// What the camera sees of a picture, made from `full_res`. For a video,
+    /// mpv projects the frames.
     pub sphere_image: Option<Arc<RenderImage>>,
-    /// A view is being made; `sphere_again` asks for another once it is done.
+    /// Whether a view is being made. `sphere_again` asks for another once it is
+    /// done.
     pub sphere_busy: bool,
     pub sphere_again: bool,
-    /// The picture last turned (Ctrl+R) here: it may be turned again while
+    /// The picture last turned (Ctrl+R) here, which may be turned again while
     /// it loads turned. Kept across loads, so it matches only while that
     /// picture is the item.
     pub turning: Option<std::path::PathBuf>,
-    /// The frame has been drawn (by the player or picture in picture)
-    /// since it came. A video's next frame waits for that: one window
-    /// drawing nothing (minimized) kept every frame for seconds, a gigabyte
-    /// at 1080p.
+    /// Whether the frame has been drawn (by the player or picture in picture)
+    /// since it came.
+    ///
+    /// A video's next frame waits for that. One window drawing nothing
+    /// (minimized) kept every frame for seconds, a gigabyte at 1080p.
     pub frame_drawn: std::cell::Cell<bool>,
-    /// The newest video frame that came while `frame` was not drawn yet,
-    /// put on screen once it is: mpv sends one frame per change, so a
-    /// paused video turned by a drag stayed on the old view when that frame
-    /// was dropped. Kept with the generation it came for, so it never shows
-    /// over another item.
+    /// The newest video frame that came while `frame` was not drawn yet, put on
+    /// screen once it is.
+    ///
+    /// mpv sends one frame per change, so a paused video turned by a drag
+    /// stayed on the old view when that frame was dropped. It is kept with the
+    /// generation it came for, so it never shows over another item.
     pub frame_waiting: Option<(u64, Arc<RenderImage>)>,
     /// What the info panel shows for the item on screen, once read.
     pub info: Option<(usize, crate::camera::Info)>,
@@ -237,50 +245,59 @@ pub struct Pane {
     pub folder_layout: Option<crate::book::Layout>,
     /// The book on screen: its entry and its pages.
     pub book: Option<(usize, Arc<Vec<String>>)>,
-    /// Which of `book`'s pages are wider than tall (shown alone in a
-    /// spread), read with its pages; empty without a book.
+    /// Which of `book`'s pages are wider than tall (shown alone in a spread),
+    /// read with its pages. Empty without a book.
     pub wide: Arc<Vec<bool>>,
-    /// The book's own pages and which are wide, as read; `book` holds them
-    /// with wide pages cut in two when "Split wide pages" is on.
+    /// The book's own pages and which are wide, as read. `book` holds them with
+    /// wide pages cut in two when "Split wide pages" is on.
     pub book_orig: Option<BookPages>,
     /// Whether the book on screen says it is read right to left. A layout the
     /// user chose for it comes first.
     pub says_rtl: Option<bool>,
-    /// For each page of `book`, its number among the book's own pages;
-    /// empty when they are the same. Bookmarks, the page reading stopped at
-    /// and pages set alone are kept in the book's own numbers.
+    /// For each page of `book`, its number among the book's own pages. Empty
+    /// when they are the same.
+    ///
+    /// Bookmarks, the page reading stopped at and pages set alone are kept in
+    /// the book's own numbers.
     pub page_orig: Arc<Vec<usize>>,
-    /// First page of the view on screen, in `book`; `usize::MAX` asks for
-    /// the last view (stepping back into a book).
+    /// First page of the view on screen, in `book`. `usize::MAX` asks for the
+    /// last view (stepping back into a book).
     pub page: usize,
     /// Where the pane was in its book or video before it was set aside (see
-    /// `app::split`), for when that opens again: the place the library notes
-    /// is none near an end, and none in private mode.
+    /// `app::split`), for when that opens again.
+    ///
+    /// The place the library notes will not do, as it is none near an end, and
+    /// none in private mode.
     pub back_at: Option<BackAt>,
-    /// Whether the open book's remembered page has been applied since it
-    /// was entered: turning pages in it (Home too) is not taken back there.
+    /// Whether the open book's remembered page has been applied since it was
+    /// entered, so that turning pages in it (Home too) is not taken back there.
     /// A flag, not the book's entry index, which a rescan can move.
     pub resumed: bool,
-    /// Standing at the end of the book does not make it a finished one: it
-    /// was stepped back into from the next book, or its mark was taken off
-    /// here. Lasts until another page is seen or the book is opened again.
+    /// Set while standing at the end of the book does not make it a finished
+    /// one.
+    ///
+    /// That is so when it was stepped back into from the next book, or its mark
+    /// was taken off here. It lasts until another page is seen or the book is
+    /// opened again.
     pub end_seen: bool,
-    /// The item on screen came from the slideshow (it fades in); one the
-    /// user stepped to shows at once. `auto_step_next` marks the coming step.
+    /// Whether the item on screen came from the slideshow, and so fades in. One
+    /// the user stepped to shows at once. `auto_step_next` marks the coming
+    /// step.
     pub auto_step: bool,
     pub auto_step_next: bool,
-    /// Set by a step from one book to another (see `book_step`): whether it
-    /// went round the list. Taken by the step's caller.
+    /// Whether a step from one book to another (see `book_step`) went round the
+    /// list. The step's caller takes it.
     pub went_round: Option<bool>,
-    /// The item on screen was opened in private mode: kept out of the
-    /// session and the history until the pane opens another outside it.
+    /// Whether the item on screen was opened in private mode. It is kept out of
+    /// the session and the history until the pane opens another outside it.
     pub opened_private: bool,
-    /// Which pane of a split this is. Looked at alone it stands in the
-    /// first place, and goes back to its own when there are more again.
+    /// Which pane of a split this is. Looked at alone it stands in the first
+    /// place, and goes back to its own when there are more again.
     pub place: usize,
     /// The picture on screen is a motion photo (Pixel, Samsung, iPhone Live).
     pub has_motion: bool,
-    /// Its motion playing over the still, and the latest frame of it.
+    /// Its motion playing over the still. `motion_frame` is the latest frame of
+    /// it.
     pub motion: Option<Video>,
     pub motion_frame: Option<Arc<RenderImage>>,
     /// The histogram and clipping overlay of `frame`, while the info panel
@@ -288,9 +305,12 @@ pub struct Pane {
     pub tones: Option<Tones>,
     /// Book views decoded ahead, at most two.
     pub book_ready: Vec<(BookKey, Ready)>,
-    /// Vertical scroll (strip.rs): how far the top page has scrolled above
-    /// the pane, the pages decoded for it, those being decoded, and the
-    /// height over width of every page seen, so the column keeps its length.
+    /// How far the top page has scrolled above the pane in vertical scroll (see
+    /// `strip`).
+    ///
+    /// `strip` holds the pages decoded for the column, `strip_loading` those
+    /// being decoded, and `aspects` the height over width of every page seen,
+    /// so the column keeps its length.
     pub scroll: f32,
     pub strip: Vec<StripPage>,
     pub strip_loading: Vec<PathBuf>,
@@ -302,22 +322,22 @@ pub struct Pane {
     /// which book (None: the folder's pictures). Another book starts at the
     /// usual width.
     pub strip_scale: Option<(Option<PathBuf>, f32)>,
-    /// The page of this book last noted as where reading stopped, and
-    /// whether the book was read to its end and finished by then. Only a
-    /// change is noted, as another pane may have the same book open.
+    /// The page of this book last noted as where reading stopped, and whether
+    /// the book was read to its end and finished by then. Only a change is
+    /// noted, as another pane may have the same book open.
     pub noted_page: Option<(usize, bool, bool)>,
-    /// A slideshow in vertical scroll glides down: when it last moved, and
+    /// When a slideshow in vertical scroll, which glides down, last moved, and
     /// whether it has reached the end and waits for the next beat.
     pub glided_at: Option<Instant>,
     pub glide_stopped: bool,
 }
 
-/// A place in a book or a video.
+/// A place in a book or a video, to open it at again.
 #[derive(Clone)]
 pub struct BackAt {
     pub path: PathBuf,
-    /// The page, in the book's own numbers (see `Pane::page_orig`) and a
-    /// half more for the second half of a wide one, or the second.
+    /// The page, in the book's own numbers (see `Pane::page_orig`) and a half
+    /// more for the second half of a wide one, or the second in a video.
     pub at: f64,
     /// The video's A-B loop, and its audio and subtitle track if known.
     pub ab: Option<(f64, f64)>,
@@ -329,9 +349,11 @@ pub struct BackAt {
 }
 
 impl BackAt {
-    /// Whether the video, at `pos` of `length` seconds, has got there. mpv
-    /// says 0 until it has read the file and gone to where it starts. Sent
-    /// back since, it says the later place until it has gone back.
+    /// Whether the video, at `pos` of `length` seconds, has got there.
+    ///
+    /// mpv says 0 until it has read the file and gone to where it starts. When
+    /// the user went back since, it says the later place until it has gone
+    /// back.
     pub fn reached(&self, pos: f64, length: f64) -> bool {
         length > 0.0 && pos + 1.0 >= self.at && (!self.sent_back || pos <= self.at + 3.0)
     }
@@ -340,7 +362,7 @@ impl BackAt {
 /// A page decoded for vertical scroll.
 pub struct StripPage {
     pub path: PathBuf,
-    /// Requested long side; memory limits may make the decoded image smaller.
+    /// Requested long side. Memory limits may make the decoded image smaller.
     pub long: u32,
     pub image: Arc<RenderImage>,
     /// Its blurred strip for the glass controls.
@@ -356,7 +378,8 @@ pub type BookPages = (Arc<Vec<String>>, Arc<Vec<bool>>);
 /// A book view's pages, direction and decode size.
 pub type BookKey = (Vec<PathBuf>, bool, u32, bool);
 
-/// Requests from a removed pane must never match a new pane in its slot.
+/// A number no pane had before. Requests from a removed pane must never match a
+/// new pane in its slot.
 fn next_generation() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -378,8 +401,8 @@ impl Pane {
         self.resumed = false;
     }
 
-    /// Drawn, with a video frame waiting for that: the generation to put
-    /// it up for (see `Rosier::show_waiting_frame`).
+    /// The generation to put the waiting video frame up for, once the one
+    /// before is drawn (see `Rosier::show_waiting_frame`).
     pub fn frame_to_put_up(&self) -> Option<u64> {
         (self.frame_waiting.is_some() && self.frame_drawn.get()).then_some(self.generation)
     }
@@ -539,7 +562,8 @@ impl Pane {
         }
     }
 
-    /// Restores settings before playback starts; pause is session policy.
+    /// Takes `preferences` before playback starts. Whether the pane is paused
+    /// is up to the session.
     pub fn restore_preferences(&mut self, preferences: PanePreferences) {
         self.shuffle = preferences.shuffle;
         self.repeat_one = preferences.repeat_one;
@@ -553,7 +577,7 @@ impl Pane {
     }
 
     /// The settings panes share while they are in sync. Which panes are heard
-    /// stays their own: four videos would sound at once.
+    /// stays their own, or four videos would sound at once.
     pub fn shared_settings(&self) -> PanePreferences {
         PanePreferences { muted: false, ..self.preferences() }
     }
@@ -573,8 +597,10 @@ impl Pane {
     }
 
     /// Closes what the pane shows, the file at `path`, and notes where it was
-    /// in it. The list, the settings and the shapes of the pages seen stay.
-    /// Its images are taken first (see `take_images`).
+    /// in it.
+    ///
+    /// The list, the settings and the shapes of the pages seen stay. Its images
+    /// are taken first (see `take_images`).
     pub fn put_away(&mut self, path: Option<PathBuf>) {
         let at = match (&self.book, &self.video) {
             (Some(_), _) if self.resumed => {
@@ -638,14 +664,15 @@ impl Pane {
         self.invalidate();
     }
 
-    /// Another file is in the place of the one put away.
+    /// Forgets the place noted, as another file took the place of the one put
+    /// away.
     pub fn forget_place(&mut self) {
         self.back_at = None;
         (self.page, self.scroll, self.resumed, self.end_seen) = (0, 0.0, false, false);
     }
 
-    /// Goes through `items`, a list made anew, in the order they were in
-    /// before (`order`), those new to it last.
+    /// Puts `items`, a list made anew, in the order they were in before
+    /// (`order`), those new to it last.
     pub fn keep_order(&mut self, order: &[usize]) {
         use std::collections::HashSet;
         let list = std::mem::take(&mut self.items);
@@ -739,8 +766,8 @@ impl Pane {
         !self.paused && (self.video.is_some() || self.slideshow)
     }
 
-    /// Which play order the pane is in, for a video on screen (`video`) or
-    /// a picture: one again and again is round and round for a picture.
+    /// Which play order the pane is in, for a video on screen (`video`) or a
+    /// picture. For a picture, one again and again counts as round and round.
     pub fn mode(&self, video: bool) -> PlayOrder {
         if self.shuffle {
             PlayOrder::Shuffle
@@ -785,15 +812,14 @@ impl Pane {
         }
     }
 
-    /// Whether a step picks the next item at random: shuffle is on, and the
-    /// items are not already in a random order (see `unshuffled`).
+    /// Whether a step picks the next item at random. It does when shuffle is on
+    /// and the items are not already in a random order (see `unshuffled`).
     pub fn steps_at_random(&self) -> bool {
         self.shuffle && self.unshuffled.is_none()
     }
 
-    /// Puts the items in a random order made once, the item on screen
-    /// first (`random`), or back in the list's order, keeping the item on
-    /// screen.
+    /// Puts the items in a random order made once, the item on screen first
+    /// (`random`), or back in the list's order. The item on screen stays.
     pub fn arrange(&mut self, random: bool, rng: &mut Rng) {
         let current = self.current();
         match (random, self.unshuffled.is_some()) {
@@ -819,10 +845,11 @@ impl Pane {
         self.upcoming = None;
     }
 
-    /// Moves `delta` items along, wrapping at either end. With shuffle on, a
-    /// step forward jumps to any other item, and a step back goes back
-    /// through what was shown, in the order it was shown; past the first of
-    /// those, to another item picked at random.
+    /// Moves `delta` items along, wrapping at either end.
+    ///
+    /// With shuffle on, a step forward jumps to any other item, and a step back
+    /// goes back through what was shown, in the order it was shown. Past the
+    /// first of those it goes to another item picked at random.
     pub fn step(&mut self, delta: isize, rng: &mut Rng) {
         let n = self.items.len();
         if n == 0 {
@@ -869,14 +896,14 @@ impl Pane {
         self.shuffle_back.push(self.pos);
     }
 
-    /// Forgets where shuffle went (the list it went through changed).
+    /// Forgets where shuffle went, as the list it went through changed.
     pub fn forget_shuffle_history(&mut self) {
         self.shuffle_back.clear();
         self.shuffle_ahead.clear();
     }
 
-    /// Shows item `pos` (a book from its first page), as a jump by the
-    /// user: no fade, and shuffle picks the next step anew.
+    /// Shows item `pos` (a book from its first page), as a jump by the user.
+    /// There is no fade, and shuffle picks the next step anew.
     pub fn jump(&mut self, pos: usize) {
         self.pos = pos;
         self.page = 0;
@@ -889,13 +916,13 @@ impl Pane {
         self.glide_stopped = false;
     }
 
-    /// Forgets the shuffle's next step (the list changed under it).
+    /// Forgets the shuffle's next step, as the list changed under it.
     pub fn upcoming_reset(&mut self) {
         self.upcoming = None;
     }
 
-    /// The position the next step will most likely go to: on in the way of
-    /// the last one. Going back, the one just left is still kept.
+    /// The position the next step will most likely go to, which is on in the
+    /// way of the last one. Going back, the one just left is still kept.
     pub fn peek(&mut self, rng: &mut Rng) -> Option<usize> {
         if !self.went_back {
             return self.peek_next(rng);
@@ -909,7 +936,7 @@ impl Pane {
     }
 
     /// Whether the video, `pos` seconds into its `dur`, is watched to its end
-    /// here. Not while it stands at an end whose mark was taken off.
+    /// here. It is not while it stands at an end whose mark was taken off.
     pub fn video_finished(&mut self, pos: f64, dur: f64) -> bool {
         let end = crate::library::at_video_end(pos, dur);
         // A video opening again where it was says 0 until it is there: it
@@ -956,8 +983,8 @@ impl Pane {
         Some(self.book_ready.remove(k).1)
     }
 
-    /// Whether the book view for `key` is decoded already. It is wanted now,
-    /// so the others go first when another comes.
+    /// Whether the book view for `key` is decoded already. It is wanted now, so
+    /// the others go first when another comes.
     pub fn still_wants_book(&mut self, key: &BookKey) -> bool {
         let Some(k) = self.book_ready.iter().position(|(k2, _)| k2 == key) else { return false };
         let wanted = self.book_ready.remove(k);
@@ -965,7 +992,7 @@ impl Pane {
         true
     }
 
-    /// Keeps a book view decoded ahead; returns the images let go.
+    /// Keeps a book view decoded ahead. Returns the images let go.
     pub fn keep_book_ready(&mut self, key: BookKey, r: Ready) -> Vec<Arc<RenderImage>> {
         let mut out = Vec::new();
         self.book_ready.retain(|(k, old)| {
@@ -1003,7 +1030,8 @@ impl Pane {
         out
     }
 
-    /// Lets go of every ready picture (the file list changed).
+    /// Lets go of every ready picture, as the file list changed. Returns their
+    /// images.
     pub fn clear_ready(&mut self) -> Vec<Arc<RenderImage>> {
         let ready = std::mem::take(&mut self.ready);
         let ahead = std::mem::take(&mut self.book_ready);
@@ -1035,8 +1063,9 @@ impl Pane {
         .any(|retained| Arc::ptr_eq(retained, image))
     }
 
-    /// "0": back to fit, or from fit to actual size (one picture pixel per
-    /// screen pixel). Returns the long side to decode at, as `zoom_by` does.
+    /// Goes back to fit, or from fit to actual size, one picture pixel per
+    /// screen pixel ("0"). Returns the long side to decode at, as `zoom_by`
+    /// does.
     pub fn toggle_actual_size(&mut self) -> Option<u32> {
         let (fw, fh) = self.full;
         let (_, _, w, h) = self.rect;
@@ -1051,8 +1080,8 @@ impl Pane {
         self.zoom_by(target / base.2, (0.0, 0.0))
     }
 
-    /// The play button and Space: on a still image the first press starts
-    /// the slideshow; after that, and for video, it pauses and resumes.
+    /// Handles the play button and Space. On a still image the first press
+    /// starts the slideshow. After that, and for video, it pauses and resumes.
     pub fn play_pause(&mut self) {
         if self.video.is_none() && !self.slideshow {
             self.toggle_slideshow();
@@ -1070,18 +1099,20 @@ impl Pane {
         }
     }
 
-    /// Pictures move on by themselves (Play), or stay (Pause). A video
-    /// plays to its end and the next item follows whether or not, unless
+    /// Makes pictures move on by themselves (Play), or stay (Pause).
+    ///
+    /// A video plays to its end and the next item follows either way, unless
     /// the pane repeats one.
     pub fn toggle_slideshow(&mut self) {
         self.slideshow = !self.slideshow;
         self.shown_at = Instant::now();
     }
 
-    /// The play order button, in turn: in order stopping after the last,
-    /// shuffled, round and round (after the last the first), and, for a
-    /// video (`video`), that one again and again. A picture has no "one
-    /// again": it would only stay.
+    /// Goes to the next play order, as the play order button does.
+    ///
+    /// They are, in turn, in order stopping after the last, shuffled, round and
+    /// round (after the last the first), and, for a video (`video`), that one
+    /// again and again. A picture has no "one again", as it would only stay.
     pub fn next_mode(&mut self, video: bool) {
         (self.stop_at_end, self.shuffle, self.repeat_one) = match self.mode(video) {
             PlayOrder::InOrder => (false, true, false),
@@ -1103,10 +1134,11 @@ impl Pane {
         self.shown_at = Instant::now();
     }
 
-    /// Whether what is on screen is the current item: its picture arrived
-    /// (or it plays, or it said it cannot be shown). Until then the item
-    /// before still shows, and stars, favorites and a slideshow's next step
-    /// wait for it.
+    /// Whether what is on screen is the current item, its picture having
+    /// arrived (or it plays, or it said it cannot be shown).
+    ///
+    /// Until then the item before still shows, and stars, favorites and a
+    /// slideshow's next step wait for it.
     pub fn on_screen(&self) -> bool {
         self.error.is_some() || (self.frame.is_some() && self.shown_gen == self.generation)
     }
@@ -1120,11 +1152,12 @@ impl Pane {
             && self.shown_at.elapsed() >= self.interval
     }
 
-    /// Takes `items` (entry indices) as the queue, after the library or
-    /// the favorites changed: `found` is where the item shown is in it, if
-    /// still there. An open book follows its entry, or closes when it went.
-    /// Returns whether the item shown went (`had_current`) and the pane
-    /// moved on to another.
+    /// Takes `items` (entry indices) as the queue, after the library or the
+    /// favorites changed. `found` is where the item shown is in it, if still
+    /// there.
+    ///
+    /// An open book follows its entry, or closes when it went. Returns whether
+    /// the item shown went (`had_current`) and the pane moved on to another.
     pub fn replace_items(&mut self, items: Vec<usize>, found: Option<usize>, had_current: bool) -> bool {
         let pos = found.unwrap_or(self.pos).min(items.len().saturating_sub(1));
         if self.items != items {
@@ -1181,10 +1214,11 @@ impl Pane {
         }
     }
 
-    /// A seek to `t`, past the A-B loop's B, ends the loop: mpv loops only
-    /// when playback crosses B, so from there the video played on to its
-    /// end with the marks still showing. Before A is fine: playback comes
-    /// to the loop.
+    /// Ends the A-B loop on a seek to `t` past its B.
+    ///
+    /// mpv loops only when playback crosses B, so from there the video played
+    /// on to its end with the marks still showing. Before A is fine, as
+    /// playback comes to the loop.
     pub(crate) fn leave_ab_past(&mut self, t: f64) {
         if let Some((_, b)) = self.ab
             && t > b
@@ -1218,7 +1252,7 @@ impl Pane {
         }
     }
 
-    /// One step faster (`dir` > 0) or slower along `SPEEDS`; 0 goes back
+    /// Goes one step faster (`dir` > 0) or slower along `SPEEDS`. 0 goes back
     /// to normal speed.
     pub fn step_speed(&mut self, dir: i32) {
         let k = SPEEDS.iter().position(|&s| s >= self.speed).unwrap_or(SPEEDS.len() - 1);
@@ -1232,7 +1266,8 @@ impl Pane {
         }
     }
 
-    /// "," and ".": one video frame back or forward, paused there.
+    /// Moves the video one frame back or forward and pauses there ("," and
+    /// ".").
     pub fn frame_step(&mut self, forward: bool) {
         if let Some(v) = &self.video {
             v.frame_step(forward);
@@ -1245,7 +1280,8 @@ impl Pane {
         self.pan = (0.0, 0.0);
     }
 
-    /// Records a sharper whole-image decode only when it is over 25% larger.
+    /// Takes note that a whole-image decode at long side `need` is wanted, if
+    /// it is over 25% larger than the one there. Returns whether it is.
     pub fn request_sharper(&mut self, need: u32) -> bool {
         if need > self.decoded_long + self.decoded_long / 4 {
             self.decoded_long = need;
@@ -1255,16 +1291,19 @@ impl Pane {
     }
 
     /// Whether a sharper decode at long side `need`, just finished, is to be
-    /// shown. Not when a larger one was asked for since: zooming in twice
-    /// asks twice, and the smaller one finishing last would blur the
-    /// picture, while `decoded_long` says it is already sharp.
+    /// shown. It is not when a larger one was asked for since.
+    ///
+    /// Zooming in twice asks twice, and the smaller one finishing last would
+    /// blur the picture, while `decoded_long` says it is already sharp.
     pub fn sharper_arrived(&self, need: u32) -> bool {
         need >= self.decoded_long
     }
 
     /// Zooms by `factor` around `at` (relative to the pane's center), keeping
-    /// that point of the image under the pointer. Returns the long side to
-    /// decode the image at when the zoom outgrew the current decode.
+    /// that point of the image under the pointer.
+    ///
+    /// Returns the long side to decode the image at when the zoom outgrew the
+    /// current decode.
     pub fn zoom_by(&mut self, factor: f32, at: (f32, f32)) -> Option<u32> {
         let old = self.zoom;
         // Below 1 the image shrinks inside the pane; above 1 it pans.
@@ -1295,7 +1334,8 @@ impl Pane {
     }
 }
 
-/// Columns and rows of the split view: 1, 2 stacked or side by side, or 4.
+/// Columns and rows of the split view for 1, 2 (stacked or side by side) or 4
+/// panes.
 pub fn layout(split: usize, side_by_side: bool) -> (usize, usize) {
     match (split, side_by_side) {
         (1, _) => (1, 1),
@@ -1334,15 +1374,17 @@ pub fn zoomed(fit: (f32, f32, f32, f32), w: f32, h: f32, zoom: f32, pan: (f32, f
     (w / 2.0 - zw / 2.0 + pan.0, h / 2.0 - zh / 2.0 + pan.1, zw, zh)
 }
 
-/// Screen pixels per picture pixel from which a picture is enlarged
-/// without smoothing.
+/// From this many screen pixels per picture pixel a picture is enlarged without
+/// smoothing.
 const NEAREST_FROM: f32 = 2.0;
 
-/// The part of a `full`-sized picture placed at `place` (x, y, width,
-/// height in logical pixels) that a `w`x`h` pane shows, as fractions of
-/// the picture [x0, y0, x1, y1], and the size to cut it at: its source
-/// pixels, but no more than the screen pixels it covers (`px_scale` device
-/// pixels per logical pixel). None when nothing of it is on screen.
+/// The part a `w`x`h` pane shows of a `full`-sized picture, as fractions of the
+/// picture [x0, y0, x1, y1], and the size to cut it at. None when nothing of it
+/// is on screen.
+///
+/// The picture is placed at `place` (x, y, width, height in logical pixels).
+/// The size is that of its source pixels, but no more than the screen pixels it
+/// covers (`px_scale` device pixels per logical pixel).
 pub fn visible_part(
     full: (u32, u32),
     place: (f32, f32, f32, f32),
@@ -1371,8 +1413,8 @@ pub fn visible_part(
 }
 
 impl Pane {
-    /// Whether the view shows the picture larger than `frame` holds it, and
-    /// the full-size picture has more to give: then cut-outs are drawn.
+    /// Whether the view shows the picture larger than `frame` holds it, and the
+    /// full-size picture has more to give. Cut-outs are drawn then.
     pub fn wants_detail(&self) -> bool {
         let Some(frame) = &self.frame else { return false };
         // Nor an animation, which a cut-out of its first frame would cover.
@@ -1392,9 +1434,10 @@ impl Pane {
     }
 
     /// Whether a still picture, zoomed in by the user, is shown at
-    /// `NEAREST_FROM` screen pixels per picture pixel or more: from there it
-    /// is scaled up without smoothing, so pixel art and fine detail stay
-    /// crisp instead of going soft. Fitted pictures stay smooth.
+    /// `NEAREST_FROM` screen pixels per picture pixel or more.
+    ///
+    /// From there it is scaled up without smoothing, so pixel art and fine
+    /// detail stay crisp instead of going soft. Fitted pictures stay smooth.
     pub fn enlarged(&self) -> bool {
         let Some(frame) = &self.frame else { return false };
         if self.zoom <= 1.0 || self.video.is_some() || frame.frame_count() > 1 || self.rect.2 <= 0.0 || self.full.0 == 0
@@ -1412,14 +1455,15 @@ impl Pane {
     }
 
     /// How far the picture reaches past the pane on either side, across and
-    /// down (0 where it fits): actual size and Fill overflow at zoom 1.
+    /// down (0 where it fits). Actual size and Fill overflow at zoom 1.
     pub fn overflow(&self) -> (f32, f32) {
         let (_, _, w, h) = self.rect;
         let (_, _, bw, bh) = self.base(self.full.0 as f32, self.full.1 as f32);
         (((bw * self.zoom - w) / 2.0).max(0.0), ((bh * self.zoom - h) / 2.0).max(0.0))
     }
 
-    /// Whether dragging moves the picture: zoomed in, or larger than the pane.
+    /// Whether dragging moves the picture, which it does zoomed in, or larger
+    /// than the pane, or looked around in as a sphere.
     pub fn can_pan(&self) -> bool {
         if self.sphere.is_some() {
             return true;
@@ -1428,9 +1472,9 @@ impl Pane {
         self.zoom > 1.0 || ox > 0.5 || oy > 0.5
     }
 
-    /// At zoom 1, a picture larger than the pane (actual size, Fill) is
-    /// dragged only as far as its edges, along the sides where it overflows.
-    /// Zoomed in, the drag stays free as before.
+    /// Keeps a drag at zoom 1 within the edges of a picture larger than the
+    /// pane (actual size, Fill), along the sides where it overflows. Zoomed in,
+    /// the drag stays free.
     pub fn keep_in_view(&mut self) {
         if self.zoom > 1.0 {
             return;
@@ -1438,10 +1482,12 @@ impl Pane {
         self.clamp_pan();
     }
 
-    /// Pans no further than the picture reaches past the pane: for a view
-    /// carried over to another picture (Z, sync), which may be smaller and
-    /// would otherwise sit off screen. Zoomed in, where a drag is free, the
-    /// view is kept as long as the picture still covers the pane's middle.
+    /// Pans no further than the picture reaches past the pane.
+    ///
+    /// This is for a view carried over to another picture (Z, sync), which may
+    /// be smaller and would otherwise sit off screen. Zoomed in, where a drag
+    /// is free, the view is kept as long as the picture still covers the pane's
+    /// middle.
     pub fn clamp_pan(&mut self) {
         let (ox, oy) = self.overflow();
         let (ox, oy) = if self.zoom > 1.0 {
@@ -1467,9 +1513,9 @@ impl Pane {
     }
 }
 
-/// The long side to decode a picture of `full` size at for cut-outs: all
-/// of it, unless it has more than 250 megapixels (a gigabyte in memory);
-/// then as large as fits in that.
+/// The long side to decode a picture of `full` size at for cut-outs. That is
+/// all of it, unless it has more than 250 megapixels (a gigabyte in memory).
+/// Then it is as large as fits in that.
 pub fn full_res_long(full: (u32, u32)) -> u32 {
     const MAX_PIXELS: f64 = 250e6;
     let (w, h) = (f64::from(full.0.max(1)), f64::from(full.1.max(1)));
@@ -1480,16 +1526,16 @@ pub fn full_res_long(full: (u32, u32)) -> u32 {
     (long * (MAX_PIXELS / (w * h)).sqrt()) as u32
 }
 
-/// Above this long side a picture is decoded for the whole view only up to
-/// it; zooming further shows cut-outs of the full-size picture instead
-/// (GPUs refuse textures much larger, and memory would balloon).
+/// The longest side a picture is decoded at for the whole view. Zooming further
+/// shows cut-outs of the full-size picture instead (GPUs refuse textures much
+/// larger, and memory would balloon).
 pub const WHOLE_MAX: u32 = 8192;
 
 /// Tiny xorshift so shuffle needs no extra dependency.
 pub struct Rng(u64);
 
 impl Rng {
-    /// The same numbers each time for the same `seed`.
+    /// Gives the same numbers each time for the same `seed`.
     #[cfg(test)]
     pub fn of(seed: u64) -> Self {
         Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
@@ -1510,25 +1556,27 @@ impl Rng {
     }
 }
 
-/// Where `x` falls along a bar starting at `left` and `width` wide, from 0
-/// at its left end to 1 at its right; outside it, the nearer end.
+/// Where `x` falls along a bar starting at `left` and `width` wide, from 0 at
+/// its left end to 1 at its right. Outside it, the nearer end.
 pub fn fraction_at(x: f32, left: f32, width: f32) -> f32 {
     ((x - left) / width.max(1.0)).clamp(0.0, 1.0)
 }
 
-/// The second the seek preview shows for fraction `f` of a `dur` second
-/// video: whole seconds (or 1% steps of a long video), so nearby pointer
-/// positions share one grabbed frame, and never the very end, where there
-/// may be no frame to grab.
+/// The second the seek preview shows for fraction `f` of a `dur` second video.
+///
+/// It goes in whole seconds (or 1% steps of a long video), so nearby pointer
+/// positions share one grabbed frame. It is never the very end, where there may
+/// be no frame to grab.
 pub fn preview_second(f: f32, dur: f64) -> f64 {
     let step = (dur / 100.0).max(1.0);
     ((f64::from(f) * dur / step).round() * step).min(dur - 0.5).max(0.0)
 }
 
-/// Of `items` (a pane's position and file), the book in the folder of
-/// `current` that comes right after it in name order, or right before it
-/// when `fwd` is false: the next or previous volume, whatever order the
-/// list is in.
+/// The next volume after the book `current` among `items` (a pane's position
+/// and file), or the previous one when `fwd` is false.
+///
+/// That is the book in its folder that comes right after it, or right before
+/// it, in name order, whatever order the list is in.
 pub fn volume_beside<'a>(
     current: &Path,
     items: impl IntoIterator<Item = (usize, &'a Path)>,
@@ -1554,11 +1602,12 @@ pub fn volume_beside<'a>(
     best.map(|(k, _)| k)
 }
 
-/// A step past either end of the book at `pos` in `items` (each position's
-/// file): the next volume of its folder by name, or the one before with
-/// `fwd` false. Past the last volume, the next item of the list that is
-/// not one of those volumes; with none, the first volume again. Returns
-/// the position and whether the step went round.
+/// Where a step past either end of the book at `pos` in `items` (each
+/// position's file) goes. Returns the position and whether the step went round.
+///
+/// That is the next volume of its folder by name, or the one before with `fwd`
+/// false. Past the last volume, it is the next item of the list that is not one
+/// of those volumes, and with none, the first volume again.
 pub fn book_step(pos: usize, items: &[&Path], fwd: bool) -> Option<(usize, bool)> {
     let current = *items.get(pos)?;
     let listed = || items.iter().copied().enumerate();
@@ -1589,8 +1638,8 @@ pub fn book_step(pos: usize, items: &[&Path], fwd: bool) -> Option<(usize, bool)
 /// The shortest A-B loop the marks can be dragged to, in seconds.
 pub const AB_MIN: f64 = 0.5;
 
-/// End `b` (or start, `b` false) of the A-B loop `ab` of a video `dur` long
-/// dragged to `t` seconds: kept inside the video and `AB_MIN` from the
+/// The A-B loop `ab` of a video `dur` long once its end (`b`) or its start is
+/// dragged to `t` seconds. It is kept inside the video and `AB_MIN` from the
 /// other end.
 pub fn drag_ab(ab: (f64, f64), b: bool, t: f64, dur: f64) -> (f64, f64) {
     let (a0, b0) = ab;
@@ -1954,8 +2003,8 @@ mod tests {
         assert_ne!(p.pos, u);
     }
 
-    /// The play order button goes in order, shuffled, round and round, and
-    /// for a video one again and again; a picture skips that last one.
+    /// The play order button goes in order, shuffled, round and round, and for
+    /// a video one again and again. A picture skips that last one.
     #[test]
     fn the_play_order_button_skips_repeat_one_for_a_picture() {
         let mut p = Pane::empty();
@@ -2007,8 +2056,8 @@ mod tests {
         assert_eq!((p.current(), p.items.clone(), p.unshuffled.clone()), (shown, list, None));
     }
 
-    /// Wide scans split in two make more pages on screen than in the book:
-    /// here the second of three pages is two.
+    /// Wide scans split in two make more pages on screen than in the book. Here
+    /// the second of three pages is two.
     #[test]
     fn pages_on_screen_and_in_the_book_find_each_other() {
         let mut p = Pane::empty();
@@ -2358,9 +2407,9 @@ mod tests {
         assert_eq!(visible_part((120, 80), place, 1200.0, 800.0, 2.0, true).unwrap().1, (2400, 1600));
     }
 
-    /// Any run of drags, either mark anywhere (past the other, before the
-    /// start, past the end), on videos long and shorter than `AB_MIN`:
-    /// A never passes B.
+    /// A never passes B in any run of drags, either mark anywhere (past the
+    /// other, before the start, past the end), on videos long and shorter than
+    /// `AB_MIN`.
     #[test]
     fn the_ab_marks_never_cross() {
         let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
@@ -2414,7 +2463,7 @@ mod tests {
         p
     }
 
-    /// The same, with two frames: an animation.
+    /// `showing` with two frames, as an animation has.
     fn animated(frame: (u32, u32), full: (u32, u32)) -> Pane {
         let one = || image::Frame::new(image::RgbaImage::new(frame.0, frame.1));
         Pane { frame: Some(Arc::new(RenderImage::new(vec![one(), one()]))), ..showing(frame, full) }

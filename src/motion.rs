@@ -1,7 +1,8 @@
-//! Motion photos: a still with a few seconds of video. Pixel and Samsung
-//! phones append the video (an MP4) to the JPEG; an iPhone Live Photo is a
-//! still with a .MOV of the same name beside it. Rosier shows the still and
-//! plays the motion once over it.
+//! Motion photos, which are a still with a few seconds of video.
+//!
+//! Pixel and Samsung phones append the video (an MP4) to the JPEG. An iPhone
+//! Live Photo is a still with a .MOV of the same name beside it. rosier shows
+//! the still and plays the motion once over it.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// How far into a JPEG its XMP is looked for.
 const HEAD: usize = 256 << 10;
 
-/// Where the video of a motion photo is: the file beside it, or a part of
+/// Where the video of a motion photo is, in the file beside it or in a part of
 /// the picture's own file.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Clip {
@@ -53,20 +54,22 @@ pub fn find(path: &Path) -> Option<Clip> {
     is_mp4_at(&mut std::fs::File::open(path).ok()?, start).then(|| Clip::Embedded { start, len: size - start })
 }
 
-/// An iPhone Live Photo's video: IMG_1234.MOV beside IMG_1234.HEIC or .JPG.
+/// An iPhone Live Photo's video, which is IMG_1234.MOV beside IMG_1234.HEIC or
+/// .JPG.
 fn companion(path: &Path) -> Option<PathBuf> {
     let ext = crate::exts::ext_lower(path)?;
-    if !matches!(ext.as_str(), "heic" | "heif" | "jpg" | "jpeg") {
+    if !LIVE_STILLS.contains(&ext.as_str()) {
         return None;
     }
     ["MOV", "mov"].into_iter().map(|e| path.with_extension(e)).find(|p| p.is_file() && pairs(path, p))
 }
 
-/// Whether the MOV at `mov` is the motion of the still at `still`: both
-/// carry the identifier of one Live Photo. A video of its own beside a
-/// picture of the same name (its poster, a frame saved from it) has none,
-/// and one beside another Live Photo's still, or a photo of another camera,
-/// has one the still has not.
+/// Whether the MOV at `mov` is the motion of the still at `still`, both
+/// carrying the identifier of one Live Photo.
+///
+/// A video of its own beside a picture of the same name (its poster, a frame
+/// saved from it) has none. One beside another Live Photo's still, or a photo
+/// of another camera, has one the still has not.
 fn pairs(still: &Path, mov: &Path) -> bool {
     let ids = once_read(mov, identifiers);
     !ids.is_empty() && once_read(still, still_identifiers).iter().any(|id| ids.contains(id))
@@ -75,8 +78,10 @@ fn pairs(still: &Path, mov: &Path) -> bool {
 type Ids = std::sync::Arc<Vec<Vec<u8>>>;
 
 /// What `read` finds in the file at `path`, read again only once the file
-/// changed: every scan asks this of every Live Photo. A file that could not
-/// be read (None) has nothing for now, and is asked again.
+/// changed, as every scan asks this of every Live Photo.
+///
+/// A file that could not be read (None) has nothing for now, and is asked
+/// again.
 fn once_read(path: &Path, read: fn(&Path) -> Option<Vec<Vec<u8>>>) -> Ids {
     type Stamp = (u64, Option<std::time::SystemTime>);
     static SEEN: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, (Stamp, Ids)>>> =
@@ -94,7 +99,7 @@ fn once_read(path: &Path, read: fn(&Path) -> Option<Vec<Vec<u8>>>) -> Ids {
     ids
 }
 
-/// The identifiers in the still at `path`: Apple's cameras write one into
+/// The identifiers in the still at `path`, where Apple's cameras write one into
 /// the maker's note of the Exif. None if it could not be read.
 fn still_identifiers(path: &Path) -> Option<Vec<Vec<u8>>> {
     std::fs::File::open(path).ok()?;
@@ -117,8 +122,8 @@ fn uuids(data: &[u8]) -> Vec<Vec<u8>> {
 #[cfg(test)]
 std::thread_local! { static READ_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
-/// The identifiers in the metadata at the start or end of the MOV at
-/// `path`, none if it is not a Live Photo's. None if it could not be read.
+/// The identifiers in the metadata at the start or end of the MOV at `path`.
+/// Empty if it is not a Live Photo's, and None if it could not be read.
 fn identifiers(path: &Path) -> Option<Vec<Vec<u8>>> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     const KEY: &[u8] = b"com.apple.quicktime.content.identifier";
@@ -146,19 +151,22 @@ fn identifiers(path: &Path) -> Option<Vec<Vec<u8>>> {
     Some(if found.is_some() { uuids(&tail) } else { after_key(&tail).unwrap_or_default() })
 }
 
+/// The extensions of a Live Photo's still.
+const LIVE_STILLS: [&str; 4] = ["heic", "heif", "jpg", "jpeg"];
+
 /// Whether a still at `path` stands beside a `.mov` of the same name, so the
 /// MOV is the motion of a Live Photo rather than a video of its own.
 pub fn is_live_video(path: &Path) -> bool {
     crate::exts::ext_lower(path).is_some_and(|e| e == "mov")
-        && ["HEIC", "heic", "JPG", "jpg", "JPEG", "jpeg"]
+        && LIVE_STILLS
             .into_iter()
-            .map(|e| path.with_extension(e))
+            .flat_map(|e| [path.with_extension(e.to_uppercase()), path.with_extension(e)])
             .any(|still| still.is_file() && pairs(&still, path))
 }
 
-/// The video's length from the end of the file, as the XMP says: Google's
-/// `GCamera:MicroVideoOffset`, or the `Item:Length` of the MotionPhoto item
-/// in a `Container:Directory`.
+/// The video's length from the end of the file, as the XMP says. That is
+/// Google's `GCamera:MicroVideoOffset`, or the `Item:Length` of the MotionPhoto
+/// item in a `Container:Directory`.
 fn xmp_video_len(head: &[u8]) -> Option<u64> {
     let start = find_bytes(head, b"<x:xmpmeta")?;
     let end = find_bytes(&head[start..], b"</x:xmpmeta>").map_or(head.len(), |e| start + e);
@@ -195,16 +203,18 @@ fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-/// Whether an MP4 (or QuickTime) file starts at `at`: a box size, then
+/// Whether an MP4 (or QuickTime) file starts at `at`, with a box size and then
 /// "ftyp".
 fn is_mp4_at(f: &mut std::fs::File, at: u64) -> bool {
     let mut b = [0u8; 8];
     f.seek(SeekFrom::Start(at)).is_ok() && f.read_exact(&mut b).is_ok() && &b[4..8] == b"ftyp"
 }
 
-/// A file mpv can play for `clip` of the picture at `path`: the companion
-/// itself, or the embedded part copied once into the cache. Not `keep`
-/// (private mode), only a copy already there: none is left behind.
+/// A file mpv can play for `clip` of the picture at `path`. That is the
+/// companion itself, or the embedded part copied once into the cache.
+///
+/// Without `keep` (private mode) only a copy already there is given, as none
+/// may be left behind.
 pub fn playable(path: &Path, clip: &Clip, keep: bool) -> Option<PathBuf> {
     match clip {
         Clip::File(p) => Some(p.clone()),
@@ -407,10 +417,19 @@ pub(crate) mod tests {
         std::fs::write(dir.join("IMG_3.JPG"), live_still(two)).unwrap();
         assert!(is_live_video(&dir.join("IMG_2.MOV")));
         assert!(!is_live_video(&dir.join("IMG_3.MOV")));
+        // Whatever the still is called, both sides agree on it.
+        for ext in ["HEIF", "heif", "jpeg"] {
+            let still = dir.join(format!("IMG_4.{ext}"));
+            std::fs::write(&still, live_still(one)).unwrap();
+            std::fs::write(dir.join("IMG_4.MOV"), mov(one)).unwrap();
+            assert!(find(&still).is_some() && is_live_video(&dir.join("IMG_4.MOV")), "{ext}");
+            std::fs::remove_file(&still).unwrap();
+        }
     }
 
-    /// How long looking costs for a photo that is not a motion photo
-    /// (`cargo test --release -- --ignored motion_lookup_cost --nocapture`).
+    /// Prints how long looking costs for a photo that is not a motion photo.
+    /// Run it with `cargo test --release -- --ignored motion_lookup_cost
+    /// --nocapture`.
     #[test]
     #[ignore = "measures time, on a photo of your own"]
     fn motion_lookup_cost() {

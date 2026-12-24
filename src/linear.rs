@@ -1,11 +1,11 @@
-//! Pictures that hold linear light in floating point (OpenEXR, Radiance
-//! HDR), made into the 8-bit sRGB the screen shows.
+//! Pictures that hold linear light in floating point (OpenEXR, Radiance HDR),
+//! made into the 8-bit sRGB the screen shows.
 //!
 //! A picture with nothing brighter than white is only encoded as sRGB. A
-//! brighter one is tone-mapped with Hable's filmic curve, the one mpv uses
-//! for PQ and HLG pictures, so highlights roll off instead of turning white.
-//! Its white point is the brightness that 1 in 1,000 pixels passes, so a
-//! sun or a lamp in the picture does not darken the rest.
+//! brighter one is tone-mapped with Hable's filmic curve, the one mpv uses for
+//! PQ and HLG pictures, so highlights roll off instead of turning white. Its
+//! white point is the brightness that 1 in 1,000 pixels passes, so a sun or a
+//! lamp in the picture does not darken the rest.
 
 use image::{Rgba32FImage, RgbaImage};
 
@@ -34,8 +34,8 @@ fn srgb_table() -> Vec<u8> {
         .collect()
 }
 
-/// How much `p`'s colour is to be divided by, to take its alpha out. Only
-/// for premultiplied pictures, and only where alpha is between 0 and 1.
+/// How much `p`'s colour is to be multiplied by, to take its alpha out. This is
+/// 1 unless the picture is premultiplied and alpha is between 0 and 1.
 fn unmultiply(p: &[f32; 4], premultiplied: bool) -> f32 {
     let a = p[3];
     if premultiplied && a > 0.0 && a < 1.0 { 1.0 / a } else { 1.0 }
@@ -60,11 +60,11 @@ fn white_point(img: &Rgba32FImage, premultiplied: bool) -> f32 {
     *v
 }
 
-/// `img` as 8-bit sRGB, tone-mapped when it is brighter than white. Rows
-/// are made on every core, since a 16-megapixel picture takes about 190 ms
-/// on one.
-/// `premultiplied` says the colour is stored multiplied by alpha, as
-/// OpenEXR stores it. Float TIFFs may store it straight.
+/// `img` as 8-bit sRGB, tone-mapped when it is brighter than white.
+///
+/// `premultiplied` says the colour is stored multiplied by alpha, as OpenEXR
+/// stores it. Float TIFFs may store it straight. Rows are made on every core,
+/// since a 16-megapixel picture takes about 190 ms on one.
 pub fn to_srgb8(img: Rgba32FImage, premultiplied: bool) -> RgbaImage {
     use rayon::prelude::*;
     let (w, h) = img.dimensions();
@@ -115,8 +115,8 @@ mod tests {
         Rgba32FImage::from_raw(fill as u32, 1, px).unwrap()
     }
 
-    /// How long a 16-megapixel picture takes,
-    /// `cargo test --release linear::tests::time -- --ignored --nocapture`.
+    /// Prints how long a 16-megapixel picture takes. Run it with `cargo test
+    /// --release linear::tests::time -- --ignored --nocapture`.
     #[test]
     #[ignore = "measures time"]
     fn time_over_16_megapixels() {

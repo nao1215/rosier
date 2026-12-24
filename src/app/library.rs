@@ -12,9 +12,9 @@ use crate::render_images::drop_images;
 use crate::{db, i18n, watch};
 
 impl Rosier {
-    /// The grid goes from a folder renamed or deleted outside to the
-    /// nearest one above it that is still there. It stayed on "Nothing here
-    /// matches" otherwise, after a restart too.
+    /// Moves the grid from a folder renamed or deleted outside to the nearest
+    /// one above it that is still there. It stayed on "Nothing here matches"
+    /// before, after a restart too.
     fn leave_gone_folder(&mut self) {
         let Scope::Folder(dir) = &self.scope else { return };
         // While the library is being read its list is not whole yet.

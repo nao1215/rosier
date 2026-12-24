@@ -1,6 +1,6 @@
-//! Pictures turned by the user (Ctrl+R), a quarter at a time: kept in the
-//! library database, applied as each picture is decoded, never written to
-//! the file.
+//! Pictures turned by the user (Ctrl+R), a quarter at a time. The turns are
+//! kept in the library database and applied as each picture is decoded, never
+//! written to the file.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ pub fn of(path: &Path) -> u8 {
     TURNS.read().ok().and_then(|t| t.as_ref()?.get(path).copied()).unwrap_or(0)
 }
 
-/// The turned pictures the library database has, added to those known.
+/// Adds the turned pictures the library database has to those known.
 pub fn load(turns: HashMap<PathBuf, u8>) {
     if let Ok(mut t) = TURNS.write() {
         t.get_or_insert_with(HashMap::new).extend(turns);
@@ -41,8 +41,8 @@ pub fn rename(from: &Path, to: &Path) {
     }
 }
 
-/// Turns the picture at `path` `quarters` more clockwise (3 for one back);
-/// returns its new turn.
+/// Turns the picture at `path` `quarters` more clockwise (3 for one back).
+/// Returns its new turn.
 pub fn turn(path: &Path, quarters: u8) -> u8 {
     let Ok(mut t) = TURNS.write() else { return 0 };
     let map = t.get_or_insert_with(HashMap::new);

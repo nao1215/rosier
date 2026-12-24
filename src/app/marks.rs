@@ -1,5 +1,5 @@
-//! What the user marks and where they stop: stars, favorites, hidden files,
-//! the place in a video and the page of a book, each saved in the order given.
+//! What the user marks and where they stop. Stars, favorites, hidden files, the
+//! place in a video and the page of a book are saved in the order given.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -12,10 +12,11 @@ use crate::pane::PaneSource;
 use crate::render_images::drop_images;
 use crate::{db, i18n};
 
-/// Whether the video pane `p` plays is still the file entry `i` lists, so
-/// where it is in it can be kept for that file. Written over since (a new
-/// export under its name), the old one plays on and its place is not the
-/// new file's.
+/// Whether the video pane `p` plays is still the file entry `i` lists, so where
+/// it is in it can be kept for that file.
+///
+/// When the file was written over (a new export under its name), the old one
+/// plays on and its place is not the new file's.
 pub(super) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane, i: usize) -> bool {
     match (&p.video_of, lib.entries.get(i)) {
         (Some(was), Some(now)) => was.path == now.path && was.same_version(now),
@@ -29,10 +30,11 @@ pub(super) fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) 
     l.view_start_in(n.saturating_sub(1), alone)
 }
 
-/// Whether item `id`, taken off Continue watching at a place kept in
-/// `dropped`, still stands there at `at` (within a second, or on the same
-/// page), so its place is not noted again. Moved on, it counts again and
-/// the kept place is let go.
+/// Whether item `id`, taken off Continue watching at a place kept in `dropped`,
+/// still stands there at `at` (within a second, or on the same page).
+///
+/// Its place is not noted again while it does. Once it moved on, it counts
+/// again and the kept place is let go.
 pub(super) fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at: f64) -> bool {
     let Some(id) = id else { return false };
     let Some(&kept) = dropped.get(&id) else { return false };
@@ -43,10 +45,12 @@ pub(super) fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at
     false
 }
 
-/// Where the video in pane `p` is now, `pos` of `dur` seconds in, noted in
-/// `lib` for item `i`. None when nothing is to be saved: it is still where it
-/// was taken off Continue watching (`dropped`), it reads 0 until it reaches
-/// the point it resumes at, which must not wipe that point, or the file was
+/// Notes in `lib` where the video in pane `p` is now, `pos` of `dur` seconds
+/// in, and gives the item and place to save.
+///
+/// None when nothing is to be saved. That is so while it is still where it was
+/// taken off Continue watching (`dropped`), while it reads 0 on its way to the
+/// point it resumes at (which must not wipe that point), and when the file was
 /// written over while the old one plays on (see `plays_listed`).
 pub(super) fn note_place(
     lib: &mut crate::library::Library,
@@ -64,9 +68,11 @@ pub(super) fn note_place(
 }
 
 impl Rosier {
-    /// Gives the writer the places and watched parts not saved yet, after
-    /// the stars and favorites given before them; a save that fails says
-    /// so like theirs. Returns whether the grid lists them in a new order.
+    /// Gives the writer the places and watched parts not saved yet, after the
+    /// stars and favorites given before them.
+    ///
+    /// A save that fails says so like theirs. Returns whether the grid lists
+    /// them in a new order.
     pub(crate) fn save_watch(&mut self) -> bool {
         if self.watch_unsaved.is_empty() && self.heat_unsaved.is_empty() {
             return false;
@@ -96,10 +102,11 @@ impl Rosier {
         listed
     }
 
-    /// Quitting, or the window closing: saves where the videos are, if they
-    /// show (the player, or picture in picture). In the library they were
-    /// saved on the way out, and taking their place again would put back an
-    /// older one another rosier may have saved since.
+    /// Saves where the videos are, if they show (the player, or picture in
+    /// picture), as rosier quits or the window closes.
+    ///
+    /// In the library they were saved on the way out. Taking their place again
+    /// would put back an older one than another rosier may have saved since.
     pub(crate) fn save_video_places(&mut self) {
         if self.screen == Screen::Split || self.pip.is_some() {
             self.note_video_places();
@@ -107,9 +114,9 @@ impl Rosier {
         self.save_watch();
     }
 
-    /// Takes note of where each video is now, as the next tick would: for
-    /// leaving the player or quitting before that tick, or the save on the
-    /// timer, comes.
+    /// Takes note of where each video is now, as the next tick would. For
+    /// leaving the player, quitting or the save on the timer, which cannot wait
+    /// for that tick.
     pub(crate) fn note_video_places(&mut self) {
         if self.private {
             return;
@@ -122,10 +129,11 @@ impl Rosier {
         self.note_book_pages(now);
     }
 
-    /// Takes note of the page each open book is at, to open it there next
-    /// time: only once its remembered page was applied, so that one is not
-    /// lost before it shows. Returns whether anything changed, which the
-    /// library's tiles may show.
+    /// Takes note of the page each open book is at, to open it there next time.
+    /// Returns whether anything changed, which the library's tiles may show.
+    ///
+    /// A book counts only once its remembered page was applied, so that page is
+    /// not lost before it shows.
     pub(crate) fn note_book_pages(&mut self, now: i64) -> bool {
         if self.private {
             return false;
@@ -173,19 +181,22 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The file stars and favorites given in pane `ix` go to: the one on
-    /// screen, or none while the item stepped to has not shown yet (a key
-    /// pressed then would mark a file not seen).
+    /// The file that stars and favorites given in pane `ix` go to, which is the
+    /// one on screen.
+    ///
+    /// None while the item stepped to has not shown yet. A key pressed then
+    /// would mark a file not seen.
     pub(crate) fn mark_target(&self, ix: usize) -> Option<usize> {
         self.mark_ready(ix).then(|| self.panes.get(ix)?.current()).flatten()
     }
 
-    /// Starts the one writer of what the user marks or sets (stars,
-    /// favorites, hidden files, where videos stopped, turns, bookmarks and
-    /// book views): it saves them one after another in the order they were
-    /// made, so a quick
-    /// change of mind ends with the last one saved, and a save that fails
-    /// says so in the status bar instead of going unnoticed.
+    /// Starts the one writer of what the user marks or sets: stars, favorites,
+    /// hidden files, where videos stopped, turns, bookmarks, book views and
+    /// what was opened last.
+    ///
+    /// It saves them one after another in the order they were made, so a quick
+    /// change of mind ends with the last one saved. A save that fails says so
+    /// in the status bar instead of going unnoticed.
     pub(super) fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<Mark> {
         let (tx, rx) = async_channel::unbounded::<Mark>();
         let (err_tx, err_rx) = async_channel::unbounded::<String>();
@@ -271,7 +282,8 @@ impl Rosier {
         tx
     }
 
-    /// A save failed: said in the library's status bar and over the viewer.
+    /// Says that a save failed, in the library's status bar and over the
+    /// viewer.
     pub(super) fn save_failed(&mut self, note: String, cx: &mut Context<Self>) {
         self.save_error = Some(note.clone());
         self.flash_note(note.clone(), cx);
@@ -363,8 +375,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Takes entry `i` off Continue watching (its button on the tile). The
-    /// list shows without it at once.
+    /// Takes entry `i` off Continue watching (its button on the tile). The list
+    /// shows without it at once.
     pub(crate) fn drop_from_continue(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, w)) = self.lib.forget_place(i) else { return };
         self.watch_unsaved.remove(&id);

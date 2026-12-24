@@ -1,14 +1,14 @@
-//! Making rosier show up like any other app: in the app menu or Start menu,
+//! Making rosier show up like any other app, in the app menu or Start menu,
 //! with its icon and name.
 //!
-//! - Linux: a desktop entry and an SVG icon under `~/.local/share`
+//! - Linux and FreeBSD: a desktop entry and PNG icons under `~/.local/share`
 //!   (XDG_DATA_HOME), for this user only. If the binary moves, or an older
 //!   rosier wrote a different entry, the entry is rewritten on the next start.
-//!   Folders are not among its types: claiming inode/directory made rosier the
-//!   default for opening every folder.
+//!   Folders are not among its types, as claiming inode/directory made rosier
+//!   the default for opening every folder.
 //! - Windows: a Start menu shortcut for this user, and rosier among the apps
 //!   Explorer offers under "Open with" for the files it shows, for this user
-//!   (HKCU). No extension's default app is changed: Windows leaves that to the
+//!   (HKCU). No extension's default app is changed. Windows leaves that to the
 //!   user, and Rosier is listed in Settings > Default apps to pick it. The
 //!   icon itself is built into the exe (see build.rs).
 //! - macOS: nothing at run time. An app is a `Rosier.app` bundle the user
@@ -35,7 +35,8 @@ fn packaged() -> bool {
     unsafe { GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) == 122 }
 }
 
-/// Linux system packages install their own menu entry under /usr.
+/// Whether a system package installed this rosier. Linux packages put their own
+/// menu entry under /usr.
 #[cfg(not(windows))]
 fn packaged() -> bool {
     cfg!(target_os = "linux")
@@ -43,8 +44,8 @@ fn packaged() -> bool {
         && std::path::Path::new("/usr/share/applications/rosier.desktop").exists()
 }
 
-/// The program the menu entry starts: the AppImage file itself when run
-/// from one (the running binary sits in a mount that goes away), otherwise
+/// The program the menu entry starts. Run from an AppImage it is the AppImage
+/// file itself (the running binary sits in a mount that goes away), otherwise
 /// this binary.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn program() -> std::io::Result<PathBuf> {
@@ -52,15 +53,17 @@ fn program() -> std::io::Result<PathBuf> {
     Ok(started_by(exe, std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR")))
 }
 
-/// `program` for the binary `exe`. The variables are also there when another
-/// program's AppImage started this rosier, which then is not in its mount.
+/// `program` for the binary `exe`. The AppImage variables are also there when
+/// another program's AppImage started this rosier, which then is not in its
+/// mount.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn started_by(exe: PathBuf, image: Option<std::ffi::OsString>, mount: Option<std::ffi::OsString>) -> PathBuf {
     let ours = mount.is_some_and(|m| !m.is_empty() && exe.starts_with(m));
     image.filter(|p| ours && !p.is_empty()).map_or(exe, PathBuf::from)
 }
 
-/// Adds rosier to the app menu (or Start menu) for this user.
+/// Adds rosier to the app menu (or Start menu) for this user. Returns what was
+/// written, which is nothing for a packaged rosier.
 pub fn install() -> anyhow::Result<Vec<PathBuf>> {
     #[cfg(windows)]
     if packaged() {
@@ -74,9 +77,10 @@ pub fn installed() -> bool {
     imp::installed()
 }
 
-/// If rosier was added before, brings its entry up to date: points it at
-/// this program when the one it names is gone, and rewrites what an older
-/// rosier wrote. Cheap; run once at start.
+/// Brings the entry up to date, if rosier was added before.
+///
+/// It points the entry at this program when the one it names is gone, and
+/// rewrites what an older rosier wrote. It is cheap and runs once at start.
 pub fn refresh() {
     #[cfg(windows)]
     if packaged() {
@@ -117,8 +121,8 @@ mod imp {
         e
     }
 
-    /// Icon sizes written into the hicolor theme. PNG only: some menus and
-    /// panels never look at SVG icons.
+    /// Icon sizes written into the hicolor theme. They are PNG only, as some
+    /// menus and panels never look at SVG icons.
     const PNG_SIZES: [u32; 8] = [16, 22, 24, 32, 48, 64, 128, 256];
 
     pub fn install() -> anyhow::Result<Vec<PathBuf>> {
@@ -128,10 +132,12 @@ mod imp {
         Ok(written)
     }
 
-    /// Rewrites the entry when it differs from what this rosier writes
-    /// (see `rewrite_target`), then refreshes the menu caches, which also
-    /// rebuilds mimeinfo.cache from it. The user's mimeapps.list is never
-    /// touched: a default they chose themselves stays.
+    /// Rewrites the entry when it differs from what this rosier writes (see
+    /// `rewrite_target`), then refreshes the menu caches, which also rebuilds
+    /// mimeinfo.cache from it.
+    ///
+    /// The user's mimeapps.list is never touched, so a default they chose
+    /// themselves stays.
     pub fn refresh() {
         let (Some(data), Ok(current)) = (data_dir(), super::program()) else { return };
         if refresh_entry(&data, &current) {
@@ -139,15 +145,16 @@ mod imp {
         }
     }
 
-    /// Rewrites the entry under `data` if it needs it (see
-    /// `rewrite_target`); true when it did.
+    /// Rewrites the entry under `data` if it needs it (see `rewrite_target`).
+    /// True when it did.
     fn refresh_entry(data: &Path, current: &Path) -> bool {
         rewrite_target(&data.join("applications/rosier.desktop"), current)
             .is_some_and(|exe| write_entry(data, &exe).is_ok())
     }
 
-    /// Desktops cache icons and menus; a newer directory time makes them
-    /// look again, and the tools refresh where they exist.
+    /// Makes the desktop look at its icons and menus again. Desktops cache
+    /// them, a newer directory time makes them look again, and the tools
+    /// refresh where they exist.
     fn refresh_caches(data: &Path) {
         let hicolor = data.join("icons/hicolor");
         let _ = std::fs::File::open(&hicolor).and_then(|d| d.set_modified(std::time::SystemTime::now()));
@@ -191,10 +198,12 @@ mod imp {
     }
 
     /// The program the entry at `path` should be written for, if it needs
-    /// rewriting: the one it names while that still exists (another copy
-    /// merely running, such as a second build, does not take it over),
-    /// otherwise `current`. None when the entry already reads exactly as
-    /// this rosier writes it, or there is none.
+    /// rewriting. None when the entry already reads exactly as this rosier
+    /// writes it, or there is none.
+    ///
+    /// It is the one the entry names while that still exists, otherwise
+    /// `current`. Another copy merely running, such as a second build, does not
+    /// take the entry over.
     fn rewrite_target(path: &Path, current: &Path) -> Option<PathBuf> {
         let text = std::fs::read_to_string(path).ok()?;
         let exe = exec_path(&text).filter(|p| p.exists()).unwrap_or_else(|| current.to_path_buf());
@@ -256,7 +265,7 @@ mod imp {
 
         /// An entry an older rosier wrote (here, still claiming folders) is
         /// brought up to date on the next start, pointing at the program it
-        /// already names; one for a program that is gone points at this one.
+        /// already names. One for a program that is gone points at this one.
         #[test]
         fn an_entry_written_by_an_older_rosier_is_rewritten() {
             let data = crate::test_dir::TempDir::new("desktop-old");
@@ -292,12 +301,12 @@ const PROG_ID: &str = "Rosier.Media";
 #[cfg(any(windows, test))]
 const OPEN_COMMAND_KEY: &str = r"Software\Classes\Rosier.Media\shell\open\command";
 
-/// The registry values, under HKCU, that put rosier in Explorer's "Open
-/// with" for the files it shows, as (key, value name, data); an empty name
-/// is the key's default value.
+/// The registry values, under HKCU, that put rosier in Explorer's "Open with"
+/// for the files it shows, as (key, value name, data). An empty name is the
+/// key's default value.
 ///
 /// - A ProgID, Rosier.Media, whose open command passes the file to `exe`.
-/// - Each extension's OpenWithProgids naming it: the "Open with" menu.
+/// - Each extension's OpenWithProgids naming it, for the "Open with" menu.
 /// - Applications\rosier.exe with its SupportedTypes, which names the app
 ///   in the "Open with" list and the "How do you want to open" dialog.
 /// - Capabilities registered under RegisteredApplications, which lists
@@ -330,9 +339,8 @@ fn open_with_values(exe: &std::path::Path, description: &str) -> Vec<(String, St
     values
 }
 
-/// Whether any "Open with" entry for `exe` is missing, asking `has(key,
-/// name)` of each: true for one registered by a rosier that knew fewer
-/// file types.
+/// Whether any "Open with" entry for `exe` is missing, asking `has(key, name)`
+/// of each. It is for one registered by a rosier that knew fewer file types.
 #[cfg(any(windows, test))]
 fn open_with_missing(exe: &std::path::Path, has: impl Fn(&str, &str) -> bool) -> bool {
     open_with_values(exe, "").iter().any(|(key, name, _)| !has(key, name))
@@ -342,10 +350,11 @@ fn open_with_missing(exe: &std::path::Path, has: impl Fn(&str, &str) -> bool) ->
 #[cfg(any(windows, test))]
 const OPEN_WITH_KEY: &str = r"HKEY_CURRENT_USER\Software\Classes\Rosier.Media";
 
-/// Makes the Start menu shortcut and registers "Open with", each whether or
-/// not the other worked: PowerShell may be blocked, or the Start menu folder
-/// not writable, while the registry for this user is. Fails when either
-/// failed, saying what was written.
+/// Makes the Start menu shortcut and registers "Open with", each whether or not
+/// the other worked. Fails when either failed, saying what was written.
+///
+/// PowerShell may be blocked, or the Start menu folder not writable, while the
+/// registry for this user is.
 #[cfg(any(windows, test))]
 fn install_both(
     shortcut: impl FnOnce() -> anyhow::Result<PathBuf>,
@@ -415,9 +424,10 @@ mod imp {
         Ok(lnk)
     }
 
-    /// Runs `script` and gives what it printed. The viewer has let go of its
-    /// console (close_own_console), so powershell, a console program, would
-    /// get a window of its own.
+    /// Runs `script` and gives what it printed.
+    ///
+    /// The viewer has let go of its console (`close_own_console`), so
+    /// powershell, a console program, would get a window of its own.
     fn powershell(script: &str) -> anyhow::Result<String> {
         use std::os::windows::process::CommandExt;
         let out = std::process::Command::new("powershell")
@@ -463,8 +473,9 @@ mod imp {
 
     /// Registers "Open with" for a rosier added before it was offered, and
     /// points the entries at this program when the one they name is gone.
-    /// The shortcut is made again then too: reading where a .lnk points
-    /// would need COM, so a missing program is the sign.
+    ///
+    /// The shortcut is made again then too. Reading where a .lnk points would
+    /// need COM, so a missing program is the sign.
     pub fn refresh() {
         let Ok(exe) = std::env::current_exe() else { return };
         match reg::get(super::OPEN_COMMAND_KEY, "").as_deref().and_then(super::command_exe) {

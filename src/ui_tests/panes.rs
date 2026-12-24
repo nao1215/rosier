@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// A pane opened from the library keeps going through the library's list
-/// when files come and go; when the shown file goes, the next one shows.
+/// A pane opened from the library keeps going through the library's list when
+/// files come and go. When the shown file goes, the next one shows.
 #[gpui::test]
 fn a_pane_opened_from_the_library_keeps_its_list_when_files_change(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -98,7 +98,7 @@ fn one_pane_keeps_the_focused_one(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some(), "the picture arrives in the pane kept");
 }
 
-/// In a split, the wheel over a pane makes it the focused one: the arrows
+/// In a split, the wheel over a pane makes it the focused one. The arrows
 /// pressed next move that pane, not the one focused before.
 #[gpui::test]
 fn the_wheel_focuses_the_pane_it_moves(cx: &mut TestAppContext) {
@@ -175,9 +175,9 @@ fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.focused), 0);
 }
 
-/// `2` gives the focus to the new, empty pane. Space there started its
-/// slideshow unseen, and the picture chosen next went on by itself. Mute
-/// and the speed were set unseen too.
+/// Keys that play do nothing in an empty pane, which `2` gives the focus to.
+/// Space there started its slideshow unseen, and the picture chosen next went
+/// on by itself. Mute and the speed were set unseen too.
 #[gpui::test]
 fn keys_that_play_do_nothing_in_an_empty_pane(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -193,8 +193,8 @@ fn keys_that_play_do_nothing_in_an_empty_pane(cx: &mut TestAppContext) {
     assert_eq!(h.read(set), before);
 }
 
-/// The note over the right pane, which `1` then moves to the front, stayed
-/// up: its timer looked for the pane by its old number.
+/// A note over the right pane goes though `1` then moved that pane to the
+/// front. It stayed up, as its timer looked for the pane by its old number.
 #[gpui::test]
 fn a_note_goes_after_its_pane_moved_to_the_front(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -288,8 +288,8 @@ fn two_presses_in_the_info_panel_do_not_go_full_screen(cx: &mut TestAppContext) 
     assert!(full(&mut h), "on the picture it does");
 }
 
-/// The pane under the magnifier taken away, the wheel turned right after
-/// does not ask for it, and a right press on a video only focuses it.
+/// When the pane under the magnifier is taken away, the wheel turned right
+/// after does not ask for it. A right press on a video only focuses it.
 #[gpui::test]
 fn the_magnifier_goes_with_its_pane(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -353,9 +353,11 @@ fn settings_in_sync_go_to_every_pane(cx: &mut TestAppContext) {
     assert_eq!(fits(&mut h)[..2], [Fit::Cover, Fit::Actual], "off again");
 }
 
-/// An empty pane takes the settings of the others and never gives its own,
-/// also when it is the chosen one and nothing was shared yet: a layout made
-/// larger with sync on already, or one restored with an empty pane chosen.
+/// An empty pane takes the settings of the others and never gives its own, also
+/// when it is the chosen one and nothing was shared yet.
+///
+/// That is so for a layout made larger with sync on already, or one restored
+/// with an empty pane chosen.
 #[gpui::test]
 fn an_empty_pane_does_not_reset_the_others_in_sync(cx: &mut TestAppContext) {
     use crate::pane::Fit;
@@ -548,9 +550,11 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     assert_ne!(h.read(|r| r.panes[0].current()), before);
 }
 
-/// Back to one pane, a wheel turn or a click on a pane that is gone (gpui
-/// sends mouse events to the listeners of the frame before) and the keys
-/// after it act on no pane, instead of indexing past the panes.
+/// Back to one pane, input for a pane that is gone acts on no pane, instead of
+/// indexing past the panes.
+///
+/// That is a wheel turn or a click (gpui sends mouse events to the listeners of
+/// the frame before) and the keys after it.
 #[gpui::test]
 fn input_for_a_pane_just_removed_is_ignored(cx: &mut TestAppContext) {
     let dir = TempDir::new("app");

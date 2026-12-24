@@ -230,8 +230,8 @@ fn a_missing_folder_is_marked_until_it_is_back(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.lib.entries.len()), 11);
 }
 
-/// The first screen has no sidebar: Ctrl+B there hid it unseen, and the
-/// library opened without it.
+/// Ctrl+B on the first screen, which has no sidebar, does not hide it. It was
+/// hidden unseen, and the library opened without it.
 #[gpui::test]
 fn the_first_screen_does_not_hide_the_sidebar(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
@@ -273,8 +273,8 @@ fn dragging_the_sidebar_edge_sets_its_width(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.sidebar_w), crate::theme::SIDEBAR_W - 30.0);
 }
 
-/// Dragged well past its narrowest width and let go, the sidebar closes as
-/// its button closes it; opened again, it has the width it had before.
+/// Dragged well past its narrowest width and let go, the sidebar closes as its
+/// button closes it. Opened again, it has the width it had before.
 #[gpui::test]
 fn dragging_the_sidebar_edge_far_left_closes_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -354,9 +354,8 @@ fn a_tag_set_outside_rosier_shows_on_the_folder(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.lib.colors_of(&src) == [Color::Green]).then_some(())).is_some());
 }
 
-/// A color picked in a folder's menu goes on the folder, and picked again
-/// comes off; "Remove all" takes the rest. The shortcut sheet closes the
-/// menu.
+/// A color picked in a folder's menu goes on the folder, and picked again comes
+/// off. "Remove all" takes the rest. The shortcut sheet closes the menu.
 #[gpui::test]
 fn a_color_picked_in_the_menu_shows_on_the_folder(cx: &mut TestAppContext) {
     use crate::folder_colors::Color;
@@ -465,8 +464,8 @@ fn a_color_picked_twice_quickly_ends_where_it_started(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.lib.colors_of(&src).to_vec()), Vec::<Color>::new());
 }
 
-/// side_lists_folder says yes to the folders of the sidebar's rows, and no
-/// to a folder in a closed one.
+/// `side_lists_folder` says yes to the folders of the sidebar's rows, and no to
+/// a folder in a closed one.
 #[gpui::test]
 fn the_sidebar_lists_the_folders_of_its_rows(cx: &mut TestAppContext) {
     let dir = TempDir::new("app");

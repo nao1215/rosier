@@ -1,8 +1,8 @@
 //! Video playback inside a pane.
 //!
-//! Each playing video owns a thread that drives one mpv player: it waits for
-//! decoded frames, has mpv scale them to the pane's pixel size, and hands
-//! BGRA buffers to the UI through a channel that keeps only the newest frame.
+//! Each playing video owns a thread that drives one mpv player. It waits for
+//! decoded frames, has mpv scale them to the pane's pixel size, and hands BGRA
+//! buffers to the UI through a channel that keeps only the newest frame.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -31,10 +31,10 @@ pub enum Msg {
 pub struct Video {
     #[cfg(feature = "devtools")]
     pub trace: Arc<crate::vtrace::VideoTrace>,
-    /// Let go of on a thread of its own (see `Drop`).
+    /// The player, let go of on a thread of its own (see `Drop`).
     player: std::mem::ManuallyDrop<Arc<Player>>,
     shared: Arc<Shared>,
-    /// The tracks as `new_tracks` last found them: -1 of them before the
+    /// The tracks as `new_tracks` last found them. It is -1 of them before the
     /// first time, so a file without any says so too.
     track_state: std::cell::Cell<crate::mpv::TrackState>,
 }
@@ -50,8 +50,8 @@ struct Shared {
     moves: Moves,
 }
 
-/// The video filters in use, which mpv takes as one chain: tone mapping
-/// an HDR video, then the projection of a sphere looked around in.
+/// The video filters in use, which mpv takes as one chain. Tone mapping an HDR
+/// video comes first, then the projection of a sphere looked around in.
 #[derive(Default)]
 struct Filters {
     hdr: Option<&'static str>,
@@ -145,8 +145,8 @@ impl Video {
         ))
     }
 
-    /// Whether frames come with the blurred strip for the controls: only
-    /// while they are shown (it costs 1.5 ms a frame at 4K).
+    /// Sets whether frames come with the blurred strip for the controls. It is
+    /// made only while they are shown (it costs 1.5 ms a frame at 4K).
     pub fn want_glass(&self, on: bool) {
         self.shared.glass.store(on, Relaxed);
     }
@@ -168,9 +168,11 @@ impl Video {
         let _ = self.player.set("pause", if paused { "yes" } else { "no" });
     }
 
-    /// A frame step pauses mpv when its frame is shown, which can be after
-    /// the user has already resumed. Called each tick with what the pane
-    /// wants, it resumes playback such a late step paused.
+    /// Resumes playback that a late frame step paused.
+    ///
+    /// A frame step pauses mpv when its frame is shown, which can be after the
+    /// user has already resumed. This is called each tick with what the pane
+    /// wants.
     pub fn keep_playing(&self) {
         if self.player.get_flag("pause") == Some(true) {
             self.set_paused(false);
@@ -186,7 +188,7 @@ impl Video {
         self.player.chapter()
     }
 
-    /// Jumps to the next chapter (`dir` 1) or back one (-1); mpv goes to the
+    /// Jumps to the next chapter (`dir` 1) or back one (-1). mpv goes to the
     /// start of the current chapter first when it is a few seconds in.
     pub fn step_chapter(&self, dir: i32) {
         #[cfg(feature = "devtools")]
@@ -200,7 +202,7 @@ impl Video {
     }
 
     /// `tracks`, when there are others than the last time or another plays.
-    /// Their names and languages are only read then: this is asked five
+    /// Their names and languages are only read then, as this is asked five
     /// times a second of every video.
     pub fn new_tracks(&self) -> Option<Vec<Track>> {
         let state = self.player.track_state();
@@ -221,7 +223,7 @@ impl Video {
         let _ = self.player.set("loop-file", if looping { "inf" } else { "no" });
     }
 
-    /// Plays from A to B (seconds) over and over; None ends the loop.
+    /// Plays from A to B (seconds) over and over. None ends the loop.
     pub fn set_ab(&self, ab: Option<(f64, f64)>) {
         let (a, b) = ab.map_or(("no".to_string(), "no".to_string()), |(a, b)| (format!("{a:.3}"), format!("{b:.3}")));
         let _ = self.player.set("ab-loop-a", &a);
@@ -249,7 +251,7 @@ impl Video {
         let _ = self.player.set("volume", &format!("{:.0}", volume.clamp(0.0, crate::prefs::MAX_VOLUME)));
     }
 
-    /// Playback speed, 1 being normal. The pitch stays as it is.
+    /// Sets the playback speed, 1 being normal. The pitch stays as it is.
     pub fn set_speed(&self, speed: f64) {
         let _ = self.player.set("speed", &format!("{speed}"));
     }
@@ -268,8 +270,8 @@ impl Video {
         )
     }
 
-    /// The video's size as shown (turned upright by its rotation tag), once
-    /// mpv knows it: for Actual Size and the fit of a video.
+    /// The video's size as shown (turned upright by its rotation tag), for
+    /// Actual Size and the fit of a video. None until mpv knows it.
     pub fn source_size(&self) -> Option<(u32, u32)> {
         let (w, h) = self.player.video_size()?;
         Some(if self.player.rotation() % 180 == 90 { (h, w) } else { (w, h) })
@@ -317,18 +319,19 @@ enum Hdr {
     Unchecked,
     /// libplacebo was asked for at this time and has not shown up yet.
     TryingGpu(Instant),
-    /// SDR, tone-mapped, or nothing left to try.
+    /// The video is SDR or tone-mapped, or nothing is left to try.
     Settled,
 }
 
 /// How long libplacebo gets to start (its Vulkan setup takes about 0.2 s)
-/// before the CPU filter replaces it. mpv takes any filter graph without
-/// complaint and drops one it cannot build, so the sign it works is the
-/// filtered video coming out as SDR.
+/// before the CPU filter replaces it.
+///
+/// mpv takes any filter graph without complaint and drops one it cannot build,
+/// so the sign it works is the filtered video coming out as SDR.
 const GPU_TONE_MAP_WAIT: Duration = Duration::from_millis(1500);
 
 impl Hdr {
-    /// Moves on from what mpv now says, `gpu` being the filter tried first.
+    /// Moves on from what mpv now says. `gpu` is the filter tried first.
     fn step(self, player: &Player, gpu: &'static str, filters: &Mutex<Filters>) -> Self {
         let set = |vf: &'static str| {
             let mut f = filters.lock().unwrap_or_else(|e| e.into_inner());
@@ -367,9 +370,11 @@ const FIRST_FRAME_NUDGE: Duration = Duration::from_millis(500);
 /// How long steps and seeks wait for a first frame once the file is open.
 const NO_FRAME: Duration = Duration::from_secs(1);
 
-/// The steps and seeks asked for before the first frame, which wait for it
-/// (None once it is there). mpv ends a file sought past its end before then
-/// as one with nothing to play, and crashes now and then.
+/// The steps and seeks asked for before the first frame, which wait for it.
+/// None once it is there.
+///
+/// mpv ends a file sought past its end before then as one with nothing to play,
+/// and crashes now and then.
 struct Moves(Mutex<Option<Vec<Vec<String>>>>);
 
 impl Default for Moves {
@@ -392,7 +397,7 @@ impl Moves {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).is_some()
     }
 
-    /// The first frame is there: does what was asked for, in order.
+    /// Does what was asked for, in order, once the first frame is there.
     fn start(&self, player: &Player) {
         let mut waiting = self.0.lock().unwrap_or_else(|e| e.into_inner());
         for command in waiting.take().into_iter().flatten() {
@@ -549,9 +554,9 @@ mod tests {
         }
     }
 
-    /// A video that played to its end and is then closed lets go of its
-    /// player off the calling thread: shutting mpv down took 0.2 s, and
-    /// the window stood still that long when a video was closed.
+    /// A video that played to its end and is then closed lets go of its player
+    /// off the calling thread. Shutting mpv down took 0.2 s, and the window
+    /// stood still that long when a video was closed.
     #[test]
     fn a_finished_video_lets_go_of_its_player_off_the_ui_thread() {
         if !crate::mpv::can_load() {
@@ -575,9 +580,9 @@ mod tests {
         assert_eq!(crate::mpv::DROPPED_HERE.get(), before, "the player was shut down here");
     }
 
-    /// Sought to its end or stepped before its first frame, a video ends
-    /// or goes on. mpv said there was nothing to play, which showed as a
-    /// file that cannot be opened, and now and then crashed.
+    /// Sought to its end or stepped before its first frame, a video ends or
+    /// goes on. mpv said there was nothing to play, which showed as a file that
+    /// cannot be opened, and now and then crashed.
     #[test]
     fn a_video_told_to_move_before_its_first_frame_does_not_fail() {
         if !crate::mpv::can_load() {

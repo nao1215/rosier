@@ -1,6 +1,8 @@
-//! Thumbnails. Each is made once (libjpeg-turbo for JPEG, the image crate
-//! for most other pictures, libmpv for video, AVIF, HEIC, JPEG XL and PFM),
-//! kept in a disk cache and handed to the UI as BGRA pixels.
+//! Thumbnails. Each is made once, kept in a disk cache and handed to the UI as
+//! BGRA pixels.
+//!
+//! libjpeg-turbo decodes JPEG, libmpv video, AVIF, HEIC and PFM, the jxl crate
+//! JPEG XL, and the image crate most other pictures.
 
 use std::fs;
 use std::panic::AssertUnwindSafe;
@@ -16,14 +18,15 @@ use crate::pixels::Bgra;
 use crate::resize::{cut, fit, square};
 use crate::turbo;
 
-/// Smallest side of the square grid thumbnails, used for tiles up to this
-/// many pixels wide; larger tiles get 512 or 768 (see `side_for`).
+/// Smallest side of the square grid thumbnails on the disk, used for tiles up
+/// to this many pixels wide. Larger tiles get 512 or 768 (see `side_for`).
 pub const SQUARE_PX: u32 = 320;
 
-/// The size held in memory for tiles no wider than this. A window full of
-/// them shows 170, and at 320 pixels each the budget held little more, so
-/// Page Down held down ran ahead of what could be kept ready. On the disk
-/// they are 320 pixels still.
+/// The size held in memory for tiles no wider than this. On the disk they are
+/// 320 pixels still.
+///
+/// A window full of them shows 170. At 320 pixels each the budget held little
+/// more, so Page Down held down ran ahead of what could be kept ready.
 const SMALL_PX: u32 = 160;
 
 /// The size on the disk of thumbnails held at `side`.
@@ -31,9 +34,9 @@ fn on_disk(side: u32) -> u32 {
     if px(side) == SMALL_PX { side & WHOLE | SQUARE_PX } else { side }
 }
 
-/// Set on a thumbnail size for the whole picture, `px` tall and as wide
-/// as its shape (cropped past 3:1), instead of its middle square: the
-/// justified grid's tiles.
+/// Set on a thumbnail size for the whole picture instead of its middle square,
+/// for the justified grid's tiles. The picture is `px` tall and as wide as its
+/// shape (cropped past 3:1).
 pub const WHOLE: u32 = 1 << 31;
 
 /// The pixels of a thumbnail size: the square's side, or the whole
@@ -59,13 +62,15 @@ pub fn remove_old_cache() {
     }
 }
 
-/// Caps the memory of the non-JPEG images decoding at once. PNGs cannot be
-/// decoded at reduced size, and a burst of 32 full-size 8K PNGs took 7 GB
-/// of RAM. Each decode enters with what its pixels take, so many small
-/// pictures decode together and big ones wait for room. One bigger than
-/// the whole budget still goes, alone. They go in the order they came, so
-/// small ones do not keep passing a big one that waits. What the viewer
-/// shows goes before the thumbnails that wait.
+/// Caps the memory of the non-JPEG images decoding at once.
+///
+/// PNGs cannot be decoded at reduced size, and a burst of 32 full-size 8K PNGs
+/// took 7 GB of RAM. Each decode enters with what its pixels take, so many
+/// small pictures decode together and big ones wait for room. One bigger than
+/// the whole budget still goes, alone.
+///
+/// They go in the order they came, so small ones do not keep passing a big one
+/// that waits. What the viewer shows goes before the thumbnails that wait.
 pub(crate) struct Gate {
     state: std::sync::Mutex<GateState>,
     free: std::sync::Condvar,
@@ -98,15 +103,15 @@ static HEAVY: Gate = Gate::new(HEAVY_BUDGET);
 thread_local! {
     static ENTERED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
-/// mpv's grabs for thumbnails (video frames, and the HEIC, AVIF and JPEG XL
-/// pictures it decodes) each cost one, as many at once as the decoder
-/// helpers set aside for thumbnails.
+/// The gate for mpv's grabs for thumbnails (video frames, and the HEIC, AVIF
+/// and PFM pictures it decodes). Each costs one, and as many go at once as the
+/// decoder helpers set aside for thumbnails.
 static MPV: std::sync::LazyLock<Gate> = std::sync::LazyLock::new(|| Gate::new(crate::mpv::thumbnail_helpers() as u64));
-/// About what four full-size 8K decodes hold, the old limit of four at once.
+/// About the bytes four full-size 8K decodes hold.
 const HEAVY_BUDGET: u64 = 1536 << 20;
-/// The share of a decode whose size is not known up front (a Photoshop
-/// file, an animation, a header this does not read). Four of them fit at
-/// once, as before.
+/// How many decodes fit at once when their size is not known up front (a
+/// Photoshop file, an animation, a header this does not read). Each takes this
+/// share of `HEAVY_BUDGET`.
 const HEAVY_SLOTS: u64 = 4;
 
 pub(crate) struct Slot(&'static Gate, u64);
@@ -168,8 +173,9 @@ impl Drop for Slot {
     }
 }
 
-/// What decoding `data` at full size holds in memory, for the gate. That
-/// is its pixels in the three buffers a decode keeps (the decoder's, RGBA
+/// What decoding `data` at full size holds in memory, for the gate.
+///
+/// That is its pixels in the three buffers a decode keeps (the decoder's, RGBA
 /// and BGRA), from the size its header gives.
 fn decode_cost(data: &[u8]) -> u64 {
     // JPEG 2000 is read here from the bytes rosier already holds. Through
@@ -196,7 +202,8 @@ fn decode_cost(data: &[u8]) -> u64 {
 /// `DynamicImage::from_decoder`, which does not.
 const MAX_DECODED_BYTES: u64 = 1 << 30;
 
-/// FNV-1a: stable across Rust versions, unlike `DefaultHasher`.
+/// The FNV-1a hash of `bytes`, going on from `h`. It is stable across Rust
+/// versions, unlike `DefaultHasher`.
 fn fnv1a(bytes: &[u8], mut h: u64) -> u64 {
     for b in bytes {
         h ^= u64::from(*b);
@@ -209,9 +216,10 @@ fn cache_path(e: &Entry, side: u32) -> PathBuf {
     cache_path_turned(e, side, crate::turn::of(&e.path))
 }
 
-/// [`cache_path`] for the picture turned `q` quarters (Ctrl+R): each turn
-/// has a name of its own, so a thumbnail made as the picture was turned,
-/// or under a turn since forgotten, is never shown for another.
+/// [`cache_path`] for the picture turned `q` quarters (Ctrl+R).
+///
+/// Each turn has a name of its own, so a thumbnail made as the picture was
+/// turned, or under a turn since forgotten, is never shown for another.
 fn cache_path_turned(e: &Entry, side: u32, q: u8) -> PathBuf {
     let mut h = fnv1a(e.path.as_os_str().as_encoded_bytes(), 0xcbf29ce484222325);
     h = fnv1a(&e.size.to_le_bytes(), h);
@@ -234,10 +242,11 @@ fn cache_path_turned(e: &Entry, side: u32, q: u8) -> PathBuf {
     cache_dir(side).join(&name[..2]).join(format!("{name}.jpg"))
 }
 
-/// Decodes a picture the image crate reads. The bytes decide the format,
-/// because files named .jpg are sometimes PNGs and the other way round.
-/// `ext` is the file's extension, used only when the bytes name no format,
-/// as with TGA, which has no signature.
+/// Decodes a picture the image crate reads.
+///
+/// The bytes decide the format, because files named .jpg are sometimes PNGs and
+/// the other way round. `ext` is the file's extension, used only when the bytes
+/// name no format, as with TGA, which has no signature.
 fn decode_generic(data: &[u8], ext: Option<&str>) -> Result<Bgra> {
     use image::ImageDecoder as _;
     if let Some(raw) = crate::pngfast::read(data, MAX_DECODED_BYTES) {
@@ -278,11 +287,11 @@ pub struct Decoded {
     /// The picture, or the first frame of an animation.
     pub image: Bgra,
     pub full: (u32, u32),
-    /// Every frame of an animated GIF, WebP or PNG and how long it shows; empty
+    /// Every frame of an animated GIF, WebP or PNG and how long it shows. Empty
     /// for a still picture.
     pub frames: Vec<(Bgra, std::time::Duration)>,
-    /// An animation of which only the first frame was decoded
-    /// (`decode_first`): `decode_image` gives every frame.
+    /// Whether this is an animation of which only the first frame was decoded
+    /// (`decode_first`). `decode_image` gives every frame.
     pub more: bool,
 }
 
@@ -292,10 +301,12 @@ impl Decoded {
     }
 }
 
-/// Puts a checkerboard under the transparent parts of `b` (and leaves it
-/// opaque), the usual sign of "nothing here": drawn straight on the black
-/// stage, a logo or cut-out vanished into it. The squares are a fixed share
-/// of the picture, so they look the same size whatever it is decoded at.
+/// Puts a checkerboard, the usual sign of "nothing here", under the transparent
+/// parts of `b`, and leaves it opaque.
+///
+/// Drawn straight on the black stage, a logo or cut-out vanished into it. The
+/// squares are a fixed share of the picture, so they look the same size
+/// whatever it is decoded at.
 fn checker_under(b: &mut Bgra) {
     if !b.pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 255) {
         return;
@@ -323,27 +334,28 @@ pub fn decode_image(e: &Entry, max_long: u32) -> Result<Decoded> {
     decode_with(e, max_long, true, PageSize::Viewer)
 }
 
-/// `decode_image` for a picture zoomed in on: a PDF page is drawn anew
+/// `decode_image` for a picture zoomed in on. A PDF page is drawn anew
 /// `max_long` pixels long, so its text stays sharp.
 pub fn decode_zoomed(e: &Entry, max_long: u32) -> Result<Decoded> {
     decode_with(e, max_long, true, PageSize::Long(max_long))
 }
 
 /// Like `decode_image`, but an animated GIF, WebP or PNG gives only its first
-/// frame, with `more` set: a hundred frames take a second to decode, and
-/// the first one can show long before.
+/// frame, with `more` set. A hundred frames take a second to decode, and the
+/// first one can show long before.
 pub fn decode_first(e: &Entry, max_long: u32) -> Result<Decoded> {
     decode_with(e, max_long, false, PageSize::Viewer)
 }
 
-/// `decode_first` for a page a book's tile flips through, `long` pixels on
-/// its longer side at most: a PDF page is drawn near that size, not at the
-/// viewer's 2400 px.
+/// `decode_first` for a page a book's tile flips through, `long` pixels on its
+/// longer side at most. A PDF page is drawn near that size, not at the viewer's
+/// 2400 px.
 pub fn decode_first_for_tile(e: &Entry, long: u32) -> Result<Decoded> {
     decode_with(e, long, false, PageSize::Short(long))
 }
 
-/// `page`: the size a drawn page (a PDF's) is drawn at.
+/// Decodes for `decode_image`, `decode_zoomed` and `decode_first`. `page` is
+/// the size a drawn page (a PDF's) is drawn at.
 fn decode_with(e: &Entry, max_long: u32, all_frames: bool, page: PageSize) -> Result<Decoded> {
     // Half of a wide page: the page at twice the size, so the half cut from
     // it still has `max_long` across and is not enlarged on screen.
@@ -368,8 +380,8 @@ fn decode_with(e: &Entry, max_long: u32, all_frames: bool, page: PageSize) -> Re
     Ok(turned(e, d))
 }
 
-/// The picture `e`, one libmpv decodes, and its full size (see `mpv::grab`).
-/// A page of a book is put in a file of its own for it.
+/// The picture `e`, one that libmpv decodes, and its full size (see
+/// `mpv::grab`). A page of a book is put in a file of its own for it.
 fn grab(e: &Entry, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
     if e.path.is_file() {
         return crate::mpv::grab(&e.path, "0", max_long, viewer);
@@ -379,10 +391,12 @@ fn grab(e: &Entry, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
     crate::mpv::grab(page.path(), "0", max_long, viewer)
 }
 
-/// The half of a wide book page the entry names (see `book::half_of`):
-/// Some(true) the right, Some(false) the left; None for a whole picture.
-/// The marker counts only right after the book's own file, so a real
-/// folder named "#left" is not taken for one.
+/// The half of a wide book page the entry names (see `book::half_of`),
+/// Some(true) for the right and Some(false) for the left. None for a whole
+/// picture.
+///
+/// The marker counts only right after the book's own file, so a real folder
+/// named "#left" is not taken for one.
 fn half(e: &Entry) -> Option<bool> {
     let mut book = std::path::PathBuf::new();
     for c in e.path.components() {
@@ -409,7 +423,8 @@ fn half_cut(b: Bgra, right: bool) -> Bgra {
     Bgra { width: half as u32, height: b.height, pixels }
 }
 
-/// `d` as the user turned the picture (Ctrl+R), every frame of it.
+/// `d` cut to the half its page name asks for (see `half`) and turned as the
+/// user turned the picture (Ctrl+R), every frame of it.
 fn turned(e: &Entry, mut d: Decoded) -> Decoded {
     let empty = || Bgra { width: 0, height: 0, pixels: Vec::new() };
     if let Some(right) = half(e) {
@@ -428,18 +443,18 @@ fn turned(e: &Entry, mut d: Decoded) -> Decoded {
     d
 }
 
-/// Whether a picture's format can hold transparency at all: JPEG, camera
-/// RAW and what mpv decodes come out opaque, so their pixels are not
-/// looked at.
+/// Whether a picture's format can hold transparency at all. JPEG, camera RAW
+/// and what mpv decodes come out opaque, so their pixels are not looked at.
 fn may_be_transparent(e: &Entry) -> bool {
     let ext = crate::media::ext_lower(&e.path).unwrap_or_default();
     !(e.decoded_by_mpv() || crate::media::JPEG.contains(&ext.as_str()) || crate::formats::RAW.contains(&ext.as_str()))
 }
 
-/// JPEG crops need enough pixels on the short side; only the viewer fits
-/// the final picture and tries animation decoding before the generic path.
+/// What a still picture is decoded for. JPEG crops need enough pixels on the
+/// short side. Only the viewer fits the final picture and tries animation
+/// decoding before the generic path.
 enum DecodeFor {
-    /// `page`: see `decode_with`.
+    /// `page` is as in `decode_with`.
     Viewer {
         max_long: u32,
         all_frames: bool,
@@ -629,8 +644,8 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
     purpose.still(b, full)
 }
 
-/// The JPEG XL picture `data` of `e`. What the jxl crate does not read (CMYK,
-/// or splines past its limit) is left to libmpv, whose FFmpeg may.
+/// Decodes the JPEG XL picture `data` of `e`. What the jxl crate does not read
+/// (CMYK, or splines past its limit) is left to libmpv, whose FFmpeg may.
 fn decode_jxl(e: &Entry, data: &[u8], purpose: &DecodeFor) -> Result<Decoded> {
     let viewer = matches!(purpose, DecodeFor::Viewer { .. });
     let (w, h) = crate::jxl::upright_size(data).unwrap_or_default();
@@ -665,7 +680,7 @@ fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     Ok(crate::turn::apply(b, crate::turn::of(&e.path)))
 }
 
-/// SVG, camera raw and Photoshop files, by extension (None for others).
+/// Decodes SVG, camera raw and Photoshop files, by extension (None for others).
 /// SVGs are drawn at the long side wanted, and a raw file's JPEG preview is
 /// decoded at reduced size when that is enough.
 fn decode_other(e: &Entry, data: &[u8], purpose: &DecodeFor) -> Option<Result<(Bgra, (u32, u32))>> {
@@ -731,10 +746,11 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
     if whole { whole_picture(full, side) } else { square(full, side) }
 }
 
-/// `page` scaled down to fit a tile `w` x `h` pixels and placed in its
-/// middle, whole, the rest clear: a page of a book whose tile flips through
-/// it. A narrow justified tile gets a narrow frame, not a square one shrunk
-/// into it.
+/// `page` scaled down to fit a tile `w` x `h` pixels and placed in its middle,
+/// whole, the rest clear. This is a page of a book whose tile flips through it.
+///
+/// A narrow justified tile gets a narrow frame, not a square one shrunk into
+/// it.
 pub fn on_tile(page: &Bgra, w: u32, h: u32) -> Result<Bgra> {
     let (w, h) = (w.max(1), h.max(1));
     let k = (f64::from(w) / f64::from(page.width.max(1))).min(f64::from(h) / f64::from(page.height.max(1))).min(1.0);
@@ -753,9 +769,10 @@ pub fn on_tile(page: &Bgra, w: u32, h: u32) -> Result<Bgra> {
     Ok(Bgra { width: w, height: h, pixels })
 }
 
-/// A picture's width and height as shown (Exif orientation applied, the
-/// user's turn not), read from the start of the file without decoding it.
-/// None for formats whose header this does not read; their whole-picture
+/// A picture's width and height as shown (Exif orientation applied, the user's
+/// turn not), read from the start of the file without decoding it.
+///
+/// None for formats whose header this does not read. Their whole-picture
 /// thumbnail tells instead.
 pub fn header_shape(e: &Entry) -> Option<(u32, u32)> {
     if e.kind != Kind::Image {
@@ -789,9 +806,10 @@ pub fn header_shape(e: &Entry) -> Option<(u32, u32)> {
 }
 
 /// A JPEG's width and height as shown, upright by its Exif orientation.
-/// It goes from marker to marker and reads only the Exif block and the
-/// frame header, a few kilobytes, and skips the rest (an Exif thumbnail or
-/// a colour profile) without reading it.
+///
+/// It goes from marker to marker and reads only the Exif block and the frame
+/// header, a few kilobytes, and skips the rest (an Exif thumbnail or a colour
+/// profile) without reading it.
 fn jpeg_shape(path: &Path) -> Option<(u32, u32)> {
     use std::io::{BufReader, Read};
     let mut f = BufReader::with_capacity(4096, fs::File::open(path).ok()?);
@@ -870,7 +888,7 @@ fn write_cache(path: &Path, jpeg: &[u8]) -> Result<()> {
     Ok(crate::files::write_whole(path, jpeg, false)?)
 }
 
-/// The cached thumbnail, if there is one. Cheap: one small JPEG decode.
+/// The cached thumbnail, if there is one. This is cheap, one small JPEG decode.
 pub fn cached(e: &Entry, side: u32) -> Option<Bgra> {
     let disk = on_disk(side);
     let data = fs::read(cache_path(e, disk)).ok()?;
@@ -902,10 +920,11 @@ fn from_larger(e: &Entry, side: u32, q: u8) -> Option<Bgra> {
     .ok()
 }
 
-/// The size a thumbnail `w` x `h` on the disk is held at for `SMALL_PX`,
-/// unless it is as small already. The number of thumbnails kept in memory
-/// counts on it: 300 x 300 pictures held as they were took 3.5 times the
-/// budget.
+/// The size a thumbnail `w` x `h` on the disk is held at for `SMALL_PX`, unless
+/// it is as small already.
+///
+/// The number of thumbnails kept in memory counts on it. 300 x 300 pictures
+/// held as they were took 3.5 times the budget.
 fn small(w: u32, h: u32) -> Option<(u32, u32)> {
     let wide = (u64::from(w) * u64::from(SMALL_PX)).div_ceil(u64::from(h.max(1)));
     (h > SMALL_PX).then_some((wide as u32, SMALL_PX))
@@ -936,16 +955,18 @@ pub fn make(e: &Entry, side: u32) -> Result<Bgra> {
     make_kept(e, side, true)
 }
 
-/// `make`, with the thumbnail written to the disk cache only when `keep`:
-/// what is looked at in private mode leaves no picture behind.
+/// `make`, with the thumbnail written to the disk cache only when `keep`. What
+/// is looked at in private mode leaves no picture behind.
 pub fn make_kept(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     crate::decoder::guard(&e.path, || make_inner(e, side, keep))
 }
 
-/// Whether the file of `e` was written over since it was listed. Within the
-/// same second and at the same size its thumbnail has the same name, and one
-/// of the old picture would be shown for the new. Not known for a page in a
-/// book, which has no file of its own.
+/// Whether the file of `e` was written over since it was listed, within the
+/// same second and at the same size.
+///
+/// Its thumbnail then has the same name, and one of the old picture would be
+/// shown for the new. Not known for a page in a book, which has no file of its
+/// own.
 fn written_over(e: &Entry) -> bool {
     let Ok(md) = fs::metadata(&e.path) else { return false };
     let since = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
@@ -977,13 +998,13 @@ fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     if side == disk { Ok(b) } else { made_small(b) }
 }
 
-/// Whether making a thumbnail for `e` is slow or memory-hungry (video, or
-/// an image format that cannot be decoded at reduced size).
+/// Whether making a thumbnail for `e` is slow or memory-hungry, as for a video,
+/// a book, or an image format that cannot be decoded at reduced size.
 pub fn is_heavy(e: &Entry) -> bool {
     e.kind == Kind::Video || !e.is_jpeg()
 }
 
-/// Square thumbnail size for tiles `tile_px` physical pixels wide.
+/// Thumbnail size for tiles `tile_px` physical pixels wide.
 pub fn side_for(tile_px: f32) -> u32 {
     if tile_px <= SMALL_PX as f32 {
         SMALL_PX
@@ -998,10 +1019,11 @@ pub fn side_for(tile_px: f32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    /// Runs `costs` through `gate` at once and gives the most that were in
-    /// at the same time. Each holds its slot until `expect` are in (or a
-    /// second passed), so a gate that lets them in together shows it on a
-    /// slow machine too.
+    /// Runs `costs` through `gate` at once and gives the most that were in at
+    /// the same time.
+    ///
+    /// Each holds its slot until `expect` are in (or a second passed), so a
+    /// gate that lets them in together shows it on a slow machine too.
     fn most_at_once(gate: &'static super::Gate, costs: &[u64], expect: usize) -> usize {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static IN: AtomicUsize = AtomicUsize::new(0);
@@ -1049,7 +1071,7 @@ mod tests {
     }
 
     /// A TIFF whose thumbnail holds the file is told apart, as it waits for
-    /// room for it: one hardly larger than the thumbnail is read whole.
+    /// room for it. One hardly larger than the thumbnail is read whole.
     #[test]
     fn a_tiff_is_read_in_passing_only_when_it_is_shrunk() {
         use crate::library::tests::entry;
@@ -1151,7 +1173,7 @@ mod tests {
         assert_eq!(super::decode_cost(b"not a picture"), super::HEAVY_BUDGET / super::HEAVY_SLOTS);
     }
 
-    /// A page flipping in a narrow justified tile fills its height: the
+    /// A page flipping in a narrow justified tile fills its height, as the
     /// frame is the tile's shape, not a square shrunk into it.
     #[test]
     fn a_flipping_page_fills_a_narrow_tile() {
@@ -1167,9 +1189,8 @@ mod tests {
         assert_eq!(frame.pixels.chunks(4).filter(|p| p[3] > 0).count(), 20 * 30);
     }
 
-    /// A thumbnail made in private mode is not written to the disk cache.
-    /// The file is written over within the same second while its thumbnail is
-    /// made: the old picture is not kept under the name both have.
+    /// When the file is written over within the same second while its thumbnail
+    /// is made, the old picture is not kept under the name both have.
     #[test]
     fn a_thumbnail_of_a_file_written_over_is_not_kept() {
         let dir = crate::test_dir::TempDir::new("over");
@@ -1190,8 +1211,8 @@ mod tests {
         assert!(!super::cache_path(&e, 16).exists());
     }
 
-    /// Ctrl+R while the thumbnail is made: which turn it has is not known,
-    /// so it is kept under neither.
+    /// When Ctrl+R is pressed while the thumbnail is made, which turn it has is
+    /// not known, so it is kept under neither.
     #[test]
     fn a_thumbnail_turned_while_made_is_not_kept() {
         use crate::library::tests::entry;
@@ -1388,8 +1409,9 @@ mod tests {
         assert_ne!(name(&at("/p/a.avif")), plain(&at("/p/a.avif")));
     }
 
-    /// A turned picture's thumbnail goes under a name of its own turn: one
-    /// made unturned as Ctrl+R was pressed, written after it, was shown
+    /// A turned picture's thumbnail goes under a name of its own turn.
+    ///
+    /// One made unturned as Ctrl+R was pressed, written after it, was shown
     /// again, and a turn the database no longer has (made again) kept the
     /// turned one.
     #[test]
@@ -1532,9 +1554,9 @@ mod orientation_tests {
         }
     }
 
-    /// A still WebP waits for room in the heavy gate as other pictures do:
-    /// a lossless one, a common way to keep comic pages, holds its whole
-    /// picture while it decodes, however small the thumbnail.
+    /// A still WebP waits for room in the heavy gate as other pictures do. A
+    /// lossless one, a common way to keep comic pages, holds its whole picture
+    /// while it decodes, however small the thumbnail.
     #[test]
     fn a_webp_waits_for_room_in_the_heavy_gate() {
         use image::ImageEncoder;
@@ -1790,7 +1812,8 @@ mod orientation_tests {
         }
     }
 
-    /// Without libmpv, whose FFmpeg may have no JPEG XL (Homebrew's).
+    /// JPEG XL decodes without libmpv, whose FFmpeg may not read it
+    /// (Homebrew's).
     #[test]
     fn jpeg_xl_decodes_without_libmpv() {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
