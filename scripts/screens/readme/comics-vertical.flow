@@ -12,6 +12,13 @@ click 674 66
 wait 500
 click 680 213
 idle
+# Read left to right, for the rows of two pages.
+move 640 400
+wait 1000
+click 674 66
+wait 1000
+click 680 276
+idle
 move 900 12
 # The column once unrecorded, so its pages are read.
 wheel 640 400 12

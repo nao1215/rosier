@@ -74,7 +74,7 @@ More from the same machine:
 |:--|:--|
 | ![rosier scrolling through 23,112 photos, jumping to the end, resizing the tiles and zooming into a photo](docs/images/library-23k.webp) | ![The library sorted by date modified: flowers with transparent backgrounds over a checkerboard, portraits, owls, turtles and the sea](docs/images/library.jpg) |
 | Comics: CBZ, CBR, CB7, CBT, PDF and picture EPUB, two pages side by side (a wide page alone, or split in two), bookmarks, on to the next volume, margins cropped | Two photos compared, zoomed and panned together |
-| ![A shelf of Pepper&Carrot episodes with their page counts; one opens at its cover, then turns two pages at a time](docs/images/comics.webp) | ![Two owls side by side in two panes](docs/images/compare.jpg) |
+| ![A shelf of Pepper&Carrot episodes with their page counts; one opens at its cover and turns two pages at a time, then a click in the filmstrip goes back to an earlier page](docs/images/comics.webp) | ![Two owls side by side in two panes](docs/images/compare.jpg) |
 | A 4K picture | Zoomed in, pixels stay crisp |
 | ![A 4K illustration of a woman on a street of old Japanese houses under cherry blossoms](docs/images/picture-4k.jpg) | ![The same picture zoomed into her face](docs/images/picture-4k-zoomed.jpg) |
 | What the camera recorded | One folder at a time |
