@@ -125,14 +125,16 @@ impl Heif {
         self.items.iter().find(|i| i.id == id)
     }
 
-    /// The size of the picture as it is shown, turned upright. A crop is not
-    /// counted: this tells a wide page from a tall one.
+    /// The size of the picture as it is shown, cropped and turned upright.
     pub fn upright_size(&self) -> Option<(u32, u32)> {
         let item = self.item(self.primary)?;
-        let (w, h) = item.size().or_else(|| self.grid.as_ref().map(|g| g.size))?;
-        let turns: u32 =
-            item.properties.iter().map(|p| if let Property::Rotate(q) = p { u32::from(*q) } else { 0 }).sum();
-        Some(if turns % 2 == 1 { (h, w) } else { (w, h) })
+        let stored = item.size().or_else(|| self.grid.as_ref().map(|g| g.size))?;
+        Some(item.properties.iter().fold(stored, |(w, h), p| match *p {
+            Property::Rotate(1 | 3) => (h, w),
+            // One that cannot be cut is shown whole.
+            Property::Clap(v) => crop(v, (w, h)).map_or((w, h), |(w, h, _, _)| (w, h)),
+            _ => (w, h),
+        }))
     }
 
     /// Whether the picture is HDR: its color box names PQ (16) or HLG (18)
@@ -764,6 +766,11 @@ mod tests {
         assert_eq!(item.filters((12, 34)).unwrap(), ["crop=8:10:4:6:exact=1", "transpose=cclock", "hflip"]);
         item.properties.swap(1, 2);
         assert_eq!(item.filters((12, 34)).unwrap(), ["crop=8:10:4:6:exact=1", "hflip", "transpose=cclock"]);
+        item.properties.push(Property::Size(12, 34));
+        let mut h = Heif { primary: 1, items: vec![item], grid: None, thumbnails: vec![] };
+        assert_eq!(h.upright_size(), Some((10, 8)), "cut, then turned");
+        h.items[0].properties[0] = Property::Clap([0; 8]);
+        assert_eq!(h.upright_size(), Some((34, 12)), "a crop that cannot be made is left out");
         for index in [1, 3, 5, 7] {
             let mut bad = clap;
             bad[index] = 0;

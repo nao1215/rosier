@@ -229,6 +229,9 @@ fn cache_path_turned(e: &Entry, side: u32, q: u8) -> PathBuf {
 /// as with TGA, which has no signature.
 fn decode_generic(data: &[u8], ext: Option<&str>) -> Result<Bgra> {
     use image::ImageDecoder as _;
+    if let Some(raw) = crate::pngfast::read(data, MAX_DECODED_BYTES) {
+        return Ok(crate::icc::correct(data, raw.into_bgra()));
+    }
     // JPEG 2000 is read by hayro-jpeg2000, which the image crate finds by
     // its first bytes once this has run.
     hayro_jpeg2000::integration::register_decoding_hook();
@@ -749,6 +752,11 @@ pub fn header_shape(e: &Entry) -> Option<(u32, u32)> {
         return jpeg_shape(&e.path);
     }
     let ext = crate::media::ext_lower(&e.path)?;
+    match ext.as_str() {
+        "jxl" => return crate::jxl::upright_size(&crate::mpv::head_of(&e.path, 64 << 10)),
+        "avif" | "heic" | "heif" => return crate::heif::read(&e.path)?.upright_size(),
+        _ => {}
+    }
     // Formats whose header gives the size; TIFF and WebP are left to their
     // thumbnails. A PNG may carry an Exif orientation (eXIf), turned here as
     // its picture is.
@@ -1671,6 +1679,11 @@ mod orientation_tests {
         for name in ["e-ramp.exr", "f-sun.hdr"] {
             let e = entry(4, lib.join(name).to_str().unwrap(), Kind::Image, 1, 1);
             assert_eq!(header_shape(&e), Some((160, 120)), "{name}");
+        }
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for name in ["still.jxl", "still.avif", "still.heic"] {
+            let e = entry(5, fixtures.join(name).to_str().unwrap(), Kind::Image, 1, 1);
+            assert_eq!(header_shape(&e), Some((96, 64)), "{name}");
         }
     }
 

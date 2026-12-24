@@ -1,7 +1,7 @@
 // What rosier does itself with a picture's bytes: animations, large PNGs
 // and TIFFs shrunk while they are read, the way up, JPEG XL, and margins.
 #![no_main]
-use rosier_fuzz::{anim, crop, jxl, orient, pngscale, tiffrows};
+use rosier_fuzz::{anim, crop, jxl, orient, pngfast, pngscale, tiffrows};
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let _ = orient::jpeg_orientation(data);
@@ -14,6 +14,20 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
             assert_eq!(picture.pixels.len(), picture.width as usize * picture.height as usize * 4);
         }
         return;
+    }
+    // The quick PNG reader against the png crate, where both read it.
+    let whole = pngfast::read(data, 4 << 20);
+    let mut rows = 0;
+    if whole.is_some() {
+        assert!(pngfast::each_row(data, |_| rows += 1).is_some());
+    }
+    if let Some(raw) = whole {
+        let quick = raw.into_bgra();
+        assert_eq!(rows, quick.height);
+        if let Ok(whole) = image::load_from_memory_with_format(data, image::ImageFormat::Png) {
+            let whole = whole.into_rgba8();
+            assert!(quick.pixels.iter().eq(whole.pixels().flat_map(|p| [&p[2], &p[1], &p[0], &p[3]])));
+        }
     }
     // The size a file claims decides the memory; these are the small ones.
     let small = image::ImageReader::new(std::io::Cursor::new(data))

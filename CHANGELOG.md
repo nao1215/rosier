@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The filmstrip runs right to left in a folder read right to left, and marks both pictures when two show side by side.
+- PNG files open faster. A 4K picture takes 0.07 s, down from 0.16 s, and a 12 MP photo 0.10 s, down from 0.19 s. Thumbnails of large PNGs are made about a third faster.
+- Thumbnails of AVIF pictures are made twice as fast, and those of HEIC pictures and videos up to 1.6 times as fast. rosier used to decode each AVIF twice and start libmpv again for every file.
+- The justified layout knows the shape of an AVIF, HEIC or JPEG XL picture before its thumbnail is made.
 - JPEG XL opens about three times as fast or more, and uses less memory. rosier now reads it itself instead of going through libmpv. Transparent parts show a checkerboard, as in PNG.
 
 ### Fixed

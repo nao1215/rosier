@@ -21,6 +21,8 @@ bytemuck = "1.25.2"
 fast_image_resize = "6.2.0"
 kamadak-exif = "0.6"
 png = "0.18"
+libdeflater = "1"
+fdeflate = "0.3"
 tiff = "0.11.3"
 unicode-normalization = "0.1"
 
