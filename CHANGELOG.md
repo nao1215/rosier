@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Thumbnails for smaller tiles are made from those for larger ones, if there are any, and not from the file again.
 - The justified layout knows the shape of an AVIF, HEIC or JPEG XL picture before its thumbnail is made.
 - JPEG XL opens about three times as fast or more, and uses less memory. rosier now reads it itself instead of going through libmpv. Transparent parts show a checkerboard, as in PNG.
+- On Linux with a GPU, rosier starts about 0.03 s sooner. A 12 MP photo is on screen in 0.11 s, down from 0.14 s. Since 0.13.0 it had been starting OpenGL too, which it does not need when Vulkan works.
 - Looking for new files takes a third less time when there are none. With 200,000 files it takes 0.14 s, down from 0.21 s.
 
 ### Fixed
