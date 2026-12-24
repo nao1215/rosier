@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-24
+
 ### Added
 
 - An empty pane offers the folders and books you opened last, newest first (#320). A folder is a fan of its first three pictures, and a book flips through its pages under the pointer. A click, or the arrow keys and Enter, opens one there and goes on to the next empty pane. Resting the pointer on either end slides the row, as in the filmstrip. Right-click an item to take it off the list. Private mode adds nothing to it.
@@ -698,7 +700,8 @@ Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/nao1215/rosier/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/nao1215/rosier/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/nao1215/rosier/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/nao1215/rosier/compare/v0.15.0...v0.16.0
