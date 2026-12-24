@@ -1721,7 +1721,10 @@ mod orientation_tests {
             let file = decode_image(&file, 4000).unwrap();
             assert!(page.full == file.full && page.image.pixels == file.image.pixels, "{name}");
             let half = decode_image(&crate::book::page_entry(&book, &format!("#left/{name}")), 4000).unwrap();
-            assert_eq!(half.full.0, page.full.0.div_ceil(2), "{name}");
+            let (w, across) = (page.image.width as usize, page.full.0.div_ceil(2));
+            assert_eq!((half.full, half.image.width), ((across, page.full.1), across), "{name}");
+            let left = page.image.pixels.chunks_exact(w * 4).flat_map(|row| &row[..across as usize * 4]);
+            assert!(half.image.pixels.iter().eq(left), "{name}: the left columns");
         }
         assert!(decode_image(&crate::book::page_entry(&book, "3.avif"), 100).is_err());
         assert_eq!(generate(&book, 32).unwrap().width, 32, "the cover on its tile");
