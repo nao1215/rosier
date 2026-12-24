@@ -137,7 +137,7 @@ impl Video {
             Video {
                 player: std::mem::ManuallyDrop::new(player),
                 shared,
-                track_state: std::cell::Cell::new((-1, None, None)),
+                track_state: std::cell::Cell::new((-1, [None; 4])),
                 #[cfg(feature = "devtools")]
                 trace,
             },
