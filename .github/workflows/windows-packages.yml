@@ -65,12 +65,8 @@ jobs:
       - name: Set up the build
         uses: ./.github/actions/setup-build
 
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: release-${{ matrix.target }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
+      # No cargo cache, as in build-artifacts.yml: the two took 2.2 GB of the
+      # repository's 10 GB, and only main's Release Smoke read them.
       - name: Build
         run: cargo build --release --locked --features vendored-turbojpeg
 
