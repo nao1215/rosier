@@ -346,7 +346,11 @@ pub struct Rosier {
     /// What the workers were last asked for. The log says each change once,
     /// and an unchanged frame hands them nothing.
     thumbs_asked: thumbcache::Ask,
+    /// Which way the grid moves, for the thumbnails made ahead.
+    pub(crate) grid_motion: grid::Motion,
     pool: thumbpool::Pool,
+    /// The thumbnails the pool made, not taken yet.
+    pub(crate) thumbs_made: async_channel::Receiver<thumbpool::Done>,
 
     /// Onboarding: add rosier to the app menu when done.
     pub(crate) register_app: bool,
@@ -526,10 +530,16 @@ impl Rosier {
     ) -> Self {
         Self::spawn_clock(cx);
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let (pool, done) = thumbpool::Pool::start(cores.saturating_sub(4).max(2));
+        let (pool, thumbs_made) = thumbpool::Pool::start(cores.saturating_sub(4).max(2));
+        let made = thumbs_made.clone();
         cx.spawn(async move |this, cx| {
-            while let Ok(d) = done.recv().await {
-                if this.update(cx, |this, cx| this.on_thumb(d, cx)).is_err() {
+            while let Ok(d) = made.recv().await {
+                let taken = this.update(cx, |this, cx| {
+                    if this.take_thumbs(Some(d), cx) {
+                        cx.notify();
+                    }
+                });
+                if taken.is_err() {
                     break;
                 }
             }
@@ -632,7 +642,9 @@ impl Rosier {
             thumbs: ThumbCache::new(),
             page_thumbs: Default::default(),
             thumbs_asked: thumbcache::Ask::default(),
+            grid_motion: grid::Motion::default(),
             pool,
+            thumbs_made,
             lang_menu: false,
             folder_menu: None,
             reading_colors: None,
@@ -1795,6 +1807,7 @@ impl Render for Rosier {
         theme::set_light(self.screen != Screen::Split && light);
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);
+        self.take_thumbs(None, cx);
         // rosier draws its own title bar (see ui::decorations).
         let csd = ui::own_titlebar(window);
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };

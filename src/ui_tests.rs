@@ -1325,6 +1325,71 @@ fn the_rows_ahead_wait_for_the_screen(cx: &mut TestAppContext) {
     assert_eq!(wanted, vec![on_screen], "only the tile on screen is asked for");
 }
 
+/// While the grid moves, the rows on its way are asked for though tiles on
+/// screen still wait. So is the screen the last key moved to, not drawn yet.
+/// With Page Down held, most tiles stayed empty though all had been made
+/// before.
+#[gpui::test]
+fn a_moving_grid_asks_for_the_rows_on_its_way(cx: &mut TestAppContext) {
+    let dir = TempDir::new("thumbs-moving");
+    let lib = long_library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![lib]);
+    let mut asked = |from: usize, to: usize| {
+        h.update(|r, _| {
+            drop(r.thumbs.clear());
+            for row in [from.midpoint(from * 2 - to), from] {
+                r.list.scroll_to(ListOffset { item_ix: row, offset_in_item: px(0.0) });
+                r.want_rows_ahead();
+            }
+            // The frame drawn is of the rows before the key.
+            r.thumbs.begin_frame();
+            r.thumbs.saw(r.rows.rows[from][0]);
+            r.list.scroll_to(ListOffset { item_ix: to, offset_in_item: px(0.0) });
+            r.want_rows_ahead();
+            let mut rows: Vec<usize> = r.thumbs.wanted.iter().map(|&i| r.rows.row_of(i).unwrap()).collect();
+            rows.dedup();
+            let h = r.cell_w.max(1.0);
+            let screen = to..((r.scroll_top() + r.grid_h) / h).ceil() as usize;
+            (rows, screen)
+        })
+    };
+    let (rows, screen) = asked(8, 12);
+    let expect: Vec<usize> = std::iter::once(8).chain(screen).collect();
+    assert_eq!(rows[..expect.len()], expect, "what was drawn, then the screen now");
+    let ahead = &rows[expect.len()..];
+    assert!(ahead.len() > 2, "{rows:?}");
+    assert!(ahead.iter().copied().eq((expect[expect.len() - 1] + 1..).take(ahead.len())), "then down: {rows:?}");
+    let (rows, screen) = asked(20, 12);
+    let ahead = &rows[1 + screen.len()..];
+    assert!(ahead.len() > 2 && ahead.iter().copied().eq((0..12).rev().take(ahead.len())), "or up: {rows:?}");
+}
+
+/// A frame takes every thumbnail made by the time it is drawn. Taken in turn
+/// with the keys, they came in only once Page Down was let go.
+#[gpui::test]
+fn a_frame_takes_every_thumbnail_made_before_it(cx: &mut TestAppContext) {
+    let dir = TempDir::new("thumbs-taken");
+    let lib = long_library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![lib]);
+    h.settle();
+    let sent = h.update(|r, _| {
+        drop(r.thumbs.clear());
+        let (side, epoch) = (r.thumbs.side(), r.thumbs.ask().epoch);
+        // In place of the pool's, which something else takes from too.
+        let (tx, rx) = async_channel::unbounded();
+        r.thumbs_made = rx;
+        for i in 0..40 {
+            let image = crate::pixels::Bgra { width: 1, height: 1, pixels: vec![255; 4] };
+            tx.try_send(crate::thumbpool::Done { i, side, epoch, image: Some(image) }).ok().unwrap();
+        }
+        tx
+    });
+    h.update(|_, cx| cx.notify());
+    h.settle();
+    assert!(sent.is_empty(), "{} left", sent.len());
+    assert!(h.read(|r| (0..40).all(|i| r.thumbs.get(i).is_some())));
+}
+
 /// The sidebar keeps its scroll position across a visit to the viewer.
 #[gpui::test]
 fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {

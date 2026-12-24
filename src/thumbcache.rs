@@ -45,8 +45,9 @@ pub struct ThumbCache<T> {
     pub wanted: VecDeque<usize>,
     /// Tiles drawn this frame; never evicted.
     pub visible: HashSet<usize>,
-    /// Tiles past the screen this frame looked at, made or not.
-    ahead: usize,
+    /// Tiles past the screen this frame looked at, made or not. Let go only
+    /// when nothing else is left to.
+    ahead: HashSet<usize>,
     /// Square thumbnail size in pixels.
     side: u32,
     /// Bumped whenever the cache is emptied; late results are dropped.
@@ -67,7 +68,7 @@ impl<T> ThumbCache<T> {
             stale: HashSet::new(),
             wanted: VecDeque::new(),
             visible: HashSet::new(),
-            ahead: 0,
+            ahead: HashSet::new(),
             side: thumb::SQUARE_PX,
             epoch: 0,
             pending: 0,
@@ -105,21 +106,22 @@ impl<T> ThumbCache<T> {
     /// Only as many are asked for as fit the budget with the tiles on
     /// screen. Past that, each one made let an older one go, which was
     /// asked for again, and the grid kept making thumbnails at full speed.
-    pub fn want_ahead(&mut self, i: usize) {
-        // A tile that failed holds no thumbnail and takes no place.
-        if self.visible.contains(&i) || self.failed.contains(&i) || self.visible.len() + self.ahead >= self.capacity() {
-            return;
+    /// Returns whether there is room for more.
+    pub fn want_ahead(&mut self, i: usize) -> bool {
+        if self.visible.len() + self.ahead.len() >= self.capacity() {
+            return false;
         }
-        self.ahead += 1;
-        if self.needs(i) && !self.visible.contains(&i) && !self.wanted.contains(&i) {
+        // A tile that failed holds no thumbnail and takes no place.
+        if !self.visible.contains(&i) && !self.failed.contains(&i) && self.ahead.insert(i) && self.needs(i) {
             self.wanted.push_back(i);
         }
+        true
     }
 
     /// Starts a frame: the rows drawn next fill `visible` and `wanted` again.
     pub fn begin_frame(&mut self) {
         self.visible.clear();
-        self.ahead = 0;
+        self.ahead.clear();
         self.wanted.clear();
     }
 
@@ -199,24 +201,31 @@ impl<T> ThumbCache<T> {
     }
 
     /// Takes a finished thumbnail. `None` means the file could not be read.
-    /// Returns whether it was used, and the images evicted to make room.
-    pub fn finish(&mut self, i: usize, side: u32, epoch: u64, image: Option<T>) -> (bool, Vec<T>) {
+    /// Returns whether it was used, and the image it took the place of. A
+    /// call of `evict` follows the last of those that came together.
+    pub fn take(&mut self, i: usize, side: u32, epoch: u64, image: Option<T>) -> (bool, Option<T>) {
         if epoch != self.epoch || side != self.side || self.images.contains_key(&i) && !self.stale.contains(&i) {
-            return (false, Vec::new());
+            return (false, None);
         }
         self.pending = self.pending.saturating_sub(1);
         self.results += 1;
         let replaced = self.stale.remove(&i);
         let Some(image) = image else {
             self.failed.insert(i);
-            return (true, self.images.remove(&i).into_iter().collect());
+            return (true, self.images.remove(&i));
         };
-        let mut out: Vec<T> = self.images.insert(i, image).into_iter().collect();
+        let old = self.images.insert(i, image);
         if !replaced {
             self.order.push_back(i);
         }
-        out.extend(self.evict());
-        (true, out)
+        (true, old)
+    }
+
+    /// `take` for one alone, and the images let go.
+    #[cfg(test)]
+    pub fn finish(&mut self, i: usize, side: u32, epoch: u64, image: Option<T>) -> (bool, Vec<T>) {
+        let (used, old) = self.take(i, side, epoch, image);
+        (used, old.into_iter().chain(self.evict()).collect())
     }
 
     /// How many thumbnails of the current size fit the memory budget.
@@ -230,15 +239,17 @@ impl<T> ThumbCache<T> {
         (BUDGET_BYTES / per).max(floor)
     }
 
-    /// Drops the oldest thumbnails that are off screen once over budget.
-    fn evict(&mut self) -> Vec<T> {
+    /// Drops the oldest thumbnails once over budget, but none on screen, and
+    /// none that the frame asked for ahead. Going back up a long list, the
+    /// rows about to show were the oldest, and went first.
+    pub fn evict(&mut self) -> Vec<T> {
         let max = self.capacity();
         let mut out = Vec::new();
         let mut guard = self.order.len();
         while self.images.len() > max && guard > 0 {
             guard -= 1;
             let Some(i) = self.order.pop_front() else { break };
-            if self.visible.contains(&i) {
+            if self.visible.contains(&i) || self.ahead.contains(&i) {
                 self.order.push_back(i);
                 continue;
             }
@@ -446,11 +457,36 @@ mod tests {
         assert_eq!(c.images.len(), max);
     }
 
+    /// Going back up, the rows about to show are the oldest held. They stay,
+    /// and the ones left behind go.
+    #[test]
+    fn eviction_spares_the_tiles_asked_for_ahead() {
+        let mut c: ThumbCache<usize> = ThumbCache::new();
+        c.set_side(768);
+        let max = c.capacity();
+        for i in 0..max {
+            c.finish(i, 768, c.epoch, Some(i));
+        }
+        c.saw(10);
+        assert!((0..10).all(|i| c.want_ahead(i)), "room for them");
+        for i in max..max + 5 {
+            assert_eq!(c.finish(i, 768, c.epoch, Some(i)).1, vec![i - max + 11]);
+        }
+        assert!((0..=10).all(|i| c.get(i).is_some()));
+        // Full: no more is asked for.
+        for i in 11..max {
+            c.want_ahead(i);
+        }
+        assert!(!c.want_ahead(max + 9));
+        assert_eq!(c.visible.len() + c.ahead.len(), max);
+    }
+
     #[test]
     fn a_tile_let_go_as_it_arrives_is_asked_for_again() {
         // The tile ahead is asked for while there is room. By the time it
-        // is made, one more tile on screen has filled the budget, so it is
-        // let go at once, and it is still wanted when it comes on screen.
+        // is made, a frame with one more tile on screen has filled the
+        // budget, so it is let go at once, and it is still wanted when it
+        // comes on screen.
         let mut c: ThumbCache<usize> = ThumbCache::new();
         c.set_side(768);
         let max = c.capacity();
@@ -464,7 +500,11 @@ mod tests {
         let before = c.ask();
         assert_eq!(before.tiles, vec![b]);
         let job = make_jobs(&mut c, &e).remove(0);
-        c.saw(max - 1);
+        c.begin_frame();
+        for i in 0..max {
+            c.saw(i);
+        }
+        c.want_ahead(b);
         c.finish(max - 1, 768, c.epoch, Some(max - 1));
         let (_, evicted) = c.finish(job.i, job.side, job.epoch, Some(b));
         assert_eq!(evicted, vec![b], "over budget, the new tile goes");
