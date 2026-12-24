@@ -208,7 +208,7 @@ impl Rosier {
 
     /// Records pointer movement over pane `ix`.
     pub(crate) fn pointer_moved(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
-        let was = ix.map(|i| self.controls_visible(i)).unwrap_or(false);
+        let was = ix.is_some_and(|i| self.controls_visible(i));
         self.pointer_moved_at = Instant::now();
         // Over a pane, away from the layout button and its menu.
         // Not while a slider is dragged: the volume stays up when the pointer

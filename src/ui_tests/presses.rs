@@ -240,7 +240,7 @@ fn a_press_on_or_beside_a_menu_of_the_library_leaves_the_tiles(cx: &mut TestAppC
             h.update(|r, cx| {
                 r.lang_menu = true;
                 cx.notify();
-            })
+            });
         },
         open_color_menu,
     ];

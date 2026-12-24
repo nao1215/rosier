@@ -302,7 +302,7 @@ pub(crate) mod tests {
         assert!(whole(b"not a TIFF", MOST).is_none());
         assert!(whole(&strips::<colortype::CMYK8>(|v| (v >> 8) as u8, 1), MOST).is_none());
         // The strips come before the directory, so one is broken in place.
-        let mut broken = data.clone();
+        let mut broken = data;
         broken[8 + 3000..8 + 9000].fill(0xff);
         assert!(whole(&broken, MOST).is_none_or(|r| r.is_err()));
         assert!(Rows::open(std::io::Cursor::new(&broken)).unwrap().shrunk(37).unwrap().is_err());

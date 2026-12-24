@@ -172,7 +172,7 @@ impl Rosier {
             let path = &row.items[k];
             let book = self.lib.find(path).is_some();
             let name = if book {
-                path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                path.file_name().map_or_default(|n| n.to_string_lossy().into_owned())
             } else {
                 grid::folder_title(path, &self.lib.sources)
             };

@@ -31,9 +31,9 @@ pub fn strip(frame: &Bgra) -> Bgra {
         let counts = &mut count[oy * ow as usize..(oy + 1) * ow as usize];
         for ((block, sum), n) in row.chunks(SHRINK as usize * 4).zip(sums.as_chunks_mut::<4>().0).zip(counts) {
             for p in block.as_chunks::<4>().0.iter().step_by(2) {
-                sum[0] += p[0] as u32;
-                sum[1] += p[1] as u32;
-                sum[2] += p[2] as u32;
+                sum[0] += u32::from(p[0]);
+                sum[1] += u32::from(p[1]);
+                sum[2] += u32::from(p[2]);
                 *n += 1;
             }
         }
@@ -62,10 +62,10 @@ fn backdrop_source(src: &Bgra) -> Bgra {
     let mut px = Vec::with_capacity((ow * oh * 4) as usize);
     for oy in 0..oh {
         let fy = (oy as f32 + 0.5) / oh as f32;
-        let sy = ((fy * sh) as i64).clamp(0, src.height as i64 - 1) as u32;
+        let sy = ((fy * sh) as i64).clamp(0, i64::from(src.height) - 1) as u32;
         for ox in 0..ow {
             let fx = (ox as f32 + 0.5) / ow as f32;
-            let sx = ((fx * sw) as i64).clamp(0, src.width as i64 - 1) as u32;
+            let sx = ((fx * sw) as i64).clamp(0, i64::from(src.width) - 1) as u32;
             let i = ((sy * src.width + sx) * 4) as usize;
             px.extend_from_slice(&src.pixels[i..i + 4]);
         }
@@ -116,7 +116,7 @@ fn bilinear(src: &Bgra, (w, h): (u32, u32)) -> Bgra {
             let a = input[xa];
             let b = input[xb];
             for c in 0..4 {
-                pixel[c] = a[c] as f32 + (b[c] as f32 - a[c] as f32) * fx;
+                pixel[c] = f32::from(a[c]) + (f32::from(b[c]) - f32::from(a[c])) * fx;
             }
         }
     }
@@ -154,7 +154,7 @@ fn blur_axis(px: &mut [u8], w: u32, h: u32, horizontal: bool) {
                 let (sx, sy) = if horizontal { ((x + d).clamp(0, w - 1), y) } else { (x, (y + d).clamp(0, h - 1)) };
                 let i = ((sy * w + sx) * 4) as usize;
                 for c in 0..3 {
-                    acc[c] += src[i + c] as u32;
+                    acc[c] += u32::from(src[i + c]);
                 }
                 n += 1;
             }
@@ -222,7 +222,7 @@ mod tests {
         for (y, &v) in ramp.iter().enumerate() {
             for (x, &u) in ramp.iter().enumerate() {
                 let i = (y * 4 + x) * 4;
-                assert_eq!(&out.pixels[i..i + 4], &[u, v, (u + v) / 2, u + v]);
+                assert_eq!(&out.pixels[i..i + 4], &[u, v, u8::midpoint(u, v), u + v]);
             }
         }
         // Odd, non-integral scaling lands its middle pixel exactly at

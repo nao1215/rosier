@@ -369,7 +369,7 @@ impl Rosier {
             // screen in vertical scroll), Home/End go to the first or last.
             // A playing video keeps them for chapters.
             (Screen::Split, "pageup" | "pagedown") if self.panes[f].video.is_none() => {
-                self.step_by_hand(f, if key == "pagedown" { 1 } else { -1 }, cx)
+                self.step_by_hand(f, if key == "pagedown" { 1 } else { -1 }, cx);
             }
             (Screen::Split, "home" | "end") if self.panes[f].video.is_none() => self.end_by_hand(f, key == "end", cx),
             // The volume is a video's: over a picture, Up and Down do nothing.
@@ -430,7 +430,7 @@ impl Rosier {
                 }
             }
             (Screen::Split, "c" | "a") if self.panes[f].video.is_some() => {
-                self.cycle_track(f, if key == "a" { TrackKind::Audio } else { TrackKind::Sub }, cx)
+                self.cycle_track(f, if key == "a" { TrackKind::Audio } else { TrackKind::Sub }, cx);
             }
             (Screen::Split, "]" | "[") => self.panes[f].seek_by(if key == "]" { 10.0 } else { -10.0 }),
             _ => return,

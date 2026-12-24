@@ -182,8 +182,8 @@ impl Rosier {
         let pane = &self.panes[ix];
         let i = pane.current().filter(|_| self.show_info)?;
         let e = self.lib.entries.get(i)?;
-        let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map(|(_, info)| info.clone()).unwrap_or_default();
-        let name = e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map_or_default(|(_, info)| info.clone());
+        let name = e.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
         let folder = e.path.parent().map(crate::media::shown);
         let (fw, fh) = pane.full;
         let size = if fw > 0 {
@@ -849,7 +849,7 @@ impl Rosier {
 
         let mut root = div()
             .id(("pane", ix))
-            .group(group.clone())
+            .group(group)
             // A file dropped on a pane plays there.
             .on_drop(
                 cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), Some(ix), cx)),
@@ -976,7 +976,7 @@ impl Rosier {
                     let rtl = pane.layout.is_some_and(|l| l.rtl);
                     // In vertical scroll, the column's top corner.
                     let (left, right, top) = match self.strip_visible(ix).filter(|_| column) {
-                        Some((cw, _)) => (((w - cw) / 2.0).max(0.0), ((w + cw) / 2.0).min(w), 0.0),
+                        Some((cw, _)) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
                         None => (
                             layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
                             layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
@@ -1012,7 +1012,7 @@ impl Rosier {
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.toggle_bookmark(ix, cx)
+                                this.toggle_bookmark(ix, cx);
                             })),
                     );
                 }

@@ -252,7 +252,7 @@ impl Rosier {
                     // A folder left as an empty mount point is not read,
                     // as its files would be taken for gone. Its items stay
                     // as they were until the drive is back.
-                    let away = away.map(|a| a.dirs()).unwrap_or_default();
+                    let away = away.map_or_default(|a| a.dirs());
                     for src in &sources {
                         if away.contains(&src.path) {
                             issues.insert(src.id, SourceIssue::Missing);
@@ -440,7 +440,7 @@ impl Rosier {
     /// left as empty mount points stay away while they still are.
     pub(crate) fn watch_again(&mut self, cx: &mut Context<Self>) {
         let dirs: Vec<PathBuf> = self.lib.sources.iter().map(|s| s.path.clone()).collect();
-        let away = self.watch.take().map(|w| w.away().dirs()).unwrap_or_default();
+        let away = self.watch.take().map_or_default(|w| w.away().dirs());
         if dirs.is_empty() {
             return;
         }

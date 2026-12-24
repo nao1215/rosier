@@ -121,9 +121,10 @@ pub fn help(name: Option<&str>) -> String {
 /// until the viewer has copied it there, the library earlier versions kept
 /// elsewhere (see `dirs::legacy_rosier_data`), so commands read it in place.
 pub fn database_path() -> PathBuf {
-    std::env::var_os("ROSIER_DB").map(PathBuf::from).unwrap_or_else(|| {
-        crate::dirs::library_in(&crate::dirs::legacy_rosier_data(), &crate::dirs::rosier_data()).join("rosier.db")
-    })
+    std::env::var_os("ROSIER_DB").map_or_else(
+        || crate::dirs::library_in(&crate::dirs::legacy_rosier_data(), &crate::dirs::rosier_data()).join("rosier.db"),
+        PathBuf::from,
+    )
 }
 
 /// For the viewer: copies a library earlier versions kept elsewhere on
@@ -766,7 +767,7 @@ mod tests {
         // Also when a command is writing as it starts.
         crate::db::add_source_in(&conn, &root.join("secret"), true).unwrap();
         let writer = database_lock(&db, false).unwrap();
-        let path = db.clone();
+        let path = db;
         let waiting = std::thread::spawn(move || viewer_lock(&path));
         std::thread::sleep(std::time::Duration::from_millis(100));
         release(writer);

@@ -189,7 +189,7 @@ fn key_of(path: &Path, inner: Option<&str>) -> Option<Key> {
 pub(crate) fn others_of(path: &Path, inner: Option<&str>) -> Vec<crate::rarset::Stamp> {
     let a = open(path, inner).unwrap();
     let open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    open.iter().find(|o| std::sync::Arc::ptr_eq(&o.archive, &a)).map(|o| o.others.clone()).unwrap_or_default()
+    open.iter().find(|o| std::sync::Arc::ptr_eq(&o.archive, &a)).map_or_default(|o| o.others.clone())
 }
 
 fn lock(a: &Shared) -> Result<std::sync::MutexGuard<'_, Archive>> {
@@ -898,7 +898,7 @@ pub fn join_pages(mut pages: Vec<crate::pixels::Bgra>, rtl: bool) -> crate::pixe
             if p.height == h {
                 return p;
             }
-            let w = ((p.width as u64 * h as u64) / p.height.max(1) as u64).max(1) as u32;
+            let w = ((u64::from(p.width) * u64::from(h)) / u64::from(p.height.max(1))).max(1) as u32;
             crate::resize::cut(&p, [0.0, 0.0, 1.0, 1.0], (w, h), false).unwrap_or(p)
         })
         .collect();
@@ -939,7 +939,7 @@ pub(crate) mod tests {
         assert_eq!(half_of("p1.jpg"), None);
         // Nothing wide: the list as it was.
         let (same, w, orig) = split_wide(&pages, &[false; 3], true);
-        assert_eq!((same, w, orig), (pages.clone(), vec![false; 3], vec![0, 1, 2]));
+        assert_eq!((same, w, orig), (pages, vec![false; 3], vec![0, 1, 2]));
     }
 
     /// Whether this process has `path` open.
@@ -1546,7 +1546,7 @@ pub(crate) mod tests {
         // The cover is drawn at the tile's size rather than scaled down from
         // the viewer's: the same size, and nearly the same pixels.
         assert_eq!((cover.width, cover.height), (tile.width, tile.height));
-        let diff: u64 = cover.pixels.iter().zip(&tile.pixels).map(|(a, b)| a.abs_diff(*b) as u64).sum();
+        let diff: u64 = cover.pixels.iter().zip(&tile.pixels).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
         assert!(diff / (cover.pixels.len() as u64) < 8, "mean difference {}", diff / cover.pixels.len() as u64);
         assert_eq!(BMP_WRITES.get() - writes, 0);
     }

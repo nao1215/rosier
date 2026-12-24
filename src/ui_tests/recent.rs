@@ -31,7 +31,7 @@ fn opened_all(cx: &mut TestAppContext, tag: &str) -> Harness {
 /// The items of the row, by name.
 fn row(h: &mut Harness) -> Vec<String> {
     h.read(|r| {
-        let items = r.recent.as_ref().map(|row| row.items.clone()).unwrap_or_default();
+        let items = r.recent.as_ref().map_or_default(|row| row.items.clone());
         items.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
     })
 }

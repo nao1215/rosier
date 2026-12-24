@@ -72,9 +72,9 @@ pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32), nearest: bool) -> Result<Bgr
 
 /// As `cut`, from the pixels of a picture `of` size.
 pub fn cut_from(of: (u32, u32), pixels: &[u8], n: [f32; 4], size: (u32, u32), nearest: bool) -> Result<Bgra> {
-    let (w, h) = (of.0 as f64, of.1 as f64);
-    let (x0, y0) = (n[0] as f64 * w, n[1] as f64 * h);
-    let (cw, ch) = ((n[2] - n[0]) as f64 * w, (n[3] - n[1]) as f64 * h);
+    let (w, h) = (f64::from(of.0), f64::from(of.1));
+    let (x0, y0) = (f64::from(n[0]) * w, f64::from(n[1]) * h);
+    let (cw, ch) = (f64::from(n[2] - n[0]) * w, f64::from(n[3] - n[1]) * h);
     // The resizer takes the source by value; the pixels are borrowed.
     let src = fast_image_resize::images::ImageRef::new(of.0, of.1, pixels, PixelType::U8x4)?;
     let mut dst = Image::new(size.0.max(1), size.1.max(1), PixelType::U8x4);

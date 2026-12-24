@@ -61,8 +61,8 @@ impl Filters {
         // Logged either way. On a macOS runner a VR180 video once stayed
         // flat after its filter was set.
         match player.set("vf", &chain.join(",")) {
-            Ok(()) => log::info!("video filters: {:?}", chain),
-            Err(e) => log::warn!("video filters {:?} not set: {e:#}", chain),
+            Ok(()) => log::info!("video filters: {chain:?}"),
+            Err(e) => log::warn!("video filters {chain:?} not set: {e:#}"),
         }
     }
 }
@@ -127,7 +127,7 @@ impl Video {
                     &tx,
                     #[cfg(feature = "devtools")]
                     &trace,
-                )
+                );
             })?;
         }
         Ok((
@@ -148,7 +148,7 @@ impl Video {
     }
 
     pub fn set_target(&self, w: u32, h: u32) {
-        self.shared.target.store(((w.max(1) as u64) << 32) | h.max(1) as u64, Relaxed);
+        self.shared.target.store((u64::from(w.max(1)) << 32) | u64::from(h.max(1)), Relaxed);
     }
 
     pub fn set_muted(&self, muted: bool) {
@@ -454,8 +454,9 @@ fn run(
             let (vw, vh) = crate::mpv::stored_shape(stored, rotation);
             let t = target.load(Relaxed);
             let (tw, th) = ((t >> 32) as u32, (t & 0xffff_ffff) as u32);
-            let scale = (tw as f64 / vw as f64).min(th as f64 / vh as f64);
-            let (w, h) = (((vw as f64 * scale).round() as u32).max(2), ((vh as f64 * scale).round() as u32).max(2));
+            let scale = (f64::from(tw) / f64::from(vw)).min(f64::from(th) / f64::from(vh));
+            let (w, h) =
+                (((f64::from(vw) * scale).round() as u32).max(2), ((f64::from(vh) * scale).round() as u32).max(2));
             let (w, h) = crate::mpv::stored_shape((w, h), rotation);
             match player.render(w, h).map(|frame| crate::mpv::upright(frame, rotation)) {
                 // force_send drops the oldest frame if the UI is behind.

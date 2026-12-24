@@ -101,7 +101,7 @@ fn comic(path: &Path, pages: impl Iterator<Item = Vec<u8>>) {
 fn library(root: &Path) -> PathBuf {
     let src = root.join("Pictures");
     for i in 0..6u8 {
-        picture(&src.join(format!("trip/img_{i}.jpg")), 64 + 8 * i as u32, 48, i * 40);
+        picture(&src.join(format!("trip/img_{i}.jpg")), 64 + 8 * u32::from(i), 48, i * 40);
     }
     picture(&src.join("trip/day2/late.jpg"), 40, 80, 9);
     for i in 0..3u8 {
@@ -433,7 +433,7 @@ fn a_tile_opened_after_a_drop_is_not_replaced_by_it(cx: &mut TestAppContext) {
         h.view.update(cx, |r, cx| {
             r.dropped(std::slice::from_ref(&outside), None, cx);
             r.open(i, cx);
-        })
+        });
     });
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
     assert!(h.wait_frame(0));
@@ -454,7 +454,7 @@ fn a_second_drop_on_a_pane_is_not_replaced_by_the_first(cx: &mut TestAppContext)
         h.view.update(cx, |r, cx| {
             r.dropped(std::slice::from_ref(&outside), Some(0), cx);
             r.dropped(std::slice::from_ref(&tile), Some(0), cx);
-        })
+        });
     });
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
     assert!(h.wait_frame(0));
@@ -532,7 +532,7 @@ fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
     picture(&other, 16, 16, 2);
     // The first screen takes folders only. A dropped picture does not bring
     // its folder, and what does not exist is ignored.
-    let dropped = [src.clone(), other.clone(), h._dir.0.join("missing")];
+    let dropped = [src.clone(), other, h._dir.0.join("missing")];
     h.update(|r, cx| r.dropped(&dropped, None, cx));
     assert_eq!(h.read(|r| r.screen), Screen::Onboarding, "nothing opens before Open is pressed");
     assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src.clone()]);
@@ -544,7 +544,7 @@ fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
     picture(&fourth.join("b.png"), 16, 16, 4);
     let more = [third.clone(), fourth.clone(), third.clone()];
     h.update(|r, cx| r.dropped(&more, None, cx));
-    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src.clone(), third.clone(), fourth.clone()]);
+    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![src.clone(), third, fourth]);
     h.update(|r, cx| r.finish_folder_step(cx));
     assert_eq!(h.read(|r| r.lib.entries.len()), 13);
 }
@@ -679,7 +679,7 @@ fn the_search_box_keeps_to_the_library_it_narrows(cx: &mut TestAppContext) {
         view.read(cx)
             .search
             .clone()
-            .update(cx, |s, cx| s.replace_and_mark_text_in_range(None, "ねこ", None, window, cx))
+            .update(cx, |s, cx| s.replace_and_mark_text_in_range(None, "ねこ", None, window, cx));
     });
     h.settle();
     assert_eq!(h.read(|r| r.shown.len()), 3, "still the shots");
@@ -789,13 +789,13 @@ fn the_keys_walk_the_sidebar_tree_as_in_vs_code(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.open_folders.contains(&trip)), "Right opens a closed folder");
     assert_eq!(at(&mut h), Some(Scope::Folder(trip.clone())), "and stays on it");
     h.keys("right");
-    assert_eq!(at(&mut h), Some(Scope::Folder(day2.clone())), "then goes to its first subfolder");
+    assert_eq!(at(&mut h), Some(Scope::Folder(day2)), "then goes to its first subfolder");
     h.keys("left");
     assert_eq!(at(&mut h), Some(Scope::Folder(trip.clone())), "Left goes up from a folder with none");
     h.keys("left");
     assert!(h.read(|r| !r.open_folders.contains(&trip)), "then closes the open folder");
     h.keys("left");
-    assert_eq!(at(&mut h), Some(Scope::Folder(src.clone())), "and goes up to the library folder");
+    assert_eq!(at(&mut h), Some(Scope::Folder(src)), "and goes up to the library folder");
     h.keys("down");
     assert_eq!(at(&mut h), Some(Scope::Folder(pngs.clone())));
     assert_eq!(h.read(|r| r.scope.clone()), start, "moving does not change the grid");
@@ -1051,7 +1051,7 @@ fn the_library_shows_when_every_file_the_viewer_showed_is_gone(cx: &mut TestAppC
     std::fs::create_dir_all(&outside).unwrap();
     let pic = outside.join("only.png");
     picture(&pic, 32, 32, 1);
-    let mut h = Harness::open_in(cx, dir, vec![outside.clone(), pic.clone()]);
+    let mut h = Harness::open_in(cx, dir, vec![outside, pic.clone()]);
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.screen), Screen::Split);
     std::fs::remove_file(&pic).unwrap();
@@ -1187,7 +1187,7 @@ fn a_file_in_a_hidden_folder_of_the_library_is_looked_at(cx: &mut TestAppContext
     let src = library(&dir.0);
     let hidden = src.join(".thumbs/x.png");
     picture(&hidden, 20, 20, 5);
-    let mut h = Harness::open_in(cx, dir, vec![src.clone(), hidden.clone()]);
+    let mut h = Harness::open_in(cx, dir, vec![src, hidden.clone()]);
     assert!(h.wait_frame(0));
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
     h.update(|r, cx| r.rescan(cx));
@@ -1222,7 +1222,7 @@ fn a_new_file_in_a_library_folder_opens_when_dropped(cx: &mut TestAppContext) {
 fn sorting_again_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
     let dir = TempDir::new("resort-scroll");
     let lib = long_library(&dir.0);
-    let mut h = Harness::open_in(cx, dir, vec![lib.clone()]);
+    let mut h = Harness::open_in(cx, dir, vec![lib]);
     h.update(|r, _| r.list.scroll_to(ListOffset { item_ix: 12, offset_in_item: px(30.0) }));
     h.settle();
     let before = h.read(|r| r.scroll_top());
@@ -1299,7 +1299,7 @@ fn the_rows_past_the_screen_are_asked_for_ahead(cx: &mut TestAppContext) {
     let rows: Vec<usize> = h.read(|r| wanted.iter().map(|&i| r.rows.row_of(i).unwrap()).collect());
     let mut expect: Vec<usize> = (last..last + 2 * page).collect();
     expect.extend((first - page..first).rev());
-    let mut seen = rows.clone();
+    let mut seen = rows;
     seen.dedup();
     assert_eq!(seen, expect, "below first, nearest first, then above");
 }
@@ -4301,7 +4301,7 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
     let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
     let top = h.read(|r| r.titlebar_h);
     let pill = (w - 24.0).clamp(120.0, 840.0);
-    let x = x0 + (w + pill) / 2.0 - 48.0 - 40.0;
+    let x = x0 + f32::midpoint(w, pill) - 48.0 - 40.0;
     // The top row, wherever the menu starts, scrolled to its beginning.
     let middle = point(px(x), px(top + y0 + ph / 2.0));
     h.cx.simulate_mouse_move(middle, None, Modifiers::none());
@@ -4415,7 +4415,7 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_split(1, cx));
     // A book of one page opened again is read again.
     let one = path.with_file_name("one.cbz");
-    comic(&one, std::iter::once(png.clone()));
+    comic(&one, std::iter::once(png));
     h.update(|r, cx| r.rescan(cx));
     let one = h.wait_for(|r| r.lib.find(&one)).unwrap();
     for time in ["first", "after the mark was taken off"] {
@@ -4974,7 +4974,7 @@ fn on_panes(h: &mut Harness) -> Vec<(String, crate::pane::Fit)> {
     h.read(|r| {
         let name = |p: &crate::pane::Pane| {
             let file = p.current().and_then(|i| r.lib.path(i)).and_then(|p| p.file_name());
-            file.map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            file.map_or_default(|n| n.to_string_lossy().into_owned())
         };
         r.panes.iter().map(|p| (name(p), p.fit)).collect()
     })
@@ -5624,7 +5624,7 @@ fn the_filmstrip_lets_go_of_the_pointer_when_it_goes(cx: &mut TestAppContext) {
     // On the strip's very right end.
     let slots = h.read(|r| crate::ui_filmstrip::strip_slots(w, r.panes[0].items.len()));
     let glass_w = slots as f32 * 62.0 - 6.0 + 20.0;
-    let at = point(px(x0 + (w + glass_w) / 2.0 - 10.0), px(y0 + ph - 108.0));
+    let at = point(px(x0 + f32::midpoint(w, glass_w) - 10.0), px(y0 + ph - 108.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     h.settle();
     assert_eq!(h.read(|r| (r.strip_x.is_some(), r.strip_edge.0)), (true, 1), "resting on the end");
@@ -7294,7 +7294,7 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
     for _ in 0..400 {
         h.settle();
         if let Some(px) = middle(&mut h) {
-            let k = colors.iter().position(|c| (0..3).all(|j| (c[j] as i32 - px[j] as i32).abs() < 30));
+            let k = colors.iter().position(|c| (0..3).all(|j| (i32::from(c[j]) - i32::from(px[j])).abs() < 30));
             if seen.last() != Some(&k) {
                 seen.push(k);
             }
@@ -7334,7 +7334,7 @@ fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
     };
     let (p0, p1) = (page([0, 0, 200]), page([0, 200, 0]));
     crate::book::tests::zip_of(&book, &[("0.jpg", &p0), ("1.jpg", &p1)]);
-    let mut h = Harness::open_in(cx, dir, vec![lib.clone()]);
+    let mut h = Harness::open_in(cx, dir, vec![lib]);
     let root = h.read(|r| r.lib.sources[0].path.clone());
     let i = h.wait_for(|r| r.lib.find(&root.join("0-book.cbz"))).unwrap();
     h.settle();
@@ -8806,7 +8806,7 @@ fn click_across_a_rescan(h: &mut Harness, at: gpui::Point<gpui::Pixels>, gone: i
                     lib.set_index(crate::library::Index::build(&lib.sources, left));
                 },
                 cx,
-            )
+            );
         });
         let up = gpui::MouseUpEvent {
             button: gpui::MouseButton::Left,
@@ -9096,7 +9096,7 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
     for outside in [true, false] {
         let mut h = Harness::open(cx, true);
         let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
-        let folder = if outside { h._dir.0.join("Downloads") } else { trip.clone() };
+        let folder = if outside { h._dir.0.join("Downloads") } else { trip };
         if outside {
             for k in 1..=3 {
                 picture(&folder.join(format!("img_{k}.jpg")), 40, 30, k);
@@ -9427,7 +9427,7 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
     std::fs::create_dir_all(&src).unwrap();
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), src.join("a.webm")).unwrap();
     let src = src.canonicalize().unwrap();
-    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
     h.update(|r, cx| {
         r.play_in_pane(0, 0, cx);
         r.panes[0].play_pause();
@@ -9617,7 +9617,7 @@ fn the_sidebar_lists_the_folders_of_its_rows(cx: &mut TestAppContext) {
     let dir = TempDir::new("app");
     let src = library(&dir.0);
     picture(&src.join("outer/inner/p.jpg"), 32, 32, 1);
-    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
     h.settle();
     let (src, outer, inner) = h.read(|r| {
         let src = r.lib.sources[0].path.clone();

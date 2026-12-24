@@ -199,7 +199,7 @@ pub fn project(src: &Bgra, mode: Mode, view: View, out: (u32, u32)) -> Bgra {
 /// The colour at (x, y) of the eye at (ex, ey) sized ew × eh, blended from
 /// its four nearest pixels; across the left and right edges a 360° picture
 /// wraps round.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "called for every pixel, always with the same picture")]
 fn sample(src: &Bgra, ex: f32, ey: f32, ew: f32, eh: f32, x: f32, y: f32, wraps: bool) -> [u8; 4] {
     let (w, h) = (ew.max(1.0) as i64, eh.max(1.0) as i64);
     let (fx, fy) = (x.floor(), y.floor());
@@ -208,14 +208,14 @@ fn sample(src: &Bgra, ex: f32, ey: f32, ew: f32, eh: f32, x: f32, y: f32, wraps:
     let (x0, x1) = (col(fx as i64), col(fx as i64 + 1));
     let (y0, y1) = ((fy as i64).clamp(0, h - 1), (fy as i64 + 1).clamp(0, h - 1));
     let at = |cx: i64, cy: i64| {
-        let i = ((ey as i64 + cy) * src.width as i64 + ex as i64 + cx) as usize * 4;
+        let i = ((ey as i64 + cy) * i64::from(src.width) + ex as i64 + cx) as usize * 4;
         &src.pixels[i..i + 4]
     };
     let (a, b, c, d) = (at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1));
     let mut out = [0u8; 4];
     for k in 0..4 {
-        let top = a[k] as f32 * (1.0 - tx) + b[k] as f32 * tx;
-        let bottom = c[k] as f32 * (1.0 - tx) + d[k] as f32 * tx;
+        let top = f32::from(a[k]) * (1.0 - tx) + f32::from(b[k]) * tx;
+        let bottom = f32::from(c[k]) * (1.0 - tx) + f32::from(d[k]) * tx;
         out[k] = (top * (1.0 - ty) + bottom * ty).round() as u8;
     }
     out
@@ -367,13 +367,13 @@ mod tests {
         let full = MODES[0];
         // Straight ahead is the middle of the file.
         let c = centre(&project(&src, full, View::default(), (64, 48)));
-        assert!((c[0] as i32 - 128).abs() <= 2 && (c[1] as i32 - 128).abs() <= 2, "{c:?}");
+        assert!((i32::from(c[0]) - 128).abs() <= 2 && (i32::from(c[1]) - 128).abs() <= 2, "{c:?}");
         // Turned right a quarter: three quarters across; up 45°: a quarter down.
         let c = centre(&project(&src, full, View { yaw: 90.0, pitch: 45.0, fov: 90.0 }, (64, 48)));
-        assert!((c[0] as i32 - 191).abs() <= 2 && (c[1] as i32 - 64).abs() <= 2, "{c:?}");
+        assert!((i32::from(c[0]) - 191).abs() <= 2 && (i32::from(c[1]) - 64).abs() <= 2, "{c:?}");
         // Turned nearly round: close to the file's right edge.
         let c = centre(&project(&src, full, View { yaw: 170.0, pitch: 0.0, fov: 90.0 }, (64, 48)));
-        assert!((c[0] as i32 - 248).abs() <= 2, "{c:?}");
+        assert!((i32::from(c[0]) - 248).abs() <= 2, "{c:?}");
         // Right behind, the left and right edges meet: the colour is
         // blended across the seam, not cut off at it.
         let behind = project(&src, full, View { yaw: 180.0, pitch: 0.0, fov: 90.0 }, (64, 48));
@@ -389,7 +389,7 @@ mod tests {
             let out = project(&src, Mode { cover: Cover::Half, eyes }, View::default(), (64, 48));
             // Every pixel comes from the left eye.
             assert!(out.pixels.chunks(4).all(|p| p[2] == 0), "{eyes:?}");
-            assert!((centre(&out)[0] as i32 - 128).abs() <= 3, "{eyes:?}");
+            assert!((i32::from(centre(&out)[0]) - 128).abs() <= 3, "{eyes:?}");
         }
         let src = grid(360, 360, Eyes::One);
         let half = Mode { cover: Cover::Half, eyes: Eyes::One };

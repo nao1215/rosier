@@ -199,7 +199,7 @@ const MAX_DECODED_BYTES: u64 = 1 << 30;
 /// FNV-1a: stable across Rust versions, unlike `DefaultHasher`.
 fn fnv1a(bytes: &[u8], mut h: u64) -> u64 {
     for b in bytes {
-        h ^= *b as u64;
+        h ^= u64::from(*b);
         h = h.wrapping_mul(0x100000001b3);
     }
     h
@@ -557,7 +557,7 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
             DecodeFor::Viewer { max_long, .. } => max_long,
             DecodeFor::Square(side) => {
                 let (long, short) = (w.max(h).max(1), w.min(h).max(1));
-                (side as u64 * long as u64).div_ceil(short as u64) as u32
+                (u64::from(side) * u64::from(long)).div_ceil(u64::from(short)) as u32
             }
         };
         if let Ok(b) = turbo::decode_scaled(data, min_long) {
@@ -737,9 +737,11 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
 /// into it.
 pub fn on_tile(page: &Bgra, w: u32, h: u32) -> Result<Bgra> {
     let (w, h) = (w.max(1), h.max(1));
-    let k = (w as f64 / page.width.max(1) as f64).min(h as f64 / page.height.max(1) as f64).min(1.0);
-    let size =
-        (((page.width as f64 * k).round() as u32).clamp(1, w), ((page.height as f64 * k).round() as u32).clamp(1, h));
+    let k = (f64::from(w) / f64::from(page.width.max(1))).min(f64::from(h) / f64::from(page.height.max(1))).min(1.0);
+    let size = (
+        ((f64::from(page.width) * k).round() as u32).clamp(1, w),
+        ((f64::from(page.height) * k).round() as u32).clamp(1, h),
+    );
     let fitted = cut(page, [0.0, 0.0, 1.0, 1.0], size, false)?;
     let (x0, y0) = ((w - size.0) / 2, (h - size.1) / 2);
     let mut pixels = vec![0u8; (w * h * 4) as usize];
@@ -830,7 +832,8 @@ fn jpeg_shape(path: &Path) -> Option<(u32, u32)> {
         if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
             let mut sof = [0u8; 5];
             f.read_exact(&mut sof).ok()?;
-            let (h, w) = (u16::from_be_bytes([sof[1], sof[2]]) as u32, u16::from_be_bytes([sof[3], sof[4]]) as u32);
+            let (h, w) =
+                (u32::from(u16::from_be_bytes([sof[1], sof[2]])), u32::from(u16::from_be_bytes([sof[3], sof[4]])));
             if w == 0 || h == 0 {
                 return None;
             }
@@ -851,11 +854,11 @@ fn jpeg_shape(path: &Path) -> Option<(u32, u32)> {
 pub fn whole_picture(b: Bgra, height: u32) -> Result<Bgra> {
     let (w, h) = (b.width.max(1), b.height.max(1));
     let (cw, ch) = (w.min(h * 3), h.min(w * 3));
-    let k = (height as f64 / ch as f64).min(1.0);
+    let k = (f64::from(height) / f64::from(ch)).min(1.0);
     if (cw, ch) == (w, h) && k == 1.0 {
         return Ok(b);
     }
-    let size = (((cw as f64 * k).round() as u32).max(1), ((ch as f64 * k).round() as u32).max(1));
+    let size = (((f64::from(cw) * k).round() as u32).max(1), ((f64::from(ch) * k).round() as u32).max(1));
     let (l, t) = ((w - cw) as f32 / 2.0 / w as f32, (h - ch) as f32 / 2.0 / h as f32);
     cut(&b, [l, t, l + cw as f32 / w as f32, t + ch as f32 / h as f32], size, false)
 }
@@ -1174,14 +1177,14 @@ mod tests {
         image::RgbImage::new(40, 20).save(&path).unwrap();
         let at = |ns: u32| std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, ns);
         let touch = move |p: &std::path::Path, ns| {
-            std::fs::File::options().write(true).open(p).unwrap().set_modified(at(ns)).unwrap()
+            std::fs::File::options().write(true).open(p).unwrap().set_modified(at(ns)).unwrap();
         };
         touch(&path, 100_000_000);
         let e = crate::media::entry(path.clone(), || std::fs::metadata(&path).ok()).unwrap();
         if e.mtime_ns == 0 {
             return; // a file system that keeps whole seconds
         }
-        let p = path.clone();
+        let p = path;
         super::MADE.set(Some(Box::new(move || touch(&p, 200_000_000))));
         super::make(&e, 16).unwrap();
         assert!(!super::cache_path(&e, 16).exists());
@@ -1893,9 +1896,9 @@ mod orientation_tests {
             .0
             .iter()
             .zip(want.pixels.as_chunks::<4>().0)
-            .map(|(p, q)| (0..3).map(|c| p[c].abs_diff(q[c]) as u64).sum::<u64>())
+            .map(|(p, q)| (0..3).map(|c| u64::from(p[c].abs_diff(q[c]))).sum::<u64>())
             .sum();
-        sum as f64 / (b.width * b.height * 3) as f64
+        sum as f64 / f64::from(b.width * b.height * 3)
     }
 
     #[test]

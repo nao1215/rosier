@@ -434,7 +434,7 @@ fn folder_tree(folders: HashMap<PathBuf, Counts>, holds_files: &dyn Fn(&Path) ->
     let mut tree: Vec<SideFolder> = folders
         .into_iter()
         .map(|(path, count)| SideFolder {
-            name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            name: path.file_name().map_or_default(|n| n.to_string_lossy().into_owned()),
             depth: 0,
             has_subfolders: false,
             path,
@@ -1386,7 +1386,7 @@ impl Library {
 
     /// Files directly in `dir`, not in its subfolders, in natural order.
     fn own_files(&self, dir: &Path) -> Vec<usize> {
-        self.dirs.get(dir).map(|v| v.iter().copied().filter(|&i| self.listed(i)).collect()).unwrap_or_default()
+        self.dirs.get(dir).map_or_default(|v| v.iter().copied().filter(|&i| self.listed(i)).collect())
     }
 }
 
@@ -2037,13 +2037,13 @@ pub(crate) mod tests {
         lib.set_duration(5, 100.0);
         // Once through, a second at a time: flat, nothing to show.
         for s in 0..100 {
-            lib.add_watched(clip, s as f64, 100.0, 1.0);
+            lib.add_watched(clip, f64::from(s), 100.0, 1.0);
         }
         assert_eq!(lib.heat_profile(clip), None);
         // Seconds 40 to 49 again, twice.
         for _ in 0..2 {
             for s in 40..50 {
-                lib.add_watched(clip, s as f64, 100.0, 1.0);
+                lib.add_watched(clip, f64::from(s), 100.0, 1.0);
             }
         }
         let p = lib.heat_profile(clip).unwrap();
@@ -2081,7 +2081,7 @@ pub(crate) mod tests {
     /// How long one keystroke's search takes over 200,000 files:
     /// `cargo test --release search_takes -- --ignored --nocapture`.
     #[test]
-    #[ignore]
+    #[ignore = "measures time"]
     fn search_takes_little_time_over_200k_files() {
         use crate::query::Query;
         for (series, volume, texts) in [
@@ -2091,7 +2091,7 @@ pub(crate) mod tests {
             let mut items: Vec<Entry> = (0..200_000)
                 .map(|i| {
                     let path = format!("/lib/{series} {:03}/{volume} {:02}/IMG_{i:06}.jpg", i / 1000, (i / 50) % 20);
-                    entry(i as i64 + 1, &path, Kind::Image, 1, 1)
+                    entry(i64::from(i) + 1, &path, Kind::Image, 1, 1)
                 })
                 .collect();
             items.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));

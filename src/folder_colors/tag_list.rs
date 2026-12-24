@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn a_color_put_on_is_its_standard_tag() {
         let all = tags(&["Red\n6", "Work"]);
-        assert_eq!(changed(all.clone(), Change::Put(Color::Gray), grey), ["Red\n6", "Work", "Grey\n1"]);
+        assert_eq!(changed(all, Change::Put(Color::Gray), grey), ["Red\n6", "Work", "Grey\n1"]);
         assert_eq!(changed(Vec::new(), Change::Put(Color::Gray), grey), ["Grey\n1"]);
         let named_otherwise = tags(&["Urgent\n1"]);
         assert_eq!(changed(named_otherwise.clone(), Change::Put(Color::Gray), grey), named_otherwise, "already gray");

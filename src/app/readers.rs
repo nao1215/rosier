@@ -98,7 +98,7 @@ impl Rosier {
                             || {
                                 crate::mpv::probe_duration(&e.path)
                                     .inspect_err(|err| {
-                                        log::warn!("could not read the length of {}: {err:#}", e.path.display())
+                                        log::warn!("could not read the length of {}: {err:#}", e.path.display());
                                     })
                                     .ok()
                             },

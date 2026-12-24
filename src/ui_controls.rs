@@ -552,7 +552,7 @@ impl Rosier {
                     let (w, h) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
                     img(image.clone()).w(px(PREVIEW_W)).h(px(PREVIEW_W * h / w)).rounded(px(theme::R_SMALL))
                 }))
-                .child(div().text_xs().text_color(gpui::white()).child(clock(f as f64 * dur)))
+                .child(div().text_xs().text_color(gpui::white()).child(clock(f64::from(f) * dur)))
         });
         div()
             .id(("seek-wrap", ix))
@@ -591,7 +591,7 @@ impl Rosier {
                 cx.stop_propagation();
                 let n = notches(&mut this.wheel_rest, &ev.delta);
                 if n != 0 {
-                    this.seek_pane_by(ix, 5.0 * n as f64);
+                    this.seek_pane_by(ix, 5.0 * f64::from(n));
                     cx.notify();
                 }
             }))
@@ -659,11 +659,11 @@ impl Rosier {
                             held,
                             move |this, at, cx| {
                                 let bb = b2.get();
-                                let f = crate::pane::fraction_at(
+                                let f = f64::from(crate::pane::fraction_at(
                                     f32::from(at.x),
                                     f32::from(bb.origin.x),
                                     f32::from(bb.size.width),
-                                ) as f64;
+                                ));
                                 let end = this.slider_held.as_ref() == Some(&id(true));
                                 this.drag_ab(ix, end, f, cx);
                             },
@@ -764,7 +764,7 @@ impl Rosier {
         let n = notches(&mut self.wheel_rest, &ev.delta);
         if n != 0 {
             let Some(p) = self.panes.get_mut(ix) else { return };
-            p.set_volume(p.volume + 5.0 * n as f64);
+            p.set_volume(p.volume + 5.0 * f64::from(n));
             cx.notify();
         }
     }
@@ -784,7 +784,7 @@ impl Rosier {
 
     /// A slider, `vertical` (0 at the bottom) or horizontal (0 at the left),
     /// with `under` drawn beneath its track.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "each slider sets all of them")]
     fn slider_along(
         &self,
         id: SharedString,
@@ -810,7 +810,7 @@ impl Rosier {
             } else {
                 crate::pane::fraction_at(f32::from(at.x), f32::from(b.origin.x), f32::from(b.size.width))
             };
-            f as f64
+            f64::from(f)
         };
         let track = div().relative().rounded_full().bg(style.track);
         let fill = div().absolute().left_0().rounded_full().bg(style.fill);

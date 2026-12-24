@@ -166,7 +166,7 @@ impl Rosier {
         // are left out.
         let n = self.panes.get(ix).map_or(0, |p| p.orig_count());
         let marks: Vec<usize> =
-            self.book_bookmarks(ix).map(|m| m.iter().copied().filter(|&k| k < n).collect()).unwrap_or_default();
+            self.book_bookmarks(ix).map_or_default(|m| m.iter().copied().filter(|&k| k < n).collect());
         if marks.is_empty() {
             return Vec::new();
         }

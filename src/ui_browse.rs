@@ -279,7 +279,7 @@ impl Rosier {
             move |_, _, window, _| {
                 crate::ui_controls::follow_drag(
                     window,
-                    view.clone(),
+                    view,
                     |this| this.sidebar_drag.is_some(),
                     |this, at, _| {
                         if let Some((from_x, from_w)) = this.sidebar_drag {
@@ -443,7 +443,7 @@ impl Rosier {
         row.on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                this.open_folder_menu(clicked.clone(), ev.position, cx)
+                this.open_folder_menu(clicked.clone(), ev.position, cx);
             }),
         )
         .children(self.render_folder_menu(dir, cx))
@@ -1054,7 +1054,7 @@ impl Rosier {
             .child(icon(Icon::TilesSmall, 14.0, theme::text_faint()))
             .child(div().w(px(96.0)).child(self.slider(
                 "tile-size".into(),
-                ((self.tile_size - theme::TILE_MIN) / range) as f64,
+                f64::from((self.tile_size - theme::TILE_MIN) / range),
                 crate::ui_controls::SliderStyle::on_chrome(),
                 None,
                 cx,
@@ -1273,7 +1273,7 @@ impl Rosier {
         // The selected file, so the keys need no pointer to say what is
         // selected (the tile shows its name only on hover).
         if let Some(e) = self.selected.filter(|i| self.shown.contains(i)).and_then(|i| self.lib.entries.get(i)) {
-            let name = e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = e.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
             meta.push(format!("{name} ({})", human_size(e.size)));
         }
         // Folders being read: added ones show up as they are found.
@@ -1366,7 +1366,7 @@ impl Rosier {
             }
             None => div().into_any_element(),
         };
-        let name = entry.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = entry.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
         let info = div()
             .absolute()
             .bottom_0()
