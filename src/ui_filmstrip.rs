@@ -313,8 +313,7 @@ impl Rosier {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .cursor_pointer()
-                    .when(!on_screen, |d| d.opacity(0.85));
+                    .cursor_pointer();
                 let k = reel.flip(k);
                 if let Some((b, pages)) = &reel.book {
                     let image = self.page_thumbs.get(&self.lib.entries[*b], &pages[k]);
@@ -335,11 +334,17 @@ impl Rosier {
                                 .h(px(ph))
                                 .overflow_hidden()
                                 .rounded(px(theme::RADIUS / 2.0))
-                                .bg(gpui::rgba(0xffffff18))
+                                .bg(gpui::rgb(0x3a3a40))
                                 .children(image.map(|image| img(image.clone()).size_full()))
-                                .when(on_screen, |d| {
-                                    let edge = div().absolute().inset_0().rounded(px(theme::RADIUS / 2.0));
-                                    d.child(edge.border_2().border_color(theme::accent()))
+                                // Dimmed without being seen through: pages
+                                // are mostly white, and overlap.
+                                .child({
+                                    let over = div().absolute().inset_0().rounded(px(theme::RADIUS / 2.0));
+                                    if on_screen {
+                                        over.border_2().border_color(theme::accent())
+                                    } else {
+                                        over.border_1().border_color(gpui::rgba(0x00000060)).bg(gpui::rgba(0x00000026))
+                                    }
                                 }),
                         )
                         .when(pointed == Some(reel.flip(k)), |d| {
@@ -383,6 +388,7 @@ impl Rosier {
                     .rounded(px(theme::RADIUS))
                     .bg(gpui::rgba(0xffffff18))
                     .when(on_screen, |d| d.border_2().border_color(theme::accent()))
+                    .when(!on_screen, |d| d.opacity(0.85))
                     .children(thumb)
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
                         let Some(i) = this.lib.find(&file) else { return };

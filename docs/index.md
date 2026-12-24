@@ -6,7 +6,7 @@ title: Rosier
 
 Rosier is a desktop viewer for pictures, videos and comics on Windows, macOS and Linux.
 
-[Download Rosier](https://github.com/nao1215/rosier/releases) · [Features](features) · [User guide and source](https://github.com/nao1215/rosier) · [Privacy policy / プライバシーポリシー](privacy/)
+[Download Rosier](https://github.com/nao1215/rosier/releases) · [Features](features) · [Speed against other comic viewers](comic-viewers) · [User guide and source](https://github.com/nao1215/rosier) · [Privacy policy / プライバシーポリシー](privacy/)
 
 ## Compared with other viewers
 
