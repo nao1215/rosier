@@ -232,7 +232,7 @@ mod tests {
     }
 
     fn stored_tags(dir: &Path) -> Vec<String> {
-        attribute(dir, TAGS).unwrap().map(|data| tag_list(&data).unwrap()).unwrap_or_default()
+        attribute(dir, TAGS).unwrap().map_or_default(|data| tag_list(&data).unwrap())
     }
 
     fn english() -> Vec<String> {
