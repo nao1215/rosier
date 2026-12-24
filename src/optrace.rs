@@ -264,8 +264,12 @@ fn spread_ready(p: &Pane, key: &BookKey) -> bool {
 }
 
 pub fn settled(r: &Rosier) -> bool {
+    // In the player the thumbnails still to come are the filmstrip's. The
+    // picture stepped to does not wait for them, and counted in, steps that
+    // brought a new one into the strip read 65 ms slower than they are.
+    let waits_for = |why| r.screen == Screen::Browse || why != "thumbnails";
     if !r.loaded
-        || r.busy_reason().is_some()
+        || r.busy_reason().is_some_and(waits_for)
         || r.strip_edge.0 != 0
         || r.recent.as_ref().is_some_and(|row| row.sliding())
     {
