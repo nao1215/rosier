@@ -47,9 +47,9 @@ impl Shape {
         self.width as usize * self.channels + 1
     }
 
-    /// The bytes `Raw` takes.
-    fn bytes(&self) -> u64 {
-        (u64::from(self.width) * self.channels as u64 + 1) * u64::from(self.height)
+    /// The bytes `Raw` takes. None for more than can be counted.
+    fn bytes(&self) -> Option<u64> {
+        (u64::from(self.width) * self.channels as u64 + 1).checked_mul(u64::from(self.height))
     }
 }
 
@@ -73,7 +73,7 @@ pub fn shape(data: &[u8]) -> Option<Shape> {
 pub fn read(data: &[u8], most: u64) -> Option<Raw> {
     let shape = shape(data)?;
     let parts = packed(data, &shape)?;
-    let len = shape.bytes();
+    let len = shape.bytes()?;
     if len > most {
         return None;
     }
@@ -102,7 +102,7 @@ pub fn each_row(data: &[u8], mut take: impl FnMut(&[u8])) -> Option<()> {
     let shape = shape(data)?;
     let parts = packed(data, &shape)?;
     let row = shape.row();
-    let mut left = usize::try_from(shape.bytes()).ok()?;
+    let mut left = usize::try_from(shape.bytes()?).ok()?;
     let mut above = vec![0; row - 1];
     // A whole number of fours, as they are undone.
     let mut band = Vec::with_capacity(row.checked_mul((BAND / row).next_multiple_of(4).max(4))?);
@@ -139,8 +139,8 @@ pub fn each_row(data: &[u8], mut take: impl FnMut(&[u8])) -> Option<()> {
 }
 
 /// The picture's data, in its IDAT chunks. None when the file is cut short,
-/// claims more than they can hold, or has a chunk that changes how it is
-/// shown.
+/// claims more than they can hold, has a needed chunk whose checksum is
+/// wrong, or has a chunk that changes how it is shown.
 fn packed<'a>(data: &'a [u8], shape: &Shape) -> Option<Vec<&'a [u8]>> {
     let mut rest = data.get(8..)?;
     let mut parts = Vec::new();
@@ -148,6 +148,12 @@ fn packed<'a>(data: &'a [u8], shape: &Shape) -> Option<Vec<&'a [u8]>> {
         let (head, after) = rest.split_first_chunk::<8>()?;
         let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         let body = after.get(..len)?;
+        let sum = u32::from_be_bytes(*after.get(len..)?.first_chunk()?);
+        // A capital first letter marks the chunks a picture needs. The `png`
+        // crate refuses them broken too.
+        if head[4].is_ascii_uppercase() && libdeflater::crc32(rest.get(4..len + 8)?) != sum {
+            return None;
+        }
         match &head[4..] {
             b"IDAT" => parts.push(body),
             b"IEND" => break,
@@ -160,7 +166,7 @@ fn packed<'a>(data: &'a [u8], shape: &Shape) -> Option<Vec<&'a [u8]>> {
         rest = after.get(len + 4..)?;
     }
     let len: u64 = parts.iter().map(|p| p.len() as u64).sum();
-    (shape.bytes() <= len * MOST_INFLATED).then_some(parts)
+    (shape.bytes()? <= len * MOST_INFLATED).then_some(parts)
 }
 
 /// Whether the Exif block `exif` leaves its picture as it is stored, as the
@@ -636,12 +642,20 @@ mod tests {
         assert!(read(&file(1, 1, 2, &rows, 100, None), 100).is_none(), "a row over");
         assert!(read(&file(1, 2, 3, &rows, 100, None), 100).is_none(), "a palette");
         assert!(read(&file(1, 2, 2, &[5, 1, 2, 3, 0, 4, 5, 6], 100, None), 100).is_none(), "no such filter");
-        // A header may claim what no such file can hold.
-        assert!(read(&file(60_000, 60_000, 6, &rows, 100, None), u64::MAX).is_none());
-        for at in [24, 28] {
+        // A header may claim what no such file can hold. The last one's bytes
+        // come to 4461 in 64 bits.
+        for (w, h) in [(60_000, 60_000), (u32::MAX, u32::MAX), (1_613_628_915, 2_857_959_457)] {
+            assert!(read(&file(w, h, 6, &[0; 4461], 5000, None), u64::MAX).is_none(), "{w}x{h}");
+        }
+        // Bit depth, interlacing, and the checksum of the header.
+        for at in [24, 28, 29] {
             let mut other = good.clone();
-            other[at] = 1;
-            assert!(read(&other, 100).is_none(), "bit depth or interlaced");
+            other[at] ^= 1;
+            let head = libdeflater::crc32(&other[12..29]).to_be_bytes();
+            if at < 29 {
+                other[29..33].copy_from_slice(&head);
+            }
+            assert!(read(&other, 100).is_none(), "byte {at}");
         }
     }
 }

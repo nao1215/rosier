@@ -270,6 +270,9 @@ pub fn settled(r: &Rosier) -> bool {
     let waits_for = |why| r.screen == Screen::Browse || why != "thumbnails";
     if !r.loaded
         || r.busy_reason().is_some_and(waits_for)
+        // Those `busy_reason` names after the thumbnails.
+        || r.loupe_busy()
+        || r.panes.iter().any(|p| p.sphere_busy || p.sphere_again)
         || r.strip_edge.0 != 0
         || r.recent.as_ref().is_some_and(|row| row.sliding())
     {
