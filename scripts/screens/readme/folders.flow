@@ -9,33 +9,33 @@ wait 300
 record menu
 wait 800
 # The menu on owls, then Color ▸, then purple.
-rclick 150 537
+rclick 150 571
 wait 1200
-move 230 589
+move 230 623
 wait 1000
-move 440 589
+move 440 623
 wait 300
-move 440 685
+move 440 719
 wait 600
-click 440 685
+click 440 719
 wait 1200
 # Blue on flowers.
-rclick 150 435
+rclick 150 469
 wait 900
-move 230 487
+move 230 521
 wait 700
-move 440 487
+move 440 521
 wait 300
-move 440 615
+move 440 649
 wait 500
-click 440 615
+click 440 649
 wait 1500
 # The library folder's arrow on hover, then closed and open again.
-move 36 265
+move 36 299
 wait 1000
-click 15 265
+click 15 299
 wait 1500
-click 15 265
+click 15 299
 wait 1500
 move 900 12
 wait 800
