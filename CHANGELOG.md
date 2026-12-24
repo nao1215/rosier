@@ -23,12 +23,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Thumbnails for smaller tiles are made from those for larger ones, if there are any, and not from the file again.
 - The justified layout knows the shape of an AVIF, HEIC or JPEG XL picture before its thumbnail is made.
 - JPEG XL opens about three times as fast or more, and uses less memory. rosier now reads it itself instead of going through libmpv. Transparent parts show a checkerboard, as in PNG.
+- Looking for new files takes a third less time when there are none. With 200,000 files it takes 0.14 s, down from 0.21 s.
 
 ### Fixed
 
 - JPEG XL opens in the macOS app. The libmpv inside the app cannot read the format, so rosier showed an error.
 - Seek back in a video, close its pane right away and open it again, and the video is where you went back to. It could come back at the later place.
 - JPEG XL pictures had wrong colors in several cases. Gray pictures had their dark parts too light, and bright parts of HDR pictures turned white.
+- Quit right after bookmarking a page in a folder dropped in private mode, and the bookmark is gone with the folder. It used to stay in the library's database.
+- A Live Photo whose picture ends in `.heif` no longer lists its MOV as a video of its own.
+- On FreeBSD, the window can be resized by its edges when rosier draws the title bar.
 
 ## [0.19.0] - 2026-12-24
 

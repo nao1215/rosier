@@ -14,9 +14,19 @@ A new file counts as a part. One that draws is named `ui_*.rs` or added to `SCRE
 
 When the test fails, move the shared code down to a part instead of adding the file to `SCREEN`, unless the file really draws.
 
+## Lints
+
+`[lints]` in `Cargo.toml` lists what clippy checks beyond its default set, and the CI runs it on Linux, Windows and macOS with warnings as errors. Say why an `unsafe` block is sound in a `// SAFETY:` comment above it. An `allow`, `expect` or `ignore` needs a `reason`.
+
+```sh
+cargo clippy --locked --all-features --all-targets -- -D warnings
+```
+
+A test that writes files takes a folder from `test_dir::TempDir`, which removes it when the test ends, also when it fails.
+
 ## Screenshot tests
 
-The specs in `tests/screens` drive rosier with real keyboard and mouse input and compare each shot with the approved image in `tests/screens/__screens__`. They run with [kago](https://github.com/nao1215/kago). The **Screenshots** workflow runs them on every pull request in three places, each with its own images: X11 and Wayland on a headless Linux compositor with software rendering (`linux-x11-*`, `linux-wayland-*`), and the desktop of a macOS runner (`macos-*`). `tests/screens/displays.kago-vars.yaml` holds the one coordinate that differs between them, where rosier's content starts below its title bar. `titlebar.kago.yaml` clicks the buttons rosier draws in its title bar, which only X11 has, and runs there only.
+The specs in `tests/screens` drive rosier with real keyboard and mouse input and compare each shot with the approved image in `tests/screens/__screens__`. They run with [kago](https://github.com/nao1215/kago). The **Screenshots** workflow runs them on every pull request in four places, each with its own images. X11 and Wayland run on a headless Linux compositor with software rendering (`linux-x11-*`, `linux-wayland-*`), and Windows and macOS on the desktop of a runner (`windows-*`, `macos-*`). `tests/screens/displays.kago-vars.yaml` holds the one coordinate that differs between them, where rosier's content starts below its title bar. `titlebar.kago.yaml` clicks the buttons rosier draws in its title bar, which only X11 has, and runs there only.
 
 To run them locally, install kago and its compositor:
 
@@ -58,17 +68,27 @@ Fonts and rendering differ between machines, so approve new images on the CI run
 gh workflow run screens.yml --ref <branch> -f approve=true
 ```
 
-Add `-f spec=<name>` to approve one spec. The run uploads one artifact per place, `screens-approved-x11`, `screens-approved-wayland` and `screens-approved-macos`, laid out as in the repository. Look at the images, then copy them into the branch:
+Add `-f spec=<name>` to approve one spec. Every job uploads an artifact named `screens-approved-<place>-<job>`, laid out as in the repository. Look at the images, then copy them into the branch:
 
 ```sh
-gh run download <run id> -n screens-approved-macos -D /tmp/approved
+gh run download <run id> -p 'screens-approved-*' -D /tmp/approved
 ```
 
 ```sh
-cp -R /tmp/approved/tests .
+for d in /tmp/approved/*/; do cp -R "$d/tests" .; done
 ```
 
-If the artifact holds `deleted-files.txt`, remove the images it names with `git rm`.
+If an artifact holds `deleted-files.txt`, remove the images it names with `git rm`.
+
+Each place splits the specs over several jobs. `scripts/screens/pick-specs.sh` hands them out by the seconds in `tests/screens/times.txt`, so the jobs end at about the same time. When those are out of date, write them again from the timings of a pull request's run:
+
+```sh
+gh run download <run id> -p 'screens-times-*' -D /tmp/times
+```
+
+```sh
+scripts/screens/spec-times.py /tmp/times
+```
 
 ## Benchmarks
 
