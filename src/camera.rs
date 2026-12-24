@@ -354,7 +354,10 @@ pub(crate) mod tests {
             [28u32.to_le_bytes(), 10u32.to_le_bytes()].concat(),
         ];
         let main = [text(0x010F, 2, 8), text(0x0110, 3, 6), (0x8769, 4, 1, u32::MAX - 100)];
-        let sub = vec![(0x829D, 5, 1, u32::MAX - 4), (0x8827, 3, 1, 200), text(0x9003, 1, 20)];
+        // The last one points to a directory of its own, as most cameras
+        // write it. Its place in the file means nothing outside it.
+        let interop = (0xA005, 4, 1, 1 << 20);
+        let sub = vec![(0x829D, 5, 1, u32::MAX - 4), (0x8827, 3, 1, 200), text(0x9003, 1, 20), interop];
         let data = crate::formats::tests::tiff(&main, &[sub], &blobs);
         let want = Info {
             camera: Some("OLYMPUS E-M10".into()),

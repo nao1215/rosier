@@ -33,6 +33,7 @@ pub fn segments(data: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
 pub const EXIF_IFD: u16 = 0x8769;
 const GPS_IFD: u16 = 0x8825;
 const SUB_IFDS: u16 = 0x014A;
+const INTEROP_IFD: u16 = 0xA005;
 
 /// An entry's tag, type and count, and its bytes as the file has them.
 type Value = (u16, u16, u32, Vec<u8>);
@@ -140,7 +141,7 @@ impl<B: Bytes> Tiff<B> {
             let (tag, kind, count) = (self.u16(e)?, self.u16(e + 2)?, self.u32(e + 4)?);
             let size = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8].get(kind as usize).copied()?;
             let len = (count as usize).checked_mul(size).filter(|n| (1..=LONGEST).contains(n))?;
-            if matches!(tag, MAKER_NOTE | EXIF_IFD | GPS_IFD | SUB_IFDS) {
+            if matches!(tag, MAKER_NOTE | EXIF_IFD | GPS_IFD | SUB_IFDS | INTEROP_IFD) {
                 return None;
             }
             let at = if len <= 4 { e + 8 } else { self.u32(e + 8)? as usize };
