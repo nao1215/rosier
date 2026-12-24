@@ -17,9 +17,9 @@ idle
 # thumbnails are made; Escape goes to the library and back to the panes.
 key Escape
 idle
-click 82 603
-idle
 click 82 637
+idle
+click 82 671
 idle
 click 80 114
 idle
@@ -37,9 +37,9 @@ key Escape
 wait 800
 key p
 wait 2500
-click 82 603
-wait 2500
 click 82 637
+wait 2500
+click 82 671
 wait 2500
 click 80 114
 wait 2500

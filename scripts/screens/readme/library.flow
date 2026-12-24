@@ -8,7 +8,7 @@ shot library
 # owls.jpg: one folder, by name.
 click 885 772
 idle
-click 82 535
+click 82 569
 idle
 move 900 12
 wait 300
