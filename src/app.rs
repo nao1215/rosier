@@ -119,7 +119,7 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
                 last = None;
                 continue;
             }
-            // The note of where a step landed counts too: a screenshot is
+            // A note over a pane counts too: a screenshot is
             // taken after it has gone, not as it may or may not still show.
             // (Only here: the latency trace must not wait for it.)
             let busy = |r: &Rosier| r.busy_reason().or(r.panes.iter().any(|p| p.note.is_some()).then_some("note"));
