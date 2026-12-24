@@ -24,7 +24,7 @@ title: What rosier does
 
 - GIF, WebP and PNG animations play.
 - Embedded color profiles (Display P3, Adobe RGB) are shown as meant. OpenEXR, Radiance HDR and HDR pictures (PQ, HLG) are tone-mapped.
-- AVIF, HEIC and JPEG XL are read through libmpv, as videos are.
+- AVIF, HEIC and JPEG XL are read through libmpv, as videos are. The macOS app cannot open JPEG XL, because the libmpv inside it does not read the format.
 - The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI).
 - O marks clipped highlights and shadows.
 
