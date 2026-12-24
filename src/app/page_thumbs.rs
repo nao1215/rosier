@@ -185,4 +185,18 @@ mod tests {
         assert_eq!(t.next().unwrap().2, page(4));
         assert!(t.next().is_none());
     }
+
+    /// How long a strip's pages take, one after another.
+    #[test]
+    #[ignore = "a measurement, requires ROSIER_STRIP_BOOK"]
+    fn time_of_a_strip() {
+        let path = std::path::PathBuf::from(std::env::var("ROSIER_STRIP_BOOK").unwrap());
+        let book = Entry { id: 1, path, kind: crate::media::Kind::Book, size: 1, mtime: 1, mtime_ns: 0 };
+        let names = crate::book::pages(&book.path).unwrap();
+        for long in [140, 280] {
+            let from = std::time::Instant::now();
+            let made = names[90..107].iter().filter(|n| make(&book, n, long).is_some()).count();
+            println!("{made} of 17 pages, {long} px: {:?}", from.elapsed());
+        }
+    }
 }
