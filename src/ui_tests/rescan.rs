@@ -1,0 +1,945 @@
+//! What changes on the disk, or in another rosier, while rosier shows it.
+
+use super::*;
+
+/// The picture on screen written over by another under the same name: the
+/// pane shows the new one after the rescan, not the one decoded before.
+#[gpui::test]
+fn a_picture_written_over_while_it_shows_is_shown_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let path = root.join("trip/img_2.jpg");
+    let first = h.read(|r| r.lib.find(&path).unwrap());
+    h.update(|r, _| r.select(first));
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    assert_ne!(h.read(|r| r.panes[0].full), (77, 55));
+    picture(&path, 77, 55, 200);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.panes[0].full == (77, 55) && r.panes[0].frame.is_some()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.panes[0].current()), h.read(|r| r.lib.find(&path)), "the same file");
+}
+
+/// A file in the grid written over by another under the same name: its tile
+/// gets the new file's thumbnail after the rescan, not an empty tile.
+#[gpui::test]
+fn a_tile_written_over_gets_the_new_thumbnail(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let path = root.join("pngs/shot_0.png");
+    let i = h.read(|r| r.lib.find(&path).unwrap());
+    assert!(h.wait_for(|r| r.thumbs.get(i).map(|t| t.id)).is_some(), "the old thumbnail");
+    let old = h.read(|r| r.thumbs.get(i).map(|t| t.id));
+    picture(&path, 90, 30, 200);
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.read(|r| r.lib.find(&path).unwrap());
+    let new = h.wait_for(|r| r.thumbs.get(i).map(|t| t.id).filter(|s| Some(*s) != old));
+    assert!(new.is_some(), "the tile shows the new file's thumbnail");
+    assert_eq!(h.read(|r| r.thumbs.pending), 0);
+}
+
+/// A file deleted since the last scan is skipped at once when the viewer
+/// reaches it, without waiting for a rescan to notice.
+#[gpui::test]
+fn the_viewer_skips_a_file_deleted_since_the_scan(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let gone = h.read(|r| r.lib.find(&root.join("trip/img_4.jpg")).unwrap());
+    let next = h.read(|r| r.lib.find(&root.join("trip/img_5.jpg")).unwrap());
+    h.update(|r, cx| r.set_scope(Scope::Folder(root.join("trip")), cx));
+    // Deleted and opened at once: the library still lists it, and no
+    // rescan comes to tell.
+    h.update(|r, cx| {
+        r.hold_rescans = true;
+        std::fs::remove_file(root.join("trip/img_4.jpg")).unwrap();
+        r.play_in_pane(0, gone, cx);
+    });
+    let ok = h
+        .wait_for(|r| {
+            (r.panes[0].shown.and_then(|i| r.lib.path(i).map(PathBuf::from)) == Some(root.join("trip/img_5.jpg")))
+                .then_some(())
+        })
+        .is_some();
+    let st = h.read(|r| (r.panes[0].pos, r.panes[0].items.len(), r.panes[0].error.clone()));
+    assert!(ok, "the next one shows: {st:?} next={next}");
+    assert!(h.read(|r| r.panes[0].error.is_none()));
+}
+
+/// When the whole folder the viewer goes through is gone, the library
+/// opens, here on the first screen, as the folder was only looked at and the
+/// library is empty.
+#[gpui::test]
+fn the_library_opens_when_the_viewers_folder_is_gone(cx: &mut TestAppContext) {
+    let dir = TempDir::new("folder-gone");
+    let outside = dir.0.join("Downloads/set");
+    std::fs::create_dir_all(&outside).unwrap();
+    for k in 0..10u8 {
+        picture(&outside.join(format!("p{k}.png")), 16, 16, k);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![outside.join("p0.png")]);
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    h.update(|r, _| r.hold_rescans = true);
+    std::fs::remove_dir_all(&outside).unwrap();
+    // Far enough that nothing was decoded ahead.
+    h.update(|r, cx| r.advance(0, 7, cx));
+    assert!(h.wait_for(|r| (r.screen == Screen::Onboarding).then_some(())).is_some(), "back in the library");
+}
+
+/// A rescan finishing while the grid is scrolled down (Page Down through
+/// a folder still being read) leaves the view where it was; it used to
+/// jump back to the top.
+#[gpui::test]
+fn a_rescan_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
+    let dir = TempDir::new("rescan-scroll");
+    let lib = long_library(&dir.0);
+    let mut h = Harness::open_in(cx, dir, vec![lib.clone()]);
+    // As the library keeps it (canonical: /private/var on macOS, \\?\ on Windows).
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    h.update(|r, _| r.list.scroll_to(ListOffset { item_ix: 12, offset_in_item: px(30.0) }));
+    h.settle();
+    let before = h.read(|r| r.scroll_top());
+    assert!(before > 0.0);
+    picture(&lib.join("f39/p9.png"), 16, 16, 1);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&root.join("f39/p9.png"))).is_some());
+    h.settle();
+    assert_eq!(h.read(|r| r.scroll_top()), before);
+}
+
+/// A rescan that moves the files leaves each prompt with its own picture:
+/// the panel kept its details by place in the library, and the picture
+/// that came to that place showed (and copied) another one's prompt.
+#[gpui::test]
+fn prompts_stay_with_their_pictures_across_a_rescan(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/ai");
+    std::fs::create_dir_all(&dir).unwrap();
+    let png = |name: &str, prompt: &str| {
+        let file = std::io::BufWriter::new(std::fs::File::create(dir.join(name)).unwrap());
+        let mut enc = png::Encoder::new(file, 8, 8);
+        enc.set_color(png::ColorType::Rgb);
+        enc.add_text_chunk("parameters".into(), format!("{prompt}\nSteps: 15, Seed: 1")).unwrap();
+        enc.write_header().unwrap().write_image_data(&[90; 8 * 8 * 3]).unwrap();
+    };
+    png("b.png", "a bird");
+    png("c.png", "a cat");
+    let dir = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let c = h.wait_for(|r| r.lib.find(&dir.join("c.png"))).unwrap();
+    h.update(|r, cx| r.set_scope(Scope::Folder(dir.clone()), cx));
+    h.update(|r, cx| r.play_in_pane(0, c, cx));
+    assert!(h.wait_frame(0));
+    h.keys("i");
+    let prompt = |h: &mut Harness| {
+        h.wait_for(|r| {
+            let i = r.panes[0].current()?;
+            let (at, info) = r.panes[0].info.as_ref().filter(|(at, _)| *at == i)?;
+            Some((r.lib.path(*at)?.file_name()?.to_string_lossy().into_owned(), info.generation.clone()?.prompt))
+        })
+    };
+    assert_eq!(prompt(&mut h), Some(("c.png".into(), "a cat".into())));
+    // A picture that sorts first arrives; b takes the place c had.
+    png("a.png", "an ant");
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&dir.join("a.png"))).is_some());
+    assert_eq!(prompt(&mut h), Some(("c.png".into(), "a cat".into())), "still c's");
+    h.keys("left");
+    assert!(h.wait_frame(0));
+    assert_eq!(prompt(&mut h), Some(("b.png".into(), "a bird".into())));
+}
+
+/// The folder the grid shows was renamed outside: the grid said "Nothing
+/// here matches", and so it did after a restart. The nearest folder still
+/// there shows instead.
+#[gpui::test]
+fn the_grid_leaves_a_folder_that_is_gone(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h._dir.0.join("Pictures").canonicalize().unwrap();
+    h.update(|r, cx| r.set_scope(Scope::Folder(src.join("trip/day2")), cx));
+    std::fs::rename(src.join("trip/day2"), src.join("trip/day3")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&src.join("trip/day3/late.jpg"))).is_some());
+    assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(src.join("trip")));
+    assert_eq!(h.read(|r| r.shown.len()), 7);
+    // The next one up has files only in its folders: shown with "own files
+    // only", as the folder left was, it would be empty.
+    h.update(|r, _| r.subfolders = Subfolders::Excluded);
+    std::fs::remove_dir_all(src.join("trip")).unwrap();
+    std::fs::remove_file(src.join("broken.jpg")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&src.join("trip/day3/late.jpg")).is_none().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(src));
+    assert_eq!(h.read(|r| r.shown.len()), 3);
+}
+
+/// The file shown is deleted with one before it: the next one shows, not the
+/// one after that. In a pane on screen and in one that is away.
+#[gpui::test]
+fn the_next_file_takes_the_place_of_one_deleted_with_others(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_3.jpg");
+    let i = h.read(|r| r.panes[0].current().unwrap());
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(1, i, cx);
+        r.set_split(1, cx);
+    });
+    let dir = h.read(|r| r.lib.path(i).unwrap().parent().unwrap().to_path_buf());
+    for name in ["img_0.jpg", "img_3.jpg"] {
+        std::fs::remove_file(dir.join(name)).unwrap();
+    }
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&dir.join("img_0.jpg")).is_none().then_some(())).is_some());
+    h.keys("2");
+    let on = on_panes(&mut h);
+    assert_eq!((&*on[0].0, &*on[1].0), ("img_4.jpg", "img_4.jpg"));
+    // With a new one before it as well, in the same rescan.
+    std::fs::remove_file(dir.join("img_1.jpg")).unwrap();
+    std::fs::remove_file(dir.join("img_4.jpg")).unwrap();
+    for name in ["img_00.jpg", "img_01.jpg", "img_02.jpg"] {
+        picture(&dir.join(name), 20, 20, 9);
+    }
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&dir.join("img_4.jpg")).is_none().then_some(())).is_some());
+    let on = on_panes(&mut h);
+    assert_eq!((&*on[0].0, &*on[1].0), ("img_5.jpg", "img_5.jpg"));
+}
+
+/// A pane whose last file went shows none: the place it had in the list
+/// before is another file's by then.
+#[gpui::test]
+fn a_pane_emptied_by_a_rescan_shows_no_file(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let (shot, late) = h.read(|r| {
+        (r.lib.find(&src.join("pngs/shot_0.png")).unwrap(), r.lib.find(&src.join("trip/day2/late.jpg")).unwrap())
+    });
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(0, shot, cx);
+        r.play_in_pane(1, late, cx);
+    });
+    assert!(h.wait_frame(1));
+    std::fs::remove_dir_all(src.join("trip/day2")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.panes[1].items.is_empty().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.panes[1].shown), None);
+}
+
+/// A picture whose date taken is changed by another program is read again on
+/// the next scan, so sorting by date taken follows it.
+#[gpui::test]
+fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/camera");
+    std::fs::create_dir_all(&dir).unwrap();
+    let shot = dir.join("shot.jpg");
+    std::fs::write(&shot, crate::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
+    // Another picture between the old date and the new one.
+    std::fs::write(dir.join("mid.jpg"), crate::camera::tests::jpeg_taken_at("2018:05:05 05:05:05")).unwrap();
+    let path = shot.canonicalize().unwrap();
+    let mid = dir.join("mid.jpg").canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    let m = h.wait_for(|r| r.lib.find(&mid)).unwrap();
+    let (id, mid_id) = h.read(|r| (r.lib.entries[i].id, r.lib.entries[m].id));
+    let first = h.wait_for(|r| r.lib.taken.get(&id).copied()).unwrap();
+    assert!(h.wait_for(|r| r.lib.taken.get(&mid_id).copied()).is_some());
+    h.update(|r, _| {
+        r.sort = crate::library::SortBy::Taken;
+        r.recompute_shown();
+    });
+    let order = |r: &Rosier, a: &std::path::Path, b: &std::path::Path| {
+        let at = |p: &std::path::Path| r.shown.iter().position(|&k| r.lib.entries[k].path == p);
+        at(a) < at(b)
+    };
+    let before = h.read(|r| order(r, &path, &mid));
+    // Another program sets another date (and the file's size changes).
+    let mut edited = crate::camera::tests::jpeg_taken_at("2020:07:08 09:10:11");
+    edited.extend_from_slice(&[0u8; 16]);
+    std::fs::write(&shot, edited).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let second = h.wait_for(|r| r.lib.taken.get(&id).copied().filter(|&t| t != first)).unwrap();
+    assert!(second > first, "{first} -> {second}");
+    // Sorted by date taken, the two pictures trade places.
+    assert!(h.wait_for(|r| (order(r, &path, &mid) != before).then_some(())).is_some());
+}
+
+#[gpui::test]
+fn regression_a_length_read_from_a_file_since_replaced_is_not_kept(cx: &mut TestAppContext) {
+    // A video copied over another: the watcher heard of the copy half
+    // written, its length could not be read, and that answer came after
+    // the rescan of the whole file had cleared the mark. The new file was
+    // marked as unreadable and its length never shown (macOS E2E,
+    // replaced). An answer for the file as it was is not kept.
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        let mut was = r.lib.entries[0].clone();
+        was.size += 1;
+        let id = was.id;
+        r.apply_probes(vec![(was.clone(), None)], cx);
+        assert!(!r.probe_failed.contains(&id), "the file there now is read again");
+        r.apply_probes(vec![(was, Some(12.0))], cx);
+        assert_ne!(r.lib.duration(0), Some(12.0), "nor the old file's length kept for it");
+        // An answer for the file as it is now is kept.
+        let now = r.lib.entries[0].clone();
+        r.apply_probes(vec![(now, Some(7.0))], cx);
+        assert_eq!(r.lib.duration(0), Some(7.0));
+    });
+}
+
+/// A rescan asked for while one runs (the file watcher does this) used to
+/// find the database already up to date and leave the new file out of the
+/// library until something else changed.
+#[gpui::test]
+fn a_rescan_queued_behind_another_still_shows_the_new_file(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/trip/late.jpg");
+    picture(&path, 40, 30, 7);
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| {
+        r.rescan(cx);
+        r.rescan(cx);
+    });
+    assert!(h.wait_for(|r| r.lib.find(&path)).is_some(), "the new picture is in the library");
+    // The status bar says so.
+    assert!(h.read(|r| r.sync_note.clone()).is_some_and(|n| n.contains('1')), "a note about the new file");
+}
+
+#[gpui::test]
+fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    h.update(|r, cx| {
+        r.set_split(4, cx);
+        r.pane_menu = Some((3, PaneMenu::Fit));
+        r.stars_open = Some(3);
+        r.vol_open = Some(3);
+        r.picking_for = Some(3);
+        r.hover_pane = Some(3);
+        r.set_split(1, cx);
+        assert!(
+            [r.pane_menu.map(|m| m.0), r.stars_open, r.vol_open, r.picking_for, r.hover_pane]
+                .iter()
+                .all(Option::is_none)
+        );
+    });
+}
+
+#[gpui::test]
+fn regression_recreated_pane_rejects_old_generation(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.load_current(1, cx);
+        let old = r.panes[1].generation;
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+        r.load_current(1, cx);
+        assert_ne!(old, r.panes[1].generation);
+        assert!(!r.on_video(1, old, crate::video::Msg::Failed, cx));
+        assert!(r.panes[1].error.is_none());
+    });
+}
+
+#[gpui::test]
+fn regression_deleted_photo_does_not_relabel_old_pixels(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        let i = r.lib.entries.iter().position(|e| e.path.ends_with("img_1.jpg")).unwrap();
+        r.play_in_pane(0, i, cx);
+    });
+    assert!(h.wait_frame(0));
+    let (removed, old) = h.read(|r| {
+        (r.lib.path(r.panes[0].current().unwrap()).unwrap().to_path_buf(), r.panes[0].frame.clone().unwrap())
+    });
+    h.update(|r, cx| {
+        r.panes[0].clear_ready();
+        r.panes[0].decoded_long = u32::MAX;
+        remove_from_library(r, &removed, cx);
+    });
+    assert!(
+        h.wait_for(|r| {
+            let p = &r.panes[0];
+            (p.shown == p.current() && p.frame.is_some()).then_some(())
+        })
+        .is_some()
+    );
+    assert!(
+        h.read(|r| r.panes[0].frame.as_ref().unwrap().as_bytes(0) != old.as_bytes(0)),
+        "replacement must have its own pixels"
+    );
+}
+
+#[gpui::test]
+fn regression_late_prefetch_cannot_fill_another_files_slot(cx: &mut TestAppContext) {
+    let dir = TempDir::new("prefetch");
+    let src = dir.0.join("pictures");
+    for (n, v) in [("a.png", 0), ("b.png", 80), ("c.png", 160)] {
+        picture(&src.join(n), 8, 8, v);
+    }
+    let src = src.canonicalize().unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    let (tx, rx) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.test_gates.insert("prefetch", rx);
+        r.play_in_pane(0, 0, cx);
+    });
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| remove_from_library(r, &src.join("b.png"), cx));
+    assert!(h.wait_for(|r| r.panes[0].is_ready(1).then_some(())).is_some());
+    let completed = h.read(|r| r.test_prefetch_completed);
+    tx.close();
+    assert!(h.wait_for(|r| (r.test_prefetch_completed > completed).then_some(())).is_some());
+    h.keys("right");
+    let read = crate::thumb::decode_image(
+        &crate::library::tests::entry(3, src.join("c.png").to_str().unwrap(), crate::media::Kind::Image, 1, 1),
+        1280,
+    )
+    .unwrap();
+    assert!(h.wait_for(|r| (r.panes[0].shown == Some(1)).then_some(())).is_some());
+    let expected = crate::resize::roomy(read.image, read.full, h.read(|r| r.panes[0].decoded_long));
+    assert_eq!(h.read(|r| r.panes[0].frame.as_ref().unwrap().as_bytes(0).unwrap().to_vec()), expected.pixels);
+}
+
+#[gpui::test]
+fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    h.update(|r, cx| {
+        r.screen = Screen::Browse;
+        r.lib.set_index(crate::library::Index::build(
+            &[],
+            vec![crate::library::tests::entry(1, "/missing.webm", crate::media::Kind::Video, 1, 1)],
+        ));
+        r.hover_tile(Some(0), (96, 96), cx);
+        remove_from_library(r, Path::new("/missing.webm"), cx);
+        assert!(r.tile_hovered.is_none());
+    });
+    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
+    h.settle();
+    assert!(h.read(|r| r.tile_play.is_none()));
+}
+
+#[gpui::test]
+fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    let images = h.update(|r, cx| {
+        r.set_split(2, cx);
+        let images: Vec<_> = (0..9).map(|i| ready_color(0, i).image).collect();
+        let p = &mut r.panes[1];
+        p.frame = Some(images[0].clone());
+        p.glass = Some(images[1].clone());
+        p.fade_from = Some((images[2].clone(), Instant::now()));
+        p.detail = Some((images[3].clone(), [0.0; 4]));
+        p.preview = Some((0, images[4].clone()));
+        p.motion_frame = Some(images[5].clone());
+        p.strip.push(crate::pane::StripPage {
+            path: PathBuf::new(),
+            long: 8,
+            image: images[6].clone(),
+            glass: ready_color(0, 0).strip,
+            full: (8, 8),
+            animated: false,
+        });
+        p.ready.push(crate::pane::Ready { image: images[7].clone(), ..ready_color(0, 0) });
+        p.book_ready
+            .push(((vec![], false, 1280, false), crate::pane::Ready { image: images[8].clone(), ..ready_color(0, 0) }));
+        p.ready.push(crate::pane::Ready { image: images[0].clone(), ..ready_color(1, 0) });
+        crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+        r.set_split(1, cx);
+        images
+    });
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| {
+        for image in images {
+            assert_eq!(v.iter().filter(|&&id| id == image.id).count(), 1);
+        }
+    });
+}
+
+#[gpui::test]
+fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (tx, rx) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.screen = Screen::Browse;
+        r.test_gates.insert("detail", rx);
+        let p = &mut r.panes[1];
+        prepare_detail(p, 0);
+        p.full_res = Some((
+            0,
+            std::sync::Arc::new(crate::pixels::Bgra { width: 64, height: 64, pixels: vec![20; 64 * 64 * 4] }),
+        ));
+        r.update_detail(1, cx);
+        assert!(r.panes[1].detail_busy);
+        let generation = r.panes[1].generation;
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+        r.screen = Screen::Browse;
+        assert_ne!(r.panes[1].generation, generation);
+        prepare_detail(&mut r.panes[1], 0);
+        r.panes[1].detail_busy = true;
+    });
+    crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+    tx.close();
+    assert!(h.wait_for(|r| r.test_decode_completed.get("detail").copied()).is_some());
+    assert!(h.read(|r| r.panes[1].detail.is_none()), "old crop must not enter the new pane");
+    assert!(h.read(|r| r.panes[1].detail_busy), "old completion must not clear the new request");
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert_eq!(v.len(), 1));
+}
+
+/// A rescan that moves the picture shown in the list leaves its full-size
+/// decode alone, under way or done. An image generator writing files into the
+/// folder had it decoded again each time.
+#[gpui::test]
+fn a_rescan_keeps_the_full_size_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let path = src.join("zoomed.png");
+    image::RgbImage::from_pixel(9000, 100, image::Rgb([9, 90, 200])).save(&path).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    let (tx, rx) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.test_gates.insert("full_res", rx);
+        r.play_in_pane(0, i, cx);
+    });
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.toggle_actual_size(0, cx));
+    assert_eq!(h.read(|r| r.panes[0].full_res_loading), Some(i));
+    let before_it = |h: &mut Harness, name: &str| {
+        picture(&src.join(name), 8, 8, 1);
+        h.update(|r, cx| r.rescan(cx));
+        h.wait_for(|r| r.lib.find(&src.join(name))).unwrap();
+        h.read(|r| r.lib.find(&path).unwrap())
+    };
+    let moved = before_it(&mut h, "a1.png");
+    assert_ne!(moved, i);
+    tx.close();
+    assert!(h.wait_for(|r| r.panes[0].detail.is_some().then_some(())).is_some(), "the decode under way is used");
+    let full = |h: &mut Harness| h.read(|r| r.panes[0].full_res.as_ref().map(|(i, b)| (*i, std::sync::Arc::as_ptr(b))));
+    let (at, pixels) = full(&mut h).unwrap();
+    assert_eq!(at, moved);
+    let moved = before_it(&mut h, "a2.png");
+    assert_eq!(full(&mut h), Some((moved, pixels)), "the one there is kept");
+}
+
+/// The last file of a pane goes while its full-size picture is decoded: the
+/// empty pane does not wait for it for good.
+#[gpui::test]
+fn a_pane_emptied_during_a_full_size_decode_is_done(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let path = src.join("alone/zoomed.png");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    image::RgbImage::from_pixel(9000, 100, image::Rgb([9, 90, 200])).save(&path).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    let (tx, rx) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.set_scope(Scope::Folder(path.parent().unwrap().to_path_buf()), cx);
+        r.test_gates.insert("full_res", rx);
+        r.play_in_pane(1, i, cx);
+        r.panes[1].items = vec![i];
+    });
+    assert!(h.wait_frame(1));
+    h.update(|r, cx| r.toggle_actual_size(1, cx));
+    assert_eq!(h.read(|r| r.panes[1].full_res_loading), Some(i));
+    std::fs::remove_file(&path).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&path).is_none().then_some(())).is_some());
+    tx.close();
+    h.settle();
+    assert_eq!(h.read(|r| r.panes.get(1).and_then(|p| p.full_res_loading)), None);
+}
+
+#[gpui::test]
+fn regression_recreated_pane_rejects_old_full_resolution(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (tx, rx) = async_channel::unbounded();
+    let entry = h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.screen = Screen::Browse;
+        r.test_gates.insert("full_res", rx);
+        let entry = r.lib.entries.iter().position(|e| e.path.ends_with("img_1.jpg")).unwrap();
+        prepare_detail(&mut r.panes[1], entry);
+        r.update_detail(1, cx);
+        assert_eq!(r.panes[1].full_res_loading, Some(entry));
+        let generation = r.panes[1].generation;
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+        r.screen = Screen::Browse;
+        assert_ne!(r.panes[1].generation, generation);
+        prepare_detail(&mut r.panes[1], entry);
+        r.panes[1].full_res_loading = Some(entry);
+        entry
+    });
+    tx.close();
+    assert!(h.wait_for(|r| r.test_decode_completed.get("full_res").copied()).is_some());
+    assert!(h.read(|r| r.panes[1].full_res.is_none()), "old pixels must not enter the new pane");
+    assert_eq!(h.read(|r| r.panes[1].full_res_loading), Some(entry));
+}
+
+/// Shuffled pages of a list opened from the library stay in the order
+/// made for them when the library changes, and shuffle off brings the
+/// list's own order back.
+#[gpui::test]
+fn regression_a_rescan_keeps_a_shuffled_lists_order(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let img = h.wait_for(|r| r.lib.find(&src.join("trip/img_3.jpg")).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(img, cx));
+    assert!(h.read(|r| r.panes[0].listed));
+    let order = h.read(|r| r.panes[0].items.clone());
+    let mut shuffled = order.clone();
+    shuffled.reverse();
+    h.update(|r, _| {
+        let p = &mut r.panes[0];
+        p.shuffle = true;
+        p.unshuffled = Some(p.items.clone());
+        p.items = shuffled.clone();
+    });
+    // Something changes elsewhere in the library.
+    h.update(|r, cx| {
+        r.replace_library(
+            |lib| {
+                let items = lib.entries.to_vec();
+                lib.set_index(crate::library::Index::build(&lib.sources, items));
+            },
+            cx,
+        );
+    });
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), shuffled, "the order made stays");
+    assert!(!h.read(|r| r.panes[0].steps_at_random()), "steps go through it, not at random");
+    assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), Some(order), "shuffle off goes back to the list");
+}
+
+/// The same for a pane that goes through its folder (a file opened from
+/// the file manager): a rescan made its random order again in the
+/// folder's order, the next pages no longer the ones shown before. A file
+/// new to the folder joins at the end, and shuffle off brings it in its
+/// place.
+#[gpui::test]
+fn a_rescan_keeps_a_shuffled_folders_order(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let img = h.wait_for(|r| r.lib.find(&src.join("trip/img_3.jpg")).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(img, cx));
+    let shuffled = h.update(|r, _| {
+        let folder = r.lib.items_for(r.panes[0].source.as_ref().unwrap());
+        let p = &mut r.panes[0];
+        p.items = folder;
+        p.pos = p.items.iter().position(|&k| k == img).unwrap();
+        p.listed = false;
+        p.shuffle = true;
+        p.unshuffled = Some(p.items.clone());
+        p.items.reverse();
+        p.items.iter().filter_map(|&k| r.lib.path(k)).map(Path::to_path_buf).collect::<Vec<_>>()
+    });
+    let added = src.join("trip/img_9.jpg");
+    picture(&added, 20, 20, 9);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&added).filter(|_| !r.indexing)).is_some());
+    h.settle();
+    let names = |h: &mut Harness, items: fn(&crate::pane::Pane) -> Vec<usize>| {
+        h.read(|r| items(&r.panes[0]).iter().filter_map(|&k| r.lib.path(k)).map(Path::to_path_buf).collect::<Vec<_>>())
+    };
+    let now = names(&mut h, |p| p.items.clone());
+    assert_eq!(now[..shuffled.len()], shuffled[..], "the order made stays");
+    assert_eq!(now.last(), Some(&added), "the new file at the end");
+    let list = names(&mut h, |p| p.unshuffled.clone().unwrap_or_default());
+    assert!(list.contains(&added), "shuffle off has the new file: {list:?}");
+}
+
+/// A pane opened from a list of the whole library follows each file to its
+/// new place without searching for it by its path.
+#[gpui::test]
+fn a_rescan_moves_a_long_list_without_searching_for_each_file(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let img = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let at = h.wait_for(|r| r.lib.find(&img).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(at, cx));
+    assert!(h.wait_frame(0));
+    let compared = h.update(|r, cx| {
+        let model = r.lib.entries[at].clone();
+        let mut entries = r.lib.entries.to_vec();
+        entries.extend((0..2000).map(|k| crate::media::Entry {
+            id: 10_000 + k,
+            path: img.with_file_name(format!("z{k:04}.jpg")),
+            ..model.clone()
+        }));
+        entries.sort_by(|a, b| crate::media::natural_cmp(&a.path, &b.path));
+        r.lib.set_index(crate::library::Index::build(&r.lib.sources, entries.clone()));
+        let p = &mut r.panes[0];
+        p.items = (0..entries.len()).rev().collect();
+        p.listed = true;
+        p.pos = p.items.iter().position(|&i| entries[i].path == img).unwrap();
+        // One file at the front goes: every place moves up.
+        let index = crate::library::Index::build(&r.lib.sources, entries[1..].to_vec());
+        crate::media::COMPARES.set(0);
+        r.replace_library(|lib| lib.set_index(index), cx);
+        crate::media::COMPARES.get()
+    });
+    let (shown, order) = h.read(|r| {
+        let p = &r.panes[0];
+        (p.current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf), p.items.is_sorted_by(|a, b| a > b))
+    });
+    assert_eq!(shown, Some(img));
+    assert!(order, "in the order it had");
+    assert!(compared < 500, "{compared} paths compared for 2000 files");
+}
+
+/// Tiles resized around the pointer just as a rescan takes away a file
+/// before them: the tile under the pointer is still the one kept in place.
+#[gpui::test]
+fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.update(|r, cx| {
+        let (y, i) = (0..40)
+            .map(|k| k as f32 * 20.0)
+            .find_map(|y| r.anchor_at(crate::theme::GRID_PAD + 1.0, y).filter(|a| a.0 > 0).map(|a| (y, a.0)))
+            .expect("a second row");
+        let path = r.lib.path(i).unwrap().to_path_buf();
+        r.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
+        let left = r.lib.entries[1..].to_vec();
+        r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, left)), cx);
+        let anchor = r.resize_anchor.expect("a tile to keep in place");
+        assert_eq!((r.lib.path(anchor.0), anchor.2), (Some(path.as_path()), y));
+        // The tile itself gone: the view stays where it was scrolled.
+        r.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
+        let at = r.resize_anchor.unwrap().0;
+        let mut left = r.lib.entries.to_vec();
+        left.remove(at);
+        r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, left)), cx);
+        assert!(r.resize_anchor.is_none() && r.scroll_keep.is_some());
+    });
+}
+
+/// A new file that another rosier on the same library put in the index
+/// first shows here too (#308).
+#[gpui::test]
+fn a_file_another_rosier_found_first_shows(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let before = h.read(|r| r.lib.entries.len());
+    h.update(|r, _| r.hold_rescans = true);
+    let file = h._dir.0.join("Pictures/trip/found_first.jpg");
+    picture(&file, 20, 20, 1);
+    // The other one scans first.
+    let (db, source) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].clone()));
+    let found = crate::db::sync_source(&mut crate::db::open(&db).unwrap(), &source).unwrap();
+    assert_eq!(found.added, 1);
+    h.update(|r, cx| {
+        r.hold_rescans = false;
+        r.rescan(cx);
+    });
+    let shown = h.wait_for(|r| (r.lib.entries.len() == before + 1).then_some(()));
+    assert!(shown.is_some(), "the file the other one found is missing here");
+}
+
+/// Two folders, one of which cannot be saved to the database. The other's
+/// new file shows, with the error, instead of staying in the database alone.
+#[gpui::test]
+fn a_rescan_that_fails_on_one_folder_shows_what_the_others_have(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let second = h._dir.0.join("Second");
+    picture(&second.join("s.png"), 20, 20, 1);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&second), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    let (db, id) = h.read(|r| (r.db_path.clone(), r.lib.sources[1].id));
+    crate::db::open(&db)
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TRIGGER full BEFORE INSERT ON item WHEN new.source_id = {id}
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;"
+        ))
+        .unwrap();
+    let new = src.join("trip/new.jpg");
+    picture(&new, 20, 20, 2);
+    picture(&second.join("t.png"), 20, 20, 3);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&new)).is_some(), "the first folder's new file shows");
+    let note = h.read(|r| r.sync_note.clone()).unwrap_or_default();
+    assert!(note.contains("disk full"), "and the error: {note:?}");
+}
+
+/// A library indexed before the nanoseconds of a file's time were kept. The
+/// first scan reads them, and the list on screen has them too.
+#[gpui::test]
+fn a_rescan_brings_the_nanoseconds_of_an_older_library(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let ns = |r: &Rosier| r.lib.find(&file).map(|i| r.lib.entries[i].mtime_ns);
+    let known = h.wait_for(|r| ns(r).filter(|_| !r.indexing)).unwrap();
+    if known == 0 {
+        return; // a file system that keeps whole seconds
+    }
+    let db = h.read(|r| r.db_path.clone());
+    crate::db::open(&db).unwrap().execute_batch("UPDATE item SET mtime_ns = 0").unwrap();
+    h.update(|r, _| {
+        let old = r.lib.entries.iter().map(|e| crate::media::Entry { mtime_ns: 0, ..e.clone() }).collect();
+        r.lib.set_index(crate::library::Index::build(&r.lib.sources, old));
+    });
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert_eq!(h.read(ns), Some(known));
+}
+
+/// A click on a tile as a rescan takes away a file listed before it opens
+/// the file that was clicked, not the one now at its place in the list.
+#[gpui::test]
+fn a_click_as_a_rescan_lands_opens_the_file_clicked(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let size = h.cx.update(|window, _| window.viewport_size());
+    let at = point(size.width / 2.0, size.height / 3.0);
+    h.cx.simulate_click(at, Modifiers::none());
+    h.settle();
+    let clicked = h.read(|r| r.selected.and_then(|i| r.lib.path(i)).map(Path::to_path_buf)).expect("a tile is there");
+    h.update(|r, cx| r.go_browse(None, cx));
+    let (first, place) = h.read(|r| (r.lib.entries[0].id, r.lib.find(&clicked).unwrap()));
+    assert!(place > 0, "a file is listed before it");
+    click_across_a_rescan(&mut h, at, first);
+    let opened = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(opened, Some(clicked));
+}
+
+/// The same on the filmstrip.
+#[gpui::test]
+fn a_filmstrip_click_as_a_rescan_lands_shows_the_file_clicked(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let ((x0, y0, w, ph), pos, n) = h.read(|r| (r.panes[0].rect, r.panes[0].pos, r.panes[0].items.len()));
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
+    h.settle();
+    let slots = crate::ui_filmstrip::strip_slots(w, n);
+    let (centre, _, _) = crate::ui_filmstrip::strip_window(pos, n, slots, 0.0);
+    let k = pos + 2;
+    let at = point(px(x0 + w / 2.0 + (k as f32 - centre) * 62.0), px(y0 + ph - 108.0));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    h.settle();
+    let (clicked, gone) = h.read(|r| {
+        let items = &r.panes[0].items;
+        (r.lib.entries[items[k]].path.clone(), r.lib.entries[items[0]].id)
+    });
+    assert!(pos > 0, "a file is listed before the one shown");
+    click_across_a_rescan(&mut h, at, gone);
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(clicked));
+}
+
+/// A drive not plugged in at start and plugged in while the library is on
+/// screen is read: its files show without opening anything.
+#[gpui::test]
+fn regression_a_drive_plugged_in_while_browsing_is_read(cx: &mut TestAppContext) {
+    let h = Harness::open(cx, true);
+    let src = h._dir.0.join("Pictures");
+    let away = h._dir.0.join("Unplugged");
+    std::fs::rename(&src, &away).unwrap();
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.entries.is_empty()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    std::fs::rename(&away, &src).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while h.read(|r| r.lib.entries.is_empty()) && Instant::now() < deadline {
+        h.update(|r, cx| {
+            r.ticks = 149;
+            r.tick(cx);
+        });
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(h.read(|r| r.lib.entries.len()), 11, "the drive's files show");
+}
+
+/// A drive taken out of its fixed mount point leaves the empty folder.
+/// rosier does not read it, so the drive's files stay in the library (with
+/// their stars and places) and are not taken for gone, and the folder
+/// shows as missing. Watching afresh, for another source, keeps it so.
+#[gpui::test]
+fn regression_an_empty_mount_point_is_not_read(cx: &mut TestAppContext) {
+    use crate::library::SourceIssue;
+    let mut h = Harness::open(cx, true);
+    let (id, src) = h.read(|r| (r.lib.sources[0].id, r.lib.sources[0].path.clone()));
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.entries.len() == 11).then_some(())).is_some(), "loaded");
+    h.update(|r, _| r.watch.as_ref().expect("the sources are watched").set_away(&src));
+    // Taken out, the drive leaves an empty folder.
+    let moved = src.with_file_name("OnTheDrive");
+    std::fs::rename(&src, &moved).unwrap();
+    std::fs::create_dir_all(&src).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let issue = h.wait_for(|r| r.lib.source_issues.get(&id).copied());
+    assert_eq!(issue, Some(SourceIssue::Missing));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.lib.entries.len()), 11, "the drive's files are not taken for gone");
+    let _ = std::fs::remove_dir_all(&moved);
+}
+
+/// A drive taken out and plugged in again while rosier runs is read and
+/// watched again, and its files show without a restart.
+#[gpui::test]
+fn regression_a_drive_plugged_in_again_is_read(cx: &mut TestAppContext) {
+    use crate::library::SourceIssue;
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_dir() {
+                copy(&e.path(), &to.join(e.file_name()));
+            } else {
+                std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+            }
+        }
+    }
+    let mut h = Harness::open(cx, true);
+    let (id, src) = h.read(|r| (r.lib.sources[0].id, r.lib.sources[0].path.clone()));
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.entries.len() == 11).then_some(())).is_some(), "loaded");
+    let ready = h.read(|r| r.watch.as_ref().map(crate::watch::Watch::ready)).expect("the sources are watched");
+    assert!(ready.recv_blocking().is_err());
+    let away = src.with_file_name("Unplugged");
+    std::fs::rename(&src, &away).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let issue = h.wait_for(|r| r.lib.source_issues.get(&id).copied());
+    assert_eq!(issue, Some(SourceIssue::Missing));
+    // The rescan the watch asks for on the folder going away is done too.
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    // Plugged in again, as the same files in a folder the old watch never saw.
+    copy(&away, &src);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while h.read(|r| r.lib.source_issues.contains_key(&id)) && Instant::now() < deadline {
+        h.update(|r, cx| {
+            r.ticks = 149;
+            r.tick(cx);
+        });
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.source_issues.is_empty()).then_some(())).is_some(), "back");
+    assert_eq!(h.read(|r| r.lib.entries.len()), 11, "the drive's files show");
+    // Watched again, so a new file shows without a rescan asked for.
+    let ready = h.read(|r| r.watch.as_ref().map(crate::watch::Watch::ready)).expect("the sources are watched");
+    assert!(ready.recv_blocking().is_err());
+    picture(&src.join("trip/new.jpg"), 32, 32, 7);
+    assert!(h.wait_for(|r| r.lib.find(&src.join("trip/new.jpg"))).is_some(), "the new file shows");
+}
+
+/// A scan that ends while another is queued (files still being copied in)
+/// shows what it found: a library that keeps changing still updates.
+#[gpui::test]
+fn regression_a_scan_with_another_queued_still_shows_its_files(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    assert!(h.wait_for(|r| (!r.indexing && !r.lib.entries.is_empty()).then_some(())).is_some(), "loaded");
+    picture(&src.join("trip/new.jpg"), 32, 32, 7);
+    h.update(|r, cx| {
+        r.rescan(cx);
+        // A change arrives during the scan; the scan it queues has not
+        // run yet when this one ends.
+        r.rescan(cx);
+        assert!(r.rescan_again);
+        r.hold_rescans = true;
+    });
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert!(h.read(|r| r.lib.find(&src.join("trip/new.jpg")).is_some()), "the new file shows");
+}
