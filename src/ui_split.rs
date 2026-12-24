@@ -451,6 +451,7 @@ impl Rosier {
             self.forget_page_thumbs(cx);
         }
         if strip.is_none() {
+            self.page_thumbs.rest();
             self.let_go_of_strip();
         } else if self.tick_strip(tix) {
             window.request_animation_frame();

@@ -134,14 +134,23 @@ fn a_huge_7z_has_numbers_without_pictures(cx: &mut TestAppContext) {
     };
     let pages: Vec<(String, Vec<u8>)> = (0..6).map(|k| (format!("{k:03}.bmp"), page(k * 30))).collect();
     let single = Layout { spread: false, ..LTR };
-    open_archive(&mut h, "huge.cb7", single, |path| {
+    let huge = |path: &std::path::Path| {
         let mut w = sevenz_rust2::ArchiveWriter::create(path).unwrap();
         let entries = pages.iter().map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n)).collect();
         let readers = pages.iter().map(|(_, d)| sevenz_rust2::SourceReader::new(d.as_slice())).collect();
         w.push_archive_entries(entries, readers).unwrap();
         w.finish().unwrap();
-    });
-    assert!(h.read(|r| crate::book::starts_over(&r.lib.entries[r.panes[0].book.as_ref().unwrap().0].path)));
+    };
+    // The same in a book of two volumes, beside one that reads page by page.
+    let dir = h._dir.0.clone();
+    huge(&dir.join("inner.cb7"));
+    crate::book::tests::zip_of(&dir.join("small.cbz"), &[("1.png", &png(6, 9, 1))]);
+    let read = |n: &str| std::fs::read(dir.join(n)).unwrap();
+    let both = dir.join("both.cbz");
+    crate::book::tests::zip_of(&both, &[("a.cb7", &read("inner.cb7")), ("b.cbz", &read("small.cbz"))]);
+    assert!(crate::book::starts_over(&both, "a.cb7/000.bmp"));
+    assert!(!crate::book::starts_over(&both, "b.cbz/1.png"));
+    open_archive(&mut h, "huge.cb7", single, huge);
     show_bars(&mut h);
     assert!(h.wait_for(|r| (!r.page_thumbs.busy()).then_some(())).is_some());
     let any = h.read(|r| {
