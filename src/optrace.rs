@@ -264,12 +264,12 @@ fn spread_ready(p: &Pane, key: &BookKey) -> bool {
 }
 
 pub fn settled(r: &Rosier) -> bool {
-    // In the player the thumbnails still to come are the filmstrip's. The
-    // picture stepped to does not wait for them, and counted in, steps that
-    // brought a new one into the strip read 65 ms slower than they are.
-    let waits_for = |why| r.screen == Screen::Browse || why != "thumbnails";
+    // Those of the tiles on screen are looked at below. The others are made
+    // ahead, or are the filmstrip's, and nobody waits for them. Counted in,
+    // steps in the player read 65 ms slower than they are, and the wheel over
+    // a long list 140 ms.
     if !r.loaded
-        || r.busy_reason().is_some_and(waits_for)
+        || r.busy_reason().is_some_and(|why| why != "thumbnails")
         // Those `busy_reason` names after the thumbnails.
         || r.loupe_busy()
         || r.panes.iter().any(|p| p.sphere_busy || p.sphere_again)
