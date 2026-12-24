@@ -1587,9 +1587,6 @@ pub(crate) mod tests {
         assert_eq!(lib.shapes.get(&1), Some(&(300, 200)));
     }
 
-    /// Stars, a favorite and a file hidden while the library was being read
-    /// stay when the read arrives: it was taken from the database before
-    /// them, and they went back off on screen until rosier started again.
     /// A database read of `items` with nothing marked.
     fn snapshot(sources: &[Source], items: Vec<Entry>) -> Snapshot {
         Snapshot {
@@ -1768,6 +1765,9 @@ pub(crate) mod tests {
         assert_eq!(lib.rating(0), 3);
     }
 
+    /// Stars, a favorite and a file hidden while the library was being read
+    /// stay when the read arrives: it was taken from the database before
+    /// them, and they went back off on screen until rosier started again.
     #[test]
     fn marks_made_while_the_library_was_read_stay_when_it_arrives() {
         let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];

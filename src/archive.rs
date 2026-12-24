@@ -735,12 +735,12 @@ fn unique(names: impl Iterator<Item = String>) -> Vec<String> {
         .collect()
 }
 
-/// Reads up to `buf.len()` bytes from the start; a file shorter than that
-/// gives what it has.
 /// The last byte at which a PDF's "%PDF" header may start, plus one. The
 /// head read holds three bytes more, for the rest of the header.
 const PDF_HEADER_WITHIN: usize = 1024;
 
+/// Reads up to `buf.len()` bytes from the start; a file shorter than that
+/// gives what it has.
 fn read_head(src: &mut dyn Source, buf: &mut [u8]) -> Result<usize> {
     let mut n = 0;
     while n < buf.len() {

@@ -484,7 +484,6 @@ mod x11 {
     }
 }
 
-/// Asks KWin to keep the PiP window above others and on every desktop.
 /// The KWin script that keeps the window titled `title` above the others,
 /// on every desktop and out of the task bar.
 fn kwin_script(title: &str) -> String {
@@ -499,6 +498,7 @@ fn script_id(reply: &str) -> Option<String> {
     (!id.is_empty()).then_some(id)
 }
 
+/// Asks KWin to keep the PiP window above others and on every desktop.
 fn pin_on_kde() {
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE"));
     if !kde {

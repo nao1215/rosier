@@ -18,14 +18,14 @@ use crate::ui::{DrawnAs, button, glass, glass_sheen, icon, segment, segmented};
 use crate::ui_menus::menu_row;
 use crate::{grid, theme};
 
-/// A folder's colors after its name, as dots: the ones the sidebar shows,
-/// each over the edge of the one before, as Finder draws them.
 /// The search box's width at most.
 pub(crate) const SEARCH_W: f32 = 240.0;
 /// The row the search box takes above the tiles when rosier draws no title
 /// bar, which is its 8 px margin and its 26 px height (`search.rs`).
 const SEARCH_ROW_H: f32 = 34.0;
 
+/// A folder's colors after its name, as dots: the ones the sidebar shows,
+/// each over the edge of the one before, as Finder draws them.
 fn color_dots(colors: &[Color]) -> Div {
     let dots = crate::folder_colors::shown(colors).iter().enumerate().map(|(k, &color)| {
         div().size(px(8.0)).rounded_full().bg(theme::folder_color(color)).when(k > 0, |dot| dot.ml(px(-3.0)))

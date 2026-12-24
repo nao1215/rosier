@@ -583,6 +583,8 @@ impl Rosier {
         }
     }
 
+    /// The pictures pane `ix` shows side by side in book view, and whether
+    /// right to left; None outside book view (and for a video).
     pub(crate) fn book_view(&self, ix: usize) -> Option<(Vec<Entry>, bool)> {
         let p = &self.panes[ix];
         self.book_view_at(ix, if p.book.is_some() { p.page } else { p.pos })
