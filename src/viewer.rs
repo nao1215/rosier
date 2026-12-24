@@ -41,7 +41,7 @@ pub(crate) fn cannot_open(path: &Path) -> PaneError {
 }
 
 /// How long a step by hand shows where it landed.
-const POSITION_NOTE: std::time::Duration = std::time::Duration::from_millis(1500);
+const NOTE_TIME: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// Long side to decode a picture at for pane `p`: its size in pixels.
 pub(crate) fn view_long(p: &Pane) -> u32 {
@@ -262,14 +262,10 @@ impl Rosier {
 
     /// Shows `panes[ix].items[pos]`: decodes an image, or starts a video.
     pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
-        // Moved on from where a step went round: that is no longer news.
+        // A note is of the item it came up over.
         if let Some(p) = self.panes.get_mut(ix) {
             let current = p.current();
-            if let Some(note) = p.note.as_mut()
-                && note.2 != current
-            {
-                note.1 = None;
-            }
+            p.note.take_if(|note| note.2 != current);
         }
         let view = self.synced_view(ix);
         let pane = &mut self.panes[ix];
@@ -1027,20 +1023,21 @@ impl Rosier {
                     && ((delta > 0 && (pos < before || (pos == before && page < before_page)))
                         || (delta < 0 && (pos > before || (pos == before && page > before_page))))
             });
-            let wrap = round.then_some(delta > 0);
-            self.note_position(ix, wrap, cx);
+            if round {
+                self.note(ix, Some(delta > 0), cx);
+            }
             self.note_opened(ix);
         }
     }
 
-    /// Shows over pane `ix` where it is now, for a moment (see
-    /// `position_note`).
-    pub(crate) fn note_position(&mut self, ix: usize, wrapped_to_first: Option<bool>, cx: &mut Context<Self>) {
+    /// Shows a note over pane `ix` for a moment: that it went round, or what
+    /// `note_key` puts there (see `note_over`).
+    pub(crate) fn note(&mut self, ix: usize, wrapped_to_first: Option<bool>, cx: &mut Context<Self>) {
         let at = Instant::now();
         let item = self.panes[ix].current();
         self.panes[ix].note = Some((at, wrapped_to_first, item));
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(POSITION_NOTE).await;
+            cx.background_executor().timer(NOTE_TIME).await;
             let _ = this.update(cx, |this, cx| {
                 // Found by its note: the pane may have moved (see `set_split`).
                 if let Some(p) = this.panes.iter_mut().find(|p| p.note.is_some_and(|(shown, _, _)| shown == at)) {
@@ -1055,7 +1052,7 @@ impl Rosier {
 
     /// The A-B button of video pane `ix`: a loop over the whole video, its
     /// ends A and B marks on the seek bar to drag in; pressed again, no
-    /// loop. Each press says what it did where the position note goes.
+    /// loop. Each press says what it did in a note.
     pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let Some(video) = &p.video else { return };
@@ -1103,35 +1100,38 @@ impl Rosier {
         self.note_key(ix, text, cx);
     }
 
-    /// Shows over pane `ix`, where the position note goes and for as long,
+    /// Shows over pane `ix`, where a note goes and for as long,
     /// what a key just did: "1.5×", "Volume 60", a subtitle's name.
     pub(crate) fn note_key(&mut self, ix: usize, text: String, cx: &mut Context<Self>) {
-        self.note_position(ix, None, cx);
+        self.note(ix, None, cx);
         let p = &mut self.panes[ix];
         p.key_note = p.note.map(|(at, _, _)| (at, text));
     }
 
-    /// The note over pane `ix` while it shows: what a key just did, or the
-    /// counter and the file name, after "Back to the first" (or "To the
-    /// last") when the step went round.
-    pub(crate) fn position_note(&self, ix: usize) -> Option<String> {
+    /// The note over pane `ix` while it shows: what a key just did, or
+    /// "Back to the first" (or "To the last") when a step went round.
+    pub(crate) fn note_over(&self, ix: usize) -> Option<String> {
         let p = &self.panes[ix];
-        let (at, wrapped_to_first, landed) = p.note?;
+        let (at, wrapped_to_first, _) = p.note?;
         if let Some((key_at, text)) = &p.key_note
             && *key_at == at
         {
             return Some(text.clone());
         }
-        let i = p.current()?;
-        // Moved on since (the filmstrip, a slideshow): it did not go round.
-        let wrapped_to_first = wrapped_to_first.filter(|_| landed == Some(i));
-        let mut parts: Vec<String> = Vec::new();
-        if let Some(first) = wrapped_to_first {
-            parts.push(i18n::t(if first { "pane.wrapped_first" } else { "pane.wrapped_last" }).to_string());
+        wrapped_to_first
+            .map(|first| i18n::t(if first { "pane.wrapped_first" } else { "pane.wrapped_last" }).to_string())
+    }
+
+    /// What the title bar says in the viewer: the name of the file in the
+    /// chosen pane, and its place when there is more than one.
+    pub(crate) fn title(&self) -> Option<(String, Option<String>)> {
+        if self.screen != Screen::Split {
+            return None;
         }
-        parts.push(self.counter(ix));
-        parts.extend(self.lib.path(i).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()));
-        Some(parts.join("  ·  "))
+        let p = self.panes.get(self.focused)?;
+        let name = self.lib.path(p.current()?)?.file_name()?.to_string_lossy().into_owned();
+        let n = p.book.as_ref().map_or(p.items.len(), |(_, pages)| pages.len());
+        Some((name, (n > 1).then(|| self.counter(self.focused))))
     }
 
     fn step_pane(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
@@ -1223,7 +1223,6 @@ impl Rosier {
         p.glide_stopped = false;
         if self.strip_at(ix).is_some() {
             self.scroll_strip(ix, if end { f32::MAX } else { f32::MIN }, cx);
-            self.note_position(ix, None, cx);
             return;
         }
         let p = &self.panes[ix];
@@ -1252,7 +1251,6 @@ impl Rosier {
             }
             self.load_current(ix, cx);
         }
-        self.note_position(ix, None, cx);
         self.note_opened(ix);
     }
 
