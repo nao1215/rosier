@@ -1,0 +1,154 @@
+//! The filmstrip over a book, which shows its pages.
+
+use super::*;
+use crate::book::Layout;
+use crate::ui::drawn_bounds;
+
+/// Opens a book of `n` pages, each a shade of its own, read as `layout`.
+fn open_book(h: &mut Harness, n: u8, layout: Layout) {
+    let pages: Vec<(String, Vec<u8>)> = (0..n).map(|k| (format!("{k:03}.png"), png(60, 90, k * 5))).collect();
+    let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    open_archive(h, "vol.cbz", layout, |path| crate::book::tests::zip_of(path, &files));
+}
+
+fn open_archive(h: &mut Harness, name: &str, layout: Layout, write: impl Fn(&std::path::Path)) {
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    write(&dir.join(name));
+    let path = dir.join(name).canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| {
+        r.lib.layouts.insert(path.clone(), layout);
+        r.play_in_pane(0, i, cx);
+    });
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].layout), Some(layout));
+}
+
+const LTR: Layout = Layout { spread: true, rtl: false, vertical: false, cover: true };
+const RTL: Layout = Layout { rtl: true, ..LTR };
+
+/// Has the pointer rest over the pane, away from the bars, so they show.
+fn show_bars(h: &mut Harness) {
+    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    let top = h.read(|r| r.titlebar_h);
+    h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(top + y0 + ph / 3.0)), None, Modifiers::none());
+    h.settle();
+}
+
+fn middle(h: &mut Harness, page: usize) -> Option<gpui::Point<gpui::Pixels>> {
+    h.settle();
+    drawn_bounds(&format!("strip-page-{page}")).map(|b| b.center())
+}
+
+/// Moves onto the picture of `page` in the strip and clicks it. The strip
+/// draws apart under the pointer, so it goes there twice.
+fn click_page(h: &mut Harness, page: usize) {
+    for _ in 0..3 {
+        let at = middle(h, page).expect("in the strip");
+        h.cx.simulate_mouse_move(at, None, Modifiers::none());
+        h.settle();
+    }
+    let at = middle(h, page).unwrap();
+    h.cx.simulate_click(at, Modifiers::none());
+    assert!(h.wait_frame(0));
+}
+
+#[gpui::test]
+fn a_page_picked_in_the_filmstrip_opens_with_its_pair(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_book(&mut h, 12, LTR);
+    assert!(!h.read(|r| r.page_thumbs.busy()), "none made before the strip shows");
+    show_bars(&mut h);
+    let name = |k: usize| format!("{k:03}.png");
+    let made = |r: &Rosier, k: usize| {
+        let (b, _) = r.panes[0].book.as_ref().unwrap();
+        r.page_thumbs.get(&r.lib.entries[*b], &name(k)).is_some()
+    };
+    assert!(h.wait_for(|r| (0..8).all(|k| made(r, k)).then_some(())).is_some(), "the pages have their pictures");
+    let (left, right) = (middle(&mut h, 2).unwrap(), middle(&mut h, 5).unwrap());
+    assert!(left.x < right.x, "read left to right");
+    // 0 | 1-2 | 3-4 | 5-6: the second page of a pair opens the pair.
+    click_page(&mut h, 6);
+    assert_eq!(h.read(|r| r.panes[0].page), 5);
+    assert_eq!(h.read(|r| r.reel(0).map(|reel| reel.at)), Some(5));
+    assert!(drawn_bounds("strip-number").is_some(), "the page under the pointer says its number");
+    // The library lets the pictures go.
+    h.update(|r, cx| r.go_browse(None, cx));
+    h.settle();
+    assert!(!h.read(|r| made(r, 5)));
+}
+
+#[gpui::test]
+fn a_book_read_right_to_left_has_its_filmstrip_so_too(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_book(&mut h, 12, RTL);
+    show_bars(&mut h);
+    let (first, later) = (middle(&mut h, 0).unwrap(), middle(&mut h, 4).unwrap());
+    assert!(later.x < first.x, "the next pages to the left");
+    click_page(&mut h, 3);
+    assert_eq!(h.read(|r| r.panes[0].page), 3);
+}
+
+/// Scrolled vertically, a book read right to left still has page 1 first.
+#[gpui::test]
+fn a_page_picked_goes_there_in_vertical_scroll(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_book(&mut h, 12, Layout { spread: false, vertical: true, ..RTL });
+    show_bars(&mut h);
+    assert!(middle(&mut h, 0).unwrap().x < middle(&mut h, 4).unwrap().x);
+    click_page(&mut h, 5);
+    assert_eq!(h.read(|r| r.panes[0].page), 5);
+}
+
+/// The strip slides over this book only, and stops at its last page.
+#[gpui::test]
+fn the_filmstrip_of_a_book_stops_at_its_ends(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_book(&mut h, 40, LTR);
+    show_bars(&mut h);
+    let at = middle(&mut h, 7).unwrap();
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    h.settle();
+    h.update(|r, cx| {
+        r.strip_shift = (0, 0, 1000.0);
+        cx.notify();
+    });
+    h.settle();
+    assert!(drawn_bounds("strip-page-39").is_some(), "the last page is in the strip");
+    let held = h.read(|r| r.page_thumbs.shown_count());
+    assert!(held <= 17, "{held} pages held as on screen");
+}
+
+/// Every page of a 7z too large to keep unpacked is unpacked from its start.
+/// The strip leaves such a book's pictures out and still goes to its pages.
+#[gpui::test]
+fn a_huge_7z_has_numbers_without_pictures(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let page = |c: u8| {
+        let mut bmp = std::io::Cursor::new(Vec::new());
+        let shade = image::RgbImage::from_pixel(1000, 1000, image::Rgb([c; 3]));
+        shade.write_to(&mut bmp, image::ImageFormat::Bmp).unwrap();
+        bmp.into_inner()
+    };
+    let pages: Vec<(String, Vec<u8>)> = (0..6).map(|k| (format!("{k:03}.bmp"), page(k * 30))).collect();
+    let single = Layout { spread: false, ..LTR };
+    open_archive(&mut h, "huge.cb7", single, |path| {
+        let mut w = sevenz_rust2::ArchiveWriter::create(path).unwrap();
+        let entries = pages.iter().map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n)).collect();
+        let readers = pages.iter().map(|(_, d)| sevenz_rust2::SourceReader::new(d.as_slice())).collect();
+        w.push_archive_entries(entries, readers).unwrap();
+        w.finish().unwrap();
+    });
+    assert!(h.read(|r| crate::book::starts_over(&r.lib.entries[r.panes[0].book.as_ref().unwrap().0].path)));
+    show_bars(&mut h);
+    assert!(h.wait_for(|r| (!r.page_thumbs.busy()).then_some(())).is_some());
+    let any = h.read(|r| {
+        let (b, pages) = r.panes[0].book.as_ref().unwrap();
+        pages.iter().any(|p| r.page_thumbs.get(&r.lib.entries[*b], p).is_some())
+    });
+    assert!(!any, "none was unpacked for the strip");
+    click_page(&mut h, 4);
+    assert_eq!(h.read(|r| r.panes[0].page), 4);
+}

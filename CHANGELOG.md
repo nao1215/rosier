@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The filmstrip now shows over books too, with their pages (#352). Click a page to go to it, or to the pair it is in when two pages show side by side. The page under the pointer shows its number. A solid 7z that unpacks to more than 512 MB gets blank pages in the strip, because rosier would have to unpack it from the start for each one.
+
+### Changed
+
+- The filmstrip runs right to left in a folder read right to left, and marks both pictures when two show side by side.
+
 ## [0.19.0] - 2026-12-24
 
 ### Added

@@ -1,5 +1,6 @@
 //! The filmstrip over a picture: geometry, rendering and pointer-driven scrolling.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{AnyElement, Context, HoverListenerMode, MouseMoveEvent, div, img, prelude::*, px};
@@ -135,12 +136,63 @@ pub(crate) fn strip_reach(d: f32) -> f32 {
     x + (d - whole).max(0.0) * (STRIP_SIDE + STRIP_GAP)
 }
 
+/// What a pane's filmstrip shows: the pictures of its folder, or the pages of
+/// its book. Places in it are counted from its left end, where a book read
+/// right to left has its last page.
+pub(crate) struct Reel {
+    /// How many there are.
+    pub(crate) n: usize,
+    /// Where the picture on screen is, the first read of two.
+    pub(crate) at: usize,
+    /// Those on screen: one, or the two of a spread.
+    on_screen: Vec<usize>,
+    rtl: bool,
+    /// The book and its pages, for a book.
+    book: Option<(usize, Arc<Vec<String>>)>,
+}
+
+impl Reel {
+    /// The picture or page at place `k`, and back: the place of a picture.
+    pub(crate) fn flip(&self, k: usize) -> usize {
+        if self.rtl { self.n - 1 - k } else { k }
+    }
+}
+
+/// How large a page `iw` x `ih` is in a place `side` wide: whole, as pages
+/// of a book are told apart by their panels.
+fn whole_in(side: f32, (iw, ih): (f32, f32)) -> (f32, f32) {
+    let scale = side / iw.max(ih).max(1.0);
+    (iw * scale, ih * scale)
+}
+
+/// The shape of a page whose picture is not there yet.
+const PAGE_GUESS: (f32, f32) = (1.0, crate::strip::GUESS);
+
 impl Rosier {
+    /// What pane `ix`'s filmstrip shows. None: it has none, for a video, a
+    /// book still opening or a single picture.
+    pub(crate) fn reel(&self, ix: usize) -> Option<Reel> {
+        let p = self.panes.get(ix)?;
+        if p.video.is_some() {
+            return None;
+        }
+        let (n, at) = p.book.as_ref().map_or((p.items.len(), p.pos), |(_, pages)| (pages.len(), p.page));
+        if n < 2 || at >= n {
+            return None;
+        }
+        let paired = p.layout.filter(|_| p.book.is_some() || !p.steps_at_random());
+        let mut reel = Reel { n, at, on_screen: Vec::new(), rtl: self.reads_rtl(ix), book: p.book.clone() };
+        let on_screen = paired.map_or_else(|| vec![at], |l| l.shown_pages(at, n, &self.alone(ix)));
+        reel.on_screen = on_screen.into_iter().map(|k| reel.flip(k)).collect();
+        reel.at = reel.flip(at);
+        Some(reel)
+    }
+
     /// The filmstrip's scroll for pane `ix`, in pictures: kept while its
     /// picture stays.
     pub(crate) fn strip_shift(&self, ix: usize) -> f32 {
         let (pane, pos, shift) = self.strip_shift;
-        if pane == ix && self.panes.get(ix).is_some_and(|p| p.pos == pos) { shift } else { 0.0 }
+        if pane == ix && self.reel(ix).is_some_and(|r| r.at == pos) { shift } else { 0.0 }
     }
 
     /// The pointer rests on an end of the filmstrip (`edge` -1 or 1), or on
@@ -157,18 +209,18 @@ impl Rosier {
     /// it rests, up to the ends of the folder. True while it is moving.
     pub(crate) fn tick_strip(&mut self, ix: usize) -> bool {
         let (edge, since, last) = self.strip_edge;
-        let Some(p) = self.panes.get(ix) else { return false };
         if edge == 0 || self.strip_x.is_none() {
             return false;
         }
+        let Some(reel) = self.reel(ix) else { return false };
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f32().min(0.1);
         let held = now.duration_since(since).as_secs_f32();
         let speed = crate::ui_recent::slide_speed(held);
         // Kept where the strip can show it, so going back moves at once.
         let shift = self.strip_shift(ix) + edge as f32 * speed * dt;
-        let (centre, _, _) = strip_window(p.pos, p.items.len(), self.strip_slots, shift);
-        self.strip_shift = (ix, p.pos, centre - p.pos as f32);
+        let (centre, _, _) = strip_window(reel.at, reel.n, self.strip_slots, shift);
+        self.strip_shift = (ix, reel.at, centre - reel.at as f32);
         self.strip_edge.2 = now;
         true
     }
@@ -180,36 +232,26 @@ impl Rosier {
         self.strip_edge.0 = 0;
     }
 
-    /// The filmstrip of pane `ix` over its pictures, just above the player
-    /// bar in an area `w` wide starting at window x `origin_x`: the pictures around the current one, the one
-    /// under the pointer two steps bigger and its neighbours one. Resting on
-    /// either end slides it that way (see tick_strip).
+    /// The filmstrip of pane `ix`, just above the player bar in an area `w`
+    /// wide starting at window x `origin_x`: the pictures around the current
+    /// one, or the pages of a book, the one under the pointer two steps
+    /// bigger and its neighbours one. Resting on either end slides it that
+    /// way (see tick_strip).
     pub(crate) fn filmstrip(&mut self, ix: usize, w: f32, origin_x: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pane = self.panes.get(ix)?;
-        if pane.video.is_some() || pane.items.len() < 2 || pane.book.is_some() {
-            return None;
-        }
+        let reel = self.reel(ix)?;
         // Not in a small pane: it would cover most of the picture.
         if pane.rect.2 < STRIP_MIN_W || pane.rect.3 < STRIP_MIN_H {
             return None;
         }
         let pitch = STRIP_SIDE + STRIP_GAP;
-        let n = pane.items.len();
+        let n = reel.n;
         let slots = strip_slots(w, n);
-        let (centre, first, last) = strip_window(pane.pos, n, slots, self.strip_shift(ix));
-        self.strip_slots = slots;
-        let shown: Vec<(usize, usize)> = (first..=last).map(|k| (k, pane.items[k])).collect();
-        let cur = pane.pos;
-        let visible = self.bar_visible(ix);
+        let (centre, first, last) = strip_window(reel.at, n, slots, self.strip_shift(ix));
+        let density = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
         let blur = pane.glass.clone();
-        // The strip is what shows thumbnails now: only its own are kept from
-        // eviction and asked for (the grid starts its frames the same way).
-        // Without it, every thumbnail slid past stayed "on screen" for good.
-        self.thumbs.begin_frame();
-        for &(_, i) in &shown {
-            self.thumbs.saw(i);
-        }
-        self.flush_wanted();
+        self.strip_slots = slots;
+        let visible = self.bar_visible(ix);
 
         let glass_w = slots as f32 * pitch - STRIP_GAP + 20.0;
         let glass_left = (w - glass_w) / 2.0;
@@ -231,24 +273,38 @@ impl Rosier {
         let size = |k: usize| lens.map_or(STRIP_SIDE, |l| l.size(rest(k)));
         let centre_x = |k: usize| lens.map_or(rest(k), |l| l.centre(rest(k)));
         // Farthest first, so the ones nearer the pointer overlap them.
-        let mut order: Vec<(usize, usize)> = shown.clone();
-        order.sort_by(|a, b| dist(b.0).total_cmp(&dist(a.0)));
+        let mut order: Vec<usize> = (first..=last).collect();
+        order.sort_by(|&a, &b| dist(b).total_cmp(&dist(a)));
+        // The page under the pointer says its number.
+        let pointed = lens.and(order.last().copied());
+        if let Some((b, pages)) = &reel.book {
+            // Only once the strip is seen: reading on needs none of them.
+            if visible {
+                let book = self.lib.entries[*b].clone();
+                let near = |k: usize| if lens.is_some() { dist(k) } else { reel.at.abs_diff(k) as f32 };
+                let mut nearest = order.clone();
+                nearest.sort_by(|&a, &b| near(a).total_cmp(&near(b)));
+                let names: Vec<&str> = nearest.iter().map(|&k| pages[reel.flip(k)].as_str()).collect();
+                self.want_page_thumbs(&book, &names, (STRIP_STEPS[0] * density).ceil() as u32, cx);
+            }
+        } else {
+            // The strip is what shows thumbnails now: only its own are kept
+            // from eviction and asked for (the grid starts its frames the same
+            // way). Without it, every thumbnail slid past stayed "on screen"
+            // for good.
+            self.thumbs.begin_frame();
+            for k in first..=last {
+                self.thumbs.saw(self.panes[ix].items[reel.flip(k)]);
+            }
+            self.flush_wanted();
+        }
         let items: Vec<_> = order
             .iter()
-            .map(|&(k, i)| {
+            .map(|&k| {
                 let side = size(k);
-                // By file, as on the grid's tiles: a rescan can land between
-                // the drawing and the click.
-                let file: std::rc::Rc<std::path::Path> = self.lib.entries[i].path.as_path().into();
                 let x = centre_x(k) - side / 2.0;
-                let thumb = self.thumbs.get(i).map(|image| {
-                    let sz = image.size(0);
-                    let (iw, ih) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
-                    let fill = side + 4.0;
-                    let scale = (fill / iw).max(fill / ih);
-                    img(image.clone()).w(px(iw * scale)).h(px(ih * scale)).flex_none()
-                });
-                div()
+                let on_screen = reel.on_screen.contains(&k);
+                let place = div()
                     .id(("strip", k))
                     .absolute()
                     .left(px(x))
@@ -257,12 +313,76 @@ impl Rosier {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .cursor_pointer()
+                    .when(!on_screen, |d| d.opacity(0.85));
+                let k = reel.flip(k);
+                if let Some((b, pages)) = &reel.book {
+                    let image = self.page_thumbs.get(&self.lib.entries[*b], &pages[k]);
+                    let shape = image.map_or(PAGE_GUESS, |image| {
+                        let sz = image.size(0);
+                        (i32::from(sz.width) as f32, i32::from(sz.height) as f32)
+                    });
+                    let (pw, ph) = whole_in(side, shape);
+                    let number = self.panes[ix].orig_page(k) + 1;
+                    let pages = pages.clone();
+                    return place
+                        .items_end()
+                        .child(
+                            div()
+                                .drawn_as(|| format!("strip-page-{k}"))
+                                .relative()
+                                .w(px(pw))
+                                .h(px(ph))
+                                .overflow_hidden()
+                                .rounded(px(theme::RADIUS / 2.0))
+                                .bg(gpui::rgba(0xffffff18))
+                                .children(image.map(|image| img(image.clone()).size_full()))
+                                .when(on_screen, |d| {
+                                    let edge = div().absolute().inset_0().rounded(px(theme::RADIUS / 2.0));
+                                    d.child(edge.border_2().border_color(theme::accent()))
+                                }),
+                        )
+                        .when(pointed == Some(reel.flip(k)), |d| {
+                            d.child(
+                                div()
+                                    .drawn_as(|| "strip-number".into())
+                                    .absolute()
+                                    .bottom(px(6.0))
+                                    .px(px(6.0))
+                                    .py(px(1.0))
+                                    .rounded(px(theme::RADIUS / 2.0))
+                                    .bg(gpui::rgba(0x000000b8))
+                                    .text_size(px(12.0))
+                                    .text_color(gpui::white())
+                                    .child(number.to_string()),
+                            )
+                        })
+                        .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
+                            // Another book may have opened between the drawing
+                            // and the click.
+                            let Some(reel) = this.reel(ix) else { return };
+                            let same = reel.book.as_ref().is_some_and(|(_, now)| Arc::ptr_eq(now, &pages));
+                            if same && !reel.on_screen.contains(&reel.flip(k)) {
+                                this.go_to_page(ix, k, cx);
+                            }
+                        }));
+                }
+                let i = self.panes[ix].items[k];
+                // By file, as on the grid's tiles: a rescan can land between
+                // the drawing and the click.
+                let file: std::rc::Rc<std::path::Path> = self.lib.entries[i].path.as_path().into();
+                let thumb = self.thumbs.get(i).map(|image| {
+                    let sz = image.size(0);
+                    let (iw, ih) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
+                    let fill = side + 4.0;
+                    let scale = (fill / iw).max(fill / ih);
+                    img(image.clone()).w(px(iw * scale)).h(px(ih * scale)).flex_none()
+                });
+                place
                     .overflow_hidden()
                     .rounded(px(theme::RADIUS))
                     .bg(gpui::rgba(0xffffff18))
-                    .cursor_pointer()
-                    .when(k == cur, |d| d.border_2().border_color(theme::accent()))
-                    .when(k != cur, |d| d.opacity(0.85))
+                    .when(on_screen, |d| d.border_2().border_color(theme::accent()))
                     .children(thumb)
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
                         let Some(i) = this.lib.find(&file) else { return };
