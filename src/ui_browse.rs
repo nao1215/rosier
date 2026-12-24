@@ -934,8 +934,7 @@ impl Rosier {
                 title = title.child(icon(Icon::Chevron, 12.0, theme::text_faint()));
             }
             title = title.child(
-                div()
-                    .id(("crumb", k))
+                crate::ui::identified(("crumb", k))
                     .truncate()
                     .when(k == last, |d| d.text_color(theme::text()))
                     .when(k != last, |d| d.text_color(theme::text_faint()))
@@ -1429,6 +1428,7 @@ impl Rosier {
         let is_hidden = self.lib.is_hidden(i);
         let hide = div()
             .id(("tile-hide", i))
+            .floats_as(|| format!("tile-hide-{i}"))
             .absolute()
             .top_2()
             .right(px(36.0))
