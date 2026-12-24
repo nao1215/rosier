@@ -6997,7 +6997,7 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     assert!(h.wait_frame(0));
     h.keys("space");
     // Paused, to a part of its 30 seconds.
-    let mut go = |h: &mut Harness, part: f64| {
+    let go = |h: &mut Harness, part: f64| {
         for _ in 0..200 {
             h.update(|r, _| r.seek_pane(0, part));
             std::thread::sleep(Duration::from_millis(20));
