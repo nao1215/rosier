@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The name of the picture, video or book and its place, such as "12 / 350", show in the title bar. They came up over the picture with every step. The task bar shows them too, except in private mode, where the window stays "Rosier". Full screen has no title bar, so press I for the name there. A step past either end still says "Back to the first" or "To the last" over the picture.
 - Going back through pictures or the pages of a book is as quick as going on, from the second step (#315). rosier now decodes the next one ahead in the direction you last went. It used to decode only the one after.
 - Dates taken and thumbnails of TIFF and camera RAW files read much less of each file (#310). The date takes at most a few hundred KB. A thumbnail takes about a tenth of a CR2, NEF, NRW, ARW, RW2, RAF, PEF or SRW file. CR3, ORF and most DNG files are still read whole for it.
 - TIFF files open faster, as rosier unpacks their strips on every core. A 45 MP one with LZW compression opens in 0.3 s, down from 2.0 s. Making its thumbnail no longer holds the whole picture in memory, so more are made at once, and a screen of them takes 5 s, down from 17 s.
