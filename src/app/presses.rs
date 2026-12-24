@@ -1,4 +1,4 @@
-//! The second press of a double click, when the first changed the screen.
+//! Presses and drops that gpui gives to the wrong element, or to none.
 
 use gpui::Context;
 
@@ -63,6 +63,32 @@ impl Rosier {
                     });
                     if dropped.unwrap_or(false) {
                         app.stop_propagation();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+    }
+
+    /// Listens over the whole window for files dragged in from outside after
+    /// a key. gpui takes the pointer to be over nothing from a key until the
+    /// mouse moves, and does not count such a drag as moving it, so the files
+    /// dropped were lost. The move is sent again as the mouse's.
+    pub(super) fn files_after_a_key(&self) -> impl gpui::IntoElement + use<> {
+        use gpui::Styled as _;
+        gpui::canvas(
+            |_, _, _| {},
+            |_, _, window, _| {
+                window.on_mouse_event(|ev: &gpui::MouseMoveEvent, phase, window, app| {
+                    if phase == gpui::DispatchPhase::Capture
+                        && app.has_active_drag()
+                        && window.last_input_was_keyboard()
+                    {
+                        let ev = ev.clone();
+                        window.defer(app, move |window, app| {
+                            window.dispatch_event(gpui::PlatformInput::MouseMove(ev), app);
+                        });
                     }
                 });
             },

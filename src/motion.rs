@@ -223,7 +223,11 @@ pub fn playable(path: &Path, clip: &Clip, keep: bool) -> Option<PathBuf> {
                 let mut f = std::fs::File::open(path).ok()?;
                 f.seek(SeekFrom::Start(*start)).ok()?;
                 let mut data = Vec::with_capacity(*len as usize);
-                f.take(*len).read_to_end(&mut data).ok()?;
+                // Cut short while the file is still being copied: the part
+                // would be played from the cache from then on.
+                if f.take(*len).read_to_end(&mut data).ok()? as u64 != *len {
+                    return None;
+                }
                 crate::files::write_whole(&out, &data, false).ok()?;
             }
             Some(out)

@@ -1829,6 +1829,7 @@ impl Render for Rosier {
             }))
             // First, so it hears a press before what the press closes.
             .child(self.second_press(cx))
+            .child(self.files_after_a_key())
             .child(self.side_buttons(cx))
             .child(self.loupe_follower(cx))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
