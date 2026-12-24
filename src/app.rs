@@ -1072,10 +1072,11 @@ impl Rosier {
     }
 
     /// The folders `add` are added for good: outside private mode, or picked
-    /// with "Add folder". One that a private drop added is the library's now.
+    /// with "Add folder". One that a private drop added is the library's now,
+    /// and so is one inside them.
     fn keep_sources(&mut self, add: &[PathBuf]) {
         let add: Vec<PathBuf> = add.iter().map(|p| crate::media::canonical_or_original(p)).collect();
-        self.private_sources.retain(|d| !add.contains(d));
+        self.private_sources.retain(|d| !add.iter().any(|a| d.starts_with(a)));
     }
 
     /// Whether the file at `path` is in a folder added in private mode. What

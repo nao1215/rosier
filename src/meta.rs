@@ -97,8 +97,9 @@ impl<B: Bytes> Tiff<B> {
     /// what says about the picture, without the picture.
     pub fn about(&self, exif: Option<(&Self, usize)>) -> Option<Vec<u8>> {
         let exif = exif.filter(|(t, _)| t.le == self.le);
-        let mut main = self.small_values(self.u32(4)? as usize);
-        let sub = exif.map(|(t, ifd)| t.small_values(ifd));
+        let mut left = 4 << 20;
+        let mut main = self.small_values(self.u32(4)? as usize, &mut left);
+        let sub = exif.map(|(t, ifd)| t.small_values(ifd, &mut left));
         if sub.is_some() {
             main.push((EXIF_IFD, 4, 1, vec![0; 4]));
         }
@@ -133,19 +134,22 @@ impl<B: Bytes> Tiff<B> {
     }
 
     /// The values of the IFD at `ifd`, without the long ones, a camera's own
-    /// notes and what points elsewhere in the file.
-    fn small_values(&self, ifd: usize) -> Vec<Value> {
+    /// notes and what points elsewhere in the file. All of them together
+    /// take no more than `left` bytes, which goes down by what they took, as
+    /// thousands of entries can point at the same megabyte.
+    fn small_values(&self, ifd: usize, left: &mut usize) -> Vec<Value> {
         const LONGEST: usize = 1 << 20;
         const MAKER_NOTE: u16 = 0x927C;
         let value = |e: usize| {
             let (tag, kind, count) = (self.u16(e)?, self.u16(e + 2)?, self.u32(e + 4)?);
             let size = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8].get(kind as usize).copied()?;
-            let len = (count as usize).checked_mul(size).filter(|n| (1..=LONGEST).contains(n))?;
+            let len = (count as usize).checked_mul(size).filter(|n| (1..=LONGEST.min(*left)).contains(n))?;
             if matches!(tag, MAKER_NOTE | EXIF_IFD | GPS_IFD | SUB_IFDS | INTEROP_IFD) {
                 return None;
             }
             let at = if len <= 4 { e + 8 } else { self.u32(e + 8)? as usize };
             let bytes = (0..len).map(|k| Some(self.t.at::<1>(at.checked_add(k)?)?[0])).collect::<Option<_>>()?;
+            *left -= len;
             Some((tag, kind, count, bytes))
         };
         self.entries(ifd).filter_map(value).collect()
@@ -161,6 +165,18 @@ mod tests {
         out.extend_from_slice(&((body.len() + 2) as u16).to_be_bytes());
         out.extend_from_slice(body);
         out
+    }
+
+    /// A small file whose thousands of entries all point at the same megabyte
+    /// is not copied for each of them.
+    #[test]
+    fn many_values_in_one_place_are_not_copied_without_end() {
+        let place = vec![7; 1 << 20];
+        let ifd: Vec<_> = (0..1000).map(|k| (0xC000 + k as u16, 7, 1 << 20, u32::MAX)).collect();
+        let data = crate::formats::tests::tiff(&ifd, &[], &[place]);
+        let tiff = Tiff::new(&data[..]).unwrap();
+        let about = tiff.about(None).unwrap();
+        assert!((1 << 20..5 << 20).contains(&about.len()), "{}", about.len());
     }
 
     #[test]
