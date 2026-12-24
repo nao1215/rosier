@@ -799,7 +799,7 @@ impl Rosier {
                             // The pane may have moved (1 pane kept from a split): found by generation.
                             let Some(ix) = this.pane_of(generation) else { return };
                             // A rescan may have moved the file in the list.
-                            let Some(entry) = this.lib.unchanged(&read_from) else { return };
+                            let Some(entry) = this.lib.same_file(&read_from) else { return };
                             let p = &mut this.panes[ix];
                             if p.full_res_loading == Some(entry) {
                                 p.full_res_loading = None;

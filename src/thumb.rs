@@ -450,33 +450,33 @@ impl DecodeFor {
     }
 }
 
-/// The TIFF file `e`, when its rows can be read from the disk as they are
-/// shrunk, so its thumbnail does not hold the file.
-pub(crate) fn tiff_rows(e: &Entry) -> Option<crate::tiffrows::Rows<std::io::BufReader<fs::File>>> {
+/// The TIFF file `e`, when its thumbnail of `side` can be shrunk as its rows
+/// are read from the disk, so it does not hold the file.
+pub(crate) fn tiff_rows(e: &Entry, side: u32) -> Option<crate::tiffrows::Rows<std::io::BufReader<fs::File>>> {
     if !is_tiff(&e.path) {
         return None;
     }
-    crate::tiffrows::Rows::open(std::io::BufReader::new(fs::File::open(&e.path).ok()?))
+    let rows = crate::tiffrows::Rows::open(std::io::BufReader::new(fs::File::open(&e.path).ok()?))?;
+    rows.shrinks(px(side)).then_some(rows)
 }
 
 fn is_tiff(path: &Path) -> bool {
     crate::media::ext_lower(path).is_some_and(|ext| ext == "tif" || ext == "tiff")
 }
 
-/// The thumbnail of `rows`, upright. None when it cannot be made this way
-/// (too small to shrink, or broken), and the whole decode says why.
+/// The thumbnail of `rows`, upright, which can be shrunk to `side`.
 fn shrunk_tiff<R: std::io::BufRead + std::io::Seek>(
     mut rows: crate::tiffrows::Rows<R>,
     side: u32,
     purpose: &DecodeFor,
-) -> Option<Decoded> {
+) -> Result<Decoded> {
     let _slot = purpose.enter(rows.held());
-    let (mut b, full) = rows.shrunk(side)?.ok()?;
+    let (mut b, full) = rows.shrunk(side).ok_or_else(|| anyhow::anyhow!("too small to shrink"))??;
     if let Some(icc) = rows.profile() {
         crate::icc::to_srgb(&mut b, &icc);
     }
     let o = rows.orientation();
-    purpose.still(orient::apply(b, o), orient::upright_size(full, o)).ok()
+    purpose.still(orient::apply(b, o), orient::upright_size(full, o))
 }
 
 fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
@@ -497,10 +497,11 @@ fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
         });
     }
     if let DecodeFor::Square(side) = purpose
-        && let Some(rows) = tiff_rows(e)
-        && let Ok(Some(d)) = crate::decoder::guard(&e.path, AssertUnwindSafe(|| Ok(shrunk_tiff(rows, side, &purpose))))
+        && let Some(rows) = tiff_rows(e, side)
     {
-        return Ok(d);
+        // Broken, it is so for the image crate too, which reads the same
+        // strips, and the file whole for it.
+        return crate::decoder::guard(&e.path, AssertUnwindSafe(|| shrunk_tiff(rows, side, &purpose)));
     }
     let picture = crate::book::read_picture_at(&e.path, page)?;
     // A decoder that panics (tiff 0.11.3 asserts on tiled TIFFs with
@@ -553,7 +554,8 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
     if let DecodeFor::Square(side) = purpose
         && is_tiff(&e.path)
         && let Some(rows) = crate::tiffrows::Rows::open(std::io::Cursor::new(data))
-        && let Some(d) = shrunk_tiff(rows, side, &purpose)
+        && rows.shrinks(side)
+        && let Ok(d) = shrunk_tiff(rows, side, &purpose)
     {
         return Ok(d);
     }
@@ -940,6 +942,26 @@ mod tests {
         let mean = diff as f64 / fast.pixels.len() as f64;
         assert!(mean < 1.5, "mean difference {mean:.2}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A TIFF whose thumbnail holds the file is told apart, as it waits for
+    /// room for it: one hardly larger than the thumbnail is read whole.
+    #[test]
+    fn a_tiff_is_read_in_passing_only_when_it_is_shrunk() {
+        use crate::library::tests::entry;
+        let path = std::env::temp_dir().join(format!("rosier-tiffrows-{}.tiff", std::process::id()));
+        std::fs::write(&path, crate::tiffrows::tests::strips::<tiff::encoder::colortype::Gray8>(|v| v as u8, 6))
+            .unwrap();
+        let e = entry(1, path.to_str().unwrap(), crate::media::Kind::Image, 0, 0);
+        assert!(super::tiff_rows(&e, 320).is_none() && super::tiff_rows(&e, 100).is_none());
+        assert!(super::tiff_rows(&e, 60).is_some() && super::tiff_rows(&e, 60 | super::WHOLE).is_some());
+        let before = crate::tiffrows::SHRUNK.with(|n| n.get());
+        // 203x151 lying on its side.
+        let b = super::generate(&e, 60 | super::WHOLE).unwrap();
+        assert!(b.height == 60 && b.width < 60, "{}x{}", b.width, b.height);
+        assert_eq!(crate::tiffrows::SHRUNK.with(|n| n.get()), before + 1);
+        assert!(super::generate(&e, 320).is_ok());
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

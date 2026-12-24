@@ -854,6 +854,12 @@ impl Library {
     /// Where the file `e` is now, for what was read from it meanwhile. None
     /// when it is gone or was written over.
     pub fn unchanged(&self, e: &Entry) -> Option<usize> {
+        self.find(&e.path).filter(|&i| self.entries[i].same_version(e))
+    }
+
+    /// As `unchanged`, also under a name that changed in case only. For what
+    /// was read already: a read under way can fail under the old name.
+    pub fn same_file(&self, e: &Entry) -> Option<usize> {
         self.find(&e.path).or_else(|| self.case_renamed(e)).filter(|&i| self.entries[i].same_version(e))
     }
 
@@ -1646,7 +1652,7 @@ pub(crate) mod tests {
         lib.replace(sources.clone(), Index::build(&sources, now), vec![], vec![]);
         assert_eq!(lib.moved(&old, 0), Some(1));
         assert_eq!(lib.moved(&old, 1), None);
-        assert_eq!((lib.unchanged(&old[0]), lib.unchanged(&old[1])), (Some(1), None));
+        assert_eq!((lib.same_file(&old[0]), lib.same_file(&old[1])), (Some(1), None));
     }
 
     /// Sorting reads each file's date once, and only of what the search

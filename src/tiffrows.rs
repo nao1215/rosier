@@ -82,6 +82,11 @@ impl<R: BufRead + Seek> Rows<R> {
         self.orientation
     }
 
+    /// Whether `shrunk` makes it smaller.
+    pub fn shrinks(&self, min_short: u32) -> bool {
+        factor(self.size.0, self.size.1, min_short).is_some()
+    }
+
     /// What reading holds at once: a row of strips or tiles, and it again as
     /// 8-bit samples.
     pub fn held(&self) -> u64 {

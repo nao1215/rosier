@@ -187,7 +187,8 @@ impl Rosier {
             return;
         }
         // The fit menu shows the key of one of its rows.
-        let of_menu = key == "0" && self.pane_menu.is_some_and(|(_, menu)| menu == crate::app::PaneMenu::Fit);
+        let of_menu =
+            key == "0" && !mods.modified() && self.pane_menu.is_some_and(|(_, menu)| menu == crate::app::PaneMenu::Fit);
         if self.menu_open() && !of_menu {
             return;
         }
