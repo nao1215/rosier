@@ -48,7 +48,7 @@ fn comic_rows(comic: crate::comic_info::ComicInfo) -> Vec<gpui::Div> {
     .into_iter()
     .filter_map(|(label, value, lines)| {
         let line = info_line(t(label).into(), value?);
-        Some(line.when_some(lines, |d, lines| d.line_clamp(lines)))
+        Some(line.when_some(lines, |d, lines| d.line_clamp(lines).text_ellipsis()))
     })
     .collect()
 }
