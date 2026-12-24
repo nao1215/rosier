@@ -381,7 +381,8 @@ pub const TITLEBAR_H: f32 = 36.0;
 /// in the middle.
 const SIDE_W: f32 = 116.0;
 
-/// rosier's title bar: the name, the shortcuts (?), and minimize, maximize
+/// rosier's title bar: `title` (a file's name and place) or rosier's own
+/// name, the shortcuts (?), and minimize, maximize
 /// and close. Drag to
 /// move, double-click to maximize, right-click for the window menu. On
 /// Windows each part also tells the system what it is, so snapping and the
@@ -390,6 +391,7 @@ const SIDE_W: f32 = 116.0;
 pub fn titlebar(
     window: &Window,
     over_backdrop: bool,
+    title: Option<(String, Option<String>)>,
     search: Option<AnyElement>,
     on_help: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
@@ -434,9 +436,16 @@ pub fn titlebar(
                 .overflow_hidden()
                 .flex()
                 .justify_center()
+                .px_2()
                 .text_sm()
                 .text_color(theme::text_dim())
-                .child(div().truncate().child(crate::i18n::t("app.title"))),
+                .map(|d| match title {
+                    // A long name is cut before the place in the list.
+                    Some((name, place)) => d.child(div().min_w_0().truncate().child(name)).children(
+                        place.map(|place| div().flex_none().whitespace_nowrap().child(format!("  —  {place}"))),
+                    ),
+                    None => d.child(div().truncate().child(crate::i18n::t("app.title"))),
+                }),
         )
         // The library's search box, left of the buttons. It gives up width
         // first in a narrow window.

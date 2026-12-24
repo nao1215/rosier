@@ -1805,7 +1805,7 @@ fn ctrl_0_says_it_took_the_stars_off(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.keys("ctrl-2 ctrl-0");
     assert_eq!(h.read(|r| r.lib.rating(i)), 0);
-    assert_eq!(h.read(|r| r.position_note(0)), Some(said));
+    assert_eq!(h.read(|r| r.note_over(0)), Some(said));
 }
 
 /// The picture in picture window takes Space, Left and Right for the
@@ -2987,7 +2987,7 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     h.keys("end");
     h.keys("left");
     assert!(on(&mut h, v2));
-    let note = h.read(|r| r.position_note(0)).unwrap_or_default();
+    let note = h.read(|r| r.note_over(0)).unwrap_or_default();
     assert!(!note.contains("first"), "{note}");
     // A slideshow in order goes on from vol1's end to vol2 too.
     h.update(|r, cx| r.play_in_pane(0, v1, cx));
@@ -3225,17 +3225,17 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
     h.keys("home");
     assert_eq!(h.read(|r| r.panes[0].pos), 0);
     assert_eq!(h.read(|r| r.screen), Screen::Split, "still in the viewer");
-    // Each step by hand says where it landed; past the last, that it went
-    // round to the first.
-    let note = |r: &Rosier| r.position_note(0).unwrap_or_default();
+    // A step says nothing over the picture, as the title bar has the name
+    // and the place; past the last, that it went round to the first.
+    let note = |r: &Rosier| r.note_over(0).unwrap_or_default();
     h.keys("right");
     let name = h.read(|r| r.lib.path(r.panes[0].current().unwrap()).unwrap().file_name().unwrap().to_owned());
-    assert!(h.read(note).contains(&format!("2 / {n}")), "{}", h.read(note));
-    assert!(h.read(note).contains(&*name.to_string_lossy()), "{}", h.read(note));
+    assert_eq!(h.read(note), "");
+    assert_eq!(h.read(|r| r.title()), Some((name.to_string_lossy().into_owned(), Some(format!("2 / {n}")))));
     h.keys("end right");
-    assert!(h.read(note).starts_with("Back to the first"), "{}", h.read(note));
+    assert_eq!(h.read(note), "Back to the first");
     h.keys("left");
-    assert!(h.read(note).starts_with("To the last"), "{}", h.read(note));
+    assert_eq!(h.read(note), "To the last");
     // Moved on another way meanwhile (the filmstrip): it did not go round.
     h.keys("home right");
     h.keys("end right");
@@ -3695,7 +3695,7 @@ fn a_note_goes_after_its_pane_moved_to_the_front(cx: &mut TestAppContext) {
     h.keys("2");
     open_named(&mut h, "img_1.jpg");
     assert_eq!(h.read(|r| r.focused), 1);
-    h.keys("right");
+    h.keys("home left");
     assert!(h.read(|r| r.panes[1].note.is_some()));
     h.keys("1");
     assert!(h.read(|r| r.panes[0].note.is_some()));
@@ -5728,7 +5728,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
     h.keys("enter");
     let dur = h.wait_for(|r| Some(r.panes[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
-    let note = |h: &mut Harness| h.read(|r| r.position_note(0)).unwrap_or_default();
+    let note = |h: &mut Harness| h.read(|r| r.note_over(0)).unwrap_or_default();
     // The whole video, by the longer of mpv's length and the one last
     // noted: a seek to the end, clamped to the latter, is not past B.
     let whole = |r: &Rosier| Some((0.0, r.panes[0].time.1.max(r.panes[0].video.as_ref().unwrap().status().1)));
@@ -6941,8 +6941,8 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     assert!(h.read(|r| !r.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)));
     h.keys("c");
     assert!(h.read(|r| r.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)), "C turns them on");
-    // What a key did shows where the position note goes.
-    let note = |r: &Rosier| r.position_note(0).unwrap_or_default();
+    // What a key did shows in a note.
+    let note = |r: &Rosier| r.note_over(0).unwrap_or_default();
     let sub_name = h.read(|r| {
         r.panes[0].tracks.iter().find(|t| t.kind == TrackKind::Sub && t.selected).map(crate::ui_menus::track_label)
     });
@@ -9650,4 +9650,29 @@ fn colors_that_cannot_be_saved_are_said_so(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.sync_note.as_ref() == Some(&said)).then_some(())).is_some());
     std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(h.read(|r| r.lib.colors_of(&src).to_vec()), [Color::Red]);
+}
+
+/// The title bar names the file in the chosen pane, and so does the window
+/// for the system, but not in private mode.
+#[gpui::test]
+fn the_window_is_named_after_the_file_shown(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let named = |h: &mut Harness| (h.read(|r| r.title().map(|(name, _)| name)), h.read(|r| r.window_name.clone()));
+    assert_eq!(named(&mut h), (None, "Rosier".into()), "the library");
+    open_named(&mut h, "img_0.jpg");
+    h.keys("2");
+    open_named(&mut h, "img_1.jpg");
+    let (title, window) = named(&mut h);
+    assert_eq!(title.as_deref(), Some("img_1.jpg"));
+    assert!(window.starts_with("img_1.jpg — ") && window.ends_with(" — Rosier"), "{window}");
+    h.update(|r, cx| {
+        r.set_focus(0);
+        cx.notify();
+    });
+    h.settle();
+    assert_eq!(named(&mut h).0.as_deref(), Some("img_0.jpg"), "the pane chosen");
+    h.keys("ctrl-shift-n");
+    assert_eq!(named(&mut h), (Some("img_0.jpg".into()), "Rosier".into()), "private");
+    h.keys("escape");
+    assert_eq!(named(&mut h), (None, "Rosier".into()));
 }

@@ -355,7 +355,6 @@ impl Rosier {
         // A slideshow stopped at the end of a column glides on from here.
         p.glide_stopped = false;
         self.load_current(ix, cx);
-        self.note_position(ix, None, cx);
     }
 
     /// Goes to the book's own page `orig` (a bookmark), whichever way its

@@ -48,7 +48,7 @@ scenarios:
       - key: enter
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # The last spread, then on (read right to left): vol2's cover, its
-      # name in the note.
+      # name in the title bar.
       - key: end
       - key: left
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

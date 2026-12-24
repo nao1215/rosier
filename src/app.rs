@@ -413,6 +413,8 @@ pub struct Rosier {
     pub(crate) recent_clicked: Option<Instant>,
     /// What was on screen when a click began (see `second_press`).
     pub(crate) pressed_on: Option<presses::OnScreen>,
+    /// What the system was last told the window is called.
+    pub(crate) window_name: String,
     /// The pane whose star row is open (the pointer is over it).
     pub(crate) stars_open: Option<usize>,
     /// The pane whose volume column is up over its speaker button (the
@@ -655,6 +657,7 @@ impl Rosier {
             recent_menu: None,
             recent_clicked: None,
             pressed_on: None,
+            window_name: String::new(),
             stars_open: None,
             vol_open: None,
             slider_held: None,
@@ -1753,6 +1756,24 @@ impl Drop for Rosier {
     }
 }
 
+impl Rosier {
+    /// Tells the system what the window is called, for the task bar and for
+    /// the title bar some desktops draw: the file shown, but in private mode
+    /// rosier only.
+    fn name_window(&mut self, window: &mut Window) {
+        let app = i18n::t("app.title");
+        let name = match self.title().filter(|_| !self.private) {
+            Some((name, Some(place))) => format!("{name} — {place} — {app}"),
+            Some((name, None)) => format!("{name} — {app}"),
+            None => app.to_string(),
+        };
+        if name != self.window_name {
+            window.set_window_title(&name);
+            self.window_name = name;
+        }
+    }
+}
+
 impl Render for Rosier {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
@@ -1786,6 +1807,7 @@ impl Render for Rosier {
         if self.screen == Screen::Split {
             self.refresh_tones(cx);
         }
+        self.name_window(window);
         let browse = self.screen == Screen::Browse;
         // The language may have changed since the box was made. A dialog
         // over the library keeps the box from taking clicks and text.
@@ -1853,7 +1875,7 @@ impl Render for Rosier {
             .when(browse, |d| d.child(self.browse_backdrop()))
             .children(csd.then(|| {
                 let search = browse.then(|| self.search.clone().into_any_element());
-                ui::titlebar(window, browse, search, cx.listener(|this, _, _, cx| this.toggle_help(cx)))
+                ui::titlebar(window, browse, self.title(), search, cx.listener(|this, _, _, cx| this.toggle_help(cx)))
             }))
             // The overlays cover the body only: the title bar stays usable.
             .child(
