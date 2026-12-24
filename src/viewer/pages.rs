@@ -615,19 +615,28 @@ impl Rosier {
     }
 
     /// Decodes the next view of pane `ix`'s book ahead, so turning the page
-    /// shows it at once.
+    /// shows it at once. Going back that is the one before, and the one after
+    /// as well, for turning round: a view that was left is not kept.
     pub(crate) fn prefetch_spread(&mut self, ix: usize, cx: &mut Context<Self>) {
         #[cfg(feature = "devtools")]
         if crate::optrace::no_prefetch() {
             return;
         }
+        if self.panes[ix].went_back {
+            self.prefetch_view(ix, -1, cx);
+        }
+        self.prefetch_view(ix, 1, cx);
+    }
+
+    /// Decodes the view one step (`delta`) from the one pane `ix` shows.
+    fn prefetch_view(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
         let p = &self.panes[ix];
         let Some(layout) = p.layout else { return };
         let (start, n) = match &p.book {
             Some((_, pages)) => (p.page, pages.len()),
             None => (p.pos, p.items.len()),
         };
-        let Some(next) = layout.step_in(start, 1, n, &self.alone(ix)) else { return };
+        let Some(next) = layout.step_in(start, delta, n, &self.alone(ix)) else { return };
         let Some((pages, rtl)) = self.book_view_at(ix, next) else { return };
         let long = page_long(p, pages.len());
         let crop = self.crop_margins;

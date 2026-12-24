@@ -165,6 +165,8 @@ pub struct Pane {
     shuffle_back: Vec<usize>,
     /// Where Right goes again after going back with Left, the nearest last.
     shuffle_ahead: Vec<usize>,
+    /// The last step went back, so the next one likely does too.
+    pub went_back: bool,
     /// Audio and subtitle tracks of the playing video.
     pub tracks: Vec<crate::mpv::Track>,
     /// Chapter start times of the playing video, in seconds.
@@ -443,6 +445,7 @@ impl Pane {
             upcoming: None,
             shuffle_back: Vec::new(),
             shuffle_ahead: Vec::new(),
+            went_back: false,
             tracks: Vec::new(),
             chapters: Vec::new(),
             seek_hover: None,
@@ -832,6 +835,7 @@ impl Pane {
         self.resumed = false;
         self.upcoming = None;
         self.forget_shuffle_history();
+        self.went_back = false;
         self.auto_step = false;
         self.auto_step_next = false;
         self.glide_stopped = false;
@@ -840,6 +844,20 @@ impl Pane {
     /// Forgets the shuffle's next step (the list changed under it).
     pub fn upcoming_reset(&mut self) {
         self.upcoming = None;
+    }
+
+    /// The position the next step will most likely go to: on in the way of
+    /// the last one. Going back, the one just left is still kept.
+    pub fn peek(&mut self, rng: &mut Rng) -> Option<usize> {
+        if !self.went_back {
+            return self.peek_next(rng);
+        }
+        let (n, pos) = (self.items.len(), self.pos);
+        if self.steps_at_random() {
+            // Past the first shown, the step picks at random: none to decode.
+            return self.shuffle_back.iter().rev().copied().find(|&b| b < n && b != pos);
+        }
+        (n > 0).then(|| (pos + n - 1) % n)
     }
 
     /// The position one step forward will go to.
@@ -1931,6 +1949,9 @@ mod tests {
         assert_ne!(q.pos, 0);
         q.step(1, &mut rng);
         assert_eq!(q.pos, 0);
+        // Going back, what was shown before is decoded ahead.
+        p.went_back = true;
+        assert_eq!(p.peek(&mut rng), Some(seen[4]));
         // Shuffle off, or a new list: the history is forgotten.
         q.step(1, &mut rng);
         q.jump(3);
@@ -2058,6 +2079,11 @@ mod tests {
         let mut rng = Rng(11);
         let mut p = pane(10);
         assert_eq!(p.peek_next(&mut rng), Some(1), "in order without shuffle");
+        assert_eq!(p.peek(&mut rng), Some(1));
+        p.went_back = true;
+        assert_eq!(p.peek(&mut rng), Some(p.items.len() - 1), "round to the last one going back");
+        p.jump(0);
+        assert_eq!(p.peek(&mut rng), Some(1), "forward again after a jump");
         p.shuffle = true;
         let next = p.peek_next(&mut rng).unwrap();
         assert_eq!(p.peek_next(&mut rng), Some(next), "asking again gives the same answer");

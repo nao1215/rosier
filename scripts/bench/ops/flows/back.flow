@@ -1,0 +1,11 @@
+# Going back through pictures and a book opened in the middle, a second
+# between the steps, which is time enough to decode ahead.
+library @LIB@/jpeg12
+launch @LIB@/jpeg12/010.jpg
+op back.jpeg12.first key Left
+repeat 5
+  wait 1000
+  op back.jpeg12.next key Left
+end
+wait 1000
+op back.jpeg12.turn-round key Right

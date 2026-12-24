@@ -2146,6 +2146,8 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
     // Right goes back, and Page Down on whatever the direction.
     h.keys("right");
     assert_eq!(h.read(|r| r.panes[0].page), 1);
+    // Going back, the cover is decoded ahead, and 4-5 for turning round.
+    assert!(h.wait_for(|r| (r.panes[0].book_ready.len() == 2).then_some(())).is_some());
     h.keys("pagedown");
     assert_eq!(h.read(|r| r.panes[0].page), 3);
     h.keys("right");
@@ -3896,6 +3898,27 @@ fn over_the_strip(h: &mut Harness) -> gpui::Point<gpui::Pixels> {
     let (centre, _, _) = crate::ui_filmstrip::strip_window(pos, n, slots, 0.0);
     let top = h.read(|r| r.titlebar_h);
     point(px(x0 + w / 2.0 + ((pos + 2) as f32 - centre) * 62.0), px(top + y0 + ph - 108.0))
+}
+
+/// Going back picture by picture, each is decoded ahead as going on does,
+/// and the one just left is still there for turning round.
+#[gpui::test]
+fn the_picture_before_is_decoded_ahead_when_going_back(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_4.jpg");
+    assert!(h.wait_frame(0));
+    let at = |r: &Rosier, by: isize| r.panes[0].items[(r.panes[0].pos as isize + by) as usize];
+    assert!(h.wait_for(|r| r.panes[0].is_ready(at(r, 1)).then_some(())).is_some(), "opened, the next one");
+    for _ in 0..3 {
+        h.keys("left");
+        assert!(h.wait_frame(0));
+        assert!(h.wait_for(|r| r.panes[0].is_ready(at(r, -1)).then_some(())).is_some());
+        assert!(h.read(|r| r.panes[0].is_ready(at(r, 1))), "the one just left");
+    }
+    let shown = h.read(|r| r.panes[0].ready.len());
+    assert!(shown <= 3, "{shown} kept");
+    h.keys("right");
+    assert!(h.wait_for(|r| r.panes[0].is_ready(at(r, 1)).then_some(())).is_some(), "going on again");
 }
 
 /// The filmstrip faded out takes no click. The second click of a double

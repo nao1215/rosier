@@ -1,0 +1,12 @@
+# Going back through a comic, a second between the steps, then on again.
+library @LIB@/misc
+launch @LIB@/misc/comic.cbz
+key End
+wait 1000
+op back.book.first key Right
+repeat 4
+  wait 1000
+  op back.book.next key Right
+end
+wait 1000
+op back.book.turn-round key Left

@@ -659,15 +659,15 @@ impl Rosier {
         }
     }
 
-    /// Decodes the picture pane `ix` shows next, so stepping forward (by
-    /// key, button or slideshow) shows it at once.
+    /// Decodes the picture pane `ix` shows next, so another step the same way
+    /// (by key, button or slideshow) shows it at once.
     pub(crate) fn prefetch(&mut self, ix: usize, cx: &mut Context<Self>) {
         #[cfg(feature = "devtools")]
         if crate::optrace::no_prefetch() {
             return;
         }
         let pane = &mut self.panes[ix];
-        let Some(next) = pane.peek_next(&mut self.rng).and_then(|p| pane.items.get(p).copied()) else { return };
+        let Some(next) = pane.peek(&mut self.rng).and_then(|p| pane.items.get(p).copied()) else { return };
         let long = view_long(pane);
         let entry = &self.lib.entries[next];
         if Some(next) == pane.current() || pane.is_ready(next) || entry.kind != Kind::Image {
@@ -1127,6 +1127,7 @@ impl Rosier {
         let p = &mut self.panes[ix];
         // Set by the slideshow just before; any other step is the user's.
         p.auto_step = std::mem::take(&mut p.auto_step_next);
+        p.went_back = delta < 0;
         p.glide_stopped = false;
         if p.items.is_empty() {
             return;
