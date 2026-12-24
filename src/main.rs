@@ -13,6 +13,7 @@ mod camera;
 mod cli;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod color_scheme;
+mod comic_info;
 #[cfg(test)]
 mod corrupt_tests;
 mod crop;

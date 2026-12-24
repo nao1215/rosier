@@ -13,6 +13,7 @@ use crate::mpv::TrackKind;
 
 mod aside;
 mod book_strip;
+mod comic_info;
 mod pointer;
 mod presses;
 mod random;

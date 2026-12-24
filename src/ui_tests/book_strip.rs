@@ -8,10 +8,11 @@ use crate::ui::drawn_bounds;
 fn open_book(h: &mut Harness, n: u8, layout: Layout) {
     let pages: Vec<(String, Vec<u8>)> = (0..n).map(|k| (format!("{k:03}.png"), png(60, 90, k * 5))).collect();
     let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
-    open_archive(h, "vol.cbz", layout, |path| crate::book::tests::zip_of(path, &files));
+    open_archive(h, "vol.cbz", Some(layout), |path| crate::book::tests::zip_of(path, &files));
 }
 
-fn open_archive(h: &mut Harness, name: &str, layout: Layout, write: impl Fn(&std::path::Path)) {
+/// Opens the archive `write` makes, in `layout` if one was chosen for it.
+pub(super) fn open_archive(h: &mut Harness, name: &str, layout: Option<Layout>, write: impl Fn(&std::path::Path)) {
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
     write(&dir.join(name));
@@ -19,11 +20,12 @@ fn open_archive(h: &mut Harness, name: &str, layout: Layout, write: impl Fn(&std
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| {
-        r.lib.layouts.insert(path.clone(), layout);
+        r.lib.layouts.extend(layout.map(|l| (path.clone(), l)));
         r.play_in_pane(0, i, cx);
     });
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.panes[0].layout), Some(layout));
+    let read_in = h.wait_for(|r| r.panes[0].book.is_some().then_some(r.panes[0].layout).flatten()).unwrap();
+    assert!(layout.is_none_or(|l| l == read_in));
 }
 
 const LTR: Layout = Layout { spread: true, rtl: false, vertical: false, cover: true };
@@ -150,7 +152,7 @@ fn a_huge_7z_has_numbers_without_pictures(cx: &mut TestAppContext) {
     crate::book::tests::zip_of(&both, &[("a.cb7", &read("inner.cb7")), ("b.cbz", &read("small.cbz"))]);
     assert!(crate::book::starts_over(&both, "a.cb7/000.bmp"));
     assert!(!crate::book::starts_over(&both, "b.cbz/1.png"));
-    open_archive(&mut h, "huge.cb7", single, huge);
+    open_archive(&mut h, "huge.cb7", Some(single), huge);
     show_bars(&mut h);
     assert!(h.wait_for(|r| (!r.page_thumbs.busy()).then_some(())).is_some());
     let any = h.read(|r| {

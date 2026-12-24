@@ -87,7 +87,8 @@ impl Rosier {
         let (b, pages, wide) = (*b, pages.clone(), wide.clone());
         let at = p.orig_page(p.page.min(p.book.as_ref().map_or(0, |(_, v)| v.len().saturating_sub(1))));
         let keep_end = p.page == usize::MAX;
-        let layout = p.layout.or_else(|| self.lib.layouts.get(&self.lib.entries[b].path).copied()).unwrap_or_default();
+        let chosen = p.layout.or_else(|| self.lib.layouts.get(&self.lib.entries[b].path).copied());
+        let layout = chosen.unwrap_or_else(|| crate::book::Layout::of_book(p.says_rtl));
         let p = &mut self.panes[ix];
         if self.split_wide && !layout.vertical && wide.iter().any(|&w| w) {
             let (shown, still_wide, orig) = crate::book::split_wide(&pages, &wide, layout.rtl);
@@ -508,12 +509,14 @@ impl Rosier {
                 p.book = None;
                 p.wide = Arc::default();
                 p.book_orig = None;
+                p.says_rtl = None;
                 p.page_orig = Arc::default();
                 p.layout = None;
                 p.resumed = false;
                 return false;
             }
-            let layout = self.lib.layouts.get(&entry.path).copied().unwrap_or_default();
+            let chosen = self.lib.layouts.get(&entry.path).copied();
+            let layout = chosen.unwrap_or_else(|| crate::book::Layout::of_book(p.says_rtl));
             p.layout = Some(layout);
             let n = p.book.as_ref().map_or(0, |(_, v)| v.len());
             // Entered at its start (not stepped back into from its end):
@@ -541,6 +544,7 @@ impl Rosier {
             p.book = None;
             p.wide = Arc::default();
             p.book_orig = None;
+            p.says_rtl = None;
             p.page_orig = Arc::default();
             p.page = 0;
             p.resumed = false;

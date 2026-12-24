@@ -222,6 +222,33 @@ pub(crate) fn starts_over(path: &Path, name: &str) -> bool {
     from.is_ok_and(|a| lock(&a).is_ok_and(|a| a.starts_over()))
 }
 
+/// What the book at `path` says about itself (see `comic_info`). With the
+/// book's `first` page, as it opens: only if that comes without holding up
+/// the page, which in a large solid 7z it may not.
+pub(crate) fn comic_info(path: &Path, first: Option<&str>) -> Option<crate::comic_info::ComicInfo> {
+    crate::decoder::guard(path, || {
+        let shared = open(path, None)?;
+        let name = {
+            let a = lock(&shared)?;
+            let names = a
+                .names()
+                .into_iter()
+                .filter(|n| n.rsplit('/').next().is_some_and(|f| f.eq_ignore_ascii_case(crate::comic_info::NAME)));
+            // That of the book itself, before one in a folder of it.
+            let Some(name) = names.min_by_key(|n| n.matches('/').count()) else { return Ok(None) };
+            let later = first.and_then(|first| a.opens_with(first)).is_some_and(|soon| !soon.contains(&name));
+            if later || a.starts_over() {
+                return Ok(None);
+            }
+            name
+        };
+        wait_decoded(&shared, &name, true);
+        let data = lock(&shared)?.read(&name, 1 << 20)?;
+        Ok(Some(crate::comic_info::parse(&data)))
+    })
+    .unwrap_or_default()
+}
+
 /// The pages of the book at `path`, in reading order: an EPUB's spine, or
 /// the archive's pictures in natural name order.
 pub fn pages(path: &Path) -> Result<Vec<String>> {
@@ -680,6 +707,13 @@ impl Default for Layout {
 }
 
 impl Layout {
+    /// How a book opens that was never set to another layout: in the
+    /// direction it says it is read (`rtl`), if it does.
+    pub fn of_book(rtl: Option<bool>) -> Self {
+        let usual = Self::default();
+        Layout { rtl: rtl.unwrap_or(usual.rtl), ..usual }
+    }
+
     /// Bit 3 set means no cover: layouts saved before it existed kept the
     /// cover alone, and still do.
     pub fn to_bits(self) -> i64 {
@@ -1762,6 +1796,62 @@ pub(crate) mod tests {
             &out.join("uneven.cbz"),
             &[("第１０頁.png", &last), ("第３頁.png", &fewer), ("第２頁.png", &full), ("第１頁.png", &cover)],
         );
+        // A comic that says what it is and that it is read left to right.
+        let says = "<ComicInfo><Series>Rosier &amp; Friends</Series><Number>3</Number><Title>The Long Way Home</Title>\
+            <Writer>Ann Writer</Writer><Penciller>Pen Drawer</Penciller><Summary>Four friends set out before dawn to \
+            find the way back over the hills, and lose the map on the first day. What follows takes them past the \
+            lake, the old mill and everyone they meant to avoid.</Summary><Manga>No</Manga></ComicInfo>";
+        let own = root.join("comicinfo");
+        std::fs::create_dir_all(&own).unwrap();
+        let (a, b, c) = (pic(0), pic(3), pic(6));
+        zip_of(
+            &own.join("comic.cbz"),
+            &[("p1.jpg", &a), ("p2.jpg", &b), ("p3.jpg", &c), ("ComicInfo.xml", says.as_bytes())],
+        );
+    }
+
+    #[test]
+    fn a_book_says_what_its_comic_info_does() {
+        let d = dir();
+        let titled = |t: &str| format!("<ComicInfo><Title>{t}</Title></ComicInfo>").into_bytes();
+        let (own, inner) = (titled("the book"), titled("a part"));
+        let files: [(&str, &[u8]); 4] =
+            [("a/ComicInfo.xml", &inner), ("__MACOSX/._ComicInfo.xml", b"x"), ("comicinfo.xml", &own), ("p.jpg", b"p")];
+        for (name, write) in [("b.cbz", zip_of as fn(&Path, &[(&str, &[u8])])), ("b.cbr", rar_of), ("b.cb7", sevenz_of)]
+        {
+            let path = d.path().join(name);
+            write(&path, &files);
+            assert_eq!(comic_info(&path, Some("p.jpg")).unwrap().title.as_deref(), Some("the book"), "{name}");
+        }
+        let without = d.path().join("without.cbz");
+        zip_of(&without, &[("p.jpg", b"p")]);
+        assert_eq!(comic_info(&without, None), None);
+        assert_eq!(comic_info(&d.path().join("gone.cbz"), None), None);
+    }
+
+    /// A large solid 7z shows its first page before all of it is unpacked.
+    /// What it says at its end is read once asked for, and never from one
+    /// that would be unpacked from the start for it.
+    #[test]
+    fn a_large_solid_7z_opens_without_its_comic_info() {
+        let d = dir();
+        let made = |name: &str, n: usize, size: usize| {
+            let path = d.path().join(name);
+            let mut files: Vec<(String, Vec<u8>)> =
+                (0..n).map(|k| (format!("{k:02}.jpg"), vec![k as u8; size])).collect();
+            files.push(("ComicInfo.xml".into(), b"<ComicInfo><Title>t</Title></ComicInfo>".to_vec()));
+            let mut w = sevenz_rust2::ArchiveWriter::create(&path).unwrap();
+            let entries = files.iter().map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n)).collect();
+            let readers = files.iter().map(|(_, d)| sevenz_rust2::SourceReader::new(d.as_slice())).collect();
+            w.push_archive_entries(entries, readers).unwrap();
+            w.finish().unwrap();
+            path
+        };
+        // SOLID_SOON is 1 MB in tests, SOLID_MAX 8 MB.
+        let large = made("large.cb7", 20, 100 << 10);
+        assert_eq!(comic_info(&large, Some("00.jpg")), None, "not waited for as it opens");
+        assert!(comic_info(&large, None).is_some(), "read for the panel");
+        assert_eq!(comic_info(&made("huge.cb7", 20, 500 << 10), None), None);
     }
 
     /// A fresh folder for one test, removed when dropped.

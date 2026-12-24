@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The filmstrip now shows over books too, with their pages (#352). Click a page to go to it, or to the pair it is in when two pages show side by side. The page under the pointer shows its number. A solid 7z that unpacks to more than 512 MB gets blank pages in the strip, because rosier would have to unpack it from the start for each one.
+- For a comic with a ComicInfo.xml, the info panel (I) shows its series, number, title, authors and the start of its summary (#351).
+- A comic opens left to right when its ComicInfo.xml says it is not a manga, and right to left when it says `YesAndRightToLeft`. A direction you picked for the comic comes first. Without either, comics open right to left as before. So does a solid 7z that unpacks to more than 64 MB, because finding out would hold up its first page.
 
 ### Changed
 
