@@ -5,7 +5,7 @@
 use super::*;
 use crate::prefs::{FirstBook, FirstView, Settings, TileMotion};
 use crate::ui::drawn_bounds;
-use crate::ui_settings::{Page, STORE_REVIEW_URL, support_rows};
+use crate::ui_settings::{Page, STORE_REVIEW_URL};
 
 /// Clicks the element drawn as `name`.
 fn click(h: &mut Harness, name: &str) {
@@ -425,9 +425,12 @@ fn the_support_page_opens_github_and_the_store(cx: &mut TestAppContext) {
     let bottom = shown[0].as_bytes(0).unwrap().last().copied();
     assert_eq!(bottom, Some(0), "the picture ends in the card");
     assert_eq!(h.cx.opened_url(), None, "nothing opens until asked");
-    for row in support_rows(false) {
-        click(&mut h, row.id);
-        assert_eq!(h.cx.opened_url().as_deref(), Some(row.url));
+    for (row, url) in [
+        ("support-sponsor", "https://github.com/sponsors/nao1215"),
+        ("support-star", "https://github.com/nao1215/rosier"),
+    ] {
+        click(&mut h, row);
+        assert_eq!(h.cx.opened_url().as_deref(), Some(url));
     }
     assert!(!h.read(|r| r.settings_window.as_ref().unwrap().support.from_store));
     assert!(drawn_bounds("support-review").is_none());

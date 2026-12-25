@@ -75,6 +75,12 @@ fn books_take_turns_and_no_more_than_two_flip_at_once(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.tile_play.is_none()), "none is the pointer's");
 }
 
+/// The blue of the pixel in the middle of `image`, which tells the pages apart.
+fn middle(image: &gpui::RenderImage) -> u8 {
+    let bytes = image.as_bytes(0).unwrap();
+    bytes[bytes.len() / 2 + i32::from(image.size(0).width) as usize * 2]
+}
+
 /// With room for all of them none is stopped, and each goes through its pages.
 #[gpui::test]
 fn books_flip_on_while_none_waits(cx: &mut TestAppContext) {
@@ -84,11 +90,7 @@ fn books_flip_on_while_none_waits(cx: &mut TestAppContext) {
     let mut pages = HashSet::new();
     for _ in 0..TURN * 2 {
         ticks(&mut h, 1);
-        pages.insert(h.read(|r| {
-            let image = r.moving_tiles.plays[0].frame.clone().unwrap();
-            let at = image.as_bytes(0).unwrap().len() / 2 + i32::from(image.size(0).width) as usize * 2;
-            image.as_bytes(0).unwrap()[at]
-        }));
+        pages.insert(h.read(|r| middle(r.moving_tiles.plays[0].frame.as_ref().unwrap())));
     }
     assert_eq!(h.read(moving), first);
     assert_eq!(pages.len(), 3, "each of its pages: {pages:?}");
@@ -380,7 +382,7 @@ fn a_solid_book_takes_more_of_the_room(cx: &mut TestAppContext) {
     let mut shown = HashSet::new();
     for _ in 0..TURN - 8 {
         ticks(&mut h, 1);
-        shown.extend(h.read(|r| r.tile_frame(solid).map(|f| f.id)));
+        shown.extend(h.read(|r| r.tile_frame(solid).map(|f| middle(f))));
     }
-    assert!(shown.len() >= 3, "page after page");
+    assert!(shown.len() >= 3, "page after page: {shown:?}");
 }

@@ -628,6 +628,10 @@ impl Rosier {
                     Some(page) => page,
                     None => {
                         let reading = may_read().await;
+                        // Scrolled away while it waited for its turn to read.
+                        if this.update(cx, |this, _| this.play_of(id).is_none()).unwrap_or(true) {
+                            return;
+                        }
                         let page = crate::book::page_entry(&book, &names[picks[k]]);
                         let made = cx.background_executor().spawn(async move { tile_page(&page, w, h) }).await;
                         drop(reading);

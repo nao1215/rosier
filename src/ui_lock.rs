@@ -32,9 +32,9 @@ pub(crate) struct Locked {
     pub(crate) ask: Option<Ask>,
     /// The line about Q shows.
     pub(crate) hint: bool,
-    /// Counts what is to go after a time, so that only the last one's end
-    /// does it.
-    turn: u32,
+    /// Takes the line or the box away after a time. Another in its place, or
+    /// the end of the lock, stops it.
+    timer: Option<gpui::Task<()>>,
 }
 
 pub(crate) struct Ask {
@@ -92,7 +92,7 @@ impl Rosier {
         // Read here and now, about 0.03 s: the picture comes with the lock and
         // not after a dark moment that tells there is one.
         let picture = lock::read_picture(&self.db_path).and_then(to_render_image);
-        self.locked = Some(Locked { picture, ask: None, hint: false, turn: 0 });
+        self.locked = Some(Locked { picture, ask: None, hint: false, timer: None });
         self.keys_back = true;
         cx.notify();
     }
@@ -154,17 +154,10 @@ impl Rosier {
     /// again before.
     fn locked_until(&mut self, time: Duration, cx: &mut Context<Self>) {
         let Some(locked) = &mut self.locked else { return };
-        locked.turn += 1;
-        let turn = locked.turn;
-        cx.spawn(async move |this, cx| {
+        locked.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(time).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.locked.as_ref().is_some_and(|l| l.turn == turn) {
-                    this.stop_asking(cx);
-                }
-            });
-        })
-        .detach();
+            let _ = this.update(cx, |this, cx| this.stop_asking(cx));
+        }));
         cx.notify();
     }
 
