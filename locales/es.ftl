@@ -282,7 +282,6 @@ settings-first-view = Vista de un libro nuevo
 settings-private-about = No guarda historial ({ $ctrl }+Mayús+N)
 
 lock-screen = Pantalla de bloqueo
-lock-plain = Lisa
 lock-picture = Elegir imagen…
 lock-picture-pick = Elegir
 lock-picture-bad = No se puede abrir esta imagen
@@ -292,6 +291,9 @@ lock-now-about = También con la tecla { $key }
 lock-password = Contraseña
 lock-password-about = Los archivos no se bloquean
 lock-change = Cambiar…
+lock-thumbs = Miniaturas
+lock-blur = Desenfocar las miniaturas
+lock-blur-about = Nítidas solo al abrir el archivo
 lock-history = Historial
 lock-set-title = Establecer contraseña
 lock-set = Establecer

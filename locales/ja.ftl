@@ -279,7 +279,6 @@ settings-first-view = 初めて開く本のページ表示
 settings-private-about = 履歴を残しません（{ $ctrl }+Shift+N）
 
 lock-screen = ロック画面
-lock-plain = 無地
 lock-picture = 画像を選ぶ…
 lock-picture-pick = 選ぶ
 lock-picture-bad = この画像は開けません
@@ -289,6 +288,9 @@ lock-now-about = { $key } キーでもロックできます
 lock-password = パスワード
 lock-password-about = ファイルはロックされません
 lock-change = 変更…
+lock-thumbs = サムネイル
+lock-blur = サムネイルをぼかす
+lock-blur-about = 開くまで、はっきり見えません
 lock-history = 履歴
 lock-set-title = パスワードを設定
 lock-set = 設定

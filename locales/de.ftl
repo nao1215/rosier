@@ -282,7 +282,6 @@ settings-first-view = Ansicht neuer Bücher
 settings-private-about = Speichert keinen Verlauf ({ $ctrl }+Umschalt+N)
 
 lock-screen = Sperrbildschirm
-lock-plain = Einfarbig
 lock-picture = Bild wählen…
 lock-picture-pick = Wählen
 lock-picture-bad = Dieses Bild lässt sich nicht öffnen
@@ -292,6 +291,9 @@ lock-now-about = Auch mit der Taste { $key }
 lock-password = Passwort
 lock-password-about = Die Dateien werden nicht gesperrt
 lock-change = Ändern…
+lock-thumbs = Vorschaubilder
+lock-blur = Vorschaubilder unscharf zeigen
+lock-blur-about = Scharf erst, wenn die Datei geöffnet ist
 lock-history = Verlauf
 lock-set-title = Passwort festlegen
 lock-set = Festlegen

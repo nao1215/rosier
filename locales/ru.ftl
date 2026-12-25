@@ -283,7 +283,6 @@ settings-first-view = Вид новой книги
 settings-private-about = История не сохраняется ({ $ctrl }+Shift+N)
 
 lock-screen = Экран блокировки
-lock-plain = Однотонный
 lock-picture = Выбрать картинку…
 lock-picture-pick = Выбрать
 lock-picture-bad = Не удаётся открыть эту картинку
@@ -293,6 +292,9 @@ lock-now-about = Также клавишей { $key }
 lock-password = Пароль
 lock-password-about = Файлы не блокируются
 lock-change = Изменить…
+lock-thumbs = Миниатюры
+lock-blur = Размывать миниатюры
+lock-blur-about = Чётко видно только открытый файл
 lock-history = История
 lock-set-title = Задать пароль
 lock-set = Задать

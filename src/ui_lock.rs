@@ -1,4 +1,4 @@
-//! The lock screen. Q puts a picture (or nothing) over everything and stops
+//! The lock screen. Q puts a picture over everything and stops
 //! what plays. Q again takes it away, or the password when there is one.
 //!
 //! While it is on, nothing else of the window is drawn, so nothing else hears
@@ -47,8 +47,9 @@ pub(crate) struct Ask {
 
 #[cfg(test)]
 impl Locked {
-    pub(crate) fn has_picture(&self) -> bool {
-        self.picture.is_some()
+    /// The size of what covers the window.
+    pub(crate) fn picture_size(&self) -> Option<(i32, i32)> {
+        self.picture.as_ref().map(|p| (p.size(0).width.into(), p.size(0).height.into()))
     }
 }
 
@@ -91,7 +92,7 @@ impl Rosier {
     pub(crate) fn start_locked(&mut self, cx: &mut Context<Self>) {
         // Read here and now, about 0.03 s: the picture comes with the lock and
         // not after a dark moment that tells there is one.
-        let picture = lock::read_picture(&self.db_path).and_then(to_render_image);
+        let picture = lock::screen(&self.db_path, self.settings.background).and_then(to_render_image);
         self.locked = Some(Locked { picture, ask: None, hint: false, timer: None });
         self.keys_back = true;
         cx.notify();
@@ -267,8 +268,6 @@ impl Rosier {
         theme::set_light(false);
         let csd = crate::ui::own_titlebar(window);
         let Some(locked) = &self.locked else { return div().into_any_element() };
-        let [r, g, b] = lock::PLAIN;
-        let plain = gpui::rgb(u32::from_be_bytes([0, r, g, b]));
         let ask = locked.ask.as_ref().map(|ask| {
             div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().child(
                 identified("lock-ask")
@@ -310,7 +309,7 @@ impl Rosier {
             .size_full()
             .flex()
             .flex_col()
-            .bg(plain)
+            .bg(gpui::rgb(0x111113))
             .text_color(theme::text())
             .children(csd.then(|| crate::ui::titlebar_alone(window)))
             .child(

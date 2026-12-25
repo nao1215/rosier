@@ -279,7 +279,6 @@ settings-first-view = 首次開啟的書籍的顯示方式
 settings-private-about = 不保留紀錄（{ $ctrl }+Shift+N）
 
 lock-screen = 鎖定畫面
-lock-plain = 純色
 lock-picture = 選擇圖片…
 lock-picture-pick = 選擇
 lock-picture-bad = 無法開啟這張圖片
@@ -289,6 +288,9 @@ lock-now-about = 也可以按 { $key } 鍵鎖定
 lock-password = 密碼
 lock-password-about = 檔案不會被鎖定
 lock-change = 變更…
+lock-thumbs = 縮圖
+lock-blur = 模糊縮圖
+lock-blur-about = 開啟檔案後才看得清
 lock-history = 歷史記錄
 lock-set-title = 設定密碼
 lock-set = 設定

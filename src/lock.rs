@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use argon2::{Algorithm, Argon2, Params, Version};
 
+use crate::pixels::Bgra;
+use crate::prefs::Background;
+
 /// How long a password may be.
 pub const MIN_LEN: usize = 4;
 pub const MAX_LEN: usize = 64;
@@ -204,19 +207,37 @@ pub fn keep_picture(db_path: &Path, jpeg: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// What the lock screen shows, the picture kept or else `background`.
+pub fn screen(db_path: &Path, background: Background) -> Option<Bgra> {
+    own_picture(db_path).or_else(|| builtin(background))
+}
+
 /// The picture kept, or None without one.
-pub fn read_picture(db_path: &Path) -> Option<crate::pixels::Bgra> {
-    let jpeg = std::fs::read(picture_file(db_path)).ok()?;
-    let picture = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).ok()?.into_rgba8();
-    Some(crate::pixels::Bgra::from_rgba(picture.width(), picture.height(), picture.into_raw()))
+pub fn own_picture(db_path: &Path) -> Option<Bgra> {
+    decoded(&std::fs::read(picture_file(db_path)).ok()?, image::ImageFormat::Jpeg)
+}
+
+/// One of the pictures that come with rosier. They were drawn for it by a
+/// program, with nothing in them from elsewhere.
+pub fn builtin(background: Background) -> Option<Bgra> {
+    let webp: &[u8] = match background {
+        Background::Paper => include_bytes!("../assets/lock/paper.webp"),
+        Background::Crystal => include_bytes!("../assets/lock/crystal.webp"),
+        Background::Dunes => include_bytes!("../assets/lock/dunes.webp"),
+        Background::Mist => include_bytes!("../assets/lock/mist.webp"),
+        Background::Aurora => include_bytes!("../assets/lock/aurora.webp"),
+    };
+    decoded(webp, image::ImageFormat::WebP)
+}
+
+fn decoded(file: &[u8], format: image::ImageFormat) -> Option<Bgra> {
+    let picture = image::load_from_memory_with_format(file, format).ok()?.into_rgba8();
+    Some(Bgra::from_rgba(picture.width(), picture.height(), picture.into_raw()))
 }
 
 pub fn forget_picture(db_path: &Path) {
     let _ = std::fs::remove_file(picture_file(db_path));
 }
-
-/// The color of the lock screen without a picture.
-pub const PLAIN: [u8; 3] = [0x11, 0x11, 0x13];
 
 #[cfg(test)]
 mod tests;

@@ -279,7 +279,6 @@ settings-first-view = 처음 여는 책의 보기 방식
 settings-private-about = 기록을 남기지 않습니다 ({ $ctrl }+Shift+N)
 
 lock-screen = 잠금 화면
-lock-plain = 단색
 lock-picture = 이미지 선택…
 lock-picture-pick = 선택
 lock-picture-bad = 이 이미지를 열 수 없습니다
@@ -289,6 +288,9 @@ lock-now-about = { $key } 키로도 잠글 수 있습니다
 lock-password = 비밀번호
 lock-password-about = 파일은 잠기지 않습니다
 lock-change = 변경…
+lock-thumbs = 썸네일
+lock-blur = 썸네일 흐리게
+lock-blur-about = 파일을 열어야 선명하게 보입니다
 lock-history = 기록
 lock-set-title = 비밀번호 설정
 lock-set = 설정

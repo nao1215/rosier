@@ -565,6 +565,10 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
             (Page::About, &["about-source", "about-licenses"]),
         ] {
             click(&mut h, &format!("settings-{at:?}"));
+            if at == Page::Privacy {
+                // Its last row can be under what fits, so the page scrolls.
+                h.keys("end");
+            }
             for name in names.iter().chain(&["settings-close"]) {
                 inside(&format!("{code} {at:?}"), name);
             }
