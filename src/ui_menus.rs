@@ -89,7 +89,8 @@ impl Rosier {
         use crate::book::Layout;
         let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
         let cur = pane.layout;
-        let base = cur.unwrap_or_default();
+        let first = Layout { rtl: self.settings.first_book.rtl, ..Layout::default() };
+        let base = cur.unwrap_or(first);
         let mut rows: Vec<(&str, bool, Option<Layout>)> = Vec::new();
         if pane.book.is_none() {
             rows.push(("book.off", cur.is_none(), None));

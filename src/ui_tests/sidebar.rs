@@ -154,7 +154,7 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn help_sidebar_and_language(cx: &mut TestAppContext) {
+fn help_and_the_sidebar_keys(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("?");
     assert!(h.read(|r| r.show_help));
@@ -171,18 +171,6 @@ fn help_sidebar_and_language(cx: &mut TestAppContext) {
     h.keys("ctrl-b");
     assert!(h.read(|r| !r.sidebar_visible));
     h.keys("ctrl-b");
-    h.update(|r, _| r.lang_menu = true);
-    let ja = crate::i18n::LANGS.iter().position(|l| l.0 == "ja").unwrap();
-    h.update(|r, cx| r.set_language(ja, cx));
-    let saved = h._dir.0.join("data/lang");
-    assert_eq!(std::fs::read_to_string(saved).unwrap(), "ja");
-    assert!(h.read(|r| !r.lang_menu && !r.lang_system));
-    // Following the system again forgets the choice.
-    h.update(|r, cx| r.follow_system_language(cx));
-    assert!(!h._dir.0.join("data/lang").exists());
-    assert!(h.read(|r| r.lang_system));
-    assert_eq!(crate::i18n::current(), crate::i18n::system_language());
-    h.update(|r, cx| r.set_language(0, cx));
 }
 
 #[gpui::test]

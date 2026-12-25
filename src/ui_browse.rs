@@ -16,7 +16,6 @@ use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::media::Kind;
 use crate::ui::{DrawnAs, button, glass, glass_sheen, icon, segment, segmented};
-use crate::ui_menus::menu_row;
 use crate::{grid, theme};
 
 /// The most the search box is wide.
@@ -846,72 +845,31 @@ impl Rosier {
                             .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
                     )
                     .child(
-                        // rosier's own icon: what opens is about rosier
-                        // (and how to support it).
-                        button("side-sponsor")
-                            // Not while its dialog is open: a tooltip already up
-                            // when the button was clicked would stay over the
-                            // dialog until something repaints, as gpui checks a
-                            // tooltip only when it paints the window.
-                            .when(!self.show_sponsor, |b| b.tooltip(crate::ui::tip(t("tip.about"))))
+                        // rosier's own icon in a gear: what opens is about
+                        // rosier too.
+                        button("side-settings")
+                            // Not while the settings are open: a tooltip already up
+                            // when the button was clicked would stay over them
+                            // until something repaints, as gpui checks a tooltip
+                            // only when it paints the window.
+                            .when(self.settings_window.is_none(), |b| b.tooltip(crate::ui::tip(t("settings.title"))))
                             .flex_none()
                             .w(px(theme::CONTROL_H))
                             .px_0()
-                            .justify_center()
-                            .children(crate::ui::app_icon(36).map(|i| gpui::img(i).size(px(18.0)).flex_none()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_sponsor = true;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        button("side-lang")
-                            .tooltip(crate::ui::tip(t("tip.language")))
-                            .flex_none()
-                            .w(px(theme::CONTROL_H))
-                            .px_0()
-                            .justify_center()
-                            .when(self.lang_menu, |b| b.bg(theme::raised_active()))
-                            .child(icon(Icon::Languages, 16.0, theme::text_dim()))
-                            .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
-                                let closed = this.click_closed(ev, "lang-menu");
-                                this.lang_menu = !this.lang_menu && !closed;
-                                cx.notify();
-                            })),
+                            .child(
+                                div()
+                                    .relative()
+                                    .size(px(26.0))
+                                    .flex_none()
+                                    .child(icon(Icon::Gear, 26.0, theme::text_dim()))
+                                    .children(
+                                        crate::ui::app_icon(32)
+                                            .map(|i| gpui::img(i).absolute().top(px(5.0)).left(px(5.0)).size(px(16.0))),
+                                    ),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
                     ),
             )
-            .children(self.lang_menu.then(|| {
-                let cur = crate::i18n::current();
-                crate::ui::menu_surface()
-                    .id("lang-menu")
-                    .floats_as(|| "lang-menu".into())
-                    // Clicks on the list must not reach the folder rows below.
-                    .occlude()
-                    .absolute()
-                    .right(px(8.0))
-                    .bottom(px(52.0))
-                    .w(px(208.0_f32.min(self.sidebar_shown - 16.0)))
-                    .p_1()
-                    .flex()
-                    .flex_col()
-                    .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                        this.menu_closed_by(ev, "lang-menu");
-                        this.lang_menu = false;
-                        this.keep_from_tiles(ev, cx);
-                        cx.notify();
-                    }))
-                    // First: follow the system.
-                    .child(
-                        menu_row("lang-system".into(), t("lang.system").into(), self.lang_system)
-                            .on_click(cx.listener(|this, _, _, cx| this.follow_system_language(cx))),
-                    )
-                    .child(div().my_1().h(px(1.0)).bg(theme::line()))
-                    .children(crate::i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
-                        let on = i == cur && !self.lang_system;
-                        menu_row(format!("lang-{i}").into(), (*name).into(), on)
-                            .on_click(cx.listener(move |this, _, _, cx| this.set_language(i, cx)))
-                    }))
-            }))
             .into_any_element()
     }
 
@@ -1028,28 +986,6 @@ impl Rosier {
                         }))
                 }),
         );
-        // The icon shows the appearance in use: the system's, light or dark.
-        let (scheme_icon, scheme_tip) = match self.scheme_choice {
-            None => (Icon::Monitor, "tip.scheme.system"),
-            Some(true) => (Icon::Sun, "tip.scheme.light"),
-            Some(false) => (Icon::Moon, "tip.scheme.dark"),
-        };
-        let scheme = button("scheme-toggle")
-            .tooltip(crate::ui::tip(t(scheme_tip)))
-            .h(px(24.0))
-            .px_2()
-            .child(icon(scheme_icon, 16.0, theme::text_faint()))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.scheme_choice = theme::next_scheme(this.scheme_choice);
-                cx.notify();
-            }));
-        #[cfg(test)]
-        let scheme = {
-            let drawn = self.test_scheme_button.clone();
-            scheme.relative().child(
-                gpui::canvas(move |bounds, _, _| drawn.set(Some(bounds)), |_, _, _, _| {}).absolute().size_full(),
-            )
-        };
         let range = theme::TILE_MAX - theme::TILE_MIN;
         let size_ctl = div()
             .flex()
@@ -1095,7 +1031,6 @@ impl Rosier {
             // places.
             .children(subfolders_ctl)
             .child(layout_ctl)
-            .child(scheme)
             .child(sort_ctl)
             .child(size_ctl)
             .into_any_element()

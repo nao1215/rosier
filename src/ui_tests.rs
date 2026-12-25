@@ -29,6 +29,7 @@ mod random;
 mod recent;
 mod rescan;
 mod session;
+mod settings;
 mod sidebar;
 mod video;
 mod viewer;

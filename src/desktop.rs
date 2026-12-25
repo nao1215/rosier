@@ -22,6 +22,11 @@ pub fn supported() -> bool {
     cfg!(any(target_os = "linux", target_os = "freebsd", windows)) && !packaged()
 }
 
+/// Whether rosier came from the Microsoft Store.
+pub fn from_store() -> bool {
+    cfg!(windows) && packaged()
+}
+
 // The MSIX manifest owns the Start entry and Open with associations.
 #[cfg(windows)]
 fn packaged() -> bool {

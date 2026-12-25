@@ -892,23 +892,6 @@ fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_sponsor_dialog_explains_then_opens_github_sponsors(cx: &mut TestAppContext) {
-    let mut h = Harness::open(cx, true);
-    h.update(|r, cx| {
-        r.show_sponsor = true;
-        cx.notify();
-    });
-    h.settle();
-    h.keys("escape");
-    assert!(h.read(|r| !r.show_sponsor), "Esc closes it");
-    assert_eq!(h.cx.opened_url(), None, "nothing opens until asked");
-    h.update(|r, _| r.show_sponsor = true);
-    h.update(|r, cx| r.open_sponsor_page(cx));
-    assert_eq!(h.cx.opened_url().as_deref(), Some(crate::ui_sponsor::SPONSOR_URL));
-    assert!(h.read(|r| !r.show_sponsor));
-}
-
-#[gpui::test]
 fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");

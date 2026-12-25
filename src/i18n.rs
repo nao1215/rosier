@@ -1,7 +1,7 @@
 //! Translations, in Project Fluent, with one `locales/<code>.ftl` per language,
 //! compiled in. Fluent picks plural forms by each language's CLDR rules.
 //!
-//! The language is the one chosen in the sidebar, or else the system's (see
+//! The language is the one chosen in the settings, or else the system's (see
 //! `init`), and can be switched while running. A message missing from a catalog
 //! falls back to English, then to its key.
 
@@ -99,7 +99,7 @@ thread_local! {
     static CURRENT_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Picks the starting language, which is the choice saved from the sidebar,
+/// Picks the starting language, which is the choice saved from the settings,
 /// then the system's, else English.
 ///
 /// The system's comes from LANGUAGE (a `:` list, as gettext reads it), LC_ALL,

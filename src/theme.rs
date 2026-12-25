@@ -21,7 +21,7 @@ pub fn set_light(light: bool) {
     LIGHT.store(light, Ordering::Relaxed);
 }
 
-/// The scheme `ROSIER_APPEARANCE` (`light` or `dark`) pins over the button
+/// The scheme `ROSIER_APPEARANCE` (`light` or `dark`) pins over the settings
 /// and the system, for the screenshot tests.
 pub fn pinned_light() -> Option<bool> {
     static PINNED: OnceLock<Option<bool>> = OnceLock::new();
@@ -43,19 +43,6 @@ pub fn system_light(_: WindowAppearance) -> bool {
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 pub fn system_light(appearance: WindowAppearance) -> bool {
     matches!(appearance, WindowAppearance::Light | WindowAppearance::VibrantLight)
-}
-
-/// The appearance after the status bar button is pressed.
-///
-/// It goes from following the system (`None`) to light, then dark, then the
-/// system again. A light or dark choice stays when the system later turns light
-/// or dark.
-pub fn next_scheme(choice: Option<bool>) -> Option<bool> {
-    match choice {
-        None => Some(true),
-        Some(true) => Some(false),
-        Some(false) => None,
-    }
 }
 
 fn pick(dark: Rgba, light: Rgba) -> Rgba {
@@ -127,6 +114,21 @@ pub fn raised_hover() -> Rgba {
 /// The selected segment or row, in brighter glass.
 pub fn raised_active() -> Rgba {
     pick(rgba(0xffffff24), rgba(0xffffffd9))
+}
+/// A part of a dialog set back from the rest, such as its column of pages.
+pub fn sunken() -> Rgba {
+    pick(rgba(0x00000033), rgba(0x0000000a))
+}
+/// A switch that is off, and its knob. One that is on has the accent.
+pub fn switch_off() -> Rgba {
+    pick(rgba(0xffffff24), rgba(0x0000002e))
+}
+pub fn switch_knob() -> Rgba {
+    pick(rgb(0xc9c9ce), rgb(0xffffff))
+}
+/// The ring around a person's picture.
+pub fn photo_rim() -> Rgba {
+    pick(rgba(0xffffff30), rgba(0x00000024))
 }
 /// The title bar over the library's backdrop. It is the stage on dark, frosted
 /// glass on light.
@@ -297,7 +299,7 @@ pub const TILE_DEFAULT: f32 = 210.0;
 
 #[cfg(test)]
 mod tests {
-    use super::{next_scheme, tree_indent};
+    use super::tree_indent;
 
     #[test]
     fn every_level_steps_however_deep() {
@@ -305,12 +307,5 @@ mod tests {
         assert_eq!(&at[..3], [16.0, 24.0, 32.0]);
         assert_eq!(at[11], 104.0, "the twelfth level is still a step right of the eleventh");
         assert_eq!(super::tree_indent_max(240.0), 156.0, "the 19th level of a 240 px sidebar is the last inside");
-    }
-
-    #[test]
-    fn the_button_goes_from_the_system_to_light_to_dark_and_back() {
-        assert_eq!(next_scheme(None), Some(true));
-        assert_eq!(next_scheme(Some(true)), Some(false));
-        assert_eq!(next_scheme(Some(false)), None);
     }
 }

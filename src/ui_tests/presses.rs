@@ -236,24 +236,13 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
 #[gpui::test]
 fn a_press_on_or_beside_a_menu_of_the_library_leaves_the_tiles(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let open: [fn(&mut Harness); 2] = [
-        |h| {
-            h.update(|r, cx| {
-                r.lang_menu = true;
-                cx.notify();
-            });
-        },
-        open_color_menu,
-    ];
-    for open in open {
-        open(&mut h);
-        press_all_that_floats(&mut h, "the library", |h| h.settle());
-        assert!(h.read(|r| r.menu_open()), "a press on it keeps it open");
-        let before = under(&mut h);
-        let tile = h.read(|r| point(px(r.sidebar_shown + 90.0), px(r.titlebar_h + 150.0)));
-        press(&mut h, tile, 1);
-        assert_eq!((under(&mut h), h.read(|r| r.menu_open())), (before, false));
-    }
+    open_color_menu(&mut h);
+    press_all_that_floats(&mut h, "the library", |h| h.settle());
+    assert!(h.read(|r| r.menu_open()), "a press on it keeps it open");
+    let before = under(&mut h);
+    let tile = h.read(|r| point(px(r.sidebar_shown + 90.0), px(r.titlebar_h + 150.0)));
+    press(&mut h, tile, 1);
+    assert_eq!((under(&mut h), h.read(|r| r.menu_open())), (before, false));
     // Nor does the wheel with Ctrl over a menu resize them.
     open_color_menu(&mut h);
     let (_, menu) = floating().into_iter().find(|(name, _)| name == "folder-menu").expect("the menu");

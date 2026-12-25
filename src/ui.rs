@@ -186,6 +186,31 @@ pub fn modal_backdrop(id: &'static str) -> Stateful<Div> {
         .bg(theme::modal_dim())
 }
 
+/// How far Up and Down scroll what is open over the screen.
+const KEY_LINE: f32 = 36.0;
+
+/// How far `key` scrolls a page `height` high, if it is one of those that page
+/// through a list. Home and End give an infinite way.
+pub fn key_scroll(key: &str, height: f32) -> Option<f32> {
+    let page = (height * 0.85).max(KEY_LINE);
+    Some(match key {
+        "down" | "j" => KEY_LINE,
+        "up" | "k" => -KEY_LINE,
+        "pagedown" | "space" => page,
+        "pageup" => -page,
+        "home" => f32::NEG_INFINITY,
+        "end" => f32::INFINITY,
+        _ => return None,
+    })
+}
+
+/// Scrolls `handle` down by `by` pixels, as far as it goes.
+pub fn scroll_by_key(handle: &gpui::ScrollHandle, by: f32) {
+    let max = f32::from(handle.max_offset().y);
+    let y = -f32::from(handle.offset().y) + by;
+    handle.set_offset(gpui::point(px(0.0), px(-y.clamp(0.0, max))));
+}
+
 /// A dialog's card, 432 px wide, with its children in a column. Clicks
 /// inside it do not reach the backdrop, so they do not close it.
 pub fn dialog_card(id: &'static str) -> Stateful<Div> {

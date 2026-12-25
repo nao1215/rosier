@@ -77,43 +77,6 @@ fn a_session_with_no_file_reopens_the_viewer(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.screen), Screen::Split);
 }
 
-/// The appearance button goes from following the system to light, to
-/// dark and back, and the session keeps the choice. A light or dark choice
-/// stays when the system turns light or dark.
-#[gpui::test]
-fn the_scheme_button_cycles_and_the_session_keeps_the_choice(cx: &mut TestAppContext) {
-    let mut h = Harness::open(cx, true);
-    // Its place in the status bar depends on the width of the sort buttons' text.
-    let button = |h: &mut Harness| h.read(|r| r.test_scheme_button.get()).expect("the button is drawn").center();
-    let session = h.read(|r| crate::session::file(&r.db_path));
-    let scheme_line =
-        || std::fs::read_to_string(&session).unwrap().lines().find(|l| l.starts_with("scheme ")).map(str::to_owned);
-    assert_eq!(h.read(|r| r.scheme_choice), None, "the system's until the button is pressed");
-    let at = button(&mut h);
-    h.cx.simulate_click(at, Modifiers::none());
-    h.settle();
-    assert_eq!(h.read(|r| r.scheme_choice), Some(true), "light");
-    h.update(|r, _| r.save_session());
-    assert_eq!(scheme_line().as_deref(), Some("scheme light"));
-    let mut h = h.restart(cx);
-    assert_eq!(h.read(|r| r.scheme_choice), Some(true), "kept for the next start");
-    h.update(|r, cx| r.system_scheme_changed(cx));
-    h.settle();
-    assert_eq!(h.read(|r| r.scheme_choice), Some(true), "kept when the system turns light or dark");
-    let at = button(&mut h);
-    h.cx.simulate_click(at, Modifiers::none());
-    h.settle();
-    assert_eq!(h.read(|r| r.scheme_choice), Some(false), "dark");
-    h.update(|r, _| r.save_session());
-    assert_eq!(scheme_line().as_deref(), Some("scheme dark"));
-    let at = button(&mut h);
-    h.cx.simulate_click(at, Modifiers::none());
-    h.settle();
-    assert_eq!(h.read(|r| r.scheme_choice), None, "back to the system's");
-    h.update(|r, _| r.save_session());
-    assert_eq!(scheme_line(), None);
-}
-
 /// A file hidden from the grid stays (dimmed) until the grid changes list, then
 /// shows only in the hidden list, also after a restart. Shown again from there,
 /// it comes back to the library.

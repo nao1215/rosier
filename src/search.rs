@@ -50,6 +50,8 @@ pub struct SearchInput {
     /// Off while a dialog covers the library, so the box takes no clicks
     /// and no text.
     enabled: bool,
+    /// It is in a dialog, not in the title bar.
+    in_dialog: bool,
 }
 
 impl EventEmitter<SearchEvent> for SearchInput {}
@@ -76,7 +78,13 @@ impl SearchInput {
             searched: String::new(),
             scroll: px(0.0),
             enabled: true,
+            in_dialog: false,
         }
+    }
+
+    /// The box as a dialog has it, higher than in the title bar.
+    pub fn in_dialog(self) -> Self {
+        Self { in_dialog: true, ..self }
     }
 
     /// The text to search for, without the part being composed.
@@ -617,11 +625,15 @@ impl Render for SearchInput {
             .flex_row()
             .items_center()
             .gap_2()
-            .h(px(26.0))
+            .h(px(if self.in_dialog { 34.0 } else { 26.0 }))
             .px_2()
             .rounded(px(theme::RADIUS))
             .border_1()
-            .border_color(if focused { theme::accent() } else { theme::glass_edge() })
+            .border_color(match (focused, self.in_dialog) {
+                (true, _) => theme::accent(),
+                (false, true) => theme::line(),
+                (false, false) => theme::glass_edge(),
+            })
             .bg(theme::raised())
             .text_sm()
             .text_color(theme::text())

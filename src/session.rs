@@ -1,15 +1,14 @@
 //! What rosier remembers between runs, which is how the library was shown and
-//! what each pane was showing.
+//! what each pane was showing, and what the settings window sets.
 //!
 //! It is kept as a small text file beside the database, one "key value" per
 //! line, so an unknown or broken line costs only that setting.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use crate::library::PaneSource;
 use crate::library::{Dir, KindFilter, Scope, SortBy};
-use crate::prefs::{Fit, MAX_VOLUME, PanePreferences};
+use crate::prefs::{FirstView, Fit, MAX_VOLUME, PanePreferences, Settings, clamp_interval};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
@@ -22,8 +21,7 @@ pub struct Session {
     /// The grid keeps pictures in shape, packed into rows.
     pub justified: bool,
     pub sidebar: bool,
-    /// Light or dark as chosen with the status bar button; None follows the
-    /// system.
+    /// Light or dark as chosen in the settings; None follows the system.
     pub light: Option<bool>,
     pub sidebar_w: f32,
     /// Pictures cross-fade into the next one.
@@ -35,6 +33,7 @@ pub struct Session {
     pub crop_margins: bool,
     /// Wide book pages are shown as their two halves.
     pub split_wide: bool,
+    pub settings: Settings,
     pub split: usize,
     pub split_side: bool,
     /// The player was on screen (not the library).
@@ -53,6 +52,34 @@ pub struct PaneState {
     /// the library lists, in its order, instead of `source`'s files.
     pub listed: bool,
     pub preferences: PanePreferences,
+}
+
+/// The lines of the session file that the settings window sets.
+const SETTINGS_KEYS: [&str; 10] = [
+    "scheme",
+    "fade",
+    "crop-margins",
+    "split-wide",
+    "start",
+    "wheel",
+    "first-interval",
+    "hover-play",
+    "book-direction",
+    "book-view",
+];
+
+/// The session `text` with the settings of `now` in the place of its own, and
+/// as it is when they are the same.
+///
+/// It is for private mode, which keeps what was looked at out of the file but
+/// not a setting changed meanwhile.
+pub fn with_settings(text: &str, now: &Session) -> String {
+    let set = |line: &&str| line.split_once(' ').is_some_and(|(k, _)| SETTINGS_KEYS.contains(&k));
+    let now = now.to_text();
+    if now.lines().filter(set).eq(text.lines().filter(set)) {
+        return text.to_string();
+    }
+    now.lines().filter(set).chain(text.lines().filter(|l| !set(l))).flat_map(|l| [l, "\n"]).collect()
 }
 
 /// Writes the session to `path` whole or not at all, to a file beside it that
@@ -134,6 +161,26 @@ impl Session {
         }
         if self.split_wide {
             put("split-wide", "1");
+        }
+        // Each only where it is not the usual.
+        let (s, usual) = (&self.settings, Settings::default());
+        if s.start_in_library {
+            put("start", "library");
+        }
+        if s.wheel_zooms {
+            put("wheel", "zoom");
+        }
+        if s.first_interval != usual.first_interval {
+            put("first-interval", &s.first_interval.as_secs().to_string());
+        }
+        if !s.play_on_hover {
+            put("hover-play", "0");
+        }
+        if !s.first_book.rtl {
+            put("book-direction", "ltr");
+        }
+        if s.first_book.view != usual.first_book.view {
+            put("book-view", s.first_book.view.key());
         }
         put("split", &self.split.to_string());
         put("side", if self.split_side { "1" } else { "0" });
@@ -221,6 +268,18 @@ impl Session {
                 ("sync-settings", v) => s.sync_settings = v == "1",
                 ("crop-margins", v) => s.crop_margins = v == "1",
                 ("split-wide", v) => s.split_wide = v == "1",
+                ("start", v) => s.settings.start_in_library = v == "library",
+                ("wheel", v) => s.settings.wheel_zooms = v == "zoom",
+                ("first-interval", v) => {
+                    if let Ok(secs) = v.parse() {
+                        s.settings.first_interval = clamp_interval(secs);
+                    }
+                }
+                ("hover-play", v) => s.settings.play_on_hover = v != "0",
+                ("book-direction", v) => s.settings.first_book.rtl = v != "ltr",
+                ("book-view", v) => {
+                    s.settings.first_book.view = FirstView::from_key(v).unwrap_or(s.settings.first_book.view);
+                }
                 ("split", v) => s.split = v.parse().ok().filter(|n| [1, 2, 4].contains(n)).unwrap_or(s.split),
                 ("side", v) => s.split_side = v == "1",
                 ("player", v) => s.in_player = v == "1",
@@ -272,7 +331,7 @@ impl Session {
                     if let Some(p) = pane
                         && let Ok(secs) = v.parse::<u64>()
                     {
-                        p.preferences.interval = Duration::from_secs(secs.clamp(1, 60));
+                        p.preferences.interval = clamp_interval(secs);
                     }
                 }
                 ("volume", v) => {
@@ -315,7 +374,10 @@ impl PaneState {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+    use crate::prefs::FirstBook;
 
     fn base() -> Session {
         Session {
@@ -333,6 +395,7 @@ mod tests {
             sync_settings: false,
             crop_margins: false,
             split_wide: false,
+            settings: Settings::default(),
             split: 1,
             split_side: false,
             in_player: false,
@@ -390,6 +453,13 @@ mod tests {
             sync_settings: true,
             crop_margins: true,
             split_wide: true,
+            settings: Settings {
+                start_in_library: true,
+                wheel_zooms: true,
+                first_interval: Duration::from_secs(12),
+                play_on_hover: false,
+                first_book: FirstBook { rtl: false, view: FirstView::Vertical },
+            },
             split: 2,
             split_side: true,
             in_player: true,
@@ -415,6 +485,50 @@ mod tests {
             ],
         };
         assert_eq!(Session::parse(&s.to_text(), base()), s);
+    }
+
+    /// A session from before the settings window has none of its lines, and
+    /// lines it cannot read leave the usual.
+    #[test]
+    fn settings_missing_or_broken_are_the_usual() {
+        assert_eq!(Session::parse("fade 0\nsplit 2\n", base()).settings, Settings::default());
+        let text = "start\nstart somewhere\nwheel 3\nfirst-interval soon\nhover-play maybe\n\
+                    book-direction up\nbook-view four\n";
+        assert_eq!(Session::parse(text, base()).settings, Settings::default());
+        let far = Session::parse("first-interval 900\n", base());
+        assert_eq!(far.settings.first_interval, Duration::from_secs(60));
+        assert!(!base().to_text().contains("start"), "the usual is not written");
+    }
+
+    /// Every line the settings window sets is taken over, and nothing else.
+    #[test]
+    fn a_session_takes_the_settings_of_another() {
+        let before = "scope all\nscheme dark\nfade 1\nplayer 0\npane-folder /seen\ninterval 7\n";
+        let settings = Settings {
+            start_in_library: true,
+            wheel_zooms: true,
+            first_interval: Duration::from_secs(9),
+            play_on_hover: false,
+            first_book: FirstBook { rtl: false, view: FirstView::Single },
+        };
+        let now = Session {
+            scope: Scope::Folder("/secret".into()),
+            light: Some(true),
+            fade: false,
+            crop_margins: true,
+            split_wide: true,
+            settings,
+            panes: vec![Some(PaneState::new(PaneSource::Folder("/secret".into())))],
+            ..base()
+        };
+        let text = with_settings(before, &now);
+        assert!(!text.contains("secret") && !text.contains("dark"), "{text}");
+        let kept = Session::parse(&text, base());
+        assert_eq!((kept.settings, kept.light, kept.fade), (settings, Some(true), false));
+        assert!(kept.crop_margins && kept.split_wide);
+        let pane = kept.panes[0].as_ref().unwrap();
+        assert_eq!((&pane.source, pane.preferences.interval.as_secs()), (&PaneSource::Folder("/seen".into()), 7));
+        assert_eq!(with_settings(&text, &now), text, "the same again");
     }
 
     #[test]

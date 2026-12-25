@@ -46,6 +46,7 @@ impl Rosier {
             sync_settings: self.sync_settings,
             crop_margins: self.crop_margins,
             split_wide: self.split_wide,
+            settings: self.settings,
             split: self.panes.len(),
             split_side: self.split_side,
             in_player: self.screen == Screen::Split,
@@ -89,10 +90,16 @@ impl Rosier {
     /// Writes the session when it changed since the last write.
     ///
     /// While a pane shows a folder only looked at, the panes from before stay
-    /// for the next start, and only the settings are written.
+    /// for the next start, and only the settings are written. In private mode
+    /// all else stays as it was before, and only what the settings window sets
+    /// is written.
     pub(crate) fn save_session(&mut self) {
-        if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() || self.private {
+        if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() {
             return;
+        }
+        if self.private {
+            let text = session::with_settings(&self.saved_session, &self.session());
+            return self.write_session(text);
         }
         let mut now = self.session();
         if self.panes.iter().any(|p| self.looking_at(p)) {
@@ -103,7 +110,10 @@ impl Rosier {
             now.focused = before.focused;
             now.panes = before.panes;
         }
-        let text = now.to_text();
+        self.write_session(now.to_text());
+    }
+
+    fn write_session(&mut self, text: String) {
         if text != self.saved_session && session::write(&session::file(&self.db_path), &text).is_ok() {
             self.saved_session = text;
         }
@@ -126,8 +136,9 @@ impl Rosier {
         self.sync_settings = s.sync_settings;
         self.crop_margins = s.crop_margins;
         self.split_wide = s.split_wide;
+        self.settings = s.settings;
         self.split_side = s.split_side;
-        self.panes = (0..s.split).map(Pane::at_place).collect();
+        self.panes = (0..s.split).map(|place| self.new_pane(place)).collect();
         self.focused = s.focused.min(s.split - 1);
     }
 
