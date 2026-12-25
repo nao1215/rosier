@@ -15,9 +15,9 @@ move 230 623
 wait 1000
 move 440 623
 wait 300
-move 440 719
+move 440 697
 wait 600
-click 440 719
+click 440 697
 wait 1200
 # Blue on flowers.
 rclick 150 469
