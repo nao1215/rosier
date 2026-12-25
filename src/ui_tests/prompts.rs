@@ -103,19 +103,22 @@ fn no_prompt_outlasts_the_setting(cx: &mut TestAppContext) {
     let mut h = generated(cx, "prompts-off");
     turn(&mut h, true);
     assert_eq!(found(&mut h, "fox").len(), 1);
-    let left = |h: &mut Harness| {
-        let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    let path = h.read(|r| r.db_path.clone());
+    let left = || {
+        let conn = crate::db::open(&path).unwrap();
         conn.execute("INSERT OR REPLACE INTO prompt (item_id, text) SELECT id, 'left' FROM item", []).unwrap();
     };
     let gone = |r: &Rosier| crate::db::prompts(&crate::db::open(&r.db_path).ok()?).ok()?.is_empty().then_some(());
     turn(&mut h, false);
     assert!(h.wait_for(gone).is_some());
-    left(&mut h);
+    left();
     h.update(|r, _| r.forget_prompts_at_quit());
     assert!(h.wait_for(gone).is_some(), "by the writer that quitting waits for");
-    left(&mut h);
     h.update(|r, _| r.save_session());
-    let mut h = h.restart(cx);
+    let dir = h.close();
+    left();
+    assert_eq!(crate::db::prompts(&crate::db::open(&path).unwrap()).unwrap().len(), 3);
+    let mut h = Harness::open_in(cx, dir, Vec::new());
     assert!(h.wait_for(gone).is_some(), "by the next start");
 }
 

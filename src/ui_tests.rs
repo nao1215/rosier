@@ -101,13 +101,19 @@ impl Harness {
 
     /// Quits and starts rosier again on the same database.
     fn restart(self, cx: &mut TestAppContext) -> Self {
+        let dir = self.close();
+        Self::open_in(cx, dir, Vec::new())
+    }
+
+    /// Quits, and returns the folder with the database.
+    fn close(self) -> TempDir {
         let Harness { cx: mut old, _dir: dir, view } = self;
         drop(view);
         old.update(|window, _| window.remove_window());
         // What the closing window gave to be saved is written first, as
         // quitting waits for it.
         old.run_until_parked();
-        Self::open_in(cx, dir, Vec::new())
+        dir
     }
 
     fn open_in(cx: &mut TestAppContext, dir: TempDir, initial: Vec<PathBuf>) -> Self {

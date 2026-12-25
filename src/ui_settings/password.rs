@@ -25,8 +25,10 @@ const PREVIEW: (f32, f32) = (104.0, 62.0);
 /// What of the lock the Privacy page shows.
 #[derive(Default)]
 pub(crate) struct LockPage {
-    /// The picture kept, small.
+    has_picture: bool,
+    /// The picture kept, small. It comes a moment after the page.
     pub(crate) preview: Option<Arc<RenderImage>>,
+    pub(crate) loading: bool,
     /// The file picked last is not a picture rosier can read.
     pub(crate) bad_picture: bool,
     pub(crate) dialog: Option<PasswordDialog>,
@@ -102,9 +104,31 @@ impl Rosier {
     /// Reads the picture for its card, as the Privacy page opens and as one is
     /// picked.
     pub(super) fn load_lock_preview(&mut self, cx: &mut Context<Self>) {
-        let small = |b| crate::resize::fit(b, 2 * PREVIEW.0 as u32).ok();
-        let preview = lock::read_picture(&self.db_path).and_then(small).and_then(to_render_image);
+        let has_picture = lock::picture_file(&self.db_path).exists();
         let Some(page) = self.lock_page_mut() else { return };
+        page.has_picture = has_picture;
+        page.loading = has_picture;
+        if !has_picture {
+            return self.show_lock_preview(None, cx);
+        }
+        let (pick, db_path) = (self.lock_pick, self.db_path.clone());
+        cx.spawn(async move |this, cx| {
+            let small = |b| crate::resize::fit(b, 2 * PREVIEW.0 as u32).ok();
+            let read = async move { lock::read_picture(&db_path).and_then(small).and_then(to_render_image) };
+            let preview = cx.background_executor().spawn(read).await;
+            let _ = this.update(cx, |this, cx| {
+                let here = this.settings_window.as_ref().is_some_and(|w| w.page == super::Page::Privacy);
+                if here && this.lock_pick == pick {
+                    this.show_lock_preview(preview, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn show_lock_preview(&mut self, preview: Option<Arc<RenderImage>>, cx: &mut Context<Self>) {
+        let Some(page) = self.lock_page_mut() else { return };
+        page.loading = false;
         let before = std::mem::replace(&mut page.preview, preview);
         drop_images(before.into_iter().collect(), cx);
         cx.notify();
@@ -159,7 +183,7 @@ impl Rosier {
     pub(super) fn lock_settings(&self, cx: &mut Context<Self>) -> Div {
         let page = self.settings_window.as_ref().map(|w| &w.lock);
         let preview = page.and_then(|p| p.preview.clone());
-        let has_picture = preview.is_some();
+        let has_picture = page.is_some_and(|p| p.has_picture);
         let screen = self.cards(
             ("settings-lock-screen", has_picture),
             &[(false, t("lock.plain")), (true, t("lock.picture"))],
@@ -317,10 +341,15 @@ impl Rosier {
         }
         d.busy = true;
         d.failed = None;
+        let asked = d.fields[0].entity_id();
         let new = new.map(|(_, one, _)| one);
         match current {
             None => self.keep_new_password(new, cx),
             Some(current) => self.check_password(current, cx, move |this, right, cx| {
+                // Closed meanwhile, also when another is open by now.
+                if this.password_dialog() != Some(asked) {
+                    return;
+                }
                 if right == Some(true) {
                     return this.keep_new_password(new, cx);
                 }
@@ -333,10 +362,19 @@ impl Rosier {
         }
     }
 
+    /// The dialog that is open, told from another by its first box.
+    fn password_dialog(&self) -> Option<gpui::EntityId> {
+        Some(self.settings_window.as_ref()?.lock.dialog.as_ref()?.fields[0].entity_id())
+    }
+
     fn keep_new_password(&mut self, new: Option<String>, cx: &mut Context<Self>) {
+        let asked = self.password_dialog();
         cx.spawn(async move |this, cx| {
             let made = cx.background_executor().spawn(async move { new.map(|p| Password::new(&p)).transpose() }).await;
             let _ = this.update(cx, |this, cx| {
+                if this.password_dialog() != asked {
+                    return;
+                }
                 let kept = made.and_then(|password| this.set_password(password));
                 match kept {
                     Ok(()) => this.close_password_dialog(cx),

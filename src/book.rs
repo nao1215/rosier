@@ -1242,7 +1242,9 @@ pub(crate) mod tests {
         let path = dir.join("solid.cb7");
         let pages: Vec<(String, Vec<u8>)> = (0..n)
             .map(|k| {
-                let mut page = png_of(if k + 1 == n { (30, 20) } else { (20, 30) });
+                // Each of its own gray, to tell them apart on screen.
+                let size_of = if k + 1 == n { (30, 20) } else { (20, 30) };
+                let mut page = png_in(size_of, (k * 40) as u8);
                 page.resize(size, k as u8);
                 (format!("{k:02}.png"), page)
             })
@@ -1255,9 +1257,15 @@ pub(crate) mod tests {
         (dir, path)
     }
 
-    fn png_of((w, h): (u32, u32)) -> Vec<u8> {
+    fn png_of(size: (u32, u32)) -> Vec<u8> {
+        png_in(size, 0)
+    }
+
+    fn png_in((w, h): (u32, u32), gray: u8) -> Vec<u8> {
         let mut out = Vec::new();
-        image::RgbImage::new(w, h).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        image::RgbImage::from_pixel(w, h, image::Rgb([gray; 3]))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
         out
     }
 

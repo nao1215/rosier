@@ -93,9 +93,10 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.indexing)).unwrap();
     h.update(|r, cx| r.open(video, cx));
     h.settle();
-    assert!(h.read(|r| !r.panes[0].paused && r.screen == Screen::Split));
+    let still = |r: &Rosier| r.panes[0].video.as_ref().is_some_and(|v| v.is_paused());
+    waits_for(&mut h, "it plays", |r| r.panes[0].frame.is_some() && !still(r) && !r.panes[0].paused);
     h.keys("q");
-    assert!(h.read(|r| r.panes[0].paused));
+    assert!(h.read(|r| r.panes[0].paused && still(r)), "the player too");
     assert_eq!(h.read(|r| r.window_name.clone()), crate::i18n::t("app.title"));
     h.keys("space");
     assert!(h.read(|r| r.panes[0].paused));
@@ -103,7 +104,7 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(video, cx));
     assert!(h.read(|r| r.panes[0].paused));
     h.keys("q");
-    assert!(h.read(|r| r.panes[0].paused && r.screen == Screen::Split));
+    assert!(h.read(|r| r.panes[0].paused && still(r) && r.screen == Screen::Split));
     assert_ne!(h.read(|r| r.window_name.clone()), crate::i18n::t("app.title"));
 }
 
@@ -318,6 +319,26 @@ fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
     assert!(h.update(|r, cx| r.pip_key("q", cx)));
     h.settle();
     assert!(locked(&mut h) && h.read(|r| r.pip.is_none()));
+}
+
+/// A dialog closed while the password is looked at does nothing, also not to
+/// one opened since.
+#[gpui::test]
+fn a_dialog_closed_early_changes_nothing(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    with_password(&mut h, "1234");
+    open_privacy(&mut h);
+    click(&mut h, "lock-password");
+    type_in(&mut h, "1234");
+    h.update(|r, cx| {
+        r.change_password(cx);
+        r.close_password_dialog(cx);
+        r.open_password_dialog(crate::ui_settings::Change::Another, cx);
+    });
+    h.settle();
+    h.settle();
+    assert!(h.read(|r| r.password.is_some()), "it is still on");
+    assert!(drawn("password-2"), "and the other dialog is open");
 }
 
 /// The picture is on the lock screen until the plain card is picked.

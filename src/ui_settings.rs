@@ -19,7 +19,9 @@ use crate::theme;
 use crate::ui::{DrawnAs as _, glass, glass_sheen, icon, identified, modal_backdrop, round_button, segment, segmented};
 
 #[cfg(test)]
-pub(crate) use support::{STORE_REVIEW_URL, support_rows};
+pub(crate) use password::Change;
+#[cfg(test)]
+pub(crate) use support::STORE_REVIEW_URL;
 
 /// The window's size, less where rosier's own window is smaller.
 const WIDTH: f32 = 760.0;
@@ -125,7 +127,7 @@ impl SettingsWindow {
     /// tests.
     #[cfg(feature = "devtools")]
     pub(crate) fn loading(&self) -> bool {
-        self.support.loading || self.licenses.as_ref().is_some_and(|l| l.all.is_none())
+        self.support.loading || self.lock.loading || self.licenses.as_ref().is_some_and(|l| l.all.is_none())
     }
 }
 

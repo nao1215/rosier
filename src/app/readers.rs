@@ -300,7 +300,9 @@ impl Rosier {
             return;
         }
         let load = !std::mem::replace(&mut self.prompts_loaded, true);
-        if !load && self.lib.without_prompt().is_empty() {
+        // Those kept are taken first, and leave fewer to look in.
+        let mut todo = if load { Vec::new() } else { self.lib.without_prompt() };
+        if !load && todo.is_empty() {
             return;
         }
         self.reading_prompts = Some(0);
@@ -311,16 +313,19 @@ impl Rosier {
             if load {
                 let path = path.clone();
                 let kept = cx.background_executor().spawn(async move { db::prompts(&db::open(&path)?) }).await;
-                let _ = this.update(cx, |this, cx| {
-                    if this.prompts_turn.load(Relaxed) == turn {
+                todo = this
+                    .update(cx, |this, cx| {
+                        if this.prompts_turn.load(Relaxed) != turn {
+                            return Vec::new();
+                        }
                         this.lib.take_prompts(kept.unwrap_or_default());
                         this.show_prompts_found(cx);
-                    }
-                });
+                        this.lib.without_prompt()
+                    })
+                    .unwrap_or_default();
             }
             // As often as the dates taken are put in order.
             const EVERY: Duration = Duration::from_millis(500);
-            let todo = this.update(cx, |this, _| this.lib.without_prompt()).unwrap_or_default();
             let mut left = todo.len();
             let mut shown = Instant::now();
             for batch in todo.chunks(256) {
