@@ -628,3 +628,55 @@ fn the_size_of_the_magnifier_is_set(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert_eq!(h.read(|r| r.settings.magnifier), 100);
 }
+
+/// A page goes back to how rosier comes, and forth again. The other pages, the
+/// password and the user's own picture are left alone.
+#[gpui::test]
+fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("ctrl-,");
+    let button = || drawn_bounds("settings-reset").is_some();
+    for page in Page::ALL {
+        click(&mut h, &format!("settings-{page:?}"));
+        assert!(!button(), "nothing to put back on {page:?}");
+    }
+    let changed = h.update(|r, cx| {
+        let s = &mut r.settings;
+        (s.wheel_zooms, s.magnifier, s.filmstrip, s.filmstrip_size) = (true, 90, false, 10);
+        (s.start_in_library, s.search_prompts, s.blur_thumbs, s.blur_strength) = (true, true, true, 90);
+        (s.video_tiles, s.background) = (crate::prefs::TileMotion::All, crate::prefs::Background::Mist);
+        s.first_book.rtl ^= true;
+        r.scheme_choice = Some(true);
+        r.toggle_crop(cx);
+        r.settings
+    });
+    let password = crate::lock::Password::new("fox-1").unwrap();
+    h.update(|r, _| r.set_password(Some(password)).unwrap());
+    let usual = crate::prefs::Settings::default();
+    for page in [Page::Search, Page::Support, Page::About] {
+        click(&mut h, &format!("settings-{page:?}"));
+        assert!(!button(), "{page:?}");
+    }
+    click(&mut h, "settings-Viewer");
+    click(&mut h, "settings-reset");
+    let viewer = |s: &crate::prefs::Settings| (s.wheel_zooms, s.magnifier, s.filmstrip, s.filmstrip_size);
+    assert_eq!(h.read(|r| viewer(&r.settings)), viewer(&usual));
+    assert_eq!(h.read(|r| (r.settings.blur_strength, r.settings.video_tiles)), (90, changed.video_tiles));
+    // The same button takes it back, once.
+    click(&mut h, "settings-reset");
+    assert_eq!(h.read(|r| r.settings), changed);
+    click(&mut h, "settings-reset");
+    // Gone after another page, as it is all as it comes.
+    click(&mut h, "settings-Books");
+    click(&mut h, "settings-reset");
+    assert!(h.read(|r| !r.crop_margins && r.settings.first_book == usual.first_book));
+    click(&mut h, "settings-Viewer");
+    assert!(!button());
+    for page in ["General", "Library", "Privacy"] {
+        click(&mut h, &format!("settings-{page}"));
+        click(&mut h, "settings-reset");
+    }
+    assert_eq!(h.read(|r| (r.settings.search_prompts, r.scheme_choice)), (true, None));
+    assert_eq!(h.read(|r| crate::prefs::Settings { search_prompts: false, ..r.settings }), usual);
+    assert!(h.read(|r| r.password.is_some()));
+}

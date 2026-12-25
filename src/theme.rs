@@ -21,6 +21,11 @@ pub fn set_light(light: bool) {
     LIGHT.store(light, Ordering::Relaxed);
 }
 
+/// Whether the colors below are those of the light scheme now.
+pub fn is_light() -> bool {
+    LIGHT.load(Ordering::Relaxed)
+}
+
 /// The scheme `ROSIER_APPEARANCE` (`light` or `dark`) pins over the settings
 /// and the system, for the screenshot tests.
 pub fn pinned_light() -> Option<bool> {
@@ -46,7 +51,7 @@ pub fn system_light(appearance: WindowAppearance) -> bool {
 }
 
 fn pick(dark: Rgba, light: Rgba) -> Rgba {
-    if LIGHT.load(Ordering::Relaxed) { light } else { dark }
+    if is_light() { light } else { dark }
 }
 
 /// Whether the desktop blurs what is behind the window (KDE Plasma on
@@ -251,6 +256,12 @@ pub fn sketch(moves: bool) -> Sketch {
         leaf: rgb(0xffffff),
         leaf_edge: rgb(0x8a8a92),
     }
+}
+
+/// A small drawing of rosier's window, its back, its sidebar and the lines on
+/// that.
+pub fn window_sketch(light: bool) -> [Rgba; 3] {
+    if light { [0xe9e9ed, 0xffffff, 0xb4b4bd] } else { [0x17171a, 0x303036, 0x6d6d76] }.map(rgb)
 }
 
 /// The pointer drawn over them, and its edge.

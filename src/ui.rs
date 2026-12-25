@@ -476,17 +476,16 @@ fn titlebar_with(
         })
         .on_mouse_down(MouseButton::Right, |ev, window, _| window.show_window_menu(ev.position))
         .window_control_area(Area::Drag)
-        .child(div().w(px(SIDE_W)))
-        // As wide as the search box on the other side, so the name stays in
-        // the middle of the window. It is the first to go in a narrow one.
-        .children(search.is_some().then(|| {
-            let mut room = div().w(px(crate::ui_browse::SEARCH_W)).min_w_0();
+        // As wide as what is on the other side, so the name stays in the
+        // middle of the window. It is the first to go in a narrow one.
+        .child({
+            let search = if search.is_some() { crate::ui_browse::SEARCH_W } else { 0.0 };
+            let mut room = div().w(px(SIDE_W + search)).min_w_0();
             room.style().flex_shrink = Some(1000.0);
             room
-        }))
+        })
         .child(
-            // The name gives way first in a narrow window, so it never runs
-            // under the search box.
+            // It is cut before it runs under the search box.
             div()
                 .flex_grow_1()
                 .min_w_0()
