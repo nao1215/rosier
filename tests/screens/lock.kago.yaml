@@ -57,6 +57,7 @@ scenarios:
       - key: down
       - key: down
       - key: down
+      - key: down
       - move: [700, 772]
       - shot: settings
       # The switch of the password opens the dialog that sets it.
@@ -107,6 +108,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Another of the pictures that come with rosier.
       - key: cmdorctrl-comma
+      - key: down
       - key: down
       - key: down
       - key: down

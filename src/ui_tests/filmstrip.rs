@@ -130,3 +130,43 @@ fn the_filmstrip_keeps_only_its_own_thumbnails_on_screen(cx: &mut TestAppContext
     assert!(visible <= 17, "{visible} thumbnails held as on screen");
     assert!(wanted <= 17, "{wanted} thumbnails asked for");
 }
+
+/// The strip is as large as the settings have it, answers where it is drawn, and
+/// is not there when it is turned off.
+#[gpui::test]
+fn the_filmstrip_has_the_size_that_is_set(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let strip = |h: &mut Harness, size: u8, on: bool| {
+        h.update(|r, cx| {
+            r.settings.filmstrip_size = size;
+            r.settings.filmstrip = on;
+            cx.notify();
+        });
+        // The controls come up with the pointer.
+        let (x, y, w, ph) = h.read(|r| r.panes[0].rect);
+        for k in [3.0, 3.1] {
+            h.cx.simulate_mouse_move(point(px(x + w / 2.0), px(y + ph / k)), None, Modifiers::none());
+        }
+        h.settle();
+        crate::ui::floating().into_iter().find(|(name, _)| name == "filmstrip").map(|(_, b)| b)
+    };
+    let usual = strip(&mut h, 50, true).expect("it is there");
+    let large = strip(&mut h, 100, true).expect("larger too");
+    assert!((large.size.height / usual.size.height - 1.7).abs() < 0.01, "{usual:?} and {large:?}");
+    assert_eq!(large.bottom(), usual.bottom(), "just over the bar");
+    // The pointer on the first picture, as it is drawn now, picks that one.
+    let first = gpui::point(large.left() + px(30.0), large.bottom() - px(30.0));
+    let pos = h.read(|r| r.panes[0].pos);
+    h.cx.simulate_mouse_move(first, None, Modifiers::none());
+    h.settle();
+    h.cx.simulate_click(first, Modifiers::none());
+    h.settle();
+    assert_ne!(pos, 0);
+    assert_eq!(h.read(|r| r.panes[0].pos), 0);
+    assert!(strip(&mut h, 100, false).is_none());
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert_eq!(h.read(|r| (r.settings.filmstrip, r.settings.filmstrip_size)), (false, 100));
+}

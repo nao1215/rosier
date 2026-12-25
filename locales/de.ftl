@@ -251,6 +251,7 @@ about-licenses = Open-Source-Lizenzen
 
 settings-title = Einstellungen
 settings-general = Allgemein
+settings-viewer = Anzeige
 settings-books = Comics & Bücher
 settings-privacy = Datenschutz
 settings-support = Unterstützen
@@ -268,6 +269,8 @@ settings-wheel-ctrl = { $ctrl } + Mausrad
 settings-wheel-step = Zurück oder weiter
 settings-wheel-zoom = Zoomen
 settings-magnifier = Lupe
+settings-filmstrip = Filmstreifen
+settings-sizes = Größe
 settings-video-tiles = Vorschaubilder von Videos
 settings-book-tiles = Vorschaubilder von Comics & Büchern
 settings-search = Suche

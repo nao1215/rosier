@@ -248,6 +248,7 @@ about-licenses = 오픈 소스 라이선스
 
 settings-title = 설정
 settings-general = 일반
+settings-viewer = 뷰어
 settings-books = 만화・책
 settings-privacy = 개인정보
 settings-support = 후원
@@ -265,6 +266,8 @@ settings-wheel-ctrl = { $ctrl } + 휠
 settings-wheel-step = 이전・다음
 settings-wheel-zoom = 확대/축소
 settings-magnifier = 돋보기
+settings-filmstrip = 필름 스트립
+settings-sizes = 크기
 settings-video-tiles = 동영상 썸네일
 settings-book-tiles = 만화・책 썸네일
 settings-search = 검색

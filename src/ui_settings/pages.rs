@@ -34,6 +34,12 @@ fn choice_drawing(ic: Icon, on: bool) -> gpui::Svg {
 /// its drawing.
 const CARD_MIN: f32 = 160.0;
 
+/// The size of the picture the sizes on the Viewer page are shown on.
+const SAMPLE: (f32, f32) = (112.0, 70.0);
+/// How wide a switch is.
+const SWITCH_W: f32 = 38.0;
+/// How long their sliders are.
+const SIZE_W: f32 = 110.0;
 /// The slider of the blur's strength.
 pub(crate) const BLUR_SLIDER: &str = "blur-strength";
 
@@ -57,6 +63,14 @@ impl Rosier {
             cx,
             |this, library, _| this.settings.start_in_library = library,
         );
+        div().child(group(vec![
+            row("settings-row-language", t("settings.language"), None, self.language_choice(cx)),
+            row("settings-row-scheme", t("settings.scheme"), None, scheme),
+            row("settings-row-start", t("settings.start"), None, start),
+        ]))
+    }
+
+    pub(super) fn viewer_page(&self, cx: &mut Context<Self>) -> Div {
         // What one does not do the other does, so setting either moves both.
         let zooms = self.settings.wheel_zooms;
         let what = [(false, t("settings.wheel-step")), (true, t("settings.wheel-zoom"))];
@@ -66,64 +80,83 @@ impl Rosier {
             self.choices("settings-ctrl-wheel", !zooms, &what, cx, |this, zooms, _| this.settings.wheel_zooms = !zooms);
         let ctrl = tf("settings.wheel-ctrl", &[("ctrl", shortcut_key())]);
         div()
-            .child(group(vec![
-                row("settings-row-language", t("settings.language"), None, self.language_choice(cx)),
-                row("settings-row-scheme", t("settings.scheme"), None, scheme),
-                row("settings-row-start", t("settings.start"), None, start),
-            ]))
-            .child(heading(t("settings.wheel")))
+            .child(heading(t("settings.wheel")).pt_0())
             .child(group(vec![
                 row("settings-row-wheel", t("settings.wheel-alone"), None, wheel),
                 row("settings-row-ctrl-wheel", ctrl, None, with_ctrl),
             ]))
-            .child(heading(t("settings.magnifier")))
-            .child(group(vec![self.magnifier_row(cx)]))
+            .child(heading(t("settings.sizes")))
+            .child(group(vec![self.filmstrip_row(cx), self.magnifier_row(cx)]))
+    }
+
+    /// The picture the sizes are shown on, with `over` on it.
+    fn sample(&self, over: impl IntoElement) -> Div {
+        div()
+            .relative()
+            .flex_none()
+            .w(px(SAMPLE.0))
+            .h(px(SAMPLE.1))
+            .rounded(px(5.0))
+            .overflow_hidden()
+            .children(self.sample_picture(1.0, SAMPLE))
+            .child(over)
+    }
+
+    /// The picture `k` times as large, its middle in the middle of a box of
+    /// this size.
+    fn sample_picture(&self, k: f32, (w, h): (f32, f32)) -> Option<gpui::Img> {
+        let image = self.settings_window.as_ref()?.sample.clone()?;
+        let (iw, ih) = (SAMPLE.0 * k, SAMPLE.1 * k);
+        let picture = img(image).absolute().rounded(px(5.0)).w(px(iw)).h(px(ih));
+        Some(picture.left(px((w - iw) / 2.0)).top(px((h - ih) / 2.0)))
+    }
+
+    /// Whether there is a filmstrip, and its size.
+    fn filmstrip_row(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let on = self.settings.filmstrip;
+        let side = 9.0 * self.settings.filmstrip_scale();
+        let strip = on.then(|| {
+            let colors = [0xf4c06a, 0x5aa9ff, 0xff7fa8, 0x3ecf8e, 0xc9a7ff];
+            let pictures = colors.map(|c| div().size(px(side)).rounded(px(1.0)).bg(gpui::rgb(c)));
+            let glass = div().drawn_as(|| "filmstrip-drawing".into()).flex().flex_row().gap(px(1.5)).p(px(1.5));
+            let glass = glass.rounded(px(2.5)).bg(gpui::rgba(0x000000a0)).children(pictures);
+            div().absolute().left_0().bottom(px(5.0)).w_full().flex().justify_center().child(glass)
+        });
+        let sample = self.sample(div().absolute().size_full().children(strip));
+        let at = f64::from(self.settings.filmstrip_size) / 100.0;
+        let set = |this: &mut Self, f: f64| this.settings.filmstrip_size = (f * 100.0).round() as u8;
+        let slider = self.slider("filmstrip-size".into(), at, SliderStyle::on_chrome(), None, cx, set);
+        // Its place stays while it is off.
+        let slider = div().drawn_as(|| "settings-filmstrip-size".into()).w(px(SIZE_W)).children(on.then_some(slider));
+        let switch = self.switch("settings-filmstrip", on, cx, |this, _| this.settings.filmstrip ^= true);
+        let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
+        let control = control.child(sample).child(slider).child(switch);
+        row("settings-row-filmstrip", t("settings.filmstrip"), None, control)
     }
 
     /// The size of the magnifier, with a picture and how much of it that covers.
     fn magnifier_row(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        const WINDOW: (f32, f32) = (112.0, 70.0);
-        let wide = WINDOW.0 * crate::viewer::loupe::SHARE * self.settings.magnifier_scale();
+        let wide = SAMPLE.0 * crate::viewer::loupe::SHARE * self.settings.magnifier_scale();
         let tall = wide * crate::viewer::loupe::TALL;
-        let sample = self.settings_window.as_ref().and_then(|w| w.sample.clone());
-        // `k` times as large, its middle in the middle of a box of this size.
-        let picture = |k: f32, (w, h): (f32, f32)| {
-            sample.clone().map(|image| {
-                let (iw, ih) = (WINDOW.0 * k, WINDOW.1 * k);
-                img(image)
-                    .absolute()
-                    .rounded(px(5.0))
-                    .w(px(iw))
-                    .h(px(ih))
-                    .left(px((w - iw) / 2.0))
-                    .top(px((h - ih) / 2.0))
-            })
-        };
         let glass = div()
             .drawn_as(|| "magnifier-drawing".into())
             .absolute()
-            .left(px((WINDOW.0 - wide) / 2.0))
-            .top(px((WINDOW.1 - tall) / 2.0))
+            .left(px((SAMPLE.0 - wide) / 2.0))
+            .top(px((SAMPLE.1 - tall) / 2.0))
             .w(px(wide))
             .h(px(tall))
             .overflow_hidden()
-            .children(picture(2.0, (wide, tall)))
+            .children(self.sample_picture(2.0, (wide, tall)))
             .child(div().absolute().top_0().left_0().size_full().border_1().border_color(gpui::white()));
-        let window = div()
-            .relative()
-            .flex_none()
-            .w(px(WINDOW.0))
-            .h(px(WINDOW.1))
-            .rounded(px(5.0))
-            .overflow_hidden()
-            .children(picture(1.0, WINDOW))
-            .child(glass);
+        let sample = self.sample(glass);
         let at = f64::from(self.settings.magnifier) / 100.0;
         let set = |this: &mut Self, f: f64| this.settings.magnifier = (f * 100.0).round() as u8;
         let slider = self.slider("magnifier-size".into(), at, SliderStyle::on_chrome(), None, cx, set);
-        let slider = div().drawn_as(|| "settings-magnifier".into()).w(px(130.0)).child(slider);
-        let control = div().flex().flex_none().flex_row().items_center().gap(px(16.0)).child(window).child(slider);
-        row("settings-row-magnifier", t("tool.sort.size"), None, control)
+        let slider = div().drawn_as(|| "settings-magnifier".into()).w(px(SIZE_W)).child(slider);
+        // Under those of the filmstrip, which has a switch after them.
+        let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
+        let control = control.child(sample).child(slider).child(div().w(px(SWITCH_W)));
+        row("settings-row-magnifier", t("settings.magnifier"), None, control)
     }
 
     /// The language in use, and the list of them under it while it is open.

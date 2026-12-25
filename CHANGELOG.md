@@ -11,10 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - rosier has a settings window. Open it with the button at the bottom of the sidebar or with Ctrl+, (Command+, on macOS).
 - rosier can start in the library instead of where you left off. The wheel alone can zoom, and Ctrl+wheel then goes to the previous or next picture.
 - Pick the reading direction and page view for books you open the first time.
-- In the library, all the videos and books on screen can play and flip through their pages, or none. Videos play without sound, and large ones such as 4K take turns when there are too many for your PC. Unless you change it, only the one under the pointer moves, as before.
+- In the library, all the videos and books on screen can play and flip through their pages, or none. Videos play without sound, and take turns when there are too many for your PC. 60 in 1080p played together here. Unless you change it, only the one under the pointer moves, as before.
 - Search can find AI-generated pictures by their prompts (#313). Turn it on under Search in the settings. rosier reads the prompts in the background the first time you search and keeps them for the next time. Turning it off deletes them.
 - Q hides the window behind a picture, and stops videos and their sound (#370). Q again brings back what you had open, with the videos paused. rosier comes with five pictures for this, and you can pick one of your own (#371). Under Privacy in the settings you can add a password, which rosier then also asks for when it starts. This keeps people from your screen. The files themselves are not locked.
 - Blur the thumbnails, under Privacy in the settings, keeps every thumbnail blurred until you open the file (#372). Videos and books that move in the library stay blurred too. You choose how strong the blur is.
+- On the Viewer page of the settings you can make the filmstrip larger or smaller, or turn it off (#388), and set the size of the magnifier (#387).
 - The privacy policy and the licenses of the libraries rosier is built with open in the settings, without a network.
 
 ### Changed
@@ -25,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The thumbnails in the filmstrip are no longer see-through.
+- In the library, rosier's name is in the middle of the title bar. It used to sit to the left because of the search box.
 - On macOS, rosier quits when you close its window, and with Command+Q or Quit Rosier in the menu bar (#316). It used to stay in the Dock without a window, and Command+Q did nothing.
 - Thumbnails of HDR videos and pictures no longer come out black now and then. It happened when the PC was busy.
 

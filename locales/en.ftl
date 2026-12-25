@@ -251,6 +251,7 @@ about-licenses = Open-source licenses
 
 settings-title = Settings
 settings-general = General
+settings-viewer = Viewer
 settings-books = Comics & books
 settings-privacy = Privacy
 settings-support = Support
@@ -268,6 +269,8 @@ settings-wheel-ctrl = { $ctrl } + wheel
 settings-wheel-step = Previous or next
 settings-wheel-zoom = Zoom
 settings-magnifier = Magnifier
+settings-filmstrip = Filmstrip
+settings-sizes = Size
 settings-video-tiles = Video thumbnails
 settings-book-tiles = Comic and book thumbnails
 settings-search = Search

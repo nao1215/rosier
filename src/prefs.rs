@@ -86,6 +86,10 @@ pub struct Settings {
     pub own_background: bool,
     /// How large the magnifier is, from 0 to 100.
     pub magnifier: u8,
+    /// A filmstrip comes up under the picture.
+    pub filmstrip: bool,
+    /// How large, from 0 to 100.
+    pub filmstrip_size: u8,
     pub first_book: FirstBook,
 }
 
@@ -102,6 +106,8 @@ impl Default for Settings {
             background: Background::Paper,
             own_background: false,
             magnifier: 50,
+            filmstrip: true,
+            filmstrip_size: 50,
             first_book: FirstBook::default(),
         }
     }
@@ -112,6 +118,11 @@ impl Default for Settings {
 const BLURS: [f32; 2] = [176.0, 24.0];
 
 impl Settings {
+    /// How many times as large as usual the filmstrip is, 0.6 to 1.7.
+    pub fn filmstrip_scale(&self) -> f32 {
+        1.7f32.powf(f32::from(self.filmstrip_size.min(100)) / 50.0 - 1.0)
+    }
+
     /// How many times as large as usual the magnifier is, half to twice.
     pub fn magnifier_scale(&self) -> f32 {
         2f32.powf(f32::from(self.magnifier.min(100)) / 50.0 - 1.0)

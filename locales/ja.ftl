@@ -248,6 +248,7 @@ about-licenses = オープンソースライセンス
 
 settings-title = 設定
 settings-general = 一般
+settings-viewer = ビューア
 settings-books = 漫画・本
 settings-privacy = プライバシー
 settings-support = 支援
@@ -265,6 +266,8 @@ settings-wheel-ctrl = { $ctrl } + ホイール
 settings-wheel-step = 前後の画像へ移動
 settings-wheel-zoom = 拡大・縮小
 settings-magnifier = 拡大鏡
+settings-filmstrip = フィルムストリップ
+settings-sizes = サイズ
 settings-video-tiles = 動画のサムネイル
 settings-book-tiles = 漫画・本のサムネイル
 settings-search = 検索

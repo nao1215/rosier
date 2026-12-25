@@ -46,6 +46,8 @@ scenarios:
       - shot: general
       # Down goes to the next page.
       - key: down
+      - shot: viewer
+      - key: down
       - shot: books
       - key: down
       - shot: library
@@ -103,6 +105,8 @@ scenarios:
       - move: [100, 12]
       - key: cmdorctrl-comma
       - shot: general
+      - key: down
+      - shot: viewer
       - key: down
       - shot: books
       - key: down

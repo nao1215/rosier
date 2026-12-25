@@ -252,6 +252,7 @@ about-licenses = Лицензии открытого ПО
 
 settings-title = Настройки
 settings-general = Основные
+settings-viewer = Просмотр
 settings-books = Комиксы, книги
 settings-privacy = Приватность
 settings-support = Поддержать
@@ -269,6 +270,8 @@ settings-wheel-ctrl = { $ctrl } + колесо
 settings-wheel-step = Листать
 settings-wheel-zoom = Масштаб
 settings-magnifier = Лупа
+settings-filmstrip = Лента кадров
+settings-sizes = Размер
 settings-video-tiles = Миниатюры видео
 settings-book-tiles = Миниатюры комиксов и книг
 settings-search = Поиск

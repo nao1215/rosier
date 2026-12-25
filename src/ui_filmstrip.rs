@@ -248,12 +248,19 @@ impl Rosier {
     /// the largest under the pointer (see `STRIP_STEPS`). Resting on either end
     /// slides it that way (see `tick_strip`).
     pub(crate) fn filmstrip(&mut self, ix: usize, w: f32, origin_x: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.settings.filmstrip {
+            return None;
+        }
         let pane = self.panes.get(ix)?;
         let reel = self.reel(ix)?;
         // Not in a small pane: it would cover most of the picture.
-        if pane.rect.2 < STRIP_MIN_W || pane.rect.3 < STRIP_MIN_H {
+        let zoom = self.settings.filmstrip_scale();
+        if pane.rect.2 < STRIP_MIN_W * zoom.max(1.0) || pane.rect.3 < STRIP_MIN_H * zoom.max(1.0) {
             return None;
         }
+        // It is laid out at its usual size, and drawn `zoom` times as large.
+        let w = w / zoom;
+        let z = move |v: f32| px(v * zoom);
         let pitch = STRIP_SIDE + STRIP_GAP;
         let n = reel.n;
         let slots = strip_slots(w, n);
@@ -268,11 +275,11 @@ impl Rosier {
         let mid = w / 2.0;
         let top_room = STRIP_STEPS[0] - STRIP_SIDE;
         let height = STRIP_STEPS[0] + 12.0;
-        let bottom = 16.0 + PILL_H + 10.0;
+        let bottom = px(16.0 + PILL_H + 10.0);
         // Where each shown picture would sit at rest, in the strip's own x.
         let rest = |k: usize| mid - glass_left + (k as f32 - centre) * pitch;
         let half = (slots / 2) as f32;
-        let lens = strip_lens(self.strip_x.map(|x| x - glass_left), glass_w, {
+        let lens = strip_lens(self.strip_x.map(|x| x / zoom - glass_left), glass_w, {
             if n <= slots {
                 (1.0, 1.0)
             } else {
@@ -295,7 +302,7 @@ impl Rosier {
                 let mut nearest = order.clone();
                 nearest.sort_by(|&a, &b| near(a).total_cmp(&near(b)));
                 let names: Vec<&str> = nearest.iter().map(|&k| pages[reel.flip(k)].as_str()).collect();
-                self.want_page_thumbs(&book, &names, (STRIP_STEPS[0] * density).ceil() as u32, cx);
+                self.want_page_thumbs(&book, &names, (STRIP_STEPS[0] * zoom * density).ceil() as u32, cx);
             }
         } else {
             // The strip is what shows thumbnails now: only its own are kept
@@ -323,9 +330,9 @@ impl Rosier {
                 let place = div()
                     .id(("strip", k))
                     .absolute()
-                    .left(px(x))
-                    .bottom(px(6.0))
-                    .size(px(side))
+                    .left(z(x))
+                    .bottom(z(6.0))
+                    .size(z(side))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -346,22 +353,21 @@ impl Rosier {
                             div()
                                 .drawn_as(|| format!("strip-page-{k}"))
                                 .relative()
-                                .w(px(pw))
-                                .h(px(ph))
+                                .w(z(pw))
+                                .h(z(ph))
                                 .overflow_hidden()
                                 .rounded(px(theme::RADIUS / 2.0))
                                 .bg(gpui::rgb(0x3a3a40))
                                 .children(
                                     image.map(|image| img(image.clone()).size_full().rounded(px(theme::RADIUS / 2.0))),
                                 )
-                                // Dimmed without being seen through: pages
-                                // are mostly white, and overlap.
+                                // An edge, as pages are mostly white and overlap.
                                 .child({
                                     let over = div().absolute().inset_0().rounded(px(theme::RADIUS / 2.0));
                                     if on_screen {
                                         over.border_2().border_color(theme::accent())
                                     } else {
-                                        over.border_1().border_color(gpui::rgba(0x00000060)).bg(gpui::rgba(0x00000026))
+                                        over.border_1().border_color(gpui::rgba(0x00000060))
                                     }
                                 }),
                         )
@@ -398,16 +404,15 @@ impl Rosier {
                 let thumb = cache.get(i).map(|image| {
                     let sz = image.size(0);
                     let (iw, ih) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
-                    let fill = side + 4.0;
+                    let fill = side + 4.0 / zoom;
                     let scale = (fill / iw).max(fill / ih);
-                    img(image.clone()).w(px(iw * scale)).h(px(ih * scale)).flex_none()
+                    img(image.clone()).w(z(iw * scale)).h(z(ih * scale)).flex_none()
                 });
                 place
                     .overflow_hidden()
                     .rounded(px(theme::RADIUS))
                     .bg(gpui::rgba(0xffffff18))
                     .when(on_screen, |d| d.border_2().border_color(theme::accent()))
-                    .when(!on_screen, |d| d.opacity(0.85))
                     .children(thumb)
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
                         let Some(i) = this.lib.find(&file) else { return };
@@ -431,10 +436,10 @@ impl Rosier {
                 .id(("filmstrip", ix))
                 .floats_as(|| "filmstrip".into())
                 .absolute()
-                .left(px(glass_left))
-                .bottom(px(bottom))
-                .w(px(glass_w))
-                .h(px(height))
+                .left(z(glass_left))
+                .bottom(bottom)
+                .w(z(glass_w))
+                .h(z(height))
                 // A file dropped on it is for the pane, which does not hear
                 // of it under the strip.
                 .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
@@ -456,9 +461,10 @@ impl Rosier {
                             // At the very ends of the strip: slide that way.
                             // Only the outer edge, so moving over the end
                             // thumbnails to compare them does not slide.
-                            let edge = if x < glass_left + STRIP_EDGE {
+                            let at = x / zoom;
+                            let edge = if at < glass_left + STRIP_EDGE {
                                 -1
-                            } else if x > glass_left + glass_w - STRIP_EDGE {
+                            } else if at > glass_left + glass_w - STRIP_EDGE {
                                 1
                             } else {
                                 0
@@ -491,18 +497,18 @@ impl Rosier {
                         .left_0()
                         .bottom_0()
                         .w_full()
-                        .h(px(STRIP_GLASS_H)),
+                        .h(z(STRIP_GLASS_H)),
                 )
                 // The pictures, cut off at the glass's ends as they slide.
                 .child(
                     div()
                         .absolute()
-                        .left(px(4.0))
-                        .top(px(-top_room))
-                        .w(px(glass_w - 8.0))
-                        .h(px(height + top_room))
+                        .left(z(4.0))
+                        .top(z(-top_room))
+                        .w(z(glass_w - 8.0))
+                        .h(z(height + top_room))
                         .overflow_hidden()
-                        .child(div().relative().left(px(-4.0)).size_full().children(items)),
+                        .child(div().relative().left(z(-4.0)).size_full().children(items)),
                 )
                 .into_any_element()
         })
