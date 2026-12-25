@@ -84,15 +84,20 @@ fn fold_pairs(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
 }
 
 fn fold_bursts(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
-    let mut folders: HashMap<&Path, usize> = HashMap::new();
+    let mut folders: HashMap<&[u8], usize> = HashMap::new();
+    // The folder of the photo before, which most often is this one's too.
+    let mut last: (&[u8], usize) = (&[], usize::MAX);
     // Folder, time taken and place in the list of each photo.
     let mut photos: Vec<(usize, i64, usize)> = Vec::new();
     for (at, &i) in shown.iter().enumerate() {
         let e = &lib.entries[i];
         let Some(taken) = lib.taken.get(&e.id).copied().filter(|&t| t != 0 && e.kind == Kind::Image) else { continue };
-        let Some(dir) = e.path.parent() else { continue };
-        let next = folders.len();
-        photos.push((*folders.entry(dir).or_insert(next), taken, at));
+        let dir = folder_and_name(&e.path).0;
+        if last.1 == usize::MAX || last.0 != dir {
+            let next = folders.len();
+            last = (dir, *folders.entry(dir).or_insert(next));
+        }
+        photos.push((last.1, taken, at));
     }
     photos.sort_unstable();
     let together = |a: &(usize, i64, usize), b: &(usize, i64, usize)| {
@@ -110,14 +115,20 @@ fn fold_bursts(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
     }
 }
 
+/// The bytes of `path` up to its name, and those of the name. `Path` compares
+/// and hashes a path part by part, which took most of the time in a large
+/// library.
+fn folder_and_name(path: &Path) -> (&[u8], &[u8]) {
+    let all = path.as_os_str().as_encoded_bytes();
+    all.split_at(all.iter().rposition(|&b| std::path::is_separator(char::from(b))).map_or(0, |at| at + 1))
+}
+
 /// Whether the names of two photos differ in their numbers only, as those a
 /// camera gives do. A second camera names its own differently, and so does an
 /// edited copy.
 fn one_camera(a: &Entry, b: &Entry) -> bool {
-    let name = |e: &Entry| e.path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-    let (a, b) = (name(a), name(b));
-    let words = |c: &char| !c.is_ascii_digit();
-    a.chars().filter(words).eq(b.chars().filter(words))
+    let words = |e| folder_and_name(e).1.iter().filter(|b| !b.is_ascii_digit()).map(u8::to_ascii_lowercase);
+    words(&a.path).eq(words(&b.path))
 }
 
 #[cfg(test)]
@@ -203,18 +214,25 @@ mod tests {
     #[test]
     #[ignore = "measures"]
     fn measure_fold() {
-        let names: Vec<(String, i64)> =
-            (0..100_000).map(|k| (format!("/p/{}/IMG_{k:06}.JPG", k / 500), 1_000 + k / 2)).collect();
+        let names: Vec<(String, i64)> = (0..100_000)
+            .map(|k| (format!("/p/{}/IMG_{k:06}.JPG", k / 500), 1_000 + k / 20 * 100 + (k % 20).max(15)))
+            .collect();
         let files: Vec<(&str, i64)> = names.iter().map(|(n, t)| (n.as_str(), *t)).collect();
         let lib = photos(&files);
         for (what, s) in [
             ("both", Settings::default()),
             ("neither", Settings { raw_with_jpeg: false, stack_bursts: false, ..Settings::default() }),
         ] {
-            let mut shown: Vec<usize> = (0..lib.entries.len()).collect();
-            let t = std::time::Instant::now();
-            fold(&lib, &mut shown, &s);
-            eprintln!("{what}: {:?} for {} files", t.elapsed(), lib.entries.len());
+            let mut took: Vec<_> = (0..15)
+                .map(|_| {
+                    let mut shown: Vec<usize> = (0..lib.entries.len()).collect();
+                    let t = std::time::Instant::now();
+                    fold(&lib, &mut shown, &s);
+                    t.elapsed()
+                })
+                .collect();
+            took.sort_unstable();
+            eprintln!("{what}: {:?} for {} files", took[7], lib.entries.len());
         }
     }
 }
