@@ -337,6 +337,8 @@ fn the_choices_of_moving_tiles_do_not_wrap(cx: &mut TestAppContext) {
                     let name = drawn_bounds(&format!("settings-{row}-tiles-{k}-name")).unwrap();
                     let card = drawn_bounds(&format!("settings-{row}-tiles-{k}")).unwrap();
                     assert!(name.size.height < px(26.0), "{code} {w}: {row} {k} {name:?}");
+                    let end = drawn_bounds("settings-window").unwrap().bottom() - px(16.0);
+                    assert!(card.bottom() < end, "{code} {w}: {row} {k} {card:?}, room to {end:?}");
                     assert!(name.left() > card.left() && name.right() < card.right(), "{code} {w}: {row} {k}");
                 }
             }

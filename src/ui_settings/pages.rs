@@ -142,8 +142,7 @@ impl Rosier {
     pub(super) fn books_page(&self, cx: &mut Context<Self>) -> Div {
         let first = self.settings.first_book;
         let direction = self.cards(
-            "settings-direction",
-            first.rtl,
+            ("settings-direction", first.rtl),
             &[(true, t("settings.rtl")), (false, t("settings.ltr"))],
             false,
             cx,
@@ -151,8 +150,7 @@ impl Rosier {
             move |this, rtl, cx| this.set_first_book(FirstBook { rtl, ..first }, cx),
         );
         let view = self.cards(
-            "settings-first-view",
-            first.view,
+            ("settings-first-view", first.view),
             &[
                 (FirstView::Single, t("book.single")),
                 (FirstView::Spread, t("book.spread")),
@@ -194,8 +192,7 @@ impl Rosier {
         ];
         let stacked = (w - 20.0) / 3.0 < CARD_MIN;
         let videos = self.cards(
-            "settings-video-tiles",
-            self.settings.video_tiles,
+            ("settings-video-tiles", self.settings.video_tiles),
             &choices,
             stacked,
             cx,
@@ -206,8 +203,7 @@ impl Rosier {
             },
         );
         let books = self.cards(
-            "settings-book-tiles",
-            self.settings.book_tiles,
+            ("settings-book-tiles", self.settings.book_tiles),
             &choices,
             stacked,
             cx,

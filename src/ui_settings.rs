@@ -368,8 +368,7 @@ impl Rosier {
     /// drawing.
     fn cards<T: Copy + PartialEq + 'static, D: IntoElement>(
         &self,
-        id: &'static str,
-        now: T,
+        (id, now): (&'static str, T),
         all: &[(T, &'static str)],
         stacked: bool,
         cx: &mut Context<Self>,
@@ -384,7 +383,7 @@ impl Rosier {
                 .items_center()
                 .map(|d| {
                     if stacked {
-                        d.flex_row().gap(px(14.0)).px(px(12.0)).py(px(3.0))
+                        d.flex_row().gap(px(14.0)).px(px(12.0))
                     } else {
                         d.flex_1().flex_col().gap(px(6.0)).py(px(8.0)).text_center()
                     }
