@@ -1,11 +1,11 @@
-//! The library's tiles set to move by themselves. Only those on screen do, a
-//! few at a time, and whatever takes them out of sight stops them and lets go
+//! The library's tiles set to move by themselves. Only those on screen do, in
+//! turns where they are too much at once, and whatever takes them out of sight stops them and lets go
 //! of their pictures.
 
 use super::*;
 use crate::prefs::TileMotion;
 use crate::render_images::DROPPED_IMAGES;
-use crate::turns::{Room, TURN};
+use crate::turns::{PIXELS_UNKNOWN, Room, TURN};
 
 /// The clock's step (`Rosier::spawn_clock`).
 const TICK: Duration = Duration::from_millis(200);
@@ -44,7 +44,7 @@ fn books_that_move(cx: &mut TestAppContext, name: &str, books: usize) -> Harness
     let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(h.wait_for(|r| (r.lib.entries.len() == books + 300).then_some(())).is_some());
     h.update(|r, _| {
-        r.moving_tiles.room = Room { tiles: 2, books: 2 };
+        r.moving_tiles.room = Room { pixels: 0, books: 2 };
         r.settings.book_tiles = TileMotion::All;
     });
     h
@@ -261,33 +261,126 @@ fn no_tile_moves_by_itself_unless_set_to(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
-fn videos_on_screen_play_by_themselves(cx: &mut TestAppContext) {
+/// A library of videos alone, set to move by themselves within `pixels`.
+/// Each is a fixture under another name. None without libmpv.
+fn videos_that_move(cx: &mut TestAppContext, name: &str, videos: &[(&str, &str)], pixels: u64) -> Option<Harness> {
     if !crate::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
-        return;
+        return None;
     }
-    let dir = TempDir::new("tiles-videos");
+    let dir = TempDir::new(name);
     let src = library(&dir.0);
-    let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
-    for k in 0..3 {
-        std::fs::copy(&clip, src.join(format!("c{k}.webm"))).unwrap();
+    for (from, to) in videos {
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(from);
+        std::fs::copy(from, src.join(to)).unwrap();
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.update(|r, _| {
-        r.moving_tiles.room = Room { tiles: 2, books: 1 };
+        r.moving_tiles.room = Room { pixels, books: 0 };
         r.settings.video_tiles = TileMotion::All;
     });
+    Some(h)
+}
+
+/// The pixels of clip.webm.
+const CLIP: u64 = 96 * 64;
+const CLIPS: [(&str, &str); 3] = [("clip.webm", "c0.webm"), ("clip.webm", "c1.webm"), ("clip.webm", "c2.webm")];
+
+/// Taken for larger ones at first, small videos all play once their size is
+/// known.
+#[gpui::test]
+fn small_videos_all_play_and_stop_under_a_dialog(cx: &mut TestAppContext) {
+    let Some(mut h) = videos_that_move(cx, "tiles-videos", &CLIPS, 2 * PIXELS_UNKNOWN) else { return };
+    let all = |r: &Rosier| r.moving_tiles.plays.iter().filter(|p| p.frame.is_some()).count() == 3;
+    ticks_until(&mut h, "all three play", all);
+    let before = h.read(moving);
+    ticks(&mut h, TURN * 2);
+    assert_eq!(h.read(moving), before, "none has to wait");
+    h.keys("ctrl-,");
+    assert_eq!(h.read(moving), [0; 0]);
+}
+
+/// Videos that turn out larger than there is room for stop, down to one, and
+/// then take turns.
+#[gpui::test]
+fn videos_found_too_large_take_turns(cx: &mut TestAppContext) {
+    let Some(mut h) = videos_that_move(cx, "tiles-large", &CLIPS, 0) else { return };
     let mut seen = HashSet::new();
-    ticks_until(&mut h, "two play", two_show_pages);
-    for _ in 0..TURN * 3 {
+    // Room for all of them as long as their size is not known.
+    h.update(|r, _| r.moving_tiles.room.pixels = 3 * PIXELS_UNKNOWN);
+    ticks_until(&mut h, "all three play", |r| moving(r).len() == 3);
+    h.update(|r, _| r.moving_tiles.room.pixels = CLIP - 1);
+    ticks_until(&mut h, "one is left", |r| moving(r).len() == 1);
+    for _ in 0..TURN * 5 {
         ticks(&mut h, 1);
-        std::thread::sleep(Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(3));
         let now = h.read(|r| r.moving_tiles.plays.iter().map(|p| (p.entry, p.frame.is_some())).collect::<Vec<_>>());
-        assert!(now.len() <= 2);
+        assert_eq!(now.len(), 1, "one plays, though it is past the room alone");
         seen.extend(now.into_iter().filter(|p| p.1).map(|p| p.0));
     }
     assert_eq!(seen.len(), 3, "each had its turn");
-    h.keys("ctrl-,");
-    assert_eq!(h.read(moving), [0; 0]);
+}
+
+/// Books flip however much the videos take, and the other way round.
+#[gpui::test]
+fn books_take_nothing_of_the_videos_room(cx: &mut TestAppContext) {
+    let Some(mut h) = videos_that_move(cx, "tiles-both", &CLIPS, 3 * CLIP) else { return };
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    for b in 0..3 {
+        comic(&src.join(format!("b{b}.cbz")), (0..3u8).map(|k| png(60, 90, k * 60)));
+    }
+    h.update(|r, cx| {
+        r.moving_tiles.room.books = 3;
+        r.settings.book_tiles = TileMotion::All;
+        r.rescan(cx);
+    });
+    ticks_until(&mut h, "all six move", |r| r.moving_tiles.plays.iter().filter(|p| p.frame.is_some()).count() == 6);
+}
+
+/// A video in a tile opens no sound at all, by itself or under the pointer.
+/// Muted, each still opened the sound card and showed in the system's mixer.
+#[gpui::test]
+fn a_video_in_a_tile_has_no_sound_track(cx: &mut TestAppContext) {
+    let Some(mut h) = videos_that_move(cx, "tiles-sound", &[("tracks.mkv", "t.mkv")], 0) else { return };
+    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("t.mkv"))).unwrap();
+    for motion in [TileMotion::All, TileMotion::Pointed] {
+        h.update(|r, cx| {
+            r.settings.video_tiles = motion;
+            r.hover_tile(None, (0, 0), cx);
+        });
+        ticks(&mut h, 1);
+        if motion == TileMotion::Pointed {
+            h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
+        }
+        ticks_until(&mut h, "it plays", |r| r.tile_frame(i).is_some());
+        let tracks = h.read(|r| {
+            let play = r.tile_play.iter().chain(&r.moving_tiles.plays).next().unwrap();
+            play.video.as_ref().unwrap().tracks()
+        });
+        let sound: Vec<_> = tracks.iter().filter(|t| t.kind == TrackKind::Audio).map(|t| t.selected).collect();
+        assert!(!sound.is_empty() && !sound.contains(&true), "{motion:?}: {sound:?}");
+    }
+}
+
+/// A solid 7z takes the place of three books, and flips through its pages.
+#[gpui::test]
+fn a_solid_book_takes_more_of_the_room(cx: &mut TestAppContext) {
+    let mut h = books_that_move(cx, "tiles-solid", 3);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let (_made, book) = crate::book::tests::solid_book("tiles-solid-7z", 5, 4000);
+    std::fs::copy(book, src.join("0solid.cb7")).unwrap();
+    h.update(|r, cx| {
+        r.moving_tiles.room.books = 4;
+        r.rescan(cx);
+    });
+    let solid = h.wait_for(|r| r.lib.find(&src.join("0solid.cb7"))).unwrap();
+    ticks_until(&mut h, "it flips", |r| r.tile_frame(solid).is_some());
+    ticks(&mut h, 3);
+    assert_eq!(h.read(moving).len(), 2, "with one other beside it");
+    let mut shown = HashSet::new();
+    for _ in 0..TURN - 8 {
+        ticks(&mut h, 1);
+        shown.extend(h.read(|r| r.tile_frame(solid).map(|f| f.id)));
+    }
+    assert!(shown.len() >= 3, "page after page");
 }

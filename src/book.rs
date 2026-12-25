@@ -1237,7 +1237,7 @@ pub(crate) mod tests {
 
     /// A solid 7z of `n` pages of `size` bytes, all tall but the last, which is
     /// wide.
-    fn solid_book(name: &str, n: usize, size: usize) -> (TempDir, std::path::PathBuf) {
+    pub fn solid_book(name: &str, n: usize, size: usize) -> (TempDir, std::path::PathBuf) {
         let dir = TempDir::new(name);
         let path = dir.join("solid.cb7");
         let pages: Vec<(String, Vec<u8>)> = (0..n)

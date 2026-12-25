@@ -2,9 +2,10 @@
 //! flips through its pages.
 //!
 //! The settings say for each kind whether the tile under the resting pointer
-//! moves, or those on screen do. Of those only a few move at once (`turns`).
+//! moves, or those on screen do. Those take turns where they are too much to
+//! decode at once (`turns`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,7 +16,7 @@ use crate::media::Kind;
 use crate::pixels::Bgra;
 use crate::prefs::TileMotion;
 use crate::render_images::{drop_images, swap_image, to_render_image};
-use crate::turns::{self, Moving, Room};
+use crate::turns::{self, Moving, Room, Waiting};
 use crate::video::{Msg, Video};
 use crate::{theme, thumb};
 
@@ -43,7 +44,7 @@ pub(crate) struct TilePlay {
     since: u32,
     /// The size it is drawn for, in physical pixels.
     px: (u32, u32),
-    video: Option<Video>,
+    pub video: Option<Video>,
     pub frame: Option<Arc<RenderImage>>,
     /// The pages decoded so far, by their place among those it flips through.
     pages: Vec<Option<Bgra>>,
@@ -52,8 +53,10 @@ pub(crate) struct TilePlay {
 /// The tiles that move without the pointer, and what decides on the next.
 pub(crate) struct MovingTiles {
     pub plays: Vec<TilePlay>,
-    /// The tiles on screen that had a turn, the longest ago first.
-    had: Vec<usize>,
+    /// The tiles on screen whose turn ended, and the tick it did.
+    ended: HashMap<usize, u32>,
+    /// How much of the room a tile takes (see `turns`), once it is known.
+    takes: HashMap<usize, u64>,
     /// Those that cannot move, as nothing of them could be read or a book has
     /// one page to show.
     still: HashSet<usize>,
@@ -65,7 +68,7 @@ pub(crate) struct MovingTiles {
     paused: bool,
     /// Counts what played, for `TilePlay::id`.
     ids: u64,
-    /// How many move at once.
+    /// How much moves at once.
     pub room: Room,
     /// One token for each book that may be read now.
     reads: (async_channel::Sender<()>, async_channel::Receiver<()>),
@@ -79,13 +82,14 @@ impl Default for MovingTiles {
         }
         Self {
             plays: Vec::new(),
-            had: Vec::new(),
+            ended: HashMap::new(),
+            takes: HashMap::new(),
             still: HashSet::new(),
             pointed: None,
             scroll: (0.0, 0),
             paused: false,
             ids: 0,
-            room: room(),
+            room: Room::on(std::thread::available_parallelism().map_or(4, std::num::NonZero::get)),
             reads,
         }
     }
@@ -95,7 +99,8 @@ impl MovingTiles {
     /// Moves everything to the tiles' new places after the file list changed.
     /// Returns the pictures of those gone.
     pub(super) fn remap(&mut self, to: impl Fn(usize) -> Option<usize>) -> Vec<Arc<RenderImage>> {
-        self.had = self.had.iter().filter_map(|&i| to(i)).collect();
+        self.ended = self.ended.iter().filter_map(|(&i, &at)| Some((to(i)?, at))).collect();
+        self.takes = self.takes.iter().filter_map(|(&i, &takes)| Some((to(i)?, takes))).collect();
         self.still = self.still.iter().filter_map(|&i| to(i)).collect();
         self.pointed = None;
         let gone = self.plays.extract_if(.., |p| match to(p.entry) {
@@ -136,6 +141,12 @@ pub(crate) fn flip_pages(n: usize) -> Vec<usize> {
         return (0..n).collect();
     }
     (0..TILE_FLIP_PAGES).map(|k| k * (n - 1) / (TILE_FLIP_PAGES - 1)).collect()
+}
+
+/// The page `page` of a book, whole in a tile `w`x`h`.
+fn tile_page(page: &crate::media::Entry, w: u32, h: u32) -> Option<Bgra> {
+    let d = thumb::decode_first_for_tile(page, w.max(h)).ok()?;
+    thumb::on_tile(&d.image, w, h).ok()
 }
 
 /// How long each page of a flipping book tile shows. It is `TILE_FLIP_PAGE`, or
@@ -344,7 +355,7 @@ impl Rosier {
     }
 
     /// Has the next tile play or flip in the library where all of them are to.
-    /// The clock calls it, and starts one at a time.
+    /// The clock calls it, and starts one of a kind at a time.
     pub(super) fn turn_tiles(&mut self, cx: &mut Context<Self>) {
         self.stop_unwanted_tiles(cx);
         // Rows still to be built have other files in their tiles.
@@ -365,33 +376,45 @@ impl Rosier {
         );
 
         let shown = self.tiles_on_screen(0.5);
-        self.moving_tiles.had.retain(|i| shown.contains(i));
-        let pointed = self.moving_tiles.pointed;
+        self.moving_tiles.ended.retain(|i, _| shown.contains(i));
+        for kind in [Kind::Video, Kind::Book] {
+            if self.moves_by_itself(kind) {
+                self.turn_tiles_of(kind, &shown, cx);
+            }
+        }
+    }
+
+    /// `turn_tiles` for those of `kind` among the tiles `shown`.
+    fn turn_tiles_of(&mut self, kind: Kind, shown: &[usize], cx: &mut Context<Self>) {
+        let tiles = &self.moving_tiles;
+        let (now, pointed) = (self.ticks, tiles.pointed);
+        let of_kind = |i: usize| self.lib.entries.get(i).is_some_and(|e| e.kind == kind);
+        let (room, unknown) = match kind {
+            Kind::Book => (tiles.room.books, 1),
+            _ => (tiles.room.pixels, turns::PIXELS_UNKNOWN),
+        };
+        let takes = |i: usize| tiles.takes.get(&i).copied().unwrap_or(unknown);
         // Thumbnails still being made come first.
         let making = self.thumbs.pending > 0;
-        let tiles: Vec<(usize, Kind)> = shown
-            .into_iter()
-            .filter(|&i| !making || Some(i) == pointed)
-            .filter(|i| !self.moving_tiles.still.contains(i))
-            .filter_map(|i| Some((i, self.lib.entries.get(i)?.kind)))
-            .filter(|&(_, kind)| self.moves_by_itself(kind))
+        let waiting: Vec<Waiting> = shown
+            .iter()
+            .copied()
+            .filter(|&i| of_kind(i) && !tiles.still.contains(&i) && (!making || Some(i) == pointed))
+            .filter(|&i| tiles.plays.iter().all(|p| p.entry != i))
+            .map(|i| Waiting { entry: i, takes: takes(i), since: tiles.ended.get(&i).map(|&at| now.wrapping_sub(at)) })
             .collect();
-        let moving: Vec<Moving> = self
-            .moving_tiles
+        let moving: Vec<Moving> = tiles
             .plays
             .iter()
-            .filter_map(|p| Some(Moving { entry: p.entry, kind: self.lib.entries.get(p.entry)?.kind, ticks: age(p) }))
+            .filter(|p| of_kind(p.entry))
+            .map(|p| Moving { entry: p.entry, takes: takes(p.entry), ticks: now.wrapping_sub(p.since) })
             .collect();
-        let mut room = self.moving_tiles.room;
-        // The pointer's own, of the kind that moves under it only.
-        room.tiles = room.tiles.saturating_sub(usize::from(self.tile_play.is_some()));
-        let next = turns::next(&tiles, &moving, &self.moving_tiles.had, pointed, room);
-        if let Some(i) = next.stop {
-            self.keep_tiles(|_, p| p.entry != i, cx);
+        let next = turns::next(&waiting, &moving, pointed, room);
+        if !next.stop.is_empty() {
+            self.moving_tiles.ended.extend(next.stop.iter().map(|&i| (i, now)));
+            self.keep_tiles(|_, p| !next.stop.contains(&p.entry), cx);
         }
         if let Some(i) = next.start {
-            self.moving_tiles.had.retain(|&h| h != i);
-            self.moving_tiles.had.push(i);
             let play = self.new_play(i, self.tile_size_of(i).1);
             let id = play.id;
             self.moving_tiles.plays.push(play);
@@ -434,11 +457,17 @@ impl Rosier {
     fn show_in_tile(&mut self, id: u64, image: Bgra, cx: &mut Context<Self>) -> bool {
         let now = self.ticks;
         let Some(p) = self.play_of(id) else { return false };
+        let first = p.frame.is_none();
         if let Some(image) = to_render_image(image) {
-            if p.frame.is_none() {
+            if first {
                 p.since = now;
             }
             swap_image(&mut p.frame, image, cx);
+        }
+        // What the video takes of the room is known now.
+        let (i, size) = (p.entry, p.video.as_ref().filter(|_| first).and_then(Video::decoded_size));
+        if let Some((w, h)) = size {
+            self.moving_tiles.takes.insert(i, u64::from(w) * u64::from(h));
         }
         cx.notify();
         true
@@ -451,8 +480,7 @@ impl Rosier {
         let start = self.lib.duration(i).map_or(0.0, |d| d * 0.1);
         cx.spawn(async move |this, cx| {
             // libmpv takes a while to start, which held up the window.
-            let started =
-                cx.background_executor().spawn(async move { Video::start(&path, true, true, 0.0, 1.0, start) }).await;
+            let started = cx.background_executor().spawn(async move { Video::start_silent(&path, start) }).await;
             let Ok((video, rx)) = started else {
                 let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));
                 return;
@@ -524,6 +552,7 @@ impl Rosier {
                 .background_executor()
                 .spawn(async move {
                     let mut names = crate::book::pages(&path)?;
+                    let mut solid = false;
                     // The cover is read first: the cheap pages are those its
                     // read leaves decoded, by name (the order stored, not the
                     // pages' order), and the cover itself.
@@ -531,12 +560,13 @@ impl Rosier {
                         && let Some(cheap) = crate::book::cheap_pages(&path, &first)
                     {
                         names.retain(|n| *n == first || cheap.contains(n));
+                        solid = true;
                     }
-                    anyhow::Ok(names)
+                    anyhow::Ok((names, solid))
                 })
                 .await;
             drop(reading);
-            let names = names.unwrap_or_default();
+            let (names, solid) = names.unwrap_or_default();
             let picks = flip_pages(names.len());
             // One page alone shows whole under the pointer, but does not move.
             if picks.len() < if alone { 1 } else { 2 } {
@@ -544,6 +574,36 @@ impl Rosier {
                 return;
             }
             let mut unreadable = vec![false; picks.len()];
+            // Its pages are read in one go. Other books read in between close
+            // it, and each page then unpacked it from the start.
+            if solid && !alone {
+                let _ = this.update(cx, |this, _| {
+                    if let Some(i) = this.play_of(id).map(|p| p.entry) {
+                        this.moving_tiles.takes.insert(i, turns::SOLID);
+                    }
+                });
+                let reading = may_read().await;
+                if this.update(cx, |this, _| this.play_of(id).is_none()).unwrap_or(true) {
+                    return;
+                }
+                let pages: Vec<_> = picks.iter().map(|&p| crate::book::page_entry(&book, &names[p])).collect();
+                let path = book.path.clone();
+                let made = cx
+                    .background_executor()
+                    .spawn(async move {
+                        crate::book::hold(&path, || pages.iter().map(|p| tile_page(p, w, h)).collect::<Vec<_>>())
+                    })
+                    .await;
+                drop(reading);
+                let _ = this.update(cx, |this, _| {
+                    for (k, page) in made.iter().enumerate() {
+                        match page {
+                            Some(page) => this.keep_page(id, (k, picks.len()), page),
+                            None => unreadable[k] = true,
+                        }
+                    }
+                });
+            }
             let mut k = 0;
             loop {
                 match this.update(cx, |this, _| next(this)).unwrap_or(Flip::Stopped) {
@@ -568,13 +628,7 @@ impl Rosier {
                     None => {
                         let reading = may_read().await;
                         let page = crate::book::page_entry(&book, &names[picks[k]]);
-                        let made = cx
-                            .background_executor()
-                            .spawn(async move {
-                                let d = thumb::decode_first_for_tile(&page, w.max(h)).ok()?;
-                                thumb::on_tile(&d.image, w, h).ok()
-                            })
-                            .await;
+                        let made = cx.background_executor().spawn(async move { tile_page(&page, w, h) }).await;
                         drop(reading);
                         let Some(made) = made else {
                             unreadable[k] = true;
@@ -605,14 +659,4 @@ impl Rosier {
         p.pages.resize(of, None);
         p.pages[k] = Some(page.clone());
     }
-}
-
-/// How many tiles move at once on this machine, or in a devtools build
-/// ROSIER_MOVING_TILES of them, to measure how many may.
-fn room() -> Room {
-    #[cfg(feature = "devtools")]
-    if let Some(n) = std::env::var("ROSIER_MOVING_TILES").ok().and_then(|v| v.parse().ok()) {
-        return Room { tiles: n, books: n };
-    }
-    Room::on(std::thread::available_parallelism().map_or(4, std::num::NonZero::get))
 }
