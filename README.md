@@ -93,39 +93,39 @@ More from the same machine:
 
 | 23,112 photos, in real time | Your whole library, transparency shown |
 |:--|:--|
-| ![rosier scrolling through 23,112 photos, jumping to the end, resizing the tiles and zooming into a photo](docs/images/library-23k.webp) | ![The library sorted by date modified: flowers with transparent backgrounds over a checkerboard, portraits, owls, turtles and the sea](docs/images/library.jpg) |
+| <img src="docs/images/library-23k.webp" alt="rosier scrolling through 23,112 photos, jumping to the end, resizing the tiles and zooming into a photo" width="400"> | <img src="docs/images/library.jpg" alt="The library sorted by date modified: flowers with transparent backgrounds over a checkerboard, portraits, owls, turtles and the sea" width="400"> |
 | Search narrows the tiles as you type | Colors and a menu on sidebar folders |
-| ![Typing owl in the search box leaves only the owls, one letter at a time; typing sunset leaves the sunsets, and Esc brings every picture back](docs/images/search.webp) | <img src="docs/images/folders.webp" alt="A right-click on a sidebar folder opens its menu. Color shows the colors beside it, and the folder takes the one picked. Then the library folder closes and opens with the arrow left of its icon" width="260"> |
+| <img src="docs/images/search.webp" alt="Typing owl in the search box leaves only the owls, one letter at a time; typing sunset leaves the sunsets, and Esc brings every picture back" width="400"> | <img src="docs/images/folders.webp" alt="A right-click on a sidebar folder opens its menu. Color shows the colors beside it, and the folder takes the one picked. Then the library folder closes and opens with the arrow left of its icon" width="260"> |
 
 ### Pictures
 
 | A 4K picture | Zoomed in, pixels stay crisp |
 |:--|:--|
-| ![A 4K illustration of a woman on a street of old Japanese houses under cherry blossoms](docs/images/picture-4k.jpg) | ![The same picture zoomed into her face](docs/images/picture-4k-zoomed.jpg) |
+| <img src="docs/images/picture-4k.jpg" alt="A 4K illustration of a woman on a street of old Japanese houses under cherry blossoms" width="400"> | <img src="docs/images/picture-4k-zoomed.jpg" alt="The same picture zoomed into her face" width="400"> |
 | What the camera recorded | A filmstrip under the pointer |
-| ![A photo of a desert dune with the info panel: Canon EOS 5DS R, 24-105 mm, f/11, 1/50 s, ISO 100](docs/images/info.jpg) | ![Over a photo, the thumbnails around it grow under the pointer; resting on the right end slides them on into the next folders, and a click shows that photo](docs/images/filmstrip.webp) |
+| <img src="docs/images/info.jpg" alt="A photo of a desert dune with the info panel: Canon EOS 5DS R, 24-105 mm, f/11, 1/50 s, ISO 100" width="400"> | <img src="docs/images/filmstrip.webp" alt="Over a photo, the thumbnails around it grow under the pointer; resting on the right end slides them on into the next folders, and a click shows that photo" width="400"> |
 
 ### Comics
 
-| Two pages at a time, then on to the next volume | Comics scrolled vertically | A comic's tile flips through its pages |
+| Two pages at a time | One long column | Tiles flip through the pages |
 |:--|:--|:--|
-| ![A shelf of Pepper&Carrot episodes with their page counts; one opens at its cover and turns two pages at a time, then a click in the filmstrip goes back to an earlier page](docs/images/comics.webp) | ![A Pepper&Carrot episode read as one long column of pages, scrolled with the wheel](docs/images/comics-vertical.webp) | ![The pointer rests on a comic's tile, which shows its pages one after another, and then on the next comic's](docs/images/book-flip.webp) |
+| <img src="docs/images/comics.webp" alt="A shelf of Pepper&Carrot episodes with their page counts; one opens at its cover and turns two pages at a time, then a click in the filmstrip goes back to an earlier page" width="256"> | <img src="docs/images/comics-vertical.webp" alt="A Pepper&Carrot episode read as one long column of pages, scrolled with the wheel" width="256"> | <img src="docs/images/book-flip.webp" alt="The pointer rests on a comic's tile, which shows its pages one after another, and then on the next comic's" width="256"> |
 
 ### Videos
 
 | Video | The frame under the pointer on the seek bar |
 |:--|:--|
-| ![Big Buck Bunny playing; the control bar appears, the pointer moves along the seek bar showing the frame at each point, and a click jumps there](docs/images/video.webp) | ![Moving the pointer along the seek bar shows the frame and time at each point](docs/images/seek-preview.webp) |
+| <img src="docs/images/video.webp" alt="Big Buck Bunny playing; the control bar appears, the pointer moves along the seek bar showing the frame at each point, and a click jumps there" width="400"> | <img src="docs/images/seek-preview.webp" alt="Moving the pointer along the seek bar shows the frame and time at each point" width="400"> |
 | Video tiles play under the pointer | Motion photos play their few seconds |
-| ![Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way](docs/images/library-video.webp) | ![A motion photo opens: its few seconds of motion play once over the still, then it rests on the still](docs/images/motion-photo.webp) |
+| <img src="docs/images/library-video.webp" alt="Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way" width="400"> | <img src="docs/images/motion-photo.webp" alt="A motion photo opens: its few seconds of motion play once over the still, then it rests on the still" width="400"> |
 
 ### Several at once
 
 | Two photos compared, zoomed and panned together | Four slideshows at once |
 |:--|:--|
-| ![Two owls side by side in two panes](docs/images/compare.jpg) | ![Four panes, each running its own slideshow](docs/images/split-4-slideshow.webp) |
+| <img src="docs/images/compare.jpg" alt="Two owls side by side in two panes" width="400"> | <img src="docs/images/split-4-slideshow.webp" alt="Four panes, each running its own slideshow" width="400"> |
 | Panes filled from what you opened last | Picture in picture |
-| ![An empty pane shows fans of the folders opened last. A click opens the sea folder there, and the row goes on to the next empty pane. A comic flips through its pages and opens. The row then slides on to a folder of flowers, which fills the last pane](docs/images/recent-row.webp) | ![The panes keep playing in a small window while the library is browsed underneath](docs/images/pip.webp) |
+| <img src="docs/images/recent-row.webp" alt="An empty pane shows fans of the folders opened last. A click opens the sea folder there, and the row goes on to the next empty pane. A comic flips through its pages and opens. The row then slides on to a folder of flowers, which fills the last pane" width="400"> | <img src="docs/images/pip.webp" alt="The panes keep playing in a small window while the library is browsed underneath" width="400"> |
 
 ### At a glance
 
