@@ -119,7 +119,7 @@ impl Rosier {
             }
         }
         // Over whatever is open, but not while a letter goes into a box.
-        if key == "q" && !mods.modified() && self.focus.is_focused(window) {
+        if crate::ui_lock::is_lock_key(&ev.keystroke) && self.focus.is_focused(window) {
             if !ev.is_held {
                 self.lock(cx);
             }

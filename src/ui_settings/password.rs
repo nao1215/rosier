@@ -17,7 +17,7 @@ use crate::lock::{self, Password};
 use crate::prefs::Background;
 use crate::render_images::{drop_images, to_render_image};
 use crate::theme;
-use crate::ui::{icon, identified, modal_backdrop};
+use crate::ui::{icon, identified, modal_backdrop, round_button};
 use crate::ui_secret::{SecretEvent, SecretInput};
 
 /// How tall the pictures for the lock screen are here, and the least width of
@@ -35,8 +35,8 @@ type Previews = Vec<(Option<Background>, Arc<RenderImage>)>;
 pub(crate) struct LockPage {
     /// A picture of the user's is kept.
     own: bool,
-    /// They come a moment after the page.
     pub(crate) previews: Previews,
+    /// It is still read.
     pub(crate) loading: bool,
     /// The file picked last is not a picture rosier can read.
     pub(crate) bad_picture: bool,
@@ -110,30 +110,30 @@ impl Rosier {
         self.settings_window.as_mut().map(|w| &mut w.lock)
     }
 
-    /// Reads the pictures for the lock screen in the background, as the Privacy
-    /// page opens and as one is picked.
+    /// Puts the pictures for the lock screen on the Privacy page as it opens.
+    /// The user's own comes a moment later, also after another was picked.
     pub(super) fn load_lock_previews(&mut self, cx: &mut Context<Self>) {
-        let own = lock::picture_file(&self.db_path).exists();
+        let own = lock::picture_file(&self.db_path);
         let Some(page) = self.lock_page_mut() else { return };
-        page.own = own;
-        page.loading = true;
-        let have: Vec<_> = page.previews.iter().filter_map(|(b, _)| *b).collect();
-        let (pick, db_path) = (self.lock_pick, self.db_path.clone());
+        page.own = own.exists();
+        page.loading = page.own;
+        if page.previews.is_empty() {
+            let small = |b| Some((Some(b), to_render_image(lock::builtin_small(b)?)?));
+            page.previews = Background::ALL.into_iter().filter_map(small).collect();
+        }
+        if !page.own {
+            return;
+        }
+        let pick = self.lock_pick;
         cx.spawn(async move |this, cx| {
-            let read = async move {
-                let small = |b| crate::resize::fit(b, PREVIEW_LONG).ok().and_then(to_render_image);
-                let ours = Background::ALL.into_iter().filter(|b| !have.contains(b));
-                let ours = ours.filter_map(|b| Some((Some(b), small(lock::builtin(b)?)?)));
-                let own = own.then(|| Some((None, small(lock::own_picture(&db_path)?)?))).flatten();
-                ours.chain(own).collect::<Previews>()
-            };
+            let read = async move { lock::small(&own, PREVIEW_LONG).ok().and_then(to_render_image) };
             let read = cx.background_executor().spawn(read).await;
             let _ = this.update(cx, |this, cx| {
                 let here = this.settings_window.as_ref().is_some_and(|w| w.page == super::Page::Privacy);
                 if here && this.lock_pick == pick {
                     this.drop_own_preview(cx);
                     let Some(page) = this.lock_page_mut() else { return };
-                    page.previews.extend(read);
+                    page.previews.extend(read.map(|p| (None, p)));
                     page.loading = false;
                     cx.notify();
                 }
@@ -154,20 +154,30 @@ impl Rosier {
         drop_images(page.previews.into_iter().map(|(_, p)| p).collect(), cx);
     }
 
-    /// Takes one of the pictures that come with rosier, and lets go of the
-    /// user's own.
-    fn set_background(&mut self, background: Background, cx: &mut Context<Self>) {
-        self.settings.background = background;
+    /// Takes one of the pictures that come with rosier, or the user's own. That
+    /// one stays there to pick again.
+    fn set_background(&mut self, pick: Option<Background>, cx: &mut Context<Self>) {
+        self.settings.own_background = pick.is_none();
+        if let Some(background) = pick {
+            self.settings.background = background;
+        }
         // One still being read is no longer wanted.
         self.lock_pick += 1;
-        lock::forget_picture(&self.db_path);
+        if let Some(page) = self.lock_page_mut() {
+            page.bad_picture = false;
+            if page.loading {
+                self.load_lock_previews(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Takes the user's picture off the page.
+    pub(crate) fn forget_own_preview(&mut self, cx: &mut Context<Self>) {
         self.drop_own_preview(cx);
         if let Some(page) = self.lock_page_mut() {
             page.own = false;
-            page.bad_picture = false;
-            page.loading = false;
         }
-        cx.notify();
     }
 
     fn pick_lock_picture(&mut self, cx: &mut Context<Self>) {
@@ -191,15 +201,17 @@ impl Rosier {
         self.lock_pick += 1;
         let pick = self.lock_pick;
         cx.spawn(async move |this, cx| {
-            let picture = cx.background_executor().spawn(async move { lock::picture_of(&path) }).await;
+            let from = path.clone();
+            let picture = cx.background_executor().spawn(async move { lock::picture_of(&from) }).await;
             let _ = this.update(cx, |this, cx| {
                 // Another was picked meanwhile, or one of rosier's own.
                 if this.lock_pick != pick {
                     return;
                 }
-                let kept = picture.and_then(|jpeg| lock::keep_picture(&this.db_path, &jpeg));
-                if let Err(e) = &kept {
-                    log::info!("a picture for the lock screen: {e:#}");
+                let kept = picture.and_then(|jpeg| lock::keep_picture(&this.db_path, &jpeg, &path));
+                match &kept {
+                    Ok(()) => this.settings.own_background = true,
+                    Err(e) => log::info!("a picture for the lock screen: {e:#}"),
                 }
                 if let Some(page) = this.lock_page_mut() {
                     page.bad_picture = kept.is_err();
@@ -215,10 +227,15 @@ impl Rosier {
         let own = page.is_some_and(|p| p.own);
         let picks = Background::ALL.into_iter().map(Some).chain(own.then_some(None));
         let screens = picks.map(|pick| {
-            let on = if own { pick.is_none() } else { pick == Some(self.settings.background) };
+            let on = if own && self.settings.own_background {
+                pick.is_none()
+            } else {
+                pick == Some(self.settings.background)
+            };
             let preview = page.and_then(|p| p.previews.iter().find(|(b, _)| *b == pick)).map(|(_, p)| p.clone());
             let id = pick.map_or("own", Background::key);
             identified(SharedString::from(format!("lock-screen-{id}")))
+                .relative()
                 .flex_1()
                 .min_w(px(PREVIEW_MIN_W))
                 .h(px(PREVIEW_H))
@@ -234,7 +251,21 @@ impl Rosier {
                         preview.map(|p| img(p).absolute().size_full().rounded(px(6.0)).object_fit(ObjectFit::Cover)),
                     ),
                 )
-                .when_some(pick, |d, b| d.on_click(cx.listener(move |this, _, _, cx| this.set_background(b, cx))))
+                .on_click(cx.listener(move |this, _, _, cx| this.set_background(pick, cx)))
+                .children(pick.is_none().then(|| {
+                    round_button("lock-screen-remove", 18.0)
+                        .absolute()
+                        .top(px(4.0))
+                        .right(px(4.0))
+                        .bg(gpui::rgba(0x000000b0))
+                        .hover(|s| s.bg(gpui::black()))
+                        .child(icon(Icon::Close, 11.0, gpui::rgb(0xffffff)))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.lock_pick += 1;
+                            this.remove_lock_picture(cx);
+                        }))
+                }))
         });
         let screen = div().flex().flex_row().flex_wrap().gap(px(6.0)).children(screens);
         let choose = small_button("lock-picture", t("lock.picture"))
@@ -318,8 +349,7 @@ impl Rosier {
     }
 
     pub(crate) fn close_password_dialog(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = self.lock_page_mut() {
-            page.dialog = None;
+        if self.lock_page_mut().is_some_and(|page| page.dialog.take().is_some()) {
             self.keys_back = true;
             cx.notify();
         }
@@ -351,9 +381,8 @@ impl Rosier {
         let current = change.current().map(text);
         let stop = |k: usize, d: &PasswordDialog, cx: &mut Context<Self>| {
             d.fields[k].clone().update(cx, |input, cx| {
-                input.wrong = true;
+                input.refuse(cx);
                 input.wants_keys = true;
-                cx.notify();
             });
             cx.notify();
         };

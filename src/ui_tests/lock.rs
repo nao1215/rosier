@@ -66,12 +66,22 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     h.keys("?");
     h.keys("q");
     assert!(locked(&mut h));
+    assert!(!drawn("help"));
     h.keys("q");
-    assert!(h.read(|r| !r.show_help));
+    // What was open is open again.
+    assert!(h.read(|r| r.show_help));
+    h.keys("escape");
     open_privacy(&mut h);
     click(&mut h, "lock-now");
-    assert!(locked(&mut h) && h.read(|r| r.settings_window.is_none()));
+    assert!(locked(&mut h) && !drawn("lock-now"));
     h.keys("q");
+    assert!(h.read(|r| r.settings_window.as_ref().unwrap().page == Page::Privacy) && drawn("lock-now"));
+    h.keys("escape");
+    // The key is written as a large letter, and works as one too.
+    h.keys("shift-q");
+    assert!(locked(&mut h));
+    h.keys("shift-q");
+    assert!(!locked(&mut h));
     // Not while a word is typed.
     h.keys("ctrl-f");
     h.keys("q");
@@ -123,10 +133,16 @@ fn only_the_password_takes_the_lock_away(cx: &mut TestAppContext) {
     let [panel, text, arrow] = ["lock-ask", "lock-input", "lock-go"].map(|n| drawn_bounds(n).unwrap());
     let room = (text.left() - px(11.0) - panel.left(), panel.right() - px(5.0) - arrow.right());
     assert_eq!(room.0, room.1);
+    // It shakes at nothing given, and at the wrong one.
+    let shaken = |r: &Rosier, cx: &gpui::App| r.locked.as_ref()?.ask.as_ref().map(|a| a.input.read(cx).refused);
+    assert_eq!(h.update(|r, cx| shaken(r, cx)), Some(0));
+    h.keys("enter");
+    assert_eq!(h.update(|r, cx| shaken(r, cx)), Some(1));
     type_in(&mut h, "fox-2");
     h.keys("enter");
     waits_for(&mut h, "wrong", |r| r.locked.as_ref().unwrap().ask.as_ref().unwrap().wrong);
     assert_eq!(h.read(|r| crate::lock::read(&r.db_path).unwrap().wait(0)), 0);
+    assert_eq!(h.update(|r, cx| shaken(r, cx)), Some(2));
     // Emptied, so the right one can follow at once.
     type_in(&mut h, "fox-1");
     h.keys("enter");
@@ -321,6 +337,8 @@ fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
     assert!(h.update(|r, cx| r.pip_key("q", cx)));
     h.settle();
     assert!(locked(&mut h) && h.read(|r| r.pip.is_none()));
+    h.keys("q");
+    waits_for(&mut h, "it is back", |r| r.pip.is_some() && r.locked.is_none());
 }
 
 /// A dialog closed while the password is looked at does nothing, also not to
@@ -343,13 +361,14 @@ fn a_dialog_closed_early_changes_nothing(cx: &mut TestAppContext) {
     assert!(drawn("password-2"), "and the other dialog is open");
 }
 
-/// One of rosier's pictures covers the window from the start, and the user's own
-/// until one of rosier's is picked again.
+/// One of rosier's pictures covers the window from the start, or the user's own.
+/// That one stays to pick again until it is taken away or its file is deleted.
 #[gpui::test]
 fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     const OURS: Option<(i32, i32)> = Some((2560, 1600));
     let mut h = Harness::open(cx, true);
     let from = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    let mine = from.clone();
     let shown = |h: &mut Harness| {
         h.keys("q");
         let size = h.read(|r| r.locked.as_ref().unwrap().picture_size());
@@ -373,13 +392,31 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     open_privacy(&mut h);
     waits_for(&mut h, "read", ready);
     click(&mut h, "lock-screen-mist");
+    assert_eq!(h.read(previews), 6);
+    assert_eq!(shown(&mut h), OURS);
+    click(&mut h, "lock-screen-own");
+    assert_eq!(shown(&mut h), Some((72, 48)));
+    click(&mut h, "lock-screen-remove");
+    assert_eq!(h.read(previews), 5);
+    assert_eq!(h.read(|r| r.settings.background), crate::prefs::Background::Mist, "not the press's");
+    assert_eq!(shown(&mut h), OURS);
+    // Deleted on the disk, it goes the next time the window is locked.
+    let gone = mine.with_file_name("gone.jpg");
+    std::fs::copy(&mine, &gone).unwrap();
+    h.update(|r, cx| r.lock_picture_picked(gone.clone(), cx));
+    waits_for(&mut h, "kept", |r| previews(r) == 6);
+    std::fs::remove_file(&gone).unwrap();
+    h.keys("q");
+    waits_for(&mut h, "gone", |r| !crate::lock::picture_file(&r.db_path).exists());
+    assert_eq!(h.read(|r| r.locked.as_ref().unwrap().picture_size()), OURS);
+    h.keys("q");
     assert_eq!(h.read(previews), 5);
     // One of rosier's picked while another picture is still read.
     let from = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
     h.update(|r, cx| r.lock_picture_picked(from, cx));
     click(&mut h, "lock-screen-dunes");
     h.settle();
-    assert!(h.read(|r| !crate::lock::picture_file(&r.db_path).exists()));
+    assert!(h.read(|r| !r.settings.own_background));
     assert_eq!(shown(&mut h), OURS);
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
@@ -387,7 +424,7 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
 }
 
 /// With the thumbnails blurred no tile shows its picture, under the pointer and
-/// selected too, and none moves. The open file is as it is.
+/// selected too, also while it moves. The open file is as it is.
 #[gpui::test]
 fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -420,6 +457,15 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     });
     let blurred = detail(&mut h, "bars.png").unwrap();
     assert!(blurred * 8 < sharp, "{blurred} against {sharp}");
+    // Lighter, by the slider.
+    open_privacy(&mut h);
+    let bar = drawn_bounds("settings-blur-level").unwrap();
+    h.cx.simulate_click(gpui::point(bar.left() + px(2.0), bar.center().y), Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.settings.blur_level), 0);
+    h.keys("escape");
+    let lighter = h.wait_for(|r| (!r.thumbs.needs(i)).then_some(())).and_then(|()| detail(&mut h, "bars.png")).unwrap();
+    assert!(lighter > blurred * 2 && lighter * 2 < sharp, "{lighter} between {blurred} and {sharp}");
     h.keys("enter");
     assert!(h.wait_frame(0));
     let open = h.read(|r| r.panes[0].frame.clone()).unwrap();

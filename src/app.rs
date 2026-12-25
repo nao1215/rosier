@@ -290,8 +290,8 @@ pub struct Rosier {
     /// The sidebar's scroll position, kept while the viewer is open. The
     /// sidebar is not drawn there and would start again at the top.
     pub(crate) sidebar_scroll: gpui::ScrollHandle,
-    /// Dragging the grid's scrollbar: where on the thumb it was grabbed.
-    pub(crate) scroll_drag: Option<f32>,
+    /// The scrollbar being dragged, and where on its thumb it was grabbed.
+    pub(crate) scroll_drag: Option<(crate::ui_scrollbar::Bar, f32)>,
     pub(crate) cols: usize,
     pub(crate) cell_w: f32,
     pub(crate) grid_h: f32,
@@ -410,7 +410,7 @@ pub struct Rosier {
     /// The picture-in-picture window, if one is open.
     pub(crate) pip: Option<gpui::WindowHandle<pip::PipView>>,
     /// A PiP window is being opened.
-    pip_opening: bool,
+    pub(crate) pip_opening: bool,
     /// Folders a drop added to the library in private mode, forgotten when
     /// rosier quits.
     private_sources: Vec<PathBuf>,
@@ -810,6 +810,7 @@ impl Rosier {
             this.open_when_found = Some((f, 0));
         }
         this.password = crate::lock::read(&this.db_path);
+        this.check_lock_picture(cx);
         if this.password.is_some() {
             this.start_locked(cx);
         }
@@ -1738,19 +1739,26 @@ impl Rosier {
             cx.notify();
             return;
         }
-        if self.panes.iter().all(|p| p.source.is_none()) {
+        self.open_pip(None, cx);
+    }
+
+    /// Opens picture in picture, at `at` when it was open there before.
+    pub(crate) fn open_pip(&mut self, at: Option<gpui::Bounds<gpui::Pixels>>, cx: &mut Context<Self>) {
+        if self.pip_opening || self.panes.iter().all(|p| p.source.is_none()) {
             return;
         }
         self.pip_opening = true;
         let me = cx.entity();
         cx.defer(move |app| {
-            let opening = pip::open(me.clone(), app);
+            let opening = pip::open(me.clone(), at, app);
             app.spawn(async move |cx| {
                 let opened = opening.await;
                 me.update(cx, |this, cx| {
                     this.pip_opening = false;
-                    if let Some(handle) = opened.filter(|_| this.locked.is_some()) {
-                        // Locked while it opened.
+                    if let (Some(handle), Some(locked)) = (opened, this.locked.as_mut()) {
+                        // Locked while it opened. It opens again with the
+                        // window.
+                        locked.pip = Some(at);
                         cx.defer(move |app| {
                             let _ = handle.update(app, |_, window, _| window.remove_window());
                         });
@@ -1899,7 +1907,7 @@ impl Render for Rosier {
         theme::set_light(self.screen != Screen::Split && light);
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);
-        let gone = self.thumbs.set_blur(self.settings.blur_thumbs);
+        let gone = self.thumbs.set_blur(self.settings.blur());
         crate::render_images::drop_images(gone, cx);
         self.take_thumbs(None, cx);
         // rosier draws its own title bar (see ui::decorations).

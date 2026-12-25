@@ -91,6 +91,7 @@ mod ui_menus;
 mod ui_onboard;
 mod ui_recent;
 mod ui_remove;
+mod ui_scrollbar;
 mod ui_secret;
 mod ui_settings;
 mod ui_split;

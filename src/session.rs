@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use crate::library::PaneSource;
 use crate::library::{Dir, KindFilter, Scope, SortBy};
-use crate::prefs::{Background, FirstView, Fit, MAX_VOLUME, PanePreferences, Settings, TileMotion, clamp_interval};
+use crate::prefs::{
+    BLURS, Background, FirstView, Fit, MAX_VOLUME, PanePreferences, Settings, TileMotion, clamp_interval,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
@@ -55,7 +57,7 @@ pub struct PaneState {
 }
 
 /// The lines of the session file that the settings window sets.
-const SETTINGS_KEYS: [&str; 13] = [
+const SETTINGS_KEYS: [&str; 15] = [
     "scheme",
     "fade",
     "crop-margins",
@@ -66,7 +68,9 @@ const SETTINGS_KEYS: [&str; 13] = [
     "book-tiles",
     "search-prompts",
     "blur-thumbs",
+    "blur-level",
     "background",
+    "own-background",
     "book-direction",
     "book-view",
 ];
@@ -185,6 +189,12 @@ impl Session {
         if s.blur_thumbs {
             put("blur-thumbs", "1");
         }
+        if s.blur_level != usual.blur_level {
+            put("blur-level", &s.blur_level.to_string());
+        }
+        if s.own_background {
+            put("own-background", "1");
+        }
         if s.background != usual.background {
             put("background", s.background.key());
         }
@@ -290,6 +300,12 @@ impl Session {
                 }
                 ("search-prompts", v) => s.settings.search_prompts = v == "1",
                 ("blur-thumbs", v) => s.settings.blur_thumbs = v == "1",
+                ("blur-level", v) => {
+                    if let Some(level) = v.parse().ok().filter(|&l| l < BLURS.len()) {
+                        s.settings.blur_level = level;
+                    }
+                }
+                ("own-background", v) => s.settings.own_background = v == "1",
                 ("background", v) => {
                     if let Some(b) = Background::from_key(v) {
                         s.settings.background = b;
@@ -479,6 +495,8 @@ mod tests {
                 book_tiles: TileMotion::All,
                 search_prompts: true,
                 blur_thumbs: true,
+                blur_level: 4,
+                own_background: true,
                 background: Background::Mist,
                 first_book: FirstBook { rtl: false, view: FirstView::Vertical },
             },
@@ -515,7 +533,7 @@ mod tests {
     fn settings_missing_or_broken_are_the_usual() {
         assert_eq!(Session::parse("fade 0\nsplit 2\n", base()).settings, Settings::default());
         let text = "start\nstart somewhere\nwheel 3\nvideo-tiles maybe\nbook-tiles 7\nsearch-prompts yes\n\
-                    blur-thumbs on\nbackground gold\n\
+                    blur-thumbs on\nblur-level 5\nbackground gold\nown-background yes\n\
                     book-direction up\nbook-view four\n";
         assert_eq!(Session::parse(text, base()).settings, Settings::default());
         assert!(!base().to_text().contains("start"), "the usual is not written");
@@ -532,6 +550,8 @@ mod tests {
             book_tiles: TileMotion::All,
             search_prompts: true,
             blur_thumbs: true,
+            blur_level: 4,
+            own_background: true,
             background: Background::Mist,
             first_book: FirstBook { rtl: false, view: FirstView::Single },
         };

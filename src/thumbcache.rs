@@ -36,8 +36,8 @@ pub struct ThumbCache<T> {
     /// Whether new thumbnails go to the disk cache, which they do not in
     /// private mode.
     pub keep: bool,
-    /// Whether they are shown blurred (see `set_blur`).
-    blur: bool,
+    /// What they are blurred to, if they are (see `set_blur`).
+    blur: Option<u32>,
     images: HashMap<usize, T>,
     /// Insertion order, oldest first, for eviction.
     order: VecDeque<usize>,
@@ -66,7 +66,7 @@ impl<T> ThumbCache<T> {
     pub fn new() -> Self {
         ThumbCache {
             keep: true,
-            blur: false,
+            blur: None,
             images: HashMap::new(),
             order: VecDeque::new(),
             failed: HashSet::new(),
@@ -140,14 +140,18 @@ impl<T> ThumbCache<T> {
         self.images.drain().map(|(_, t)| t).collect()
     }
 
-    /// Shows them blurred from now on, or as they are. Returns those let go, as
-    /// none of the other kind may stay on screen.
-    pub fn set_blur(&mut self, blur: bool) -> Vec<T> {
-        if self.blur == blur {
-            return Vec::new();
+    /// Shows them blurred to `blur` from now on, or as they are. Returns those
+    /// let go.
+    ///
+    /// With the blur turned on none of the sharp ones may stay on screen. From
+    /// one strength to another they stay until the new ones come.
+    pub fn set_blur(&mut self, blur: Option<u32>) -> Vec<T> {
+        let before = std::mem::replace(&mut self.blur, blur);
+        match (before, blur) {
+            _ if before == blur => Vec::new(),
+            (Some(_), Some(_)) => self.make_anew(),
+            _ => self.clear(),
         }
-        self.blur = blur;
-        self.clear()
     }
 
     /// Moves thumbnails to new entry indices after the file list changed.
@@ -183,6 +187,10 @@ impl<T> ThumbCache<T> {
             return Vec::new();
         }
         self.side = side;
+        self.make_anew()
+    }
+
+    fn make_anew(&mut self) -> Vec<T> {
         let keep: HashMap<usize, T> = self.images.extract_if(|i, _| self.visible.contains(i)).collect();
         let gone = self.clear();
         self.stale = keep.keys().copied().collect();

@@ -182,18 +182,29 @@ pub fn answer(db_path: &Path, given: &str, now: u64) -> (Option<Password>, Optio
 /// screens.
 const PICTURE_LONG: u32 = 2560;
 
-/// The picture over the locked window, a copy of the one picked, so that
-/// moving or deleting that one changes nothing.
+/// The user's picture for the locked window, a copy of the one picked.
 pub fn picture_file(db_path: &Path) -> PathBuf {
     db_path.with_file_name("lockscreen.jpg")
 }
 
+/// Where the path of the one picked is kept.
+fn origin_file(db_path: &Path) -> PathBuf {
+    db_path.with_file_name("lockscreen.from")
+}
+
+/// Whether the picture picked was deleted since, so that its copy goes too.
+///
+/// A drive that is not there now takes its folders along, and that says nothing
+/// about the picture.
+pub fn origin_gone(db_path: &Path) -> bool {
+    let Ok(from) = std::fs::read_to_string(origin_file(db_path)) else { return false };
+    let from = Path::new(&from);
+    from.parent().is_some_and(Path::is_dir) && matches!(from.try_exists(), Ok(false))
+}
+
 /// The picture at `from` as `keep_picture` takes it.
 pub fn picture_of(from: &Path) -> Result<Vec<u8>> {
-    let entry = crate::media::entry(from.to_path_buf(), || from.metadata().ok())
-        .filter(|e| e.kind == crate::media::Kind::Image)
-        .context("not a picture")?;
-    let picture = crate::thumb::decode_first(&entry, PICTURE_LONG)?.image;
+    let picture = small(from, PICTURE_LONG)?;
     let rgb = picture.pixels.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
     let rgb = image::RgbImage::from_raw(picture.width, picture.height, rgb).context("a picture cut short")?;
     let mut jpeg = Vec::new();
@@ -201,15 +212,28 @@ pub fn picture_of(from: &Path) -> Result<Vec<u8>> {
     Ok(jpeg)
 }
 
-/// Keeps what `picture_of` made for the lock screen.
-pub fn keep_picture(db_path: &Path, jpeg: &[u8]) -> Result<()> {
+/// The picture at `from`, no longer than `long` on a side.
+pub fn small(from: &Path, long: u32) -> Result<Bgra> {
+    let entry = crate::media::entry(from.to_path_buf(), || from.metadata().ok())
+        .filter(|e| e.kind == crate::media::Kind::Image)
+        .context("not a picture")?;
+    Ok(crate::thumb::decode_first(&entry, long)?.image)
+}
+
+/// Keeps what `picture_of` made of `from` for the lock screen.
+pub fn keep_picture(db_path: &Path, jpeg: &[u8], from: &Path) -> Result<()> {
     crate::files::write_whole(&picture_file(db_path), jpeg, true)?;
+    match from.to_str() {
+        Some(from) => crate::files::write_whole(&origin_file(db_path), from.as_bytes(), true)?,
+        // It stays until it is taken away by hand.
+        None => drop(std::fs::remove_file(origin_file(db_path))),
+    }
     Ok(())
 }
 
-/// What the lock screen shows, the picture kept or else `background`.
-pub fn screen(db_path: &Path, background: Background) -> Option<Bgra> {
-    own_picture(db_path).or_else(|| builtin(background))
+/// What the lock screen shows, the picture kept if `own` or else `background`.
+pub fn screen(db_path: &Path, own: bool, background: Background) -> Option<Bgra> {
+    own.then(|| own_picture(db_path)).flatten().or_else(|| builtin(background))
 }
 
 /// The picture kept, or None without one.
@@ -230,6 +254,18 @@ pub fn builtin(background: Background) -> Option<Bgra> {
     decoded(webp, image::ImageFormat::WebP)
 }
 
+/// `builtin`, 240 pixels wide, to pick it by.
+pub fn builtin_small(background: Background) -> Option<Bgra> {
+    let webp: &[u8] = match background {
+        Background::Paper => include_bytes!("../assets/lock/small/paper.webp"),
+        Background::Crystal => include_bytes!("../assets/lock/small/crystal.webp"),
+        Background::Dunes => include_bytes!("../assets/lock/small/dunes.webp"),
+        Background::Mist => include_bytes!("../assets/lock/small/mist.webp"),
+        Background::Aurora => include_bytes!("../assets/lock/small/aurora.webp"),
+    };
+    decoded(webp, image::ImageFormat::WebP)
+}
+
 fn decoded(file: &[u8], format: image::ImageFormat) -> Option<Bgra> {
     let picture = image::load_from_memory_with_format(file, format).ok()?.into_rgba8();
     Some(Bgra::from_rgba(picture.width(), picture.height(), picture.into_raw()))
@@ -237,6 +273,7 @@ fn decoded(file: &[u8], format: image::ImageFormat) -> Option<Bgra> {
 
 pub fn forget_picture(db_path: &Path) {
     let _ = std::fs::remove_file(picture_file(db_path));
+    let _ = std::fs::remove_file(origin_file(db_path));
 }
 
 #[cfg(test)]

@@ -104,8 +104,17 @@ fn the_picture_is_a_copy() {
     let from = dir.join("mine.png");
     image::RgbImage::from_pixel(8, 4, image::Rgb([255, 0, 0])).save(&from).unwrap();
     assert!(own_picture(&db).is_none());
-    keep_picture(&db, &picture_of(&from).unwrap()).unwrap();
-    std::fs::remove_file(&from).unwrap();
+    keep_picture(&db, &picture_of(&from).unwrap(), &from).unwrap();
+    assert!(!origin_gone(&db));
+    // Its folder gone with it, as with a drive taken out, says nothing.
+    let away = dir.join("away");
+    std::fs::create_dir(&away).unwrap();
+    std::fs::rename(&from, away.join("mine.png")).unwrap();
+    keep_picture(&db, &picture_of(&away.join("mine.png")).unwrap(), &away.join("mine.png")).unwrap();
+    std::fs::rename(&away, dir.join("elsewhere")).unwrap();
+    assert!(!origin_gone(&db));
+    std::fs::create_dir(&away).unwrap();
+    assert!(origin_gone(&db), "the folder is there and the picture is not");
     let kept = own_picture(&db).unwrap();
     assert_eq!((kept.width, kept.height), (8, 4));
     assert!(kept.pixels[2] > 200 && kept.pixels[0] < 60, "red, not blue");
@@ -116,7 +125,7 @@ fn the_picture_is_a_copy() {
     }
     assert!(own_picture(&db).is_some(), "the one before stays");
     forget_picture(&db);
-    assert!(own_picture(&db).is_none());
+    assert!(own_picture(&db).is_none() && !origin_gone(&db));
 }
 
 #[test]
@@ -124,12 +133,23 @@ fn every_background_that_comes_with_rosier_opens() {
     let dir = TempDir::new("lock-builtin");
     let db = dir.join("rosier.db");
     for b in Background::ALL {
-        let picture = screen(&db, b).unwrap();
+        let picture = screen(&db, true, b).unwrap();
         assert_eq!((picture.width, picture.height), (2560, 1600), "{b:?}");
         assert_eq!(Background::from_key(b.key()), Some(b));
+        let small = builtin_small(b).unwrap();
+        assert_eq!((small.width, small.height), (240, 150), "{b:?}");
+        // The same picture, by its middle.
+        let middle = |p: &crate::pixels::Bgra| {
+            let k = ((p.height / 2 * p.width + p.width / 2) * 4) as usize;
+            [p.pixels[k], p.pixels[k + 1], p.pixels[k + 2]]
+        };
+        let (a, z) = (middle(&small), middle(&picture));
+        assert!(a.iter().zip(z).all(|(a, z)| a.abs_diff(z) < 60), "{b:?}: {a:?} and {z:?}");
     }
     // The one picked comes first.
     std::fs::write(dir.join("mine.png"), include_bytes!("../../assets/rosier-32.png")).unwrap();
-    keep_picture(&db, &picture_of(&dir.join("mine.png")).unwrap()).unwrap();
-    assert_eq!(screen(&db, Background::Paper).unwrap().width, 32);
+    let mine = dir.join("mine.png");
+    keep_picture(&db, &picture_of(&mine).unwrap(), &mine).unwrap();
+    assert_eq!(screen(&db, true, Background::Paper).unwrap().width, 32);
+    assert_eq!(screen(&db, false, Background::Paper).unwrap().width, 2560);
 }

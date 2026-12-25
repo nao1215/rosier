@@ -44,6 +44,8 @@ struct Shared {
     stop: AtomicBool,
     /// Target size packed as (w << 32 | h), in physical pixels.
     target: AtomicU64,
+    /// The frames are given out blurred.
+    soft: bool,
     /// Whether the controls are up, so each frame needs its blurred strip.
     glass: AtomicBool,
     filters: Mutex<Filters>,
@@ -88,13 +90,20 @@ impl Video {
             ("volume", volume.as_str()),
             ("speed", speed.as_str()),
         ];
-        Self::open(path, looping, start, &sound)
+        Self::open(path, looping, start, &sound, (640, 360), false)
     }
 
     /// Plays a video over and over without its sound track. A muted one still
     /// opens the sound card and shows in the system's mixer.
-    pub fn start_silent(path: &Path, start: f64) -> Result<(Self, async_channel::Receiver<Msg>)> {
-        Self::open(path, true, start, &[("audio", "no")])
+    ///
+    /// Its frames fit `target`, from the first on, and are blurred with `soft`.
+    pub fn start_silent(
+        path: &Path,
+        start: f64,
+        target: (u32, u32),
+        soft: bool,
+    ) -> Result<(Self, async_channel::Receiver<Msg>)> {
+        Self::open(path, true, start, &[("audio", "no")], target, soft)
     }
 
     fn open(
@@ -102,6 +111,8 @@ impl Video {
         looping: bool,
         start: f64,
         sound: &[(&str, &str)],
+        target: (u32, u32),
+        soft: bool,
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
         let start_at = format!("{start:.1}");
         let mut opts = vec![
@@ -130,7 +141,8 @@ impl Video {
         player.load_file(path)?;
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
-            target: AtomicU64::new((640u64 << 32) | 360),
+            target: AtomicU64::new((u64::from(target.0) << 32) | u64::from(target.1)),
+            soft,
             glass: AtomicBool::new(true),
             filters: Mutex::default(),
             moves: Moves::default(),
@@ -431,7 +443,7 @@ fn run(
     tx: &async_channel::Sender<Msg>,
     #[cfg(feature = "devtools")] trace: &crate::vtrace::VideoTrace,
 ) {
-    let Shared { stop, target, glass, filters, moves } = shared;
+    let Shared { stop, target, soft, glass, filters, moves } = shared;
     let mut hdr = Hdr::Unchecked;
     // The first frame always brings its strip: a video that starts paused
     // draws no other, and its controls would show without the glass.
@@ -497,6 +509,7 @@ fn run(
             match player.render(w, h).map(|frame| crate::mpv::upright(frame, rotation)) {
                 // force_send drops the oldest frame if the UI is behind.
                 Ok(frame) => {
+                    let frame = if *soft { crate::glass::softened(frame) } else { frame };
                     // A paused video draws few frames, and one with the
                     // strip can be dropped behind newer ones (a resize
                     // while the UI is busy): every paused frame brings it,

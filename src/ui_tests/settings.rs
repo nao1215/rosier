@@ -449,6 +449,40 @@ fn the_support_page_opens_github_and_the_store(cx: &mut TestAppContext) {
     assert!(shown.iter().all(|i| dropped.contains(&i.id)));
 }
 
+/// The scrollbar of the licenses goes to the end and back, and leaves the
+/// library behind it alone.
+#[gpui::test]
+fn the_licenses_have_a_scrollbar(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| r.open_settings(cx));
+    h.settle();
+    click(&mut h, "settings-About");
+    click(&mut h, "about-licenses");
+    let top = |r: &Rosier| {
+        let all = r.settings_window.as_ref()?.licenses.as_ref().filter(|l| l.all.is_some())?;
+        let list = all.list();
+        Some((-f32::from(list.scroll_px_offset_for_scrollbar().y), f32::from(list.max_offset_for_scrollbar().y)))
+    };
+    h.wait_for(top).expect("the licenses are read");
+    h.settle();
+    let (at, most) = h.read(top).unwrap();
+    assert!(at == 0.0 && most > 1000.0, "{at} of {most}");
+    let library = h.read(|r| r.scroll_top());
+    let track = drawn_bounds("settings-scrollbar").unwrap();
+    let on = |y| gpui::point(track.center().x, y);
+    h.cx.simulate_mouse_down(on(track.top() + px(4.0)), gpui::MouseButton::Left, Modifiers::none());
+    h.cx.simulate_mouse_move(on(track.bottom() + px(50.0)), Some(gpui::MouseButton::Left), Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(top).unwrap().0, most, "dragged past the end");
+    h.cx.simulate_mouse_up(on(track.bottom()), gpui::MouseButton::Left, Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| r.scroll_drag), None);
+    h.cx.simulate_click(on(track.top() + px(1.0)), Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(top).unwrap().0, 0.0);
+    assert_eq!(h.read(|r| r.scroll_top()), library);
+}
+
 /// The licenses open in the settings, are found by name, and Esc goes back one
 /// step at a time.
 #[gpui::test]

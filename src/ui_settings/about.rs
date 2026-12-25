@@ -58,7 +58,7 @@ pub(crate) struct LicenseText {
 
 impl LicenseList {
     /// The list on screen, of the libraries or of a license's lines.
-    pub(super) fn list(&self) -> &ListState {
+    pub(crate) fn list(&self) -> &ListState {
         self.text.as_ref().map_or(&self.list, |text| &text.list)
     }
 
@@ -87,7 +87,7 @@ impl LicenseList {
         if lines.is_empty() {
             lines.push(Line::Nothing);
         }
-        self.list = ListState::new(lines.len(), ListAlignment::Top, px(OVERDRAW));
+        self.list = ListState::new(lines.len(), ListAlignment::Top, px(OVERDRAW)).measure_all();
         self.lines = Rc::new(lines);
     }
 
@@ -173,7 +173,7 @@ impl Rosier {
             .flex()
             .flex_col()
             .child(self.settings_header(t("about.privacy").into(), Some("policy-back"), cx))
-            .child(self.settings_scroll().px(px(PAD)).pb(px(PAD)).child(body))
+            .child(self.settings_scrolled(body, cx))
             .into_any_element()
     }
 
@@ -229,7 +229,7 @@ impl Rosier {
         licenses.text = Some(LicenseText {
             name: library.name.clone().into(),
             about: about.into(),
-            list: ListState::new(lines.len(), ListAlignment::Top, px(OVERDRAW)),
+            list: ListState::new(lines.len(), ListAlignment::Top, px(OVERDRAW)).measure_all(),
             lines: Rc::new(lines),
         });
         cx.notify();
@@ -264,7 +264,9 @@ impl Rosier {
                         .text_xs()
                         .line_height(px(20.0))
                         .text_color(theme::text_dim())
-                        .child(body.size_full()),
+                        .relative()
+                        .child(body.size_full())
+                        .child(self.list_scrollbar(&text.list, cx).top(px(6.0)).bottom(px(6.0)).right(px(1.0))),
                 )
                 .into_any_element();
         }
@@ -327,7 +329,15 @@ impl Rosier {
         });
         page.child(self.settings_header(t("about.licenses").into(), Some("licenses-back"), cx))
             .child(div().px(px(PAD)).pb(px(4.0)).child(licenses.search.clone()))
-            .child(div().flex_1().min_h_0().pb(px(PAD)).child(body.size_full()))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .pb(px(PAD))
+                    .child(body.size_full())
+                    .child(self.list_scrollbar(&licenses.list, cx).top_0().bottom(px(PAD)).right(px(5.0))),
+            )
             .into_any_element()
     }
 }

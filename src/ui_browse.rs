@@ -16,6 +16,7 @@ use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::media::Kind;
 use crate::ui::{DrawnAs, button, glass, glass_sheen, icon, segment, segmented};
+use crate::ui_scrollbar::Bar;
 use crate::{grid, theme};
 
 /// The most the search box is wide.
@@ -1037,120 +1038,29 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// A thin scrollbar on the grid's right edge. It shows how far down the
-    /// library you are, and can be dragged or clicked to jump.
+    /// The scrollbar on the grid's right edge.
     ///
     /// Rows all have the same height, so the position is computed from the row
     /// count instead of the list's measured (partial) heights.
     fn scrollbar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let row_h = self.cell_w.max(1.0);
-        let rows = self.rows.rows.len();
-        let view_h = f32::from(self.list.viewport_bounds().size.height);
-        let content = rows as f32 * row_h;
+        let content = self.rows.rows.len() as f32 * row_h;
+        let view = f32::from(self.list.viewport_bounds().size.height);
         // Nothing to scroll: no scrollbar (the track's height is not known
         // yet, so any will do here).
-        grid::Scrollbar::new(1.0, view_h, content, 0.0)?;
-        let top_px = self.scroll_top();
-        let dragging = self.scroll_drag.is_some();
+        grid::Scrollbar::new(1.0, view, content, 0.0)?;
+        let top = self.scroll_top();
         let list = self.list.clone();
-        let view = cx.entity().downgrade();
-        Some(
-            div()
-                .absolute()
-                .top(px(8.0))
-                .bottom(px(4.0))
-                .right(px(1.0))
-                .w(px(10.0))
-                .child(
-                    gpui::canvas(
-                        |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
-                        move |bounds, hitbox: gpui::Hitbox, window, _| {
-                            let Some(bar) =
-                                grid::Scrollbar::new(f32::from(bounds.size.height), view_h, content, top_px)
-                            else {
-                                return;
-                            };
-                            let (thumb_h, thumb_y) = (bar.thumb, bar.thumb_y);
-                            let thumb = gpui::Bounds::new(
-                                gpui::point(bounds.origin.x + px(3.0), bounds.origin.y + px(thumb_y)),
-                                gpui::size(px(4.0), px(thumb_h)),
-                            );
-                            let color = if dragging { theme::scrollbar_drag() } else { theme::scrollbar() };
-                            window.paint_quad(gpui::fill(thumb, color).corner_radii(px(2.0)));
-
-                            // Scroll so the thumb's top sits at `y` minus `grab`.
-                            let scroll_to = {
-                                let list = list.clone();
-                                move |y: f32, grab: f32| {
-                                    let top = bar.scroll_for(y - f32::from(bounds.origin.y), grab);
-                                    let (item_ix, offset) = grid::row_offset(top, row_h);
-                                    list.scroll_to(gpui::ListOffset { item_ix, offset_in_item: px(offset) });
-                                }
-                            };
-                            {
-                                let view = view.clone();
-                                let scroll_to = scroll_to.clone();
-                                window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, window, app| {
-                                    if phase != gpui::DispatchPhase::Bubble
-                                        || ev.button != MouseButton::Left
-                                        || !hitbox.is_hovered_at(ev.position, window)
-                                    {
-                                        return;
-                                    }
-                                    let y = f32::from(ev.position.y);
-                                    // On the thumb by height across the whole 10 px strip,
-                                    // not only its 4 px drawn line: a press a little beside
-                                    // it grabs it rather than jumping the list.
-                                    let (top, bottom) = (thumb.origin.y, thumb.origin.y + thumb.size.height);
-                                    let on_thumb = ev.position.y >= top && ev.position.y < bottom;
-                                    // Grabbing the thumb keeps the grab point; clicking
-                                    // the track centres the thumb there.
-                                    let grab = if on_thumb { y - f32::from(thumb.origin.y) } else { thumb_h / 2.0 };
-                                    if !on_thumb {
-                                        scroll_to(y, grab);
-                                    }
-                                    let _ = view.update(app, |this, cx| {
-                                        this.scroll_drag = Some(grab);
-                                        cx.notify();
-                                    });
-                                    app.stop_propagation();
-                                });
-                            }
-                            {
-                                let view = view.clone();
-                                window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, app| {
-                                    if phase != gpui::DispatchPhase::Bubble {
-                                        return;
-                                    }
-                                    let Some(Some(grab)) = view.read_with(app, |this, _| this.scroll_drag).ok() else {
-                                        return;
-                                    };
-                                    if ev.pressed_button != Some(MouseButton::Left) {
-                                        let _ = view.update(app, |this, cx| {
-                                            this.scroll_drag = None;
-                                            cx.notify();
-                                        });
-                                        return;
-                                    }
-                                    scroll_to(f32::from(ev.position.y), grab);
-                                    let _ = view.update(app, |_, cx| cx.notify());
-                                });
-                            }
-                            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, _, _, app| {
-                                if ev.button == MouseButton::Left {
-                                    let _ = view.update(app, |this, cx| {
-                                        if this.scroll_drag.take().is_some() {
-                                            cx.notify();
-                                        }
-                                    });
-                                }
-                            });
-                        },
-                    )
-                    .size_full(),
-                )
-                .into_any_element(),
-        )
+        let bar = self.scrollbar_for(
+            Bar::Library,
+            move || (view, content, top),
+            cx,
+            move |top| {
+                let (item_ix, offset) = grid::row_offset(top, row_h);
+                list.scroll_to(gpui::ListOffset { item_ix, offset_in_item: px(offset) });
+            },
+        );
+        Some(bar.top(px(8.0)).bottom(px(4.0)).right(px(1.0)).into_any_element())
     }
 
     /// Queues thumbnails for the rows past the screen, nearest first.
