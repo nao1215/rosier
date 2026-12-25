@@ -16,11 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Q hides the window behind a picture, and stops videos and their sound (#370). Q again brings back what you had open, with the videos paused. rosier comes with five pictures for this, and you can pick one of your own (#371). Under Privacy in the settings you can add a password, which rosier then also asks for when it starts. This keeps people from your screen. The files themselves are not locked.
 - Blur the thumbnails, under Privacy in the settings, keeps every thumbnail blurred until you open the file (#372). Videos and books that move in the library stay blurred too. You choose how strong the blur is.
 - On the Viewer page of the settings you can make the filmstrip larger or smaller, or turn it off (#388), and set the size of the magnifier (#387).
+- A video keeps its A-B loop (#382). Open it again and its A and B marks are on the seek bar. The A-B button starts the loop between them. To forget a loop, drag its marks back to the two ends.
+- Krita (.kra) and OpenRaster (.ora) files open (#385). rosier shows the flattened picture saved in the file.
 - Reset, on the pages of the settings, puts what is on that page back to the defaults. Pressing it again takes that back.
 - The privacy policy and the licenses of the libraries rosier is built with open in the settings, without a network.
 
 ### Changed
 
+- During an A-B loop, the filled part of the seek bar starts at A (#383). It used to start at the beginning of the video. Turning the loop off leaves its marks on the bar.
 - The language list, the appearance button and the sponsor dialog moved into the settings window.
 - When you take a folder out of the library, rosier deletes its thumbnails from the cache on disk. Your files stay.
 - When a file is deleted or moved, rosier deletes its thumbnails from the cache on disk (#314). Those of files on a drive you unplug stay. Thumbnails left by files deleted before this version stay too.
