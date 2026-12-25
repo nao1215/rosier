@@ -402,6 +402,7 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | P | Picture in picture | Picture in picture (Space, ←, → work in its window, P or Esc closes it) |
 | F11 | Full screen | Full screen |
 | Ctrl + Shift + N | Private mode, which keeps no history | Private mode |
+| Q | Hide everything, and again to go back | Hide everything, and again to go back |
 | Esc | | Back to the library |
 
 ## License
