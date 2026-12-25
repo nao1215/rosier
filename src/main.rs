@@ -36,6 +36,7 @@ mod i18n;
 mod icc;
 mod jxl;
 mod keys;
+mod layered;
 mod library;
 mod licenses;
 mod linear;

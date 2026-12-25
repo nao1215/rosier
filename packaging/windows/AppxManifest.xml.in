@@ -47,6 +47,8 @@ $languages
               <uap:FileType>.tiff</uap:FileType>
               <uap:FileType>.svg</uap:FileType>
               <uap:FileType>.psd</uap:FileType>
+              <uap:FileType>.kra</uap:FileType>
+              <uap:FileType>.ora</uap:FileType>
               <uap:FileType>.cbz</uap:FileType>
               <uap:FileType>.cbr</uap:FileType>
               <uap:FileType>.cb7</uap:FileType>
