@@ -294,6 +294,9 @@ impl Player {
         let mut p = Player { api, h, rctx: ptr::null_mut() };
         let base = [
             ("vo", "libmpv"),
+            // What the volume mixer of the system calls the sound. It named
+            // the video, also in private mode and with the window locked.
+            ("title", "Rosier"),
             // mpv goes by what a file holds, not by its name: a playlist
             // named clip.mp4 made it fetch the address in it, for a
             // thumbnail too. The first is for what mpv opens itself, the

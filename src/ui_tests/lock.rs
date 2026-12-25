@@ -286,6 +286,40 @@ fn the_end_of_a_long_password_stays_in_view(cx: &mut TestAppContext) {
     assert_eq!(text().left(), field.left(), "all of it is in view again");
 }
 
+/// The box the keys were in goes with the settings, and the library has them
+/// again.
+#[gpui::test]
+fn the_keys_come_back_from_a_box_in_the_settings(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("ctrl-,");
+    click(&mut h, "settings-About");
+    click(&mut h, "about-licenses");
+    waits_for(&mut h, "read", |r| {
+        r.settings_window.as_ref().unwrap().licenses.as_ref().is_some_and(|l| l.all.is_some())
+    });
+    h.keys("ctrl-f w e b");
+    click(&mut h, "settings-close");
+    h.keys("q");
+    assert!(locked(&mut h));
+}
+
+/// A video sent to picture in picture hides too when the library behind it has
+/// no folder yet.
+#[gpui::test]
+fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    h.update(|r, cx| r.lock(cx));
+    assert!(!locked(&mut h), "there is nothing to hide");
+    h.update(|r, cx| {
+        r.panes[0].source = Some(crate::pane::PaneSource::Favorites);
+        r.toggle_pip(cx);
+    });
+    waits_for(&mut h, "open", |r| r.pip.is_some());
+    assert!(h.update(|r, cx| r.pip_key("q", cx)));
+    h.settle();
+    assert!(locked(&mut h) && h.read(|r| r.pip.is_none()));
+}
+
 /// The picture is on the lock screen until the plain card is picked.
 #[gpui::test]
 fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
@@ -304,6 +338,12 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     open_privacy(&mut h);
     click(&mut h, "settings-lock-screen-0");
     assert!(!h.read(preview));
+    // The plain one picked while another picture is still read.
+    let from = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    h.update(|r, cx| r.lock_picture_picked(from, cx));
+    click(&mut h, "settings-lock-screen-0");
+    h.settle();
+    assert!(h.read(|r| !crate::lock::picture_file(&r.db_path).exists()));
     h.keys("q");
     assert!(!h.read(|r| r.locked.as_ref().unwrap().has_picture()));
 }

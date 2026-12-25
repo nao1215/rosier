@@ -134,13 +134,14 @@ fn xdg(var: impl Fn(&str) -> Option<OsString>, key: &str, under_home: &str) -> O
         .or_else(|| var("HOME").filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(under_home)))
 }
 
-/// The small files kept beside the database: the session and the language.
-const SIDE_FILES: [&str; 2] = ["session", "lang"];
+/// The small files kept beside the database: the session, the language, and the
+/// lock with its picture. A library moved without its lock opened unlocked.
+const SIDE_FILES: [&str; 4] = ["session", "lang", "lock", "lockscreen.jpg"];
 
 /// Copies the library in `from` into `new`, which has none. The caller holds
 /// both libraries' locks.
 ///
-/// The session and language files go first. The database follows through
+/// The small files go first. The database follows through
 /// SQLite's `VACUUM INTO`, which writes one consistent copy (what is still in
 /// the write-ahead log included). It is written under another name and renamed
 /// into place last, so a stop half way leaves nothing that looks like a
@@ -235,6 +236,8 @@ mod tests {
         crate::db::add_source(&conn, &root.join("Pictures")).unwrap();
         std::fs::write(old.join("session"), "s").unwrap();
         std::fs::write(old.join("lang"), "ja").unwrap();
+        std::fs::write(old.join("lock"), "l").unwrap();
+        std::fs::write(old.join("lockscreen.jpg"), "p").unwrap();
         let missing = root.join("never");
         let old_dirs = [missing, old.clone()];
         assert_eq!(library_in(&old_dirs, &new), old, "read where it is until copied");
@@ -252,6 +255,7 @@ mod tests {
             assert_eq!(crate::db::sources(&copied).unwrap().len(), 1);
         }
         assert_eq!(std::fs::read_to_string(new.join("lang")).unwrap(), "ja");
+        assert!(new.join("lock").is_file() && new.join("lockscreen.jpg").is_file());
         assert!(old.join("rosier.db").exists(), "the old library is left as it was");
         assert!(!new.join("thumbs").exists(), "the old cache is not copied");
         assert!(!new.join("rosier.db.moving").exists());

@@ -571,6 +571,8 @@ pub struct Rosier {
     pub(crate) locked: Option<crate::ui_lock::Locked>,
     /// A box that had the keys is gone, so they go back to the window.
     pub(crate) keys_back: bool,
+    /// Counts what was picked for its screen, so that only the last is kept.
+    pub(crate) lock_pick: u32,
     /// What it asks for, if there is one.
     pub(crate) password: Option<crate::lock::Password>,
 }
@@ -782,6 +784,7 @@ impl Rosier {
             focus,
             locked: None,
             keys_back: false,
+            lock_pick: 0,
             password: None,
         };
         if let Some(s) = Session::load(&session::file(&this.db_path), this.session()) {
@@ -1864,6 +1867,7 @@ impl Drop for Rosier {
         self.save_video_places();
         self.save_session();
         self.forget_private_sources();
+        self.forget_prompts_at_quit();
     }
 }
 

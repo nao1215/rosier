@@ -56,9 +56,13 @@ impl Rosier {
     /// Locks the window (Q), from the library, the player or picture in
     /// picture.
     pub(crate) fn lock(&mut self, cx: &mut Context<Self>) {
-        if self.locked.is_some() || self.screen == Screen::Onboarding {
+        // The first screen has nothing to hide, unless picture in picture is
+        // open over it.
+        if self.locked.is_some() || (self.screen == Screen::Onboarding && self.pip.is_none()) {
             return;
         }
+        // Another window of rosier may have set one, or turned it off.
+        self.password = lock::read(&self.db_path);
         self.note_video_places();
         // Paused, not only held: nothing starts by itself, with its sound,
         // when the window is unlocked.
@@ -204,20 +208,15 @@ impl Rosier {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Option<bool>, &mut Context<Self>) + 'static,
     ) {
-        let Some(password) = self.password.clone().filter(|_| self.lock_wait() == 0) else {
-            return then(self, None, cx);
-        };
+        let db_path = self.db_path.clone();
         cx.spawn(async move |this, cx| {
-            let right = cx.background_executor().spawn(async move { password.is(&given) }).await;
+            let now = now_secs() as u64;
+            let (password, right) =
+                cx.background_executor().spawn(async move { lock::answer(&db_path, &given, now) }).await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(password) = &mut this.password {
-                    password.answered(right, now_secs() as u64);
-                    if let Err(e) = lock::write(&this.db_path, Some(password)) {
-                        log::warn!("keeping the count of wrong passwords: {e:#}");
-                    }
-                }
+                this.password = password;
                 this.count_down(cx);
-                then(this, Some(right), cx);
+                then(this, right, cx);
             });
         })
         .detach();

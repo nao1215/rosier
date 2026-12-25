@@ -398,12 +398,16 @@ impl Rosier {
         let path = self.db_path.clone();
         cx.spawn(async move |this, cx| {
             let gone = cx.background_executor().spawn(async move { db::forget_prompts(&db::open(&path)?) }).await;
-            if let Err(e) = gone {
-                log::warn!("deleting the prompts kept: {e:#}");
-            }
             let _ = this.update(cx, |this, cx| {
                 this.reading_prompts = None;
-                this.read_prompts(cx);
+                match gone {
+                    Ok(()) => this.read_prompts(cx),
+                    // Tried again the next time this is called, or at quit.
+                    Err(e) => {
+                        log::warn!("deleting the prompts kept: {e:#}");
+                        this.prompts_to_forget = true;
+                    }
+                }
                 cx.notify();
             });
         })
@@ -413,7 +417,8 @@ impl Rosier {
     /// Has the writer that quitting waits for delete the prompts, in case the
     /// background did not get to it.
     pub(crate) fn forget_prompts_at_quit(&mut self) {
-        if self.prompts_turn.load(Relaxed) > 0 && !self.settings.search_prompts {
+        let turned_off = self.prompts_turn.load(Relaxed) > 0;
+        if (turned_off || self.prompts_to_forget) && self.loaded && !self.settings.search_prompts {
             self.save(Mark::ForgetPrompts);
         }
     }

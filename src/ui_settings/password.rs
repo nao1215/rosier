@@ -134,10 +134,16 @@ impl Rosier {
     }
 
     pub(crate) fn lock_picture_picked(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
-        let db_path = self.db_path.clone();
+        self.lock_pick += 1;
+        let pick = self.lock_pick;
         cx.spawn(async move |this, cx| {
-            let kept = cx.background_executor().spawn(async move { lock::keep_picture(&db_path, &path) }).await;
+            let picture = cx.background_executor().spawn(async move { lock::picture_of(&path) }).await;
             let _ = this.update(cx, |this, cx| {
+                // Another was picked meanwhile, or the plain screen.
+                if this.lock_pick != pick {
+                    return;
+                }
+                let kept = picture.and_then(|jpeg| lock::keep_picture(&this.db_path, &jpeg));
                 if let Err(e) = &kept {
                     log::info!("a picture for the lock screen: {e:#}");
                 }
@@ -181,6 +187,7 @@ impl Rosier {
                 if picture {
                     return this.pick_lock_picture(cx);
                 }
+                this.lock_pick += 1;
                 lock::forget_picture(&this.db_path);
                 if let Some(page) = this.lock_page_mut() {
                     page.bad_picture = false;
