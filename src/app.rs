@@ -2025,6 +2025,9 @@ impl Render for Rosier {
                     .child(note),
             )
         });
+        // One hidden last from the viewer, which has come back to the library.
+        let hidden = (browse && self.just_hidden.is_some())
+            .then(|| self.hidden_note_at(64.0, f32::from(window.viewport_size().width), cx));
         let root = div().id("rosier");
         #[cfg(feature = "devtools")]
         let root = root.child(crate::optrace::input_layer());
@@ -2069,6 +2072,7 @@ impl Render for Rosier {
                     .flex_grow_1()
                     .min_h_0()
                     .child(body)
+                    .children(hidden)
                     .children(alert)
                     .children(help)
                     .children(settings)

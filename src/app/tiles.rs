@@ -46,7 +46,7 @@ impl Rosier {
         self.selected = self.selected.map(|i| self.stacks.tile_of(i));
         self.rows_dirty = true;
         // The list going to its place is no scrolling.
-        self.month_shown = (None, None);
+        self.month_shown.0 = None;
     }
 
     /// Handles the search box having changed or let the keys go.

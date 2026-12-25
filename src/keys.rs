@@ -290,7 +290,7 @@ impl Rosier {
             key,
             "space" | "s" | "m" | "r" | "z" | "=" | "+" | "-" | "<" | ">" | "," | "." | "backspace" | "[" | "]"
         );
-        if self.screen == Screen::Split && plays && self.panes[f].current().is_none() {
+        if self.screen == Screen::Split && plays && !shortcut(mods) && self.panes[f].current().is_none() {
             return;
         }
         if self.screen == Screen::Split && !mods.modified() && self.recent_key(key, cx) {
@@ -350,7 +350,7 @@ impl Rosier {
             // Ctrl+R turns the picture a quarter clockwise, with Shift back.
             (Screen::Split, "r") if shortcut(mods) => self.turn_picture(f, if mods.shift { 3 } else { 1 }, cx),
             (Screen::Split, "r") => self.cycle_play_order(f, cx),
-            (Screen::Split, "z") if shortcut(mods) => self.unhide_last(cx),
+            (Screen::Split | Screen::Browse, "z") if shortcut(mods) => self.unhide_last(cx),
             (Screen::Split, "delete") if !mods.modified() => self.hide_shown(f, cx),
             (Screen::Split, "z") => self.toggle_lock_view(f, cx),
             (Screen::Split, "b") if mods.shift && !shortcut(mods) => self.shift_pages(f, cx),

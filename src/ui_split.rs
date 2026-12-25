@@ -978,6 +978,7 @@ impl Rosier {
                     primary_button(("pane-pick", ix), t("pane.empty.pick"))
                         .on_click(cx.listener(move |this, _, _, cx| this.go_browse(Some(ix), cx))),
                 )
+                .children(self.hidden_note(ix, w, cx))
                 .children(focused.then(focus_ring))
                 .into_any_element();
         }
@@ -1071,8 +1072,8 @@ impl Rosier {
 
         // Where a step by hand landed, for a moment: below the top bar, so
         // it shows whether or not the bars are out.
-        if self.just_hidden.as_ref().is_some_and(|h| h.pane == ix) {
-            root = root.child(self.hidden_note(ix, w, cx));
+        if let Some(note) = self.hidden_note(ix, w, cx) {
+            root = root.child(note);
         } else if let Some(note) = self.note_over(ix) {
             root = root.child(
                 div().absolute().left_0().top(px(72.0)).w(px(w)).flex().justify_center().child(
@@ -1100,17 +1101,25 @@ impl Rosier {
 }
 
 impl Rosier {
-    /// The note that Delete hid a file, with the button and the key that bring
-    /// it back.
+    /// The note about the file Delete hid from pane `ix`, over its foot.
     ///
     /// It keeps one place, above the player bar where the bar comes up, so the
     /// button does not move away from a pointer on its way to it. The filmstrip
     /// stays away meanwhile (see `filmstrip`).
-    fn hidden_note(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn hidden_note(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.hidden_from() != Some(ix) {
+            return None;
+        }
         let foot = |p: &crate::pane::Pane| p.rect.1 + p.rect.3;
         let lowest = self.panes.iter().map(foot).fold(0.0, f32::max);
         let over_bar = foot(&self.panes[ix]) + 1.0 >= lowest;
         let bottom = if over_bar { 16.0 + crate::ui_controls::PILL_H + 10.0 } else { 16.0 };
+        Some(self.hidden_note_at(bottom, w, cx))
+    }
+
+    /// The note that Delete hid a file, with the button and the key that bring
+    /// it back, in the middle of a space `w` wide.
+    pub(crate) fn hidden_note_at(&self, bottom: f32, w: f32, cx: &mut Context<Self>) -> AnyElement {
         let keys = ["Ctrl", "Z"];
         div()
             .absolute()
