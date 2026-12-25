@@ -1,18 +1,20 @@
-//! Krita (.kra) and OpenRaster (.ora) files, shown by the flattened picture
-//! they carry.
+//! Krita (.kra), OpenRaster (.ora) and CLIP STUDIO PAINT (.clip) files, shown by
+//! the flattened picture they carry. rosier does not draw their layers.
 //!
-//! Both are ZIP archives that hold the canvas as `mergedimage.png` beside the
-//! layers, which rosier does not draw.
+//! The first two are ZIP archives that hold the canvas as `mergedimage.png`. A
+//! .clip file is a row of chunks, one of them an SQLite database with a PNG of
+//! the canvas, which is a smaller one for a large canvas.
 
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, ensure};
 
 /// The extensions of the files read here.
-pub(crate) const LAYERED: [&str; 2] = ["kra", "ora"];
+pub(crate) const LAYERED: [&str; 3] = ["kra", "ora", "clip"];
 
-/// The most the flattened picture may take, still compressed as PNG.
+/// The most the flattened picture may take, still compressed as PNG. The
+/// database of a .clip file may take as much.
 const MERGED_MAX: u64 = 256 << 20;
 
 /// Whether the file at `path` is one of these, by its name.
@@ -42,17 +44,112 @@ pub(crate) fn size(path: &Path) -> Option<(u32, u32)> {
 /// Up to `most` bytes of the flattened picture in the file at `path`. It has to
 /// be a PNG, or a file could hold itself.
 fn merged(path: &Path, most: u64) -> Result<Vec<u8>> {
-    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path)?))?;
-    let picture = zip.by_name("mergedimage.png").context("saved without a flattened picture")?;
     let mut data = Vec::new();
-    picture.take(most).read_to_end(&mut data)?;
+    if is_clip(path) {
+        let sql = "SELECT substr(ImageData, 1, ?1) FROM CanvasPreview WHERE ImageData IS NOT NULL
+                   ORDER BY ImageWidth DESC LIMIT 1";
+        data = clip_database(path)?.query_row(sql, [most as i64], |r| r.get(0)).context(NO_PICTURE)?;
+    } else {
+        let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path)?))?;
+        zip.by_name("mergedimage.png").context(NO_PICTURE)?.take(most).read_to_end(&mut data)?;
+    }
     ensure!(data.starts_with(b"\x89PNG\r\n\x1a\n"), "the flattened picture is not a PNG");
     Ok(data)
+}
+
+const NO_PICTURE: &str = "saved without a flattened picture";
+
+fn is_clip(path: &Path) -> bool {
+    crate::exts::ext_lower(path).is_some_and(|e| e == "clip")
+}
+
+/// The database in the .clip file at `path`, in memory. The layers' chunks
+/// before it, nearly all of a large file, are stepped over.
+fn clip_database(path: &Path) -> Result<rusqlite::Connection> {
+    let mut file = std::fs::File::open(path)?;
+    let mut head = [0; 24];
+    file.read_exact(&mut head)?;
+    ensure!(head.starts_with(b"CSFCHUNK"), "not a CLIP STUDIO PAINT file");
+    let size = loop {
+        let mut chunk = [0; 16];
+        file.read_exact(&mut chunk).context("no database in it")?;
+        let size = u64::from_be_bytes(chunk[8..].try_into().expect("8 bytes"));
+        match &chunk[..8] {
+            b"CHNKSQLi" => break size,
+            kind => ensure!(kind.starts_with(b"CHNK"), "broken: no chunk where one should be"),
+        }
+        file.seek(SeekFrom::Current(i64::try_from(size)?))?;
+    };
+    ensure!(size <= MERGED_MAX, "its database is too large");
+    let mut data = Vec::new();
+    file.take(size).read_to_end(&mut data)?;
+    let mut db = rusqlite::Connection::open_in_memory()?;
+    db.deserialize_read_exact(rusqlite::MAIN_DB, &data[..], data.len(), true)?;
+    // It is a stranger's: what its schema calls is not run.
+    db.pragma_update(None, "trusted_schema", false)?;
+    Ok(db)
+}
+
+/// The width and height of the canvas of the .clip file at `path`, if the
+/// picture in it is a smaller copy.
+pub(crate) fn larger_canvas(path: &Path) -> Option<(u32, u32)> {
+    if !is_clip(path) {
+        return None;
+    }
+    let sql = "SELECT CanvasWidth, CanvasHeight FROM Canvas LIMIT 1";
+    let canvas = |r: &rusqlite::Row<'_>| Ok((r.get::<_, f64>(0)?.round() as u32, r.get::<_, f64>(1)?.round() as u32));
+    let (w, h) = clip_database(path).ok()?.query_row(sql, [], canvas).ok()?;
+    size(path).filter(|&(pw, ph)| pw < w && ph < h).map(|_| (w, h))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A .clip file of a canvas `canvas` large with `picture` in it.
+    fn clip(path: &Path, canvas: (f64, f64), picture: Option<&[u8]>) {
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE Canvas (CanvasWidth REAL, CanvasHeight REAL);
+             CREATE TABLE CanvasPreview (ImageType INTEGER, ImageWidth INTEGER, ImageHeight INTEGER, ImageData BLOB);",
+        )
+        .unwrap();
+        db.execute("INSERT INTO Canvas VALUES (?1, ?2)", canvas).unwrap();
+        db.execute("INSERT INTO CanvasPreview VALUES (1, 96, 64, ?1)", [picture]).unwrap();
+        let db = db.serialize(rusqlite::MAIN_DB).unwrap();
+        let mut file = b"CSFCHUNK".to_vec();
+        file.extend([0; 16]);
+        for (kind, data) in [(b"CHNKHead", &[0; 40][..]), (b"CHNKExta", &[7; 5000]), (b"CHNKSQLi", &db)] {
+            file.extend(kind);
+            file.extend((data.len() as u64).to_be_bytes());
+            file.extend(data);
+        }
+        std::fs::write(path, file).unwrap();
+    }
+
+    #[test]
+    fn the_picture_in_a_clip_file_is_read() {
+        let dir = crate::test_dir::TempDir::new("clip");
+        let png = include_bytes!("../tests/fixtures/still.png");
+        let path = dir.join("a.CLIP");
+        clip(&path, (96.0, 64.0), Some(png));
+        assert_eq!(merged_in(&path).unwrap(), png);
+        assert_eq!((size(&path), larger_canvas(&path)), (Some((96, 64)), None));
+        clip(&path, (384.0, 256.0), Some(png));
+        assert_eq!((size(&path), larger_canvas(&path)), (Some((96, 64)), Some((384, 256))));
+        // None in it, a cut file and a made up length are errors.
+        clip(&path, (96.0, 64.0), None);
+        assert_eq!(merged_in(&path).unwrap_err().to_string(), NO_PICTURE);
+        clip(&path, (96.0, 64.0), Some(png));
+        let mut whole = std::fs::read(&path).unwrap();
+        for end in [0, 20, 60, 3000, whole.len() / 2, whole.len() - 1500] {
+            std::fs::write(&path, &whole[..end]).unwrap();
+            assert!(merged_in(&path).is_err(), "cut at {end}");
+        }
+        whole[32..40].copy_from_slice(&u64::MAX.to_be_bytes());
+        std::fs::write(&path, &whole).unwrap();
+        assert!(merged_in(&path).is_err());
+    }
     use crate::book::tests::zip_of;
 
     #[test]
