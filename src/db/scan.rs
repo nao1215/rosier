@@ -242,6 +242,7 @@ fn sync_scan(
             tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, mtime_ns = ?5, missing = 0 WHERE id = ?1")?;
         let mut forget_taken = tx.prepare("DELETE FROM taken WHERE item_id = ?1")?;
         let mut forget_shape = tx.prepare("DELETE FROM shape WHERE item_id = ?1")?;
+        let mut forget_prompt = tx.prepare("DELETE FROM prompt WHERE item_id = ?1")?;
         let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
         let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
         let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
@@ -320,6 +321,7 @@ fn sync_scan(
                     if edited {
                         forget_taken.execute([id])?;
                         forget_shape.execute([id])?;
+                        forget_prompt.execute([id])?;
                         forget_watch.execute([id])?;
                         forget_heat.execute([id])?;
                         stats.changed_ids.push(id);
@@ -721,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn an_edited_file_forgets_its_date_taken() {
+    fn an_edited_file_forgets_its_date_taken_and_prompt() {
         let (d, mut c) = tmpdb();
         let folder = d.0.join("media");
         std::fs::create_dir_all(&folder).unwrap();
@@ -731,13 +733,16 @@ mod tests {
         sync_source(&mut c, &src).unwrap();
         let id = present_items(&c).unwrap()[0].id;
         set_taken(&c, id, 1_000).unwrap();
+        assert!(set_prompt_if_unchanged(&c, &present_items(&c).unwrap()[0], "redfox").unwrap());
         // Unchanged: kept.
         assert!(sync_source(&mut c, &src).unwrap().changed_ids.is_empty());
         assert_eq!(taken(&c).unwrap().get(&id), Some(&1_000));
+        assert_eq!(prompts(&c).unwrap().get(&id).map(|p| &**p), Some("redfox"));
         // Rewritten (another size): read again.
         std::fs::write(folder.join("photo.jpg"), b"xy").unwrap();
         assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![id]);
         assert_eq!(taken(&c).unwrap().get(&id), None);
+        assert_eq!(prompts(&c).unwrap().get(&id), None);
     }
 
     #[test]

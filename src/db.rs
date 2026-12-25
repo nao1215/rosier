@@ -90,6 +90,12 @@ CREATE TABLE IF NOT EXISTS shape (
     w       INTEGER NOT NULL,
     h       INTEGER NOT NULL
 );
+-- What the search compares of the prompt an AI image generator wrote into each
+-- picture (empty: it has none). Filled only while prompts are searched.
+CREATE TABLE IF NOT EXISTS prompt (
+    item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
+    text    TEXT NOT NULL
+);
 -- Book view per folder or book (crate::book::Layout as bits). A folder
 -- without a row is shown one item at a time.
 CREATE TABLE IF NOT EXISTS book_layout (
@@ -725,6 +731,27 @@ pub fn set_shape_if_unchanged(conn: &Connection, read: &Entry, wh: (u32, u32)) -
 pub fn set_taken_if_unchanged(conn: &Connection, read: &Entry, at: i64) -> Result<bool> {
     let insert = "INSERT INTO taken (item_id, at) SELECT ?1, ?6";
     keep_if_unchanged(conn, read, insert, "at = excluded.at", &[&at])
+}
+
+/// What the search compares of each picture's prompt (empty for those without
+/// one), by item id.
+pub fn prompts(conn: &Connection) -> Result<HashMap<i64, Box<str>>> {
+    let mut st = conn.prepare("SELECT item_id, text FROM prompt")?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?.into_boxed_str())))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Keeps the prompt of the picture `read`, if it is unchanged (see
+/// `keep_if_unchanged`).
+pub fn set_prompt_if_unchanged(conn: &Connection, read: &Entry, text: &str) -> Result<bool> {
+    let insert = "INSERT INTO prompt (item_id, text) SELECT ?1, ?6";
+    keep_if_unchanged(conn, read, insert, "text = excluded.text", &[&text])
+}
+
+/// Drops every prompt kept, once prompts are no longer searched.
+pub fn forget_prompts(conn: &Connection) -> Result<()> {
+    conn.execute("DELETE FROM prompt", [])?;
+    Ok(())
 }
 
 /// Keeps the length of the video or the page count of the book `read`, if it is

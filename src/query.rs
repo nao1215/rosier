@@ -127,7 +127,14 @@ impl Query {
     /// Whether every word is in `key` (see the function `key`), and none of
     /// those to leave out.
     pub fn matches(&self, key: &str) -> bool {
-        self.words.iter().all(|w| key.contains(w.as_str())) && !self.without.iter().any(|w| key.contains(w.as_str()))
+        self.matches_either(key, "")
+    }
+
+    /// Whether every word is in `key` or in `prompt` (folded, empty without
+    /// one), and none of those to leave out is in either.
+    pub fn matches_either(&self, key: &str, prompt: &str) -> bool {
+        let there = |w: &String| key.contains(w.as_str()) || prompt.contains(w.as_str());
+        self.words.iter().all(there) && !self.without.iter().any(there)
     }
 }
 
@@ -204,6 +211,16 @@ mod tests {
         assert!(Query::new("beach -").matches(&fold("beach.jpg")), "on the way to the word");
         assert!(!Query::new("beach -beach").matches(&fold("beach.jpg")));
         assert!(!Query::new("-わんぴーす").matches(&fold("ワンピース.cbz")));
+    }
+
+    #[test]
+    fn a_word_is_looked_for_in_the_name_and_the_prompt() {
+        let (name, prompt) = (key("out/00012.png"), fold("a red fox"));
+        assert!(Query::new("fox").matches_either(&name, &prompt));
+        assert!(Query::new("00012 fox .png").matches_either(&name, &prompt));
+        assert!(!Query::new("fox bear").matches_either(&name, &prompt));
+        assert!(!Query::new("00012 -fox").matches_either(&name, &prompt));
+        assert!(!Query::new("fox -00012").matches_either(&name, &prompt));
     }
 
     #[test]
