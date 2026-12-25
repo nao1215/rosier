@@ -241,7 +241,6 @@ bookmarks-page = { $n } ページ
 bookmarks-remove = 栞を外す
 about-source = ソースコード
 about-privacy = プライバシーポリシー
-about-open = 開く
 about-mit = MIT ライセンス
 about-licenses = オープンソースライセンス
 

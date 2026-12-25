@@ -244,7 +244,6 @@ bookmarks-page = Pagina { $n }
 bookmarks-remove = Rimuovi segnalibro
 about-source = Codice sorgente
 about-privacy = Informativa sulla privacy
-about-open = Apri
 about-mit = Licenza MIT
 about-licenses = Licenze open source
 

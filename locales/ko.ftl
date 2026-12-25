@@ -241,7 +241,6 @@ bookmarks-page = { $n }쪽
 bookmarks-remove = 책갈피 삭제
 about-source = 소스 코드
 about-privacy = 개인정보 처리방침
-about-open = 열기
 about-mit = MIT 라이선스
 about-licenses = 오픈 소스 라이선스
 

@@ -9,12 +9,13 @@ readme = "README.md"
 keywords = ["image-viewer", "video-player", "slideshow", "gpui", "gallery"]
 categories = ["multimedia::images", "multimedia::video", "gui"]
 # What `cargo package` ships: the sources and what they embed. The README
-# images (docs/) stay on GitHub; they would exceed crates.io's size limit.
+# images (docs/images) stay on GitHub; they would exceed crates.io's size limit.
 include = [
     "/src/**",
     "/locales/**",
     "/assets/**",
     "/build.rs",
+    "/docs/privacy/index.html",
     "/README.md",
     "/CHANGELOG.md",
     "/LICENSE",

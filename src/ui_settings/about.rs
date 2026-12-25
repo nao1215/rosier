@@ -12,14 +12,14 @@ use gpui::{
 use super::{PAD, group, link_row, name_and_about};
 use crate::app::Rosier;
 use crate::assets::Icon;
-use crate::i18n::{t, tf, thousands};
+use crate::i18n::{self, LANGS, t, tf, thousands};
 use crate::licenses::{Group, Licenses};
+use crate::privacy::{Piece, policy};
 use crate::search::{SearchEvent, SearchInput};
 use crate::theme;
 use crate::ui::{icon, identified};
 
 pub(super) const REPO_URL: &str = "https://github.com/nao1215/rosier";
-const PRIVACY_URL: &str = "https://nao1215.github.io/rosier/privacy/";
 /// The copyright line, as in LICENSE.
 const COPYRIGHT: &str = "© 2026 Naohiro CHIKAMATSU";
 const LIBRARY_H: f32 = 42.0;
@@ -105,20 +105,18 @@ impl LicenseList {
 
 impl Rosier {
     pub(super) fn about_page(&self, cx: &mut Context<Self>) -> Div {
-        let links = [
-            ("about-source", t("about.source"), Some(REPO_URL)),
-            ("about-privacy", t("about.privacy"), Some(PRIVACY_URL)),
-            ("about-licenses", t("about.licenses"), None),
+        // The icon says whether a row opens the browser or the next page.
+        let row = |id, label, goes| {
+            link_row(id).child(name_and_about(label, None)).child(icon(goes, 16.0, theme::text_faint()))
+        };
+        let rows = [
+            row("about-source", t("about.source"), Icon::External)
+                .on_click(cx.listener(|_, _, _, cx| cx.open_url(REPO_URL))),
+            row("about-privacy", t("about.privacy"), Icon::Chevron)
+                .on_click(cx.listener(|this, _, _, cx| this.open_policy(cx))),
+            row("about-licenses", t("about.licenses"), Icon::Chevron)
+                .on_click(cx.listener(|this, _, _, cx| this.open_licenses(cx))),
         ];
-        let rows = links.map(|(id, label, url)| {
-            link_row(id)
-                .child(name_and_about(label, None))
-                .child(div().text_size(px(13.0)).text_color(theme::text_dim()).child(t("about.open")))
-                .on_click(cx.listener(move |this, _, _, cx| match url {
-                    Some(url) => cx.open_url(url),
-                    None => this.open_licenses(cx),
-                }))
-        });
         div()
             .child(
                 div()
@@ -147,6 +145,36 @@ impl Rosier {
                     ),
             )
             .child(group(rows.into()))
+    }
+
+    /// Opens the privacy policy over the About page.
+    fn open_policy(&mut self, cx: &mut Context<Self>) {
+        let Some(window) = &mut self.settings_window else { return };
+        window.policy = true;
+        window.scroll.set_offset(gpui::Point::default());
+        cx.notify();
+    }
+
+    pub(super) fn render_policy(&self, cx: &mut Context<Self>) -> AnyElement {
+        let pieces = policy(LANGS[i18n::current()].0).into_iter().map(|piece| match piece {
+            Piece::Heading(text) => div().pt(px(10.0)).font_weight(gpui::FontWeight::MEDIUM).child(text),
+            Piece::Text(text) => div().text_color(theme::text_dim()).child(text),
+            Piece::Step(n, text) => div()
+                .flex()
+                .flex_row()
+                .gap_2()
+                .text_color(theme::text_dim())
+                .child(div().flex_none().child(format!("{n}.")))
+                .child(div().flex_1().min_w_0().child(text)),
+        });
+        let body = div().flex().flex_col().gap(px(8.0)).text_size(px(13.0)).line_height(px(21.0)).children(pieces);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.settings_header(t("about.privacy").into(), Some("policy-back"), cx))
+            .child(self.settings_scroll().px(px(PAD)).pb(px(PAD)).child(body))
+            .into_any_element()
     }
 
     /// Opens the licenses over the About page. They are unpacked in the

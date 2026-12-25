@@ -241,7 +241,6 @@ bookmarks-page = 第 { $n } 頁
 bookmarks-remove = 移除書籤
 about-source = 原始碼
 about-privacy = 隱私權政策
-about-open = 開啟
 about-mit = MIT 授權條款
 about-licenses = 開放原始碼授權
 

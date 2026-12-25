@@ -245,7 +245,6 @@ bookmarks-page = Страница { $n }
 bookmarks-remove = Убрать закладку
 about-source = Исходный код
 about-privacy = Политика конфиденциальности
-about-open = Открыть
 about-mit = Лицензия MIT
 about-licenses = Лицензии открытого ПО
 

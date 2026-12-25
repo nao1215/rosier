@@ -433,6 +433,26 @@ fn the_licenses_are_searched_and_left_step_by_step(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.settings_window.as_ref().is_some_and(|w| w.licenses.is_none())));
 }
 
+#[gpui::test]
+fn the_privacy_policy_is_read_in_the_settings(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let open = |h: &mut Harness| h.read(|r| r.settings_window.as_ref().map(|w| w.policy));
+    open_page(&mut h, Page::About);
+    click(&mut h, "about-privacy");
+    assert_eq!(open(&mut h), Some(true));
+    assert_eq!(h.cx.opened_url(), None, "no browser");
+    h.keys("down");
+    assert_eq!((page(&mut h), open(&mut h)), (Some(Page::About), Some(true)), "Down scrolls");
+    h.keys("escape");
+    assert_eq!((page(&mut h), open(&mut h)), (Some(Page::About), Some(false)));
+    click(&mut h, "about-privacy");
+    click(&mut h, "policy-back");
+    assert_eq!(open(&mut h), Some(false));
+    click(&mut h, "about-privacy");
+    click(&mut h, "settings-General");
+    assert_eq!((page(&mut h), open(&mut h)), (Some(Page::General), Some(false)));
+}
+
 /// The second press of a double click does not fall on what the first brought
 /// up there, such as the license under the row that opened the list.
 #[gpui::test]

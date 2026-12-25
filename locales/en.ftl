@@ -244,7 +244,6 @@ bookmarks-page = Page { $n }
 bookmarks-remove = Remove bookmark
 about-source = Source code
 about-privacy = Privacy policy
-about-open = Open
 about-mit = MIT License
 about-licenses = Open-source licenses
 

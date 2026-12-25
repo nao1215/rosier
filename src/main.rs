@@ -55,6 +55,7 @@ mod pngfast;
 mod pngscale;
 mod pointer;
 mod prefs;
+mod privacy;
 mod query;
 mod rarset;
 mod recent;
