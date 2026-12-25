@@ -563,9 +563,9 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     };
     let done = h.wait_for(|r| waiting(r).is_empty().then_some(())).is_some();
     assert!(done, "waits for its picture for good: {:?}", h.read(waiting));
-    // On the first screen nothing reads the folders again, and a pane whose last
-    // file is gone goes on saying so.
-    let told = |r: &Rosier, p: &crate::pane::Pane| r.screen == Screen::Onboarding && p.error.is_some();
+    // Without a folder in the library nothing is read again, and a pane whose
+    // last file is gone goes on saying so.
+    let told = |r: &Rosier, p: &crate::pane::Pane| r.lib.sources.is_empty() && p.error.is_some();
     let left = |r: &Rosier| r.panes.iter().position(|p| p.source.is_some() && p.items.is_empty() && !told(r, p));
     let done = h.wait_for(|r| left(r).is_none().then_some(())).is_some();
     assert!(done, "pane {:?} has a source and no files for good", h.read(left));
