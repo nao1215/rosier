@@ -338,8 +338,8 @@ pub struct Rosier {
     /// The prompts kept in the database are to be deleted.
     prompts_to_forget: bool,
     /// Goes up each time the search in prompts is turned off, so that a read
-    /// under way then gives nothing.
-    prompts_turn: u32,
+    /// under way then gives nothing and writes nothing.
+    prompts_turn: Arc<std::sync::atomic::AtomicU32>,
     /// Slideshow pictures cross-fade into the next one (a toggle in the
     /// controls).
     pub(crate) fade: bool,
@@ -689,7 +689,7 @@ impl Rosier {
             // Unless the setting is on (see `read_prompts`). A start with it off
             // finishes a deletion that the last one did not get to.
             prompts_to_forget: true,
-            prompts_turn: 0,
+            prompts_turn: Default::default(),
             picking_for: None,
             thumbs: ThumbCache::new(),
             page_thumbs: Default::default(),

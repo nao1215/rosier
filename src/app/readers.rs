@@ -3,6 +3,7 @@
 //! have.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
 use gpui::Context;
@@ -63,6 +64,28 @@ pub(super) fn read_and_keep<T>(
         let _ = conn.execute_batch("COMMIT");
     }
     values
+}
+
+/// Reads the prompts of `batch` for the search, and keeps those of `keep`.
+///
+/// One of a file that could not be opened is None, and is looked for again
+/// after the next start. None is kept once `wanted` is false: they were deleted
+/// or are being, and a quit does not wait for this.
+fn prompts_of(
+    db_path: &std::path::Path,
+    batch: Vec<Entry>,
+    keep: &std::collections::HashSet<i64>,
+    wanted: impl Fn() -> bool,
+) -> Vec<(Entry, Option<String>)> {
+    read_and_keep(
+        db_path,
+        batch,
+        |e| crate::ai_meta::searched(&e.path),
+        |conn, e, text| match text {
+            Some(text) if keep.contains(&e.id) && wanted() => db::set_prompt_if_unchanged(conn, e, text),
+            _ => Ok(false),
+        },
+    )
 }
 
 impl Rosier {
@@ -266,7 +289,7 @@ impl Rosier {
         }
         let on = self.settings.search_prompts;
         // Turned off and on again, those kept from before go first.
-        if self.prompts_to_forget && (!on || self.prompts_turn > 0) {
+        if self.prompts_to_forget && (!on || self.prompts_turn.load(Relaxed) > 0) {
             return self.forget_prompts(cx);
         }
         if !on || self.query.is_empty() {
@@ -277,14 +300,15 @@ impl Rosier {
             return;
         }
         self.reading_prompts = Some(0);
-        let turn = self.prompts_turn;
+        let turn = self.prompts_turn.load(Relaxed);
+        let turns = self.prompts_turn.clone();
         let path = self.db_path.clone();
         cx.spawn(async move |this, cx| {
             if load {
                 let path = path.clone();
                 let kept = cx.background_executor().spawn(async move { db::prompts(&db::open(&path)?) }).await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.prompts_turn == turn {
+                    if this.prompts_turn.load(Relaxed) == turn {
                         this.lib.take_prompts(kept.unwrap_or_default());
                         this.show_prompts_found(cx);
                     }
@@ -302,30 +326,19 @@ impl Rosier {
                     // In private mode nothing is kept, nor of a folder added
                     // in it.
                     let keep = |e: &Entry| !this.private && !this.in_private_source(&e.path);
-                    (this.prompts_turn == turn).then(|| batch.iter().filter(|e| keep(e)).map(|e| e.id).collect())
+                    (this.prompts_turn.load(Relaxed) == turn)
+                        .then(|| batch.iter().filter(|e| keep(e)).map(|e| e.id).collect())
                 });
                 let Ok(Some(keep)) = asked else { break };
                 let keep: std::collections::HashSet<i64> = keep;
-                let (path, batch) = (path.clone(), batch.to_vec());
+                let (path, batch, turns) = (path.clone(), batch.to_vec(), turns.clone());
                 left -= batch.len();
                 let read = cx
                     .background_executor()
-                    .spawn(async move {
-                        read_and_keep(
-                            &path,
-                            batch,
-                            |e| crate::ai_meta::searched(&e.path),
-                            // One that could not be opened is looked in again after the
-                            // next start.
-                            |conn, e, text| match text {
-                                Some(text) if keep.contains(&e.id) => db::set_prompt_if_unchanged(conn, e, text),
-                                _ => Ok(false),
-                            },
-                        )
-                    })
+                    .spawn(async move { prompts_of(&path, batch, &keep, || turns.load(Relaxed) == turn) })
                     .await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.prompts_turn != turn {
+                    if this.prompts_turn.load(Relaxed) != turn {
                         return;
                     }
                     for (e, text) in read {
@@ -362,7 +375,7 @@ impl Rosier {
     pub(crate) fn toggle_search_prompts(&mut self, cx: &mut Context<Self>) {
         self.settings.search_prompts ^= true;
         if !self.settings.search_prompts {
-            self.prompts_turn += 1;
+            self.prompts_turn.fetch_add(1, Relaxed);
             self.prompts_to_forget = true;
             self.prompts_loaded = false;
             // At once, while a read under way or the database takes longer.
@@ -396,7 +409,7 @@ impl Rosier {
     /// Has the writer that quitting waits for delete the prompts, in case the
     /// background did not get to it.
     pub(crate) fn forget_prompts_at_quit(&mut self) {
-        if self.prompts_turn > 0 && !self.settings.search_prompts {
+        if self.prompts_turn.load(Relaxed) > 0 && !self.settings.search_prompts {
             self.save(Mark::ForgetPrompts);
         }
     }
@@ -576,7 +589,26 @@ impl Rosier {
 mod tests {
     use std::cell::Cell;
 
-    use super::probe_with_retry;
+    use super::{db, probe_with_retry, prompts_of};
+
+    #[test]
+    fn a_batch_read_before_the_search_in_prompts_went_off_is_not_kept() {
+        let dir = crate::test_dir::TempDir::new("prompts-late");
+        let picture = dir.join("fox.png");
+        std::fs::write(&picture, include_bytes!("../../tests/screens/ai/generated.png")).unwrap();
+        let path = dir.join("rosier.db");
+        let mut conn = db::open(&path).unwrap();
+        db::add_source(&conn, &dir).unwrap();
+        let src = db::sources(&conn).unwrap().remove(0);
+        db::sync_source(&mut conn, &src).unwrap();
+        let entries = db::present_items(&conn).unwrap();
+        let keep = entries.iter().map(|e| e.id).collect();
+        for (wanted, kept) in [(false, 0), (true, 1)] {
+            let read = prompts_of(&path, entries.clone(), &keep, || wanted);
+            assert!(read[0].1.as_deref().is_some_and(|t| t.contains("lighthouse")), "read all the same");
+            assert_eq!(db::prompts(&conn).unwrap().len(), kept);
+        }
+    }
 
     #[test]
     fn a_failed_length_read_is_tried_once_more_after_a_pause() {
