@@ -1,0 +1,45 @@
+# blur.jpg: the library of library.jpg with its thumbnails blurred.
+session sort date
+session blur-thumbs 1
+idle
+move 900 12
+wait 300
+shot blur
+# lock.jpg: the lock screen asks for the password that the settings just took.
+key ctrl+comma
+wait 400
+key Down
+key Down
+key Down
+key Down
+key Down
+idle
+click 961 420
+wait 400
+key f
+key o
+key x
+key 4
+key 3
+key 2
+key 1
+key Return
+key f
+key o
+key x
+key 4
+key 3
+key 2
+key 1
+key Return
+wait 600
+key Escape
+key q
+key space
+wait 600
+key f
+key o
+key x
+key 4
+wait 300
+shot lock

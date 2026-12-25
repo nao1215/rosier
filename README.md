@@ -127,7 +127,13 @@ More from the same machine:
 | Panes filled from what you opened last | Picture in picture |
 | <img src="docs/images/recent-row.webp" alt="An empty pane shows fans of the folders opened last. A click opens the sea folder there, and the row goes on to the next empty pane. A comic flips through its pages and opens. The row then slides on to a folder of flowers, which fills the last pane" width="400"> | <img src="docs/images/pip.webp" alt="The panes keep playing in a small window while the library is browsed underneath" width="400"> |
 
-### At a glance
+### Privacy
+
+| Q locks rosier, with a password if you set one | Thumbnails stay blurred until you open a file |
+|:--|:--|
+| <img src="docs/images/lock.jpg" alt="The lock screen: colorful waves fill the window, with a box for the password in the middle" width="400"> | <img src="docs/images/blur.jpg" alt="The library with every thumbnail blurred: flowers, portraits, an owl and turtles can only be guessed at" width="400"> |
+
+### Formats and more
 
 | | |
 |:--|:--|
