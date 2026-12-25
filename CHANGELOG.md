@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pick the reading direction and page view for books you open the first time.
 - In the library, all the videos and books on screen can play and flip through their pages, or none. Videos play without sound, and large ones such as 4K take turns when there are too many for your PC. Unless you change it, only the one under the pointer moves, as before.
 - Search can find AI-generated pictures by their prompts (#313). Turn it on under Search in the settings. rosier reads the prompts in the background the first time you search and keeps them for the next time. Turning it off deletes them.
-- Q hides the window behind a plain screen or a picture you pick, and stops videos and their sound. Q again brings it back. Under Privacy in the settings you can add a password, which rosier then also asks for when it starts. This keeps people from your screen. The files themselves are not locked.
+- Q hides the window behind a picture, and stops videos and their sound (#370). Q again brings back what you had open, with the videos paused. rosier comes with five pictures for this, and you can pick one of your own (#371). Under Privacy in the settings you can add a password, which rosier then also asks for when it starts. This keeps people from your screen. The files themselves are not locked.
+- Blur the thumbnails, under Privacy in the settings, keeps every thumbnail blurred until you open the file (#372). Videos and books that move in the library stay blurred too. You choose how strong the blur is.
 - The privacy policy and the licenses of the libraries rosier is built with open in the settings, without a network.
 
 ### Changed

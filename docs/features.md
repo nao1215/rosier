@@ -82,5 +82,6 @@ Not finished lists every video and book you haven't seen to the end, including t
 
 - The library follows the system's light or dark setting, or the one you pick in the settings. The viewer stays dark.
 - In the settings (Ctrl+,) you can change the language, where rosier starts, what the wheel does over a picture and how a new book opens. You can also have all the videos and books on screen move in the library, or none. Large videos take turns when there are too many for your PC. The privacy policy and the licenses of the libraries rosier is built with are there too.
-- Q covers the window with a plain screen or a picture of yours and stops what plays. You can add a password. To get rid of a forgotten one, close rosier and delete the `lock` file next to the database that `rosier info` shows. Your library stays.
+- Q covers the window with a picture and stops what plays. Pick one of the five that come with rosier or one of your own under Privacy in the settings. rosier keeps a copy of yours, and deletes it the next time you lock or start rosier after the original is gone. You can add a password. To get rid of a forgotten one, close rosier and delete the `lock` file next to the database that `rosier info` shows. Your library stays.
+- Blur the thumbnails, also under Privacy, keeps the thumbnails blurred until you open the file. The slider beside it sets how strong the blur is. File names stay readable.
 - 11 languages, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский.
