@@ -267,6 +267,7 @@ settings-wheel-alone = Mausrad
 settings-wheel-ctrl = { $ctrl } + Mausrad
 settings-wheel-step = Zurück oder weiter
 settings-wheel-zoom = Zoomen
+settings-magnifier = Lupe
 settings-video-tiles = Vorschaubilder von Videos
 settings-book-tiles = Vorschaubilder von Comics & Büchern
 settings-search = Suche

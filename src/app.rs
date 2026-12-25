@@ -376,11 +376,13 @@ pub struct Rosier {
     pub(crate) picking_for: Option<usize>,
 
     pub(crate) thumbs: ThumbCache<Arc<RenderImage>>,
+    /// Those of the filmstrip while the library's are blurred.
+    pub(crate) strip_thumbs: ThumbCache<Arc<RenderImage>>,
     /// The pages in the filmstrip of the book on screen.
     pub(crate) page_thumbs: page_thumbs::PageThumbs,
     /// What the workers were last asked for, so the log says each change once
     /// and an unchanged frame hands them nothing.
-    thumbs_asked: thumbcache::Ask,
+    thumbs_asked: [thumbcache::Ask; 2],
     /// Which way the grid moves, for the thumbnails made ahead.
     pub(crate) grid_motion: grid::Motion,
     pool: thumbpool::Pool,
@@ -703,8 +705,9 @@ impl Rosier {
             prompts_turn: Default::default(),
             picking_for: None,
             thumbs: ThumbCache::new(),
+            strip_thumbs: ThumbCache::apart(),
             page_thumbs: Default::default(),
-            thumbs_asked: thumbcache::Ask::default(),
+            thumbs_asked: Default::default(),
             grid_motion: grid::Motion::default(),
             pool,
             thumbs_made,
@@ -1052,7 +1055,7 @@ impl Rosier {
             (self.counting_pages, "book pages"),
             (self.colors_busy(), "folder colors"),
             (self.ambient_loading || backdrop, "backdrop"),
-            (self.thumbs.pending > 0, "thumbnails"),
+            (self.thumbs.pending > 0 || self.strip_thumbs.pending > 0, "thumbnails"),
             (self.page_thumbs.busy(), "pages in the filmstrip"),
             (flip_pending, "book flip"),
             (waiting_pane, "pane picture"),
@@ -1932,6 +1935,9 @@ impl Render for Rosier {
         // rosier draws its own title bar (see ui::decorations).
         let csd = ui::own_titlebar(window);
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
+        if (self.screen != Screen::Split || !self.settings.blur_thumbs) && self.strip_thumbs.in_use() {
+            crate::render_images::drop_images(self.strip_thumbs.clear(), cx);
+        }
         if self.screen != Screen::Split {
             self.close_recent(cx);
             self.let_go_of_strip();

@@ -15,15 +15,15 @@ use crate::pixels::Bgra;
 use crate::render_images::{clear_image, swap_image, to_render_image};
 use crate::thumb;
 
-/// Its share of the pane's width. `WIDTHS` is the least and most that makes in
+/// Its share of the pane's width, unless the settings make it larger or smaller. `WIDTHS` is the least and most that makes in
 /// layout pixels.
 ///
 /// It is about a speech bubble on a page fitted to the window, whether that is
 /// a quarter of a small one or a 4K screen.
-const SHARE: f32 = 0.32;
+pub(crate) const SHARE: f32 = 0.32;
 const WIDTHS: (f32, f32) = (360.0, 900.0);
 /// Its height, as a share of its width.
-const TALL: f32 = 2.0 / 3.0;
+pub(crate) const TALL: f32 = 2.0 / 3.0;
 /// The least it stays from the pane's edges.
 const INSET: f32 = 12.0;
 /// How much larger it shows what is under it at first. `NOTCH` is what one
@@ -140,10 +140,10 @@ struct Wanted {
     size: (u32, u32),
 }
 
-/// Where the magnifier goes in a `w`x`h` pane with the pointer `at`. That is
-/// around it, but inside the pane.
-fn place(at: (f32, f32), w: f32, h: f32) -> Rect {
-    let wide = (w * SHARE).clamp(WIDTHS.0, WIDTHS.1).round();
+/// Where the magnifier goes in a `w`x`h` pane with the pointer `at`, `scale`
+/// times as large as usual. That is around the pointer, but inside the pane.
+fn place(at: (f32, f32), w: f32, h: f32, scale: f32) -> Rect {
+    let wide = ((w * SHARE).clamp(WIDTHS.0, WIDTHS.1) * scale).round();
     let bw = wide.min(w - 2.0 * INSET).max(1.0);
     let bh = (wide * TALL).round().min(h - 2.0 * INSET).max(1.0);
     let along = |at: f32, b: f32, len: f32| (at - b / 2.0).min(len - INSET - b).max(INSET.min((len - b) / 2.0));
@@ -342,7 +342,7 @@ impl Rosier {
         let (_, _, w, h) = p.rect;
         let scale = p.px_size.0 as f32 / w.max(1.0);
         let zoom = self.loupe_zoom;
-        let b = place(loupe.at, w, h);
+        let b = place(loupe.at, w, h, self.settings.magnifier_scale());
         let area = area(b, loupe.at, zoom);
         let size = (((b.2 * scale).round() as u32).max(1), ((b.3 * scale).round() as u32).max(1));
         let Some(loupe) = self.loupe.as_mut() else { return };
@@ -433,15 +433,19 @@ mod tests {
 
     #[test]
     fn it_stays_around_the_pointer_and_inside_the_pane() {
-        assert_eq!(place((750.0, 500.0), 1500.0, 1000.0), (510.0, 340.0, 480.0, 320.0));
-        assert_eq!(place((0.0, 0.0), 1500.0, 1000.0), (12.0, 12.0, 480.0, 320.0));
-        assert_eq!(place((1500.0, 1000.0), 1500.0, 1000.0), (1008.0, 668.0, 480.0, 320.0));
+        assert_eq!(place((750.0, 500.0), 1500.0, 1000.0, 1.0), (510.0, 340.0, 480.0, 320.0));
+        assert_eq!(place((0.0, 0.0), 1500.0, 1000.0, 1.0), (12.0, 12.0, 480.0, 320.0));
+        assert_eq!(place((1500.0, 1000.0), 1500.0, 1000.0, 1.0), (1008.0, 668.0, 480.0, 320.0));
         // It grows with the pane, within limits.
-        let size = |w, h| (place((0.0, 0.0), w, h).2, place((0.0, 0.0), w, h).3);
+        let size = |w, h| (place((0.0, 0.0), w, h, 1.0).2, place((0.0, 0.0), w, h, 1.0).3);
         assert_eq!((size(640.0, 400.0), size(3840.0, 2160.0)), ((360.0, 240.0), (900.0, 600.0)));
         // A small pane: as large as it has room for.
-        assert_eq!(place((10.0, 190.0), 300.0, 200.0), (12.0, 12.0, 276.0, 176.0));
-        let tiny = place((5.0, 5.0), 10.0, 10.0);
+        // As the settings have it, and never past the pane.
+        assert_eq!(place((750.0, 500.0), 1500.0, 1000.0, 2.0), (270.0, 180.0, 960.0, 640.0));
+        assert_eq!(place((750.0, 500.0), 1500.0, 1000.0, 0.5), (630.0, 420.0, 240.0, 160.0));
+        assert_eq!(place((0.0, 0.0), 700.0, 1000.0, 2.0).2, 676.0);
+        assert_eq!(place((10.0, 190.0), 300.0, 200.0, 1.0), (12.0, 12.0, 276.0, 176.0));
+        let tiny = place((5.0, 5.0), 10.0, 10.0, 1.0);
         assert!(tiny.2 >= 1.0 && tiny.0 >= 0.0 && tiny.0 + tiny.2 <= 10.0, "{tiny:?}");
     }
 
@@ -449,7 +453,7 @@ mod tests {
     fn the_point_under_the_pointer_stays_under_it() {
         for at in [(800.0, 500.0), (0.0, 0.0), (1590.0, 3.0), (1600.0, 1000.0)] {
             for zoom in [1.25, 2.0, 8.0] {
-                let b = place(at, 1600.0, 1000.0);
+                let b = place(at, 1600.0, 1000.0, 1.0);
                 let a = area(b, at, zoom);
                 assert_eq!((a.2 * zoom, a.3 * zoom), (b.2, b.3));
                 let shown = ((at.0 - a.0) * zoom + b.0, (at.1 - a.1) * zoom + b.1);
@@ -457,7 +461,7 @@ mod tests {
             }
         }
         // So the page's very corner shows with the pointer on it.
-        let a = area(place((0.0, 0.0), 1600.0, 1000.0), (0.0, 0.0), 2.0);
+        let a = area(place((0.0, 0.0), 1600.0, 1000.0, 1.0), (0.0, 0.0), 2.0);
         assert!(a.0 > 0.0 && a.0 <= INSET);
     }
 

@@ -289,15 +289,16 @@ impl Rosier {
     /// Hovering a video tile draws the grid on every frame of the video, and
     /// the queue the workers hold is already that work.
     pub(crate) fn flush_wanted(&mut self) {
-        let ask = self.thumbs.ask();
+        let ask = [self.strip_thumbs.ask(), self.thumbs.ask()];
         if ask == self.thumbs_asked {
             return;
         }
         // Each change of what is asked for goes to the log. On a macOS
         // runner a tile written over stayed empty while rosier said it was
         // idle.
-        log::info!("thumbnails: asking for {:?}", ask.tiles);
-        let mut jobs = self.thumbs.jobs(&ask, &self.lib.entries);
+        log::info!("thumbnails: asking for {:?}", ask.iter().flat_map(|a| &a.tiles).collect::<Vec<_>>());
+        let mut jobs = self.strip_thumbs.jobs(&ask[0], &self.lib.entries);
+        jobs.extend(self.thumbs.jobs(&ask[1], &self.lib.entries));
         for job in &mut jobs {
             job.keep &= !self.in_private_source(&job.entry.path);
         }
@@ -322,6 +323,7 @@ impl Rosier {
             next = self.thumbs_made.try_recv().ok();
         }
         gone.extend(self.thumbs.evict());
+        gone.extend(self.strip_thumbs.evict());
         drop_images(gone, cx);
         any
     }
@@ -330,7 +332,8 @@ impl Rosier {
         let whole = d.image.as_ref().filter(|_| d.side & thumb::WHOLE != 0).map(|b| (b.width, b.height));
         // An image the renderer cannot take counts as unreadable.
         let image = d.image.and_then(to_render_image);
-        let (used, old) = self.thumbs.take(d.i, d.side, d.epoch, image);
+        let cache = if crate::thumbcache::is_apart(d.epoch) { &mut self.strip_thumbs } else { &mut self.thumbs };
+        let (used, old) = cache.take(d.i, d.side, d.epoch, image);
         log::info!("thumbnails: tile {} made, {}", d.i, if used { "shown" } else { "not used" });
         // A whole picture says its shape, for files whose header did not;
         // only one taken for this list (an older one may be another file's).

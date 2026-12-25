@@ -19,6 +19,14 @@ use crate::thumbpool::Job;
 /// with the thumbnails let go read back from the disk cache.
 const BUDGET_BYTES: usize = 96 << 20;
 
+/// Where the epochs of a cache made by `apart` begin.
+const APART: u64 = 1 << 63;
+
+/// Whether a thumbnail of `epoch` was asked for by a cache made by `apart`.
+pub fn is_apart(epoch: u64) -> bool {
+    epoch >= APART
+}
+
 /// The tiles a frame asks thumbnails for, nearest first, and the size and
 /// epoch they are for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -82,6 +90,12 @@ impl<T> ThumbCache<T> {
     }
 
     /// The thumbnail size asked for now.
+    /// A cache beside another one, made by the same workers. `is_apart` tells
+    /// its thumbnails from the other's.
+    pub fn apart() -> Self {
+        ThumbCache { epoch: APART, ..Self::new() }
+    }
+
     pub fn side(&self) -> u32 {
         self.side
     }
@@ -128,6 +142,11 @@ impl<T> ThumbCache<T> {
         self.visible.clear();
         self.ahead.clear();
         self.wanted.clear();
+    }
+
+    /// Whether it holds any thumbnail or asks for one.
+    pub fn in_use(&self) -> bool {
+        !self.images.is_empty() || !self.wanted.is_empty()
     }
 
     /// Forgets every thumbnail and returns them, as the file list changed.

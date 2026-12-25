@@ -267,6 +267,7 @@ settings-wheel-alone = Wheel
 settings-wheel-ctrl = { $ctrl } + wheel
 settings-wheel-step = Previous or next
 settings-wheel-zoom = Zoom
+settings-magnifier = Magnifier
 settings-video-tiles = Video thumbnails
 settings-book-tiles = Comic and book thumbnails
 settings-search = Search

@@ -267,6 +267,7 @@ settings-wheel-alone = Molette
 settings-wheel-ctrl = { $ctrl } + molette
 settings-wheel-step = Précédent ou suivant
 settings-wheel-zoom = Zoom
+settings-magnifier = Loupe
 settings-video-tiles = Miniatures des vidéos
 settings-book-tiles = Miniatures des BD et livres
 settings-search = Recherche

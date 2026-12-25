@@ -55,7 +55,7 @@ pub struct PaneState {
 }
 
 /// The lines of the session file that the settings window sets.
-const SETTINGS_KEYS: [&str; 15] = [
+const SETTINGS_KEYS: [&str; 16] = [
     "scheme",
     "fade",
     "crop-margins",
@@ -69,6 +69,7 @@ const SETTINGS_KEYS: [&str; 15] = [
     "blur-strength",
     "background",
     "own-background",
+    "magnifier",
     "book-direction",
     "book-view",
 ];
@@ -193,6 +194,9 @@ impl Session {
         if s.own_background {
             put("own-background", "1");
         }
+        if s.magnifier != usual.magnifier {
+            put("magnifier", &s.magnifier.to_string());
+        }
         if s.background != usual.background {
             put("background", s.background.key());
         }
@@ -304,6 +308,11 @@ impl Session {
                     }
                 }
                 ("own-background", v) => s.settings.own_background = v == "1",
+                ("magnifier", v) => {
+                    if let Some(size) = v.parse().ok().filter(|&n| n <= 100) {
+                        s.settings.magnifier = size;
+                    }
+                }
                 ("background", v) => {
                     if let Some(b) = Background::from_key(v) {
                         s.settings.background = b;
@@ -495,6 +504,7 @@ mod tests {
                 blur_thumbs: true,
                 blur_strength: 80,
                 own_background: true,
+                magnifier: 90,
                 background: Background::Mist,
                 first_book: FirstBook { rtl: false, view: FirstView::Vertical },
             },
@@ -531,7 +541,7 @@ mod tests {
     fn settings_missing_or_broken_are_the_usual() {
         assert_eq!(Session::parse("fade 0\nsplit 2\n", base()).settings, Settings::default());
         let text = "start\nstart somewhere\nwheel 3\nvideo-tiles maybe\nbook-tiles 7\nsearch-prompts yes\n\
-                    blur-thumbs on\nblur-strength 101\nbackground gold\nown-background yes\n\
+                    blur-thumbs on\nblur-strength 101\nbackground gold\nown-background yes\nmagnifier big\n\
                     book-direction up\nbook-view four\n";
         assert_eq!(Session::parse(text, base()).settings, Settings::default());
         assert!(!base().to_text().contains("start"), "the usual is not written");
@@ -550,6 +560,7 @@ mod tests {
             blur_thumbs: true,
             blur_strength: 80,
             own_background: true,
+            magnifier: 90,
             background: Background::Mist,
             first_book: FirstBook { rtl: false, view: FirstView::Single },
         };

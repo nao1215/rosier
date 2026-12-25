@@ -264,6 +264,7 @@ settings-wheel-alone = 滚轮
 settings-wheel-ctrl = { $ctrl } + 滚轮
 settings-wheel-step = 上一个・下一个
 settings-wheel-zoom = 缩放
+settings-magnifier = 放大镜
 settings-video-tiles = 视频缩略图
 settings-book-tiles = 漫画・图书缩略图
 settings-search = 搜索

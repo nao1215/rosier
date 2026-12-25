@@ -427,6 +427,12 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.settings.background), crate::prefs::Background::Dunes);
 }
 
+/// How much neighboring pixels differ, in the line of `image` where they do most.
+fn lines(image: &gpui::RenderImage) -> Option<u64> {
+    let (w, px) = (i32::from(image.size(0).width) as usize, image.as_bytes(0).unwrap());
+    px.chunks(w * 4).map(|l| l.windows(5).step_by(4).map(|p| u64::from(p[0].abs_diff(p[4]))).sum::<u64>()).max()
+}
+
 /// With the thumbnails blurred no tile shows its picture, under the pointer and
 /// selected too, also while it moves. The open file is as it is.
 #[gpui::test]
@@ -436,9 +442,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     // How much neighboring pixels differ across the thumbnail of `n`.
     let detail = |h: &mut Harness, n: &'static str| {
         let i = h.read(|r| name(r, n));
-        let image = h.wait_for(|r| r.thumbs.get(i).cloned()).unwrap();
-        let (w, px) = (i32::from(image.size(0).width) as usize, image.as_bytes(0).unwrap());
-        px.chunks(w * 4).map(|l| l.windows(5).step_by(4).map(|p| u64::from(p[0].abs_diff(p[4]))).sum::<u64>()).max()
+        lines(&h.wait_for(|r| r.thumbs.get(i).cloned()).unwrap())
     };
     // Black and white columns, which a blur makes gray.
     let bars = h.read(|r| r.lib.sources[0].path.join("trip/bars.png"));
@@ -488,6 +492,18 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     assert_eq!(open.size(0).width.0 % 256, 0);
     let px = open.as_bytes(0).unwrap();
     assert!(px.chunks(4).any(|p| p[0] == 0) && px.chunks(4).any(|p| p[0] == 255), "as sharp as it is");
+    // So is the filmstrip under it. The library's own stay blurred, and are
+    // there at once on the way back.
+    h.update(|r, cx| {
+        r.controls_shown = true;
+        cx.notify();
+    });
+    let strip = h.wait_for(|r| r.strip_thumbs.get(i).cloned()).expect("in the filmstrip");
+    assert!(lines(&strip).unwrap() * 10 > sharp * 9);
+    h.keys("escape");
+    assert!(h.read(|r| r.screen == Screen::Browse && !r.strip_thumbs.in_use()));
+    assert!(lines(&h.read(|r| r.thumbs.get(i).cloned()).unwrap()).unwrap() * 2 < sharp);
+    h.keys("enter");
     // It lasts, and off they are sharp again.
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
