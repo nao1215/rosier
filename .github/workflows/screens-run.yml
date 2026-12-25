@@ -214,6 +214,9 @@ jobs:
           elif [ "${ONLY}" = titlebar ] && [ "${DISPLAY_KIND}" != x11 ]; then
             echo "::error::the titlebar spec runs on X11 only"
             exit 1
+          elif [ "${ONLY}" = quit ] && [ "${DISPLAY_KIND}" != macos ]; then
+            echo "::error::the quit spec runs on macOS only"
+            exit 1
           elif [ -f "tests/screens/${ONLY}.kago.yaml" ]; then
             light=$(bash scripts/screens/light-specs.sh "tests/screens/${ONLY}.kago.yaml")
             echo "paths=tests/screens/${ONLY}.kago.yaml ${light}" >> "${GITHUB_OUTPUT}"
