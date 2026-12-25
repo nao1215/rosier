@@ -37,5 +37,5 @@ scenarios:
   - name: quit-key
     steps:
       - click: [900, 12]
-      - {key: super+q, after_input: false}
+      - {key: super-q, after_input: false}
       - wait: {output: rosier has quit, timeout: 20s}
