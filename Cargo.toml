@@ -42,7 +42,7 @@ log = "0.4.35"
 mimalloc = "0.1.52"
 libmimalloc-sys = { version = "0.1.49", features = ["extended"] }
 rayon = "1.12.0"
-rusqlite = { version = "0.44.0", features = ["bundled", "serialize"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "hooks", "serialize"] }
 sys-locale = "0.3.2"
 # As the image crate has it: read by strips in tiffrows.
 tiff = "0.11.3"

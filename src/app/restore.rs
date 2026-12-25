@@ -169,9 +169,11 @@ impl Rosier {
             // A pane opened from the library goes on through what the
             // library lists (restored above with its filter and order), as
             // long as its file is still in it; else through its source.
-            let entries = &self.lib.entries;
+            // A RAW file that went under its JPEG since is the JPEG there.
+            let file = state.file.as_ref().and_then(|f| self.lib.find(f));
+            let place = |items: &[usize], i: usize| items.iter().position(|&k| k == i);
             let at =
-                |items: &[usize]| state.file.as_ref().and_then(|f| items.iter().position(|&k| entries[k].path == *f));
+                |items: &[usize]| file.and_then(|i| place(items, i).or_else(|| place(items, self.stacks.tile_of(i))));
             let opened = self.stacks.opened(&self.shown);
             let listed = state.listed && at(&opened).is_some();
             let items = if listed { opened } else { self.lib.items_for(&state.source) };

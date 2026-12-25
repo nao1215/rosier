@@ -174,8 +174,10 @@ impl Rosier {
 
     pub(crate) fn set_rating(&mut self, i: usize, stars: u8, cx: &mut Context<Self>) {
         let Some((id, stars)) = self.lib.set_rating(i, stars) else { return };
-        if let Some((raw, stars)) = self.raw_with(i).and_then(|raw| self.lib.set_rating(raw, stars)) {
-            self.save(Mark::Rating(raw, stars));
+        for raw in self.raws_with(i) {
+            if let Some((raw, stars)) = self.lib.set_rating(raw, stars) {
+                self.save(Mark::Rating(raw, stars));
+            }
         }
         if self.scope == Scope::Rated {
             self.recompute_keeping_place();
@@ -184,10 +186,10 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The RAW file of the JPEG at `i` while the two are one tile. What is
-    /// marked is the photo, so it goes to both.
-    fn raw_with(&self, i: usize) -> Option<usize> {
-        self.settings.raw_with_jpeg.then(|| self.lib.raw_beside(i)).flatten()
+    /// The RAW files of the JPEG at `i` while they are one tile. What is marked
+    /// is the photo, so it goes to all of them.
+    fn raws_with(&self, i: usize) -> Vec<usize> {
+        if self.settings.raw_with_jpeg { self.lib.raws_beside(i) } else { Vec::new() }
     }
 
     /// Keeps the A-B loop of the video in pane `ix` with its file, as its marks
@@ -349,9 +351,14 @@ impl Rosier {
 
     pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_favorite(i) else { return };
-        let raw = self.raw_with(i).filter(|&raw| self.lib.is_favorite(raw) != on);
-        if let Some((raw, on)) = raw.and_then(|raw| self.lib.toggle_favorite(raw)) {
-            self.save(Mark::Favorite(raw, on));
+        // Saved in the order they were added, which is the list's own.
+        self.save(Mark::Favorite(id, on));
+        for raw in self.raws_with(i) {
+            if self.lib.is_favorite(raw) != on
+                && let Some((raw, on)) = self.lib.toggle_favorite(raw)
+            {
+                self.save(Mark::Favorite(raw, on));
+            }
         }
         if self.scope == Scope::Favorites {
             self.recompute_keeping_place();
@@ -395,7 +402,6 @@ impl Rosier {
         if self.screen == Screen::Split && self.panes.iter().all(|p| p.current().is_none()) {
             self.go_browse(None, cx);
         }
-        self.save(Mark::Favorite(id, on));
         cx.notify();
     }
 
@@ -404,9 +410,12 @@ impl Rosier {
     pub(crate) fn toggle_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_hidden(i) else { return };
         self.save(Mark::Hidden(id, on));
-        let raw = self.raw_with(i).filter(|&raw| self.lib.is_hidden(raw) != on);
-        if let Some((raw, on)) = raw.and_then(|raw| self.lib.toggle_hidden(raw)) {
-            self.save(Mark::Hidden(raw, on));
+        for raw in self.raws_with(i) {
+            if self.lib.is_hidden(raw) != on
+                && let Some((raw, on)) = self.lib.toggle_hidden(raw)
+            {
+                self.save(Mark::Hidden(raw, on));
+            }
         }
         cx.notify();
     }

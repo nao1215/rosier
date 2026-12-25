@@ -904,20 +904,25 @@ impl Library {
     /// The JPEG a camera saved with the RAW file at `i`, of the same name in the
     /// same folder.
     pub fn jpeg_beside(&self, i: usize) -> Option<usize> {
-        self.beside(i, &crate::formats::RAW, &media::JPEG)
+        self.beside(i, &crate::formats::RAW, &media::JPEG).next()
     }
 
-    /// The RAW file a camera saved with the JPEG at `i`.
-    pub fn raw_beside(&self, i: usize) -> Option<usize> {
-        self.beside(i, &media::JPEG, &crate::formats::RAW)
+    /// The RAW files saved with the JPEG at `i`. There are two when a camera's
+    /// was converted to DNG.
+    pub fn raws_beside(&self, i: usize) -> Vec<usize> {
+        self.beside(i, &media::JPEG, &crate::formats::RAW).collect()
     }
 
-    /// The file named as the one at `i`, one of `from`, but for an extension of
-    /// `to`.
-    fn beside(&self, i: usize, from: &[&str], to: &[&str]) -> Option<usize> {
-        let path = &self.entries.get(i)?.path;
-        media::ext_lower(path).filter(|e| from.contains(&e.as_str()))?;
-        to.iter().flat_map(|e| [e.to_ascii_uppercase(), e.to_string()]).find_map(|e| self.find(&path.with_extension(e)))
+    /// The files named as the one at `i`, one of `from`, but for an extension
+    /// of `to`.
+    fn beside<'a>(&'a self, i: usize, from: &[&str], to: &'a [&str]) -> impl Iterator<Item = usize> + use<'a> {
+        let path = self.entries.get(i).map(|e| &e.path);
+        let path = path.filter(|p| media::ext_lower(p).is_some_and(|e| from.contains(&e.as_str())));
+        path.into_iter().flat_map(move |path| {
+            to.iter()
+                .flat_map(|e| [e.to_ascii_uppercase(), e.to_string()])
+                .filter_map(|e| self.find(&path.with_extension(e)))
+        })
     }
 
     /// Where the file `e` is now, for what was read from it meanwhile. None

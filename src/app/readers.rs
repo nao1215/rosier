@@ -252,10 +252,11 @@ impl Rosier {
                         for (e, at) in read {
                             if this.lib.unchanged_with_id(&e).is_some() {
                                 this.lib.taken.insert(e.id, at);
+                                // One without a date changes nothing.
+                                unsorted |= at != 0;
                             }
                         }
-                        unsorted = true;
-                        if this.lists_by_taken() && sorted.is_none_or(|t| t.elapsed() >= EVERY) {
+                        if unsorted && this.lists_by_taken() && sorted.is_none_or(|t| t.elapsed() >= EVERY) {
                             this.reshow();
                             sorted = Some(Instant::now());
                             unsorted = false;

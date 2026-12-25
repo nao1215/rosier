@@ -64,3 +64,103 @@ fn delete_held_hides_one_file(cx: &mut TestAppContext) {
     h.settle();
     assert!(!h.read(|r| r.lib.is_hidden(second)));
 }
+
+fn hidden(h: &mut Harness) -> Vec<usize> {
+    h.read(|r| (0..r.lib.entries.len()).filter(|&i| r.lib.is_hidden(i)).collect())
+}
+
+/// The last one leaves the pane empty, and rosier goes back to the library with
+/// the note, from where it still comes back.
+#[gpui::test]
+fn the_only_file_comes_back_too(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let one = h.read(|r| r.shown[1]);
+    h.update(|r, cx| {
+        r.shown = vec![one];
+        r.open(one, cx);
+    });
+    assert!(h.wait_for(|r| r.mark_target(0)).is_some());
+    h.keys("delete");
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    assert_eq!(hidden(&mut h), [one]);
+    assert!(!h.read(|r| r.shown.contains(&one)), "it left the library's list");
+    assert!(crate::ui::floating().iter().any(|(n, _)| n == "undo-hide"));
+    h.keys("secondary-z");
+    assert!(hidden(&mut h).is_empty());
+    assert_eq!(h.read(|r| r.selected), Some(one));
+
+    // Beside another pane, the emptied one plays it again.
+    h.keys("2");
+    h.update(|r, cx| {
+        let other = r.shown[4];
+        r.play_in_pane(1, other, cx);
+        r.play_in_pane(0, one, cx);
+        r.panes[0].replace_items(vec![one], Some(0), true);
+    });
+    assert!(h.wait_for(|r| r.mark_target(0).filter(|&i| i == one)).is_some());
+    h.keys("delete");
+    assert_eq!(h.read(|r| (r.screen, r.panes[0].current(), r.focused)), (Screen::Split, None, 0));
+    h.keys("secondary-z");
+    assert_eq!(h.read(|r| (r.screen, r.panes[0].current())), (Screen::Split, Some(one)));
+}
+
+/// The note belongs to the pane, not to its number, and the other pane goes
+/// past the hidden file as well.
+#[gpui::test]
+fn undo_goes_to_the_pane_it_came_from(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (a, b) = h.read(|r| (r.shown[1], r.shown[4]));
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(1, b, cx);
+        r.play_in_pane(0, a, cx);
+    });
+    assert!(h.wait_for(|r| r.mark_target(0)).is_some());
+    h.keys("delete");
+    assert_eq!(hidden(&mut h), [a]);
+    assert!(h.read(|r| r.panes.iter().all(|p| !p.items.contains(&a))));
+    assert_eq!(h.read(|r| r.panes[1].current()), Some(b));
+    // The second pane alone takes the first place, and nothing of the other.
+    h.keys("tab 1");
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(b));
+    h.keys("secondary-z");
+    assert!(hidden(&mut h).is_empty());
+    assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].items.contains(&a))), (Some(b), false));
+}
+
+/// A file in the list of hidden ones is hidden already: Delete leaves it, and
+/// there is nothing to take back.
+#[gpui::test]
+fn a_hidden_file_stays_hidden(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let one = h.read(|r| r.shown[1]);
+    h.update(|r, cx| {
+        r.toggle_hidden(one, cx);
+        r.set_scope(Scope::Hidden, cx);
+        r.open(one, cx);
+    });
+    assert!(h.wait_for(|r| r.mark_target(0)).is_some());
+    h.keys("delete secondary-z");
+    assert_eq!(hidden(&mut h), [one]);
+}
+
+/// Hidden from a shuffled list, the others are in their own order again once
+/// the shuffle ends.
+#[gpui::test]
+fn the_order_from_before_a_shuffle_stays(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_for(|r| r.mark_target(0)).is_some());
+    let list = h.read(|r| r.panes[0].items.clone());
+    let vertical = crate::book::Layout { spread: true, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    h.keys("r r");
+    assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()).as_ref(), Some(&list));
+    assert!(h.wait_for(|r| r.mark_target(0)).is_some());
+    let one = h.read(|r| r.panes[0].current().unwrap());
+    h.keys("delete");
+    let rest: Vec<usize> = list.iter().copied().filter(|&i| i != one).collect();
+    assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), Some(rest));
+    h.keys("secondary-z");
+    assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), Some(list));
+}

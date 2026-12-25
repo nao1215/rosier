@@ -5,10 +5,11 @@
 //! photo of a burst, and shows the JPEG of a pair.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hasher};
 use std::path::Path;
 
 use crate::library::Library;
-use crate::media::{Entry, Kind};
+use crate::media::Kind;
 use crate::prefs::Settings;
 
 /// Fewer photos taken in a row are no burst.
@@ -84,25 +85,15 @@ fn fold_pairs(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
 }
 
 fn fold_bursts(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
-    let mut folders: HashMap<&[u8], usize> = HashMap::new();
-    // The folder of the photo before, which most often is this one's too.
-    let mut last: (&[u8], usize) = (&[], usize::MAX);
-    // Folder, time taken and place in the list of each photo.
-    let mut photos: Vec<(usize, i64, usize)> = Vec::new();
+    // Folder and camera, time taken and place in the list of each photo.
+    let mut photos: Vec<(u64, i64, usize)> = Vec::new();
     for (at, &i) in shown.iter().enumerate() {
         let e = &lib.entries[i];
         let Some(taken) = lib.taken.get(&e.id).copied().filter(|&t| t != 0 && e.kind == Kind::Image) else { continue };
-        let dir = folder_and_name(&e.path).0;
-        if last.1 == usize::MAX || last.0 != dir {
-            let next = folders.len();
-            last = (dir, *folders.entry(dir).or_insert(next));
-        }
-        photos.push((last.1, taken, at));
+        photos.push((camera(&e.path), taken, at));
     }
     photos.sort_unstable();
-    let together = |a: &(usize, i64, usize), b: &(usize, i64, usize)| {
-        a.0 == b.0 && b.1 - a.1 <= BURST_GAP && one_camera(&lib.entries[shown[a.2]], &lib.entries[shown[b.2]])
-    };
+    let together = |a: &(u64, i64, usize), b: &(u64, i64, usize)| a.0 == b.0 && b.1 - a.1 <= BURST_GAP;
     for burst in photos.chunk_by(together).filter(|b| b.len() >= BURST_MIN) {
         let mut places: Vec<usize> = burst.iter().map(|p| p.2).collect();
         places.sort_unstable();
@@ -115,20 +106,20 @@ fn fold_bursts(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
     }
 }
 
-/// The bytes of `path` up to its name, and those of the name. `Path` compares
-/// and hashes a path part by part, which took most of the time in a large
-/// library.
-fn folder_and_name(path: &Path) -> (&[u8], &[u8]) {
+/// A number for the folder of `path` with its name but for the digits, which is
+/// one for the photos of one camera in a folder. A second camera names its own
+/// differently, and so does an edited copy.
+///
+/// It goes by the bytes, because `Path` takes a path apart to compare or hash
+/// it, which took most of the time in a large library.
+fn camera(path: &Path) -> u64 {
     let all = path.as_os_str().as_encoded_bytes();
-    all.split_at(all.iter().rposition(|&b| std::path::is_separator(char::from(b))).map_or(0, |at| at + 1))
-}
-
-/// Whether the names of two photos differ in their numbers only, as those a
-/// camera gives do. A second camera names its own differently, and so does an
-/// edited copy.
-fn one_camera(a: &Entry, b: &Entry) -> bool {
-    let words = |e| folder_and_name(e).1.iter().filter(|b| !b.is_ascii_digit()).map(u8::to_ascii_lowercase);
-    words(&a.path).eq(words(&b.path))
+    let name = all.iter().rposition(|&b| std::path::is_separator(char::from(b))).map_or(0, |at| at + 1);
+    let words: Vec<u8> = all[name..].iter().filter(|b| !b.is_ascii_digit()).map(u8::to_ascii_lowercase).collect();
+    let mut hash = DefaultHasher::new();
+    hash.write(&all[..name]);
+    hash.write(&words);
+    hash.finish()
 }
 
 #[cfg(test)]
@@ -154,8 +145,8 @@ mod tests {
         assert!(stacks.has_raw(at("/p/a.JPG")) && !stacks.has_raw(at("/p/c.jpeg")));
         assert_eq!(stacks.tile_of(at("/p/a.CR2")), at("/p/a.JPG"));
         assert_eq!(stacks.tile_of(at("/p/b.nef")), at("/p/b.nef"));
-        assert_eq!(lib.raw_beside(at("/p/a.JPG")), Some(at("/p/a.CR2")));
-        assert_eq!(lib.raw_beside(at("/p/c.jpeg")), None);
+        assert_eq!(lib.raws_beside(at("/p/a.JPG")), [at("/p/a.CR2")]);
+        assert!(lib.raws_beside(at("/p/c.jpeg")).is_empty());
         // A search that finds one of the two shows that one.
         let mut raw = vec![at("/p/a.CR2")];
         fold(&lib, &mut raw, &Settings::default());
@@ -208,6 +199,9 @@ mod tests {
         assert_eq!(names, ["/p/D1.JPG"]);
         assert_eq!(stacks.burst(1), Some(&[1, 3, 5][..]));
         assert_eq!(stacks.tile_of(4), 1);
+        // With the pairs apart, the RAW files and the JPEGs are a burst each.
+        let apart = Settings { raw_with_jpeg: false, ..Settings::default() };
+        assert_eq!(folded(&files, apart).0, ["/p/D1.ARW", "/p/D1.JPG"]);
     }
 
     /// What folding a large library costs, each time its list is made.
