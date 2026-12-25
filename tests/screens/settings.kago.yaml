@@ -1,0 +1,110 @@
+# The settings window, page by page, with the licenses and one of them, over
+# the library and in a small window.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: settings
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path. The thumbnails go to
+  # a cache of its own that already holds 1.2 GB (an empty file of that
+  # length), so the size on the Library page is the same on every machine.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && mkdir -p "${workdir}/cache/rosier/square-768-v2/00" && dd if=/dev/zero of="${workdir}/cache/rosier/square-768-v2/00/size.jpg" bs=1 count=1 seek=1219999999 2> /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    XDG_CACHE_HOME: '${workdir}/cache'
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    # The controls stay 6 s after the pointer moves (2.5 s in use), so
+    # a shot of them is not lost to a slow runner; see controls_idle.
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: settings
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      # The button in the sidebar, then with the pointer off it.
+      - click: [223, 766]
+      - move: [700, 772]
+      - shot: general
+      # Down goes to the next page.
+      - key: down
+      - shot: display
+      - key: down
+      - shot: books
+      - key: down
+      - shot: library
+      - key: down
+      - shot: privacy
+      - key: down
+      - shot: support
+      - key: down
+      # The version changes with each release.
+      - shot: {name: about, masks: [[540, "${middle} + 198", 220, 24]]}
+      # The licenses. How many there are and their versions change with the
+      # libraries rosier is built with.
+      - click: [700, "${middle} + 394"]
+      - move: [700, 772]
+      - shot: {name: licenses, masks: [[476, "${middle} + 375", 518, 280]]}
+      # libwebp is the second of the pictures' libraries on Linux; found by its
+      # name it is the first everywhere.
+      - click: [700, "${middle} + 207"]
+      - key: w
+      - key: e
+      - key: b
+      - key: p
+      - move: [700, 772]
+      - click: [700, "${middle} + 285"]
+      - move: [700, 772]
+      - shot: license
+      # Esc goes back to the list, then to the page, then closes the settings.
+      - key: esc
+      - key: esc
+      - key: esc
+      - shot: closed
+  - name: settings-languages
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - click: [223, 766]
+      - click: [900, "${middle} + 216"]
+      - move: [700, 772]
+      - shot: languages
+  # The pages are icons alone in a small window, and what does not fit beside a
+  # name goes under it.
+  - name: settings-narrow
+    app: {size: [480, 700]}
+    steps:
+      - click: [100, 12]
+      - move: [105, 14]
+      - move: [100, 12]
+      - key: cmdorctrl-comma
+      - shot: general
+      - key: down
+      - key: down
+      - shot: books
+      - key: down
+      - key: down
+      - key: down
+      - shot: support

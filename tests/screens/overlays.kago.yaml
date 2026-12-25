@@ -1,5 +1,6 @@
-# Help, the sponsor dialog and switching the language.
+# Help, the settings and switching the language.
 version: '1'
+vars_from: displays.kago-vars.yaml
 suite:
   name: overlays
 app:
@@ -53,19 +54,18 @@ scenarios:
       - shot: help-paged
       - key: esc
       # The pointer rests on the button until its tooltip is up, then clicks
-      # it: the dialog that opens hides the tooltip. Then off the button, in
+      # it: the settings that open hide the tooltip. Then off the button, in
       # the window (under X11 y 12 is the title bar, outside it), on the empty
-      # middle of the status bar. Moving keeps the dialog open.
-      - move: [187, 766]
+      # middle of the status bar. Moving keeps them open.
+      - move: [223, 766]
       - wait: {delay: 900ms}
-      - click: [187, 766]
-      - move: [700, 772]
-      - shot: sponsor
-      - key: esc
       - click: [223, 766]
-      # The same for the language button; moving keeps the menu open.
       - move: [700, 772]
-      - shot: language-menu
-      # 日本語 is the second entry in the menu.
-      - click: [110, 430]
+      - shot: settings
+      # 日本語 is the second language in the list.
+      - click: [900, "${middle} + 216"]
+      - click: [840, "${middle} + 330"]
+      - move: [700, 772]
+      - shot: settings-japanese
+      - key: esc
       - shot: japanese

@@ -57,9 +57,9 @@ scenarios:
       - move: [905, 14]
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # The layout buttons, left of the appearance button: square, then
+      # The layout buttons, left of the sort buttons: square, then
       # justified.
-      - click: [786, 774]
+      - click: [830, 774]
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [330, "${top} + 175"]

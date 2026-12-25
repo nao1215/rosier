@@ -32,6 +32,7 @@ replaced replaced
 samesecond samesecond
 scroll scroll
 session resume-library
+settings settings
 titlebar titlebar
 turn turn
 video video

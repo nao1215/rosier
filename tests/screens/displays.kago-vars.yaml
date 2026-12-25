@@ -8,4 +8,7 @@
 # out from the top is written "${top} + n"; one from the bottom (the bottom bar,
 # the filmstrip, the player's bar and the menus that open up from them) is a
 # plain number, the same on both.
+# A dialog lies in the middle of what is under that bar, half of it lower. A
+# coordinate in one is written "${middle} + n".
 top: {x11: 36, wayland: 0, windows: 36, macos: 36}
+middle: {x11: 18, wayland: 0, windows: 18, macos: 18}
