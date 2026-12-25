@@ -564,6 +564,11 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
             for name in names.iter().chain(&["settings-close"]) {
                 inside(&format!("{code} {at:?}"), name);
             }
+            if at == Page::Library {
+                // Under what fits, so the page scrolls to it.
+                h.keys("end");
+                inside(&format!("{code} {at:?}"), "settings-prompts");
+            }
         }
     }
     crate::i18n::set(0);

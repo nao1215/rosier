@@ -98,6 +98,7 @@ note-syncsettings = Настройки общие
 note-syncsettings-off = Настройки раздельные
 
 status-thumbs = Создание миниатюр ({ $n })
+status-prompts = Чтение промптов (осталось { $n })
 status-private = Приватный режим
 status-scanning = Проверка папок…
 status-rescan = Пересканировано: новых { $added }, пропало { $gone }
@@ -268,6 +269,8 @@ settings-wheel-step = Листать
 settings-wheel-zoom = Масштаб
 settings-video-tiles = Миниатюры видео
 settings-book-tiles = Миниатюры комиксов и книг
+settings-search = Поиск
+settings-search-prompts = Искать в промптах ИИ-изображений
 settings-move-never = Не двигать
 settings-move-pointed = Под курсором
 settings-move-all = Двигать все

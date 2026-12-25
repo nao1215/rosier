@@ -94,6 +94,7 @@ note-syncsettings = 설정을 동기화했습니다
 note-syncsettings-off = 설정 동기화를 껐습니다
 
 status-thumbs = 썸네일 만드는 중({ $n })
+status-prompts = 프롬프트를 읽는 중 ({ $n }개 남음)
 status-private = 비공개 모드
 status-scanning = 폴더 확인 중…
 status-rescan = 다시 스캔함: 새 항목 { $added }개, 사라진 항목 { $gone }개
@@ -264,6 +265,8 @@ settings-wheel-step = 이전・다음
 settings-wheel-zoom = 확대/축소
 settings-video-tiles = 동영상 썸네일
 settings-book-tiles = 만화・책 썸네일
+settings-search = 검색
+settings-search-prompts = AI 이미지의 프롬프트도 검색
 settings-move-never = 움직이지 않음
 settings-move-pointed = 커서를 올렸을 때
 settings-move-all = 모두 움직이기

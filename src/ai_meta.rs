@@ -24,18 +24,20 @@ pub fn read(path: &Path) -> Option<Generation> {
 }
 
 /// The prompt of the picture at `path` as the search compares it
-/// (`query::fold`), empty without one.
+/// (`query::fold`), empty without one. None when the file cannot be opened now.
 ///
 /// It is read for every picture of a library, so a PNG is read only up to its
 /// pixels, where every generator known here writes the prompt. The rest of the
 /// file, nearly all of it, made reading a library many times slower.
-pub fn searched(path: &Path) -> String {
-    let Some(g) = read_up_to(path, PngPart::BeforePixels) else { return String::new() };
+pub fn searched(path: &Path) -> Option<String> {
+    let Some(g) = read_up_to(path, PngPart::BeforePixels) else {
+        return std::fs::File::open(path).is_ok().then(String::new);
+    };
     let mut at = g.prompt.len().min(SEARCHED_MAX);
     while !g.prompt.is_char_boundary(at) {
         at -= 1;
     }
-    crate::query::fold(&g.prompt[..at])
+    Some(crate::query::fold(&g.prompt[..at]))
 }
 
 /// Whether a file with the name of `path` can hold a prompt read here.
@@ -454,11 +456,11 @@ mod tests {
         let pixels = png.windows(4).position(|w| w == b"IDAT").unwrap() + 4;
         std::fs::write(&path, &png[..pixels]).unwrap();
         // Folded for the search, and without what the picture is not of.
-        assert_eq!(searched(&path), "aredfox");
+        assert_eq!(searched(&path).as_deref(), Some("aredfox"));
 
         image::RgbImage::new(2, 2).save(&path).unwrap();
-        assert_eq!(searched(&path), "", "no prompt");
-        assert_eq!(searched(&temp.join("gone.png")), "");
+        assert_eq!(searched(&path).as_deref(), Some(""), "no prompt");
+        assert_eq!(searched(&temp.join("gone.png")), None);
         assert!(may_have(Path::new("a.PNG")) && may_have(Path::new("a.jpeg")) && may_have(Path::new("a.webp")));
         assert!(!may_have(Path::new("a.cr3")) && !may_have(Path::new("a")));
     }
@@ -470,7 +472,7 @@ mod tests {
         let mut enc = png::Encoder::new(std::fs::File::create(&path).unwrap(), 1, 1);
         enc.add_itxt_chunk("parameters".into(), format!("{}\nSteps: 20", "あ".repeat(SEARCHED_MAX))).unwrap();
         enc.write_header().unwrap().write_image_data(&[0]).unwrap();
-        let text = searched(&path);
+        let text = searched(&path).unwrap();
         assert!(text.len() <= SEARCHED_MAX && text.len() > SEARCHED_MAX - 3, "{}", text.len());
     }
 

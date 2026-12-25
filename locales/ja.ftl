@@ -94,6 +94,7 @@ note-syncsettings = 設定を同期しました
 note-syncsettings-off = 設定の同期を切りました
 
 status-thumbs = サムネイルを作成中（{ $n }）
+status-prompts = プロンプトを読み込み中（残り { $n }）
 status-private = プライベートモード
 status-scanning = フォルダを確認中…
 status-rescan = 再走査: 追加 { $added }、消失 { $gone }
@@ -264,6 +265,8 @@ settings-wheel-step = 前後の画像へ移動
 settings-wheel-zoom = 拡大・縮小
 settings-video-tiles = 動画のサムネイル
 settings-book-tiles = 漫画・本のサムネイル
+settings-search = 検索
+settings-search-prompts = AI 画像のプロンプトも検索
 settings-move-never = 動かさない
 settings-move-pointed = カーソルを合わせたとき
 settings-move-all = すべて動かす

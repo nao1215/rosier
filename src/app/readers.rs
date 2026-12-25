@@ -253,6 +253,126 @@ impl Rosier {
         .detach();
     }
 
+    /// Reads the prompts for the search, once something is searched for with
+    /// the setting on. A start of rosier waits for none of it.
+    ///
+    /// Those kept in the database come first, then those of pictures not looked
+    /// in yet, a batch at a time. The matches show as they come.
+    pub(super) fn read_prompts(&mut self, cx: &mut Context<Self>) {
+        if self.reading_prompts.is_some() || !self.loaded || !self.settings.search_prompts || self.query.is_empty() {
+            return;
+        }
+        let load = !std::mem::replace(&mut self.prompts_loaded, true);
+        if !load && self.lib.without_prompt().is_empty() {
+            return;
+        }
+        self.reading_prompts = Some(0);
+        let path = self.db_path.clone();
+        cx.spawn(async move |this, cx| {
+            if load {
+                let path = path.clone();
+                let kept = cx.background_executor().spawn(async move { db::prompts(&db::open(&path)?) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    // One read here meanwhile is newer.
+                    for (id, text) in kept.unwrap_or_default() {
+                        this.lib.prompts.entry(id).or_insert(text);
+                    }
+                    this.show_prompts_found(cx);
+                });
+            }
+            // As often as the dates taken are put in order.
+            const EVERY: Duration = Duration::from_millis(500);
+            let todo = this.update(cx, |this, _| this.lib.without_prompt()).unwrap_or_default();
+            let mut left = todo.len();
+            let mut shown = Instant::now();
+            for batch in todo.chunks(256) {
+                let asked = this.update(cx, |this, cx| {
+                    this.reading_prompts = Some(left);
+                    cx.notify();
+                    // In private mode nothing is kept, nor of a folder added
+                    // in it.
+                    let keep = |e: &Entry| !this.private && !this.in_private_source(&e.path);
+                    this.settings.search_prompts.then(|| batch.iter().filter(|e| keep(e)).map(|e| e.id).collect())
+                });
+                let Ok(Some(keep)) = asked else { break };
+                let keep: std::collections::HashSet<i64> = keep;
+                let (path, batch) = (path.clone(), batch.to_vec());
+                left -= batch.len();
+                let read = cx
+                    .background_executor()
+                    .spawn(async move {
+                        read_and_keep(
+                            &path,
+                            batch,
+                            |e| crate::ai_meta::searched(&e.path),
+                            // One that could not be opened is looked in again after the
+                            // next start.
+                            |conn, e, text| match text {
+                                Some(text) if keep.contains(&e.id) => db::set_prompt_if_unchanged(conn, e, text),
+                                _ => Ok(false),
+                            },
+                        )
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    for (e, text) in read {
+                        if this.lib.unchanged_with_id(&e).is_some() {
+                            this.lib.prompts.insert(e.id, text.unwrap_or_default().into());
+                        }
+                    }
+                    if shown.elapsed() >= EVERY {
+                        this.show_prompts_found(cx);
+                        shown = Instant::now();
+                    }
+                });
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.reading_prompts = None;
+                if this.settings.search_prompts {
+                    this.show_prompts_found(cx);
+                    // Files that arrived while reading get their turn.
+                    this.read_prompts(cx);
+                } else {
+                    this.forget_prompts(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn show_prompts_found(&mut self, cx: &mut Context<Self>) {
+        if !self.query.is_empty() {
+            self.reshow();
+        }
+        cx.notify();
+    }
+
+    /// Has the search look in prompts too, or no longer. The prompts kept go
+    /// then.
+    pub(crate) fn toggle_search_prompts(&mut self, cx: &mut Context<Self>) {
+        self.settings.search_prompts ^= true;
+        if self.settings.search_prompts {
+            self.read_prompts(cx);
+        } else if self.reading_prompts.is_none() {
+            self.forget_prompts(cx);
+        }
+        cx.notify();
+    }
+
+    fn forget_prompts(&mut self, cx: &mut Context<Self>) {
+        self.lib.prompts = Default::default();
+        self.prompts_loaded = false;
+        self.show_prompts_found(cx);
+        let path = self.db_path.clone();
+        cx.background_executor()
+            .spawn(async move {
+                if let Err(e) = db::open(&path).and_then(|conn| db::forget_prompts(&conn)) {
+                    log::warn!("deleting the prompts kept: {e:#}");
+                }
+            })
+            .detach();
+    }
+
     /// Packs the justified rows again for shapes that came in, at most twice a
     /// second. A shape that comes sooner waits for the next turn.
     ///

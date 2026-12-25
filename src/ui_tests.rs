@@ -26,6 +26,7 @@ mod panes;
 mod pointer;
 mod presses;
 mod private;
+mod prompts;
 mod random;
 mod recent;
 mod rescan;

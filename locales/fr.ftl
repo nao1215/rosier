@@ -97,6 +97,7 @@ note-syncsettings = Réglages synchronisés
 note-syncsettings-off = Réglages désynchronisés
 
 status-thumbs = Création des miniatures ({ $n })
+status-prompts = Lecture des prompts ({ $n } restants)
 status-private = Mode privé
 status-scanning = Vérification des dossiers…
 status-rescan = Nouvelle analyse : { $added } nouveaux, { $gone } disparus
@@ -267,6 +268,8 @@ settings-wheel-step = Précédent ou suivant
 settings-wheel-zoom = Zoom
 settings-video-tiles = Miniatures des vidéos
 settings-book-tiles = Miniatures des BD et livres
+settings-search = Recherche
+settings-search-prompts = Chercher dans les prompts des images IA
 settings-move-never = Ne pas animer
 settings-move-pointed = Sous le pointeur
 settings-move-all = Tout animer

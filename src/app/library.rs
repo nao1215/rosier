@@ -605,6 +605,7 @@ impl Rosier {
         if self.loaded {
             self.probe_durations(cx);
             self.read_taken(cx);
+            self.read_prompts(cx);
             self.read_shapes(cx);
             self.read_new_folder_colors(cx);
         }

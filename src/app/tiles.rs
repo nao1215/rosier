@@ -55,6 +55,7 @@ impl Rosier {
                     return;
                 }
                 self.query = query;
+                self.read_prompts(cx);
                 self.recompute_shown();
                 self.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
                 self.selected = None;

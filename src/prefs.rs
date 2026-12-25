@@ -74,6 +74,8 @@ pub struct Settings {
     pub video_tiles: TileMotion,
     /// When a book flips through its pages in its tile.
     pub book_tiles: TileMotion,
+    /// The search also looks in the prompts of AI-generated pictures.
+    pub search_prompts: bool,
     pub first_book: FirstBook,
 }
 
@@ -84,6 +86,7 @@ impl Default for Settings {
             wheel_zooms: false,
             video_tiles: TileMotion::Pointed,
             book_tiles: TileMotion::Pointed,
+            search_prompts: false,
             first_book: FirstBook::default(),
         }
     }

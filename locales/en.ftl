@@ -97,6 +97,7 @@ note-syncsettings = Settings in sync
 note-syncsettings-off = Settings no longer in sync
 
 status-thumbs = Making thumbnails ({ $n })
+status-prompts = Reading prompts ({ $n } left)
 status-private = Private mode
 status-scanning = Checking folders…
 status-rescan = Rescanned: { $added } new, { $gone } gone
@@ -267,6 +268,8 @@ settings-wheel-step = Previous or next
 settings-wheel-zoom = Zoom
 settings-video-tiles = Video thumbnails
 settings-book-tiles = Comic and book thumbnails
+settings-search = Search
+settings-search-prompts = Search the prompts of AI pictures
 settings-move-never = Never move
 settings-move-pointed = Under the pointer
 settings-move-all = Move them all

@@ -94,6 +94,7 @@ note-syncsettings = 已同步设置
 note-syncsettings-off = 已停止同步设置
 
 status-thumbs = 正在生成缩略图（{ $n }）
+status-prompts = 正在读取提示词（剩余 { $n }）
 status-private = 隐私模式
 status-scanning = 正在检查文件夹…
 status-rescan = 已重新扫描：新增 { $added }，移除 { $gone }
@@ -264,6 +265,8 @@ settings-wheel-step = 上一个・下一个
 settings-wheel-zoom = 缩放
 settings-video-tiles = 视频缩略图
 settings-book-tiles = 漫画・图书缩略图
+settings-search = 搜索
+settings-search-prompts = 同时搜索 AI 图片的提示词
 settings-move-never = 保持静止
 settings-move-pointed = 指针悬停时
 settings-move-all = 全部动起来
