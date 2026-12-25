@@ -22,8 +22,8 @@ NO_GRID = {a: "no thumbnail grid" for a in ("imv", "qview", "geeqie", "loupe")}
 # One set of files for a light page and one for a dark page (names ending in
 # "-dark"), each on the page color of GitHub's theme.
 THEMES = {
-    "": {"page": "#ffffff", "ink": "#59636e", "soft": "#6e7781", "ours": "#d6336c", "other": "#b6bdc6", "on_bar": "#3d444d", "line": "#d1d9e0"},
-    "-dark": {"page": "#0d1117", "ink": "#b1bac4", "soft": "#8b949e", "ours": "#f0719b", "other": "#5d6671", "on_bar": "#f0f6fc", "line": "#3d444d"},
+    "": {"page": "#ffffff", "ink": "#343a42", "soft": "#59636e", "ours": "#d6336c", "other": "#b6bdc6", "on_bar": "#1f2328", "line": "#d1d9e0"},
+    "-dark": {"page": "#0d1117", "ink": "#dde3ea", "soft": "#a5aeb8", "ours": "#f0719b", "other": "#5d6671", "on_bar": "#f0f6fc", "line": "#3d444d"},
 }
 plt.rcParams.update({"font.family": "DejaVu Sans"})
 # The README shows a chart 830 px wide. Sizes are in those pixels, and the file
