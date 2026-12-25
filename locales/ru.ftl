@@ -3,6 +3,7 @@
 app-title = Rosier
 app-generic = Просмотр фото и видео
 app-description = Быстрый просмотр огромных папок с фото и видео. До четырёх одновременно.
+app-quit = Завершить Rosier
 
 onboard-folders-title = Где ваши фото и видео?
 onboard-folders-body = Вложенные папки тоже учитываются. Добавить ещё можно позже.

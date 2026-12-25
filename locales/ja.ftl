@@ -3,6 +3,7 @@
 app-title = Rosier
 app-generic = 写真・動画ビューワ
 app-description = 大量の写真と動画をすばやく表示するビューワ。最大 4 画面で同時に見られます。
+app-quit = Rosierを終了
 
 onboard-folders-title = 写真や動画はどこにありますか？
 onboard-folders-body = サブフォルダも含まれます。あとから追加することもできます。

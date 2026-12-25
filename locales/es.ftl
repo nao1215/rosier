@@ -3,6 +3,7 @@
 app-title = Rosier
 app-generic = Visor de fotos y vídeos
 app-description = Visor rápido para carpetas enormes de fotos y vídeos. Mira hasta cuatro a la vez.
+app-quit = Salir de Rosier
 
 onboard-folders-title = ¿Dónde están tus fotos y vídeos?
 onboard-folders-body = Se incluyen las subcarpetas. Puedes añadir más después.

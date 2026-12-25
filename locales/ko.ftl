@@ -3,6 +3,7 @@
 app-title = Rosier
 app-generic = 사진·동영상 뷰어
 app-description = 많은 사진과 동영상을 빠르게 보여 주는 뷰어. 최대 4개를 동시에 볼 수 있습니다.
+app-quit = Rosier 종료
 
 onboard-folders-title = 사진과 동영상은 어디에 있나요?
 onboard-folders-body = 하위 폴더도 포함됩니다. 나중에 더 추가할 수도 있습니다.

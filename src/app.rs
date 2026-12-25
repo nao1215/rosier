@@ -1735,6 +1735,7 @@ impl Rosier {
         }
         let _ = std::fs::write(path, i18n::LANGS[i18n::current()].0);
         self.lang_system = false;
+        crate::ui_app_menu::show(cx);
         cx.notify();
     }
 
@@ -1745,6 +1746,7 @@ impl Rosier {
         self.lang_menu = false;
         let _ = std::fs::remove_file(crate::dirs::lang_file(&self.db_path));
         self.lang_system = true;
+        crate::ui_app_menu::show(cx);
         cx.notify();
     }
 

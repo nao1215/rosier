@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, rosier quits when you close its window, and with Command+Q or Quit Rosier in the menu bar (#316). It used to stay in the Dock without a window, and Command+Q did nothing.
+
 ## [0.20.0] - 2026-12-25
 
 ### Added
