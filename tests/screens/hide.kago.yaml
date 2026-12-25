@@ -67,6 +67,6 @@ scenarios:
       - key: delete
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: next-with-note
-      - key: ctrl-z
+      - key: cmdorctrl-z
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: back
