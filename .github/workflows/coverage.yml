@@ -15,6 +15,7 @@ on:
       - ".github/actions/setup-build/**"
       - ".github/workflows/coverage.yml"
       - "scripts/screens/kago-retry.sh"
+      - "scripts/screens/pick-specs.sh"
   pull_request:
     paths:
       - "src/**"
@@ -27,6 +28,7 @@ on:
       - ".github/actions/setup-build/**"
       - ".github/workflows/coverage.yml"
       - "scripts/screens/kago-retry.sh"
+      - "scripts/screens/pick-specs.sh"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -118,9 +120,11 @@ jobs:
           cargo test --release --locked --features devtools,vendored-turbojpeg
           ROSIER_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/rosier")"
           export ROSIER_BIN
+          # Those X11 can run.
+          read -ra specs < <(scripts/screens/pick-specs.sh x11 1 1)
           status=0
-          kago snapshot update --parallel 4 --artifacts-dir screens tests/screens || status=$?
-          bash scripts/screens/kago-retry.sh screens "${status}" snapshot update -- tests/screens
+          kago snapshot update --parallel 4 --artifacts-dir screens "${specs[@]}" || status=$?
+          bash scripts/screens/kago-retry.sh screens "${status}" snapshot update -- "${specs[@]}"
           # bench.rs is the devtools measuring command, not part of rosier.
           ignore='src/bench\.rs$'
           cargo llvm-cov report --release --ignore-filename-regex "${ignore}" --lcov --output-path lcov.info
