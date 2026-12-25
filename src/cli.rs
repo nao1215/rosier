@@ -554,6 +554,7 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
             for s in sources {
                 match db::sync_source(&mut conn, &s) {
                     Ok(stats) => out.rows.push({
+                        stats.gone.iter().for_each(crate::thumb::forget);
                         if stats.unreadable > 0 {
                             eprintln!(
                                 "rosier: {}: could not read {} folders or files; their items were left as they were",

@@ -937,3 +937,25 @@ fn the_grid_is_not_sorted_again_for_every_few_dates(cx: &mut TestAppContext) {
     let dates: Vec<_> = h.read(|r| r.shown.iter().map(|&i| r.lib.entries[i].mtime).collect());
     assert!(dates.is_sorted_by(|a, b| a >= b), "in order at the end");
 }
+
+/// A rescan deletes the thumbnails of a picture that is gone from the disk
+/// cache, and leaves the others'.
+#[gpui::test]
+fn a_deleted_pictures_thumbnail_goes_from_the_cache(cx: &mut TestAppContext) {
+    let dir = TempDir::new("thumbs-gone");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    for (i, name) in ["a.png", "b.png"].into_iter().enumerate() {
+        picture(&src.join(name), 32, 32, i as u8);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let two = h.wait_for(|r| (r.lib.entries.len() == 2).then(|| r.lib.entries.to_vec())).unwrap();
+    let side = crate::thumb::SQUARE_PX;
+    for e in &two {
+        crate::thumb::make(e, side).unwrap();
+    }
+    std::fs::remove_file(&two[0].path).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|_| crate::thumb::cached(&two[0], side).is_none().then_some(())).is_some());
+    assert!(crate::thumb::cached(&two[1], side).is_some());
+}
