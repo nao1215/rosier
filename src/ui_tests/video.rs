@@ -475,6 +475,18 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     assert!((b - a - crate::pane::AB_MIN).abs() < 1e-9 || b >= dur);
     h.update(|r, cx| r.toggle_ab(0, cx));
     assert_eq!((h.read(|r| r.panes[0].ab), note(&mut h)), (None, "Loop off".to_string()));
+    // The marks stay, to be dragged with the loop off too. At the ends of the
+    // video they go once the loop has been on and off.
+    assert_eq!(h.read(|r| r.panes[0].ab_marks()), Some((a, b)));
+    h.update(|r, cx| {
+        r.drag_ab(0, false, 0.0, cx);
+        r.drag_ab(0, true, 1.0, cx);
+        r.ab_dropped(0, cx);
+    });
+    assert_eq!(h.read(|r| (r.panes[0].ab, r.panes[0].ab_marks())), (None, h.read(whole)));
+    h.update(|r, cx| r.toggle_ab(0, cx));
+    h.update(|r, cx| r.toggle_ab(0, cx));
+    assert_eq!(h.read(|r| r.panes[0].ab_marks()), None);
     // A seek before A keeps the loop (playback comes to it); one past B,
     // where mpv would play on to the end, ends it.
     h.update(|r, cx| {
@@ -488,7 +500,16 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     assert!(h.read(|r| r.panes[0].ab).is_some(), "kept before A");
     h.update(|r, _| r.seek_pane(0, 0.9));
     assert_eq!(h.read(|r| r.panes[0].ab), None, "ended past B");
+    // On again between the same marks, from A.
+    let (a, b) = h.read(|r| r.panes[0].ab_marks()).unwrap();
     h.update(|r, cx| r.toggle_ab(0, cx));
+    assert_eq!(h.read(|r| r.panes[0].ab), Some((a, b)));
+    assert!(note(&mut h).starts_with("Loop 0:00 to "));
+    h.update(|r, cx| {
+        r.drag_ab(0, false, 0.0, cx);
+        r.drag_ab(0, true, 1.0, cx);
+        r.ab_dropped(0, cx);
+    });
     h.update(|r, _| r.seek_pane_by(0, dur));
     assert_eq!(h.read(|r| r.panes[0].ab), h.read(whole), "the end is not past a B at the end");
     h.update(|r, cx| r.toggle_ab(0, cx));
@@ -496,6 +517,67 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     h.update(|r, cx| r.toggle_ab(0, cx));
     h.update(|r, cx| r.load_current(0, cx));
     assert_eq!(h.read(|r| r.panes[0].ab), None);
+}
+
+/// The A-B loop of a video is there again, off, when the video is opened again
+/// and after a restart. One set in private mode is not.
+#[gpui::test]
+fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let clips = h._dir.0.join("Pictures/clips");
+    std::fs::create_dir_all(&clips).unwrap();
+    let clip = clips.canonicalize().unwrap().join("a.webm");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), &clip).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    fn open(h: &mut Harness, clip: &Path) -> f64 {
+        let i = h.wait_for(|r| r.lib.find(clip)).unwrap();
+        h.update(|r, cx| r.play_in_pane(0, i, cx));
+        h.wait_for(|r| Some(r.panes[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap()
+    }
+    let state = |r: &Rosier| (r.panes[0].ab, r.panes[0].ab_marks());
+    let set = |h: &mut Harness, a: f64, b: f64| {
+        h.update(|r, cx| {
+            if r.panes[0].ab.is_none() {
+                r.toggle_ab(0, cx);
+            }
+            r.drag_ab(0, false, a, cx);
+            r.drag_ab(0, true, b, cx);
+            r.ab_dropped(0, cx);
+        });
+    };
+    open(&mut h, &clip);
+    set(&mut h, 0.25, 0.75);
+    let marks = h.read(|r| r.panes[0].ab);
+    assert!(marks.is_some());
+    // Another file, and back.
+    h.update(|r, cx| r.play_in_pane(0, 0, cx));
+    open(&mut h, &clip);
+    assert_eq!(h.read(state), (None, marks));
+    let mut h = h.restart(cx);
+    open(&mut h, &clip);
+    assert_eq!(h.read(state), (None, marks), "after a restart");
+    // On and off again: the same loop.
+    h.update(|r, cx| r.toggle_ab(0, cx));
+    assert_eq!(h.read(state), (marks, marks));
+    h.update(|r, cx| r.toggle_ab(0, cx));
+    // In private mode the one kept before stays as it was.
+    h.update(|r, cx| r.toggle_private(cx));
+    open(&mut h, &clip);
+    set(&mut h, 0.0, 0.5);
+    let id = h.read(|r| r.lib.entries[r.lib.find(&clip).unwrap()].id);
+    assert_eq!(h.read(|r| r.lib.loops.get(&id).copied()), marks);
+    h.update(|r, cx| r.toggle_private(cx));
+    // Dragged back to the ends of the video, there is none.
+    open(&mut h, &clip);
+    set(&mut h, 0.0, 1.0);
+    assert!(h.read(|r| r.lib.loops.is_empty()));
+    let mut h = h.restart(cx);
+    open(&mut h, &clip);
+    assert_eq!(h.read(state), (None, None));
 }
 
 #[gpui::test]

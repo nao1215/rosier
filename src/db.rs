@@ -72,6 +72,12 @@ CREATE TABLE IF NOT EXISTS heat (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
     bins    BLOB NOT NULL
 );
+-- The A-B loop the user set in a video, in seconds.
+CREATE TABLE IF NOT EXISTS ab_loop (
+    item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
+    a       REAL NOT NULL,
+    b       REAL NOT NULL
+);
 -- Stars the user gave a file (1 to 5; no row is unrated).
 CREATE TABLE IF NOT EXISTS rating (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
@@ -813,6 +819,24 @@ pub fn heat(conn: &Connection) -> Result<HashMap<i64, Vec<f32>>> {
 pub fn set_heat(conn: &Connection, item_id: i64, bins: &[f32]) -> Result<()> {
     let b: Vec<u8> = bins.iter().flat_map(|v| v.to_le_bytes()).collect();
     conn.execute("INSERT OR REPLACE INTO heat (item_id, bins) VALUES (?1, ?2)", params![item_id, b])?;
+    Ok(())
+}
+
+/// A-B loops of the videos, by item id.
+pub fn loops(conn: &Connection) -> Result<HashMap<i64, (f64, f64)>> {
+    let mut st = conn.prepare("SELECT item_id, a, b FROM ab_loop")?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Keeps the A-B loop of a video, or forgets it (None).
+pub fn set_loop(conn: &Connection, item_id: i64, ab: Option<(f64, f64)>) -> Result<()> {
+    match ab {
+        Some((a, b)) => {
+            conn.execute("INSERT OR REPLACE INTO ab_loop (item_id, a, b) VALUES (?1, ?2, ?3)", params![item_id, a, b])?
+        }
+        None => conn.execute("DELETE FROM ab_loop WHERE item_id = ?1", [item_id])?,
+    };
     Ok(())
 }
 

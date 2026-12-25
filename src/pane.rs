@@ -129,9 +129,10 @@ pub struct Pane {
     pub volume: f64,
     /// Video playback speed (1 = normal), kept for the next video too.
     pub speed: f64,
-    /// The video's A-B loop as its start and end in seconds, while set. Kept in
-    /// memory only, for this video.
+    /// The A-B loop playing, as its start and end in seconds.
     pub ab: Option<(f64, f64)>,
+    /// Its marks while the loop is off, for A-B to start it between them again.
+    pub ab_off: Option<(f64, f64)>,
     /// Bumped whenever the shown item changes, so late results are ignored.
     pub generation: u64,
     /// The generation whose picture is on screen. Until it equals `generation`,
@@ -339,8 +340,10 @@ pub struct BackAt {
     /// The page, in the book's own numbers (see `Pane::page_orig`) and a half
     /// more for the second half of a wide one, or the second in a video.
     pub at: f64,
-    /// The video's A-B loop, and its audio and subtitle track if known.
+    /// The video's A-B loop, its marks while it is off, and its audio and
+    /// subtitle track if known.
     pub ab: Option<(f64, f64)>,
+    pub ab_off: Option<(f64, f64)>,
     pub tracks: Option<[Option<i64>; 2]>,
     pub scroll: f32,
     pub end_seen: bool,
@@ -473,6 +476,7 @@ impl Pane {
             volume: preferences.volume,
             speed: preferences.speed,
             ab: None,
+            ab_off: None,
             generation: next_generation(),
             shown_at: Instant::now(),
             shown_gen: 0,
@@ -635,6 +639,7 @@ impl Pane {
                 path,
                 at,
                 ab: self.ab,
+                ab_off: self.ab_off,
                 tracks,
                 scroll: self.scroll,
                 end_seen: self.end_seen,
@@ -728,6 +733,7 @@ impl Pane {
         self.error = None;
         self.time = (0.0, 0.0);
         self.ab = None;
+        self.ab_off = None;
         // A locked view keeps zoom and pan for the next picture; videos
         // always start fitted.
         if !self.lock_view || video_next {
@@ -1215,16 +1221,40 @@ impl Pane {
     /// Ends the A-B loop on a seek to `t` past its B.
     ///
     /// mpv loops only when playback crosses B, so from there the video played
-    /// on to its end with the marks still showing. Before A is fine, as
+    /// on to its end with the loop still lit. Before A is fine, as
     /// playback comes to the loop.
     pub(crate) fn leave_ab_past(&mut self, t: f64) {
         if let Some((_, b)) = self.ab
             && t > b
-            && let Some(v) = &self.video
         {
-            self.ab = None;
+            self.end_ab();
+        }
+    }
+
+    /// Ends the A-B loop. Its marks stay, unless they are at the ends of the
+    /// video.
+    pub(crate) fn end_ab(&mut self) {
+        self.ab_off = self.ab.take().filter(|&ab| !self.is_whole(ab));
+        if let Some(v) = &self.video {
             v.set_ab(None);
         }
+    }
+
+    /// The A and B marks on the seek bar, with the loop on or off.
+    pub(crate) fn ab_marks(&self) -> Option<(f64, f64)> {
+        self.ab.or(self.ab_off)
+    }
+
+    /// How long the video is, by the longer of mpv's length and the last one
+    /// noted. With mpv's alone, a little under the one seeks clamp to, a seek
+    /// to the end went past B and ended the loop.
+    pub(crate) fn video_length(&self) -> f64 {
+        self.time.1.max(self.video.as_ref().map_or(0.0, |v| v.status().1))
+    }
+
+    /// Whether an A-B loop goes over the whole video, as one just made does.
+    pub(crate) fn is_whole(&self, (a, b): (f64, f64)) -> bool {
+        a <= 0.05 && b >= self.video_length() - 0.05
     }
 
     pub fn toggle_mute(&mut self) {
@@ -1953,6 +1983,7 @@ mod tests {
             path: "/v.mp4".into(),
             at: 30.0,
             ab: None,
+            ab_off: None,
             tracks: None,
             scroll: 0.0,
             end_seen: false,

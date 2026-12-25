@@ -511,6 +511,7 @@ pub struct Snapshot {
     pub hidden: HashSet<i64>,
     pub watch: HashMap<i64, Watch>,
     pub heat: HashMap<i64, Vec<f32>>,
+    pub loops: HashMap<i64, (f64, f64)>,
     pub ratings: HashMap<i64, u8>,
     pub taken: HashMap<i64, i64>,
     pub shapes: HashMap<i64, (u32, u32)>,
@@ -540,7 +541,7 @@ pub struct Library {
     pub lingering: HashSet<i64>,
     /// Stars (1 to 5) of rated files, by item id.
     pub ratings: HashMap<i64, u8>,
-    /// Files whose stars, favorite or hidden state changed since the last
+    /// Files whose stars, favorite, hidden state or A-B loop changed since the last
     /// database read arrived. A read taken before the change keeps them as they
     /// are now (see `apply`).
     touched: HashSet<i64>,
@@ -568,6 +569,8 @@ pub struct Library {
     /// Seconds watched in each of `HEAT_BINS` stretches of a video, by item id.
     /// Parts watched again stand out.
     pub heat: HashMap<i64, Vec<f32>>,
+    /// The A-B loop set in a video, in seconds, by item id.
+    pub loops: HashMap<i64, (f64, f64)>,
     /// Book view per folder or book, as the user left it. A folder with no
     /// entry is shown one item at a time, and a book with none as a spread,
     /// read right to left unless it says otherwise.
@@ -665,6 +668,10 @@ impl Library {
                 Some(&n) => s.ratings.insert(id, n),
                 None => s.ratings.remove(&id),
             };
+            match self.loops.get(&id) {
+                Some(&ab) => s.loops.insert(id, ab),
+                None => s.loops.remove(&id),
+            };
             if self.hidden.contains(&id) {
                 s.hidden.insert(id);
             } else {
@@ -688,6 +695,7 @@ impl Library {
         keep_ids(&mut self.watch, &mut s.watch);
         (self.touched, self.noted) = another.unwrap_or_default();
         keep_ids(&mut self.heat, &mut s.heat);
+        keep_ids(&mut self.loops, &mut s.loops);
         keep_ids(&mut self.taken, &mut s.taken);
         s.hidden.extend(self.hidden.iter().copied().filter(|&id| !kept(id)));
         s.favorites.extend(self.favorites.iter().copied().filter(|&id| !kept(id)));
@@ -713,6 +721,7 @@ impl Library {
         self.replace(s.sources, s.index, s.favorites, s.excluded);
         self.watch = s.watch;
         self.heat = s.heat;
+        self.loops = s.loops;
         self.ratings = s.ratings;
         self.taken = s.taken;
         // Shapes learned from thumbnails are kept only here: a reload keeps
@@ -763,6 +772,7 @@ impl Library {
             self.shapes.remove(id);
             self.watch.remove(id);
             self.heat.remove(id);
+            self.loops.remove(id);
         }
     }
 
@@ -780,6 +790,7 @@ impl Library {
         self.shapes.retain(|id, _| !ids.contains(id));
         self.watch.retain(|id, _| !ids.contains(id));
         self.heat.retain(|id, _| !ids.contains(id));
+        self.loops.retain(|id, _| !ids.contains(id));
     }
 
     pub fn replace(&mut self, sources: Vec<Source>, index: Index, favorites: Vec<i64>, excluded: Vec<PathBuf>) {
@@ -1038,6 +1049,23 @@ impl Library {
             self.ratings.insert(id, stars);
         }
         Some((id, stars))
+    }
+
+    /// The A-B loop kept for the video at entry `i`.
+    pub fn loop_of(&self, i: usize) -> Option<(f64, f64)> {
+        self.loops.get(&self.entries.get(i)?.id).copied()
+    }
+
+    /// Keeps the A-B loop of the video at entry `i`, or forgets it (None).
+    /// Returns its item id when that changed anything, for the caller to save.
+    pub fn set_loop(&mut self, i: usize, ab: Option<(f64, f64)>) -> Option<i64> {
+        let id = self.entries.get(i)?.id;
+        let before = match ab {
+            Some(ab) => self.loops.insert(id, ab),
+            None => self.loops.remove(&id),
+        };
+        (before != ab).then(|| self.touched.insert(id))?;
+        Some(id)
     }
 
     /// Files rated `RATED_MIN` or more that are in the library now.
@@ -1657,6 +1685,7 @@ pub(crate) mod tests {
             hidden: HashSet::new(),
             watch: HashMap::new(),
             heat: HashMap::new(),
+            loops: HashMap::new(),
             ratings: HashMap::new(),
             taken: HashMap::new(),
             shapes: HashMap::new(),
@@ -1844,6 +1873,7 @@ pub(crate) mod tests {
             hidden: HashSet::new(),
             watch: HashMap::new(),
             heat: HashMap::new(),
+            loops: HashMap::new(),
             ratings: HashMap::from([(2, 3)]),
             taken: HashMap::new(),
             shapes: HashMap::new(),

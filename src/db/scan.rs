@@ -245,6 +245,7 @@ fn sync_scan(
         let mut forget_prompt = tx.prepare("DELETE FROM prompt WHERE item_id = ?1")?;
         let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
         let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
+        let mut forget_loop = tx.prepare("DELETE FROM ab_loop WHERE item_id = ?1")?;
         let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
         // A picture's turn and a book's bookmarks are kept by path.
         let mut forget_turn = tx.prepare("DELETE FROM turn WHERE path = ?1")?;
@@ -324,6 +325,7 @@ fn sync_scan(
                         forget_prompt.execute([id])?;
                         forget_watch.execute([id])?;
                         forget_heat.execute([id])?;
+                        forget_loop.execute([id])?;
                         stats.changed_ids.push(id);
                     }
                 }
@@ -833,6 +835,7 @@ mod tests {
         let id = present_items(&c).unwrap()[0].id;
         set_position(&c, id, &Watch { duration: Some(60.0), position: 30.0, at: 1, ..Default::default() }).unwrap();
         set_heat(&c, id, &[1.0, 2.0]).unwrap();
+        set_loop(&c, id, Some((5.0, 9.5))).unwrap();
         // Unchanged, or back from a drive taken out: kept.
         sync_source(&mut c, &src).unwrap();
         std::fs::rename(&folder, d.0.join("offline")).unwrap();
@@ -841,11 +844,13 @@ mod tests {
         sync_source(&mut c, &src).unwrap();
         assert_eq!(watch(&c).unwrap()[&id].position, 30.0);
         assert_eq!(heat(&c).unwrap()[&id], vec![1.0, 2.0]);
+        assert_eq!(loops(&c).unwrap()[&id], (5.0, 9.5));
         // Another video under the same name: neither is its.
         std::fs::write(folder.join("clip.webm"), b"xy").unwrap();
         assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![id]);
         assert!(watch(&c).unwrap().is_empty());
         assert!(heat(&c).unwrap().is_empty());
+        assert!(loops(&c).unwrap().is_empty());
     }
 
     #[test]

@@ -181,6 +181,21 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Keeps the A-B loop of the video in pane `ix` with its file, as its marks
+    /// are now. One over the whole video is none. Nothing is kept in private
+    /// mode.
+    pub(crate) fn keep_loop(&mut self, ix: usize) {
+        let Some(p) = self.panes.get(ix) else { return };
+        let Some(i) = p.current().filter(|&i| !self.private && !p.opened_private && plays_listed(&self.lib, p, i))
+        else {
+            return;
+        };
+        let ab = p.ab_marks().filter(|&ab| !p.is_whole(ab));
+        if let Some(id) = self.lib.set_loop(i, ab) {
+            self.save(Mark::Loop(id, ab));
+        }
+    }
+
     /// The file that stars and favorites given in pane `ix` go to, which is the
     /// one on screen.
     ///
@@ -217,6 +232,7 @@ impl Rosier {
                             Mark::Hidden(id, on) => db::set_hidden_item(c, id, on),
                             Mark::Watch(id, w) => db::set_position(c, id, &w),
                             Mark::Heat(id, bins) => db::set_heat(c, id, &bins),
+                            Mark::Loop(id, ab) => db::set_loop(c, id, ab),
                             Mark::Turn(path, q) => db::set_turn(c, &path, q),
                             Mark::Bookmarks(path, changes) => {
                                 changes.into_iter().try_for_each(|(k, on)| db::set_bookmark(c, &path, k, on))
@@ -310,7 +326,8 @@ impl Rosier {
             | Mark::Favorite(id, _)
             | Mark::Hidden(id, _)
             | Mark::Watch(id, _)
-            | Mark::Heat(id, _) => crate::library::kept(*id),
+            | Mark::Heat(id, _)
+            | Mark::Loop(id, _) => crate::library::kept(*id),
             Mark::Turn(p, _) | Mark::Bookmarks(p, _) | Mark::Shift(p, _) | Mark::Layout(p, _) | Mark::Recent(p, _) => {
                 held(p)
             }

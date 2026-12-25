@@ -477,11 +477,15 @@ impl Rosier {
                 video.set_paused(pane.paused || hidden);
                 if let Some(back) = &pane.back_at {
                     pane.ab = back.ab;
+                    pane.ab_off = back.ab_off;
                     video.set_ab(pane.ab);
                     if let Some([audio, sub]) = back.tracks {
                         video.set_track(crate::mpv::TrackKind::Audio, audio);
                         video.set_track(crate::mpv::TrackKind::Sub, sub);
                     }
+                } else {
+                    // Off, for A-B to start.
+                    pane.ab_off = self.lib.loop_of(entry_ix);
                 }
                 // A VR video named as such opens looked around in.
                 pane.sphere = crate::sphere::detect(&entry.path, true);
@@ -1072,23 +1076,29 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Handles the A-B button of video pane `ix`. It sets a loop over the whole
-    /// video, its ends A and B marks on the seek bar to drag in. Pressed again,
-    /// no loop. Each press says what it did in a note.
+    /// Handles the A-B button of video pane `ix`. It starts a loop between the
+    /// A and B marks on the seek bar. Without marks they go to the ends of the
+    /// video, to be dragged in. Pressed again, no loop. Each press says what it
+    /// did in a note.
     pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        let Some(video) = &p.video else { return };
-        // The longer of the two lengths, as drag_ab takes it: with mpv's
-        // alone, a little under the one seeks clamp to, a seek to the end
-        // went past B and ended the loop.
-        let dur = p.time.1.max(video.status().1);
-        if dur <= 0.0 {
+        let dur = p.video_length();
+        if p.video.is_none() || dur <= 0.0 {
             return;
         }
-        p.ab = if p.ab.is_some() { None } else { Some((0.0, dur)) };
-        video.set_ab(p.ab);
-        let text = if p.ab.is_some() { i18n::t("note.ab_start") } else { i18n::t("note.ab_off") };
-        self.note_key(ix, text.to_string(), cx);
+        if p.ab.is_some() {
+            p.end_ab();
+            self.keep_loop(ix);
+            self.note_key(ix, i18n::t("note.ab_off").to_string(), cx);
+        } else if let Some(ab) = p.ab_off.take().filter(|&(a, b)| a < b && b <= dur + 0.5) {
+            p.ab = Some(ab);
+            p.video.as_ref().expect("checked above").set_ab(p.ab);
+            self.enter_loop(ix, cx);
+        } else {
+            p.ab = Some((0.0, dur));
+            p.video.as_ref().expect("checked above").set_ab(p.ab);
+            self.note_key(ix, i18n::t("note.ab_start").to_string(), cx);
+        }
         cx.notify();
     }
 
@@ -1096,22 +1106,33 @@ impl Rosier {
     /// `f` of the video. The seek bar's preview shows the frame there.
     pub(crate) fn drag_ab(&mut self, ix: usize, b: bool, f: f64, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        let (Some((a0, b0)), Some(video)) = (p.ab, &p.video) else { return };
-        let dur = p.time.1.max(video.status().1);
-        let (a, b_) = crate::pane::drag_ab((a0, b0), b, f * dur, dur);
-        p.ab = Some((a, b_));
-        video.set_ab(p.ab);
+        let (Some(marks), Some(video)) = (p.ab_marks(), &p.video) else { return };
+        let dur = p.video_length();
+        let (a, b_) = crate::pane::drag_ab(marks, b, f * dur, dur);
+        if p.ab.is_some() {
+            p.ab = Some((a, b_));
+            video.set_ab(p.ab);
+        } else {
+            p.ab_off = Some((a, b_));
+        }
         let shown = if b { b_ } else { a } / dur.max(f64::EPSILON);
         self.hover_seek(ix, Some(shown as f32), cx);
     }
 
-    /// Ends the drag of an A-B mark of pane `ix`. The loop's span is said, and
-    /// a playhead left outside it goes back to A.
+    /// Ends the drag of an A-B mark of pane `ix`, and keeps the loop with the
+    /// video.
+    pub(crate) fn ab_dropped(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.hover_seek(ix, None, cx);
+        self.enter_loop(ix, cx);
+        self.keep_loop(ix);
+    }
+
+    /// Says the span of the A-B loop of pane `ix`, if it is on, and takes a
+    /// playhead outside it back to A.
     ///
     /// mpv loops only when playback crosses B, so from past it the video played
     /// on to its end.
-    pub(crate) fn ab_dropped(&mut self, ix: usize, cx: &mut Context<Self>) {
-        self.hover_seek(ix, None, cx);
+    fn enter_loop(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some((a, b)) = self.panes.get(ix).and_then(|p| p.ab) else { return };
         if let Some(video) = &self.panes[ix].video {
             let t = video.status().0;

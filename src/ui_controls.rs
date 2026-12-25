@@ -564,16 +564,19 @@ impl Rosier {
             .min_w(px(40.0))
             .mx_1()
             .child(canvas(move |b, _, _| b1.set(b), |_, _, _, _| {}).absolute().size_full())
-            .child(self.slider(
+            .child(self.slider_along(
                 format!("seek-{ix}").into(),
                 if dur > 0.0 { pos / dur } else { 0.0 },
+                // In a loop, what plays starts at A.
+                pane.ab.filter(|_| dur > 0.0).map_or(0.0, |(a, _)| a / dur),
                 SliderStyle::on_glass(),
                 Some(seek_marks(pane.current().and_then(|i| self.lib.heat_profile(i)), &pane.chapters, dur, pane.ab)),
+                false,
                 cx,
                 move |this, f| this.seek_pane(ix, f),
             ))
             .children(preview)
-            .children(match pane.ab {
+            .children(match pane.ab_marks() {
                 Some((a, b)) if dur > 0.0 => Some(self.ab_marks(ix, (a / dur) as f32, (b / dur) as f32, cx)),
                 _ => None,
             })
@@ -749,6 +752,7 @@ impl Rosier {
             .child(self.slider_along(
                 format!("vol-{ix}").into(),
                 self.panes[ix].volume / MAX_VOLUME,
+                0.0,
                 SliderStyle::on_chrome(),
                 Some(mark.into_any_element()),
                 true,
@@ -784,16 +788,17 @@ impl Rosier {
         cx: &mut Context<Self>,
         on_set: impl Fn(&mut Self, f64) + Clone + 'static,
     ) -> AnyElement {
-        self.slider_along(id, value, style, under, false, cx, on_set)
+        self.slider_along(id, value, 0.0, style, under, false, cx, on_set)
     }
 
     /// A slider, `vertical` (0 at the bottom) or horizontal (0 at the left),
-    /// with `under` drawn beneath its track.
+    /// with `under` drawn beneath its track. It is filled from `from` to `value`.
     #[expect(clippy::too_many_arguments, reason = "each slider sets all of them")]
     fn slider_along(
         &self,
         id: SharedString,
         value: f64,
+        from: f64,
         style: SliderStyle,
         under: Option<AnyElement>,
         vertical: bool,
@@ -801,6 +806,8 @@ impl Rosier {
         on_set: impl Fn(&mut Self, f64) + Clone + 'static,
     ) -> AnyElement {
         let value = value.clamp(0.0, 1.0) as f32;
+        let from = from.clamp(0.0, 1.0) as f32;
+        let filled = gpui::relative((value - from).max(0.0));
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
         let b1 = bounds.clone();
         let b2 = bounds.clone();
@@ -818,7 +825,7 @@ impl Rosier {
             f64::from(f)
         };
         let track = div().relative().rounded_full().bg(style.track);
-        let fill = div().absolute().left_0().rounded_full().bg(style.fill);
+        let fill = div().absolute().rounded_full().bg(style.fill);
         let knob = div()
             .absolute()
             .size(px(12.0))
@@ -830,13 +837,13 @@ impl Rosier {
         let (frame, track, knob) = if vertical {
             (
                 div().w(px(24.0)).h_full().justify_center(),
-                track.w(px(4.0)).h_full().child(fill.bottom_0().w_full().h(gpui::relative(value))),
+                track.w(px(4.0)).h_full().child(fill.left_0().bottom(gpui::relative(from)).w_full().h(filled)),
                 knob.left(px(6.0)).bottom(gpui::relative(value)).mb(px(-6.0)),
             )
         } else {
             (
                 div().h(px(24.0)).w_full(),
-                track.w_full().h(px(4.0)).child(fill.top_0().h_full().w(gpui::relative(value))),
+                track.w_full().h(px(4.0)).child(fill.top_0().left(gpui::relative(from)).h_full().w(filled)),
                 knob.left(gpui::relative(value)).ml(px(-6.0)),
             )
         };
