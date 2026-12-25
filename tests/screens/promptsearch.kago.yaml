@@ -44,7 +44,8 @@ scenarios:
       - key: cmdorctrl-comma
       - key: down
       - key: down
-      - click: [961, "${middle} + 519"]
+      - key: down
+      - click: [961, "${middle} + 216"]
       - move: [700, 772]
       - shot: turned-on
       - key: esc

@@ -213,14 +213,17 @@ impl Rosier {
                 this.hover_tile(None, (0, 0), cx);
             },
         );
-        let prompts = self.switch("settings-prompts", self.settings.search_prompts, cx, Self::toggle_search_prompts);
         div()
             .child(heading(t("settings.video-tiles")).pt_0())
             .child(videos)
             .child(heading(t("settings.book-tiles")))
             .child(books)
-            .child(heading(t("settings.search")))
-            .child(group(vec![row("settings-row-prompts", t("settings.search-prompts"), None, prompts)]))
+    }
+
+    pub(super) fn search_page(&self, cx: &mut Context<Self>) -> Div {
+        let prompts = self.switch("settings-prompts", self.settings.search_prompts, cx, Self::toggle_search_prompts);
+        let name = t("settings.search-prompts");
+        div().child(group(vec![drawn_row("settings-row-prompts", Icon::PromptSearch, name, prompts)]))
     }
 
     pub(super) fn privacy_page(&self, cx: &mut Context<Self>) -> Div {
