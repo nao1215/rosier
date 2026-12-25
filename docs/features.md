@@ -81,5 +81,5 @@ Not finished lists every video and book you haven't seen to the end, including t
 ## Looks and languages
 
 - The library follows the system's light or dark setting, or the one you pick in the settings. The viewer stays dark.
-- In the settings (Ctrl+,) you can change the language, where rosier starts, what the wheel does over a picture and how a new book opens. You can also have all the videos and books on screen move in the library, or none. The privacy policy and the licenses of the libraries rosier is built with are there too.
+- In the settings (Ctrl+,) you can change the language, where rosier starts, what the wheel does over a picture and how a new book opens. You can also have all the videos and books on screen move in the library, or none. Large videos take turns when there are too many for your PC. The privacy policy and the licenses of the libraries rosier is built with are there too.
 - 11 languages, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский.

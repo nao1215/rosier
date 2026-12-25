@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - rosier has a settings window. Open it with the button at the bottom of the sidebar or with Ctrl+, (Command+, on macOS).
 - rosier can start in the library instead of where you left off. The wheel alone can zoom, and Ctrl+wheel then goes to the previous or next picture.
 - Pick the reading direction and page view for books you open the first time.
-- In the library, all the videos and books on screen can play and flip through their pages, or none. Unless you change it, only the one under the pointer does, as before.
+- In the library, all the videos and books on screen can play and flip through their pages, or none. Videos play without sound, and large ones such as 4K take turns when there are too many for your PC. Unless you change it, only the one under the pointer moves, as before.
 - The privacy policy and the licenses of the libraries rosier is built with open in the settings, without a network.
 
 ### Changed
