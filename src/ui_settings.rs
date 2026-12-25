@@ -198,6 +198,8 @@ impl Rosier {
         match page {
             Page::Support => self.load_support(cx),
             Page::Privacy => {
+                // Another window of rosier may have set one, or turned it off.
+                self.password = crate::lock::read(&self.db_path);
                 self.load_lock_previews(cx);
                 self.check_lock_picture(cx);
             }
@@ -299,6 +301,8 @@ impl Rosier {
             }
         };
         let nav = div()
+            .id("settings-nav")
+            .overflow_y_scroll()
             .w(px(nav_w))
             .flex_none()
             .h_full()
@@ -313,6 +317,7 @@ impl Rosier {
             .gap(px(2.0))
             .child(
                 div()
+                    .flex_none()
                     .h(px(28.0))
                     .mb(px(12.0))
                     .px(px(9.0))

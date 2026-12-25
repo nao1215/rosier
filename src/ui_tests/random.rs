@@ -387,19 +387,39 @@ fn step(h: &mut Harness, rng: &mut Rng, made: &mut usize) -> String {
             "around".into()
         }
         35 | 36 => {
-            // Locked, no key but the one that opens it does anything.
-            let on = |r: &Rosier| -> Vec<_> { r.panes.iter().map(|p| (p.current(), p.page, p.items.len())).collect() };
-            let (before, screen) = h.read(|r| (on(r), r.screen));
+            // Locked, no key but the one that opens it does anything. A video
+            // at its end may still go on to the next file.
+            let on = |r: &Rosier| -> Vec<_> {
+                let path = |p: &crate::pane::Pane| p.current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
+                r.panes.iter().filter(|p| p.video.is_none()).map(|p| (path(p), p.page)).collect()
+            };
             h.update(|r, cx| r.lock(cx));
+            let (before, screen) = h.read(|r| (on(r), r.screen));
+            let films = h.read(|r| r.panes.iter().filter(|p| p.video.is_some()).count());
             for _ in 0..rng.below(4) {
                 h.keys(KEYS[rng.below(KEYS.len())]);
                 h.update(|r, cx| r.tick(cx));
             }
+            // A frame asked for just before the lock may still come, and pauses
+            // the video again.
+            let plays = |p: &crate::pane::Pane| p.video.as_ref().is_some_and(|v| !v.is_paused());
+            let mut still = false;
+            for _ in 0..200 {
+                h.update(|r, cx| r.tick(cx));
+                still = !h.read(|r| r.panes.iter().any(plays));
+                if still {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(still, "a video plays on behind the lock");
             h.read(|r| {
-                assert!(r.locked.is_some(), "a key opened the lock");
-                let plays = |p: &crate::pane::Pane| p.video.as_ref().is_some_and(|v| !v.is_paused());
-                assert!(!r.panes.iter().any(plays), "a video plays on behind the lock");
-                assert_eq!((on(r), r.screen), (before, screen), "a key got through the lock");
+                // The first screen has nothing to lock.
+                assert!(r.locked.is_some() || r.screen == Screen::Onboarding, "a key opened the lock");
+                assert_eq!(r.screen, screen, "a key got through the lock");
+                if films == 0 {
+                    assert_eq!(on(r), before, "a key got through the lock");
+                }
             });
             h.keys("q");
             assert!(h.read(|r| r.locked.is_none()), "Q did not open the lock");
@@ -543,7 +563,10 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     };
     let done = h.wait_for(|r| waiting(r).is_empty().then_some(())).is_some();
     assert!(done, "waits for its picture for good: {:?}", h.read(waiting));
-    let left = |r: &Rosier| r.panes.iter().position(|p| p.source.is_some() && p.items.is_empty());
+    // On the first screen nothing reads the folders again, and a pane whose last
+    // file is gone goes on saying so.
+    let told = |r: &Rosier, p: &crate::pane::Pane| r.screen == Screen::Onboarding && p.error.is_some();
+    let left = |r: &Rosier| r.panes.iter().position(|p| p.source.is_some() && p.items.is_empty() && !told(r, p));
     let done = h.wait_for(|r| left(r).is_none().then_some(())).is_some();
     assert!(done, "pane {:?} has a source and no files for good", h.read(left));
     // The library lists what the database has.
