@@ -4,8 +4,10 @@ version: '1'
 suite:
   name: quit
 app:
-  # The shell says when rosier has ended, which each scenario waits for.
-  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && "${env:ROSIER_BIN}" && echo "rosier has quit"'
+  # The shell says when rosier has ended, which each scenario waits for. It
+  # stays until kago asks it to quit, as on macOS a step after the whole
+  # command has ended fails.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && "${env:ROSIER_BIN}" && echo "rosier has quit" && until [ -e "${workdir}/busy.quit" ]; do sleep 0.2; done'
   shell: true
   size: [1280, 800]
   timeout: 60s
