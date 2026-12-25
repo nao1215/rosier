@@ -145,6 +145,11 @@ pub fn knob_rim() -> Rgba {
 
 // ---- Accent and overlays ---------------------------------------------------
 
+/// Says that what was typed will do.
+pub fn good() -> Rgba {
+    pick(rgb(0x5fd39a), rgb(0x1c7f4f))
+}
+
 /// The one accent, rose after the app's name, for selection and favorites.
 pub fn accent() -> Rgba {
     pick(media_accent(), rgb(0xc2335f))

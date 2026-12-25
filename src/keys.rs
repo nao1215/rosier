@@ -83,6 +83,9 @@ impl Rosier {
     }
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked.is_some() {
+            return self.locked_key(ev, window, cx);
+        }
         let key = ev.keystroke.key.as_str();
         let mods = &ev.keystroke.modifiers;
         // For the E2E shots where keys came in and changed nothing (macOS,
@@ -114,6 +117,13 @@ impl Rosier {
                 }
                 return;
             }
+        }
+        // Over whatever is open, but not while a letter goes into a box.
+        if key == "q" && !mods.modified() && self.focus.is_focused(window) {
+            if !ev.is_held {
+                self.lock(cx);
+            }
+            return;
         }
         if self.settings_window.is_some() && key != "f11" {
             self.settings_key(ev, window, cx);

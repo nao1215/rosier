@@ -89,6 +89,8 @@ unicode-normalization = "0.1"
 # read it before, but Homebrew's FFmpeg, in the macOS app, has no JPEG XL.
 jxl = "0.8"
 bytemuck = "1.25.2"
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
 
 # What clippy checks beyond its default set; CI fails on any of it. Each one
 # is here because it finds something worth knowing: an unsafe block nobody

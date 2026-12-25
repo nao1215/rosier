@@ -19,6 +19,7 @@ mod books;
 mod comic_info;
 mod filmstrip;
 mod grid;
+mod lock;
 mod menus;
 mod moving_tiles;
 mod opening;

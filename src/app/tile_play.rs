@@ -295,6 +295,7 @@ impl Rosier {
     fn tiles_move(&self) -> bool {
         self.screen == Screen::Browse
             && self.window_visible
+            && self.locked.is_none()
             && !self.dialog_open()
             && (self.moves_by_itself(Kind::Video) || self.moves_by_itself(Kind::Book))
     }

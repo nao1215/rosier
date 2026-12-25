@@ -542,13 +542,14 @@ impl Rosier {
     /// the key did something.
     ///
     /// Space plays or pauses the focused pane, Left and Right step it (the
-    /// other way in a book read right to left).
+    /// other way in a book read right to left), and Q locks rosier.
     pub(crate) fn pip_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let ix = self.focused;
         if ix >= self.panes.len() {
             return false;
         }
         match key {
+            "q" => self.lock(cx),
             "space" => self.panes[ix].play_pause(),
             "right" => self.step_by_hand(ix, self.screen_step(ix, true), cx),
             "left" => self.step_by_hand(ix, self.screen_step(ix, false), cx),

@@ -13,7 +13,7 @@ use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
 use crate::ui_menus::menu_row;
 
 /// A quiet button in a row.
-fn small_button(id: &'static str, label: &'static str) -> Stateful<Div> {
+pub(super) fn small_button(id: &'static str, label: &'static str) -> Stateful<Div> {
     button(id)
         .h(px(30.0))
         .text_size(px(13.0))
@@ -229,6 +229,11 @@ impl Rosier {
     pub(super) fn privacy_page(&self, cx: &mut Context<Self>) -> Div {
         let private = self.switch("settings-private", self.private, cx, Self::toggle_private);
         let about = tf("settings.private-about", &[("ctrl", shortcut_key())]);
-        div().child(group(vec![row("settings-row-private", t("status.private"), Some(about.into()), private)]))
+        div().child(self.lock_settings(cx)).child(heading(t("lock.history"))).child(group(vec![row(
+            "settings-row-private",
+            t("status.private"),
+            Some(about.into()),
+            private,
+        )]))
     }
 }
