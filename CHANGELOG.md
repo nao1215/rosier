@@ -6,8 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- rosier has a settings window. Open it with the button at the bottom of the sidebar or with Ctrl+, (Command+, on macOS).
+- rosier can start in the library instead of where you left off. The wheel alone can zoom, and Ctrl+wheel then goes to the previous or next picture.
+- Pick the reading direction and page view for books you open the first time.
+- In the library, all the videos and books on screen can play and flip through their pages, or none. Unless you change it, only the one under the pointer does, as before.
+- The privacy policy and the licenses of the libraries rosier is built with open in the settings, without a network.
+
 ### Changed
 
+- The language list, the appearance button and the sponsor dialog moved into the settings window.
+- When you take a folder out of the library, rosier deletes its thumbnails from the cache on disk. Your files stay.
 - When a file is deleted or moved, rosier deletes its thumbnails from the cache on disk (#314). Those of files on a drive you unplug stay. Thumbnails left by files deleted before this version stay too.
 
 ### Fixed

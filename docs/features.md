@@ -47,7 +47,7 @@ title: What rosier does
 
 - MP4, MKV, MOV, WebM, AVI, M4V, MPEG-TS (.ts, .m2ts, .mts), MPEG, 3GP, Ogg, WMV and FLV, played by libmpv.
 - Play at 0.25× to 4×, or step frame by frame.
-- Choose audio tracks, subtitles and chapters.
+- Choose audio tracks, subtitles and chapters. A subtitle file beside the video with the same name (`film.srt`, `film.ja.ass`) is among them.
 - Turn the volume up to 150% for quiet videos.
 
 ## 360° and VR180
@@ -80,5 +80,6 @@ Not finished lists every video and book you haven't seen to the end, including t
 
 ## Looks and languages
 
-- The library follows the system's light or dark setting, or the one you pick with the appearance button in the status bar. The viewer stays dark.
+- The library follows the system's light or dark setting, or the one you pick in the settings. The viewer stays dark.
+- In the settings (Ctrl+,) you can change the language, where rosier starts, what the wheel does over a picture and how a new book opens. You can also have all the videos and books on screen move in the library, or none. The privacy policy and the licenses of the libraries rosier is built with are there too.
 - 11 languages, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский.
