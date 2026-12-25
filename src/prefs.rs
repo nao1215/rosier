@@ -1,5 +1,6 @@
-//! Pane settings that are plain data. The session file keeps them for each
-//! pane, and the player bar changes them. Nothing here draws.
+//! Settings that are plain data. The session file keeps them, those of a pane
+//! for each pane. The player bar and the settings window change them. Nothing
+//! here draws.
 
 use std::time::Duration;
 
@@ -39,10 +40,93 @@ impl Default for PanePreferences {
             lock_view: false,
             fit: Fit::Contain,
             muted: false,
-            interval: Duration::from_secs(5),
+            interval: FIRST_INTERVAL,
             volume: 80.0,
             speed: 1.0,
         }
+    }
+}
+
+/// How long a slideshow shows each picture until it is set to another time.
+const FIRST_INTERVAL: Duration = Duration::from_secs(5);
+
+/// `interval` one second longer (`dir` above 0) or shorter, within what a
+/// slideshow takes.
+pub fn step_interval(interval: Duration, dir: i32) -> Duration {
+    let secs = interval.as_secs();
+    clamp_interval(if dir > 0 { secs + 1 } else { secs.saturating_sub(1) })
+}
+
+/// `secs` as a slideshow's interval, 1 second to a minute.
+pub fn clamp_interval(secs: u64) -> Duration {
+    Duration::from_secs(secs.clamp(1, 60))
+}
+
+/// What the settings window sets that no pane, book or list keeps for itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settings {
+    /// rosier starts in the library, also when it was closed in the player.
+    pub start_in_library: bool,
+    /// The wheel over a picture zooms, and with Ctrl it steps. Otherwise the
+    /// other way round.
+    pub wheel_zooms: bool,
+    /// The slideshow interval a new pane starts with.
+    pub first_interval: Duration,
+    /// A video plays in its tile while the pointer rests on it.
+    pub play_on_hover: bool,
+    pub first_book: FirstBook,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            start_in_library: false,
+            wheel_zooms: false,
+            first_interval: FIRST_INTERVAL,
+            play_on_hover: true,
+            first_book: FirstBook::default(),
+        }
+    }
+}
+
+/// How a book opens that was never set to another view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FirstBook {
+    /// Read right to left. What the book itself says comes first.
+    pub rtl: bool,
+    pub view: FirstView,
+}
+
+impl Default for FirstBook {
+    fn default() -> Self {
+        Self { rtl: true, view: FirstView::Spread }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstView {
+    /// One page at a time.
+    Single,
+    /// Two pages side by side, the cover alone.
+    Spread,
+    /// The pages one under another.
+    Vertical,
+}
+
+impl FirstView {
+    const ALL: [FirstView; 3] = [FirstView::Single, FirstView::Spread, FirstView::Vertical];
+
+    /// The word in the session file.
+    pub fn key(self) -> &'static str {
+        match self {
+            FirstView::Single => "single",
+            FirstView::Spread => "spread",
+            FirstView::Vertical => "vertical",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<FirstView> {
+        FirstView::ALL.into_iter().find(|v| v.key() == k)
     }
 }
 

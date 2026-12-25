@@ -53,7 +53,7 @@ impl Rosier {
         self.pane_menu == Some((ix, menu))
     }
 
-    /// Whether a menu that has the keys is open: language, folder, recently
+    /// Whether a menu that has the keys is open: folder, recently
     /// opened, the top bar's "…" or a pane's. The layouts open under the
     /// pointer in passing, and leave them.
     pub(crate) fn menu_open(&self) -> bool {
@@ -63,20 +63,18 @@ impl Rosier {
             PaneMenu::Speed | PaneMenu::Tracks => self.panes.get(ix).is_some_and(|p| p.video.is_some()),
             _ => true,
         });
-        self.lang_menu || self.folder_menu.is_some() || self.recent_menu.is_some() || self.top_more || of_pane
+        self.folder_menu.is_some() || self.recent_menu.is_some() || self.top_more || of_pane
     }
 
     /// Closes the menus the screen, `width` wide, has no place for. Left
     /// open and not drawn, a menu kept every key but Esc.
     pub(crate) fn close_undrawn_menus(&mut self, width: f32) {
-        // The folder and language menus belong to the library's sidebar (the
-        // language's to the first screen too), the others to the viewer.
+        // The folder menu belongs to the library's sidebar, the others to the
+        // viewer.
         if self.screen != Screen::Browse {
             self.folder_menu = None;
         }
-        if self.screen == Screen::Split {
-            self.lang_menu = false;
-        } else {
+        if self.screen != Screen::Split {
             self.pane_menu = None;
             self.layout_open = false;
         }
@@ -88,7 +86,6 @@ impl Rosier {
     /// Closes every open menu. Returns whether one was open.
     pub(crate) fn close_menus(&mut self) -> bool {
         let open = self.menu_open() || self.layout_open;
-        self.lang_menu = false;
         self.folder_menu = None;
         self.recent_menu = None;
         self.layout_open = false;

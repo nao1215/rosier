@@ -37,6 +37,7 @@ mod icc;
 mod jxl;
 mod keys;
 mod library;
+mod licenses;
 mod linear;
 mod loose_page;
 mod media;
@@ -86,8 +87,8 @@ mod ui_menus;
 mod ui_onboard;
 mod ui_recent;
 mod ui_remove;
+mod ui_settings;
 mod ui_split;
-mod ui_sponsor;
 #[cfg(test)]
 mod ui_tests;
 mod video;

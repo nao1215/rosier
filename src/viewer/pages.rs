@@ -90,8 +90,7 @@ impl Rosier {
         let (b, pages, wide) = (*b, pages.clone(), wide.clone());
         let at = p.orig_page(p.page.min(p.book.as_ref().map_or(0, |(_, v)| v.len().saturating_sub(1))));
         let keep_end = p.page == usize::MAX;
-        let chosen = p.layout.or_else(|| self.lib.layouts.get(&self.lib.entries[b].path).copied());
-        let layout = chosen.unwrap_or_else(|| crate::book::Layout::of_book(p.says_rtl));
+        let layout = p.layout.unwrap_or_else(|| self.book_layout(&self.lib.entries[b].path, p.says_rtl));
         let p = &mut self.panes[ix];
         if self.split_wide && !layout.vertical && wide.iter().any(|&w| w) {
             let (shown, still_wide, orig) = crate::book::split_wide(&pages, &wide, layout.rtl);
@@ -497,7 +496,7 @@ impl Rosier {
     /// pair. Further on, the pairs depend on every page before.
     pub(crate) fn sizes_to_open(&self, ix: usize, i: usize) -> usize {
         let (p, path) = (&self.panes[ix], &self.lib.entries[i].path);
-        let layout = self.lib.layouts.get(path).copied().unwrap_or_default();
+        let layout = self.book_layout(path, None);
         if p.page != 0 || p.back_at.is_some() || self.lib.resume_page(i).is_some() || layout.vertical {
             usize::MAX
         } else if layout.spread && !layout.cover {
@@ -505,6 +504,30 @@ impl Rosier {
         } else {
             1
         }
+    }
+
+    /// The view the book at `path` was left in, or else the one it opens in the
+    /// first time. `says_rtl` is what the book says about its direction.
+    fn book_layout(&self, path: &std::path::Path, says_rtl: Option<bool>) -> crate::book::Layout {
+        let chosen = self.lib.layouts.get(path).copied();
+        chosen.unwrap_or_else(|| crate::book::Layout::of_book(says_rtl, self.settings.first_book))
+    }
+
+    /// Sets how books open that were never set to another view. One on screen
+    /// goes over to it.
+    pub(crate) fn set_first_book(&mut self, first: crate::prefs::FirstBook, cx: &mut Context<Self>) {
+        self.settings.first_book = first;
+        for ix in 0..self.panes.len() {
+            let p = &self.panes[ix];
+            let Some((b, _)) = p.book.as_ref().filter(|(b, _)| p.current() == Some(*b)) else { continue };
+            let path = &self.lib.entries[*b].path;
+            if !self.lib.layouts.contains_key(path) {
+                self.panes[ix].layout = Some(self.book_layout(path, p.says_rtl));
+                self.split_book(ix);
+                self.reload_current(ix, cx);
+            }
+        }
+        cx.notify();
     }
 
     /// Lists the pages before pane `ix` shows item `i`, when it is a book, and
@@ -522,7 +545,8 @@ impl Rosier {
                 return false;
             }
             let chosen = self.lib.layouts.get(&entry.path).copied();
-            let layout = chosen.unwrap_or_else(|| crate::book::Layout::of_book(p.says_rtl));
+            let first = self.settings.first_book;
+            let layout = chosen.unwrap_or_else(|| crate::book::Layout::of_book(p.says_rtl, first));
             p.layout = Some(layout);
             let n = p.book.as_ref().map_or(0, |(_, v)| v.len());
             // Entered at its start (not stepped back into from its end):
@@ -713,7 +737,10 @@ impl Rosier {
             (_, Some(_)) => None,
             // A folder of pictures: two at a time from the first (a book
             // keeps its cover alone).
-            (_, None) => Some(crate::book::Layout { cover: false, ..Default::default() }),
+            (_, None) => {
+                let rtl = self.settings.first_book.rtl;
+                Some(crate::book::Layout { cover: false, rtl, ..Default::default() })
+            }
         };
         self.set_layout(ix, next, cx);
     }

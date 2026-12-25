@@ -32,6 +32,7 @@ fn is_page(name: &str) -> bool {
 
 use crate::archive::PageSize;
 use crate::archive::{Archive, Picture};
+use crate::prefs::{FirstBook, FirstView};
 
 /// The largest packed book inside a book that is read, as it is read into
 /// memory whole. One stored without compression is read where it lies, whatever
@@ -724,11 +725,16 @@ impl Default for Layout {
 }
 
 impl Layout {
-    /// How a book opens that was never set to another layout. It goes in the
-    /// direction the book says it is read (`rtl`), if it says so.
-    pub fn of_book(rtl: Option<bool>) -> Self {
-        let usual = Self::default();
-        Layout { rtl: rtl.unwrap_or(usual.rtl), ..usual }
+    /// How a book opens that was never set to another layout, which is as the
+    /// settings say (`first`). It goes in the direction the book says it is
+    /// read (`rtl`), if it says so.
+    pub fn of_book(rtl: Option<bool>, first: FirstBook) -> Self {
+        Layout {
+            spread: first.view == FirstView::Spread,
+            rtl: rtl.unwrap_or(first.rtl),
+            vertical: first.view == FirstView::Vertical,
+            cover: true,
+        }
     }
 
     /// The layout as the number the database keeps. Bit 3 set means no cover,

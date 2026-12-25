@@ -402,34 +402,6 @@ impl Output {
     }
 }
 
-fn cache_usage(root: &Path) -> Result<(u64, u64)> {
-    let mut count = (0, 0);
-    let entries = match std::fs::read_dir(root) {
-        Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(count),
-        Err(e) => return Err(e.into()),
-    };
-    for entry in entries {
-        let entry = entry?;
-        // DirEntry metadata does not follow symlinks. A viewer at work
-        // renames what it has just written.
-        let md = match entry.metadata() {
-            Ok(md) => md,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.into()),
-        };
-        if md.is_dir() {
-            let sub = cache_usage(&entry.path())?;
-            count.0 += sub.0;
-            count.1 += sub.1;
-        } else if md.is_file() {
-            count.0 += 1;
-            count.1 += md.len();
-        }
-    }
-    Ok(count)
-}
-
 fn info(path: &Path) -> Result<Output> {
     let mut out = Output::new(&["field", "value"]);
     out.object = true;
@@ -452,7 +424,7 @@ fn info(path: &Path) -> Result<Output> {
     } else {
         put("database_status", "not created".into());
     }
-    let (files, bytes) = cache_usage(&cache)?;
+    let (files, bytes) = crate::dirs::usage(&cache)?;
     put("cache_files", Value::Number(files));
     put("cache_bytes", Value::Number(bytes));
     put("libmpv_loadable", Value::Bool(crate::mpv::can_load()));

@@ -437,9 +437,9 @@ impl Rosier {
                 .map(|d| {
                     d.occlude()
                         // The wheel steps here as on the picture.
-                        .on_scroll(
-                            cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| this.wheel_over_pane(ix, ev, cx)),
-                        )
+                        .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
+                            this.wheel_over_pane(ix, true, ev, cx);
+                        }))
                         .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
                             // In the area's own x (it starts at origin_x).
                             let x = f32::from(ev.position.x) - origin_x;

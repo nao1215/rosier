@@ -13,7 +13,7 @@ pub struct Assets;
 /// The app icon already scaled for the sizes the window draws it at, as the
 /// 1024 px master takes a frame's time to decode and shrink.
 pub const APP_ICON_SMALL: [(u32, &[u8]); 2] =
-    [(36, include_bytes!("../assets/rosier-36.png")), (128, include_bytes!("../assets/rosier-128.png"))];
+    [(32, include_bytes!("../assets/rosier-32.png")), (128, include_bytes!("../assets/rosier-128.png"))];
 
 /// Declares the icons once: the `Icon` names, the path gpui asks for and the
 /// SVG compiled in for it.
@@ -56,12 +56,14 @@ icons! {
     Chevron => "chevron",
     CircleDashed => "circle-dashed",
     Close => "close",
+    External => "external",
     Fade => "fade",
     Film => "film",
     Fit => "fit",
     Folder => "folder",
     FolderTree => "folder-tree",
     Fullscreen => "fullscreen",
+    Gear => "gear",
     Grid => "grid",
     Justified => "justified",
     Eye => "eye",
@@ -71,14 +73,11 @@ icons! {
     Help => "help",
     Image => "image",
     Info => "info",
-    Languages => "languages",
     Library => "library",
     Lock => "lock",
     Link => "link",
     Copy => "copy",
     Minus => "minus",
-    Monitor => "monitor",
-    Moon => "moon",
     Mute => "mute",
     Next => "next",
     Pause => "pause",
@@ -91,6 +90,7 @@ icons! {
     Repeat => "repeat",
     Search => "search",
     RepeatOne => "repeat-one",
+    Settings => "settings",
     Shuffle => "shuffle",
     Sidebar => "sidebar",
     Star => "star",
@@ -99,7 +99,7 @@ icons! {
     Split2 => "split2",
     Split2v => "split2v",
     Split4 => "split4",
-    Sun => "sun",
+    Store => "store",
     TilesLarge => "tiles-large",
     TilesSmall => "tiles-small",
     Timer => "timer",

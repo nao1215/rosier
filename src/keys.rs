@@ -25,7 +25,7 @@ impl Rosier {
     /// Handles the mouse's side buttons. Back goes to the previous file or page
     /// of the focused pane, forward to the next, whichever way a book reads.
     pub(crate) fn nav_button(&mut self, forward: bool, cx: &mut Context<Self>) {
-        if self.screen == Screen::Split && self.panes.get(self.focused).is_some() {
+        if self.screen == Screen::Split && !self.dialog_open() && self.panes.get(self.focused).is_some() {
             self.step_by_hand(self.focused, if forward { 1 } else { -1 }, cx);
         }
     }
@@ -88,12 +88,11 @@ impl Rosier {
         // For the E2E shots where keys came in and changed nothing (macOS,
         // the library after a sidebar click): what could have held them.
         log::info!(
-            "key {key} on {:?}: help {} sponsor {} remove {} menus lang {} layout {} pane {:?} top {}",
+            "key {key} on {:?}: help {} settings {} remove {} menus layout {} pane {:?} top {}",
             self.screen,
             self.show_help,
-            self.show_sponsor,
+            self.settings_window.is_some(),
             self.confirm_remove.is_some(),
-            self.lang_menu,
             self.layout_open,
             self.pane_menu,
             self.top_more
@@ -109,15 +108,22 @@ impl Rosier {
                 if key == "f" && shortcut(mods) {
                     self.focus_search(window, cx);
                 }
+                if key == "," && shortcut(mods) {
+                    window.focus(&self.focus, cx);
+                    self.open_settings(cx);
+                }
                 return;
             }
+        }
+        if self.settings_window.is_some() && key != "f11" {
+            self.settings_key(ev, window, cx);
+            return;
         }
         if self.screen == Screen::Browse
             && key == "f"
             && shortcut(mods)
             && !self.menu_open()
             && !self.show_help
-            && !self.show_sponsor
             && self.confirm_remove.is_none()
             && self.folder_menu.is_none()
         {
@@ -144,12 +150,7 @@ impl Rosier {
             return;
         }
         if key == "f11"
-            || (key == "escape"
-                && window.is_fullscreen()
-                && !self.show_help
-                && !self.show_sponsor
-                && !self.menu_open()
-                && !self.layout_open)
+            || (key == "escape" && window.is_fullscreen() && !self.show_help && !self.menu_open() && !self.layout_open)
         {
             // A menu may have no place in the other layout.
             self.close_menus();
@@ -157,20 +158,15 @@ impl Rosier {
             cx.notify();
             return;
         }
-        if self.show_sponsor && key == "escape" {
-            self.show_sponsor = false;
-            cx.notify();
-            return;
-        }
         if key == "?" || (key == "/" && mods.shift) || (self.show_help && key == "escape") {
             self.toggle_help(cx);
             return;
         }
-        // The shortcut sheet and the sponsor dialog cover the screen: the
-        // keys stay with them instead of acting on what is behind. The
-        // sheet scrolls with the keys that page through a list.
-        if self.show_help || self.show_sponsor {
-            if self.show_help && self.scroll_help(key) {
+        // The shortcut sheet covers the screen: the keys stay with it
+        // instead of acting on what is behind. It scrolls with the keys that
+        // page through a list.
+        if self.show_help {
+            if self.scroll_help(key) {
                 cx.notify();
             }
             return;
@@ -190,6 +186,10 @@ impl Rosier {
         let of_menu =
             key == "0" && !mods.modified() && self.pane_menu.is_some_and(|(_, menu)| menu == crate::app::PaneMenu::Fit);
         if self.menu_open() && !of_menu {
+            return;
+        }
+        if key == "," && shortcut(mods) {
+            self.open_settings(cx);
             return;
         }
         // Tab gives the keys to the sidebar. There the arrows, Home, End and

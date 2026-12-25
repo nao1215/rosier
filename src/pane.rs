@@ -1128,9 +1128,7 @@ impl Pane {
 
     /// Steps the slideshow interval by one second, within 1 to 60.
     pub fn step_interval(&mut self, dir: i32) {
-        let secs = self.interval.as_secs();
-        let next = if dir > 0 { (secs + 1).min(60) } else { secs.saturating_sub(1).max(1) };
-        self.interval = Duration::from_secs(next);
+        self.interval = crate::prefs::step_interval(self.interval, dir);
         self.shown_at = Instant::now();
     }
 

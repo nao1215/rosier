@@ -20,6 +20,7 @@ const BROWSE: &[(&[&str], &str)] = &[
     (&["Ctrl", "F"], "help.search"),
     (&["Tab"], "help.sidebarfocus"),
     (&["Ctrl", "Shift", "N"], "help.private"),
+    (&["Ctrl", ","], "settings.title"),
     (&["1", "2", "4"], "help.split"),
     (&["P"], "help.pip"),
     (&["F11"], "help.full"),
@@ -42,6 +43,7 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["Z"], "help.lockview"),
     (&["Ctrl", "R"], "help.turn"),
     (&["Ctrl", "Shift", "N"], "help.private"),
+    (&["Ctrl", ","], "settings.title"),
     (&["B"], "help.book"),
     (&["Shift", "B"], "help.shift"),
     (&["D"], "help.bookmark"),
@@ -115,9 +117,6 @@ fn group(title: Option<&'static str>, rows: Rows) -> gpui::Div {
         }))
 }
 
-/// How far Up and Down scroll the sheet.
-const LINE: f32 = 36.0;
-
 impl Rosier {
     /// The groups of keys that work on the current screen.
     ///
@@ -142,9 +141,14 @@ impl Rosier {
                     // Read right to left, Left is the next page; in vertical
                     // scroll, Ctrl + wheel makes the column wider.
                     let (rtl, column) = (self.reads_rtl(self.focused), self.strip_at(self.focused).is_some());
+                    // The settings can give the wheel the zoom, and Ctrl +
+                    // wheel the steps.
+                    let zooms = self.wheel_zooms(self.focused);
                     let player = PLAYER
                         .iter()
                         .map(|&(k, l)| match l {
+                            "help.prevnext" if zooms && k == ["Wheel"] => (k, "help.zoom"),
+                            "help.zoom" if zooms => (k, "help.prevnext"),
                             "help.prevnext" if rtl && k == ["←", "→"] => (k, "help.rtlturn"),
                             "help.zoom" if column => (k, "help.colwidth"),
                             _ => (k, l),
@@ -160,6 +164,7 @@ impl Rosier {
     pub(crate) fn toggle_help(&mut self, cx: &mut Context<Self>) {
         self.show_help = !self.show_help;
         if self.show_help {
+            self.close_settings(cx);
             self.help_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
             self.close_menus();
         }
@@ -169,20 +174,9 @@ impl Rosier {
     /// Scrolls the shortcut sheet with the keys that page through a list.
     /// Returns whether `key` is one of them.
     pub(crate) fn scroll_help(&mut self, key: &str) -> bool {
-        let handle = &self.help_scroll;
-        let max = f32::from(handle.max_offset().y);
-        let page = (f32::from(handle.bounds().size.height) * 0.85).max(LINE);
-        let y = -f32::from(handle.offset().y);
-        let to = match key {
-            "down" | "j" => y + LINE,
-            "up" | "k" => y - LINE,
-            "pagedown" | "space" => y + page,
-            "pageup" => y - page,
-            "home" => 0.0,
-            "end" => max,
-            _ => return false,
-        };
-        handle.set_offset(gpui::point(px(0.0), px(-to.clamp(0.0, max))));
+        let height = f32::from(self.help_scroll.bounds().size.height);
+        let Some(by) = crate::ui::key_scroll(key, height) else { return false };
+        crate::ui::scroll_by_key(&self.help_scroll, by);
         true
     }
 

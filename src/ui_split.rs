@@ -802,8 +802,23 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// Handles the wheel turned over pane `ix`, or over its filmstrip.
-    pub(crate) fn wheel_over_pane(&mut self, ix: usize, ev: &gpui::ScrollEvent, cx: &mut Context<Self>) {
+    /// Whether the wheel alone zooms the picture in pane `ix` and steps with
+    /// Ctrl, as the settings can have it.
+    ///
+    /// A video does not zoom, and a column of pages has to scroll.
+    pub(crate) fn wheel_zooms(&self, ix: usize) -> bool {
+        self.settings.wheel_zooms && self.panes[ix].video.is_none() && self.strip_at(ix).is_none()
+    }
+
+    /// Handles the wheel turned over pane `ix`, or over its filmstrip, where it
+    /// steps whatever the settings say.
+    pub(crate) fn wheel_over_pane(
+        &mut self,
+        ix: usize,
+        over_strip: bool,
+        ev: &gpui::ScrollEvent,
+        cx: &mut Context<Self>,
+    ) {
         // Drawn before the panes were made fewer.
         if ix >= self.panes.len() {
             return;
@@ -815,7 +830,18 @@ impl Rosier {
             self.set_focus(ix);
             cx.notify();
         }
-        if crate::keys::shortcut(&ev.modifiers) {
+        let swapped = !over_strip && self.wheel_zooms(ix);
+        let held = crate::keys::shortcut(&ev.modifiers);
+        if swapped && !held {
+            // By whole notches, as it steps: a light swipe on a touchpad
+            // reports many small moves.
+            let n = notches(&mut self.wheel_rest, &ev.delta);
+            if n != 0 {
+                self.zoom_under(ix, 1.15_f32.powi(n), ev.position, cx);
+            }
+            return;
+        }
+        if held && !swapped {
             let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
             if dy != 0.0 {
                 self.zoom_under(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, ev.position, cx);
@@ -897,7 +923,7 @@ impl Rosier {
             // picture around the pointer. Drag pans while zoomed in. The
             // pane under the wheel becomes the focused one, as with a click,
             // so the keys pressed next act on the pane just moved.
-            .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| this.wheel_over_pane(ix, ev, cx)))
+            .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| this.wheel_over_pane(ix, false, ev, cx)))
             // Two fingers on a touchpad zoom as Ctrl + wheel does.
             .on_pinch(cx.listener(move |this, ev: &gpui::PinchEvent, _, cx| {
                 if ix >= this.panes.len() {

@@ -61,6 +61,36 @@ pub fn rosier_cache() -> PathBuf {
     rosier_cache_in(&|k| std::env::var_os(k), cfg!(windows))
 }
 
+/// How many files are under `root` and the bytes they take. Nothing for a
+/// folder that is not there.
+pub fn usage(root: &Path) -> std::io::Result<(u64, u64)> {
+    let mut count = (0, 0);
+    let entries = match std::fs::read_dir(root) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(count),
+        Err(e) => return Err(e),
+    };
+    for entry in entries {
+        let entry = entry?;
+        // DirEntry metadata does not follow symlinks. A viewer at work
+        // renames what it has just written.
+        let md = match entry.metadata() {
+            Ok(md) => md,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        if md.is_dir() {
+            let sub = usage(&entry.path())?;
+            count.0 += sub.0;
+            count.1 += sub.1;
+        } else if md.is_file() {
+            count.0 += 1;
+            count.1 += md.len();
+        }
+    }
+    Ok(count)
+}
+
 /// Where earlier versions kept the data folder on Windows, in the order an
 /// earlier version started the same way would have looked.
 ///

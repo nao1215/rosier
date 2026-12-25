@@ -1,0 +1,540 @@
+//! The settings window. It opens over the library and the player, what it sets
+//! takes effect at once and lasts, and nothing behind it hears a press or a
+//! key.
+
+use super::*;
+use crate::prefs::{FirstBook, FirstView, Settings};
+use crate::ui::drawn_bounds;
+use crate::ui_settings::{Page, STORE_REVIEW_URL, support_rows};
+
+/// Clicks the element drawn as `name`.
+fn click(h: &mut Harness, name: &str) {
+    let at = drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
+    h.cx.simulate_click(at, Modifiers::none());
+    h.settle();
+}
+
+fn page(h: &mut Harness) -> Option<Page> {
+    h.read(|r| r.settings_window.as_ref().map(|w| w.page))
+}
+
+/// Opens the settings on `to` with the keys and a click.
+fn open_page(h: &mut Harness, to: Page) {
+    h.keys("ctrl-,");
+    click(h, &format!("settings-{to:?}"));
+    assert_eq!(page(h), Some(to));
+}
+
+fn session_text(h: &mut Harness) -> String {
+    h.update(|r, _| r.save_session());
+    let file = h.read(|r| crate::session::file(&r.db_path));
+    std::fs::read_to_string(file).unwrap()
+}
+
+#[gpui::test]
+fn the_settings_open_from_the_sidebar_and_with_the_keys(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    click(&mut h, "side-settings");
+    assert_eq!(page(&mut h), Some(Page::General));
+    // A click beside the window closes it, and opens no tile there.
+    let beside = point(px(400.0), drawn_bounds("settings-window").unwrap().top() - px(6.0));
+    h.cx.simulate_click(beside, Modifiers::none());
+    h.settle();
+    assert_eq!((page(&mut h), h.read(|r| r.screen)), (None, Screen::Browse));
+    // With the sidebar closed, and while the search box has the keys.
+    h.keys("ctrl-b ctrl-,");
+    assert_eq!(page(&mut h), Some(Page::General));
+    h.keys("escape ctrl-f ctrl-,");
+    assert_eq!(page(&mut h), Some(Page::General));
+    click(&mut h, "settings-close");
+    // And over the player.
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.keys("ctrl-,");
+    assert_eq!((page(&mut h), h.read(|r| r.screen)), (Some(Page::General), Screen::Split));
+    h.keys("escape");
+    assert_eq!((page(&mut h), h.read(|r| r.screen)), (None, Screen::Split));
+    // The shortcuts take its place, and it takes theirs.
+    h.keys("ctrl-,");
+    h.update(|r, cx| r.toggle_help(cx));
+    assert!(h.read(|r| r.show_help && r.settings_window.is_none()));
+    h.update(|r, cx| r.open_settings(cx));
+    assert!(h.read(|r| !r.show_help && r.settings_window.is_some()));
+}
+
+/// The first screen has no settings, as it has no library to go back to.
+#[gpui::test]
+fn the_first_screen_opens_no_settings(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, false);
+    h.keys("ctrl-,");
+    assert_eq!((page(&mut h), h.read(|r| r.screen)), (None, Screen::Onboarding));
+}
+
+/// The keys and the presses stay with the settings, over the library and over
+/// the player.
+#[gpui::test]
+fn nothing_behind_the_settings_hears_a_key_or_a_press(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let state = |h: &mut Harness| {
+        h.read(|r| {
+            let pane = &r.panes[0];
+            let shown = (pane.current(), pane.zoom, pane.slideshow, pane.layout, pane.lock_view);
+            let library = (r.selected, r.scope.clone(), r.sidebar_visible, r.lib.ratings.len(), r.private);
+            (r.screen, r.panes.len(), shown, library, r.loupe.is_some(), r.show_help)
+        })
+    };
+    for player in [false, true] {
+        if player {
+            h.keys("right enter");
+            assert!(h.wait_frame(0));
+        }
+        let before = state(&mut h);
+        h.keys("ctrl-,");
+        h.keys(
+            "right left enter f 2 4 p i o y e x v space 0 s r z b d m ctrl-3 ctrl-b ctrl-f ctrl-r ctrl-shift-n ? tab",
+        );
+        assert_eq!(state(&mut h), before, "the keys");
+        let window = drawn_bounds("settings-window").unwrap();
+        for at in
+            [window.center(), point(window.right() - px(30.0), window.bottom() - px(20.0)), point(px(9.0), px(300.0))]
+        {
+            wheel(&mut h, at, -1.0, Modifiers::none());
+            wheel(&mut h, at, -1.0, shortcut_mods());
+            for button in [gpui::MouseButton::Right, gpui::MouseButton::Navigate(gpui::NavigationDirection::Forward)] {
+                h.cx.simulate_mouse_down(at, button, Modifiers::none());
+                h.cx.simulate_mouse_up(at, button, Modifiers::none());
+            }
+            h.settle();
+            assert_eq!(state(&mut h), before, "a press or the wheel at {at:?}");
+        }
+        h.keys("escape");
+        assert_eq!((page(&mut h), state(&mut h)), (None, before));
+    }
+}
+
+#[gpui::test]
+fn up_and_down_go_through_the_pages(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("ctrl-, up");
+    assert_eq!(page(&mut h), Some(Page::General));
+    h.keys("down down");
+    assert_eq!(page(&mut h), Some(Page::Books));
+    h.keys("down down down down down down");
+    assert_eq!(page(&mut h), Some(Page::About));
+    h.keys("up");
+    assert_eq!(page(&mut h), Some(Page::Support));
+}
+
+/// The language is picked from its list, which Esc or a press beside it closes
+/// alone.
+#[gpui::test]
+fn the_language_is_chosen_from_its_list(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let open = |h: &mut Harness| h.read(|r| r.settings_window.as_ref().map(|w| w.languages));
+    h.keys("ctrl-,");
+    click(&mut h, "settings-language");
+    assert_eq!(open(&mut h), Some(true));
+    h.keys("down");
+    assert_eq!((open(&mut h), page(&mut h)), (Some(true), Some(Page::General)));
+    h.keys("escape");
+    assert_eq!(open(&mut h), Some(false), "only the list");
+    // Its button closes it again.
+    click(&mut h, "settings-language");
+    click(&mut h, "settings-language");
+    assert_eq!(open(&mut h), Some(false));
+    click(&mut h, "settings-language");
+    h.cx.simulate_click(point(px(5.0), px(300.0)), Modifiers::none());
+    h.settle();
+    assert_eq!(open(&mut h), Some(false), "a press beside it closes the list, not the settings");
+    let ja = crate::i18n::LANGS.iter().position(|l| l.0 == "ja").unwrap();
+    click(&mut h, "settings-language");
+    click(&mut h, &format!("lang-{ja}"));
+    assert_eq!((open(&mut h), crate::i18n::current(), h.read(|r| r.lang_system)), (Some(false), ja, false));
+    let saved = h._dir.0.join("data/lang");
+    assert_eq!(std::fs::read_to_string(&saved).unwrap(), "ja");
+    // Following the system again forgets the choice.
+    click(&mut h, "settings-language");
+    click(&mut h, "lang-system");
+    assert!(!saved.exists() && h.read(|r| r.lang_system));
+    assert_eq!(crate::i18n::current(), crate::i18n::system_language());
+    crate::i18n::set(0);
+}
+
+/// The appearance is the system's until one is chosen, which then stays when
+/// the system turns light or dark, and for the next start.
+#[gpui::test]
+fn the_appearance_chosen_stays(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let line = |h: &mut Harness| session_text(h).lines().find(|l| l.starts_with("scheme ")).map(str::to_owned);
+    assert_eq!((h.read(|r| r.scheme_choice), line(&mut h)), (None, None));
+    h.keys("ctrl-,");
+    click(&mut h, "settings-scheme-1");
+    assert_eq!((h.read(|r| r.scheme_choice), line(&mut h)), (Some(true), Some("scheme light".into())));
+    let mut h = h.restart(cx);
+    h.update(|r, cx| r.system_scheme_changed(cx));
+    assert_eq!(h.read(|r| r.scheme_choice), Some(true));
+    h.keys("ctrl-,");
+    click(&mut h, "settings-scheme-2");
+    assert_eq!((h.read(|r| r.scheme_choice), line(&mut h)), (Some(false), Some("scheme dark".into())));
+    click(&mut h, "settings-scheme-0");
+    assert_eq!((h.read(|r| r.scheme_choice), line(&mut h)), (None, None));
+}
+
+/// rosier closed in the player starts there again, or in the library when that
+/// is set.
+#[gpui::test]
+fn rosier_can_start_in_the_library(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    session_text(&mut h);
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (r.screen == Screen::Split).then_some(())).is_some(), "where it was");
+    h.keys("ctrl-,");
+    click(&mut h, "settings-start-1");
+    h.keys("escape");
+    session_text(&mut h);
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (r.loaded && r.restore.is_none()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    assert!(h.read(|r| r.panes[0].source.is_some()), "Esc still goes back to it");
+}
+
+/// The wheel zooms and Ctrl + wheel steps once that is set. Over the filmstrip
+/// it steps still.
+#[gpui::test]
+fn the_wheel_can_zoom(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_2.jpg");
+    let (x, y, w, ph) = h.read(|r| r.panes[0].rect);
+    let at = point(px(x + w / 2.0), px(y + ph / 3.0 + h.read(|r| r.titlebar_h)));
+    let state = |h: &mut Harness| h.read(|r| (r.panes[0].pos, r.panes[0].zoom > 1.0));
+    let wheel_help = |h: &mut Harness| {
+        h.read(|r| {
+            let rows = r.help_groups().into_iter().flat_map(|(_, rows)| rows);
+            rows.filter(|(keys, _)| keys.last() == Some(&"Wheel")).map(|(_, label)| label).collect::<Vec<_>>()
+        })
+    };
+    let first = state(&mut h).0;
+    wheel(&mut h, at, 1.0, shortcut_mods());
+    assert_eq!(state(&mut h), (first, true), "as it is without the setting");
+    wheel(&mut h, at, -1.0, Modifiers::none());
+    assert!(h.wait_frame(0));
+    assert_eq!(state(&mut h), (first + 1, false));
+    assert_eq!(wheel_help(&mut h), ["help.prevnext", "help.zoom"]);
+
+    h.keys("ctrl-,");
+    click(&mut h, "settings-wheel-1");
+    h.keys("escape");
+    assert_eq!(wheel_help(&mut h), ["help.zoom", "help.prevnext"]);
+    wheel(&mut h, at, 1.0, Modifiers::none());
+    assert_eq!(state(&mut h), (first + 1, true));
+    wheel(&mut h, at, 1.0, shortcut_mods());
+    assert!(h.wait_frame(0));
+    assert_eq!(state(&mut h), (first, false));
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    h.settle();
+    let strip = over_the_strip(&mut h);
+    wheel(&mut h, strip, -1.0, Modifiers::none());
+    assert_eq!(state(&mut h), (first + 1, false), "over the filmstrip");
+    // A column of pages scrolls.
+    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    assert!(!h.read(|r| r.wheel_zooms(0)));
+    session_text(&mut h);
+    let mut h = h.restart(cx);
+    assert!(h.read(|r| r.settings.wheel_zooms));
+}
+
+/// The first interval is that of new panes and of those not set to another by
+/// hand.
+#[gpui::test]
+fn the_first_interval_is_for_the_panes_not_set_by_hand(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let secs = |h: &mut Harness| h.read(|r| r.panes.iter().map(|p| p.interval.as_secs()).collect::<Vec<_>>());
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.panes[1].interval = Duration::from_secs(20);
+    });
+    open_page(&mut h, Page::View);
+    click(&mut h, "settings-interval-more");
+    click(&mut h, "settings-interval-more");
+    assert_eq!(secs(&mut h), [7, 20]);
+    click(&mut h, "settings-interval-less");
+    h.keys("escape");
+    h.update(|r, cx| r.set_split(4, cx));
+    assert_eq!(secs(&mut h), [6, 20, 6, 6]);
+    session_text(&mut h);
+    let mut h = h.restart(cx);
+    h.update(|r, cx| r.set_split(1, cx));
+    assert_eq!(secs(&mut h), [6]);
+}
+
+#[gpui::test]
+fn slides_fade_and_tiles_play_unless_turned_off(cx: &mut TestAppContext) {
+    let dir = TempDir::new("settings-hover");
+    let src = library(&dir.0);
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    std::fs::copy(fixtures.join("clip.webm"), src.join("clip.webm")).unwrap();
+    comic(&src.join("a.cbz"), (0..2u8).map(|k| png(60, 90, k * 40)));
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with(name)));
+    let (video, book) = (find(&mut h, "clip.webm").unwrap(), find(&mut h, "a.cbz").unwrap());
+    let hovered = |h: &mut Harness, i| {
+        h.update(|r, cx| {
+            r.hover_tile(Some(i), (96, 96), cx);
+            r.tile_hovered
+        })
+    };
+    assert_eq!(hovered(&mut h, video), Some(video));
+    open_page(&mut h, Page::View);
+    click(&mut h, "settings-fade");
+    click(&mut h, "settings-hover");
+    assert_eq!(h.read(|r| (r.fade, r.settings.play_on_hover, r.tile_hovered)), (false, false, None));
+    h.keys("escape");
+    assert_eq!(hovered(&mut h, video), None, "no video plays in its tile");
+    assert_eq!(hovered(&mut h, book), Some(book), "a book still flips");
+    h.update(|r, cx| r.hover_tile(None, (0, 0), cx));
+    session_text(&mut h);
+    let mut h = h.restart(cx);
+    assert_eq!(h.read(|r| (r.fade, r.settings.play_on_hover)), (false, false));
+}
+
+/// A book opens the first time as set. What the book says and what was chosen
+/// for it come first.
+#[gpui::test]
+fn books_open_as_set_unless_something_else_decides(cx: &mut TestAppContext) {
+    let dir = TempDir::new("settings-books");
+    let src = library(&dir.0);
+    let pages = |n: u8| (0..n).map(|k| png(60, 90, k * 30));
+    comic(&src.join("books/plain.cbz"), pages(5));
+    comic(&src.join("books/chosen.cbz"), pages(5));
+    let page = png(60, 90, 9);
+    let info = b"<ComicInfo><Manga>YesAndRightToLeft</Manga></ComicInfo>";
+    let files: [(&str, &[u8]); 3] = [("01.png", &page), ("02.png", &page), ("ComicInfo.xml", info)];
+    crate::book::tests::zip_of(&src.join("books/says.cbz"), &files);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let layout = |h: &mut Harness| h.read(|r| r.panes[0].layout.map(|l| (l.spread, l.rtl, l.vertical)));
+
+    open_named(&mut h, "chosen.cbz");
+    assert_eq!(layout(&mut h), Some((true, true, false)), "two pages, right to left, without the setting");
+    h.keys("b");
+    assert_eq!(layout(&mut h), Some((false, true, false)));
+    // A book on screen goes over to what is set at once.
+    open_named(&mut h, "plain.cbz");
+    open_page(&mut h, Page::Books);
+    click(&mut h, "settings-direction-1");
+    click(&mut h, "settings-first-view-0");
+    assert_eq!(layout(&mut h), Some((false, false, false)));
+    click(&mut h, "settings-first-view-2");
+    assert_eq!(layout(&mut h), Some((false, false, true)));
+    click(&mut h, "settings-first-view-1");
+    assert_eq!(layout(&mut h), Some((true, false, false)));
+    click(&mut h, "settings-crop");
+    click(&mut h, "settings-split");
+    assert!(h.read(|r| r.crop_margins && r.split_wide));
+    h.keys("escape");
+    assert_eq!(h.read(|r| r.lib.layouts.len()), 1, "it is chosen for no book");
+    open_named(&mut h, "chosen.cbz");
+    assert_eq!(layout(&mut h), Some((false, true, false)), "the book's own choice");
+    open_named(&mut h, "says.cbz");
+    assert_eq!(layout(&mut h), Some((true, true, false)), "what the book says");
+    // A folder of pictures read as a book has the direction too.
+    open_named(&mut h, "img_1.jpg");
+    h.keys("b");
+    assert_eq!(layout(&mut h), Some((true, false, false)));
+    session_text(&mut h);
+    let mut h = h.restart(cx);
+    let first = FirstBook { rtl: false, view: FirstView::Spread };
+    assert_eq!(h.read(|r| r.settings), Settings { first_book: first, ..Settings::default() });
+}
+
+/// The switch is the private mode of Ctrl+Shift+N. A setting changed in it
+/// lasts, and what was looked at does not.
+#[gpui::test]
+fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_page(&mut h, Page::Privacy);
+    click(&mut h, "settings-private");
+    assert!(h.read(|r| r.private && !r.thumbs.keep));
+    click(&mut h, "settings-General");
+    click(&mut h, "settings-wheel-1");
+    h.keys("escape");
+    open_named(&mut h, "img_3.jpg");
+    let text = session_text(&mut h);
+    assert!(text.contains("wheel zoom\n") && !text.contains("img_3") && !text.contains("trip"), "{text}");
+    let mut h = h.restart(cx);
+    assert_eq!(h.read(|r| (r.settings.wheel_zooms, r.private, r.screen)), (true, false, Screen::Browse));
+}
+
+/// The thumbnails are counted, and deleted once the question is answered.
+/// Nothing else in the cache goes.
+#[gpui::test]
+fn deleting_the_thumbnails_leaves_the_rest_of_the_cache(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // Not the cache the tests share.
+    let root = h._dir.0.join("cache");
+    let put = |path: &str, bytes: usize| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, vec![0; bytes]).unwrap();
+    };
+    for (path, bytes) in [
+        ("square-320-v2/ab/a.jpg", 1000),
+        ("square-768-v2/ab/a.jpg", 2000),
+        ("whole-512/cd/b.jpg", 3000),
+        ("pages/page.png", 500),
+        ("square-320-mine/a.jpg", 500),
+        ("notes.txt", 500),
+    ] {
+        put(path, bytes);
+    }
+    h.keys("ctrl-,");
+    h.update(|r, _| r.settings_window.as_mut().unwrap().thumbnails.root = root.clone());
+    click(&mut h, "settings-Library");
+    let bytes = |r: &Rosier| r.settings_window.as_ref()?.thumbnails.bytes;
+    assert_eq!(h.wait_for(bytes), Some(6000));
+    let there = |path: &str| root.join(path).exists();
+    // Asked first, and Esc or Cancel leaves them.
+    click(&mut h, "settings-delete");
+    h.keys("escape");
+    assert_eq!(page(&mut h), Some(Page::Library));
+    click(&mut h, "settings-delete");
+    click(&mut h, "settings-delete-cancel");
+    assert!(there("square-320-v2/ab/a.jpg") && drawn_bounds("settings-delete-confirm").is_none());
+    click(&mut h, "settings-delete");
+    click(&mut h, "settings-delete-confirm");
+    assert_eq!(h.wait_for(bytes), Some(0));
+    assert!(!there("square-320-v2") && !there("square-768-v2") && !there("whole-512"));
+    assert!(there("pages/page.png") && there("square-320-mine/a.jpg") && there("notes.txt"));
+    assert!(drawn_bounds("settings-delete").is_none(), "nothing left to delete");
+}
+
+/// The page opens what was clicked and nothing before. The Store's row is only
+/// there when rosier came from the Store.
+#[gpui::test]
+fn the_support_page_opens_github_and_the_store(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_page(&mut h, Page::Support);
+    let pictures = |r: &Rosier| r.settings_window.as_ref()?.support.pictures.clone();
+    let shown = h.wait_for(pictures).expect("the pictures are read");
+    let bottom = shown[0].as_bytes(0).unwrap().last().copied();
+    assert_eq!(bottom, Some(0), "the picture ends in the card");
+    assert_eq!(h.cx.opened_url(), None, "nothing opens until asked");
+    for row in support_rows(false) {
+        click(&mut h, row.id);
+        assert_eq!(h.cx.opened_url().as_deref(), Some(row.url));
+    }
+    assert!(!h.read(|r| r.settings_window.as_ref().unwrap().support.from_store));
+    assert!(drawn_bounds("support-review").is_none());
+    h.update(|r, cx| {
+        r.settings_window.as_mut().unwrap().support.from_store = true;
+        cx.notify();
+    });
+    click(&mut h, "support-review");
+    assert_eq!(h.cx.opened_url().as_deref(), Some(STORE_REVIEW_URL));
+    assert!(drawn_bounds("support-review").unwrap().bottom() < drawn_bounds("settings-window").unwrap().bottom());
+    // The pictures go with the page.
+    crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
+    h.keys("down");
+    assert!(h.read(|r| pictures(r).is_none()));
+    let dropped = crate::render_images::DROPPED_IMAGES.with_borrow(|d| d.clone());
+    assert!(shown.iter().all(|i| dropped.contains(&i.id)));
+}
+
+/// The licenses open in the settings, are found by name, and Esc goes back one
+/// step at a time.
+#[gpui::test]
+fn the_licenses_are_searched_and_left_step_by_step(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_page(&mut h, Page::About);
+    click(&mut h, "about-source");
+    assert_eq!(h.cx.opened_url().as_deref(), Some("https://github.com/nao1215/rosier"));
+    click(&mut h, "about-licenses");
+    let licenses = |r: &Rosier| {
+        let licenses = r.settings_window.as_ref()?.licenses.as_ref()?;
+        licenses.all.is_some().then(|| (licenses.names(), licenses.text.as_ref().map(|t| t.name.to_string())))
+    };
+    let (all, _) = h.wait_for(licenses).expect("the licenses are read");
+    assert!(all.len() > 500 && all.iter().any(|n| n == "gpui"));
+    // Letters go to the box, not to the keys of what is behind.
+    h.keys("ctrl-f");
+    h.cx.simulate_input("Webp");
+    h.settle();
+    let (found, _) = h.read(licenses).unwrap();
+    assert!(!found.is_empty() && found.iter().all(|n| n.contains("webp")), "{found:?}");
+    // Esc empties the box, then goes back to the page.
+    h.keys("escape");
+    assert_eq!(h.read(licenses).unwrap().0.len(), all.len());
+    h.keys("enter down end home pagedown home");
+    click(&mut h, "license-0");
+    let (_, open) = h.read(licenses).unwrap();
+    assert_eq!(open.as_deref(), Some(all[0].as_str()));
+    let lines = h.read(|r| {
+        r.settings_window.as_ref().unwrap().licenses.as_ref().unwrap().text.as_ref().unwrap().lines.join("\n")
+    });
+    assert!(lines.contains("Permission") || lines.contains("GNU"), "{lines}");
+    h.keys("down");
+    assert_eq!(page(&mut h), Some(Page::About), "Down scrolls");
+    h.keys("escape");
+    assert_eq!(h.read(licenses).unwrap().1, None, "back in the list");
+    h.keys("escape");
+    assert!(h.read(|r| r.settings_window.as_ref().unwrap().licenses.is_none()));
+    assert_eq!(page(&mut h), Some(Page::About));
+    h.keys("escape");
+    assert_eq!(page(&mut h), None);
+    // The arrow does the same, and with the empty box in use Esc does too.
+    open_page(&mut h, Page::About);
+    click(&mut h, "about-licenses");
+    click(&mut h, "licenses-back");
+    assert!(h.read(|r| r.settings_window.as_ref().unwrap().licenses.is_none()));
+    click(&mut h, "about-licenses");
+    h.keys("ctrl-f escape");
+    assert!(h.read(|r| r.settings_window.as_ref().is_some_and(|w| w.licenses.is_none())));
+}
+
+/// The second press of a double click does not fall on what the first brought
+/// up there, such as the license under the row that opened the list.
+#[gpui::test]
+fn a_double_click_opens_only_one_thing(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_page(&mut h, Page::About);
+    let at = drawn_bounds("about-licenses").unwrap().center();
+    press(&mut h, at, 1);
+    let read = |r: &Rosier| r.settings_window.as_ref()?.licenses.as_ref()?.all.is_some().then_some(());
+    assert!(h.wait_for(read).is_some());
+    press(&mut h, at, 2);
+    assert!(h.read(|r| r.settings_window.as_ref().unwrap().licenses.as_ref().unwrap().text.is_none()));
+}
+
+/// In a small window, and with the longest words of any language, every row
+/// and what sets it stay inside the settings.
+#[gpui::test]
+fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.cx.simulate_resize(gpui::size(px(480.0), px(700.0)));
+    h.keys("ctrl-,");
+    let inside = |what: &str, name: &str| {
+        let window = drawn_bounds("settings-window").unwrap();
+        let bounds = drawn_bounds(name).unwrap_or_else(|| panic!("{what}: {name}"));
+        assert!(bounds.left() >= window.left() && bounds.right() <= window.right(), "{what}: {name} {bounds:?}");
+        assert!(bounds.bottom() <= window.bottom(), "{what}: {name} {bounds:?} in {window:?}");
+    };
+    for (lang, (code, ..)) in crate::i18n::LANGS.iter().enumerate() {
+        crate::i18n::set(lang);
+        for (at, names) in [
+            (Page::General, &["settings-language", "settings-scheme-2", "settings-start-1", "settings-wheel-1"][..]),
+            (Page::View, &["settings-fade", "settings-interval-more", "settings-hover"]),
+            (Page::Books, &["settings-direction-1", "settings-first-view-2", "settings-crop", "settings-split"]),
+            (Page::Library, &["settings-row-cache"]),
+            (Page::Privacy, &["settings-private"]),
+            (Page::Support, &["support-sponsor", "support-star"]),
+            (Page::About, &["about-source", "about-licenses"]),
+        ] {
+            click(&mut h, &format!("settings-{at:?}"));
+            for name in names.iter().chain(&["settings-close"]) {
+                inside(&format!("{code} {at:?}"), name);
+            }
+        }
+    }
+    crate::i18n::set(0);
+}

@@ -203,9 +203,6 @@ pub struct Rosier {
     pub(crate) test_seek_requests: usize,
     #[cfg(test)]
     pub(crate) test_gates: HashMap<&'static str, async_channel::Receiver<()>>,
-    /// Where the appearance button was last drawn.
-    #[cfg(test)]
-    pub(crate) test_scheme_button: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     pub(crate) db_path: PathBuf,
     /// What the user marked or set, for the one writer that saves it in the
     /// order given (see `start_marks`).
@@ -288,14 +285,15 @@ pub struct Rosier {
     pub(crate) show_help: bool,
     /// Where the shortcut sheet is scrolled to (the keys scroll it too).
     pub(crate) help_scroll: gpui::ScrollHandle,
-    /// Whether the sponsor dialog is open.
-    pub(crate) show_sponsor: bool,
+    /// The settings window, while it is open.
+    pub(crate) settings_window: Option<crate::ui_settings::SettingsWindow>,
+    /// What it sets that has no other place here.
+    pub(crate) settings: crate::prefs::Settings,
     /// The source folder the remove dialog asks about.
     pub(crate) confirm_remove: Option<i64>,
     /// Whether the library sidebar is shown (Ctrl+B).
     pub(crate) sidebar_visible: bool,
-    /// Light or dark as chosen with the status bar button; None follows the
-    /// system.
+    /// Light or dark as chosen in the settings; None follows the system.
     pub(crate) scheme_choice: Option<bool>,
     pub(crate) sidebar_w: f32,
     /// The width drawn in the window's current size (`theme::sidebar_fit`).
@@ -370,8 +368,6 @@ pub struct Rosier {
     /// Height of rosier's own title bar. It is 0 unless the desktop leaves
     /// window decorations to the app (GNOME on Wayland).
     pub(crate) titlebar_h: f32,
-    /// The language list in the sidebar is open.
-    pub(crate) lang_menu: bool,
     /// The menu of a sidebar folder, while it is open.
     pub(crate) folder_menu: Option<folder_colors::FolderMenu>,
     /// The folders whose colors are being read in the background, and
@@ -588,8 +584,6 @@ impl Rosier {
             test_seek_requests: 0,
             #[cfg(test)]
             test_gates: HashMap::new(),
-            #[cfg(test)]
-            test_scheme_button: Default::default(),
             db_path,
             marks,
             color_writer,
@@ -634,7 +628,8 @@ impl Rosier {
             cell_w: theme::TILE_DEFAULT,
             grid_h: 600.0,
             show_help: false,
-            show_sponsor: false,
+            settings_window: None,
+            settings: Default::default(),
             help_scroll: gpui::ScrollHandle::new(),
             confirm_remove: None,
             sidebar_visible: true,
@@ -668,7 +663,6 @@ impl Rosier {
             grid_motion: grid::Motion::default(),
             pool,
             thumbs_made,
-            lang_menu: false,
             folder_menu: None,
             reading_colors: None,
             colors_queued: HashSet::new(),
@@ -747,6 +741,7 @@ impl Rosier {
         if let Some(s) = Session::load(&session::file(&this.db_path), this.session()) {
             this.saved_session = s.to_text();
             this.apply_view(&s);
+            let s = Session { in_player: s.in_player && !s.settings.start_in_library, ..s };
             if s.in_player {
                 this.check_session_files(&s, cx);
             }
@@ -801,7 +796,7 @@ impl Rosier {
     }
 
     /// Draws again when the system turned light or dark. rosier follows it
-    /// unless the user chose one with the button.
+    /// unless the user chose one in the settings.
     pub(crate) fn system_scheme_changed(&mut self, cx: &mut Context<Self>) {
         cx.notify();
     }
@@ -1010,6 +1005,7 @@ impl Rosier {
             (self.panes.iter().any(crate::optrace::sharpening), "sharper picture"),
             (self.panes.iter().any(|p| p.sphere_busy || p.sphere_again), "sphere view"),
             (self.loupe_busy(), "magnifier"),
+            (self.settings_window.as_ref().is_some_and(|w| w.loading()), "settings"),
         ]
         .into_iter()
         .find_map(|(on, why)| on.then_some(why))
@@ -1643,10 +1639,10 @@ impl Rosier {
         self.close_over_panes(|ix| ix != focused);
     }
 
-    /// Whether a dialog covers the window: the shortcuts, the sponsor page or
+    /// Whether a dialog covers the window: the shortcuts, the settings or
     /// the question before a folder is taken out.
     pub(crate) fn dialog_open(&self) -> bool {
-        self.show_help || self.show_sponsor || self.confirm_remove.is_some()
+        self.show_help || self.settings_window.is_some() || self.confirm_remove.is_some()
     }
 
     pub(crate) fn pause_videos(&self) {
@@ -1728,7 +1724,6 @@ impl Rosier {
     /// Switches the display language and remembers it for next time.
     pub(crate) fn set_language(&mut self, lang: usize, cx: &mut Context<Self>) {
         i18n::set(lang);
-        self.lang_menu = false;
         let path = crate::dirs::lang_file(&self.db_path);
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -1743,7 +1738,6 @@ impl Rosier {
     /// starts.
     pub(crate) fn follow_system_language(&mut self, cx: &mut Context<Self>) {
         i18n::set(i18n::system_language());
-        self.lang_menu = false;
         let _ = std::fs::remove_file(crate::dirs::lang_file(&self.db_path));
         self.lang_system = true;
         crate::ui_app_menu::show(cx);
@@ -1882,7 +1876,7 @@ impl Render for Rosier {
             Screen::Split => self.render_split(window, cx),
         };
         let help = self.show_help.then(|| self.render_help(cx));
-        let sponsor = self.show_sponsor.then(|| self.render_sponsor(cx));
+        let settings = self.render_settings(window, cx);
         let confirm = self.render_confirm_remove(cx);
         // A save that failed, over the viewer (the library's status bar says
         // it there).
@@ -1946,7 +1940,7 @@ impl Render for Rosier {
                     .child(body)
                     .children(alert)
                     .children(help)
-                    .children(sponsor)
+                    .children(settings)
                     .children(confirm),
             )
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
