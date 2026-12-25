@@ -42,6 +42,7 @@ const PAD: f32 = 24.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
     General,
+    Viewer,
     Books,
     Library,
     Search,
@@ -51,12 +52,21 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 7] =
-        [Page::General, Page::Books, Page::Library, Page::Search, Page::Privacy, Page::Support, Page::About];
+    pub(crate) const ALL: [Page; 8] = [
+        Page::General,
+        Page::Viewer,
+        Page::Books,
+        Page::Library,
+        Page::Search,
+        Page::Privacy,
+        Page::Support,
+        Page::About,
+    ];
 
     fn name(self) -> &'static str {
         t(match self {
             Page::General => "settings.general",
+            Page::Viewer => "settings.viewer",
             Page::Books => "settings.books",
             Page::Library => "side.library",
             Page::Search => "settings.search",
@@ -70,6 +80,7 @@ impl Page {
     fn look(self) -> (Icon, [u32; 2]) {
         match self {
             Page::General => (Icon::Settings, [0x7d8597, 0x5b6275]),
+            Page::Viewer => (Icon::Image, [0xf6b83d, 0xe08a1e]),
             Page::Books => (Icon::Book, [0xffa24a, 0xf0603a]),
             Page::Library => (Icon::Grid, [0x3ecf8e, 0x159a83]),
             Page::Search => (Icon::Search, [0x5aa9ff, 0x2f74e6]),
@@ -94,7 +105,7 @@ pub(crate) struct SettingsWindow {
     /// The privacy policy is open from the About page.
     pub(crate) policy: bool,
     pub(crate) lock: password::LockPage,
-    /// The picture the magnifier's size is shown on.
+    /// The picture the sizes on the Viewer page are shown on.
     sample: Option<std::sync::Arc<gpui::RenderImage>>,
 }
 
@@ -260,6 +271,7 @@ impl Rosier {
             _ => {
                 let body = match page {
                     Page::General => self.general_page(cx),
+                    Page::Viewer => self.viewer_page(cx),
                     Page::Books => self.books_page(cx),
                     Page::Library => self.library_page(content_w - 2.0 * PAD, cx),
                     Page::Search => self.search_page(cx),

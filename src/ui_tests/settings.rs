@@ -118,7 +118,7 @@ fn up_and_down_go_through_the_pages(cx: &mut TestAppContext) {
     h.keys("ctrl-, up");
     assert_eq!(page(&mut h), Some(Page::General));
     h.keys("down");
-    assert_eq!(page(&mut h), Some(Page::Books));
+    assert_eq!(page(&mut h), Some(Page::Viewer));
     h.keys("down down down down down down");
     assert_eq!(page(&mut h), Some(Page::About));
     h.keys("up");
@@ -225,6 +225,7 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
 
     h.keys("ctrl-,");
     // Setting either sets the other the other way.
+    click(&mut h, "settings-Viewer");
     click(&mut h, "settings-ctrl-wheel-0");
     assert!(h.read(|r| r.settings.wheel_zooms));
     click(&mut h, "settings-ctrl-wheel-1");
@@ -404,7 +405,7 @@ fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
     open_page(&mut h, Page::Privacy);
     click(&mut h, "settings-private");
     assert!(h.read(|r| r.private && !r.thumbs.keep));
-    click(&mut h, "settings-General");
+    click(&mut h, "settings-Viewer");
     click(&mut h, "settings-wheel-1");
     h.keys("escape");
     open_named(&mut h, "img_3.jpg");
@@ -584,16 +585,8 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
     for (lang, (code, ..)) in crate::i18n::LANGS.iter().enumerate() {
         crate::i18n::set(lang);
         for (at, names) in [
-            (
-                Page::General,
-                &[
-                    "settings-language",
-                    "settings-scheme-2",
-                    "settings-start-1",
-                    "settings-ctrl-wheel-1",
-                    "settings-magnifier",
-                ][..],
-            ),
+            (Page::General, &["settings-language", "settings-scheme-2", "settings-start-1"][..]),
+            (Page::Viewer, &["settings-ctrl-wheel-1", "settings-filmstrip", "settings-magnifier"]),
             (Page::Books, &["settings-direction-1", "settings-first-view-2", "settings-crop", "settings-split"]),
             (
                 Page::Library,
@@ -605,7 +598,7 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
             (Page::About, &["about-source", "about-licenses"]),
         ] {
             click(&mut h, &format!("settings-{at:?}"));
-            if matches!(at, Page::Privacy | Page::General) {
+            if matches!(at, Page::Privacy | Page::Viewer) {
                 // The last row can be under what fits, so the page scrolls.
                 h.keys("end");
             }
@@ -623,6 +616,7 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
 fn the_size_of_the_magnifier_is_set(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("ctrl-,");
+    click(&mut h, "settings-Viewer");
     let drawn = || f32::from(drawn_bounds("magnifier-drawing").unwrap().size.width);
     let usual = drawn();
     let bar = drawn_bounds("settings-magnifier").unwrap();

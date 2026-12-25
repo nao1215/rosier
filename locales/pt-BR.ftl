@@ -251,6 +251,7 @@ about-licenses = Licenças de código aberto
 
 settings-title = Configurações
 settings-general = Geral
+settings-viewer = Visualizador
 settings-books = HQs e livros
 settings-privacy = Privacidade
 settings-support = Apoiar
@@ -268,6 +269,8 @@ settings-wheel-ctrl = { $ctrl } + roda
 settings-wheel-step = Anterior ou próximo
 settings-wheel-zoom = Zoom
 settings-magnifier = Lupa
+settings-filmstrip = Tira de imagens
+settings-sizes = Tamanho
 settings-video-tiles = Miniaturas de vídeos
 settings-book-tiles = Miniaturas de HQs e livros
 settings-search = Busca

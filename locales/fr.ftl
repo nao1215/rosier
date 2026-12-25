@@ -251,6 +251,7 @@ about-licenses = Licences open source
 
 settings-title = Réglages
 settings-general = Général
+settings-viewer = Visionneuse
 settings-books = BD et livres
 settings-privacy = Confidentialité
 settings-support = Soutenir
@@ -268,6 +269,8 @@ settings-wheel-ctrl = { $ctrl } + molette
 settings-wheel-step = Précédent ou suivant
 settings-wheel-zoom = Zoom
 settings-magnifier = Loupe
+settings-filmstrip = Bande d’images
+settings-sizes = Taille
 settings-video-tiles = Miniatures des vidéos
 settings-book-tiles = Miniatures des BD et livres
 settings-search = Recherche

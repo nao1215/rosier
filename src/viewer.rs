@@ -986,12 +986,13 @@ impl Rosier {
 
     /// Expands the latest blurred strip to device resolution before upload.
     pub(crate) fn refresh_glass(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let strip = crate::ui_filmstrip::STRIP_GLASS_H * self.settings.filmstrip_scale();
         let Some(pane) = self.panes.get_mut(ix) else { return };
         let Some(src) = &pane.glass_src else { return };
         // The whole bottom strip, stretched under the whole bar: stable while
         // zooming or panning, and frosted edge to edge.
         let scale = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
-        let height = crate::ui_controls::PILL_H.max(crate::ui_filmstrip::STRIP_GLASS_H);
+        let height = crate::ui_controls::PILL_H.max(strip);
         let size = glass::target_size((pane.px_size.0 as f32, height * scale), (4096, 256));
         if let Some(image) = to_render_image(glass::backdrop(src, size)) {
             swap_image(&mut pane.glass, image, cx);

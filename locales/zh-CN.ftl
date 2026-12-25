@@ -248,6 +248,7 @@ about-licenses = 开源许可证
 
 settings-title = 设置
 settings-general = 通用
+settings-viewer = 查看器
 settings-books = 漫画・图书
 settings-privacy = 隐私
 settings-support = 支持
@@ -265,6 +266,8 @@ settings-wheel-ctrl = { $ctrl } + 滚轮
 settings-wheel-step = 上一个・下一个
 settings-wheel-zoom = 缩放
 settings-magnifier = 放大镜
+settings-filmstrip = 缩略图栏
+settings-sizes = 大小
 settings-video-tiles = 视频缩略图
 settings-book-tiles = 漫画・图书缩略图
 settings-search = 搜索
