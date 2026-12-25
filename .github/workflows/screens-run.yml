@@ -120,6 +120,14 @@ jobs:
           version: v0.16.2
           packages: fonts-noto-cjk${{ matrix.display == 'wayland' && ' sway' || '' }}
 
+      # fonts-noto-cjk holds a serif and a sans, and which one a letter missing
+      # from the other fonts came out in changed from runner to runner.
+      - name: Keep the sans CJK font alone
+        if: runner.os == 'Linux'
+        run: |
+          sudo find /usr/share/fonts -name 'NotoSerifCJK*' -print -delete
+          fc-cache -f
+
       - name: Install kago (macOS and Windows)
         if: runner.os != 'Linux'
         uses: nao1215/setup-kago@c033488363765e10b38bf4ad265ec3cad51962d4 # v0.2.0

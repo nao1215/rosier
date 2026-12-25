@@ -84,9 +84,25 @@ pub fn controls_idle() -> Duration {
 #[cfg(feature = "devtools")]
 pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
     let Some(path) = std::env::var_os("ROSIER_BUSY_FILE").map(PathBuf::from) else { return };
+    // A note over a pane counts too: a screenshot is taken after it has gone,
+    // not as it may or may not still show. (Only here: the latency trace must
+    // not wait for it.)
+    let busy = |r: &Rosier| r.busy_reason().or(r.panes.iter().any(|p| p.note.is_some()).then_some("note"));
+    let last = std::rc::Rc::new(std::cell::Cell::new(None));
+    // Work that starts is told at once. The timer below can come too late for
+    // it on a busy runner: the support page was shot without its pictures.
+    let (told, to) = (last.clone(), path.clone());
+    cx.observe(view, move |view, cx| {
+        if let Some(reason) = busy(view.read(cx))
+            && told.get() != Some(Some(reason))
+        {
+            let _ = std::fs::write(&to, format!("busy: {reason}"));
+            told.set(Some(Some(reason)));
+        }
+    })
+    .detach();
     let view = view.downgrade();
     cx.spawn(async move |cx| {
-        let mut last = None;
         // A file next to it ending in .quit asks rosier to close as if the
         // user had: a coverage build writes its counts only when the
         // process exits normally, not when the test runner kills it.
@@ -113,23 +129,19 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
                     let at = gpui::point(px(x), px(y));
                     let _ = view.update(cx, |r, cx| r.loupe_at(at, HeldBy::Key, cx));
                 }
-                last = None;
+                last.set(None);
             }
             if rest.exists() {
                 let _ = std::fs::remove_file(&rest);
                 let Ok(()) = view.update(cx, |r, cx| r.rest_pointer(cx)) else { return };
                 // Written on the next pass, after the frame without them.
-                last = None;
+                last.set(None);
                 continue;
             }
-            // A note over a pane counts too: a screenshot is
-            // taken after it has gone, not as it may or may not still show.
-            // (Only here: the latency trace must not wait for it.)
-            let busy = |r: &Rosier| r.busy_reason().or(r.panes.iter().any(|p| p.note.is_some()).then_some("note"));
             let Ok(reason) = view.read_with(cx, |r, _| busy(r)) else { return };
-            if last != Some(reason) {
+            if last.get() != Some(reason) {
                 let _ = std::fs::write(&path, reason.map_or("idle".to_string(), |r| format!("busy: {r}")));
-                last = Some(reason);
+                last.set(Some(reason));
             }
         }
     })
