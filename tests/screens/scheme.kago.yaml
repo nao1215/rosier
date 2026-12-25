@@ -1,6 +1,5 @@
-# The appearance button in the status bar goes from following the system
-# (a monitor) to light (a sun), to dark (a moon) and back; the library and
-# its dialogs follow it.
+# The appearance set on the General page of the settings: the system's, light
+# and dark. The library and its dialogs follow it at once.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
@@ -24,7 +23,7 @@ app:
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
     # The approved shots elsewhere pin rosier dark; this spec follows the
-    # system (no stated preference on the runners: dark) and the button.
+    # system (no stated preference on the runners: dark) and the settings.
     ROSIER_APPEARANCE: ''
   fixtures:
     # The session rosier starts from, next to its database.
@@ -46,11 +45,12 @@ scenarios:
       - move: [900, 12]
       - move: [700, 400]
       - wait: {delay: 300ms}
-      # Following the system, with the monitor on the button: dark on the
-      # Linux runners (no preference stated), light on the macOS and Windows
+      # Following the system: dark on the Linux runners (no preference stated), light on the macOS and Windows
       # runners.
       - shot: system
-      - click: [832, 773]
+      - click: [223, 766]
+      - click: [893, "${middle} + 270"]
+      - key: esc
       - move: [700, 400]
       - wait: {delay: 300ms}
       - shot: light
@@ -61,11 +61,15 @@ scenarios:
       - wait: {delay: 300ms}
       - shot: light-dialog
       - key: esc
-      - click: [832, 773]
+      - click: [223, 766]
+      - click: [950, "${middle} + 270"]
+      - key: esc
       - move: [700, 400]
       - wait: {delay: 300ms}
       - shot: dark
-      - click: [832, 773]
+      - click: [223, 766]
+      - click: [827, "${middle} + 270"]
+      - key: esc
       - move: [700, 400]
       - wait: {delay: 300ms}
       - shot: system-again
