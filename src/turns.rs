@@ -1,164 +1,186 @@
 //! Which of the library's tiles play or flip while all of them are to move.
 //!
-//! Only a few move at once, however many are on screen, and the others get
-//! their turn. Nothing here plays or draws.
+//! All of them do as long as there is room, and take turns past that. Nothing
+//! here plays or draws.
 
-use crate::media::Kind;
-
-/// How long a tile moves before another waiting gets its turn, in ticks of the
-/// clock (`Rosier::tick`, five a second).
+/// How long a tile moves before another waiting gets its turn, and how long it
+/// then waits itself, in ticks of the clock (`Rosier::tick`, five a second).
 pub const TURN: u32 = 30;
 
-/// How many tiles move at once.
+/// The pixels a video is taken to have until it plays.
+pub const PIXELS_UNKNOWN: u64 = 1920 * 1080;
+/// The room a solid archive takes among the books. It is unpacked again when
+/// it was closed meanwhile, and only a few archives stay open (`book`).
+pub const SOLID: u64 = 3;
+
+/// How much moves at once.
+///
+/// Decoding costs a video's pixels, and hardly depends on how many videos they
+/// are in. A screen of ordinary videos plays whole, and 4K ones take turns.
+/// Books cost next to nothing once they were read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Room {
-    pub tiles: usize,
-    /// How many of them are books.
-    pub books: usize,
+    /// The pixels in a frame of all videos together.
+    pub pixels: u64,
+    pub books: u64,
 }
 
 impl Room {
-    /// The room on a machine with `cores` threads. A careful guess until it is
-    /// measured.
-    pub fn on(cores: usize) -> Room {
-        let tiles = (cores / 4).clamp(1, 4);
-        Room { tiles, books: tiles.min(2) }
-    }
-
-    fn has(self, moving: impl Iterator<Item = Kind>) -> bool {
-        let (mut tiles, mut books) = (0, 0);
-        for kind in moving {
-            tiles += 1;
-            books += usize::from(kind == Kind::Book);
-        }
-        tiles <= self.tiles && books <= self.books
+    /// The room on a machine with `threads` threads.
+    pub fn on(threads: usize) -> Room {
+        Room { pixels: (threads as u64 * 2).clamp(8, 32) << 20, books: 12 }
     }
 }
 
-/// A tile that moves, and for how many ticks it has.
+/// A tile that moves.
 #[derive(Clone, Copy, Debug)]
 pub struct Moving {
     pub entry: usize,
-    pub kind: Kind,
+    /// The part of the room it takes.
+    pub takes: u64,
+    /// For how many ticks it has moved.
     pub ticks: u32,
 }
 
-/// The tile to stop and the one to start.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// A tile that could move.
+#[derive(Clone, Copy, Debug)]
+pub struct Waiting {
+    pub entry: usize,
+    pub takes: u64,
+    /// How many ticks ago its last turn ended. None when it had none yet.
+    pub since: Option<u32>,
+}
+
+/// The tiles to stop and the one to start.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Next {
-    pub stop: Option<usize>,
+    pub stop: Vec<usize>,
     pub start: Option<usize>,
 }
 
-/// What changes now, one tile at most.
+/// What changes now among the tiles that share `room`, the videos or the books.
+/// One starts at most.
 ///
-/// `tiles` are those on screen that can move, in the grid's order. `had` are
-/// those that had a turn, the longest ago first. `pointed` is the one under the
-/// pointer, which starts before the others and is not stopped for them.
-pub fn next(tiles: &[(usize, Kind)], moving: &[Moving], had: &[usize], pointed: Option<usize>, room: Room) -> Next {
+/// `waiting` is in the grid's order. `pointed` is the tile under the pointer,
+/// which starts before the others and is not stopped for them.
+pub fn next(waiting: &[Waiting], moving: &[Moving], pointed: Option<usize>, room: u64) -> Next {
+    let fits = |all: &[&Moving], more: u64| {
+        let count = all.len() + usize::from(more > 0);
+        count <= 1 || all.iter().map(|m| m.takes).sum::<u64>() + more <= room
+    };
+    // Which of `leaving` stop, the first of them first, for `more` to fit.
+    let making_room = |leaving: &[&Moving], more: u64| {
+        let stops = |n: usize| leaving[..n].iter().map(|m| m.entry).collect::<Vec<_>>();
+        (0..=leaving.len()).map(stops).find(|stop| {
+            let stay: Vec<&Moving> = moving.iter().filter(|m| !stop.contains(&m.entry)).collect();
+            fits(&stay, more)
+        })
+    };
     // The one that has moved longest goes first.
     let mut leaving: Vec<&Moving> = moving.iter().filter(|m| Some(m.entry) != pointed).collect();
     leaving.sort_by_key(|m| std::cmp::Reverse(m.ticks));
-    let kinds = |without: Option<usize>| moving.iter().filter(move |m| Some(m.entry) != without).map(|m| m.kind);
-    if !room.has(kinds(None)) {
-        // Less room than there was. A video stopped helps no books too many.
-        let books = kinds(None).filter(|&k| k == Kind::Book).count();
-        let stop = leaving.iter().find(|m| books <= room.books || m.kind == Kind::Book);
-        return Next { stop: stop.map(|m| m.entry), start: None };
+    // Past the room, as one turned out larger than it was taken to be.
+    match making_room(&leaving, 0) {
+        Some(stop) if stop.is_empty() => {}
+        stop => return Next { stop: stop.unwrap_or_default(), start: None },
     }
-    let mut waiting: Vec<(usize, Kind)> =
-        tiles.iter().copied().filter(|(i, _)| moving.iter().all(|m| m.entry != *i)).collect();
-    // Those that never had a turn come first. The sort keeps the grid's order.
-    waiting.sort_by_key(|(i, _)| (Some(*i) != pointed, had.iter().position(|h| h == i).map_or(0, |at| at + 1)));
-    let fits = |kind: Kind, without: Option<usize>| room.has(kinds(without).chain([kind]));
-    if let Some(&(i, kind)) = waiting.first().filter(|(i, _)| Some(*i) == pointed) {
-        if fits(kind, None) {
-            return Next { stop: None, start: Some(i) };
-        }
-        if let Some(m) = leaving.iter().find(|m| fits(kind, Some(m.entry))) {
-            return Next { stop: Some(m.entry), start: Some(i) };
-        }
+    // Those that had no turn come first, then the one that waited longest. No
+    // smaller one goes ahead of it, or a large one would wait for good.
+    let first = waiting.iter().find(|w| Some(w.entry) == pointed);
+    let first = first.or_else(|| waiting.iter().min_by_key(|w| w.since.map_or((0, 0), |since| (1, u32::MAX - since))));
+    let Some(w) = first else { return Next::default() };
+    if Some(w.entry) != pointed {
+        leaving.retain(|m| m.ticks >= TURN && w.since.is_none_or(|since| since >= TURN));
     }
-    if let Some(&(i, _)) = waiting.iter().find(|(_, kind)| fits(*kind, None)) {
-        return Next { stop: None, start: Some(i) };
+    match making_room(&leaving, w.takes) {
+        Some(stop) => Next { stop, start: Some(w.entry) },
+        None => Next::default(),
     }
-    for m in leaving.iter().filter(|m| m.ticks >= TURN) {
-        if let Some(&(i, _)) = waiting.iter().find(|(_, kind)| fits(*kind, Some(m.entry))) {
-            return Next { stop: Some(m.entry), start: Some(i) };
-        }
-    }
-    Next::default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ROOM: Room = Room { tiles: 3, books: 1 };
+    const HD: u64 = 1280 * 720;
+    const UHD: u64 = 3840 * 2160;
+    const ROOM: u64 = 16_000_000;
 
-    /// Goes on for `ticks` and returns which tiles moved, checking the room
-    /// each time.
-    fn run(tiles: &[(usize, Kind)], pointed: Option<usize>, ticks: u32) -> Vec<usize> {
-        let (mut moving, mut had) = (Vec::<Moving>::new(), Vec::new());
-        for _ in 0..ticks {
-            let n = next(tiles, &moving, &had, pointed, ROOM);
-            moving.retain(|m| Some(m.entry) != n.stop);
+    fn moving(of: &[(usize, u64, u32)]) -> Vec<Moving> {
+        of.iter().map(|&(entry, takes, ticks)| Moving { entry, takes, ticks }).collect()
+    }
+
+    fn new(of: &[(usize, u64)]) -> Vec<Waiting> {
+        of.iter().map(|&(entry, takes)| Waiting { entry, takes, since: None }).collect()
+    }
+
+    /// Goes on for `ticks` with tiles that take `sizes`. Returns how often each
+    /// started, checking the room each time.
+    fn run(sizes: &[u64], room: u64, ticks: u32) -> Vec<u32> {
+        let mut on = Vec::<Moving>::new();
+        let mut ended = vec![None; sizes.len()];
+        let mut starts = vec![0; sizes.len()];
+        for now in 0..ticks {
+            let waiting: Vec<_> = (0..sizes.len())
+                .filter(|i| on.iter().all(|m| m.entry != *i))
+                .map(|i| Waiting { entry: i, takes: sizes[i], since: ended[i].map(|at: u32| now - at) })
+                .collect();
+            let n = next(&waiting, &on, None, room);
+            on.retain(|m| !n.stop.contains(&m.entry));
+            n.stop.iter().for_each(|&i| ended[i] = Some(now));
             if let Some(i) = n.start {
-                let kind = tiles.iter().find(|t| t.0 == i).unwrap().1;
-                moving.push(Moving { entry: i, kind, ticks: 0 });
-                had.retain(|&h| h != i);
-                had.push(i);
+                on.push(Moving { entry: i, takes: sizes[i], ticks: 0 });
+                starts[i] += 1;
             }
-            assert!(ROOM.has(moving.iter().map(|m| m.kind)), "{moving:?}");
-            moving.iter_mut().for_each(|m| m.ticks += 1);
+            assert!(on.len() == 1 || on.iter().map(|m| m.takes).sum::<u64>() <= room, "{on:?}");
+            on.iter_mut().for_each(|m| m.ticks += 1);
         }
-        had
+        starts
     }
 
     #[test]
-    fn every_tile_gets_its_turn_and_no_more_move_than_there_is_room_for() {
-        // Books first, then videos: neither waits for good for the other.
-        let tiles: Vec<_> = (0..12).map(|i| (i, if i < 6 { Kind::Book } else { Kind::Video })).collect();
-        let mut had = run(&tiles, None, TURN * 12);
-        had.sort_unstable();
-        assert_eq!(had, (0..12).collect::<Vec<_>>());
+    fn small_videos_all_play_on() {
+        assert_eq!(run(&[HD; 17], ROOM, TURN * 20), [1; 17]);
     }
 
     #[test]
-    fn nothing_changes_while_all_of_them_move() {
-        let tiles = [(4, Kind::Video), (5, Kind::Video), (6, Kind::Book)];
-        let moving = tiles.map(|(entry, kind)| Moving { entry, kind, ticks: TURN * 9 });
-        assert_eq!(next(&tiles, &moving, &[4, 5, 6], None, ROOM), Next::default());
+    fn large_videos_among_small_ones_take_turns() {
+        let starts = run(&[HD, UHD, HD, UHD, HD, UHD, HD, HD], ROOM, TURN * 20);
+        assert!(starts.iter().all(|&n| n >= 2), "none waits for good: {starts:?}");
+        assert!(starts.iter().all(|&n| n <= 10), "none starts over all the time: {starts:?}");
     }
 
     #[test]
-    fn the_tile_under_the_pointer_comes_first_and_stays() {
-        let tiles: Vec<_> = (0..8).map(|i| (i, Kind::Video)).collect();
-        let moving = [(0, 5), (1, 9), (2, 1)].map(|(entry, ticks)| Moving { entry, kind: Kind::Video, ticks });
-        let n = next(&tiles, &moving, &[0, 1, 2], Some(7), ROOM);
-        assert_eq!(n, Next { stop: Some(1), start: Some(7) }, "for the one that moved longest");
-        let moving = [(7, 900), (0, 5), (2, 1)].map(|(entry, ticks)| Moving { entry, kind: Kind::Video, ticks });
-        assert_eq!(next(&tiles, &moving, &[0, 2, 7], Some(7), ROOM), Next::default());
+    fn a_video_past_all_the_room_plays_alone() {
+        assert_eq!(run(&[UHD * 4], ROOM, TURN * 3), [1]);
+        assert!(run(&[UHD * 4, HD, HD], ROOM, TURN * 12).iter().all(|&n| n >= 2));
     }
 
     #[test]
-    fn a_book_makes_way_for_the_book_under_the_pointer() {
-        let tiles = [(0, Kind::Video), (1, Kind::Book), (2, Kind::Book)];
-        let moving =
-            [(0, 9, Kind::Video), (1, 3, Kind::Book)].map(|(entry, ticks, kind)| Moving { entry, kind, ticks });
-        assert_eq!(next(&tiles, &moving, &[0, 1], Some(2), ROOM), Next { stop: Some(1), start: Some(2) });
+    fn one_too_many_is_not_a_reason_to_start_all_over() {
+        // Each time one waits its turn out, not every one in a row.
+        let starts: u32 = run(&[1; 13], 12, TURN * 10).iter().sum();
+        assert!((13 + 7..=13 + 10).contains(&starts), "{starts}");
     }
 
     #[test]
-    fn tiles_stop_when_there_is_less_room() {
-        let moving = [(0, 1), (1, 2), (2, 3)].map(|(entry, ticks)| Moving { entry, kind: Kind::Video, ticks });
-        let room = Room { tiles: 2, books: 1 };
-        assert_eq!(next(&[], &moving, &[], None, room), Next { stop: Some(2), start: None });
+    fn the_longest_playing_stop_when_a_video_turns_out_large() {
+        let on = moving(&[(0, HD, 9), (1, UHD, 1), (2, UHD, 8), (3, HD, 2)]);
+        assert_eq!(next(&[], &on, None, ROOM), Next { stop: vec![0, 2], start: None });
+        assert_eq!(next(&[], &on, Some(0), ROOM), Next { stop: vec![2], start: None }, "not the pointer's");
     }
 
     #[test]
-    fn a_small_machine_moves_one() {
-        assert_eq!(Room::on(2), Room { tiles: 1, books: 1 });
-        assert_eq!(Room::on(64), Room::on(16), "more cores do not mean more for good");
+    fn the_tile_under_the_pointer_comes_at_once_and_stays() {
+        let on = moving(&[(0, HD, 5), (1, UHD, 2), (2, HD, 9), (3, HD, 1)]);
+        let n = next(&new(&[(6, HD), (7, UHD)]), &on, Some(7), ROOM);
+        assert_eq!(n, Next { stop: vec![2, 0, 1], start: Some(7) });
+        let on = moving(&[(7, UHD, 900), (0, HD, 5)]);
+        assert_eq!(next(&new(&[(1, UHD)]), &on, Some(7), ROOM), Next::default());
+    }
+
+    #[test]
+    fn more_threads_give_more_room_within_bounds() {
+        assert_eq!([2, 8, 64].map(|n| Room::on(n).pixels >> 20), [8, 16, 32]);
     }
 }

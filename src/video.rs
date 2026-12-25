@@ -79,17 +79,35 @@ impl Video {
         speed: f64,
         start: f64,
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
-        let (volume, speed, start_at) = (format!("{volume:.0}"), format!("{speed}"), format!("{start:.1}"));
+        let (volume, speed) = (format!("{volume:.0}"), format!("{speed}"));
         let volume_max = format!("{:.0}", crate::prefs::MAX_VOLUME);
-        let mut opts = vec![
-            ("hwdec", crate::mpv::HWDEC_COPY),
+        let sound = [
             ("mute", if muted { "yes" } else { "no" }),
-            ("loop-file", if looping { "inf" } else { "no" }),
-            ("keep-open", "no"),
             // Above 100 boosts; mpv stops at 130 unless told otherwise.
             ("volume-max", volume_max.as_str()),
             ("volume", volume.as_str()),
             ("speed", speed.as_str()),
+        ];
+        Self::open(path, looping, start, &sound)
+    }
+
+    /// Plays a video over and over without its sound track. A muted one still
+    /// opens the sound card and shows in the system's mixer.
+    pub fn start_silent(path: &Path, start: f64) -> Result<(Self, async_channel::Receiver<Msg>)> {
+        Self::open(path, true, start, &[("audio", "no")])
+    }
+
+    fn open(
+        path: &Path,
+        looping: bool,
+        start: f64,
+        sound: &[(&str, &str)],
+    ) -> Result<(Self, async_channel::Receiver<Msg>)> {
+        let start_at = format!("{start:.1}");
+        let mut opts = vec![
+            ("hwdec", crate::mpv::HWDEC_COPY),
+            ("loop-file", if looping { "inf" } else { "no" }),
+            ("keep-open", "no"),
             // mpv guesses the display's timing, wrongly with nothing on
             // screen of its own, and then drops 10-20% of 4K60 frames as
             // late. Every frame is drawn instead.
@@ -101,6 +119,7 @@ impl Video {
             // are turned after rendering instead (see Player::rotation).
             ("video-rotate", "no"),
         ];
+        opts.extend(sound);
         // Only a resume point is passed: with "start=0" mpv seeks before the
         // first frame, needlessly, and an MPEG-TS file with a single keyframe
         // (it has no index to seek by) found nothing to show after it.
