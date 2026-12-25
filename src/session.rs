@@ -55,7 +55,7 @@ pub struct PaneState {
 }
 
 /// The lines of the session file that the settings window sets.
-const SETTINGS_KEYS: [&str; 10] = [
+const SETTINGS_KEYS: [&str; 11] = [
     "scheme",
     "fade",
     "crop-margins",
@@ -64,6 +64,7 @@ const SETTINGS_KEYS: [&str; 10] = [
     "wheel",
     "video-tiles",
     "book-tiles",
+    "search-prompts",
     "book-direction",
     "book-view",
 ];
@@ -176,6 +177,9 @@ impl Session {
         if s.book_tiles != usual.book_tiles {
             put("book-tiles", s.book_tiles.key());
         }
+        if s.search_prompts {
+            put("search-prompts", "1");
+        }
         if !s.first_book.rtl {
             put("book-direction", "ltr");
         }
@@ -276,6 +280,7 @@ impl Session {
                 ("book-tiles", v) => {
                     s.settings.book_tiles = TileMotion::from_key(v).unwrap_or(s.settings.book_tiles);
                 }
+                ("search-prompts", v) => s.settings.search_prompts = v == "1",
                 ("book-direction", v) => s.settings.first_book.rtl = v != "ltr",
                 ("book-view", v) => {
                     s.settings.first_book.view = FirstView::from_key(v).unwrap_or(s.settings.first_book.view);
@@ -458,6 +463,7 @@ mod tests {
                 wheel_zooms: true,
                 video_tiles: TileMotion::Never,
                 book_tiles: TileMotion::All,
+                search_prompts: true,
                 first_book: FirstBook { rtl: false, view: FirstView::Vertical },
             },
             split: 2,
@@ -492,7 +498,7 @@ mod tests {
     #[test]
     fn settings_missing_or_broken_are_the_usual() {
         assert_eq!(Session::parse("fade 0\nsplit 2\n", base()).settings, Settings::default());
-        let text = "start\nstart somewhere\nwheel 3\nvideo-tiles maybe\nbook-tiles 7\n\
+        let text = "start\nstart somewhere\nwheel 3\nvideo-tiles maybe\nbook-tiles 7\nsearch-prompts yes\n\
                     book-direction up\nbook-view four\n";
         assert_eq!(Session::parse(text, base()).settings, Settings::default());
         assert!(!base().to_text().contains("start"), "the usual is not written");
@@ -507,6 +513,7 @@ mod tests {
             wheel_zooms: true,
             video_tiles: TileMotion::Never,
             book_tiles: TileMotion::All,
+            search_prompts: true,
             first_book: FirstBook { rtl: false, view: FirstView::Single },
         };
         let now = Session {

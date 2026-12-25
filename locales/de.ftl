@@ -97,6 +97,7 @@ note-syncsettings = Einstellungen abgeglichen
 note-syncsettings-off = Abgleich beendet
 
 status-thumbs = Vorschaubilder werden erstellt ({ $n })
+status-prompts = Prompts werden gelesen (noch { $n })
 status-private = Privater Modus
 status-scanning = Ordner werden geprüft…
 status-rescan = Neu eingelesen: { $added } neu, { $gone } entfernt
@@ -267,6 +268,8 @@ settings-wheel-step = Zurück oder weiter
 settings-wheel-zoom = Zoomen
 settings-video-tiles = Vorschaubilder von Videos
 settings-book-tiles = Vorschaubilder von Comics & Büchern
+settings-search = Suche
+settings-search-prompts = Prompts von KI-Bildern durchsuchen
 settings-move-never = Nicht bewegen
 settings-move-pointed = Unter dem Zeiger
 settings-move-all = Alle bewegen

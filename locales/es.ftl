@@ -97,6 +97,7 @@ note-syncsettings = Ajustes sincronizados
 note-syncsettings-off = Ajustes sin sincronizar
 
 status-thumbs = Creando miniaturas ({ $n })
+status-prompts = Leyendo prompts (quedan { $n })
 status-private = Modo privado
 status-scanning = Revisando carpetas…
 status-rescan = Reescaneado: { $added } nuevos, { $gone } eliminados
@@ -267,6 +268,8 @@ settings-wheel-step = Anterior o siguiente
 settings-wheel-zoom = Zoom
 settings-video-tiles = Miniaturas de vídeos
 settings-book-tiles = Miniaturas de cómics y libros
+settings-search = Búsqueda
+settings-search-prompts = Buscar en los prompts de imágenes de IA
 settings-move-never = No mover
 settings-move-pointed = Bajo el puntero
 settings-move-all = Mover todas

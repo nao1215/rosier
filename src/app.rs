@@ -316,6 +316,11 @@ pub struct Rosier {
     pub(crate) side_cursor_moved: bool,
     /// Dates taken are being read in the background.
     reading_taken: bool,
+    /// How many pictures are still to be looked in for a prompt, while they are
+    /// read in the background.
+    pub(crate) reading_prompts: Option<usize>,
+    /// The prompts kept in the database were read, or are being.
+    prompts_loaded: bool,
     /// Slideshow pictures cross-fade into the next one (a toggle in the
     /// controls).
     pub(crate) fade: bool,
@@ -660,6 +665,8 @@ impl Rosier {
             private: false,
             public_scope: None,
             reading_taken: false,
+            reading_prompts: None,
+            prompts_loaded: false,
             picking_for: None,
             thumbs: ThumbCache::new(),
             page_thumbs: Default::default(),
@@ -996,6 +1003,7 @@ impl Rosier {
             (self.indexing, "indexing"),
             (self.probing, "video lengths"),
             (self.reading_taken, "dates taken"),
+            (self.reading_prompts.is_some(), "prompts"),
             (self.reading_shapes, "picture sizes"),
             (self.counting_pages, "book pages"),
             (self.colors_busy(), "folder colors"),

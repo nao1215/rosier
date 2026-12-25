@@ -1224,6 +1224,9 @@ impl Rosier {
         if self.indexing && self.loaded {
             meta.push(t("status.scanning").into());
         }
+        if let Some(n) = self.reading_prompts.filter(|&n| n > 0) {
+            meta.push(tf("status.prompts", &[("n", crate::i18n::thousands(n))]));
+        }
         if self.thumbs.pending > 0 {
             meta.push(tf("status.thumbs", &[("n", self.thumbs.pending.to_string())]));
         }
