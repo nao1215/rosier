@@ -9,6 +9,7 @@ use gpui::{AnyElement, Context, Div, ScrollHandle, SharedString, Stateful, Windo
 mod about;
 mod moving;
 mod pages;
+mod password;
 mod support;
 
 use crate::app::{Rosier, Screen};
@@ -88,12 +89,13 @@ pub(crate) struct SettingsWindow {
     pub(crate) licenses: Option<about::LicenseList>,
     /// The privacy policy is open from the About page.
     pub(crate) policy: bool,
+    pub(crate) lock: password::LockPage,
 }
 
 /// What of the settings a click can take from under the pointer or bring
 /// there.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct Shown(Page, bool, bool, Option<bool>);
+pub(crate) struct Shown(Page, bool, bool, Option<bool>, bool);
 
 impl SettingsWindow {
     fn new() -> Self {
@@ -105,11 +107,18 @@ impl SettingsWindow {
             moving: None,
             licenses: None,
             policy: false,
+            lock: Default::default(),
         }
     }
 
     pub(crate) fn shown(&self) -> Shown {
-        Shown(self.page, self.languages, self.policy, self.licenses.as_ref().map(|l| l.text.is_some()))
+        Shown(
+            self.page,
+            self.languages,
+            self.policy,
+            self.licenses.as_ref().map(|l| l.text.is_some()),
+            self.lock.dialog.is_some(),
+        )
     }
 
     /// Whether something the page shows is still being read, for the screenshot
@@ -123,7 +132,8 @@ impl SettingsWindow {
 impl Rosier {
     /// Opens the settings, from the library or the player.
     pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
-        if self.settings_window.is_some() || self.confirm_remove.is_some() || self.screen == Screen::Onboarding {
+        let covered = self.settings_window.is_some() || self.confirm_remove.is_some() || self.locked.is_some();
+        if covered || self.screen == Screen::Onboarding {
             return;
         }
         self.close_menus();
@@ -135,12 +145,14 @@ impl Rosier {
 
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.leave_support(cx);
+        self.leave_lock_page(cx);
         self.settings_window = None;
         cx.notify();
     }
 
     pub(crate) fn show_settings_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.leave_support(cx);
+        self.leave_lock_page(cx);
         let Some(window) = &mut self.settings_window else { return };
         window.page = page;
         window.languages = false;
@@ -148,8 +160,10 @@ impl Rosier {
         window.policy = false;
         window.moving = (page == Page::Library).then(|| moving::Moving::start(cx));
         window.scroll.set_offset(gpui::Point::default());
-        if page == Page::Support {
-            self.load_support(cx);
+        match page {
+            Page::Support => self.load_support(cx),
+            Page::Privacy => self.load_lock_preview(cx),
+            _ => {}
         }
         cx.notify();
     }
@@ -157,7 +171,9 @@ impl Rosier {
     /// Goes one step back, which closes the settings from any of their pages.
     pub(crate) fn settings_back(&mut self, cx: &mut Context<Self>) {
         let Some(window) = &mut self.settings_window else { return };
-        if window.languages {
+        if window.lock.dialog.is_some() {
+            self.close_password_dialog(cx);
+        } else if window.languages {
             window.languages = false;
         } else if window.policy {
             self.show_settings_page(Page::About, cx);
@@ -195,6 +211,7 @@ impl Rosier {
         match key {
             "escape" if ev.is_held => return,
             "escape" => self.settings_back(cx),
+            _ if settings.lock.dialog.is_some() => return,
             "up" | "down" if settings.licenses.is_none() && !settings.policy => {
                 if !settings.languages {
                     let at = Page::ALL.iter().position(|p| *p == settings.page).unwrap_or(0);
@@ -288,7 +305,8 @@ impl Rosier {
                         .flex_row()
                         .child(glass_sheen(theme::R_PANEL))
                         .child(nav)
-                        .child(div().relative().flex_1().min_w_0().h_full().child(content)),
+                        .child(div().relative().flex_1().min_w_0().h_full().child(content))
+                        .children(self.render_password_dialog(window, cx)),
                 )
                 .into_any_element(),
         )

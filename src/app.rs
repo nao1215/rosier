@@ -566,6 +566,13 @@ pub struct Rosier {
     pub(crate) query: crate::query::Query,
 
     pub(crate) focus: FocusHandle,
+
+    /// The lock screen, while it is over everything.
+    pub(crate) locked: Option<crate::ui_lock::Locked>,
+    /// A box that had the keys is gone, so they go back to the window.
+    pub(crate) keys_back: bool,
+    /// What it asks for, if there is one.
+    pub(crate) password: Option<crate::lock::Password>,
 }
 
 impl Rosier {
@@ -773,6 +780,9 @@ impl Rosier {
             search,
             query: crate::query::Query::default(),
             focus,
+            locked: None,
+            keys_back: false,
+            password: None,
         };
         if let Some(s) = Session::load(&session::file(&this.db_path), this.session()) {
             this.saved_session = s.to_text();
@@ -795,6 +805,10 @@ impl Rosier {
         if let Some(f) = file {
             this.restore = None;
             this.open_when_found = Some((f, 0));
+        }
+        this.password = crate::lock::read(&this.db_path);
+        if this.password.is_some() {
+            this.start_locked(cx);
         }
         this.load_library(folders, cx);
         this.show_early(cx);
@@ -1351,7 +1365,8 @@ impl Rosier {
         pane.unshuffled = None;
         pane.listed = from_grid;
         pane.jump(pos);
-        pane.paused = false;
+        // One opened from outside at a start that is locked waits.
+        pane.paused = self.locked.is_some();
         self.picking_for = None;
         // With picture in picture open, the main window stays on the library
         // so the user can keep sending files to the PiP panes.
@@ -1699,7 +1714,7 @@ impl Rosier {
     fn resume_videos(&self) {
         for p in &self.panes {
             if let Some(v) = &p.video {
-                v.set_paused(p.paused);
+                v.set_paused(p.paused || self.locked.is_some());
             }
         }
     }
@@ -1707,7 +1722,7 @@ impl Rosier {
     /// Opens picture in picture (the split view in a small, chrome-less window
     /// kept above others), or closes it.
     pub(crate) fn toggle_pip(&mut self, cx: &mut Context<Self>) {
-        if self.pip_opening {
+        if self.pip_opening || self.locked.is_some() {
             return;
         }
         // Opening or closing a window from inside this update would make the
@@ -1731,7 +1746,12 @@ impl Rosier {
                 let opened = opening.await;
                 me.update(cx, |this, cx| {
                     this.pip_opening = false;
-                    if let Some(handle) = opened {
+                    if let Some(handle) = opened.filter(|_| this.locked.is_some()) {
+                        // Locked while it opened.
+                        cx.defer(move |app| {
+                            let _ = handle.update(app, |_, window, _| window.remove_window());
+                        });
+                    } else if let Some(handle) = opened {
                         this.count_slides_anew();
                         this.pip = Some(handle);
                         // Panes restored from the session and not shown yet
@@ -1827,7 +1847,7 @@ impl Rosier {
 
     /// Starts the slideshow count anew as the panes are about to show again.
     /// The time they were out of sight in the library does not count.
-    fn count_slides_anew(&mut self) {
+    pub(crate) fn count_slides_anew(&mut self) {
         if self.screen != Screen::Split && self.pip.is_none() {
             for p in &mut self.panes {
                 p.shown_at = std::time::Instant::now();
@@ -1851,10 +1871,10 @@ impl Rosier {
     /// Tells the system what the window is called, for the task bar and for the
     /// title bar some desktops draw.
     ///
-    /// It is the file shown, but in private mode only rosier.
+    /// It is the file shown, but in private mode and locked only rosier.
     fn name_window(&mut self, window: &mut Window) {
         let app = i18n::t("app.title");
-        let name = match self.title().filter(|_| !self.private) {
+        let name = match self.title().filter(|_| !self.private && self.locked.is_none()) {
             Some((name, Some(place))) => format!("{name} — {place} — {app}"),
             Some((name, None)) => format!("{name} — {app}"),
             None => app.to_string(),
@@ -1890,6 +1910,14 @@ impl Render for Rosier {
             self.close_loupe(cx);
         }
         self.window_was_active = window.is_window_active();
+        if std::mem::take(&mut self.keys_back) {
+            window.focus(&self.focus, cx);
+        }
+        if self.locked.is_some() {
+            self.stop_unwanted_tiles(cx);
+            self.name_window(window);
+            return self.render_locked(window, cx);
+        }
         self.stop_unwanted_tiles(cx);
         // The search box is drawn on the library only: a picture opened
         // while it had the keys (a drop, a click) would get none of them,
@@ -1984,5 +2012,6 @@ impl Render for Rosier {
                     .children(confirm),
             )
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
+            .into_any_element()
     }
 }

@@ -427,6 +427,24 @@ pub fn titlebar(
     search: Option<AnyElement>,
     on_help: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
+    titlebar_with(window, over_backdrop, title, search, Some(Box::new(on_help)))
+}
+
+/// The title bar with rosier's name and the window's own buttons, for the lock
+/// screen.
+pub fn titlebar_alone(window: &Window) -> AnyElement {
+    titlebar_with(window, false, None, None, None)
+}
+
+type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App)>;
+
+fn titlebar_with(
+    window: &Window,
+    over_backdrop: bool,
+    title: Option<(String, Option<String>)>,
+    search: Option<AnyElement>,
+    on_help: Option<OnClick>,
+) -> AnyElement {
     use gpui::WindowControlArea as Area;
     let maximized = window.is_maximized();
     let mac = cfg!(target_os = "macos");
@@ -490,9 +508,9 @@ pub fn titlebar(
                 .flex_row()
                 .justify_end()
                 .gap_1()
-                .child(
-                    control("tb-help", Icon::Help, None).tooltip(tip(crate::i18n::t("help.title"))).on_click(on_help),
-                )
+                .children(on_help.map(|on_help| {
+                    control("tb-help", Icon::Help, None).tooltip(tip(crate::i18n::t("help.title"))).on_click(on_help)
+                }))
                 .when(!mac, |d| {
                     d.child(
                         control("tb-min", Icon::Minus, Some(Area::Min))

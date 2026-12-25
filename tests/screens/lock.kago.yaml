@@ -1,0 +1,117 @@
+# The lock. Its settings on the Privacy page, the dialog that sets the password,
+# and the lock screen without one and with one, over a picture and plain.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: lock
+app:
+  # Each scenario indexes the sample library into its own database first,
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    # The controls stay 6 s after the pointer moves (2.5 s in use), so
+    # a shot of them is not lost to a slow runner; see controls_idle.
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+    # The picture picked for the lock screen (the system's dialog cannot be
+    # driven here).
+    - path: data/lock.jpg
+      from: library/pic_00.jpg
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: lock
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: q
+      - shot: locked
+      - key: space
+      - shot: hint
+      - key: q
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: cmdorctrl-comma
+      - key: down
+      - key: down
+      - key: down
+      - key: down
+      - move: [700, 772]
+      - shot: settings
+      # The switch of the password opens the dialog that sets it.
+      - click: [961, "${middle} + 432"]
+      - move: [700, 772]
+      - shot: set-empty
+      - key: f
+      - key: o
+      - key: x
+      - shot: set-short
+      - key: '4'
+      - key: '3'
+      - key: '2'
+      - key: '1'
+      - key: enter
+      - key: f
+      - key: o
+      - key: x
+      - key: '4'
+      - key: '3'
+      - key: '2'
+      - key: '1'
+      - click: [772, "${middle} + 454"]
+      - move: [700, 772]
+      - shot: set-ready
+      - key: enter
+      - shot: on
+      - key: esc
+      - key: q
+      - key: space
+      - shot: ask
+      - key: n
+      - key: o
+      - key: p
+      - key: e
+      - key: enter
+      - wait: {delay: 600ms}
+      - shot: wrong
+      - key: f
+      - key: o
+      - key: x
+      - key: '4'
+      - key: '3'
+      - key: '2'
+      - key: '1'
+      - key: enter
+      - wait: {delay: 600ms}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The plain screen.
+      - key: cmdorctrl-comma
+      - key: down
+      - key: down
+      - key: down
+      - key: down
+      - click: [602, "${middle} + 268"]
+      - key: esc
+      - key: q
+      - move: [700, 772]
+      - shot: plain
