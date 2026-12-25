@@ -310,9 +310,14 @@ impl Render for PipView {
     }
 }
 
-/// Opens the PiP window showing `rosier`'s split view.
-pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Task<Option<WindowHandle<PipView>>> {
-    let bounds = Bounds::centered(None, size(px(512.0), px(288.0)), cx);
+/// Opens the PiP window showing `rosier`'s split view, at `at` if it comes back
+/// after the lock. It leaves the keys to the main window then.
+pub fn open(
+    rosier: Entity<Rosier>,
+    at: Option<Bounds<gpui::Pixels>>,
+    cx: &mut App,
+) -> Task<Option<WindowHandle<PipView>>> {
+    let bounds = at.unwrap_or_else(|| Bounds::centered(None, size(px(512.0), px(288.0)), cx));
     let opening = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -328,6 +333,7 @@ pub fn open(rosier: Entity<Rosier>, cx: &mut App) -> Task<Option<WindowHandle<Pi
             window_decorations: Some(WindowDecorations::Client),
             app_id: Some("rosier".into()),
             window_min_size: Some(size(px(192.0), px(108.0))),
+            focus: at.is_none(),
             ..Default::default()
         },
         |window, cx| {

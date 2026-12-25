@@ -78,8 +78,12 @@ pub struct Settings {
     pub search_prompts: bool,
     /// The library's thumbnails are blurred until the file is opened.
     pub blur_thumbs: bool,
-    /// What the lock screen shows without a picture of the user's.
+    /// How much, from 0 to the last of `BLURS`.
+    pub blur_level: usize,
+    /// Which of rosier's pictures the lock screen shows.
     pub background: Background,
+    /// It shows the user's own picture instead.
+    pub own_background: bool,
     pub first_book: FirstBook,
 }
 
@@ -92,9 +96,22 @@ impl Default for Settings {
             book_tiles: TileMotion::Pointed,
             search_prompts: false,
             blur_thumbs: false,
+            blur_level: BLURS.len() / 2,
             background: Background::Paper,
+            own_background: false,
             first_book: FirstBook::default(),
         }
+    }
+}
+
+/// How many pixels the longer side of a blurred thumbnail keeps, from the
+/// lightest blur to the strongest.
+pub const BLURS: [u32; 5] = [176, 110, 72, 44, 24];
+
+impl Settings {
+    /// What of `BLURS` the thumbnails are blurred to, or None as they are.
+    pub fn blur(&self) -> Option<u32> {
+        self.blur_thumbs.then(|| BLURS[self.blur_level.min(BLURS.len() - 1)])
     }
 }
 

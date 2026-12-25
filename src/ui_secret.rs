@@ -7,14 +7,25 @@
 //! Editing is at the end alone, as nobody sees the middle.
 
 use gpui::{
-    ClickEvent, Context, EventEmitter, FocusHandle, KeyDownEvent, MouseButton, SharedString, Window, div, prelude::*,
-    px,
+    AnimationExt as _, ClickEvent, Context, EventEmitter, FocusHandle, KeyDownEvent, MouseButton, SharedString, Window,
+    div, prelude::*, px,
 };
 
 use crate::assets::Icon;
 use crate::lock;
 use crate::theme;
 use crate::ui::{DrawnAs as _, icon, identified, round_button};
+
+/// How long the box shakes, how far, and how many times to and fro.
+const SHAKE: std::time::Duration = std::time::Duration::from_millis(400);
+const SHAKE_PX: f32 = 8.0;
+const SHAKES: f32 = 3.0;
+
+/// How far to the right the box is, `t` (0 to 1) of the way through a shake. It
+/// starts and ends in its place.
+fn shaken(t: f32) -> f32 {
+    (t * SHAKES * std::f32::consts::TAU).sin() * SHAKE_PX * (1.0 - t)
+}
 
 pub(crate) enum SecretEvent {
     Changed,
@@ -32,8 +43,10 @@ pub(crate) struct SecretInput {
     shown: bool,
     /// All of it is selected, so that typing replaces it.
     all: bool,
-    /// The edge says that what is in it was not taken.
-    pub(crate) wrong: bool,
+    /// The edge says that what was in it was not taken.
+    wrong: bool,
+    /// How often that was. Each time has the box shake.
+    pub(crate) refused: usize,
     /// Takes the keys the next time it is drawn.
     pub(crate) wants_keys: bool,
     /// The id of an arrow at its end that does what Enter does.
@@ -51,6 +64,7 @@ impl SecretInput {
             shown: false,
             all: false,
             wrong: false,
+            refused: 0,
             wants_keys: false,
             go: None,
         }
@@ -67,6 +81,13 @@ impl SecretInput {
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
         self.text.clear();
         self.all = false;
+        cx.notify();
+    }
+
+    /// Says that what was given is not taken, with a red edge and a shake.
+    pub(crate) fn refuse(&mut self, cx: &mut Context<Self>) {
+        self.wrong = true;
+        self.refused += 1;
         cx.notify();
     }
 
@@ -150,7 +171,7 @@ impl Render for SecretInput {
             div().drawn_as(move || format!("{name}-cursor")).flex_none().w(px(1.5)).h(px(18.0)).bg(theme::accent())
         });
         let eye = SharedString::from(format!("{}-eye", self.id));
-        identified(self.id)
+        let field = identified(self.id)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .on_mouse_down(
@@ -212,13 +233,29 @@ impl Render for SecretInput {
                     .hover(|s| s.bg(theme::raised_hover()))
                     .child(icon(Icon::Chevron, 16.0, theme::accent()))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SecretEvent::Enter)))
-            }))
+            }));
+        if self.refused == 0 {
+            return field.into_any_element();
+        }
+        // Another name for each time, so that it starts anew.
+        let shake = SharedString::from(format!("{name}-shake-{}", self.refused));
+        field
+            .relative()
+            .with_animation(shake, gpui::Animation::new(SHAKE), |d, t| d.left(px(shaken(t))))
+            .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use gpui::Modifiers;
+
+    #[test]
+    fn a_shake_goes_both_ways_and_ends_where_it_began() {
+        let all: Vec<f32> = (0..=100).map(|k| super::shaken(k as f32 / 100.0)).collect();
+        assert!(all[0].abs() < 0.01 && all[100].abs() < 0.01);
+        assert!(all.iter().any(|x| *x > 5.0) && all.iter().any(|x| *x < -5.0));
+    }
 
     #[test]
     fn a_password_can_have_what_needs_altgr_or_option() {

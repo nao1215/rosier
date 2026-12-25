@@ -35,6 +35,9 @@ pub(crate) struct Locked {
     /// Takes the line or the box away after a time. Another in its place, or
     /// the end of the lock, stops it.
     timer: Option<gpui::Task<()>>,
+    /// Picture in picture was open, at this place if it is known, and opens
+    /// again with the window.
+    pub(crate) pip: Option<Option<gpui::Bounds<gpui::Pixels>>>,
 }
 
 pub(crate) struct Ask {
@@ -53,9 +56,16 @@ impl Locked {
     }
 }
 
+/// Whether `key` is Q alone. Shift and Caps Lock make no difference, as the key
+/// is written with the large letter.
+pub(crate) fn is_lock_key(key: &gpui::Keystroke) -> bool {
+    let mods = &key.modifiers;
+    key.key.eq_ignore_ascii_case("q") && !(mods.control || mods.alt || mods.platform || mods.function)
+}
+
 impl Rosier {
     /// Locks the window (Q), from the library, the player or picture in
-    /// picture.
+    /// picture. What is open stays as it is behind the picture.
     pub(crate) fn lock(&mut self, cx: &mut Context<Self>) {
         // The first screen has nothing to hide, unless picture in picture is
         // open over it.
@@ -73,18 +83,27 @@ impl Rosier {
                 v.set_paused(true);
             }
         }
-        if let Some(pip) = self.pip.take() {
-            cx.defer(move |app| {
-                let _ = pip.update(app, |_, window, _| window.remove_window());
-            });
-        }
         self.close_menus();
         self.close_loupe(cx);
-        self.close_settings(cx);
-        self.show_help = false;
-        self.confirm_remove = None;
+        // What was typed in it is not kept.
+        self.close_password_dialog(cx);
         self.hover_tile(None, (0, 0), cx);
         self.start_locked(cx);
+        if let Some(pip) = self.pip.take() {
+            let me = cx.entity();
+            cx.defer(move |app| {
+                let at = pip.update(app, |_, window, _| {
+                    let at = window.bounds();
+                    window.remove_window();
+                    at
+                });
+                me.update(app, |this, _| {
+                    if let Some(locked) = &mut this.locked {
+                        locked.pip = Some(at.ok());
+                    }
+                });
+            });
+        }
     }
 
     /// Puts the lock screen up. At a start with a password it is there before
@@ -92,9 +111,43 @@ impl Rosier {
     pub(crate) fn start_locked(&mut self, cx: &mut Context<Self>) {
         // Read here and now, about 0.03 s: the picture comes with the lock and
         // not after a dark moment that tells there is one.
-        let picture = lock::screen(&self.db_path, self.settings.background).and_then(to_render_image);
-        self.locked = Some(Locked { picture, ask: None, hint: false, timer: None });
+        let picture = self.lock_picture();
+        self.locked = Some(Locked { picture, ask: None, hint: false, timer: None, pip: None });
         self.keys_back = true;
+        self.check_lock_picture(cx);
+        cx.notify();
+    }
+
+    fn lock_picture(&self) -> Option<Arc<RenderImage>> {
+        let s = &self.settings;
+        lock::screen(&self.db_path, s.own_background, s.background).and_then(to_render_image)
+    }
+
+    /// Takes the user's picture away once the file it was made from is deleted.
+    pub(crate) fn check_lock_picture(&mut self, cx: &mut Context<Self>) {
+        let (pick, db_path) = (self.lock_pick, self.db_path.clone());
+        cx.spawn(async move |this, cx| {
+            let gone = cx.background_executor().spawn(async move { lock::origin_gone(&db_path) }).await;
+            let _ = this.update(cx, |this, cx| {
+                // Unless another was picked meanwhile.
+                if gone && this.lock_pick == pick {
+                    this.remove_lock_picture(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Takes the user's picture away. One of rosier's is there again.
+    pub(crate) fn remove_lock_picture(&mut self, cx: &mut Context<Self>) {
+        lock::forget_picture(&self.db_path);
+        let shown = std::mem::take(&mut self.settings.own_background);
+        self.forget_own_preview(cx);
+        if shown && self.locked.is_some() {
+            let picture = self.lock_picture();
+            let before = self.locked.as_mut().and_then(|l| std::mem::replace(&mut l.picture, picture));
+            drop_images(before.into_iter().collect(), cx);
+        }
         cx.notify();
     }
 
@@ -103,6 +156,9 @@ impl Rosier {
         drop_images(locked.picture.into_iter().collect(), cx);
         self.count_slides_anew();
         self.keys_back = true;
+        if let Some(at) = locked.pip {
+            self.open_pip(at, cx);
+        }
         cx.notify();
     }
 
@@ -111,10 +167,12 @@ impl Rosier {
         if ev.is_held {
             return;
         }
-        match ev.keystroke.key.as_str() {
-            "f11" => window.toggle_fullscreen(),
-            "q" if self.password.is_none() && !ev.keystroke.modifiers.modified() => self.unlock(cx),
-            _ => self.locked_pressed(cx),
+        if ev.keystroke.key == "f11" {
+            window.toggle_fullscreen();
+        } else if self.password.is_none() && is_lock_key(&ev.keystroke) {
+            self.unlock(cx);
+        } else {
+            self.locked_pressed(cx);
         }
     }
 
@@ -174,8 +232,12 @@ impl Rosier {
     pub(crate) fn try_password(&mut self, cx: &mut Context<Self>) {
         let Some(ask) = self.locked.as_mut().and_then(|l| l.ask.as_mut()) else { return };
         let given = ask.input.read(cx).text().to_owned();
-        if ask.checking || given.is_empty() {
+        if ask.checking {
             return;
+        }
+        if given.is_empty() {
+            ask.input.update(cx, |input, cx| input.refuse(cx));
+            return self.locked_until(ASK, cx);
         }
         ask.checking = true;
         self.check_password(given, cx, |this, right, cx| {
@@ -187,7 +249,7 @@ impl Rosier {
                 ask.wrong = right == Some(false);
                 ask.input.update(cx, |input, cx| {
                     input.clear(cx);
-                    input.wrong = true;
+                    input.refuse(cx);
                 });
             }
             this.locked_until(ASK, cx);

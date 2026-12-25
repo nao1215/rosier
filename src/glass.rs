@@ -138,13 +138,24 @@ fn bilinear(src: &Bgra, (w, h): (u32, u32)) -> Bgra {
 /// Blurs a tiny version of `b` and expands it to `size`, for the library
 /// backdrop. Run it on the background executor, before the upload.
 pub fn ambient(b: &Bgra, size: (u32, u32)) -> Bgra {
-    let small = crate::resize::fit(b.clone(), 24).unwrap_or_else(|_| b.clone());
-    let mut px = small.pixels;
+    blurred(b, 24, size)
+}
+
+/// `b` at `size` with no more detail than its longer side has at `side`
+/// pixels, blurred.
+pub fn blurred(b: &Bgra, side: u32, size: (u32, u32)) -> Bgra {
+    let small = crate::resize::fit(b.clone(), side).unwrap_or_else(|_| b.clone());
+    bilinear(&softened(small), size)
+}
+
+/// `small` blurred as it is, for the GPU to enlarge. That is how the thumbnails
+/// that move are blurred.
+pub fn softened(mut small: Bgra) -> Bgra {
     for _ in 0..3 {
-        blur_axis(&mut px, small.width, small.height, true);
-        blur_axis(&mut px, small.width, small.height, false);
+        blur_axis(&mut small.pixels, small.width, small.height, true);
+        blur_axis(&mut small.pixels, small.width, small.height, false);
     }
-    bilinear(&Bgra { width: small.width, height: small.height, pixels: px }, size)
+    small
 }
 
 fn blur_axis(px: &mut [u8], w: u32, h: u32, horizontal: bool) {

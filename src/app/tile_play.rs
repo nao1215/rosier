@@ -44,10 +44,25 @@ pub(crate) struct TilePlay {
     since: u32,
     /// The size it is drawn for, in physical pixels.
     px: (u32, u32),
+    /// What its pictures are blurred to, as the thumbnails are.
+    blur: Option<u32>,
     pub video: Option<Video>,
     pub frame: Option<Arc<RenderImage>>,
     /// The pages decoded so far, by their place among those it flips through.
     pages: Vec<Option<Bgra>>,
+}
+
+impl TilePlay {
+    /// The size its pictures are made at. Blurred ones are small, and the GPU
+    /// enlarges them.
+    fn made_at(&self) -> (u32, u32) {
+        let (w, h) = self.px;
+        let (w, h) = match self.blur {
+            Some(side) => crate::pixels::fit_size(w, h, side),
+            None => (w, h),
+        };
+        (w.max(2), h.max(2))
+    }
 }
 
 /// The tiles that move without the pointer, and what decides on the next.
@@ -143,10 +158,11 @@ pub(crate) fn flip_pages(n: usize) -> Vec<usize> {
     (0..TILE_FLIP_PAGES).map(|k| k * (n - 1) / (TILE_FLIP_PAGES - 1)).collect()
 }
 
-/// The page `page` of a book, whole in a tile `w`x`h`.
-fn tile_page(page: &crate::media::Entry, w: u32, h: u32) -> Option<Bgra> {
+/// The page `page` of a book, whole in a tile `w`x`h`, blurred if `soft`.
+fn tile_page(page: &crate::media::Entry, (w, h): (u32, u32), soft: bool) -> Option<Bgra> {
     let d = thumb::decode_first_for_tile(page, w.max(h)).ok()?;
-    thumb::on_tile(&d.image, w, h).ok()
+    let page = thumb::on_tile(&d.image, w, h).ok()?;
+    Some(if soft { crate::glass::softened(page) } else { page })
 }
 
 /// How long each page of a flipping book tile shows. It is `TILE_FLIP_PAGE`, or
@@ -174,10 +190,6 @@ impl Rosier {
     }
 
     fn tile_motion(&self, kind: Kind) -> TileMotion {
-        // A blurred tile that moved would show what it hides.
-        if self.settings.blur_thumbs {
-            return TileMotion::Never;
-        }
         match kind {
             Kind::Video => self.settings.video_tiles,
             Kind::Book => self.settings.book_tiles,
@@ -187,7 +199,9 @@ impl Rosier {
 
     /// The picture tile `i` shows now while it plays or flips.
     pub(crate) fn tile_frame(&self, i: usize) -> Option<&Arc<RenderImage>> {
-        self.tile_plays().find(|p| p.entry == i)?.frame.as_ref()
+        // One started before the thumbnails were blurred shows what they hide.
+        let blur = self.settings.blur();
+        self.tile_plays().find(|p| p.entry == i && p.blur == blur)?.frame.as_ref()
     }
 
     fn tile_plays(&self) -> impl Iterator<Item = &TilePlay> {
@@ -360,7 +374,8 @@ impl Rosier {
     }
 
     /// Has the next tile play or flip in the library where all of them are to.
-    /// The clock calls it, and starts one of a kind at a time.
+    /// The clock calls it. All there is room for start together, as one after
+    /// the other looked slow.
     pub(super) fn turn_tiles(&mut self, cx: &mut Context<Self>) {
         self.stop_unwanted_tiles(cx);
         // Rows still to be built have other files in their tiles.
@@ -376,21 +391,23 @@ impl Rosier {
         }
         // One drawn at another size by now starts again.
         self.keep_tiles(
-            |this, p| p.px == this.tile_size_of(p.entry).1 && !this.moving_tiles.still.contains(&p.entry),
+            |this, p| {
+                let as_drawn = p.px == this.tile_size_of(p.entry).1 && p.blur == this.settings.blur();
+                as_drawn && !this.moving_tiles.still.contains(&p.entry)
+            },
             cx,
         );
 
         let shown = self.tiles_on_screen(0.5);
         self.moving_tiles.ended.retain(|i, _| shown.contains(i));
         for kind in [Kind::Video, Kind::Book] {
-            if self.moves_by_itself(kind) {
-                self.turn_tiles_of(kind, &shown, cx);
-            }
+            while self.moves_by_itself(kind) && self.turn_tiles_of(kind, &shown, cx) {}
         }
     }
 
-    /// `turn_tiles` for those of `kind` among the tiles `shown`.
-    fn turn_tiles_of(&mut self, kind: Kind, shown: &[usize], cx: &mut Context<Self>) {
+    /// Starts one of `kind` among the tiles `shown`, and stops those in its way.
+    /// Returns whether one started.
+    fn turn_tiles_of(&mut self, kind: Kind, shown: &[usize], cx: &mut Context<Self>) -> bool {
         let tiles = &self.moving_tiles;
         let (now, pointed) = (self.ticks, tiles.pointed);
         let of_kind = |i: usize| self.lib.entries.get(i).is_some_and(|e| e.kind == kind);
@@ -425,12 +442,13 @@ impl Rosier {
             self.moving_tiles.plays.push(play);
             self.start_play(id, cx);
         }
+        next.start.is_some()
     }
 
     fn new_play(&mut self, entry: usize, px: (u32, u32)) -> TilePlay {
         self.moving_tiles.ids += 1;
         let (id, since) = (self.moving_tiles.ids, self.ticks);
-        TilePlay { entry, id, since, px, video: None, frame: None, pages: Vec::new() }
+        TilePlay { entry, id, since, px, blur: self.settings.blur(), video: None, frame: None, pages: Vec::new() }
     }
 
     fn start_play(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -479,18 +497,22 @@ impl Rosier {
     }
 
     fn start_tile_play(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some((i, side)) = self.play_of(id).map(|p| (p.entry, p.px.1.max(2))) else { return };
+        let Some((i, side, soft)) = self.play_of(id).map(|p| (p.entry, p.made_at().1, p.blur.is_some())) else {
+            return;
+        };
         let path = self.lib.entries[i].path.clone();
         // From where the tile's still was taken, so the picture moves on.
         let start = self.lib.duration(i).map_or(0.0, |d| d * 0.1);
         cx.spawn(async move |this, cx| {
             // libmpv takes a while to start, which held up the window.
-            let started = cx.background_executor().spawn(async move { Video::start_silent(&path, start) }).await;
+            let started = cx
+                .background_executor()
+                .spawn(async move { Video::start_silent(&path, start, (side, side), soft) })
+                .await;
             let Ok((video, rx)) = started else {
                 let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));
                 return;
             };
-            video.set_target(side, side);
             video.want_glass(false);
             let kept = this.update(cx, |this, _| {
                 let still = this.moving_tiles.paused && this.moving_tiles.plays.iter().any(|p| p.id == id);
@@ -526,9 +548,8 @@ impl Rosier {
     /// whole in the tile, until it stops. The pages are read once and kept
     /// while it flips.
     fn start_tile_flip(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some((i, px)) = self.play_of(id).map(|p| (p.entry, p.px)) else { return };
+        let Some((i, size, soft)) = self.play_of(id).map(|p| (p.entry, p.made_at(), p.blur.is_some())) else { return };
         let book = self.lib.entries[i].clone();
-        let (w, h) = (px.0.max(2), px.1.max(2));
         // The book under the pointer waits for no other.
         let alone = self.tile_play.as_ref().is_some_and(|p| p.id == id);
         let reads = (!alone).then(|| self.moving_tiles.reads.clone());
@@ -596,7 +617,7 @@ impl Rosier {
                 let made = cx
                     .background_executor()
                     .spawn(async move {
-                        crate::book::hold(&path, || pages.iter().map(|p| tile_page(p, w, h)).collect::<Vec<_>>())
+                        crate::book::hold(&path, || pages.iter().map(|p| tile_page(p, size, soft)).collect::<Vec<_>>())
                     })
                     .await;
                 drop(reading);
@@ -637,7 +658,7 @@ impl Rosier {
                             return;
                         }
                         let page = crate::book::page_entry(&book, &names[picks[k]]);
-                        let made = cx.background_executor().spawn(async move { tile_page(&page, w, h) }).await;
+                        let made = cx.background_executor().spawn(async move { tile_page(&page, size, soft) }).await;
                         drop(reading);
                         let Some(made) = made else {
                             unreadable[k] = true;

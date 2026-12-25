@@ -376,13 +376,79 @@ fn a_solid_book_takes_more_of_the_room(cx: &mut TestAppContext) {
         r.rescan(cx);
     });
     let solid = h.wait_for(|r| r.lib.find(&src.join("0solid.cb7"))).unwrap();
-    ticks_until(&mut h, "it flips", |r| r.tile_frame(solid).is_some());
-    ticks(&mut h, 3);
-    assert_eq!(h.read(moving).len(), 2, "with one other beside it");
+    // All four start, taken for ordinary ones. It has its turn once it is known
+    // what it takes.
+    ticks_until(&mut h, "it flips", |r| r.tile_frame(solid).is_some() && moving(r).len() == 2);
     let mut shown = HashSet::new();
     for _ in 0..TURN - 8 {
         ticks(&mut h, 1);
         shown.extend(h.read(|r| r.tile_frame(solid).map(|f| middle(f))));
     }
     assert!(shown.len() >= 3, "page after page: {shown:?}");
+}
+
+/// How much neighboring pixels of `image` differ at most, in its lines.
+fn sharpest(image: &gpui::RenderImage) -> u8 {
+    let (w, px) = (i32::from(image.size(0).width) as usize, image.as_bytes(0).unwrap());
+    let lines = px.chunks(w * 4);
+    lines.flat_map(|l| l.windows(5).step_by(4).map(|p| p[0].abs_diff(p[4]))).max().unwrap()
+}
+
+/// With the thumbnails blurred the tiles still move, blurred too. A video needs
+/// no large picture for that.
+#[gpui::test]
+fn blurred_tiles_move_and_stay_blurred(cx: &mut TestAppContext) {
+    let Some(mut h) = videos_that_move(cx, "tiles-blurred", &CLIPS, 3 * PIXELS_UNKNOWN) else { return };
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let bars = || {
+        let mut png = std::io::Cursor::new(Vec::new());
+        let page = image::RgbImage::from_fn(240, 360, |x, _| image::Rgb([if x / 8 % 2 == 0 { 0 } else { 255 }; 3]));
+        page.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    };
+    comic(&src.join("bars.cbz"), (0..3).map(|_| bars()));
+    h.update(|r, cx| {
+        r.moving_tiles.room.books = 3;
+        r.settings.book_tiles = TileMotion::All;
+        r.rescan(cx);
+    });
+    let frames = |r: &Rosier| r.moving_tiles.plays.iter().filter(|p| p.frame.is_some()).count();
+    ticks_until(&mut h, "all four move", |r| frames(r) == 4);
+    let book = h.read(|r| r.lib.entries.iter().position(|e| e.kind == crate::media::Kind::Book)).unwrap();
+    let sharp = h.read(|r| sharpest(r.tile_frame(book).unwrap()));
+    assert!(sharp > 200, "{sharp}");
+    h.update(|r, cx| {
+        r.settings.blur_thumbs = true;
+        // None of the sharp ones shows from here on.
+        assert!((0..r.lib.entries.len()).all(|i| r.tile_frame(i).is_none()));
+        cx.notify();
+    });
+    let shown = |r: &Rosier| (0..r.lib.entries.len()).filter_map(|i| r.tile_frame(i).cloned()).collect::<Vec<_>>();
+    ticks_until(&mut h, "all four move again", |r| shown(r).len() == 4);
+    let side = h.read(|r| r.settings.blur()).unwrap() as i32;
+    for image in h.read(shown) {
+        let size = image.size(0);
+        assert!(i32::from(size.width).max(size.height.into()) <= side, "{size:?}");
+    }
+    let blurred = h.read(|r| sharpest(r.tile_frame(book).unwrap()));
+    assert!(blurred < sharp / 4, "{blurred} against {sharp}");
+}
+
+/// All there is room for start with the same tick.
+#[gpui::test]
+fn the_tiles_start_together(cx: &mut TestAppContext) {
+    let mut h = books_that_move(cx, "tiles-together", 6);
+    h.update(|r, _| r.moving_tiles.room.books = 6);
+    let mut before = 0;
+    ticks_until(&mut h, "they start", |r| !moving(r).is_empty() || r.thumbs.pending > 0);
+    for _ in 0..100 {
+        let now = h.read(|r| moving(r).len());
+        assert!(now == 0 || now == 6, "{now} after {before}");
+        before = now;
+        if now == 6 {
+            return;
+        }
+        ticks(&mut h, 1);
+    }
+    panic!("they never start");
 }

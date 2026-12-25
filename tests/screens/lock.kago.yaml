@@ -26,7 +26,7 @@ app:
   fixtures:
     # The session rosier starts from, next to its database.
     - path: data/session
-      content: ''
+      content: "own-background 1\n"
     # The picture picked for the lock screen (the system's dialog cannot be
     # driven here).
     - path: data/lockscreen.jpg

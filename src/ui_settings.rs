@@ -17,6 +17,7 @@ use crate::assets::Icon;
 use crate::i18n::t;
 use crate::theme;
 use crate::ui::{DrawnAs as _, glass, glass_sheen, icon, identified, modal_backdrop, round_button, segment, segmented};
+use crate::ui_scrollbar::Bar;
 
 #[cfg(test)]
 pub(crate) use password::Change;
@@ -166,7 +167,10 @@ impl Rosier {
         window.scroll.set_offset(gpui::Point::default());
         match page {
             Page::Support => self.load_support(cx),
-            Page::Privacy => self.load_lock_previews(cx),
+            Page::Privacy => {
+                self.load_lock_previews(cx);
+                self.check_lock_picture(cx);
+            }
             _ => {}
         }
         cx.notify();
@@ -259,7 +263,7 @@ impl Rosier {
                     .flex()
                     .flex_col()
                     .child(self.settings_header(page.name().into(), None, cx))
-                    .child(self.settings_scroll().px(px(PAD)).pb(px(PAD)).child(body))
+                    .child(self.settings_scrolled(body, cx))
                     .into_any_element()
             }
         };
@@ -365,6 +369,21 @@ impl Rosier {
             Some(window) => area.track_scroll(&window.scroll),
             None => area,
         }
+    }
+
+    /// `body` with room around it, and a scrollbar once it is too tall.
+    fn settings_scrolled(&self, body: Div, cx: &mut Context<Self>) -> Div {
+        let area = self.settings_scroll().px(px(PAD)).pb(px(PAD)).child(body);
+        let bar = self.settings_window.as_ref().map(|window| {
+            let (at, to) = (window.scroll.clone(), window.scroll.clone());
+            let measure = move || {
+                let seen = f32::from(at.bounds().size.height);
+                (seen, seen + f32::from(at.max_offset().y), -f32::from(at.offset().y))
+            };
+            let scroll_to = move |top: f32| to.set_offset(gpui::point(px(0.0), px(-top)));
+            self.scrollbar_for(Bar::Settings, measure, cx, scroll_to).top_0().bottom(px(8.0)).right(px(5.0))
+        });
+        div().relative().flex_1().min_h_0().flex().flex_col().child(area).children(bar)
     }
 
     /// The choices of one setting side by side, `now` marked.

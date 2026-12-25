@@ -7,9 +7,10 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
 use crate::media::Kind;
-use crate::prefs::{FirstBook, FirstView, TileMotion};
+use crate::prefs::{BLURS, FirstBook, FirstView, TileMotion};
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
+use crate::ui_controls::SliderStyle;
 use crate::ui_menus::menu_row;
 
 /// A quiet button in a row.
@@ -226,12 +227,24 @@ impl Rosier {
         div().child(group(vec![drawn_row("settings-row-prompts", Icon::PromptSearch, name, prompts)]))
     }
 
+    /// How much the thumbnails are blurred, from the lightest on the left.
+    fn blur_slider(&self, cx: &mut Context<Self>) -> Div {
+        let last = (BLURS.len() - 1) as f64;
+        let level = self.settings.blur_level as f64 / last;
+        let set = move |this: &mut Self, f: f64| this.settings.blur_level = (f * last).round() as usize;
+        let slider = self.slider("blur-level".into(), level, SliderStyle::on_chrome(), None, cx, set);
+        div().drawn_as(|| "settings-blur-level".into()).w(px(110.0)).child(slider)
+    }
+
     pub(super) fn privacy_page(&self, cx: &mut Context<Self>) -> Div {
         let private = self.switch("settings-private", self.private, cx, Self::toggle_private);
         let blur = self.switch("settings-blur", self.settings.blur_thumbs, cx, |this, cx| {
             this.settings.blur_thumbs ^= true;
             this.hover_tile(None, (0, 0), cx);
         });
+        // Beside its switch, so that the rows below stay where they are.
+        let level = self.settings.blur_thumbs.then(|| self.blur_slider(cx));
+        let blur = div().flex().flex_none().flex_row().items_center().gap(px(14.0)).children(level).child(blur);
         let about = tf("settings.private-about", &[("ctrl", shortcut_key())]);
         div()
             .child(self.lock_settings(cx))
