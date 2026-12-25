@@ -754,10 +754,7 @@ pub fn set_prompt_if_unchanged(conn: &Connection, read: &Entry, text: &str) -> R
 
 /// Drops every prompt kept, once prompts are no longer searched.
 pub fn forget_prompts(conn: &Connection) -> Result<()> {
-    // Asked first, as deleting waits for whoever writes to the database.
-    if conn.query_row("SELECT EXISTS (SELECT 1 FROM prompt)", [], |r| r.get(0))? {
-        conn.execute("DELETE FROM prompt", [])?;
-    }
+    conn.execute("DELETE FROM prompt", [])?;
     Ok(())
 }
 
