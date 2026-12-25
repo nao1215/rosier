@@ -199,6 +199,8 @@ pub(crate) enum Mark {
     Recent(PathBuf, Option<i64>),
     /// The folders added in private mode, forgotten as rosier quits.
     ForgetPrivate(Vec<PathBuf>),
+    /// Every prompt kept for the search.
+    ForgetPrompts,
 }
 
 pub struct Rosier {
@@ -328,11 +330,16 @@ pub struct Rosier {
     pub(crate) side_cursor_moved: bool,
     /// Dates taken are being read in the background.
     reading_taken: bool,
-    /// How many pictures are still to be looked in for a prompt, while they are
-    /// read in the background.
+    /// How many pictures are still to be looked in for a prompt, while prompts
+    /// are read or deleted in the background, one of these at a time.
     pub(crate) reading_prompts: Option<usize>,
     /// The prompts kept in the database were read, or are being.
     prompts_loaded: bool,
+    /// The prompts kept in the database are to be deleted.
+    prompts_to_forget: bool,
+    /// Goes up each time the search in prompts is turned off, so that a read
+    /// under way then gives nothing.
+    prompts_turn: u32,
     /// Slideshow pictures cross-fade into the next one (a toggle in the
     /// controls).
     pub(crate) fade: bool,
@@ -679,6 +686,10 @@ impl Rosier {
             reading_taken: false,
             reading_prompts: None,
             prompts_loaded: false,
+            // Unless the setting is on (see `read_prompts`). A start with it off
+            // finishes a deletion that the last one did not get to.
+            prompts_to_forget: true,
+            prompts_turn: 0,
             picking_for: None,
             thumbs: ThumbCache::new(),
             page_thumbs: Default::default(),
