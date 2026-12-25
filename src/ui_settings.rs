@@ -94,6 +94,8 @@ pub(crate) struct SettingsWindow {
     /// The privacy policy is open from the About page.
     pub(crate) policy: bool,
     pub(crate) lock: password::LockPage,
+    /// The picture the magnifier's size is shown on.
+    sample: Option<std::sync::Arc<gpui::RenderImage>>,
 }
 
 /// What of the settings a click can take from under the pointer or bring
@@ -105,6 +107,8 @@ impl SettingsWindow {
     fn new() -> Self {
         Self {
             page: Page::General,
+            sample: crate::lock::builtin_small(crate::prefs::Background::Mist)
+                .and_then(crate::render_images::to_render_image),
             scroll: ScrollHandle::new(),
             languages: false,
             support: support::Support::new(),
@@ -151,7 +155,10 @@ impl Rosier {
         self.leave_support(cx);
         self.leave_lock_page(cx);
         // The search box of the licenses may have had the keys.
-        self.keys_back |= self.settings_window.take().is_some();
+        if let Some(window) = self.settings_window.take() {
+            self.keys_back = true;
+            crate::render_images::drop_images(window.sample.into_iter().collect(), cx);
+        }
         cx.notify();
     }
 

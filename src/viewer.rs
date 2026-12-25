@@ -761,8 +761,9 @@ impl Rosier {
         crate::thumb::forget(&entry);
         // A quarter turn swaps its sides in the justified grid.
         self.rows_dirty = true;
-        let gone = self.thumbs.remap(|k| (k != i).then_some(k));
-        drop_images(gone, cx);
+        for cache in [&mut self.thumbs, &mut self.strip_thumbs] {
+            drop_images(cache.remap(|k| (k != i).then_some(k)), cx);
+        }
         // What every pane decoded ahead (another may hold it), and every
         // pane showing it.
         for j in 0..self.panes.len() {

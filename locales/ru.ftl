@@ -268,6 +268,7 @@ settings-wheel-alone = Колесо
 settings-wheel-ctrl = { $ctrl } + колесо
 settings-wheel-step = Листать
 settings-wheel-zoom = Масштаб
+settings-magnifier = Лупа
 settings-video-tiles = Миниатюры видео
 settings-book-tiles = Миниатюры комиксов и книг
 settings-search = Поиск

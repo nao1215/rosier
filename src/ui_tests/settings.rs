@@ -586,7 +586,13 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
         for (at, names) in [
             (
                 Page::General,
-                &["settings-language", "settings-scheme-2", "settings-start-1", "settings-ctrl-wheel-1"][..],
+                &[
+                    "settings-language",
+                    "settings-scheme-2",
+                    "settings-start-1",
+                    "settings-ctrl-wheel-1",
+                    "settings-magnifier",
+                ][..],
             ),
             (Page::Books, &["settings-direction-1", "settings-first-view-2", "settings-crop", "settings-split"]),
             (
@@ -599,8 +605,8 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
             (Page::About, &["about-source", "about-licenses"]),
         ] {
             click(&mut h, &format!("settings-{at:?}"));
-            if at == Page::Privacy {
-                // Its last row can be under what fits, so the page scrolls.
+            if matches!(at, Page::Privacy | Page::General) {
+                // The last row can be under what fits, so the page scrolls.
                 h.keys("end");
             }
             for name in names.iter().chain(&["settings-close"]) {
@@ -609,4 +615,22 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
         }
     }
     crate::i18n::set(0);
+}
+
+/// The slider makes the magnifier larger, the drawing beside it too, and it
+/// lasts.
+#[gpui::test]
+fn the_size_of_the_magnifier_is_set(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("ctrl-,");
+    let drawn = || f32::from(drawn_bounds("magnifier-drawing").unwrap().size.width);
+    let usual = drawn();
+    let bar = drawn_bounds("settings-magnifier").unwrap();
+    h.cx.simulate_click(gpui::point(bar.right() - px(0.5), bar.center().y), Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| (r.settings.magnifier, r.settings.magnifier_scale())), (100, 2.0));
+    assert!((drawn() - usual * 2.0).abs() < 1.5, "{} from {usual}", drawn());
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert_eq!(h.read(|r| r.settings.magnifier), 100);
 }

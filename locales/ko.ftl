@@ -264,6 +264,7 @@ settings-wheel-alone = 휠
 settings-wheel-ctrl = { $ctrl } + 휠
 settings-wheel-step = 이전・다음
 settings-wheel-zoom = 확대/축소
+settings-magnifier = 돋보기
 settings-video-tiles = 동영상 썸네일
 settings-book-tiles = 만화・책 썸네일
 settings-search = 검색

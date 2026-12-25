@@ -6,6 +6,7 @@ use std::time::Instant;
 use gpui::{AnyElement, Context, HoverListenerMode, MouseMoveEvent, div, img, prelude::*, px};
 
 use crate::app::Rosier;
+use crate::render_images::drop_images;
 use crate::theme;
 use crate::ui::DrawnAs as _;
 use crate::ui_controls::PILL_H;
@@ -302,8 +303,14 @@ impl Rosier {
             // way). Without it, every thumbnail slid past stayed "on screen"
             // for good.
             self.thumbs.begin_frame();
+            let side = self.thumbs.side();
+            // A file is open by now, and the next is picked here. Blurred they
+            // would be of no use.
+            let cache = if self.settings.blur_thumbs { &mut self.strip_thumbs } else { &mut self.thumbs };
+            drop_images(cache.set_side(side), cx);
+            cache.begin_frame();
             for k in first..=last {
-                self.thumbs.saw(self.panes[ix].items[reel.flip(k)]);
+                cache.saw(self.panes[ix].items[reel.flip(k)]);
             }
             self.flush_wanted();
         }
@@ -387,7 +394,8 @@ impl Rosier {
                 // By file, as on the grid's tiles: a rescan can land between
                 // the drawing and the click.
                 let file: std::rc::Rc<std::path::Path> = self.lib.entries[i].path.as_path().into();
-                let thumb = self.thumbs.get(i).map(|image| {
+                let cache = if self.settings.blur_thumbs { &self.strip_thumbs } else { &self.thumbs };
+                let thumb = cache.get(i).map(|image| {
                     let sz = image.size(0);
                     let (iw, ih) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
                     let fill = side + 4.0;

@@ -477,6 +477,13 @@ fn titlebar_with(
         .on_mouse_down(MouseButton::Right, |ev, window, _| window.show_window_menu(ev.position))
         .window_control_area(Area::Drag)
         .child(div().w(px(SIDE_W)))
+        // As wide as the search box on the other side, so the name stays in
+        // the middle of the window. It is the first to go in a narrow one.
+        .children(search.is_some().then(|| {
+            let mut room = div().w(px(crate::ui_browse::SEARCH_W)).min_w_0();
+            room.style().flex_shrink = Some(1000.0);
+            room
+        }))
         .child(
             // The name gives way first in a narrow window, so it never runs
             // under the search box.
@@ -494,7 +501,7 @@ fn titlebar_with(
                     Some((name, place)) => d.child(div().min_w_0().truncate().child(name)).children(
                         place.map(|place| div().flex_none().whitespace_nowrap().child(format!("  —  {place}"))),
                     ),
-                    None => d.child(div().truncate().child(crate::i18n::t("app.title"))),
+                    None => d.child(div().drawn_as(|| "tb-name".into()).truncate().child(crate::i18n::t("app.title"))),
                 }),
         )
         // The library's search box, left of the buttons. It gives up width

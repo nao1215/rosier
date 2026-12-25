@@ -84,6 +84,8 @@ pub struct Settings {
     pub background: Background,
     /// It shows the user's own picture instead.
     pub own_background: bool,
+    /// How large the magnifier is, from 0 to 100.
+    pub magnifier: u8,
     pub first_book: FirstBook,
 }
 
@@ -99,6 +101,7 @@ impl Default for Settings {
             blur_strength: 50,
             background: Background::Paper,
             own_background: false,
+            magnifier: 50,
             first_book: FirstBook::default(),
         }
     }
@@ -109,6 +112,11 @@ impl Default for Settings {
 const BLURS: [f32; 2] = [176.0, 24.0];
 
 impl Settings {
+    /// How many times as large as usual the magnifier is, half to twice.
+    pub fn magnifier_scale(&self) -> f32 {
+        2f32.powf(f32::from(self.magnifier.min(100)) / 50.0 - 1.0)
+    }
+
     /// How many pixels the thumbnails are blurred to, or None as they are.
     ///
     /// Each step of the strength takes the same part of them away, which looks

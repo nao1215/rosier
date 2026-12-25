@@ -267,6 +267,7 @@ settings-wheel-alone = Roda
 settings-wheel-ctrl = { $ctrl } + roda
 settings-wheel-step = Anterior ou próximo
 settings-wheel-zoom = Zoom
+settings-magnifier = Lupa
 settings-video-tiles = Miniaturas de vídeos
 settings-book-tiles = Miniaturas de HQs e livros
 settings-search = Busca

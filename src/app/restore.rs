@@ -72,6 +72,7 @@ impl Rosier {
         self.private = !self.private;
         // What is looked at in private mode leaves no thumbnail on disk.
         self.thumbs.keep = !self.private;
+        self.strip_thumbs.keep = !self.private;
         let text = i18n::t(if self.private { "note.private_on" } else { "note.private_off" }).to_string();
         match self.screen {
             Screen::Split => self.note_key(self.focused, text, cx),

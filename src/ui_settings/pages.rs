@@ -1,6 +1,6 @@
 //! The pages of the settings that set something.
 
-use gpui::{Context, Div, Stateful, div, prelude::*, px};
+use gpui::{Context, Div, Stateful, div, img, prelude::*, px};
 
 use super::{drawing, drawn_row, group, heading, moving, row};
 use crate::app::Rosier;
@@ -76,6 +76,54 @@ impl Rosier {
                 row("settings-row-wheel", t("settings.wheel-alone"), None, wheel),
                 row("settings-row-ctrl-wheel", ctrl, None, with_ctrl),
             ]))
+            .child(heading(t("settings.magnifier")))
+            .child(group(vec![self.magnifier_row(cx)]))
+    }
+
+    /// The size of the magnifier, with a picture and how much of it that covers.
+    fn magnifier_row(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        const WINDOW: (f32, f32) = (112.0, 70.0);
+        let wide = WINDOW.0 * crate::viewer::loupe::SHARE * self.settings.magnifier_scale();
+        let tall = wide * crate::viewer::loupe::TALL;
+        let sample = self.settings_window.as_ref().and_then(|w| w.sample.clone());
+        // `k` times as large, its middle in the middle of a box of this size.
+        let picture = |k: f32, (w, h): (f32, f32)| {
+            sample.clone().map(|image| {
+                let (iw, ih) = (WINDOW.0 * k, WINDOW.1 * k);
+                img(image)
+                    .absolute()
+                    .rounded(px(5.0))
+                    .w(px(iw))
+                    .h(px(ih))
+                    .left(px((w - iw) / 2.0))
+                    .top(px((h - ih) / 2.0))
+            })
+        };
+        let glass = div()
+            .drawn_as(|| "magnifier-drawing".into())
+            .absolute()
+            .left(px((WINDOW.0 - wide) / 2.0))
+            .top(px((WINDOW.1 - tall) / 2.0))
+            .w(px(wide))
+            .h(px(tall))
+            .overflow_hidden()
+            .children(picture(2.0, (wide, tall)))
+            .child(div().absolute().top_0().left_0().size_full().border_1().border_color(gpui::white()));
+        let window = div()
+            .relative()
+            .flex_none()
+            .w(px(WINDOW.0))
+            .h(px(WINDOW.1))
+            .rounded(px(5.0))
+            .overflow_hidden()
+            .children(picture(1.0, WINDOW))
+            .child(glass);
+        let at = f64::from(self.settings.magnifier) / 100.0;
+        let set = |this: &mut Self, f: f64| this.settings.magnifier = (f * 100.0).round() as u8;
+        let slider = self.slider("magnifier-size".into(), at, SliderStyle::on_chrome(), None, cx, set);
+        let slider = div().drawn_as(|| "settings-magnifier".into()).w(px(130.0)).child(slider);
+        let control = div().flex().flex_none().flex_row().items_center().gap(px(16.0)).child(window).child(slider);
+        row("settings-row-magnifier", t("tool.sort.size"), None, control)
     }
 
     /// The language in use, and the list of them under it while it is open.
