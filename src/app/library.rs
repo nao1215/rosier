@@ -128,6 +128,7 @@ impl Rosier {
                 let index = Index::build(&sources, items);
                 let watch = db::watch(&conn)?;
                 let heat = db::heat(&conn)?;
+                let loops = db::loops(&conn)?;
                 let ratings = db::ratings(&conn)?;
                 let taken = db::taken(&conn)?;
                 let shapes = db::shapes(&conn)?;
@@ -144,6 +145,7 @@ impl Rosier {
                     hidden: db::hidden_items(&conn)?,
                     watch,
                     heat,
+                    loops,
                     ratings,
                     taken,
                     shapes,

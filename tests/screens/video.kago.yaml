@@ -84,7 +84,8 @@ scenarios:
       - key: esc
   # The A-B button right of the length puts a loop over the whole video,
   # with A and B marks on the seek bar; dragged in, they set where the loop
-  # starts and ends, shown pink on the bar. Pressed again, the loop goes.
+  # starts and ends, shown pink on the bar. Pressed again, the loop is off and
+  # its marks stay.
   - name: ab-loop
     steps:
       - click: [900, 12]
@@ -106,3 +107,11 @@ scenarios:
       - move: [640, 400]
       - wait: {delay: 600ms}
       - shot: ab-off
+      # Another file, then this one again: its marks are there, off.
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [645, 405]
+      - wait: {delay: 600ms}
+      - shot: ab-again

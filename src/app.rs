@@ -186,6 +186,8 @@ pub(crate) enum Mark {
     Watch(i64, db::Watch),
     /// Which parts of a video were watched, and for how long.
     Heat(i64, Vec<f32>),
+    /// The A-B loop of a video, or none any more.
+    Loop(i64, Option<(f64, f64)>),
     /// A picture turned by the user, in quarters (0: as the file has it).
     Turn(PathBuf, u8),
     /// Pages of a book bookmarked (true) or not any more, in one change.
