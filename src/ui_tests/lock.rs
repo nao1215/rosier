@@ -115,6 +115,11 @@ fn only_the_password_takes_the_lock_away(cx: &mut TestAppContext) {
     assert!(!drawn("lock-ask"), "it looks the same with one");
     h.keys("q");
     assert!(locked(&mut h) && drawn("lock-ask") && !drawn("lock-hint"));
+    // The box is in the middle: its text starts 11 px from its edge and its
+    // arrow ends 5 px from the other.
+    let [panel, text, arrow] = ["lock-ask", "lock-input", "lock-go"].map(|n| drawn_bounds(n).unwrap());
+    let room = (text.left() - px(11.0) - panel.left(), panel.right() - px(5.0) - arrow.right());
+    assert_eq!(room.0, room.1);
     type_in(&mut h, "fox-2");
     h.keys("enter");
     waits_for(&mut h, "wrong", |r| r.locked.as_ref().unwrap().ask.as_ref().unwrap().wrong);

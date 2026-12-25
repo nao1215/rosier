@@ -36,6 +36,8 @@ pub(crate) struct SecretInput {
     pub(crate) wrong: bool,
     /// Takes the keys the next time it is drawn.
     pub(crate) wants_keys: bool,
+    /// The id of an arrow at its end that does what Enter does.
+    go: Option<&'static str>,
 }
 
 impl EventEmitter<SecretEvent> for SecretInput {}
@@ -50,7 +52,12 @@ impl SecretInput {
             all: false,
             wrong: false,
             wants_keys: false,
+            go: None,
         }
+    }
+
+    pub(crate) fn with_go(self, id: &'static str) -> Self {
+        Self { go: Some(id), ..self }
     }
 
     pub(crate) fn text(&self) -> &str {
@@ -193,5 +200,11 @@ impl Render for SecretInput {
                         cx.notify();
                     })),
             )
+            .children(self.go.map(|id| {
+                round_button(id, 26.0)
+                    .hover(|s| s.bg(theme::raised_hover()))
+                    .child(icon(Icon::Chevron, 16.0, theme::accent()))
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SecretEvent::Enter)))
+            }))
     }
 }

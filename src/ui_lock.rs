@@ -18,7 +18,7 @@ use crate::i18n::{t, tf};
 use crate::lock::{self, Password};
 use crate::render_images::{drop_images, to_render_image};
 use crate::theme;
-use crate::ui::{icon, identified, round_button};
+use crate::ui::{icon, identified};
 use crate::ui_secret::{SecretEvent, SecretInput};
 
 /// How long the line about Q stays.
@@ -127,7 +127,7 @@ impl Rosier {
                 cx.notify();
             }),
             None => {
-                let input = cx.new(|cx| SecretInput::new("lock-input", cx));
+                let input = cx.new(|cx| SecretInput::new("lock-input", cx).with_go("lock-go"));
                 input.update(cx, |input, _| input.wants_keys = true);
                 let events = cx.subscribe(&input, |this, _, ev, cx| match ev {
                     SecretEvent::Enter => this.try_password(cx),
@@ -294,21 +294,7 @@ impl Rosier {
                     .items_center()
                     .gap(px(12.0))
                     .child(icon(Icon::Lock, 26.0, theme::text()))
-                    .child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .child(div().flex_1().min_w_0().child(ask.input.clone()))
-                            .child(
-                                round_button("lock-go", 32.0)
-                                    .hover(|s| s.bg(theme::raised_hover()))
-                                    .child(icon(Icon::Chevron, 18.0, theme::accent()))
-                                    .on_click(cx.listener(|this, _, _, cx| this.try_password(cx))),
-                            ),
-                    )
+                    .child(ask.input.clone())
                     .children(self.password_line(ask.wrong, window)),
             )
         });
