@@ -959,3 +959,26 @@ fn a_deleted_pictures_thumbnail_goes_from_the_cache(cx: &mut TestAppContext) {
     assert!(h.wait_for(|_| crate::thumb::cached(&two[0], side).is_none().then_some(())).is_some());
     assert!(crate::thumb::cached(&two[1], side).is_some());
 }
+
+/// So do those of a folder taken out of the library, whose files stay.
+#[gpui::test]
+fn a_folder_taken_out_takes_its_thumbnails_along(cx: &mut TestAppContext) {
+    let dir = TempDir::new("thumbs-taken-out");
+    let folders = ["out", "kept"].map(|n| dir.0.join(n));
+    for (i, folder) in folders.iter().enumerate() {
+        std::fs::create_dir_all(folder).unwrap();
+        picture(&folder.join("a.png"), 32, 32, i as u8);
+    }
+    let mut h = Harness::open_in(cx, dir, folders.to_vec());
+    let two = h.wait_for(|r| (r.lib.entries.len() == 2).then(|| r.lib.entries.to_vec())).unwrap();
+    let side = crate::thumb::SQUARE_PX;
+    for e in &two {
+        crate::thumb::make(e, side).unwrap();
+    }
+    let (out, kept): (Vec<_>, Vec<_>) = two.iter().partition(|e| e.path.ends_with("out/a.png"));
+    let id = h.read(|r| r.lib.sources.iter().find(|s| s.path.ends_with("out")).unwrap().id);
+    h.update(|r, cx| r.remove_source(id, cx));
+    assert!(h.wait_for(|_| crate::thumb::cached(out[0], side).is_none().then_some(())).is_some());
+    assert!(crate::thumb::cached(kept[0], side).is_some());
+    assert!(out[0].path.exists());
+}

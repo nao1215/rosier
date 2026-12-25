@@ -273,12 +273,6 @@ settings-all-books = Todos os livros
 settings-rtl = Direita para esquerda
 settings-ltr = Esquerda para direita
 settings-first-view = Visualização de um livro novo
-settings-thumbnails = Miniaturas
-settings-cache = Espaço usado
-settings-counting = Calculando…
-settings-delete = Apagar
-settings-delete-ask = Apagar todas as miniaturas?
-settings-delete-about = Elas são recriadas ao serem exibidas
 settings-private-about = Não guarda histórico ({ $ctrl }+Shift+N)
 
 support-people = Desenvolvido por { $name } e colaboradores

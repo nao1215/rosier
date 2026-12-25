@@ -77,7 +77,6 @@ pub(crate) struct SettingsWindow {
     scroll: ScrollHandle,
     /// The list of languages is open.
     pub(crate) languages: bool,
-    pub(crate) thumbnails: pages::Thumbnails,
     pub(crate) support: support::Support,
     /// The licenses, while they are open from the About page.
     pub(crate) licenses: Option<about::LicenseList>,
@@ -86,7 +85,7 @@ pub(crate) struct SettingsWindow {
 /// What of the settings a click can take from under the pointer or bring
 /// there.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct Shown(Page, bool, bool, Option<bool>);
+pub(crate) struct Shown(Page, bool, Option<bool>);
 
 impl SettingsWindow {
     fn new() -> Self {
@@ -94,21 +93,20 @@ impl SettingsWindow {
             page: Page::General,
             scroll: ScrollHandle::new(),
             languages: false,
-            thumbnails: pages::Thumbnails::new(),
             support: support::Support::new(),
             licenses: None,
         }
     }
 
     pub(crate) fn shown(&self) -> Shown {
-        Shown(self.page, self.languages, self.thumbnails.asking, self.licenses.as_ref().map(|l| l.text.is_some()))
+        Shown(self.page, self.languages, self.licenses.as_ref().map(|l| l.text.is_some()))
     }
 
     /// Whether something the page shows is still being read, for the screenshot
     /// tests.
     #[cfg(feature = "devtools")]
     pub(crate) fn loading(&self) -> bool {
-        self.support.loading || self.thumbnails.counting || self.licenses.as_ref().is_some_and(|l| l.all.is_none())
+        self.support.loading || self.licenses.as_ref().is_some_and(|l| l.all.is_none())
     }
 }
 
@@ -136,13 +134,10 @@ impl Rosier {
         let Some(window) = &mut self.settings_window else { return };
         window.page = page;
         window.languages = false;
-        window.thumbnails.asking = false;
         window.licenses = None;
         window.scroll.set_offset(gpui::Point::default());
-        match page {
-            Page::Library => self.count_thumbnails(false, cx),
-            Page::Support => self.load_support(cx),
-            _ => {}
+        if page == Page::Support {
+            self.load_support(cx);
         }
         cx.notify();
     }
@@ -150,9 +145,8 @@ impl Rosier {
     /// Goes one step back, which closes the settings from any of their pages.
     pub(crate) fn settings_back(&mut self, cx: &mut Context<Self>) {
         let Some(window) = &mut self.settings_window else { return };
-        if window.languages || window.thumbnails.asking {
+        if window.languages {
             window.languages = false;
-            window.thumbnails.asking = false;
         } else if let Some(licenses) = &mut window.licenses {
             if licenses.text.take().is_none() {
                 window.licenses = None;

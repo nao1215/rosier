@@ -270,12 +270,6 @@ settings-all-books = 모든 책
 settings-rtl = 오른쪽에서 왼쪽
 settings-ltr = 왼쪽에서 오른쪽
 settings-first-view = 처음 여는 책의 보기 방식
-settings-thumbnails = 섬네일
-settings-cache = 사용 중인 용량
-settings-counting = 계산 중…
-settings-delete = 삭제
-settings-delete-ask = 섬네일을 모두 삭제할까요?
-settings-delete-about = 다음에 표시할 때 다시 만듭니다
 settings-private-about = 기록을 남기지 않습니다 ({ $ctrl }+Shift+N)
 
 support-people = { $name }와 기여자들이 개발하고 있습니다

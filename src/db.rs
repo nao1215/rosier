@@ -819,17 +819,17 @@ pub fn set_excluded(conn: &Connection, path: &Path, hidden: bool) -> Result<()> 
 /// Forgets a source, its files (and their playlist entries) and the colors of
 /// its folders. The folder on disk is untouched.
 ///
-/// Returns the ids of the files that went with it, missing ones too. SQLite
-/// gives them to the next files that come in.
-pub fn remove_source(conn: &Connection, id: i64) -> Result<HashSet<i64>> {
+/// Returns the files that went with it, missing ones too. SQLite gives their ids
+/// to the next files that come in.
+pub fn remove_source(conn: &Connection, id: i64) -> Result<Vec<Entry>> {
     let path = conn.query_row("SELECT path FROM source WHERE id = ?1", [id], |r| r.get(0)).optional()?;
-    let Some(path) = path else { return Ok(HashSet::new()) };
-    let ids = conn
-        .prepare("SELECT id FROM item WHERE source_id = ?1")?
-        .query_map([id], |r| r.get(0))?
+    let Some(path) = path else { return Ok(Vec::new()) };
+    let files = conn
+        .prepare("SELECT id, path, kind, size, mtime, mtime_ns FROM item WHERE source_id = ?1")?
+        .query_map([id], entry_row)?
         .collect::<rusqlite::Result<_>>()?;
     forget_source(conn, &blob_path(path))?;
-    Ok(ids)
+    Ok(files)
 }
 
 /// Marks the source at `path` as added in private mode (`on`), or as the

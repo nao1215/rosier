@@ -6,10 +6,8 @@ suite:
   name: settings
 app:
   # Each scenario indexes the sample library into its own database first,
-  # as rosier stores and shows the library's absolute path. The thumbnails go to
-  # a cache of its own that already holds 1.2 GB (an empty file of that
-  # length), so the size on the Library page is the same on every machine.
-  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && mkdir -p "${workdir}/cache/rosier/square-768-v2/00" && dd if=/dev/zero of="${workdir}/cache/rosier/square-768-v2/00/size.jpg" bs=1 count=1 seek=1219999999 2> /dev/null && exec "${env:ROSIER_BIN}"'
+  # as rosier stores and shows the library's absolute path.
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
   shell: true
   size: [1280, 800]
   timeout: 60s
@@ -17,7 +15,6 @@ app:
     LANG: en_US.UTF-8
     LC_ALL: en_US.UTF-8
     LANGUAGE: en
-    XDG_CACHE_HOME: '${workdir}/cache'
     ROSIER_DB: '${workdir}/data/rosier.db'
     ROSIER_BUSY_FILE: '${workdir}/busy'
     # The controls stay 6 s after the pointer moves (2.5 s in use), so

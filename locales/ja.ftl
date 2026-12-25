@@ -270,12 +270,6 @@ settings-all-books = すべての本
 settings-rtl = 右開き
 settings-ltr = 左開き
 settings-first-view = 初めて開く本のページ表示
-settings-thumbnails = サムネイル
-settings-cache = 使用容量
-settings-counting = 計算中…
-settings-delete = 削除
-settings-delete-ask = サムネイルをすべて削除しますか？
-settings-delete-about = 次に表示するときに自動で作り直します
 settings-private-about = 履歴を残しません（{ $ctrl }+Shift+N）
 
 support-people = { $name } と貢献者が開発しています

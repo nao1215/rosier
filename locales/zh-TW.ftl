@@ -270,12 +270,6 @@ settings-all-books = 所有書籍
 settings-rtl = 由右至左
 settings-ltr = 由左至右
 settings-first-view = 首次開啟的書籍的顯示方式
-settings-thumbnails = 縮圖
-settings-cache = 佔用空間
-settings-counting = 正在計算…
-settings-delete = 刪除
-settings-delete-ask = 刪除所有縮圖？
-settings-delete-about = 下次顯示時會重新產生
 settings-private-about = 不保留紀錄（{ $ctrl }+Shift+N）
 
 support-people = 由 { $name } 和貢獻者開發

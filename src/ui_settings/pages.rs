@@ -1,34 +1,15 @@
 //! The pages of the settings that set something.
 
-use std::path::PathBuf;
-
-use gpui::{Context, Div, SharedString, Stateful, div, prelude::*, px};
+use gpui::{Context, Div, Stateful, div, prelude::*, px};
 
 use super::{drawn_row, group, heading, row};
 use crate::app::Rosier;
 use crate::assets::Icon;
-use crate::i18n::{self, human_size, t, tf};
+use crate::i18n::{self, t, tf};
 use crate::prefs::{FirstBook, FirstView};
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
 use crate::ui_menus::menu_row;
-
-/// The thumbnails kept on the disk, as the Library page shows them.
-pub(crate) struct Thumbnails {
-    /// rosier's cache, which has them in folders of their own.
-    pub(crate) root: PathBuf,
-    /// The bytes they take, once counted.
-    pub(crate) bytes: Option<u64>,
-    pub(crate) counting: bool,
-    /// The page asks whether to delete them.
-    pub(crate) asking: bool,
-}
-
-impl Thumbnails {
-    pub(super) fn new() -> Self {
-        Self { root: crate::dirs::cache_root(), bytes: None, counting: false, asking: false }
-    }
-}
 
 /// A quiet button in a row.
 fn small_button(id: &'static str, label: &'static str) -> Stateful<Div> {
@@ -183,41 +164,6 @@ impl Rosier {
     }
 
     pub(super) fn library_page(&self, cx: &mut Context<Self>) -> Div {
-        let Some(thumbs) = self.settings_window.as_ref().map(|w| &w.thumbnails) else { return div() };
-        let ask = |asking: bool| {
-            cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
-                if let Some(window) = &mut this.settings_window {
-                    window.thumbnails.asking = asking;
-                }
-                cx.notify();
-            })
-        };
-        let row = if thumbs.asking {
-            let buttons = div()
-                .flex()
-                .flex_row()
-                .flex_none()
-                .gap_2()
-                .child(small_button("settings-delete-cancel", t("remove.cancel")).on_click(ask(false)))
-                .child(
-                    small_button("settings-delete-confirm", t("settings.delete"))
-                        .text_color(theme::danger())
-                        .hover(|s| s.bg(theme::raised_hover()).text_color(theme::danger()))
-                        .on_click(cx.listener(|this, _, _, cx| this.count_thumbnails(true, cx))),
-                );
-            row("settings-row-delete", t("settings.delete-ask"), Some(t("settings.delete-about").into()), buttons)
-        } else {
-            let size: SharedString = match thumbs.bytes {
-                Some(bytes) => human_size(bytes).into(),
-                None => t("settings.counting").into(),
-            };
-            // Nothing to delete, or not known yet.
-            let button = thumbs
-                .bytes
-                .filter(|&bytes| bytes > 0)
-                .map(|_| small_button("settings-delete", t("settings.delete")).on_click(ask(true)));
-            row("settings-row-cache", t("settings.cache"), Some(size), div().flex_none().children(button))
-        };
         let videos = self.switch("settings-hover-videos", self.settings.hover_videos, cx, |this, cx| {
             this.settings.hover_videos ^= true;
             this.hover_tile(None, (0, 0), cx);
@@ -226,45 +172,10 @@ impl Rosier {
             this.settings.hover_books ^= true;
             this.hover_tile(None, (0, 0), cx);
         });
-        div()
-            .child(heading(t("settings.hover")).pt_0())
-            .child(group(vec![
-                super::row("settings-row-hover-videos", t("settings.videos"), None, videos),
-                super::row("settings-row-hover-books", t("settings.books"), None, books),
-            ]))
-            .child(heading(t("settings.thumbnails")))
-            .child(group(vec![row]))
-    }
-
-    /// Counts what the thumbnails on the disk take, in the background, after
-    /// deleting them if `delete`.
-    pub(super) fn count_thumbnails(&mut self, delete: bool, cx: &mut Context<Self>) {
-        let Some(thumbs) = self.settings_window.as_mut().map(|w| &mut w.thumbnails) else { return };
-        thumbs.asking = false;
-        if thumbs.counting {
-            return;
-        }
-        thumbs.counting = true;
-        thumbs.bytes = None;
-        let root = thumbs.root.clone();
-        cx.spawn(async move |this, cx| {
-            let count = async move {
-                if delete {
-                    crate::thumb::clear_cache(&root);
-                }
-                crate::thumb::cache_bytes(&root)
-            };
-            let bytes = cx.background_executor().spawn(count).await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(window) = &mut this.settings_window {
-                    window.thumbnails.bytes = Some(bytes);
-                    window.thumbnails.counting = false;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-        cx.notify();
+        div().child(heading(t("settings.hover")).pt_0()).child(group(vec![
+            row("settings-row-hover-videos", t("settings.videos"), None, videos),
+            row("settings-row-hover-books", t("settings.books"), None, books),
+        ]))
     }
 
     pub(super) fn privacy_page(&self, cx: &mut Context<Self>) -> Div {

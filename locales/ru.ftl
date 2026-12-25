@@ -274,12 +274,6 @@ settings-all-books = Все книги
 settings-rtl = Справа налево
 settings-ltr = Слева направо
 settings-first-view = Вид новой книги
-settings-thumbnails = Миниатюры
-settings-cache = Занято места
-settings-counting = Подсчёт…
-settings-delete = Удалить
-settings-delete-ask = Удалить все миниатюры?
-settings-delete-about = При показе они создаются заново
 settings-private-about = История не сохраняется ({ $ctrl }+Shift+N)
 
 support-people = Разработка: { $name } и участники проекта
