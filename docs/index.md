@@ -4,9 +4,21 @@ title: Rosier
 
 # Rosier
 
-Rosier is a desktop viewer for pictures, videos and comics on Windows, macOS and Linux.
+Rosier is a desktop viewer for pictures, videos and comics on Windows, macOS and Linux. It is quick with folders of tens of thousands of files, shows up to four panes at once, and never moves, renames or uploads a file.
 
 [Download Rosier](https://github.com/nao1215/rosier/releases) · [Features](features) · [Speed against other comic viewers](comic-viewers) · [User guide and source](https://github.com/nao1215/rosier) · [Privacy policy / プライバシーポリシー](privacy/)
+
+![A tour of rosier: browsing the library, stepping through owl photos and zooming in, a video, reading a comic two pages at a time, four slideshows at once, and picture in picture over the library](images/tour.webp)
+
+## Speed
+
+![Seconds from launching with a photo to the photo on screen, for a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 0.11, 0.16, 0.19; nsxiv 0.11, 0.28, 0.63; imv 0.12, 0.28, 0.66; pqiv 0.26, 0.60, 0.76; feh 0.12, 0.40, 0.64; qimgv 0.25, 0.39, cannot open HEIC; qView 0.27, 0.56, 0.77; geeqie 0.38, 0.47, 0.86; Gwenview 0.48, 0.61, 1.33; Loupe 0.51, 0.69, 0.97](images/bench-open.png)
+
+The [README](https://github.com/nao1215/rosier#faster-than-the-viewers-you-know) has the same for a folder of 20,000 photos and for memory, and says how it was measured.
+
+![Seconds until the first page of a 200-page book shows, as CBZ, CBR, CB7 and PDF: Rosier 0.09, 0.09, 0.09, 0.09; YACReader 0.23, 0.23, 0.23, 0.30; MComix 0.35, 0.35, 0.39, 0.73; OpenComic 0.91, 0.91, 0.97, 1.19](images/bench-comics-open.png)
+
+[More about the comic viewers](comic-viewers)
 
 ## Compared with other viewers
 

@@ -25,19 +25,21 @@ Recorded on Linux, at the speed it happened.
 
 ## Faster than the viewers you know
 
-![Seconds from launching with a photo to the photo on screen, for a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 0.10, 0.13, 0.20; nsxiv 0.10, 0.28, 0.62; imv 0.12, 0.28, 0.66; pqiv 0.25, 0.58, 0.75; feh 0.12, 0.40, 0.63; qimgv 0.22, 0.34, cannot open HEIC; qView 0.28, 0.57, 0.79; geeqie 0.42, 0.52, 0.94; Gwenview 0.49, 0.63, 1.36; Loupe 0.55, 0.71, 1.02](docs/images/bench-open.png)
+![Seconds from launching with a photo to the photo on screen, for a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 0.11, 0.16, 0.19; nsxiv 0.11, 0.28, 0.63; imv 0.12, 0.28, 0.66; pqiv 0.26, 0.60, 0.76; feh 0.12, 0.40, 0.64; qimgv 0.25, 0.39, cannot open HEIC; qView 0.27, 0.56, 0.77; geeqie 0.38, 0.47, 0.86; Gwenview 0.48, 0.61, 1.33; Loupe 0.51, 0.69, 0.97](docs/images/bench-open.png)
 
-![Seconds from launching with a folder of 20,000 photos to its first screen of thumbnails, first time and again: rosier 0.21 and 0.10; nsxiv 0.17 and 0.16; pqiv 11.93 and 11.89; feh shows nothing within 180 s; qimgv 0.86 and 0.54; Gwenview 1.79 and 1.76; imv, qView, geeqie and Loupe have no thumbnail grid](docs/images/bench-folder.png)
+![Seconds from launching with a folder of 20,000 photos to its first screen of thumbnails, first time and again: rosier 0.23 and 0.14; nsxiv 0.18 and 0.16; pqiv 11.88 and 11.92; feh shows nothing within 180 s; qimgv 0.85 and 0.54; Gwenview 1.80 and 1.81; imv, qView, geeqie and Loupe have no thumbnail grid](docs/images/bench-folder.png)
 
-![Memory in MB at its peak while opening a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 368, 335, 418; nsxiv 53, 204, 109; imv 98, 252, 146; pqiv 110, 518, 167; feh 54, 202, 110; qimgv 129, 277, cannot open HEIC; qView 336, 515, 608; geeqie 275, 363, 284; Gwenview 239, 353, 231; Loupe 454, 456, 413](docs/images/bench-memory.png)
+![Memory in MB at its peak while opening a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 289, 253, 330; nsxiv 51, 202, 114; imv 88, 243, 137; pqiv 94, 511, 139; feh 54, 202, 126; qimgv 123, 270, cannot open HEIC; qView 308, 498, 569; geeqie 268, 357, 279; Gwenview 211, 326, 218; Loupe 431, 447, 403](docs/images/bench-memory.png)
+
+nsxiv opens a 12 MP JPEG just as fast, and shows a new folder 0.05 s sooner.
 
 rosier uses more memory than the lightest viewers because it decodes the next picture ahead of time, whichever way you are going, so that one appears at once.
 
 ### Compared with comic viewers
 
-![Seconds until the first page of a 200-page book shows, as CBZ, CBR, CB7 and PDF: Rosier 0.10, 0.12, 0.12, 0.12; YACReader 0.24, 0.23, 0.23, 0.30; MComix 0.35, 0.35, 0.39, 0.72; OpenComic 0.93, 0.93, 1.00, 1.20](docs/images/bench-comics-open.png)
+![Seconds until the first page of a 200-page book shows, as CBZ, CBR, CB7 and PDF: Rosier 0.09, 0.09, 0.09, 0.09; YACReader 0.23, 0.23, 0.23, 0.30; MComix 0.35, 0.35, 0.39, 0.73; OpenComic 0.91, 0.91, 0.97, 1.19](docs/images/bench-comics-open.png)
 
-![Peak memory in MB while reading the same book, as CBZ, CBR, CB7 and PDF: Rosier 152, 141, 321, 263; YACReader 445, 445, 440, 668; MComix 127, 125, 268, 154; OpenComic 710, 711, 715, 1630](docs/images/bench-comics-memory.png)
+![Peak memory in MB while reading the same book, as CBZ, CBR, CB7 and PDF: Rosier 135, 143, 312, 248; YACReader 447, 447, 443, 674; MComix 127, 122, 262, 152; OpenComic 692, 691, 711, 1610](docs/images/bench-comics-memory.png)
 
 [All the numbers and how they were measured](docs/comic-viewers.md)
 
@@ -46,6 +48,7 @@ rosier uses more memory than the lightest viewers because it decodes the next pi
 
 | | |
 |:--|:--|
+| Date | 2026-12-25 |
 | Machine | Ubuntu 26.04, AMD Ryzen AI Max+ 395 |
 | Screen | Each viewer maximized on 1920 × 1080 |
 | Time | From launch until the screen stops changing, median of 10 runs |
@@ -62,7 +65,8 @@ More from the same machine:
 | | |
 |:--|:--|
 | Indexing 200,000 files (files in the OS cache) | 0.23 s |
-| Opening that library again | 0.04 s |
+| Opening that library again | 0.03 s |
+| Looking through it for new files, with none | 0.14 s |
 | Scrolling 21,000 pictures | 60 fps |
 | Four videos at once (4K and 1080p) | 1.3 to 1.8 cores |
 
