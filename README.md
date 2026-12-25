@@ -120,7 +120,7 @@ More from the same machine:
 | 360° and VR180 | Look around with the mouse, no headset needed |
 | Library | Search as you type, sort, stars, favorites, folder colors |
 | Where you left off | Panes, videos and books open where you stopped |
-| Languages | 11, following the system |
+| Languages | 11, following the system or picked in the settings |
 
 [Every format and feature](docs/features.md)
 
@@ -374,6 +374,7 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | Tab | Keys to the sidebar or back to the tiles; in the sidebar ↑ ↓ move, → opens, ← closes, Enter shows the folder, C opens its colors | Next pane |
 | Ctrl + F | Search | |
 | Ctrl + B | Show or hide the sidebar | |
+| Ctrl + , | Settings | Settings |
 | F | Favorite | Favorite |
 | Space | | Play, pause, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the speaker ±5 volume |
