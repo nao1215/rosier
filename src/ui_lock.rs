@@ -72,8 +72,7 @@ impl Rosier {
         if self.locked.is_some() || (self.screen == Screen::Onboarding && self.pip.is_none()) {
             return;
         }
-        // Another window of rosier may have set one, or turned it off.
-        self.password = lock::read(&self.db_path);
+        self.password = lock::read_again(&self.db_path, self.password.take());
         self.note_video_places();
         // Paused, not only held: nothing starts by itself, with its sound,
         // when the window is unlocked.

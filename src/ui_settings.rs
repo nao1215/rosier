@@ -198,8 +198,7 @@ impl Rosier {
         match page {
             Page::Support => self.load_support(cx),
             Page::Privacy => {
-                // Another window of rosier may have set one, or turned it off.
-                self.password = crate::lock::read(&self.db_path);
+                self.password = crate::lock::read_again(&self.db_path, self.password.take());
                 self.load_lock_previews(cx);
                 self.check_lock_picture(cx);
             }
