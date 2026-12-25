@@ -89,7 +89,7 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
     // not as it may or may not still show. (Only here: the latency trace must
     // not wait for it.)
     let busy = |r: &Rosier| {
-        let note = r.just_hidden.is_some() || r.month_shown.1.is_some() || r.panes.iter().any(|p| p.note.is_some());
+        let note = r.month_shown.1.is_some() || r.panes.iter().any(|p| p.note.is_some());
         r.busy_reason().or(note.then_some("note"))
     };
     let last = std::rc::Rc::new(std::cell::Cell::new(None));

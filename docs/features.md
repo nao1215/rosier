@@ -25,7 +25,8 @@ title: What rosier does
 - GIF, WebP and PNG animations play.
 - Embedded color profiles (Display P3, Adobe RGB) are shown as meant. OpenEXR, Radiance HDR and HDR pictures (PQ, HLG) are tone-mapped.
 - AVIF and HEIC are read through libmpv, as videos are.
-- The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI).
+- The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI). A NovelAI prompt is also found in the pixels of a PNG that lost its text.
+- Krita, OpenRaster and CLIP STUDIO PAINT files show the finished picture saved in them, not their layers. A .clip file of a large canvas holds a smaller copy, so it looks soft when you zoom in.
 - O marks clipped highlights and shadows.
 
 ## Books
@@ -61,8 +62,10 @@ title: What rosier does
 - Search narrows the tiles as you type. It doesn't mind hiragana or katakana, hyphens or spaces. `-draft` leaves files out, and `.png` finds an extension. With a switch in the settings, it looks in the prompts of AI-generated pictures too.
 - Show photos, videos or books alone.
 - Sort by name, date taken, date modified or size. Click the button again to turn the order round.
+- Sorted by date, the year and month show beside the scrollbar while you scroll.
+- A photo saved as RAW and JPEG is one tile, and so is a burst of three or more photos. The viewer shows the JPEG of a pair and every photo of a burst. The Library page of the settings turns either off.
 - Tiles are square, or keep the picture's shape and pack into rows.
-- Give files a favorite mark or 1 to 5 stars, and hide folders and files.
+- Give files a favorite mark or 1 to 5 stars, and hide folders and files. In the viewer, Delete hides the one on screen and goes on to the next.
 - New files appear while rosier runs, and you can drag and drop files and folders in.
 
 ## Sidebar

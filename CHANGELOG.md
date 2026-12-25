@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Delete in the viewer hides the picture or video from the library and shows the next one (#380). The file stays on disk. For five seconds, Ctrl+Z (Command+Z on macOS) or the Undo button brings it back.
+- A photo your camera saved as RAW and JPEG is one tile in the library (#374). Stars, a favorite mark and hiding go to both files.
+- Three or more photos taken within a second of each other are one tile with their number on it (#375). Opening it shows every photo.
+- You can turn off both kinds of grouping on the Library page of the settings.
+- Sorted by date taken or modified, the library shows the year and month beside the scrollbar while you scroll (#377).
+- CLIP STUDIO PAINT files (.clip) open (#384). rosier shows the picture saved in the file, which is smaller than the canvas for large drawings. The info panel then gives the size of the canvas.
+- The info panel and the prompt search find a NovelAI prompt in the pixels of a PNG after its text was removed (#381).
+
 ## [0.21.0] - 2026-12-26
 
 ### Added

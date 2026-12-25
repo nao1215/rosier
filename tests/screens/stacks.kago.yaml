@@ -1,0 +1,61 @@
+# Tiles that stand for several files: a photo saved as RAW and JPEG, and a
+# burst of three. The burst opens to each of its photos.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: stacks
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/DSC_1.JPG
+      from: library/pic_00.jpg
+    - path: lib/DSC_1.CR2
+      from: library/pic_00.jpg
+    - path: lib/DSC_2.CR2
+      from: library/pic_01.jpg
+    - path: lib/IMG_1.jpg
+      from: stacks/IMG_1.jpg
+    - path: lib/IMG_2.jpg
+      from: stacks/IMG_2.jpg
+    - path: lib/IMG_3.jpg
+      from: stacks/IMG_3.jpg
+    - path: lib/IMG_4.jpg
+      from: stacks/IMG_4.jpg
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: stacks
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [900, 500]
+      - shot: grid
+      - key: end
+      - key: left
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: second-of-burst

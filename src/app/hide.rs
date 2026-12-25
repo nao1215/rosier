@@ -8,8 +8,16 @@ use gpui::Context;
 use super::{Rosier, Screen};
 use crate::render_images::drop_images;
 
-/// How long the note about a hidden file stays, and Ctrl+Z brings it back.
-pub(crate) const UNDO_TIME: Duration = Duration::from_secs(5);
+/// How long the note about a hidden file stays, and Ctrl+Z brings it back. In a
+/// devtools build it is ROSIER_UNDO_MS, for a screenshot test to find it there
+/// on a slow runner.
+fn undo_time() -> Duration {
+    #[cfg(feature = "devtools")]
+    if let Some(ms) = std::env::var("ROSIER_UNDO_MS").ok().and_then(|v| v.parse().ok()) {
+        return Duration::from_millis(ms);
+    }
+    Duration::from_secs(5)
+}
 
 /// The file hidden last from the viewer.
 pub(crate) struct JustHidden {
@@ -52,7 +60,7 @@ impl Rosier {
         let at = Instant::now();
         self.just_hidden = Some(JustHidden { path, pane: ix, pos, at });
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(UNDO_TIME).await;
+            cx.background_executor().timer(undo_time()).await;
             let _ = this.update(cx, |this, cx| {
                 if this.just_hidden.as_ref().is_some_and(|h| h.at == at) {
                     this.just_hidden = None;
