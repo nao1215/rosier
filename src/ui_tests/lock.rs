@@ -388,7 +388,11 @@ fn the_lock_fits_in_every_language(cx: &mut TestAppContext) {
             let dialog = drawn_bounds("password-dialog").unwrap();
             assert!(dialog.top() >= window.top() && dialog.bottom() <= window.bottom(), "{code} {size:?} {dialog:?}");
             assert!(dialog.left() >= window.left() && dialog.right() <= window.right(), "{code} {size:?} {dialog:?}");
-            for name in ["password-2", "password-cancel", "password-ok"] {
+            click(&mut h, "password-1");
+            h.keys("a");
+            let dialog = drawn_bounds("password-dialog").unwrap();
+            assert!(dialog.bottom() <= window.bottom(), "{code} {size:?} {dialog:?}");
+            for name in ["password-rule", "password-2", "password-cancel", "password-ok"] {
                 let b = drawn_bounds(name).unwrap();
                 assert!(b.left() >= dialog.left() && b.right() <= dialog.right(), "{code} {size:?} {name} {b:?}");
                 assert!(b.bottom() <= dialog.bottom(), "{code} {size:?} {name} {b:?}");
