@@ -74,6 +74,10 @@ pub struct Settings {
     pub video_tiles: TileMotion,
     /// When a book flips through its pages in its tile.
     pub book_tiles: TileMotion,
+    /// The RAW and JPEG of a photo are one tile.
+    pub raw_with_jpeg: bool,
+    /// The photos of a burst are one tile.
+    pub stack_bursts: bool,
     /// The search also looks in the prompts of AI-generated pictures.
     pub search_prompts: bool,
     /// The library's thumbnails are blurred until the file is opened.
@@ -100,6 +104,8 @@ impl Default for Settings {
             wheel_zooms: false,
             video_tiles: TileMotion::Pointed,
             book_tiles: TileMotion::Pointed,
+            raw_with_jpeg: true,
+            stack_bursts: true,
             search_prompts: false,
             blur_thumbs: false,
             blur_strength: 50,

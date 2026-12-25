@@ -200,6 +200,15 @@ fn migrate(conn: &Connection) -> Result<()> {
              PRAGMA user_version = 1;",
         )?;
     }
+    // Prompts are read from the pixels too now. A PNG noted without one is
+    // looked at again.
+    if version < 2 {
+        conn.execute_batch(
+            "DELETE FROM prompt WHERE text = '' AND item_id IN (SELECT id FROM item
+                WHERE lower(substr(CAST(path AS TEXT), -4)) = '.png');
+             PRAGMA user_version = 2;",
+        )?;
+    }
     Ok(())
 }
 
@@ -1489,6 +1498,33 @@ mod tests {
         assert_eq!(dated(&c), ["c.nef", "d.orf"]);
         undated(&c);
         assert_eq!(dated(&open(&d.0.join("t.db")).unwrap()).len(), 4, "once");
+    }
+
+    /// A PNG noted without a prompt before the pixels were read too is looked at
+    /// again, once.
+    #[test]
+    fn pngs_without_a_prompt_are_looked_at_again() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        for file in ["a.PNG", "b.jpg", "c.png"] {
+            std::fs::write(folder.join(file), b"x").unwrap();
+        }
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let note = |c: &Connection| {
+            for e in present_items(c).unwrap() {
+                let text = if e.path.ends_with("c.png") { "an owl" } else { "" };
+                assert!(set_prompt_if_unchanged(c, &e, text).unwrap());
+            }
+        };
+        note(&c);
+        c.execute_batch("PRAGMA user_version = 1").unwrap();
+        let c = open(&d.0.join("t.db")).unwrap();
+        assert_eq!(prompts(&c).unwrap().len(), 2);
+        note(&c);
+        assert_eq!(prompts(&open(&d.0.join("t.db")).unwrap()).unwrap().len(), 3, "once");
     }
 
     /// Only the last opened are kept, and an older time does not take a

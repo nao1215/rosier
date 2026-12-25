@@ -88,7 +88,10 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
     // A note over a pane counts too: a screenshot is taken after it has gone,
     // not as it may or may not still show. (Only here: the latency trace must
     // not wait for it.)
-    let busy = |r: &Rosier| r.busy_reason().or(r.panes.iter().any(|p| p.note.is_some()).then_some("note"));
+    let busy = |r: &Rosier| {
+        let note = r.just_hidden.is_some() || r.month_shown.1.is_some() || r.panes.iter().any(|p| p.note.is_some());
+        r.busy_reason().or(note.then_some("note"))
+    };
     let last = std::rc::Rc::new(std::cell::Cell::new(None));
     // Work that starts is told at once. The timer below can come too late for
     // it on a busy runner: the support page was shot without its pictures.
@@ -388,6 +391,9 @@ pub struct Rosier {
     thumbs_asked: [thumbcache::Ask; 2],
     /// Which way the grid moves, for the thumbnails made ahead.
     pub(crate) grid_motion: grid::Motion,
+    /// Where the grid was when it was last drawn, and when it came there by
+    /// scrolling, for the month beside the scrollbar.
+    pub(crate) month_shown: (Option<f32>, Option<Instant>),
     pool: thumbpool::Pool,
     /// The thumbnails the pool made, not taken yet.
     pub(crate) thumbs_made: async_channel::Receiver<thumbpool::Done>,
@@ -410,6 +416,8 @@ pub struct Rosier {
     colors_saving: usize,
     /// The file hidden last from the viewer, while it can be brought back.
     pub(crate) just_hidden: Option<hide::JustHidden>,
+    /// The tiles that stand for several files.
+    pub(crate) stacks: crate::stacks::Stacks,
     /// The display language follows the system's (none was chosen).
     pub(crate) lang_system: bool,
     /// The main window, so PiP can bring it forward.
@@ -714,6 +722,7 @@ impl Rosier {
             page_thumbs: Default::default(),
             thumbs_asked: Default::default(),
             grid_motion: grid::Motion::default(),
+            month_shown: (None, None),
             pool,
             thumbs_made,
             folder_menu: None,
@@ -777,6 +786,7 @@ impl Rosier {
             watch_unsaved: HashMap::new(),
             dropped_places: HashMap::new(),
             just_hidden: None,
+            stacks: Default::default(),
             heat_unsaved: HashSet::new(),
             tile_play: None,
             moving_tiles: tile_play::MovingTiles::default(),
@@ -1364,7 +1374,7 @@ impl Rosier {
         // shown, a favorite video does not come next. Otherwise the
         // picture's folder.
         let from_grid = !from_outside && self.screen == Screen::Browse && self.shown.contains(&i);
-        let mut items = if from_grid { self.shown.clone() } else { self.lib.items_for(&source) };
+        let mut items = if from_grid { self.stacks.opened(&self.shown) } else { self.lib.items_for(&source) };
         // A hidden file opened from outside: its folder's list leaves it
         // out, but it is the one asked for (folder lists are in path order,
         // as entry indices are).
@@ -1845,7 +1855,7 @@ impl Rosier {
             // viewer was open moved the entries, and the rows are rebuilt
             // (revealing the selection) only when the grid draws again.
             let last = self.panes.get(self.focused).and_then(|p| p.current());
-            if let Some(i) = last.filter(|i| self.shown.contains(i)) {
+            if let Some(i) = last.map(|i| self.stacks.tile_of(i)).filter(|i| self.shown.contains(i)) {
                 self.select(i);
                 // Where the grid was when a rescan came is not where to go
                 // back to: the rebuild reveals the file chosen here.

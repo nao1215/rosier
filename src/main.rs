@@ -67,6 +67,7 @@ mod search;
 mod session;
 mod solid;
 mod sphere;
+mod stacks;
 mod strip;
 #[cfg(test)]
 mod test_dir;

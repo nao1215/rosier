@@ -365,11 +365,24 @@ impl Rosier {
                 this.hover_tile(None, (0, 0), cx);
             },
         );
+        let pairs = self.switch("settings-raw-jpeg", self.settings.raw_with_jpeg, cx, |this, _| {
+            this.settings.raw_with_jpeg ^= true;
+            this.reshow();
+        });
+        let bursts = self.switch("settings-bursts", self.settings.stack_bursts, cx, |this, _| {
+            this.settings.stack_bursts ^= true;
+            this.reshow();
+        });
         div()
             .child(heading(t("settings.video-tiles")).pt_0())
             .child(videos)
             .child(heading(t("settings.book-tiles")))
             .child(books)
+            .child(heading(t("settings.group-photos")))
+            .child(group(vec![
+                drawn_row("settings-row-raw", Icon::RawJpeg, t("settings.raw-jpeg"), pairs),
+                drawn_row("settings-row-bursts", Icon::Burst, t("settings.bursts"), bursts),
+            ]))
     }
 
     pub(super) fn search_page(&self, cx: &mut Context<Self>) -> Div {

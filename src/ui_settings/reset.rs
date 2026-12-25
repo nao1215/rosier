@@ -45,7 +45,10 @@ impl Kept {
                 s.first_book = usual.first_book;
                 (new.crop_margins, new.split_wide) = (false, false);
             }
-            Page::Library => (s.video_tiles, s.book_tiles) = (usual.video_tiles, usual.book_tiles),
+            Page::Library => {
+                (s.video_tiles, s.book_tiles) = (usual.video_tiles, usual.book_tiles);
+                (s.raw_with_jpeg, s.stack_bursts) = (usual.raw_with_jpeg, usual.stack_bursts);
+            }
             Page::Privacy => {
                 (s.blur_thumbs, s.blur_strength) = (usual.blur_thumbs, usual.blur_strength);
                 (s.background, s.own_background) = (usual.background, usual.own_background);
@@ -83,6 +86,10 @@ impl Rosier {
             self.toggle_split_wide(cx);
         }
         self.settings = to.settings;
+        let stacks = |s: &Settings| (s.raw_with_jpeg, s.stack_bursts);
+        if stacks(&now.settings) != stacks(&to.settings) {
+            self.reshow();
+        }
         if now.settings.first_book != to.settings.first_book {
             self.set_first_book(to.settings.first_book, cx);
         }

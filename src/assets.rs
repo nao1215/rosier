@@ -51,6 +51,8 @@ icons! {
     BookCrop => "book-crop",
     BookHalves => "book-halves",
     PromptSearch => "prompt-search",
+    RawJpeg => "raw-jpeg",
+    Burst => "burst",
     BookLtr => "book-ltr",
     BookOne => "book-one",
     BookPair => "book-pair",

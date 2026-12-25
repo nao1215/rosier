@@ -136,6 +136,7 @@ impl Rosier {
                     .flex_grow_1(),
                 )
                 .children(self.scrollbar(cx))
+                .children(self.month_label(cx))
                 // Ctrl + wheel or a pinch resizes tiles. Caught in the capture
                 // phase so the list does not scroll at the same time.
                 .child(
@@ -1063,6 +1064,72 @@ impl Rosier {
         Some(bar.top(px(8.0)).bottom(px(4.0)).right(px(1.0)).into_any_element())
     }
 
+    /// The year and month of the topmost tiles beside the scrollbar's thumb, in
+    /// a list sorted by date. It shows while the grid is scrolled and a moment
+    /// longer.
+    fn month_label(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        const STAYS: std::time::Duration = std::time::Duration::from_millis(900);
+        const H: f32 = 32.0;
+        let row_h = self.cell_w.max(1.0);
+        let top = self.scroll_top();
+        // More of a row on screen than not is the topmost.
+        let row = self.rows.rows.get((top / row_h).round() as usize)?;
+        let at = self.lib.dated(*row.first()?, self.sort)?;
+        let (before, since) = self.month_shown;
+        let moved = before.is_some_and(|b| (b - top).abs() > 0.5);
+        self.month_shown.0 = Some(top);
+        if moved {
+            let now = std::time::Instant::now();
+            self.month_shown.1 = Some(now);
+            // One timer for a scroll, however many frames it takes.
+            if since.is_none() {
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(STAYS).await;
+                        let stays = this.update(cx, |this, cx| {
+                            let held = this.scroll_drag.is_some_and(|(b, _)| b == Bar::Library);
+                            let stays = this.month_shown.1.is_some_and(|t| held || t.elapsed() < STAYS);
+                            if !stays {
+                                this.month_shown.1 = None;
+                                cx.notify();
+                            }
+                            stays
+                        });
+                        if !stays.unwrap_or(false) {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
+        }
+        self.month_shown.1?;
+        let view = f32::from(self.list.viewport_bounds().size.height);
+        let laid = grid::Scrollbar::new(view - 12.0, view, self.rows.rows.len() as f32 * row_h, top)?;
+        let y = 8.0 + laid.thumb_y + (laid.thumb - H) / 2.0;
+        Some(
+            div()
+                .absolute()
+                .top(px(y))
+                .right(px(16.0))
+                .h(px(H))
+                .px_3()
+                .flex()
+                .items_center()
+                .rounded(px(theme::RADIUS))
+                .bg(gpui::rgba(0x1c1c21f2))
+                .border_1()
+                .border_color(theme::glass_edge())
+                .text_sm()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .whitespace_nowrap()
+                .text_color(gpui::white())
+                .floats_as(|| "month".into())
+                .child(crate::i18n::month(at))
+                .into_any_element(),
+        )
+    }
+
     /// Queues thumbnails for the rows past the screen, nearest first.
     ///
     /// At rest that is two screens below and one above. While the grid moves it
@@ -1268,7 +1335,16 @@ impl Rosier {
                 })
                 .children(self.finished_check(i, &file, "tip.finished", cx)),
             ),
-            Kind::Image => None,
+            // How many photos of a burst the tile stands for, or that it is
+            // also for a photo's RAW file.
+            Kind::Image => match self.stacks.burst(i) {
+                Some(photos) => Some(tile_badge(Icon::Library, 14.0, Some(crate::i18n::thousands(photos.len())))),
+                None => self.stacks.has_raw(i).then(|| {
+                    // Left of the heart and the eye, also on the smallest tile.
+                    let label = if tile_w < RAW_BADGE_ROOM { "RAW" } else { "RAW + JPEG" };
+                    tile_badge(Icon::Image, 12.0, Some(label.into()))
+                }),
+            },
         };
         let progress = self.lib.progress(i).map(|f| {
             div()
@@ -1334,7 +1410,7 @@ impl Rosier {
                 move |this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(i) = this.lib.find(&file) {
-                        this.toggle_hidden(i, cx);
+                        this.toggle_tile_hidden(i, cx);
                     }
                 }
             }));
@@ -1445,6 +1521,9 @@ impl Rosier {
             .into_any_element()
     }
 }
+
+/// How wide a tile is that has room for the whole RAW + JPEG badge.
+const RAW_BADGE_ROOM: f32 = 180.0;
 
 /// The mark in a tile's corner, an icon and, once known, a label.
 fn tile_badge(ic: Icon, size: f32, label: Option<String>) -> gpui::Div {

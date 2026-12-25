@@ -174,11 +174,20 @@ impl Rosier {
 
     pub(crate) fn set_rating(&mut self, i: usize, stars: u8, cx: &mut Context<Self>) {
         let Some((id, stars)) = self.lib.set_rating(i, stars) else { return };
+        if let Some((raw, stars)) = self.raw_with(i).and_then(|raw| self.lib.set_rating(raw, stars)) {
+            self.save(Mark::Rating(raw, stars));
+        }
         if self.scope == Scope::Rated {
             self.recompute_keeping_place();
         }
         self.save(Mark::Rating(id, stars));
         cx.notify();
+    }
+
+    /// The RAW file of the JPEG at `i` while the two are one tile. What is
+    /// marked is the photo, so it goes to both.
+    fn raw_with(&self, i: usize) -> Option<usize> {
+        self.settings.raw_with_jpeg.then(|| self.lib.raw_beside(i)).flatten()
     }
 
     /// Keeps the A-B loop of the video in pane `ix` with its file, as its marks
@@ -340,6 +349,10 @@ impl Rosier {
 
     pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_favorite(i) else { return };
+        let raw = self.raw_with(i).filter(|&raw| self.lib.is_favorite(raw) != on);
+        if let Some((raw, on)) = raw.and_then(|raw| self.lib.toggle_favorite(raw)) {
+            self.save(Mark::Favorite(raw, on));
+        }
         if self.scope == Scope::Favorites {
             self.recompute_keeping_place();
         }
@@ -391,7 +404,21 @@ impl Rosier {
     pub(crate) fn toggle_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_hidden(i) else { return };
         self.save(Mark::Hidden(id, on));
+        let raw = self.raw_with(i).filter(|&raw| self.lib.is_hidden(raw) != on);
+        if let Some((raw, on)) = raw.and_then(|raw| self.lib.toggle_hidden(raw)) {
+            self.save(Mark::Hidden(raw, on));
+        }
         cx.notify();
+    }
+
+    /// Hides all that the tile of entry `i` stands for, or shows it again.
+    pub(crate) fn toggle_tile_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
+        let hide = !self.lib.is_hidden(i);
+        for k in self.stacks.opened(&[i]) {
+            if self.lib.is_hidden(k) != hide {
+                self.toggle_hidden(k, cx);
+            }
+        }
     }
 
     /// Takes entry `i` off Continue watching (its button on the tile). The list
