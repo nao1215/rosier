@@ -326,6 +326,7 @@ impl Video {
 
     /// Shows the next (or previous) frame and pauses there.
     pub fn frame_step(&self, forward: bool) {
+        self.stray_ticks.set(0);
         self.shared.moves.run(&self.player, &[if forward { "frame-step" } else { "frame-back-step" }]);
     }
 

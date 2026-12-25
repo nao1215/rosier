@@ -332,6 +332,11 @@ impl Rosier {
                             log::info!("rescan: {} file(s) changed", total.changed_ids.len());
                         }
                         this.lib.apply_sync(&total);
+                        // The A and B marks were in the video written over.
+                        for p in &mut this.panes {
+                            let id = p.current().and_then(|i| this.lib.entries.get(i)).map(|e| e.id);
+                            p.ab_off.take_if(|_| id.is_some_and(|id| total.changed_ids.contains(&id)));
+                        }
                         for id in total.replaced_ids.iter().chain(&total.changed_ids) {
                             this.watch_unsaved.remove(id);
                             this.heat_unsaved.remove(id);

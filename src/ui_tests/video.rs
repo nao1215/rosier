@@ -578,6 +578,16 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.toggle_ab(0, cx));
     assert_eq!(h.read(|r| r.lib.loops.get(&id).copied()), marks);
+    // Written over, its marks go from the pane that still plays the old one.
+    open(&mut h, &clip);
+    assert_eq!(h.read(state), (None, marks));
+    let mut other = std::fs::read(&clip).unwrap();
+    other.push(0);
+    std::fs::write(&clip, other).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.panes[0].ab_marks().is_none().then_some(())).is_some());
+    open(&mut h, &clip);
+    set(&mut h, 0.25, 0.75);
     // Dragged back to the ends of the video, there is none.
     open(&mut h, &clip);
     set(&mut h, 0.0, 1.0);

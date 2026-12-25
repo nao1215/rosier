@@ -147,6 +147,15 @@ pub fn read(db_path: &Path) -> Option<Password> {
     password
 }
 
+/// The password kept, as another window of rosier may have set one or turned it
+/// off. `known` when its file is there but cannot be read just now.
+pub fn read_again(db_path: &Path, known: Option<Password>) -> Option<Password> {
+    match std::fs::read(file(db_path)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => known,
+        _ => read(db_path),
+    }
+}
+
 /// Keeps `password`, or takes the one kept away.
 pub fn write(db_path: &Path, password: Option<&Password>) -> Result<()> {
     let path = file(db_path);

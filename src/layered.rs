@@ -28,9 +28,13 @@ pub(crate) fn merged_in(path: &Path) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-/// The width and height of the canvas of the file at `path`.
+/// The width and height of the canvas of the file at `path`. None when the
+/// picture may be turned by its Exif, which its thumbnail then tells.
 pub(crate) fn size(path: &Path) -> Option<(u32, u32)> {
-    let head = merged(path, 24).ok()?;
+    let head = merged(path, 64 << 10).ok()?;
+    if head.windows(4).any(|w| w == b"eXIf") {
+        return None;
+    }
     let be32 = |o: usize| head.get(o..o + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
     be32(16).zip(be32(20)).filter(|_| head[12..16] == *b"IHDR")
 }

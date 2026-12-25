@@ -169,3 +169,14 @@ fn every_background_that_comes_with_rosier_opens() {
     assert_eq!(screen(&db, true, Background::Paper).unwrap().width, 32);
     assert_eq!(screen(&db, false, Background::Paper).unwrap().width, 2560);
 }
+
+#[test]
+fn a_password_that_cannot_be_read_now_is_still_known() {
+    let dir = crate::test_dir::TempDir::new("lock-unread");
+    let db = dir.join("rosier.db");
+    let known = Password::new("fox4321").unwrap();
+    assert!(read_again(&db, Some(known.clone())).is_none(), "turned off elsewhere");
+    // A folder in its place is there and cannot be read as a file.
+    std::fs::create_dir(file(&db)).unwrap();
+    assert!(read_again(&db, Some(known)).is_some());
+}
