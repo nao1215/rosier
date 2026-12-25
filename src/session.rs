@@ -62,8 +62,8 @@ const SETTINGS_KEYS: [&str; 10] = [
     "split-wide",
     "start",
     "wheel",
-    "first-interval",
     "hover-play",
+    "hover-flip",
     "book-direction",
     "book-view",
 ];
@@ -170,11 +170,11 @@ impl Session {
         if s.wheel_zooms {
             put("wheel", "zoom");
         }
-        if s.first_interval != usual.first_interval {
-            put("first-interval", &s.first_interval.as_secs().to_string());
-        }
-        if !s.play_on_hover {
+        if !s.hover_videos {
             put("hover-play", "0");
+        }
+        if !s.hover_books {
+            put("hover-flip", "0");
         }
         if !s.first_book.rtl {
             put("book-direction", "ltr");
@@ -270,12 +270,8 @@ impl Session {
                 ("split-wide", v) => s.split_wide = v == "1",
                 ("start", v) => s.settings.start_in_library = v == "library",
                 ("wheel", v) => s.settings.wheel_zooms = v == "zoom",
-                ("first-interval", v) => {
-                    if let Ok(secs) = v.parse() {
-                        s.settings.first_interval = clamp_interval(secs);
-                    }
-                }
-                ("hover-play", v) => s.settings.play_on_hover = v != "0",
+                ("hover-play", v) => s.settings.hover_videos = v != "0",
+                ("hover-flip", v) => s.settings.hover_books = v != "0",
                 ("book-direction", v) => s.settings.first_book.rtl = v != "ltr",
                 ("book-view", v) => {
                     s.settings.first_book.view = FirstView::from_key(v).unwrap_or(s.settings.first_book.view);
@@ -456,8 +452,8 @@ mod tests {
             settings: Settings {
                 start_in_library: true,
                 wheel_zooms: true,
-                first_interval: Duration::from_secs(12),
-                play_on_hover: false,
+                hover_videos: false,
+                hover_books: false,
                 first_book: FirstBook { rtl: false, view: FirstView::Vertical },
             },
             split: 2,
@@ -492,11 +488,9 @@ mod tests {
     #[test]
     fn settings_missing_or_broken_are_the_usual() {
         assert_eq!(Session::parse("fade 0\nsplit 2\n", base()).settings, Settings::default());
-        let text = "start\nstart somewhere\nwheel 3\nfirst-interval soon\nhover-play maybe\n\
+        let text = "start\nstart somewhere\nwheel 3\nhover-play maybe\nhover-flip 7\n\
                     book-direction up\nbook-view four\n";
         assert_eq!(Session::parse(text, base()).settings, Settings::default());
-        let far = Session::parse("first-interval 900\n", base());
-        assert_eq!(far.settings.first_interval, Duration::from_secs(60));
         assert!(!base().to_text().contains("start"), "the usual is not written");
     }
 
@@ -507,8 +501,8 @@ mod tests {
         let settings = Settings {
             start_in_library: true,
             wheel_zooms: true,
-            first_interval: Duration::from_secs(9),
-            play_on_hover: false,
+            hover_videos: false,
+            hover_books: false,
             first_book: FirstBook { rtl: false, view: FirstView::Single },
         };
         let now = Session {

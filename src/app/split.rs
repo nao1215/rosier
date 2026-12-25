@@ -120,13 +120,6 @@ impl SetAside {
 }
 
 impl Rosier {
-    /// A new pane, number `place` of a split.
-    pub(super) fn new_pane(&self, place: usize) -> Pane {
-        let mut p = Pane::at_place(place);
-        p.interval = self.settings.first_interval;
-        p
-    }
-
     pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
         // The pane it is over may go, or another take its number.
         self.close_loupe(cx);
@@ -199,7 +192,7 @@ impl Rosier {
             let p = slot.unwrap_or_else(|| {
                 let aside = self.set_aside.remove(&place);
                 let mut p =
-                    aside.map_or_else(|| self.new_pane(place), |aside| aside.come_back(&self.lib, self.private));
+                    aside.map_or_else(|| Pane::at_place(place), |aside| aside.come_back(&self.lib, self.private));
                 // In sync, a new pane starts with what the others share.
                 if let Some(settings) = self.settings_shared.filter(|_| self.sync_settings) {
                     p.take_settings(settings);

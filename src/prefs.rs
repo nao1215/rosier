@@ -70,10 +70,10 @@ pub struct Settings {
     /// The wheel over a picture zooms, and with Ctrl it steps. Otherwise the
     /// other way round.
     pub wheel_zooms: bool,
-    /// The slideshow interval a new pane starts with.
-    pub first_interval: Duration,
     /// A video plays in its tile while the pointer rests on it.
-    pub play_on_hover: bool,
+    pub hover_videos: bool,
+    /// A book flips through its pages in its tile while the pointer rests on it.
+    pub hover_books: bool,
     pub first_book: FirstBook,
 }
 
@@ -82,8 +82,8 @@ impl Default for Settings {
         Self {
             start_in_library: false,
             wheel_zooms: false,
-            first_interval: FIRST_INTERVAL,
-            play_on_hover: true,
+            hover_videos: true,
+            hover_books: true,
             first_book: FirstBook::default(),
         }
     }

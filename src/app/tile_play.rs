@@ -70,7 +70,11 @@ impl Rosier {
             drop_images(vec![f], cx);
             cx.notify();
         }
-        let plays = |kind| kind == Kind::Book || kind == Kind::Video && self.settings.play_on_hover;
+        let plays = |kind| match kind {
+            Kind::Video => self.settings.hover_videos,
+            Kind::Book => self.settings.hover_books,
+            Kind::Image => false,
+        };
         let i = i.filter(|&i| self.lib.entries.get(i).is_some_and(|e| plays(e.kind)));
         self.tile_hovered = i;
         self.hover_waiting = None;
