@@ -35,7 +35,7 @@ fn choice_drawing(ic: Icon, on: bool) -> gpui::Svg {
 const CARD_MIN: f32 = 160.0;
 
 /// The size of the picture the sizes on the Viewer page are shown on.
-const SAMPLE: (f32, f32) = (112.0, 70.0);
+const SAMPLE: (f32, f32) = (90.0, 56.0);
 /// How wide a switch is.
 const SWITCH_W: f32 = 38.0;
 /// How long their sliders are.
@@ -45,48 +45,115 @@ pub(crate) const BLUR_SLIDER: &str = "blur-strength";
 
 impl Rosier {
     pub(super) fn general_page(&self, cx: &mut Context<Self>) -> Div {
-        let scheme = self.choices(
-            "settings-scheme",
-            self.scheme_choice,
+        let scheme = self.cards(
+            ("settings-scheme", self.scheme_choice),
             &[
                 (None, t("settings.scheme-system")),
                 (Some(true), t("settings.scheme-light")),
                 (Some(false), t("settings.scheme-dark")),
             ],
+            false,
             cx,
+            |light, _| self.scheme_drawing(light),
             |this, choice, _| this.scheme_choice = choice,
         );
-        let start = self.choices(
-            "settings-start",
-            self.settings.start_in_library,
+        let light = theme::is_light();
+        let start = self.cards(
+            ("settings-start", self.settings.start_in_library),
             &[(false, t("settings.start-last")), (true, t("side.library"))],
+            false,
             cx,
+            |library, _| if library { self.library_drawing(light) } else { self.viewer_drawing() },
             |this, library, _| this.settings.start_in_library = library,
         );
-        div().child(group(vec![
-            row("settings-row-language", t("settings.language"), None, self.language_choice(cx)),
-            row("settings-row-scheme", t("settings.scheme"), None, scheme),
-            row("settings-row-start", t("settings.start"), None, start),
-        ]))
+        div()
+            .child(group(vec![row("settings-row-language", t("settings.language"), None, self.language_choice(cx))]))
+            .child(heading(t("settings.scheme")))
+            .child(scheme)
+            .child(heading(t("settings.start")))
+            .child(start)
+    }
+
+    /// One of the pictures the drawings are made of, over the whole of a box.
+    fn over_all(&self, k: usize) -> Option<gpui::Img> {
+        let image = self.settings_window.as_ref()?.samples.get(k)?.clone();
+        Some(img(image).size_full().object_fit(gpui::ObjectFit::Cover))
+    }
+
+    /// rosier's window with the library in it, light or dark.
+    fn library_drawing(&self, light: bool) -> Div {
+        let (w, h) = moving::DRAWING;
+        let [back, side, ink] = theme::window_sketch(light);
+        let line = |w: f32| div().w(px(w)).h(px(2.0)).rounded_full().bg(ink);
+        let bar = div().w(px(22.0)).h_full().flex_none().rounded(px(2.0)).bg(side).p(px(4.0));
+        let bar = bar.flex().flex_col().gap(px(4.0)).children([12.0, 9.0, 13.0, 8.0].map(line));
+        let tiles = (0..9).map(|k| div().w(px(21.0)).h(px(15.0)).overflow_hidden().children(self.over_all(k % 2)));
+        let grid = div().flex_1().flex().flex_row().flex_wrap().content_start().gap(px(2.0)).children(tiles);
+        let window = div().relative().flex_none().w(px(w)).h(px(h)).p(px(3.0)).rounded(px(4.0)).overflow_hidden();
+        window.flex().flex_row().gap(px(3.0)).bg(back).child(bar).child(grid)
+    }
+
+    /// The same with a picture open.
+    fn viewer_drawing(&self) -> Div {
+        let (w, h) = moving::DRAWING;
+        let pill = div().w(px(34.0)).h(px(7.0)).rounded_full().bg(gpui::rgba(0x000000a0));
+        let over = div().absolute().left_0().bottom(px(5.0)).w_full().flex().justify_center().child(pill);
+        let window = div().relative().flex_none().w(px(w)).h(px(h)).rounded(px(4.0)).overflow_hidden();
+        window.children(self.over_all(0)).child(over)
+    }
+
+    /// The window in a scheme, or half in each for the system's.
+    fn scheme_drawing(&self, light: Option<bool>) -> Div {
+        let (w, h) = moving::DRAWING;
+        let Some(light) = light else {
+            let half = |light: bool| {
+                let at = if light { 0.0 } else { -w / 2.0 };
+                let whole = div().absolute().top_0().left(px(at)).child(self.library_drawing(light));
+                div().relative().w(px(w / 2.0)).h_full().overflow_hidden().child(whole)
+            };
+            return div().flex_none().w(px(w)).h(px(h)).flex().flex_row().child(half(true)).child(half(false));
+        };
+        self.library_drawing(light)
     }
 
     pub(super) fn viewer_page(&self, cx: &mut Context<Self>) -> Div {
         // What one does not do the other does, so setting either moves both.
         let zooms = self.settings.wheel_zooms;
         let what = [(false, t("settings.wheel-step")), (true, t("settings.wheel-zoom"))];
-        let wheel =
-            self.choices("settings-wheel", zooms, &what, cx, |this, zooms, _| this.settings.wheel_zooms = zooms);
-        let with_ctrl =
-            self.choices("settings-ctrl-wheel", !zooms, &what, cx, |this, zooms, _| this.settings.wheel_zooms = !zooms);
-        let ctrl = tf("settings.wheel-ctrl", &[("ctrl", shortcut_key())]);
+        let at = self.settings_window.as_ref().and_then(|w| w.moving.as_ref()).map_or(0.0, moving::Moving::there);
+        let drawing = |zoom: bool, _: bool| self.wheel_drawing(zoom, at);
+        let wheel = self.cards(("settings-wheel", zooms), &what, false, cx, drawing, |this, zooms, _| {
+            this.settings.wheel_zooms = zooms;
+        });
+        let with_ctrl = self.cards(("settings-ctrl-wheel", !zooms), &what, false, cx, drawing, |this, zooms, _| {
+            this.settings.wheel_zooms = !zooms;
+        });
         div()
-            .child(heading(t("settings.wheel")).pt_0())
-            .child(group(vec![
-                row("settings-row-wheel", t("settings.wheel-alone"), None, wheel),
-                row("settings-row-ctrl-wheel", ctrl, None, with_ctrl),
-            ]))
-            .child(heading(t("settings.sizes")))
+            .child(heading(t("settings.wheel-alone")).pt_0())
+            .child(wheel)
+            .child(heading(tf("settings.wheel-ctrl", &[("ctrl", shortcut_key())])))
+            .child(with_ctrl)
+            .child(div().h(px(14.0)))
             .child(group(vec![self.filmstrip_row(cx), self.magnifier_row(cx)]))
+    }
+
+    /// What the wheel does to a picture, `at` of the way (0 to 1). It makes it
+    /// larger, or brings the next one.
+    fn wheel_drawing(&self, zoom: bool, at: f32) -> Div {
+        let (w, h) = moving::DRAWING;
+        let samples = self.settings_window.as_ref().map_or(&[][..], |w| &w.samples);
+        let put = |k: usize, (x, y, w, h): (f32, f32, f32, f32)| {
+            let picture = img(samples.get(k)?.clone()).object_fit(gpui::ObjectFit::Cover);
+            Some(picture.absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)))
+        };
+        let frame = div().relative().flex_none().w(px(w)).h(px(h)).overflow_hidden().bg(theme::sunken());
+        if zoom {
+            let k = 1.0 + at;
+            return frame.children(put(0, ((w - w * k) / 2.0, (h - h * k) / 2.0, w * k, h * k)));
+        }
+        // A little apart, as they pass.
+        let far = (w + 4.0) * at;
+        frame.children(put(0, (-far, 0.0, w, h))).children(put(1, (w + 4.0 - far, 0.0, w, h)))
     }
 
     /// The picture the sizes are shown on, with `over` on it.
@@ -105,7 +172,7 @@ impl Rosier {
     /// The picture `k` times as large, its middle in the middle of a box of
     /// this size.
     fn sample_picture(&self, k: f32, (w, h): (f32, f32)) -> Option<gpui::Img> {
-        let image = self.settings_window.as_ref()?.sample.clone()?;
+        let image = self.settings_window.as_ref()?.samples.first()?.clone();
         let (iw, ih) = (SAMPLE.0 * k, SAMPLE.1 * k);
         let picture = img(image).absolute().rounded(px(5.0)).w(px(iw)).h(px(ih));
         Some(picture.left(px((w - iw) / 2.0)).top(px((h - ih) / 2.0)))
@@ -114,7 +181,7 @@ impl Rosier {
     /// Whether there is a filmstrip, and its size.
     fn filmstrip_row(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let on = self.settings.filmstrip;
-        let side = 9.0 * self.settings.filmstrip_scale();
+        let side = 7.5 * self.settings.filmstrip_scale();
         let strip = on.then(|| {
             let colors = [0xf4c06a, 0x5aa9ff, 0xff7fa8, 0x3ecf8e, 0xc9a7ff];
             let pictures = colors.map(|c| div().size(px(side)).rounded(px(1.0)).bg(gpui::rgb(c)));
@@ -316,18 +383,29 @@ impl Rosier {
         let at = f64::from(self.settings.blur_strength) / 100.0;
         let set = |this: &mut Self, f: f64| this.settings.blur_strength = (f * 100.0).round() as u8;
         let slider = self.slider(BLUR_SLIDER.into(), at, SliderStyle::on_chrome(), None, cx, set);
-        div().drawn_as(|| "settings-blur-strength".into()).w(px(130.0)).child(slider)
+        div().drawn_as(|| "settings-blur-strength".into()).w(px(SIZE_W)).child(slider)
     }
 
     pub(super) fn privacy_page(&self, cx: &mut Context<Self>) -> Div {
         let private = self.switch("settings-private", self.private, cx, Self::toggle_private);
-        let blur = self.switch("settings-blur", self.settings.blur_thumbs, cx, |this, cx| {
+        let switch = self.switch("settings-blur", self.settings.blur_thumbs, cx, |this, cx| {
             this.settings.blur_thumbs ^= true;
             this.hover_tile(None, (0, 0), cx);
         });
         // Beside its switch, so that the rows below stay where they are.
         let level = self.settings.blur_thumbs.then(|| self.blur_slider(cx));
-        let blur = div().flex().flex_none().flex_row().items_center().gap(px(14.0)).children(level).child(blur);
+        let sample = self.settings_window.as_ref().and_then(|w| w.blurred.as_ref()).map(|(_, p)| {
+            let picture = img(p.clone()).size_full().object_fit(gpui::ObjectFit::Cover);
+            div()
+                .drawn_as(|| "blur-drawing".into())
+                .flex_none()
+                .w(px(90.0))
+                .h(px(56.0))
+                .overflow_hidden()
+                .child(picture)
+        });
+        let blur = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
+        let blur = blur.children(sample).children(level).child(switch);
         let about = tf("settings.private-about", &[("ctrl", shortcut_key())]);
         div()
             .child(self.lock_settings(cx))

@@ -1,4 +1,4 @@
-//! The drawings on the Library page. Six small tiles show which of them move
+//! The drawings that move, and those on the Library page. There six small tiles show which of them move
 //! for each choice, and they do move: a landscape goes by in a video, and a
 //! book turns its pages.
 
@@ -72,6 +72,19 @@ impl Moving {
             })
         });
         Self { frame: held.unwrap_or(0) % FRAMES, _clock: clock }
+    }
+}
+
+impl Moving {
+    /// How far a drawing is that goes there and back, 0 to 1, with a rest at
+    /// either end.
+    pub(super) fn there(&self) -> f32 {
+        let at = self.frame as f32 / FRAMES as f32;
+        if at < 0.5 {
+            ease(((at - 0.2) / 0.26).clamp(0.0, 1.0))
+        } else {
+            1.0 - ease(((at - 0.7) / 0.26).clamp(0.0, 1.0))
+        }
     }
 }
 

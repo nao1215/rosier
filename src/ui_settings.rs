@@ -10,13 +10,14 @@ mod about;
 mod moving;
 mod pages;
 mod password;
+mod reset;
 mod support;
 
 use crate::app::{Rosier, Screen};
 use crate::assets::Icon;
 use crate::i18n::t;
 use crate::theme;
-use crate::ui::{DrawnAs as _, glass, glass_sheen, icon, identified, modal_backdrop, round_button, segment, segmented};
+use crate::ui::{DrawnAs as _, glass, glass_sheen, icon, identified, modal_backdrop, round_button};
 use crate::ui_scrollbar::Bar;
 
 pub(crate) use pages::BLUR_SLIDER;
@@ -105,8 +106,12 @@ pub(crate) struct SettingsWindow {
     /// The privacy policy is open from the About page.
     pub(crate) policy: bool,
     pub(crate) lock: password::LockPage,
-    /// The picture the sizes on the Viewer page are shown on.
-    sample: Option<std::sync::Arc<gpui::RenderImage>>,
+    /// The two pictures the drawings on the Viewer page are made of.
+    samples: Vec<std::sync::Arc<gpui::RenderImage>>,
+    /// One as the thumbnails are blurred now, and how.
+    blurred: Option<(Option<u32>, std::sync::Arc<gpui::RenderImage>)>,
+    /// How the page was before it was put back to how rosier comes.
+    undo: Option<reset::Kept>,
 }
 
 /// What of the settings a click can take from under the pointer or bring
@@ -118,8 +123,12 @@ impl SettingsWindow {
     fn new() -> Self {
         Self {
             page: Page::General,
-            sample: crate::lock::builtin_small(crate::prefs::Background::Mist)
-                .and_then(crate::render_images::to_render_image),
+            blurred: None,
+            undo: None,
+            samples: [crate::prefs::Background::Mist, crate::prefs::Background::Dunes]
+                .into_iter()
+                .filter_map(|b| crate::render_images::to_render_image(crate::lock::builtin_small(b)?))
+                .collect(),
             scroll: ScrollHandle::new(),
             languages: false,
             support: support::Support::new(),
@@ -168,7 +177,8 @@ impl Rosier {
         // The search box of the licenses may have had the keys.
         if let Some(window) = self.settings_window.take() {
             self.keys_back = true;
-            crate::render_images::drop_images(window.sample.into_iter().collect(), cx);
+            crate::render_images::drop_images(window.samples, cx);
+            crate::render_images::drop_images(window.blurred.into_iter().map(|b| b.1).collect(), cx);
         }
         cx.notify();
     }
@@ -182,7 +192,8 @@ impl Rosier {
         window.languages = false;
         window.licenses = None;
         window.policy = false;
-        window.moving = (page == Page::Library).then(|| moving::Moving::start(cx));
+        window.undo = None;
+        window.moving = matches!(page, Page::Library | Page::Viewer).then(|| moving::Moving::start(cx));
         window.scroll.set_offset(gpui::Point::default());
         match page {
             Page::Support => self.load_support(cx),
@@ -372,7 +383,26 @@ impl Rosier {
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .child(name),
             )
+            // Not over what is opened from a page.
+            .children(back.is_none().then(|| self.reset_button(cx)).flatten())
             .child(self.settings_close(theme::text_dim(), cx))
+    }
+
+    /// Keeps the picture beside the blur on the Privacy page as the thumbnails
+    /// are.
+    pub(crate) fn blur_sample(&mut self, cx: &mut Context<Self>) {
+        let blur = self.settings.blur();
+        let Some(window) = self.settings_window.as_mut().filter(|w| w.page == Page::Privacy) else { return };
+        if window.blurred.as_ref().is_some_and(|b| b.0 == blur) {
+            return;
+        }
+        let picture = crate::lock::builtin_small(crate::prefs::Background::Mist).map(|p| match blur {
+            Some(side) => crate::glass::blurred(&p, side, (p.width, p.height)),
+            None => p,
+        });
+        let new = picture.and_then(crate::render_images::to_render_image).map(|p| (blur, p));
+        let old = std::mem::replace(&mut window.blurred, new);
+        crate::render_images::drop_images(old.into_iter().map(|b| b.1).collect(), cx);
     }
 
     fn settings_close(&self, color: gpui::Rgba, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -404,26 +434,6 @@ impl Rosier {
             self.scrollbar_for(Bar::Settings, measure, cx, scroll_to).top_0().bottom(px(8.0)).right(px(5.0))
         });
         div().relative().flex_1().min_h_0().flex().flex_col().child(area).children(bar)
-    }
-
-    /// The choices of one setting side by side, `now` marked.
-    fn choices<T: Copy + PartialEq + 'static>(
-        &self,
-        id: &'static str,
-        now: T,
-        all: &[(T, &'static str)],
-        cx: &mut Context<Self>,
-        set: impl Fn(&mut Self, T, &mut Context<Self>) + Copy + 'static,
-    ) -> Div {
-        // On two lines where they do not fit on one.
-        segmented().max_w_full().flex_wrap().children(all.iter().enumerate().map(|(k, &(choice, label))| {
-            segment(SharedString::from(format!("{id}-{k}")), choice == now).text_size(px(13.0)).child(label).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    set(this, choice, cx);
-                    cx.notify();
-                }),
-            )
-        }))
     }
 
     /// The choices of one setting as cards side by side, each with a drawing of
