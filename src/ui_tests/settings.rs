@@ -117,7 +117,7 @@ fn up_and_down_go_through_the_pages(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("ctrl-, up");
     assert_eq!(page(&mut h), Some(Page::General));
-    h.keys("down down");
+    h.keys("down");
     assert_eq!(page(&mut h), Some(Page::Books));
     h.keys("down down down down down down");
     assert_eq!(page(&mut h), Some(Page::About));
@@ -224,6 +224,11 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     assert_eq!(wheel_help(&mut h), ["help.prevnext", "help.zoom"]);
 
     h.keys("ctrl-,");
+    // Setting either sets the other the other way.
+    click(&mut h, "settings-ctrl-wheel-0");
+    assert!(h.read(|r| r.settings.wheel_zooms));
+    click(&mut h, "settings-ctrl-wheel-1");
+    assert!(!h.read(|r| r.settings.wheel_zooms));
     click(&mut h, "settings-wheel-1");
     h.keys("escape");
     assert_eq!(wheel_help(&mut h), ["help.zoom", "help.prevnext"]);
@@ -245,32 +250,8 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.settings.wheel_zooms));
 }
 
-/// The first interval is that of new panes and of those not set to another by
-/// hand.
 #[gpui::test]
-fn the_first_interval_is_for_the_panes_not_set_by_hand(cx: &mut TestAppContext) {
-    let mut h = Harness::open(cx, true);
-    let secs = |h: &mut Harness| h.read(|r| r.panes.iter().map(|p| p.interval.as_secs()).collect::<Vec<_>>());
-    h.update(|r, cx| {
-        r.set_split(2, cx);
-        r.panes[1].interval = Duration::from_secs(20);
-    });
-    open_page(&mut h, Page::View);
-    click(&mut h, "settings-interval-more");
-    click(&mut h, "settings-interval-more");
-    assert_eq!(secs(&mut h), [7, 20]);
-    click(&mut h, "settings-interval-less");
-    h.keys("escape");
-    h.update(|r, cx| r.set_split(4, cx));
-    assert_eq!(secs(&mut h), [6, 20, 6, 6]);
-    session_text(&mut h);
-    let mut h = h.restart(cx);
-    h.update(|r, cx| r.set_split(1, cx));
-    assert_eq!(secs(&mut h), [6]);
-}
-
-#[gpui::test]
-fn slides_fade_and_tiles_play_unless_turned_off(cx: &mut TestAppContext) {
+fn tiles_move_under_the_pointer_unless_turned_off(cx: &mut TestAppContext) {
     let dir = TempDir::new("settings-hover");
     let src = library(&dir.0);
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -286,17 +267,20 @@ fn slides_fade_and_tiles_play_unless_turned_off(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(hovered(&mut h, video), Some(video));
-    open_page(&mut h, Page::View);
-    click(&mut h, "settings-fade");
-    click(&mut h, "settings-hover");
-    assert_eq!(h.read(|r| (r.fade, r.settings.play_on_hover, r.tile_hovered)), (false, false, None));
+    let set = |h: &mut Harness| h.read(|r| (r.settings.hover_videos, r.settings.hover_books));
+    open_page(&mut h, Page::Library);
+    click(&mut h, "settings-hover-videos");
+    assert_eq!((set(&mut h), h.read(|r| r.tile_hovered)), ((false, true), None));
     h.keys("escape");
     assert_eq!(hovered(&mut h, video), None, "no video plays in its tile");
     assert_eq!(hovered(&mut h, book), Some(book), "a book still flips");
-    h.update(|r, cx| r.hover_tile(None, (0, 0), cx));
+    open_page(&mut h, Page::Library);
+    click(&mut h, "settings-hover-books");
+    h.keys("escape");
+    assert_eq!(hovered(&mut h, book), None);
     session_text(&mut h);
     let mut h = h.restart(cx);
-    assert_eq!(h.read(|r| (r.fade, r.settings.play_on_hover)), (false, false));
+    assert_eq!(set(&mut h), (false, false));
 }
 
 /// A book opens the first time as set. What the book says and what was chosen
@@ -522,10 +506,12 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
     for (lang, (code, ..)) in crate::i18n::LANGS.iter().enumerate() {
         crate::i18n::set(lang);
         for (at, names) in [
-            (Page::General, &["settings-language", "settings-scheme-2", "settings-start-1", "settings-wheel-1"][..]),
-            (Page::View, &["settings-fade", "settings-interval-more", "settings-hover"]),
+            (
+                Page::General,
+                &["settings-language", "settings-scheme-2", "settings-start-1", "settings-ctrl-wheel-1"][..],
+            ),
             (Page::Books, &["settings-direction-1", "settings-first-view-2", "settings-crop", "settings-split"]),
-            (Page::Library, &["settings-row-cache"]),
+            (Page::Library, &["settings-hover-books", "settings-row-cache"]),
             (Page::Privacy, &["settings-private"]),
             (Page::Support, &["support-sponsor", "support-star"]),
             (Page::About, &["about-source", "about-licenses"]),

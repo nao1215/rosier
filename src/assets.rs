@@ -48,6 +48,13 @@ macro_rules! icons {
 }
 
 icons! {
+    BookCrop => "book-crop",
+    BookHalves => "book-halves",
+    BookLtr => "book-ltr",
+    BookOne => "book-one",
+    BookPair => "book-pair",
+    BookRtl => "book-rtl",
+    BookScroll => "book-scroll",
     Book => "book",
     Ribbon => "ribbon",
     RibbonOutline => "ribbon-outline",

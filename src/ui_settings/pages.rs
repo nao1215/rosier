@@ -4,13 +4,13 @@ use std::path::PathBuf;
 
 use gpui::{Context, Div, SharedString, Stateful, div, prelude::*, px};
 
-use super::{group, heading, row};
+use super::{drawn_row, group, heading, row};
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{self, human_size, t, tf};
-use crate::prefs::{FirstBook, FirstView, step_interval};
+use crate::prefs::{FirstBook, FirstView};
 use crate::theme;
-use crate::ui::{DrawnAs as _, button, icon, segmented, shortcut_key};
+use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
 use crate::ui_menus::menu_row;
 
 /// The thumbnails kept on the disk, as the Library page shows them.
@@ -62,13 +62,13 @@ impl Rosier {
             cx,
             |this, library, _| this.settings.start_in_library = library,
         );
-        let wheel = self.choices(
-            "settings-wheel",
-            self.settings.wheel_zooms,
-            &[(false, t("settings.wheel-step")), (true, t("settings.wheel-zoom"))],
-            cx,
-            |this, zooms, _| this.settings.wheel_zooms = zooms,
-        );
+        // What one does not do the other does, so setting either moves both.
+        let zooms = self.settings.wheel_zooms;
+        let what = [(false, t("settings.wheel-step")), (true, t("settings.wheel-zoom"))];
+        let wheel =
+            self.choices("settings-wheel", zooms, &what, cx, |this, zooms, _| this.settings.wheel_zooms = zooms);
+        let with_ctrl =
+            self.choices("settings-ctrl-wheel", !zooms, &what, cx, |this, zooms, _| this.settings.wheel_zooms = !zooms);
         let ctrl = tf("settings.wheel-ctrl", &[("ctrl", shortcut_key())]);
         div()
             .child(group(vec![
@@ -76,8 +76,11 @@ impl Rosier {
                 row("settings-row-scheme", t("settings.scheme"), None, scheme),
                 row("settings-row-start", t("settings.start"), None, start),
             ]))
-            .child(heading(t("settings.controls")))
-            .child(group(vec![row("settings-row-wheel", t("settings.wheel"), Some(ctrl.into()), wheel)]))
+            .child(heading(t("settings.wheel")))
+            .child(group(vec![
+                row("settings-row-wheel", t("settings.wheel-alone"), None, wheel),
+                row("settings-row-ctrl-wheel", ctrl, None, with_ctrl),
+            ]))
     }
 
     /// The language in use, and the list of them under it while it is open.
@@ -145,59 +148,22 @@ impl Rosier {
             .children(list.map(|list| div().absolute().right_0().top(px(34.0)).child(gpui::deferred(list))))
     }
 
-    pub(super) fn view_page(&self, cx: &mut Context<Self>) -> Div {
-        let fade = self.switch("settings-fade", self.fade, cx, |this, _| this.fade ^= true);
-        let hover = self.switch("settings-hover", self.settings.play_on_hover, cx, |this, cx| {
-            this.settings.play_on_hover ^= true;
-            this.hover_tile(None, (0, 0), cx);
-        });
-        let step = |id, ic, dir| {
-            button(id).h(px(26.0)).px(px(8.0)).child(icon(ic, 14.0, theme::text_dim())).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.set_first_interval(step_interval(this.settings.first_interval, dir));
-                    cx.notify();
-                },
-            ))
-        };
-        let secs = tf("pane.secs", &[("n", self.settings.first_interval.as_secs().to_string())]);
-        let interval = segmented()
-            .child(step("settings-interval-less", Icon::Minus, -1))
-            .child(div().min_w(px(44.0)).text_center().text_size(px(13.0)).child(secs))
-            .child(step("settings-interval-more", Icon::Plus, 1));
-        div()
-            .child(group(vec![
-                row("settings-row-fade", t("settings.fade"), None, fade),
-                row("settings-row-interval", t("settings.interval"), None, interval),
-            ]))
-            .child(heading(t("side.library")))
-            .child(group(vec![row("settings-row-hover", t("settings.hover"), None, hover)]))
-    }
-
-    /// Sets the interval slideshows start with. A pane that had it changes
-    /// with it, and one set to another time by hand keeps that.
-    fn set_first_interval(&mut self, interval: std::time::Duration) {
-        let before = std::mem::replace(&mut self.settings.first_interval, interval);
-        for p in self.panes.iter_mut().filter(|p| p.interval == before) {
-            p.interval = interval;
-        }
-    }
-
     pub(super) fn books_page(&self, cx: &mut Context<Self>) -> Div {
         let first = self.settings.first_book;
-        let direction = self.choices(
+        let direction = self.cards(
             "settings-direction",
             first.rtl,
-            &[(true, t("settings.rtl")), (false, t("settings.ltr"))],
+            &[(true, Icon::BookRtl, t("settings.rtl")), (false, Icon::BookLtr, t("settings.ltr"))],
             cx,
             move |this, rtl, cx| this.set_first_book(FirstBook { rtl, ..first }, cx),
         );
-        let view = self.choices(
+        let view = self.cards(
             "settings-first-view",
             first.view,
             &[
-                (FirstView::Single, t("book.single")),
-                (FirstView::Spread, t("book.spread")),
-                (FirstView::Vertical, t("settings.vertical")),
+                (FirstView::Single, Icon::BookOne, t("book.single")),
+                (FirstView::Spread, Icon::BookPair, t("book.spread")),
+                (FirstView::Vertical, Icon::BookScroll, t("book.vertical")),
             ],
             cx,
             move |this, view, cx| this.set_first_book(FirstBook { view, ..first }, cx),
@@ -205,20 +171,14 @@ impl Rosier {
         let crop = self.switch("settings-crop", self.crop_margins, cx, Self::toggle_crop);
         let split = self.switch("settings-split", self.split_wide, cx, Self::toggle_split_wide);
         div()
-            .child(heading(t("settings.first")).pt_0())
+            .child(heading(t("settings.direction")).pt_0())
+            .child(direction)
+            .child(heading(t("settings.first-view")))
+            .child(view)
+            .child(heading(t("settings.all-books")))
             .child(group(vec![
-                row(
-                    "settings-row-direction",
-                    t("settings.direction"),
-                    Some(t("settings.book-first").into()),
-                    direction,
-                ),
-                row("settings-row-first-view", t("settings.first-view"), Some(t("settings.view-first").into()), view),
-            ]))
-            .child(heading(t("settings.pages")))
-            .child(group(vec![
-                row("settings-row-crop", t("book.crop"), None, crop),
-                row("settings-row-split", t("book.split"), None, split),
+                drawn_row("settings-row-crop", Icon::BookCrop, t("book.crop"), crop),
+                drawn_row("settings-row-split", Icon::BookHalves, t("book.split"), split),
             ]))
     }
 
@@ -258,7 +218,22 @@ impl Rosier {
                 .map(|_| small_button("settings-delete", t("settings.delete")).on_click(ask(true)));
             row("settings-row-cache", t("settings.cache"), Some(size), div().flex_none().children(button))
         };
-        div().child(heading(t("settings.thumbnails")).pt_0()).child(group(vec![row]))
+        let videos = self.switch("settings-hover-videos", self.settings.hover_videos, cx, |this, cx| {
+            this.settings.hover_videos ^= true;
+            this.hover_tile(None, (0, 0), cx);
+        });
+        let books = self.switch("settings-hover-books", self.settings.hover_books, cx, |this, cx| {
+            this.settings.hover_books ^= true;
+            this.hover_tile(None, (0, 0), cx);
+        });
+        div()
+            .child(heading(t("settings.hover")).pt_0())
+            .child(group(vec![
+                super::row("settings-row-hover-videos", t("settings.videos"), None, videos),
+                super::row("settings-row-hover-books", t("settings.books"), None, books),
+            ]))
+            .child(heading(t("settings.thumbnails")))
+            .child(group(vec![row]))
     }
 
     /// Counts what the thumbnails on the disk take, in the background, after

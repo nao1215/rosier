@@ -36,7 +36,6 @@ const PAD: f32 = 24.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
     General,
-    View,
     Books,
     Library,
     Privacy,
@@ -45,13 +44,12 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 7] =
-        [Page::General, Page::View, Page::Books, Page::Library, Page::Privacy, Page::Support, Page::About];
+    pub(crate) const ALL: [Page; 6] =
+        [Page::General, Page::Books, Page::Library, Page::Privacy, Page::Support, Page::About];
 
     fn name(self) -> &'static str {
         t(match self {
             Page::General => "settings.general",
-            Page::View => "settings.view",
             Page::Books => "settings.books",
             Page::Library => "side.library",
             Page::Privacy => "settings.privacy",
@@ -64,7 +62,6 @@ impl Page {
     fn look(self) -> (Icon, [u32; 2]) {
         match self {
             Page::General => (Icon::Settings, [0x7d8597, 0x5b6275]),
-            Page::View => (Icon::Image, [0x4aa8ff, 0x2f6df0]),
             Page::Books => (Icon::Book, [0xffa24a, 0xf0603a]),
             Page::Library => (Icon::Grid, [0x3ecf8e, 0x159a83]),
             Page::Privacy => (Icon::EyeOff, [0x9a7bff, 0x6a4df0]),
@@ -221,7 +218,6 @@ impl Rosier {
             _ => {
                 let body = match page {
                     Page::General => self.general_page(cx),
-                    Page::View => self.view_page(cx),
                     Page::Books => self.books_page(cx),
                     Page::Library => self.library_page(cx),
                     Page::Privacy => self.privacy_page(cx),
@@ -359,6 +355,44 @@ impl Rosier {
         }))
     }
 
+    /// The choices of one setting as cards side by side, each with a drawing of
+    /// what it does over its name. `now` is marked.
+    fn cards<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        now: T,
+        all: &[(T, Icon, &'static str)],
+        cx: &mut Context<Self>,
+        set: impl Fn(&mut Self, T, &mut Context<Self>) + Copy + 'static,
+    ) -> Div {
+        div().flex().flex_row().gap(px(10.0)).children(all.iter().enumerate().map(|(k, &(choice, ic, label))| {
+            let on = choice == now;
+            identified(SharedString::from(format!("{id}-{k}")))
+                .flex_1()
+                .min_w_0()
+                .py(px(8.0))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(6.0))
+                .rounded(px(theme::R_MENU))
+                .border_2()
+                .border_color(if on { theme::text_dim() } else { theme::line() })
+                .bg(if on { theme::raised_hover() } else { theme::raised() })
+                .text_size(px(13.0))
+                .text_center()
+                .text_color(if on { theme::text() } else { theme::text_dim() })
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::raised_hover()))
+                .child(drawing(ic, (96.0, 58.0), if on { theme::text() } else { theme::text_faint() }))
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    set(this, choice, cx);
+                    cx.notify();
+                }))
+        }))
+    }
+
     /// A switch that `set` turns the other way.
     fn switch(
         &self,
@@ -481,6 +515,25 @@ fn row(
         .gap_y(px(6.0))
         .child(name_and_about(name, about).flex_basis(px(170.0)))
         .child(control)
+}
+
+/// A row with a drawing of what its switch does.
+fn drawn_row(id: &'static str, ic: Icon, name: impl Into<SharedString>, control: impl IntoElement) -> Stateful<Div> {
+    identified(id)
+        .min_h(px(56.0))
+        .px(px(14.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(16.0))
+        .child(drawing(ic, (88.0, 42.0), theme::text_dim()))
+        .child(name_and_about(name, None))
+        .child(control)
+}
+
+/// One of the wide drawings among the icons.
+fn drawing(ic: Icon, (w, h): (f32, f32), color: gpui::Rgba) -> gpui::Svg {
+    gpui::svg().path(ic.path()).w(px(w)).h(px(h)).flex_none().text_color(color)
 }
 
 /// A row that opens something, wherever on it the click lands.

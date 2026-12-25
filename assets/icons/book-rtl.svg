@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="58" viewBox="0 0 96 58" fill="none">
+  <mask id="n" maskUnits="userSpaceOnUse" x="0" y="0" width="96" height="58"><rect width="96" height="58" fill="#fff"/><path d="M26 16.5C26 11.5 34 11.5 34 17C34 20.5 26 24 26 28H34.5M63 15.5L66.5 13V28" stroke="#000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></mask>
+  <g mask="url(#n)">
+    <rect x="14" y="0" width="33" height="42" rx="2.5" fill="#000" />
+    <rect x="49" y="0" width="33" height="42" rx="2.5" fill="#000" />
+  </g>
+  <path d="M68 52H28M33 47.5L28 52L33 56.5" stroke="#000" stroke-opacity=".8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
