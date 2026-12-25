@@ -1554,6 +1554,7 @@ impl Rosier {
                     }
                     let mut info = crate::camera::info(&path);
                     info.generation = crate::ai_meta::read(&path);
+                    info.canvas = crate::layered::larger_canvas(&path);
                     info
                 })
                 .await;

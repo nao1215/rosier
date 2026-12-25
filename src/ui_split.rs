@@ -206,6 +206,7 @@ impl Rosier {
             (t("info.lens"), exif.lens),
             (t("info.exposure"), exif.exposure),
             (t("info.taken"), exif.taken),
+            (t("info.canvas"), exif.canvas.map(|(w, h)| tf("info.reduced", &[("size", format!("{w} × {h}"))]))),
         ];
         // Panes along the top keep clear of the top bar.
         let top = if pane.rect.1 == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
