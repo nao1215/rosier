@@ -1,5 +1,6 @@
 # Hiding a file from the library: the eye on a tile, the tile dimmed until
-# the grid changes list, then the hidden list in the sidebar.
+# the grid changes list, then the hidden list in the sidebar. Delete in the
+# viewer, with the note about it, and Ctrl+Z.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
@@ -20,6 +21,8 @@ app:
     # The controls stay 6 s after the pointer moves (2.5 s in use), so
     # a shot of them is not lost to a slow runner; see controls_idle.
     ROSIER_CONTROLS_IDLE_MS: '6000'
+    # The note about a hidden file goes after 5 s in use.
+    ROSIER_UNDO_MS: '120000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
   fixtures:
@@ -53,3 +56,17 @@ scenarios:
       - shot: gone
       - click: [80, "${top} + 216"]
       - shot: hidden-list
+  - name: hide-in-viewer
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both.
+      - click: [900, 12]
+      - key: home
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: delete
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: next-with-note
+      - key: ctrl-z
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: back

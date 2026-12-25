@@ -9,7 +9,10 @@ use crate::library::PaneSource;
 use crate::media::Kind;
 use crate::pane::Rng;
 
-const KEYS: [&str; 64] = [
+const KEYS: [&str; 67] = [
+    "delete",
+    "ctrl-z",
+    "ctrl-z",
     "right",
     "right",
     "right",
