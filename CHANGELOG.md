@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-25
+
 ### Added
 
 - The filmstrip now shows over books too, with their pages (#352). Click a page to go to it, or to the pair it is in when two pages show side by side. The page under the pointer shows its number. A solid 7z that unpacks to more than 512 MB gets blank pages in the strip, because rosier would have to unpack it from the start for each one.
@@ -729,7 +731,8 @@ Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/nao1215/rosier/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/nao1215/rosier/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/nao1215/rosier/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/nao1215/rosier/compare/v0.16.0...v0.17.0
