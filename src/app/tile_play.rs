@@ -1,29 +1,129 @@
-//! A tile under the resting pointer. A video plays muted in it, and a book
+//! The library's tiles that move. A video plays muted in its tile, and a book
 //! flips through its pages.
+//!
+//! The settings say for each kind whether the tile under the resting pointer
+//! moves, or those on screen do. Of those only a few move at once (`turns`).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Context, RenderImage};
+use gpui::{Context, RenderImage, Window};
 
 use super::{Rosier, Screen};
 use crate::media::Kind;
+use crate::pixels::Bgra;
+use crate::prefs::TileMotion;
 use crate::render_images::{drop_images, swap_image, to_render_image};
-use crate::thumb;
+use crate::turns::{self, Moving, Room};
 use crate::video::{Msg, Video};
+use crate::{theme, thumb};
 
 /// How long the pointer rests on a video or book tile before it starts
 /// playing or flipping.
 pub(crate) const TILE_PLAY_DELAY: Duration = Duration::from_millis(450);
 /// How long each page shows while a book's tile flips through it.
 pub(crate) const TILE_FLIP_PAGE: Duration = Duration::from_millis(800);
+/// How long the grid rests before its tiles start to move, in ticks of the
+/// clock (five a second).
+pub(crate) const TILES_REST: u32 = 3;
+/// How many books are read at once for tiles that move by themselves.
+const BOOK_READS: usize = 2;
+/// The most memory in bytes the pages of flipping tiles take together. One past
+/// it is decoded again each time it shows.
+const PAGES_MAX: usize = 64 << 20;
 
 /// A video playing muted in its library tile, or a book flipping through
 /// its pages there (no video).
 pub(crate) struct TilePlay {
     pub entry: usize,
-    _video: Option<Video>,
+    /// Tells it from the others, and from an earlier one of the same tile.
+    id: u64,
+    /// The tick its first picture came at, or it started at before that.
+    since: u32,
+    /// The size it is drawn for, in physical pixels.
+    px: (u32, u32),
+    video: Option<Video>,
     pub frame: Option<Arc<RenderImage>>,
+    /// The pages decoded so far, by their place among those it flips through.
+    pages: Vec<Option<Bgra>>,
+}
+
+/// The tiles that move without the pointer, and what decides on the next.
+pub(crate) struct MovingTiles {
+    pub plays: Vec<TilePlay>,
+    /// The tiles on screen that had a turn, the longest ago first.
+    had: Vec<usize>,
+    /// Those that cannot move, as nothing of them could be read or a book has
+    /// one page to show.
+    still: HashSet<usize>,
+    /// The tile the pointer rests on, which goes first.
+    pointed: Option<usize>,
+    /// How far down the grid was scrolled last, and the tick it moved at.
+    scroll: (f32, u32),
+    /// The videos are paused and no page is turned, as the grid scrolls.
+    paused: bool,
+    /// Counts what played, for `TilePlay::id`.
+    ids: u64,
+    /// How many move at once.
+    pub room: Room,
+    /// One token for each book that may be read now.
+    reads: (async_channel::Sender<()>, async_channel::Receiver<()>),
+}
+
+impl Default for MovingTiles {
+    fn default() -> Self {
+        let reads = async_channel::bounded(BOOK_READS);
+        for _ in 0..BOOK_READS {
+            _ = reads.0.try_send(());
+        }
+        Self {
+            plays: Vec::new(),
+            had: Vec::new(),
+            still: HashSet::new(),
+            pointed: None,
+            scroll: (0.0, 0),
+            paused: false,
+            ids: 0,
+            room: room(),
+            reads,
+        }
+    }
+}
+
+impl MovingTiles {
+    /// Moves everything to the tiles' new places after the file list changed.
+    /// Returns the pictures of those gone.
+    pub(super) fn remap(&mut self, to: impl Fn(usize) -> Option<usize>) -> Vec<Arc<RenderImage>> {
+        self.had = self.had.iter().filter_map(|&i| to(i)).collect();
+        self.still = self.still.iter().filter_map(|&i| to(i)).collect();
+        self.pointed = None;
+        let gone = self.plays.extract_if(.., |p| match to(p.entry) {
+            Some(i) => {
+                p.entry = i;
+                false
+            }
+            None => true,
+        });
+        gone.filter_map(|p| p.frame).collect()
+    }
+}
+
+/// Lets another book be read once this one was.
+struct Reading(async_channel::Sender<()>);
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        _ = self.0.try_send(());
+    }
+}
+
+/// What a flipping book does next.
+enum Flip {
+    Go,
+    /// The grid is being scrolled.
+    Wait,
+    Stopped,
 }
 
 /// Pages a book's tile flips through at most, spread over the book.
@@ -57,11 +157,49 @@ pub fn tile_flip_page() -> Duration {
 }
 
 impl Rosier {
+    /// Whether `kind`'s tiles in the library are to move without the pointer.
+    fn moves_by_itself(&self, kind: Kind) -> bool {
+        self.tile_motion(kind) == TileMotion::All
+    }
+
+    fn tile_motion(&self, kind: Kind) -> TileMotion {
+        match kind {
+            Kind::Video => self.settings.video_tiles,
+            Kind::Book => self.settings.book_tiles,
+            Kind::Image => TileMotion::Never,
+        }
+    }
+
+    /// The picture tile `i` shows now while it plays or flips.
+    pub(crate) fn tile_frame(&self, i: usize) -> Option<&Arc<RenderImage>> {
+        self.tile_plays().find(|p| p.entry == i)?.frame.as_ref()
+    }
+
+    fn tile_plays(&self) -> impl Iterator<Item = &TilePlay> {
+        self.tile_play.iter().chain(&self.moving_tiles.plays)
+    }
+
+    fn play_of(&mut self, id: u64) -> Option<&mut TilePlay> {
+        self.tile_play.iter_mut().chain(&mut self.moving_tiles.plays).find(|p| p.id == id)
+    }
+
+    /// The width of tile `i`, and the size to play or flip it at, in physical
+    /// pixels.
+    ///
+    /// That is twice the tile, 640 at most on the longer side.
+    pub(crate) fn tile_size_of(&self, i: usize) -> (f32, (u32, u32)) {
+        let side = self.cell_w - theme::TILE_GAP;
+        let w = if self.justified { (self.rows.span(i).1 - theme::TILE_GAP).max(1.0) } else { side };
+        let k = 2.0f32.min(640.0 / w.max(side).max(1.0));
+        (w, ((w * k) as u32, (side * k) as u32))
+    }
+
     /// Takes note that the pointer is on tile `i` (None: on none), drawn `px`
     /// (width, height) physical pixels.
     ///
     /// Once it has rested there for `TILE_PLAY_DELAY`, a video starts playing,
-    /// muted, and a book starts flipping. What the tile before played stops.
+    /// muted, and a book starts flipping. What the tile before played stops,
+    /// unless the library's tiles move by themselves.
     pub(crate) fn hover_tile(&mut self, i: Option<usize>, px: (u32, u32), cx: &mut Context<Self>) {
         self.tile_hover_seq += 1;
         if let Some(old) = self.tile_play.take()
@@ -70,13 +208,17 @@ impl Rosier {
             drop_images(vec![f], cx);
             cx.notify();
         }
-        let plays = |kind| match kind {
-            Kind::Video => self.settings.hover_videos,
-            Kind::Book => self.settings.hover_books,
-            Kind::Image => false,
+        let by_itself = |this: &Self, i: usize| {
+            this.screen == Screen::Browse && this.lib.entries.get(i).is_some_and(|e| this.moves_by_itself(e.kind))
         };
-        let i = i.filter(|&i| self.lib.entries.get(i).is_some_and(|e| plays(e.kind)));
+        let i = i.filter(|&i| {
+            let kind = self.lib.entries.get(i).map(|e| e.kind);
+            kind.is_some_and(|kind| self.tile_motion(kind) != TileMotion::Never)
+                && !(by_itself(self, i) && self.moving_tiles.still.contains(&i))
+        });
         self.tile_hovered = i;
+        // One that moves already is not stopped for another from now on.
+        self.moving_tiles.pointed = i.filter(|&i| self.moving_tiles.plays.iter().any(|p| p.entry == i));
         self.hover_waiting = None;
         let Some(i) = i else { return };
         // A window opened under the pointer starts no video or book under
@@ -95,10 +237,14 @@ impl Rosier {
                     && this.thumbs.visible.contains(&i)
                     && this.lib.path(i) == Some(path.as_path())
                 {
-                    if this.lib.entries[i].kind == Kind::Book {
-                        this.start_tile_flip(i, px, cx);
+                    if by_itself(this, i) {
+                        this.moving_tiles.pointed = Some(i);
+                        this.turn_tiles(cx);
                     } else {
-                        this.start_tile_play(i, px.1, cx);
+                        let play = this.new_play(i, px);
+                        let id = play.id;
+                        this.tile_play = Some(play);
+                        this.start_play(id, cx);
                     }
                 }
             });
@@ -118,35 +264,224 @@ impl Rosier {
         }
     }
 
-    pub(super) fn start_tile_play(&mut self, i: usize, side_px: u32, cx: &mut Context<Self>) {
+    /// Follows whether `window` can be seen. Nothing plays in the tiles of one
+    /// minimized or behind another.
+    pub(crate) fn follow_window(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let view = cx.weak_entity();
+        window
+            .observe_window_visibility(move |visibility, _, cx| {
+                let _ = view.update(cx, |this, cx| this.window_seen(visibility.is_visible(), cx));
+            })
+            .detach();
+    }
+
+    pub(crate) fn window_seen(&mut self, visible: bool, cx: &mut Context<Self>) {
+        self.window_visible = visible;
+        self.stop_unwanted_tiles(cx);
+    }
+
+    /// Whether tiles of any kind move by themselves on what shows now.
+    fn tiles_move(&self) -> bool {
+        self.screen == Screen::Browse
+            && self.window_visible
+            && !self.dialog_open()
+            && (self.moves_by_itself(Kind::Video) || self.moves_by_itself(Kind::Book))
+    }
+
+    /// Stops the tiles that move without the pointer where they are not to:
+    /// out of the library, under a dialog, in a window out of sight, or since
+    /// the settings changed.
+    pub(crate) fn stop_unwanted_tiles(&mut self, cx: &mut Context<Self>) {
+        let on = self.tiles_move();
+        if !on {
+            // A file that could not be read may be there the next time.
+            self.moving_tiles.still.clear();
+        }
+        let wanted = |this: &Self, p: &TilePlay| {
+            on && this.lib.entries.get(p.entry).is_some_and(|e| this.moves_by_itself(e.kind))
+        };
+        self.keep_tiles(wanted, cx);
+    }
+
+    /// Stops the tiles that move without the pointer, all but those `wanted`,
+    /// and lets go of what they hold.
+    fn keep_tiles(&mut self, wanted: impl Fn(&Self, &TilePlay) -> bool, cx: &mut Context<Self>) {
+        let plays = std::mem::take(&mut self.moving_tiles.plays);
+        let (kept, gone): (Vec<_>, Vec<_>) = plays.into_iter().partition(|p| wanted(self, p));
+        self.moving_tiles.plays = kept;
+        if !gone.is_empty() {
+            drop_images(gone.into_iter().filter_map(|p| p.frame).collect(), cx);
+            cx.notify();
+        }
+    }
+
+    /// Takes note of where the grid was drawn. The tiles that left the screen
+    /// stop, and while it scrolls the others hold still.
+    pub(crate) fn tiles_drawn(&mut self, cx: &mut Context<Self>) {
+        let top = self.scroll_top();
+        if top != self.moving_tiles.scroll.0 {
+            self.moving_tiles.scroll = (top, self.ticks);
+            self.pause_tiles(true);
+        }
+        if !self.moving_tiles.plays.is_empty() {
+            let shown = self.tiles_on_screen(0.0);
+            self.keep_tiles(|_, p| shown.contains(&p.entry), cx);
+        }
+    }
+
+    /// Whether the grid has not moved for a while.
+    fn tiles_rest(&self) -> bool {
+        self.ticks.wrapping_sub(self.moving_tiles.scroll.1) >= TILES_REST
+    }
+
+    fn pause_tiles(&mut self, paused: bool) {
+        if std::mem::replace(&mut self.moving_tiles.paused, paused) == paused {
+            return;
+        }
+        for v in self.moving_tiles.plays.iter().filter_map(|p| p.video.as_ref()) {
+            v.set_paused(paused);
+        }
+    }
+
+    /// Has the next tile play or flip in the library where all of them are to.
+    /// The clock calls it, and starts one at a time.
+    pub(super) fn turn_tiles(&mut self, cx: &mut Context<Self>) {
+        self.stop_unwanted_tiles(cx);
+        // Rows still to be built have other files in their tiles.
+        if !self.tiles_move() || self.rows_dirty || !self.tiles_rest() {
+            return;
+        }
+        self.pause_tiles(false);
+        let now = self.ticks;
+        let age = |p: &TilePlay| now.wrapping_sub(p.since);
+        // Nothing to show for so long: the next one has its place.
+        for p in self.moving_tiles.plays.iter().filter(|p| p.frame.is_none() && age(p) > 2 * turns::TURN) {
+            self.moving_tiles.still.insert(p.entry);
+        }
+        // One drawn at another size by now starts again.
+        self.keep_tiles(
+            |this, p| p.px == this.tile_size_of(p.entry).1 && !this.moving_tiles.still.contains(&p.entry),
+            cx,
+        );
+
+        let shown = self.tiles_on_screen(0.5);
+        self.moving_tiles.had.retain(|i| shown.contains(i));
+        let pointed = self.moving_tiles.pointed;
+        // Thumbnails still being made come first.
+        let making = self.thumbs.pending > 0;
+        let tiles: Vec<(usize, Kind)> = shown
+            .into_iter()
+            .filter(|&i| !making || Some(i) == pointed)
+            .filter(|i| !self.moving_tiles.still.contains(i))
+            .filter_map(|i| Some((i, self.lib.entries.get(i)?.kind)))
+            .filter(|&(_, kind)| self.moves_by_itself(kind))
+            .collect();
+        let moving: Vec<Moving> = self
+            .moving_tiles
+            .plays
+            .iter()
+            .filter_map(|p| Some(Moving { entry: p.entry, kind: self.lib.entries.get(p.entry)?.kind, ticks: age(p) }))
+            .collect();
+        let mut room = self.moving_tiles.room;
+        // The pointer's own, of the kind that moves under it only.
+        room.tiles = room.tiles.saturating_sub(usize::from(self.tile_play.is_some()));
+        let next = turns::next(&tiles, &moving, &self.moving_tiles.had, pointed, room);
+        if let Some(i) = next.stop {
+            self.keep_tiles(|_, p| p.entry != i, cx);
+        }
+        if let Some(i) = next.start {
+            self.moving_tiles.had.retain(|&h| h != i);
+            self.moving_tiles.had.push(i);
+            let play = self.new_play(i, self.tile_size_of(i).1);
+            let id = play.id;
+            self.moving_tiles.plays.push(play);
+            self.start_play(id, cx);
+        }
+    }
+
+    fn new_play(&mut self, entry: usize, px: (u32, u32)) -> TilePlay {
+        self.moving_tiles.ids += 1;
+        let (id, since) = (self.moving_tiles.ids, self.ticks);
+        TilePlay { entry, id, since, px, video: None, frame: None, pages: Vec::new() }
+    }
+
+    fn start_play(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(entry) = self.play_of(id).map(|p| p.entry) else { return };
+        if self.lib.entries[entry].kind == Kind::Book {
+            self.start_tile_flip(id, cx)
+        } else {
+            self.start_tile_play(id, cx)
+        }
+    }
+
+    /// Ends the play `id`, of which nothing can be shown. The tile keeps its
+    /// still, and the pointer no longer counts as on it.
+    fn give_up_on(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(entry) = self.play_of(id).map(|p| p.entry) else { return };
+        if self.tile_play.as_ref().is_some_and(|p| p.id == id) {
+            self.tile_play = None;
+            self.tile_hovered = None;
+        } else {
+            self.moving_tiles.still.insert(entry);
+            self.moving_tiles.pointed.take_if(|i| *i == entry);
+            self.tile_hovered.take_if(|i| *i == entry);
+            self.keep_tiles(|_, p| p.id != id, cx);
+        }
+        cx.notify();
+    }
+
+    /// Puts `image` on the tile of the play `id`. False when it has stopped.
+    fn show_in_tile(&mut self, id: u64, image: Bgra, cx: &mut Context<Self>) -> bool {
+        let now = self.ticks;
+        let Some(p) = self.play_of(id) else { return false };
+        if let Some(image) = to_render_image(image) {
+            if p.frame.is_none() {
+                p.since = now;
+            }
+            swap_image(&mut p.frame, image, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    fn start_tile_play(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some((i, side)) = self.play_of(id).map(|p| (p.entry, p.px.1.max(2))) else { return };
         let path = self.lib.entries[i].path.clone();
         // From where the tile's still was taken, so the picture moves on.
         let start = self.lib.duration(i).map_or(0.0, |d| d * 0.1);
-        let Ok((video, rx)) = Video::start(&path, true, true, 0.0, 1.0, start) else { return };
-        video.set_target(side_px.max(2), side_px.max(2));
-        let seq = self.tile_hover_seq;
-        self.tile_play = Some(TilePlay { entry: i, _video: Some(video), frame: None });
         cx.spawn(async move |this, cx| {
+            // libmpv takes a while to start, which held up the window.
+            let started =
+                cx.background_executor().spawn(async move { Video::start(&path, true, true, 0.0, 1.0, start) }).await;
+            let Ok((video, rx)) = started else {
+                let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));
+                return;
+            };
+            video.set_target(side, side);
+            video.want_glass(false);
+            let kept = this.update(cx, |this, _| {
+                let still = this.moving_tiles.paused && this.moving_tiles.plays.iter().any(|p| p.id == id);
+                this.play_of(id).map(|p| {
+                    if still {
+                        video.set_paused(true);
+                    }
+                    p.video = Some(video);
+                })
+            });
+            if !matches!(kept, Ok(Some(()))) {
+                return;
+            }
             while let Ok(msg) = rx.recv().await {
-                let keep = this
-                    .update(cx, |this, cx| {
-                        if this.tile_hover_seq != seq {
-                            return false;
+                let keep = this.update(cx, |this, cx| match msg {
+                    Msg::Frame { image, .. } => this.show_in_tile(id, image, cx),
+                    Msg::Ended | Msg::Failed => {
+                        if this.moving_tiles.plays.iter().any(|p| p.id == id) {
+                            this.give_up_on(id, cx);
                         }
-                        let Some(tp) = this.tile_play.as_mut() else { return false };
-                        match msg {
-                            Msg::Frame { image: b, .. } => {
-                                if let Some(image) = to_render_image(b) {
-                                    swap_image(&mut tp.frame, image, cx);
-                                }
-                                cx.notify();
-                                true
-                            }
-                            Msg::Ended | Msg::Failed => false,
-                        }
-                    })
-                    .unwrap_or(false);
-                if !keep {
+                        false
+                    }
+                });
+                if !keep.unwrap_or(false) {
                     break;
                 }
             }
@@ -154,25 +489,34 @@ impl Rosier {
         .detach();
     }
 
-    /// Flips book `i`'s tile through its pages (see `flip_pages`), each whole
-    /// in the tile, until the pointer leaves it. The pages are read once and
-    /// kept while it flips.
-    pub(super) fn start_tile_flip(&mut self, i: usize, px: (u32, u32), cx: &mut Context<Self>) {
+    /// Flips the play `id`'s book through its pages (see `flip_pages`), each
+    /// whole in the tile, until it stops. The pages are read once and kept
+    /// while it flips.
+    fn start_tile_flip(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some((i, px)) = self.play_of(id).map(|p| (p.entry, p.px)) else { return };
         let book = self.lib.entries[i].clone();
-        let seq = self.tile_hover_seq;
         let (w, h) = (px.0.max(2), px.1.max(2));
-        self.tile_play = Some(TilePlay { entry: i, _video: None, frame: None });
+        // The book under the pointer waits for no other.
+        let alone = self.tile_play.as_ref().is_some_and(|p| p.id == id);
+        let reads = (!alone).then(|| self.moving_tiles.reads.clone());
         cx.spawn(async move |this, cx| {
-            // A book none of whose pages can be read stops flipping: its
-            // tile keeps its cover, and the pointer no longer counts as on it.
-            let give_up = |this: &mut Self, cx: &mut Context<Self>| {
-                if this.tile_hover_seq == seq {
-                    this.tile_play = None;
-                    this.tile_hovered = None;
-                    cx.notify();
+            let may_read = async || match &reads {
+                Some((done, free)) => free.recv().await.ok().map(|()| Reading(done.clone())),
+                None => None,
+            };
+            let next = |this: &mut Self| {
+                let paused = !alone && this.moving_tiles.paused;
+                match this.play_of(id) {
+                    None => Flip::Stopped,
+                    Some(_) if paused => Flip::Wait,
+                    Some(_) => Flip::Go,
                 }
             };
             let path = book.path.clone();
+            let reading = may_read().await;
+            if this.update(cx, |this, _| this.play_of(id).is_none()).unwrap_or(true) {
+                return;
+            }
             // A solid 7z flips through the pages its first read decodes:
             // one past them decoded the whole book, up to 512 MB, for a
             // pointer resting on its tile.
@@ -191,60 +535,84 @@ impl Rosier {
                     anyhow::Ok(names)
                 })
                 .await;
-            let picks = names.as_ref().map_or_default(|n| flip_pages(n.len()));
-            if picks.is_empty() {
-                let _ = this.update(cx, give_up);
+            drop(reading);
+            let names = names.unwrap_or_default();
+            let picks = flip_pages(names.len());
+            // One page alone shows whole under the pointer, but does not move.
+            if picks.len() < if alone { 1 } else { 2 } {
+                let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));
                 return;
             }
-            let names = names.unwrap_or_default();
-            let mut pages: Vec<Option<crate::pixels::Bgra>> = vec![None; picks.len()];
             let mut unreadable = vec![false; picks.len()];
-            for k in (0..picks.len()).cycle() {
-                let still = |this: &mut Self| this.tile_hover_seq == seq && this.tile_play.is_some();
-                if !this.update(cx, |this, _| still(this)).unwrap_or(false) {
-                    return;
+            let mut k = 0;
+            loop {
+                match this.update(cx, |this, _| next(this)).unwrap_or(Flip::Stopped) {
+                    Flip::Go => {}
+                    Flip::Wait => {
+                        cx.background_executor().timer(TILE_FLIP_PAGE / 4).await;
+                        continue;
+                    }
+                    Flip::Stopped => return,
                 }
                 if unreadable.iter().all(|&u| u) {
-                    let _ = this.update(cx, give_up);
+                    let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));
                     return;
                 }
                 if unreadable[k] {
+                    k = (k + 1) % picks.len();
                     continue;
                 }
-                if pages[k].is_none() {
-                    let page = crate::book::page_entry(&book, &names[picks[k]]);
-                    let made = cx
-                        .background_executor()
-                        .spawn(async move {
-                            let d = thumb::decode_first_for_tile(&page, w.max(h)).ok()?;
-                            thumb::on_tile(&d.image, w, h).ok()
-                        })
-                        .await;
-                    let Some(made) = made else {
-                        unreadable[k] = true;
-                        continue;
-                    };
-                    pages[k] = Some(made);
-                }
-                let shown = this
-                    .update(cx, |this, cx| {
-                        if !still(this) {
-                            return false;
-                        }
-                        let Some(tp) = this.tile_play.as_mut() else { return false };
-                        if let Some(image) = pages[k].clone().and_then(to_render_image) {
-                            swap_image(&mut tp.frame, image, cx);
-                        }
-                        cx.notify();
-                        true
-                    })
-                    .unwrap_or(false);
-                if !shown {
+                let kept = this.update(cx, |this, _| this.play_of(id)?.pages.get(k)?.clone());
+                let page = match kept.ok().flatten() {
+                    Some(page) => page,
+                    None => {
+                        let reading = may_read().await;
+                        let page = crate::book::page_entry(&book, &names[picks[k]]);
+                        let made = cx
+                            .background_executor()
+                            .spawn(async move {
+                                let d = thumb::decode_first_for_tile(&page, w.max(h)).ok()?;
+                                thumb::on_tile(&d.image, w, h).ok()
+                            })
+                            .await;
+                        drop(reading);
+                        let Some(made) = made else {
+                            unreadable[k] = true;
+                            continue;
+                        };
+                        let _ = this.update(cx, |this, _| this.keep_page(id, (k, picks.len()), &made));
+                        made
+                    }
+                };
+                if !this.update(cx, |this, cx| this.show_in_tile(id, page, cx)).unwrap_or(false) {
                     return;
                 }
+                k = (k + 1) % picks.len();
                 cx.background_executor().timer(tile_flip_page()).await;
             }
         })
         .detach();
     }
+
+    /// Keeps page `k` of the `of` that the play `id` flips through, for the
+    /// next time round, while there is room for it.
+    fn keep_page(&mut self, id: u64, (k, of): (usize, usize), page: &Bgra) {
+        let held: usize = self.tile_plays().flat_map(|p| &p.pages).flatten().map(|b| b.pixels.len()).sum();
+        if held + page.pixels.len() > PAGES_MAX {
+            return;
+        }
+        let Some(p) = self.play_of(id) else { return };
+        p.pages.resize(of, None);
+        p.pages[k] = Some(page.clone());
+    }
+}
+
+/// How many tiles move at once on this machine, or in a devtools build
+/// ROSIER_MOVING_TILES of them, to measure how many may.
+fn room() -> Room {
+    #[cfg(feature = "devtools")]
+    if let Some(n) = std::env::var("ROSIER_MOVING_TILES").ok().and_then(|v| v.parse().ok()) {
+        return Room { tiles: n, books: n };
+    }
+    Room::on(std::thread::available_parallelism().map_or(4, std::num::NonZero::get))
 }

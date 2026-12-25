@@ -20,6 +20,7 @@ mod comic_info;
 mod filmstrip;
 mod grid;
 mod menus;
+mod moving_tiles;
 mod opening;
 mod panes;
 mod pointer;

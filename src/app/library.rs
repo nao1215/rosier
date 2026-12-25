@@ -523,6 +523,11 @@ impl Rosier {
         });
         log::info!("thumbnails: rescan let {} go", gone.len());
         drop_images(gone, cx);
+        let gone = self.moving_tiles.remap(|i| {
+            let k = lib.moved(&old, i)?;
+            lib.entries[k].same_version(&old[i]).then_some(k)
+        });
+        drop_images(gone, cx);
         self.selected = self.selected.and_then(|i| self.lib.moved(&old, i));
         let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
         let showed_something = old_current.iter().any(Option::is_some);

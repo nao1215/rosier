@@ -213,6 +213,46 @@ pub fn scrollbar_drag() -> Rgba {
     pick(rgba(0xffffffa0), rgba(0x00000070))
 }
 
+// ---- The drawings of the settings --------------------------------------------
+
+/// The colors of a small tile drawn in the settings.
+#[derive(Clone, Copy)]
+pub struct Sketch {
+    pub sky: Rgba,
+    pub sun: Rgba,
+    pub hills: Rgba,
+    /// What a book lies on.
+    pub shelf: Rgba,
+    pub page: Rgba,
+    pub lines: Rgba,
+    /// A page being turned.
+    pub leaf: Rgba,
+    pub leaf_edge: Rgba,
+}
+
+/// A tile that moves (`moves`) stands out from those that rest, lighter in the
+/// dark scheme and darker in the light one.
+pub fn sketch(moves: bool) -> Sketch {
+    let ink = |[dark, light]: [u32; 2], [dark_rest, light_rest]: [u32; 2]| {
+        if moves { pick(rgb(dark), rgb(light)) } else { pick(rgb(dark_rest), rgb(light_rest)) }
+    };
+    Sketch {
+        sky: ink([0xe3e3e6, 0x74747e], [0x747477, 0xd8d8dd]),
+        sun: ink([0x737379, 0xf6f6f8], [0x47474d, 0xf6f6f8]),
+        hills: ink([0x4a4a52, 0x35353c], [0x37373c, 0xb9b9c1]),
+        shelf: ink([0x57575f, 0x5c5c66], [0x3c3c40, 0xd2d2d8]),
+        page: ink([0xeaeaec, 0xffffff], [0x77777a, 0xf4f4f6]),
+        lines: ink([0x95959d, 0x95959d], [0x545459, 0xcacad1]),
+        leaf: rgb(0xffffff),
+        leaf_edge: rgb(0x8a8a92),
+    }
+}
+
+/// The pointer drawn over them, and its edge.
+pub fn pointer_sketch() -> (Rgba, Rgba) {
+    (rgb(0xffffff), rgb(0x202024))
+}
+
 // ---- Folder colors ------------------------------------------------------
 
 /// A folder color, as macOS draws that tag color in the scheme shown.

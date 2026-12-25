@@ -7,6 +7,7 @@
 use gpui::{AnyElement, Context, Div, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px};
 
 mod about;
+mod moving;
 mod pages;
 mod support;
 
@@ -78,6 +79,8 @@ pub(crate) struct SettingsWindow {
     /// The list of languages is open.
     pub(crate) languages: bool,
     pub(crate) support: support::Support,
+    /// The drawings that move, while the page with them is open.
+    pub(crate) moving: Option<moving::Moving>,
     /// The licenses, while they are open from the About page.
     pub(crate) licenses: Option<about::LicenseList>,
     /// The privacy policy is open from the About page.
@@ -96,6 +99,7 @@ impl SettingsWindow {
             scroll: ScrollHandle::new(),
             languages: false,
             support: support::Support::new(),
+            moving: None,
             licenses: None,
             policy: false,
         }
@@ -139,6 +143,7 @@ impl Rosier {
         window.languages = false;
         window.licenses = None;
         window.policy = false;
+        window.moving = (page == Page::Library).then(|| moving::Moving::start(cx));
         window.scroll.set_offset(gpui::Point::default());
         if page == Page::Support {
             self.load_support(cx);
@@ -220,7 +225,7 @@ impl Rosier {
                 let body = match page {
                     Page::General => self.general_page(cx),
                     Page::Books => self.books_page(cx),
-                    Page::Library => self.library_page(cx),
+                    Page::Library => self.library_page(content_w - 2.0 * PAD, cx),
                     Page::Privacy => self.privacy_page(cx),
                     _ => self.about_page(cx),
                 };
@@ -358,40 +363,48 @@ impl Rosier {
 
     /// The choices of one setting as cards side by side, each with a drawing of
     /// what it does over its name. `now` is marked.
-    fn cards<T: Copy + PartialEq + 'static>(
+    ///
+    /// With `stacked` they are one under another, each with its name beside the
+    /// drawing.
+    fn cards<T: Copy + PartialEq + 'static, D: IntoElement>(
         &self,
         id: &'static str,
         now: T,
-        all: &[(T, Icon, &'static str)],
+        all: &[(T, &'static str)],
+        stacked: bool,
         cx: &mut Context<Self>,
+        drawing: impl Fn(T, bool) -> D,
         set: impl Fn(&mut Self, T, &mut Context<Self>) + Copy + 'static,
     ) -> Div {
-        div().flex().flex_row().gap(px(10.0)).children(all.iter().enumerate().map(|(k, &(choice, ic, label))| {
+        let cards = all.iter().enumerate().map(|(k, &(choice, label))| {
             let on = choice == now;
             identified(SharedString::from(format!("{id}-{k}")))
-                .flex_1()
                 .min_w_0()
-                .py(px(8.0))
                 .flex()
-                .flex_col()
                 .items_center()
-                .gap(px(6.0))
+                .map(|d| {
+                    if stacked {
+                        d.flex_row().gap(px(14.0)).px(px(12.0)).py(px(3.0))
+                    } else {
+                        d.flex_1().flex_col().gap(px(6.0)).py(px(8.0)).text_center()
+                    }
+                })
                 .rounded(px(theme::R_MENU))
                 .border_2()
                 .border_color(if on { theme::text_dim() } else { theme::line() })
                 .bg(if on { theme::raised_hover() } else { theme::raised() })
                 .text_size(px(13.0))
-                .text_center()
                 .text_color(if on { theme::text() } else { theme::text_dim() })
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::raised_hover()))
-                .child(drawing(ic, (96.0, 58.0), if on { theme::text() } else { theme::text_faint() }))
-                .child(label)
+                .child(drawing(choice, on))
+                .child(div().drawn_as(|| format!("{id}-{k}-name")).min_w_0().child(label))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     set(this, choice, cx);
                     cx.notify();
                 }))
-        }))
+        });
+        div().flex().gap(px(if stacked { 6.0 } else { 10.0 })).when(stacked, |d| d.flex_col()).children(cards)
     }
 
     /// A switch that `set` turns the other way.

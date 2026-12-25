@@ -78,6 +78,7 @@ mod tiffrows;
 mod tones;
 mod turbo;
 mod turn;
+mod turns;
 mod ui;
 mod ui_app_menu;
 mod ui_browse;
@@ -301,6 +302,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 let view = cx.new(|cx| {
                     let mut r = Rosier::new(db_path.clone(), initial.clone(), early.take(), cx);
                     r.main_window = Some(handle);
+                    r.follow_window(window, cx);
                     // On Linux and FreeBSD, color_scheme reports the desktop's changes.
                     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
                     cx.observe_window_appearance(window, |r, _, cx| r.system_scheme_changed(cx)).detach();

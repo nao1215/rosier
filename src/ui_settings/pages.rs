@@ -2,11 +2,12 @@
 
 use gpui::{Context, Div, Stateful, div, prelude::*, px};
 
-use super::{drawn_row, group, heading, row};
+use super::{drawing, drawn_row, group, heading, moving, row};
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
-use crate::prefs::{FirstBook, FirstView};
+use crate::media::Kind;
+use crate::prefs::{FirstBook, FirstView, TileMotion};
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
 use crate::ui_menus::menu_row;
@@ -22,6 +23,15 @@ fn small_button(id: &'static str, label: &'static str) -> Stateful<Div> {
         .border_color(theme::line())
         .child(label)
 }
+
+/// The drawing of a choice of `cards`, `on` when it is the one set.
+fn choice_drawing(ic: Icon, on: bool) -> gpui::Svg {
+    drawing(ic, (96.0, 58.0), if on { theme::text() } else { theme::text_faint() })
+}
+
+/// The narrowest card with the longest choice of any language on one line under
+/// its drawing.
+const CARD_MIN: f32 = 160.0;
 
 impl Rosier {
     pub(super) fn general_page(&self, cx: &mut Context<Self>) -> Div {
@@ -134,19 +144,30 @@ impl Rosier {
         let direction = self.cards(
             "settings-direction",
             first.rtl,
-            &[(true, Icon::BookRtl, t("settings.rtl")), (false, Icon::BookLtr, t("settings.ltr"))],
+            &[(true, t("settings.rtl")), (false, t("settings.ltr"))],
+            false,
             cx,
+            |rtl, on| choice_drawing(if rtl { Icon::BookRtl } else { Icon::BookLtr }, on),
             move |this, rtl, cx| this.set_first_book(FirstBook { rtl, ..first }, cx),
         );
         let view = self.cards(
             "settings-first-view",
             first.view,
             &[
-                (FirstView::Single, Icon::BookOne, t("book.single")),
-                (FirstView::Spread, Icon::BookPair, t("book.spread")),
-                (FirstView::Vertical, Icon::BookScroll, t("book.vertical")),
+                (FirstView::Single, t("book.single")),
+                (FirstView::Spread, t("book.spread")),
+                (FirstView::Vertical, t("book.vertical")),
             ],
+            false,
             cx,
+            |view, on| {
+                let ic = match view {
+                    FirstView::Single => Icon::BookOne,
+                    FirstView::Spread => Icon::BookPair,
+                    FirstView::Vertical => Icon::BookScroll,
+                };
+                choice_drawing(ic, on)
+            },
             move |this, view, cx| this.set_first_book(FirstBook { view, ..first }, cx),
         );
         let crop = self.switch("settings-crop", self.crop_margins, cx, Self::toggle_crop);
@@ -163,19 +184,44 @@ impl Rosier {
             ]))
     }
 
-    pub(super) fn library_page(&self, cx: &mut Context<Self>) -> Div {
-        let videos = self.switch("settings-hover-videos", self.settings.hover_videos, cx, |this, cx| {
-            this.settings.hover_videos ^= true;
-            this.hover_tile(None, (0, 0), cx);
-        });
-        let books = self.switch("settings-hover-books", self.settings.hover_books, cx, |this, cx| {
-            this.settings.hover_books ^= true;
-            this.hover_tile(None, (0, 0), cx);
-        });
-        div().child(heading(t("settings.hover")).pt_0()).child(group(vec![
-            row("settings-row-hover-videos", t("settings.videos"), None, videos),
-            row("settings-row-hover-books", t("settings.books"), None, books),
-        ]))
+    /// The page in a space `w` wide.
+    pub(super) fn library_page(&self, w: f32, cx: &mut Context<Self>) -> Div {
+        let frame = self.settings_window.as_ref().and_then(|w| w.moving.as_ref()).map_or(0, |m| m.frame);
+        let choices = [
+            (TileMotion::Never, t("settings.move-never")),
+            (TileMotion::Pointed, t("settings.move-pointed")),
+            (TileMotion::All, t("settings.move-all")),
+        ];
+        let stacked = (w - 20.0) / 3.0 < CARD_MIN;
+        let videos = self.cards(
+            "settings-video-tiles",
+            self.settings.video_tiles,
+            &choices,
+            stacked,
+            cx,
+            |motion, _| moving::drawing(Kind::Video, motion, frame),
+            |this, motion, cx| {
+                this.settings.video_tiles = motion;
+                this.hover_tile(None, (0, 0), cx);
+            },
+        );
+        let books = self.cards(
+            "settings-book-tiles",
+            self.settings.book_tiles,
+            &choices,
+            stacked,
+            cx,
+            |motion, _| moving::drawing(Kind::Book, motion, frame),
+            |this, motion, cx| {
+                this.settings.book_tiles = motion;
+                this.hover_tile(None, (0, 0), cx);
+            },
+        );
+        div()
+            .child(heading(t("settings.video-tiles")).pt_0())
+            .child(videos)
+            .child(heading(t("settings.book-tiles")))
+            .child(books)
     }
 
     pub(super) fn privacy_page(&self, cx: &mut Context<Self>) -> Div {

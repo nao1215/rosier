@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::library::PaneSource;
 use crate::library::{Dir, KindFilter, Scope, SortBy};
-use crate::prefs::{FirstView, Fit, MAX_VOLUME, PanePreferences, Settings, clamp_interval};
+use crate::prefs::{FirstView, Fit, MAX_VOLUME, PanePreferences, Settings, TileMotion, clamp_interval};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
@@ -62,8 +62,8 @@ const SETTINGS_KEYS: [&str; 10] = [
     "split-wide",
     "start",
     "wheel",
-    "hover-play",
-    "hover-flip",
+    "video-tiles",
+    "book-tiles",
     "book-direction",
     "book-view",
 ];
@@ -170,11 +170,11 @@ impl Session {
         if s.wheel_zooms {
             put("wheel", "zoom");
         }
-        if !s.hover_videos {
-            put("hover-play", "0");
+        if s.video_tiles != usual.video_tiles {
+            put("video-tiles", s.video_tiles.key());
         }
-        if !s.hover_books {
-            put("hover-flip", "0");
+        if s.book_tiles != usual.book_tiles {
+            put("book-tiles", s.book_tiles.key());
         }
         if !s.first_book.rtl {
             put("book-direction", "ltr");
@@ -270,8 +270,12 @@ impl Session {
                 ("split-wide", v) => s.split_wide = v == "1",
                 ("start", v) => s.settings.start_in_library = v == "library",
                 ("wheel", v) => s.settings.wheel_zooms = v == "zoom",
-                ("hover-play", v) => s.settings.hover_videos = v != "0",
-                ("hover-flip", v) => s.settings.hover_books = v != "0",
+                ("video-tiles", v) => {
+                    s.settings.video_tiles = TileMotion::from_key(v).unwrap_or(s.settings.video_tiles);
+                }
+                ("book-tiles", v) => {
+                    s.settings.book_tiles = TileMotion::from_key(v).unwrap_or(s.settings.book_tiles);
+                }
                 ("book-direction", v) => s.settings.first_book.rtl = v != "ltr",
                 ("book-view", v) => {
                     s.settings.first_book.view = FirstView::from_key(v).unwrap_or(s.settings.first_book.view);
@@ -452,8 +456,8 @@ mod tests {
             settings: Settings {
                 start_in_library: true,
                 wheel_zooms: true,
-                hover_videos: false,
-                hover_books: false,
+                video_tiles: TileMotion::Never,
+                book_tiles: TileMotion::All,
                 first_book: FirstBook { rtl: false, view: FirstView::Vertical },
             },
             split: 2,
@@ -488,7 +492,7 @@ mod tests {
     #[test]
     fn settings_missing_or_broken_are_the_usual() {
         assert_eq!(Session::parse("fade 0\nsplit 2\n", base()).settings, Settings::default());
-        let text = "start\nstart somewhere\nwheel 3\nhover-play maybe\nhover-flip 7\n\
+        let text = "start\nstart somewhere\nwheel 3\nvideo-tiles maybe\nbook-tiles 7\n\
                     book-direction up\nbook-view four\n";
         assert_eq!(Session::parse(text, base()).settings, Settings::default());
         assert!(!base().to_text().contains("start"), "the usual is not written");
@@ -501,8 +505,8 @@ mod tests {
         let settings = Settings {
             start_in_library: true,
             wheel_zooms: true,
-            hover_videos: false,
-            hover_books: false,
+            video_tiles: TileMotion::Never,
+            book_tiles: TileMotion::All,
             first_book: FirstBook { rtl: false, view: FirstView::Single },
         };
         let now = Session {

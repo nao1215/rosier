@@ -513,6 +513,10 @@ pub struct Rosier {
     /// The tile under the pointer in the library once the pointer has rested on
     /// it, a video playing muted or a book flipping through its pages.
     pub(crate) tile_play: Option<tile_play::TilePlay>,
+    /// Those that play or flip without it.
+    pub(crate) moving_tiles: tile_play::MovingTiles,
+    /// Whether any of the window can be seen (it is not minimized, say).
+    pub(crate) window_visible: bool,
     /// Whether the pointer has moved over the window since it opened.
     ///
     /// Until then a tile it happens to rest on (the window opened under it)
@@ -725,6 +729,8 @@ impl Rosier {
             dropped_places: HashMap::new(),
             heat_unsaved: HashSet::new(),
             tile_play: None,
+            moving_tiles: tile_play::MovingTiles::default(),
+            window_visible: true,
             // The tests drive the hover by hand, with no pointer.
             pointer_moved: cfg!(test),
             hover_waiting: None,
@@ -863,6 +869,7 @@ impl Rosier {
             })
             .detach();
         }
+        self.turn_tiles(cx);
         if self.screen != Screen::Split && self.pip.is_none() {
             return;
         }
@@ -982,8 +989,7 @@ impl Rosier {
         // depending on the moment.
         let flip_pending = self.tile_hovered.is_some_and(|i| {
             (self.screen == Screen::Browse || self.recent_flips(i)) && {
-                self.lib.entries.get(i).is_some_and(|e| e.kind == Kind::Book)
-                    && !self.tile_play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some())
+                self.lib.entries.get(i).is_some_and(|e| e.kind == Kind::Book) && self.tile_frame(i).is_none()
             }
         });
         [
@@ -1853,6 +1859,7 @@ impl Render for Rosier {
             self.close_loupe(cx);
         }
         self.window_was_active = window.is_window_active();
+        self.stop_unwanted_tiles(cx);
         // The search box is drawn on the library only: a picture opened
         // while it had the keys (a drop, a click) would get none of them,
         // Esc and the arrows included, until a click.
