@@ -1,0 +1,9 @@
+library @LARGE@
+startup startup.large-search
+key ctrl+f
+repeat 3
+  op search.type-first key i
+  op search.type-second key m
+  op search.erase key BackSpace
+  op search.erase-last key BackSpace
+end

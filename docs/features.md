@@ -58,7 +58,7 @@ title: What rosier does
 
 ## Library
 
-- Search narrows the tiles as you type. It doesn't mind hiragana or katakana, hyphens or spaces. `-draft` leaves files out, and `.png` finds an extension.
+- Search narrows the tiles as you type. It doesn't mind hiragana or katakana, hyphens or spaces. `-draft` leaves files out, and `.png` finds an extension. With a switch in the settings, it looks in the prompts of AI-generated pictures too.
 - Show photos, videos or books alone.
 - Sort by name, date taken, date modified or size. Click the button again to turn the order round.
 - Tiles are square, or keep the picture's shape and pack into rows.
