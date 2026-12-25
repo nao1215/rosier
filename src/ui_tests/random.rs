@@ -123,6 +123,7 @@ fn check(r: &Rosier) {
     for menu in [r.pane_menu.map(|m| m.0), r.stars_open, r.vol_open] {
         assert!(menu.is_none_or(|ix| ix < r.panes.len()), "the menu of a pane that went");
     }
+    assert!(r.lib.loops.values().all(|(a, b)| 0.0 <= *a && a < b), "{:?}", r.lib.loops);
     assert!(r.selected.is_none_or(|i| i < files), "a file past the library's is selected");
     assert!(r.shown.iter().all(|&i| i < files), "the grid lists a file past the library's");
 }
@@ -385,6 +386,55 @@ fn step(h: &mut Harness, rng: &mut Rng, made: &mut usize) -> String {
             h.update(|r, cx| r.cycle_sphere(r.focused, cx));
             "around".into()
         }
+        35 | 36 => {
+            // Locked, no key but the one that opens it does anything.
+            let on = |r: &Rosier| -> Vec<_> { r.panes.iter().map(|p| (p.current(), p.page, p.items.len())).collect() };
+            let (before, screen) = h.read(|r| (on(r), r.screen));
+            h.update(|r, cx| r.lock(cx));
+            for _ in 0..rng.below(4) {
+                h.keys(KEYS[rng.below(KEYS.len())]);
+                h.update(|r, cx| r.tick(cx));
+            }
+            h.read(|r| {
+                assert!(r.locked.is_some(), "a key opened the lock");
+                let plays = |p: &crate::pane::Pane| p.video.as_ref().is_some_and(|v| !v.is_paused());
+                assert!(!r.panes.iter().any(plays), "a video plays on behind the lock");
+                assert_eq!((on(r), r.screen), (before, screen), "a key got through the lock");
+            });
+            h.keys("q");
+            assert!(h.read(|r| r.locked.is_none()), "Q did not open the lock");
+            "locked".into()
+        }
+        37 | 38 => {
+            use crate::prefs::TileMotion::{All, Never, Pointed};
+            let (what, n) = (rng.below(8), rng.below(3));
+            h.update(|r, cx| {
+                r.show_settings_page(crate::ui_settings::Page::ALL[rng.below(crate::ui_settings::Page::ALL.len())], cx);
+                let s = &mut r.settings;
+                match what {
+                    0 => s.video_tiles = [All, Never, Pointed][n],
+                    1 => s.book_tiles = [All, Never, Pointed][n],
+                    2 => s.blur_thumbs = !s.blur_thumbs,
+                    3 => s.blur_strength = [0, 50, 100][n],
+                    4 => s.filmstrip = !s.filmstrip,
+                    5 => s.filmstrip_size = [0, 50, 100][n],
+                    6 => s.magnifier = [0, 50, 100][n],
+                    _ => s.wheel_zooms = !s.wheel_zooms,
+                }
+                cx.notify();
+            });
+            h.settle();
+            h.keys("escape");
+            format!("setting {what} {n}")
+        }
+        39 | 40 => {
+            let (end, at) = (rng.below(2) == 0, rng.below(11) as f64 / 10.0);
+            h.update(|r, cx| {
+                r.drag_ab(r.focused, end, at, cx);
+                r.ab_dropped(r.focused, cx);
+            });
+            format!("{} to {at}", if end { "B" } else { "A" })
+        }
         _ => {
             let key = KEYS[rng.below(KEYS.len())];
             h.keys(key);
@@ -514,6 +564,9 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         let mut stars = h.read(|r| r.lib.ratings.clone());
         stars.retain(|&id, n| crate::library::kept(id) && *n > 0);
         assert_eq!(stars, crate::db::ratings(&conn).unwrap(), "stars");
+        let mut loops = h.read(|r| r.lib.loops.clone());
+        loops.retain(|&id, _| crate::library::kept(id));
+        assert_eq!(loops, crate::db::loops(&conn).unwrap(), "loops");
     }
     h.read(check);
     // Its pictures and videos go now, not with the last seed.
