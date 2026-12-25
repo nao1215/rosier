@@ -55,6 +55,7 @@ jobs:
               - src/ui_tests.rs
               - src/ui_tests
               - src/corrupt_tests.rs
+              - src/lock/tests.rs
               - tests
               - fuzz
         env:
