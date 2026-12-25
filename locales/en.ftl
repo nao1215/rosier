@@ -282,7 +282,6 @@ settings-first-view = Page view of a new book
 settings-private-about = Keeps no history ({ $ctrl }+Shift+N)
 
 lock-screen = Lock screen
-lock-plain = Plain
 lock-picture = Choose a picture…
 lock-picture-pick = Choose
 lock-picture-bad = This picture can't be opened
@@ -292,6 +291,9 @@ lock-now-about = The { $key } key locks too
 lock-password = Password
 lock-password-about = Your files are not locked
 lock-change = Change…
+lock-thumbs = Thumbnails
+lock-blur = Blur the thumbnails
+lock-blur-about = Clear only once a file is open
 lock-history = History
 lock-set-title = Set a password
 lock-set = Set

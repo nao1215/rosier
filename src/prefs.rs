@@ -76,6 +76,10 @@ pub struct Settings {
     pub book_tiles: TileMotion,
     /// The search also looks in the prompts of AI-generated pictures.
     pub search_prompts: bool,
+    /// The library's thumbnails are blurred until the file is opened.
+    pub blur_thumbs: bool,
+    /// What the lock screen shows without a picture of the user's.
+    pub background: Background,
     pub first_book: FirstBook,
 }
 
@@ -87,8 +91,40 @@ impl Default for Settings {
             video_tiles: TileMotion::Pointed,
             book_tiles: TileMotion::Pointed,
             search_prompts: false,
+            blur_thumbs: false,
+            background: Background::Paper,
             first_book: FirstBook::default(),
         }
+    }
+}
+
+/// The pictures for the lock screen that come with rosier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Background {
+    Paper,
+    Crystal,
+    Dunes,
+    Mist,
+    Aurora,
+}
+
+impl Background {
+    pub const ALL: [Background; 5] =
+        [Background::Paper, Background::Crystal, Background::Dunes, Background::Mist, Background::Aurora];
+
+    /// The word in the session file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Background::Paper => "paper",
+            Background::Crystal => "crystal",
+            Background::Dunes => "dunes",
+            Background::Mist => "mist",
+            Background::Aurora => "aurora",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Background> {
+        Background::ALL.into_iter().find(|b| b.key() == k)
     }
 }
 

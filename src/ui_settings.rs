@@ -166,7 +166,7 @@ impl Rosier {
         window.scroll.set_offset(gpui::Point::default());
         match page {
             Page::Support => self.load_support(cx),
-            Page::Privacy => self.load_lock_preview(cx),
+            Page::Privacy => self.load_lock_previews(cx),
             _ => {}
         }
         cx.notify();

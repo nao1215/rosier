@@ -228,12 +228,16 @@ impl Rosier {
 
     pub(super) fn privacy_page(&self, cx: &mut Context<Self>) -> Div {
         let private = self.switch("settings-private", self.private, cx, Self::toggle_private);
+        let blur = self.switch("settings-blur", self.settings.blur_thumbs, cx, |this, cx| {
+            this.settings.blur_thumbs ^= true;
+            this.hover_tile(None, (0, 0), cx);
+        });
         let about = tf("settings.private-about", &[("ctrl", shortcut_key())]);
-        div().child(self.lock_settings(cx)).child(heading(t("lock.history"))).child(group(vec![row(
-            "settings-row-private",
-            t("status.private"),
-            Some(about.into()),
-            private,
-        )]))
+        div()
+            .child(self.lock_settings(cx))
+            .child(heading(t("lock.thumbs")))
+            .child(group(vec![row("settings-row-blur", t("lock.blur"), Some(t("lock.blur-about").into()), blur)]))
+            .child(heading(t("lock.history")))
+            .child(group(vec![row("settings-row-private", t("status.private"), Some(about.into()), private)]))
     }
 }

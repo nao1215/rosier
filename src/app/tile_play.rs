@@ -174,6 +174,10 @@ impl Rosier {
     }
 
     fn tile_motion(&self, kind: Kind) -> TileMotion {
+        // A blurred tile that moved would show what it hides.
+        if self.settings.blur_thumbs {
+            return TileMotion::Never;
+        }
         match kind {
             Kind::Video => self.settings.video_tiles,
             Kind::Book => self.settings.book_tiles,

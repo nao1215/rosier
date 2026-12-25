@@ -63,6 +63,8 @@ pub struct Job {
     /// Whether the thumbnail goes to the disk cache, which it does not in
     /// private mode.
     pub keep: bool,
+    /// Whether it is given out blurred. The disk cache has it as it is.
+    pub blur: bool,
 }
 
 impl Job {
@@ -259,7 +261,11 @@ fn serial() -> bool {
 fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
     while let Some(job) = next(shared, heavy) {
         let key = job.key();
-        let done = |image: Option<Bgra>| Done { i: job.i, side: job.side, epoch: job.epoch, image };
+        let done = |image: Option<Bgra>| {
+            let blurred = |b: Bgra| crate::glass::ambient(&b, (b.width, b.height));
+            let image = if job.blur { image.map(blurred) } else { image };
+            Done { i: job.i, side: job.side, epoch: job.epoch, image }
+        };
         if !heavy {
             if let Some(b) = thumb::cached(&job.entry, job.side) {
                 finish(shared, key);
@@ -306,7 +312,7 @@ mod tests {
             mtime: 0,
             mtime_ns: 0,
         };
-        Job { i, entry, side: 320, epoch: 1, keep: true }
+        Job { i, entry, side: 320, epoch: 1, keep: true, blur: false }
     }
 
     #[test]

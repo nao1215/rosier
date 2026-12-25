@@ -36,6 +36,8 @@ pub struct ThumbCache<T> {
     /// Whether new thumbnails go to the disk cache, which they do not in
     /// private mode.
     pub keep: bool,
+    /// Whether they are shown blurred (see `set_blur`).
+    blur: bool,
     images: HashMap<usize, T>,
     /// Insertion order, oldest first, for eviction.
     order: VecDeque<usize>,
@@ -64,6 +66,7 @@ impl<T> ThumbCache<T> {
     pub fn new() -> Self {
         ThumbCache {
             keep: true,
+            blur: false,
             images: HashMap::new(),
             order: VecDeque::new(),
             failed: HashSet::new(),
@@ -137,6 +140,16 @@ impl<T> ThumbCache<T> {
         self.images.drain().map(|(_, t)| t).collect()
     }
 
+    /// Shows them blurred from now on, or as they are. Returns those let go, as
+    /// none of the other kind may stay on screen.
+    pub fn set_blur(&mut self, blur: bool) -> Vec<T> {
+        if self.blur == blur {
+            return Vec::new();
+        }
+        self.blur = blur;
+        self.clear()
+    }
+
     /// Moves thumbnails to new entry indices after the file list changed.
     ///
     /// `to` maps an old index to its new one, or None when the file is gone or
@@ -198,7 +211,8 @@ impl<T> ThumbCache<T> {
             .tiles
             .iter()
             .filter_map(|&i| {
-                Some(Job { i, entry: entries.get(i)?.clone(), side: ask.side, epoch: ask.epoch, keep: self.keep })
+                let entry = entries.get(i)?.clone();
+                Some(Job { i, entry, side: ask.side, epoch: ask.epoch, keep: self.keep, blur: self.blur })
             })
             .collect();
         self.pending = jobs.len();

@@ -14,20 +14,29 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::lock::{self, Password};
+use crate::prefs::Background;
 use crate::render_images::{drop_images, to_render_image};
 use crate::theme;
 use crate::ui::{icon, identified, modal_backdrop};
 use crate::ui_secret::{SecretEvent, SecretInput};
 
-/// The size of the lock screen as drawn on its card.
-const PREVIEW: (f32, f32) = (104.0, 62.0);
+/// How tall the pictures for the lock screen are here, and the least width of
+/// one before they go on another line.
+const PREVIEW_H: f32 = 58.0;
+const PREVIEW_MIN_W: f32 = 78.0;
+/// The longer side they are drawn with, for a screen of twice the density.
+const PREVIEW_LONG: u32 = 240;
+
+/// The pictures to pick from, small. None is the user's own.
+type Previews = Vec<(Option<Background>, Arc<RenderImage>)>;
 
 /// What of the lock the Privacy page shows.
 #[derive(Default)]
 pub(crate) struct LockPage {
-    has_picture: bool,
-    /// The picture kept, small. It comes a moment after the page.
-    pub(crate) preview: Option<Arc<RenderImage>>,
+    /// A picture of the user's is kept.
+    own: bool,
+    /// They come a moment after the page.
+    pub(crate) previews: Previews,
     pub(crate) loading: bool,
     /// The file picked last is not a picture rosier can read.
     pub(crate) bad_picture: bool,
@@ -101,43 +110,64 @@ impl Rosier {
         self.settings_window.as_mut().map(|w| &mut w.lock)
     }
 
-    /// Reads the picture for its card, as the Privacy page opens and as one is
-    /// picked.
-    pub(super) fn load_lock_preview(&mut self, cx: &mut Context<Self>) {
-        let has_picture = lock::picture_file(&self.db_path).exists();
+    /// Reads the pictures for the lock screen in the background, as the Privacy
+    /// page opens and as one is picked.
+    pub(super) fn load_lock_previews(&mut self, cx: &mut Context<Self>) {
+        let own = lock::picture_file(&self.db_path).exists();
         let Some(page) = self.lock_page_mut() else { return };
-        page.has_picture = has_picture;
-        page.loading = has_picture;
-        if !has_picture {
-            return self.show_lock_preview(None, cx);
-        }
+        page.own = own;
+        page.loading = true;
+        let have: Vec<_> = page.previews.iter().filter_map(|(b, _)| *b).collect();
         let (pick, db_path) = (self.lock_pick, self.db_path.clone());
         cx.spawn(async move |this, cx| {
-            let small = |b| crate::resize::fit(b, 2 * PREVIEW.0 as u32).ok();
-            let read = async move { lock::read_picture(&db_path).and_then(small).and_then(to_render_image) };
-            let preview = cx.background_executor().spawn(read).await;
+            let read = async move {
+                let small = |b| crate::resize::fit(b, PREVIEW_LONG).ok().and_then(to_render_image);
+                let ours = Background::ALL.into_iter().filter(|b| !have.contains(b));
+                let ours = ours.filter_map(|b| Some((Some(b), small(lock::builtin(b)?)?)));
+                let own = own.then(|| Some((None, small(lock::own_picture(&db_path)?)?))).flatten();
+                ours.chain(own).collect::<Previews>()
+            };
+            let read = cx.background_executor().spawn(read).await;
             let _ = this.update(cx, |this, cx| {
                 let here = this.settings_window.as_ref().is_some_and(|w| w.page == super::Page::Privacy);
                 if here && this.lock_pick == pick {
-                    this.show_lock_preview(preview, cx);
+                    this.drop_own_preview(cx);
+                    let Some(page) = this.lock_page_mut() else { return };
+                    page.previews.extend(read);
+                    page.loading = false;
+                    cx.notify();
                 }
             });
         })
         .detach();
     }
 
-    fn show_lock_preview(&mut self, preview: Option<Arc<RenderImage>>, cx: &mut Context<Self>) {
+    fn drop_own_preview(&mut self, cx: &mut Context<Self>) {
         let Some(page) = self.lock_page_mut() else { return };
-        page.loading = false;
-        let before = std::mem::replace(&mut page.preview, preview);
-        drop_images(before.into_iter().collect(), cx);
-        cx.notify();
+        let gone = page.previews.extract_if(.., |(b, _)| b.is_none()).map(|(_, p)| p).collect();
+        drop_images(gone, cx);
     }
 
     pub(super) fn leave_lock_page(&mut self, cx: &mut Context<Self>) {
         let Some(page) = self.lock_page_mut() else { return };
         let page = std::mem::take(page);
-        drop_images(page.preview.into_iter().collect(), cx);
+        drop_images(page.previews.into_iter().map(|(_, p)| p).collect(), cx);
+    }
+
+    /// Takes one of the pictures that come with rosier, and lets go of the
+    /// user's own.
+    fn set_background(&mut self, background: Background, cx: &mut Context<Self>) {
+        self.settings.background = background;
+        // One still being read is no longer wanted.
+        self.lock_pick += 1;
+        lock::forget_picture(&self.db_path);
+        self.drop_own_preview(cx);
+        if let Some(page) = self.lock_page_mut() {
+            page.own = false;
+            page.bad_picture = false;
+            page.loading = false;
+        }
+        cx.notify();
     }
 
     fn pick_lock_picture(&mut self, cx: &mut Context<Self>) {
@@ -163,7 +193,7 @@ impl Rosier {
         cx.spawn(async move |this, cx| {
             let picture = cx.background_executor().spawn(async move { lock::picture_of(&path) }).await;
             let _ = this.update(cx, |this, cx| {
-                // Another was picked meanwhile, or the plain screen.
+                // Another was picked meanwhile, or one of rosier's own.
                 if this.lock_pick != pick {
                     return;
                 }
@@ -173,7 +203,7 @@ impl Rosier {
                 }
                 if let Some(page) = this.lock_page_mut() {
                     page.bad_picture = kept.is_err();
-                    this.load_lock_preview(cx);
+                    this.load_lock_previews(cx);
                 }
             });
         })
@@ -182,43 +212,32 @@ impl Rosier {
 
     pub(super) fn lock_settings(&self, cx: &mut Context<Self>) -> Div {
         let page = self.settings_window.as_ref().map(|w| &w.lock);
-        let preview = page.and_then(|p| p.preview.clone());
-        let has_picture = page.is_some_and(|p| p.has_picture);
-        let screen = self.cards(
-            ("settings-lock-screen", has_picture),
-            &[(false, t("lock.plain")), (true, t("lock.picture"))],
-            false,
-            cx,
-            |picture, _| {
-                let [r, g, b] = lock::PLAIN;
-                div()
-                    .w(px(PREVIEW.0))
-                    .h(px(PREVIEW.1))
-                    .rounded(px(5.0))
-                    .overflow_hidden()
-                    .border_1()
-                    .border_color(theme::line())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .map(|d| match (picture, preview.clone()) {
-                        (false, _) => d.bg(gpui::rgb(u32::from_be_bytes([0, r, g, b]))),
-                        (true, Some(p)) => d.child(img(p).size_full().rounded(px(4.0)).object_fit(ObjectFit::Cover)),
-                        (true, None) => d.child(icon(Icon::Image, 22.0, theme::text_faint())),
-                    })
-            },
-            |this, picture, cx| {
-                if picture {
-                    return this.pick_lock_picture(cx);
-                }
-                this.lock_pick += 1;
-                lock::forget_picture(&this.db_path);
-                if let Some(page) = this.lock_page_mut() {
-                    page.bad_picture = false;
-                }
-                this.load_lock_preview(cx);
-            },
-        );
+        let own = page.is_some_and(|p| p.own);
+        let picks = Background::ALL.into_iter().map(Some).chain(own.then_some(None));
+        let screens =
+            picks.map(|pick| {
+                let on = if own { pick.is_none() } else { pick == Some(self.settings.background) };
+                let preview = page.and_then(|p| p.previews.iter().find(|(b, _)| *b == pick)).map(|(_, p)| p.clone());
+                let id = pick.map_or("own", Background::key);
+                identified(SharedString::from(format!("lock-screen-{id}")))
+                    .flex_1()
+                    .min_w(px(PREVIEW_MIN_W))
+                    .h(px(PREVIEW_H))
+                    .p(px(2.0))
+                    .rounded(px(9.0))
+                    .border_2()
+                    .border_color(if on { theme::text() } else { gpui::transparent_black().into() })
+                    .cursor_pointer()
+                    .child(
+                        div().size_full().rounded(px(6.0)).overflow_hidden().bg(theme::raised()).children(
+                            preview.map(|p| img(p).size_full().rounded(px(6.0)).object_fit(ObjectFit::Cover)),
+                        ),
+                    )
+                    .when_some(pick, |d, b| d.on_click(cx.listener(move |this, _, _, cx| this.set_background(b, cx))))
+            });
+        let screen = div().flex().flex_row().flex_wrap().gap(px(6.0)).children(screens);
+        let choose = small_button("lock-picture", t("lock.picture"))
+            .on_click(cx.listener(|this, _, _, cx| this.pick_lock_picture(cx)));
         let bad = page.is_some_and(|p| p.bad_picture);
         let now = small_button("lock-now", t("lock.lock")).on_click(cx.listener(|this, _, _, cx| this.lock(cx)));
         let on = self.password.is_some();
@@ -237,7 +256,17 @@ impl Rosier {
             }))
             .child(switch);
         div()
-            .child(heading(t("lock.screen")).pt_0())
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .pb(px(5.0))
+                    .child(heading(t("lock.screen")).p_0().px_1())
+                    .child(choose),
+            )
             .child(screen)
             .children(
                 bad.then(|| {

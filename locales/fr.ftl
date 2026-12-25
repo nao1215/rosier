@@ -282,7 +282,6 @@ settings-first-view = Vue d'un nouveau livre
 settings-private-about = Aucun historique gardé ({ $ctrl }+Maj+N)
 
 lock-screen = Écran de verrouillage
-lock-plain = Uni
 lock-picture = Choisir une image…
 lock-picture-pick = Choisir
 lock-picture-bad = Impossible d'ouvrir cette image
@@ -292,6 +291,9 @@ lock-now-about = Aussi avec la touche { $key }
 lock-password = Mot de passe
 lock-password-about = Les fichiers ne sont pas verrouillés
 lock-change = Modifier…
+lock-thumbs = Miniatures
+lock-blur = Flouter les miniatures
+lock-blur-about = Nettes seulement une fois ouvertes
 lock-history = Historique
 lock-set-title = Définir un mot de passe
 lock-set = Définir

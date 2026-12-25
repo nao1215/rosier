@@ -343,32 +343,103 @@ fn a_dialog_closed_early_changes_nothing(cx: &mut TestAppContext) {
     assert!(drawn("password-2"), "and the other dialog is open");
 }
 
-/// The picture is on the lock screen until the plain card is picked.
+/// One of rosier's pictures covers the window from the start, and the user's own
+/// until one of rosier's is picked again.
 #[gpui::test]
 fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
+    const OURS: Option<(i32, i32)> = Some((2560, 1600));
     let mut h = Harness::open(cx, true);
     let from = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    let shown = |h: &mut Harness| {
+        h.keys("q");
+        let size = h.read(|r| r.locked.as_ref().unwrap().picture_size());
+        h.keys("q");
+        size
+    };
+    let ready = |r: &Rosier| !r.settings_window.as_ref().unwrap().lock.loading;
+    assert_eq!(shown(&mut h), OURS);
     open_privacy(&mut h);
+    waits_for(&mut h, "read", ready);
+    assert_eq!(h.read(|r| r.settings_window.as_ref().unwrap().lock.previews.len()), 5);
+    assert!(!drawn("lock-screen-own"));
     h.update(|r, cx| r.lock_picture_picked(from, cx));
-    let preview = |r: &Rosier| r.settings_window.as_ref().unwrap().lock.preview.is_some();
-    waits_for(&mut h, "kept", preview);
+    let previews = |r: &Rosier| r.settings_window.as_ref().unwrap().lock.previews.len();
+    waits_for(&mut h, "kept", |r| previews(r) == 6);
+    assert!(drawn("lock-screen-own"));
     h.update(|r, cx| r.lock_picture_picked("/no/such.png".into(), cx));
     waits_for(&mut h, "not taken", |r| r.settings_window.as_ref().unwrap().lock.bad_picture);
-    assert!(h.read(preview), "the one before stays");
-    h.keys("q");
-    assert!(h.read(|r| r.locked.as_ref().unwrap().has_picture()));
-    h.keys("q");
+    waits_for(&mut h, "the one before stays", |r| previews(r) == 6);
+    assert_eq!(shown(&mut h), Some((72, 48)));
     open_privacy(&mut h);
-    click(&mut h, "settings-lock-screen-0");
-    assert!(!h.read(preview));
-    // The plain one picked while another picture is still read.
+    waits_for(&mut h, "read", ready);
+    click(&mut h, "lock-screen-mist");
+    assert_eq!(h.read(previews), 5);
+    // One of rosier's picked while another picture is still read.
     let from = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
     h.update(|r, cx| r.lock_picture_picked(from, cx));
-    click(&mut h, "settings-lock-screen-0");
+    click(&mut h, "lock-screen-dunes");
     h.settle();
     assert!(h.read(|r| !crate::lock::picture_file(&r.db_path).exists()));
-    h.keys("q");
-    assert!(!h.read(|r| r.locked.as_ref().unwrap().has_picture()));
+    assert_eq!(shown(&mut h), OURS);
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert_eq!(h.read(|r| r.settings.background), crate::prefs::Background::Dunes);
+}
+
+/// With the thumbnails blurred no tile shows its picture, under the pointer and
+/// selected too, and none moves. The open file is as it is.
+#[gpui::test]
+fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let name = |r: &Rosier, n: &str| r.lib.entries.iter().position(|e| e.path.ends_with(n)).unwrap();
+    // How much neighboring pixels differ across the thumbnail of `n`.
+    let detail = |h: &mut Harness, n: &'static str| {
+        let i = h.read(|r| name(r, n));
+        let image = h.wait_for(|r| r.thumbs.get(i).cloned()).unwrap();
+        let (w, px) = (i32::from(image.size(0).width) as usize, image.as_bytes(0).unwrap());
+        px.chunks(w * 4).map(|l| l.windows(5).step_by(4).map(|p| u64::from(p[0].abs_diff(p[4]))).sum::<u64>()).max()
+    };
+    // Black and white columns, which a blur makes gray.
+    let bars = h.read(|r| r.lib.sources[0].path.join("trip/bars.png"));
+    image::RgbImage::from_fn(256, 256, |x, _| image::Rgb([if x / 8 % 2 == 0 { 0 } else { 255 }; 3]))
+        .save(&bars)
+        .unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&bars).filter(|_| !r.indexing)).is_some());
+    let sharp = detail(&mut h, "bars.png").unwrap();
+    assert!(sharp > 2000, "{sharp}");
+    open_privacy(&mut h);
+    click(&mut h, "settings-blur");
+    h.keys("escape");
+    let i = h.read(|r| name(r, "bars.png"));
+    h.update(|r, cx| {
+        r.select(i);
+        r.settings.video_tiles = crate::prefs::TileMotion::All;
+        r.settings.book_tiles = crate::prefs::TileMotion::All;
+        cx.notify();
+    });
+    let blurred = detail(&mut h, "bars.png").unwrap();
+    assert!(blurred * 8 < sharp, "{blurred} against {sharp}");
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    let open = h.read(|r| r.panes[0].frame.clone()).unwrap();
+    // A small picture is enlarged a whole number of times (`resize::roomy`).
+    assert_eq!(open.size(0).width.0 % 256, 0);
+    let px = open.as_bytes(0).unwrap();
+    assert!(px.chunks(4).any(|p| p[0] == 0) && px.chunks(4).any(|p| p[0] == 255), "as sharp as it is");
+    // It lasts, and off they are sharp again.
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.read(|r| r.settings.blur_thumbs));
+    h.update(|r, cx| {
+        r.settings.blur_thumbs = false;
+        r.screen = Screen::Browse;
+        cx.notify();
+    });
+    h.settle();
+    // From the disk cache this time, which had it sharp all along.
+    let again = detail(&mut h, "bars.png").unwrap();
+    assert!(again * 10 > sharp * 9, "{again} against {sharp}");
 }
 
 /// Every text fits its dialog in every language, in a small window too.

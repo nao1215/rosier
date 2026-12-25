@@ -103,10 +103,10 @@ fn the_picture_is_a_copy() {
     let db = dir.join("rosier.db");
     let from = dir.join("mine.png");
     image::RgbImage::from_pixel(8, 4, image::Rgb([255, 0, 0])).save(&from).unwrap();
-    assert!(read_picture(&db).is_none());
+    assert!(own_picture(&db).is_none());
     keep_picture(&db, &picture_of(&from).unwrap()).unwrap();
     std::fs::remove_file(&from).unwrap();
-    let kept = read_picture(&db).unwrap();
+    let kept = own_picture(&db).unwrap();
     assert_eq!((kept.width, kept.height), (8, 4));
     assert!(kept.pixels[2] > 200 && kept.pixels[0] < 60, "red, not blue");
     std::fs::write(dir.join("notes.txt"), "x").unwrap();
@@ -114,7 +114,22 @@ fn the_picture_is_a_copy() {
     for bad in ["notes.txt", "bad.png", "gone.png"] {
         assert!(picture_of(&dir.join(bad)).is_err(), "{bad}");
     }
-    assert!(read_picture(&db).is_some(), "the one before stays");
+    assert!(own_picture(&db).is_some(), "the one before stays");
     forget_picture(&db);
-    assert!(read_picture(&db).is_none());
+    assert!(own_picture(&db).is_none());
+}
+
+#[test]
+fn every_background_that_comes_with_rosier_opens() {
+    let dir = TempDir::new("lock-builtin");
+    let db = dir.join("rosier.db");
+    for b in Background::ALL {
+        let picture = screen(&db, b).unwrap();
+        assert_eq!((picture.width, picture.height), (2560, 1600), "{b:?}");
+        assert_eq!(Background::from_key(b.key()), Some(b));
+    }
+    // The one picked comes first.
+    std::fs::write(dir.join("mine.png"), include_bytes!("../../assets/rosier-32.png")).unwrap();
+    keep_picture(&db, &picture_of(&dir.join("mine.png")).unwrap()).unwrap();
+    assert_eq!(screen(&db, Background::Paper).unwrap().width, 32);
 }

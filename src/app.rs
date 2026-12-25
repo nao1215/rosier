@@ -1899,6 +1899,8 @@ impl Render for Rosier {
         theme::set_light(self.screen != Screen::Split && light);
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);
+        let gone = self.thumbs.set_blur(self.settings.blur_thumbs);
+        crate::render_images::drop_images(gone, cx);
         self.take_thumbs(None, cx);
         // rosier draws its own title bar (see ui::decorations).
         let csd = ui::own_titlebar(window);

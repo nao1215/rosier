@@ -282,7 +282,6 @@ settings-first-view = Vista di un libro nuovo
 settings-private-about = Non conserva la cronologia ({ $ctrl }+Maiusc+N)
 
 lock-screen = Schermata di blocco
-lock-plain = Tinta unita
 lock-picture = Scegli un'immagine…
 lock-picture-pick = Scegli
 lock-picture-bad = Impossibile aprire questa immagine
@@ -292,6 +291,9 @@ lock-now-about = Anche con il tasto { $key }
 lock-password = Password
 lock-password-about = I file non vengono bloccati
 lock-change = Cambia…
+lock-thumbs = Miniature
+lock-blur = Sfoca le miniature
+lock-blur-about = Nitide solo quando apri il file
 lock-history = Cronologia
 lock-set-title = Imposta una password
 lock-set = Imposta
