@@ -254,7 +254,7 @@ impl Rosier {
 
     /// The page the book `i` shows while it flips.
     fn recent_page(&self, i: usize) -> Option<&std::sync::Arc<gpui::RenderImage>> {
-        self.tile_play.as_ref().filter(|tp| tp.entry == i)?.frame.as_ref()
+        self.tile_frame(i)
     }
 
     /// The book `i` while it flips, each page whole in the cover's place. It

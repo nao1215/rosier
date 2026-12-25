@@ -3,7 +3,7 @@
 //! key.
 
 use super::*;
-use crate::prefs::{FirstBook, FirstView, Settings};
+use crate::prefs::{FirstBook, FirstView, Settings, TileMotion};
 use crate::ui::drawn_bounds;
 use crate::ui_settings::{Page, STORE_REVIEW_URL, support_rows};
 
@@ -267,20 +267,82 @@ fn tiles_move_under_the_pointer_unless_turned_off(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(hovered(&mut h, video), Some(video));
-    let set = |h: &mut Harness| h.read(|r| (r.settings.hover_videos, r.settings.hover_books));
+    let set = |h: &mut Harness| h.read(|r| (r.settings.video_tiles, r.settings.book_tiles));
     open_page(&mut h, Page::Library);
-    click(&mut h, "settings-hover-videos");
-    assert_eq!((set(&mut h), h.read(|r| r.tile_hovered)), ((false, true), None));
+    click(&mut h, "settings-video-tiles-0");
+    assert_eq!((set(&mut h), h.read(|r| r.tile_hovered)), ((TileMotion::Never, TileMotion::Pointed), None));
     h.keys("escape");
     assert_eq!(hovered(&mut h, video), None, "no video plays in its tile");
     assert_eq!(hovered(&mut h, book), Some(book), "a book still flips");
     open_page(&mut h, Page::Library);
-    click(&mut h, "settings-hover-books");
+    click(&mut h, "settings-book-tiles-0");
     h.keys("escape");
     assert_eq!(hovered(&mut h, book), None);
     session_text(&mut h);
     let mut h = h.restart(cx);
-    assert_eq!(set(&mut h), (false, false));
+    assert_eq!(set(&mut h), (TileMotion::Never, TileMotion::Never));
+    open_page(&mut h, Page::Library);
+    click(&mut h, "settings-video-tiles-2");
+    click(&mut h, "settings-book-tiles-1");
+    let text = session_text(&mut h);
+    assert!(text.contains("video-tiles all\n") && !text.contains("book-tiles"), "the usual is not written: {text}");
+    let mut h = h.restart(cx);
+    assert_eq!(set(&mut h), (TileMotion::All, TileMotion::Pointed));
+}
+
+/// The drawings of the Library page move while it is open, and the clock that
+/// moves them goes with the page.
+#[gpui::test]
+fn the_drawings_move_only_while_their_page_is_open(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let frame = |h: &mut Harness| h.read(|r| r.settings_window.as_ref()?.moving.as_ref().map(|m| m.frame));
+    h.keys("ctrl-,");
+    assert_eq!(frame(&mut h), None);
+    let leave: [&dyn Fn(&mut Harness); 3] =
+        [&|h| click(h, "settings-Privacy"), &|h| h.keys("escape"), &|h| click(h, "settings-close")];
+    for leave in leave {
+        if page(&mut h).is_none() {
+            h.keys("ctrl-,");
+        }
+        click(&mut h, "settings-Library");
+        assert_eq!(frame(&mut h), Some(0), "a test sees the first");
+        h.cx.executor().advance_clock(Duration::from_millis(500));
+        h.settle();
+        assert!((1..12).contains(&frame(&mut h).unwrap()), "{:?}", frame(&mut h));
+        // Not in a window out of sight.
+        h.update(|r, _| r.window_visible = false);
+        let held = frame(&mut h);
+        h.cx.executor().advance_clock(Duration::from_millis(500));
+        h.settle();
+        assert_eq!(frame(&mut h), held);
+        h.update(|r, _| r.window_visible = true);
+        leave(&mut h);
+        assert_eq!(frame(&mut h), None);
+    }
+}
+
+/// The name of each choice is on one line, however wide the window is.
+#[gpui::test]
+fn the_choices_of_moving_tiles_do_not_wrap(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("ctrl-,");
+    click(&mut h, "settings-Library");
+    for (lang, (code, ..)) in crate::i18n::LANGS.iter().enumerate() {
+        crate::i18n::set(lang);
+        for w in [480.0, 620.0, 700.0, 780.0, 1280.0] {
+            h.cx.simulate_resize(gpui::size(px(w), px(700.0)));
+            h.settle();
+            for row in ["video", "book"] {
+                for k in 0..3 {
+                    let name = drawn_bounds(&format!("settings-{row}-tiles-{k}-name")).unwrap();
+                    let card = drawn_bounds(&format!("settings-{row}-tiles-{k}")).unwrap();
+                    assert!(name.size.height < px(26.0), "{code} {w}: {row} {k} {name:?}");
+                    assert!(name.left() > card.left() && name.right() < card.right(), "{code} {w}: {row} {k}");
+                }
+            }
+        }
+    }
+    crate::i18n::set(0);
 }
 
 /// A book opens the first time as set. What the book says and what was chosen
@@ -488,7 +550,10 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
                 &["settings-language", "settings-scheme-2", "settings-start-1", "settings-ctrl-wheel-1"][..],
             ),
             (Page::Books, &["settings-direction-1", "settings-first-view-2", "settings-crop", "settings-split"]),
-            (Page::Library, &["settings-hover-videos", "settings-hover-books"]),
+            (
+                Page::Library,
+                &["settings-video-tiles-0", "settings-video-tiles-2", "settings-book-tiles-0", "settings-book-tiles-2"],
+            ),
             (Page::Privacy, &["settings-private"]),
             (Page::Support, &["support-sponsor", "support-star"]),
             (Page::About, &["about-source", "about-licenses"]),

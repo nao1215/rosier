@@ -377,15 +377,12 @@ impl Rosier {
         self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
     }
 
-    /// Selects the first tile on screen when the selection is off it (the grid
-    /// was scrolled away with the wheel), and returns true.
+    /// The grid's rows on screen, each with how much of its height shows, 0 to
+    /// 1.
     ///
-    /// The keys then go on from what is in view and do not jump back to where
-    /// the selection was left.
-    pub(crate) fn select_in_view(&mut self) -> bool {
-        // The rows at least half on screen, worked out from the scroll
-        // position (the tiles drawn last frame include rows the list draws
-        // ahead, off screen).
+    /// They are worked out from the scroll position, as the tiles drawn last
+    /// frame include rows the list draws ahead, off screen.
+    fn rows_on_screen(&self) -> Vec<(usize, f32)> {
         let n = self.rows.rows.len();
         let row_h = self.cell_w.max(1.0);
         // The list's own height (a banner above it takes some of the grid's).
@@ -394,22 +391,41 @@ impl Rosier {
             _ => self.grid_h,
         };
         if n == 0 || view_h <= 0.0 {
-            return false;
+            return Vec::new();
         }
         let top = self.scroll_top();
-        // Rows on screen at all, and of those the first at least half shown
-        // (or the first, when none is).
         let lo = ((top / row_h).floor() as usize).min(n - 1);
         let hi = ((((top + view_h) / row_h).ceil() as usize).saturating_sub(1)).clamp(lo, n - 1);
         // A row's tiles, without the gap under them.
-        let shown = |r: usize| {
+        let part = |r: usize| {
             let (a, b) = (r as f32 * row_h, (r + 1) as f32 * row_h - theme::TILE_GAP);
-            b.min(top + view_h) - a.max(top)
+            (b.min(top + view_h) - a.max(top)) / row_h
         };
-        if self.selected.and_then(|i| self.rows.row_of(i)).is_some_and(|r| (lo..=hi).contains(&r) && shown(r) > 0.0) {
+        (lo..=hi).map(|r| (r, part(r))).collect()
+    }
+
+    /// The tiles of which more than `part` of the height is on screen, in the
+    /// grid's order.
+    pub(super) fn tiles_on_screen(&self, part: f32) -> Vec<usize> {
+        let rows = self.rows_on_screen().into_iter().filter(|&(_, shown)| shown > part);
+        rows.flat_map(|(r, _)| self.rows.rows[r].iter().copied()).collect()
+    }
+
+    /// Selects the first tile on screen when the selection is off it (the grid
+    /// was scrolled away with the wheel), and returns true.
+    ///
+    /// The keys then go on from what is in view and do not jump back to where
+    /// the selection was left.
+    pub(crate) fn select_in_view(&mut self) -> bool {
+        let shown = self.rows_on_screen();
+        // Of the rows on screen the first at least half shown (or the first,
+        // when none is).
+        let Some(&(top, _)) = shown.first() else { return false };
+        let on = |row: usize| shown.iter().any(|&(r, part)| r == row && part > 0.0);
+        if self.selected.and_then(|i| self.rows.row_of(i)).is_some_and(on) {
             return false;
         }
-        let first = (lo..=hi).find(|&r| shown(r) >= row_h * 0.5).unwrap_or(lo);
+        let first = shown.iter().find(|(_, part)| *part >= 0.5).map_or(top, |&(r, _)| r);
         let Some(&i) = self.rows.rows[first].first() else { return false };
         self.selected = Some(i);
         true

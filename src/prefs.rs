@@ -70,10 +70,10 @@ pub struct Settings {
     /// The wheel over a picture zooms, and with Ctrl it steps. Otherwise the
     /// other way round.
     pub wheel_zooms: bool,
-    /// A video plays in its tile while the pointer rests on it.
-    pub hover_videos: bool,
-    /// A book flips through its pages in its tile while the pointer rests on it.
-    pub hover_books: bool,
+    /// When a video plays in its tile.
+    pub video_tiles: TileMotion,
+    /// When a book flips through its pages in its tile.
+    pub book_tiles: TileMotion,
     pub first_book: FirstBook,
 }
 
@@ -82,10 +82,37 @@ impl Default for Settings {
         Self {
             start_in_library: false,
             wheel_zooms: false,
-            hover_videos: true,
-            hover_books: true,
+            video_tiles: TileMotion::Pointed,
+            book_tiles: TileMotion::Pointed,
             first_book: FirstBook::default(),
         }
+    }
+}
+
+/// Which of the library's tiles of a kind move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TileMotion {
+    Never,
+    /// The one the pointer rests on.
+    Pointed,
+    /// Those on screen, a few at a time (see `turns`).
+    All,
+}
+
+impl TileMotion {
+    pub const ALL: [TileMotion; 3] = [TileMotion::Never, TileMotion::Pointed, TileMotion::All];
+
+    /// The word in the session file.
+    pub fn key(self) -> &'static str {
+        match self {
+            TileMotion::Never => "never",
+            TileMotion::Pointed => "pointed",
+            TileMotion::All => "all",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<TileMotion> {
+        TileMotion::ALL.into_iter().find(|m| m.key() == k)
     }
 }
 

@@ -97,6 +97,7 @@ impl Rosier {
             if off(this.tile_hovered) || off(this.tile_play.as_ref().map(|tp| tp.entry)) {
                 this.hover_tile(None, (0, 0), cx);
             }
+            this.tiles_drawn(cx);
             this.want_rows_ahead();
             this.flush_wanted();
             this.count_pages(cx);
@@ -1273,9 +1274,9 @@ impl Rosier {
         // file, so the listeners look the file up again.
         let file: std::rc::Rc<Path> = entry.path.as_path().into();
         let side = self.cell_w - theme::TILE_GAP;
-        let tile_w = if self.justified { (self.rows.span(i).1 - theme::TILE_GAP).max(1.0) } else { side };
-        // A video under the resting pointer plays in place of its still.
-        let playing = self.tile_play.as_ref().filter(|tp| tp.entry == i).and_then(|tp| tp.frame.as_ref());
+        let (tile_w, px_size) = self.tile_size_of(i);
+        // A video that plays shows in place of its still.
+        let playing = self.tile_frame(i);
         let thumb = match playing.or(self.thumbs.get(i)) {
             Some(image) => {
                 // Cover: the shorter side fills the tile and the tile clips
@@ -1511,12 +1512,8 @@ impl Rosier {
             .when(matches!(entry.kind, Kind::Video | Kind::Book), |d| {
                 d.hover_listener_mode(HoverListenerMode::InputModalityIndependent).on_hover(cx.listener(
                     move |this, hovered: &bool, _, cx| {
-                        // Twice the tile in physical pixels, 640 at most
-                        // on the longer side.
-                        let k = 2.0f32.min(640.0 / tile_w.max(side).max(1.0));
-                        let px = ((tile_w * k) as u32, (side * k) as u32);
                         if *hovered {
-                            this.hover_tile(Some(i), px, cx);
+                            this.hover_tile(Some(i), px_size, cx);
                         } else if this.tile_hovered == Some(i) {
                             this.hover_tile(None, (0, 0), cx);
                         }
