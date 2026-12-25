@@ -140,6 +140,7 @@ pub(crate) fn open_with_extensions() -> Vec<&'static str> {
     exts.extend(STILL);
     exts.extend(BOOK);
     exts.push("pdf");
+    exts.extend(crate::layered::LAYERED);
     exts.extend(MPV_IMAGES);
     exts.extend(NETPBM);
     exts.extend(crate::formats::RAW);
@@ -149,7 +150,12 @@ pub(crate) fn open_with_extensions() -> Vec<&'static str> {
 
 pub fn kind_of(path: &Path) -> Option<Kind> {
     match ext_lower(path)?.as_str() {
-        e if JPEG.contains(&e) || STILL.contains(&e) || MPV_IMAGES.contains(&e) || NETPBM.contains(&e) => {
+        e if JPEG.contains(&e)
+            || STILL.contains(&e)
+            || MPV_IMAGES.contains(&e)
+            || NETPBM.contains(&e)
+            || crate::layered::LAYERED.contains(&e) =>
+        {
             Some(Kind::Image)
         }
         e if crate::formats::RAW.contains(&e) => Some(Kind::Image),

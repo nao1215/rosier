@@ -18,7 +18,7 @@ title: What rosier does
 | Everyday | JPEG (.jpg, .jpeg, .jfif, .jpe), PNG, APNG, GIF, WebP, BMP, TIFF, SVG |
 | Newer | AVIF, HEIC, JPEG XL, JPEG 2000 |
 | Camera RAW | CR2, CR3, NEF, NRW, ARW, DNG, ORF, RW2, RAF, PEF, SRW (the preview the camera stored) |
-| Graphics and games | PSD, TGA, ICO, QOI, DDS (DXT1, DXT3, DXT5) |
+| Graphics and games | PSD, Krita (.kra), OpenRaster (.ora), TGA, ICO, QOI, DDS (DXT1, DXT3, DXT5) |
 | High dynamic range | OpenEXR, Radiance HDR |
 | Netpbm | PBM, PGM, PPM, PNM, PAM, PFM |
 

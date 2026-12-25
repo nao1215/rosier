@@ -543,6 +543,9 @@ fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
         // strips, and the file whole for it.
         return crate::decoder::guard(&e.path, AssertUnwindSafe(|| shrunk_tiff(rows, side, &purpose)));
     }
+    if crate::layered::is_layered(&e.path) && e.path.is_file() {
+        return crate::decoder::guard(&e.path, || decode_still_data(e, purpose, &crate::layered::merged_in(&e.path)?));
+    }
     let picture = crate::book::read_picture_at(&e.path, page)?;
     // A decoder that panics (tiff 0.11.3 asserts on tiled TIFFs with
     // separate color planes) leaves this one file unreadable, nothing more.
@@ -564,6 +567,10 @@ fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
 fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decoded> {
     if data.is_empty() {
         bail!("empty file");
+    }
+    // One in an archive comes whole.
+    if crate::layered::is_layered(&e.path) && data.starts_with(b"PK") {
+        return decode_still_data(e, purpose, &crate::layered::merged_of(data)?);
     }
     if data.starts_with(&[0xFF, 0xD8])
         && let Ok((w, h)) = turbo::dimensions(data)
@@ -784,6 +791,7 @@ pub fn header_shape(e: &Entry) -> Option<(u32, u32)> {
     let ext = crate::media::ext_lower(&e.path)?;
     match ext.as_str() {
         "jxl" => return crate::jxl::upright_size(&crate::mpv::head_of(&e.path, 64 << 10)),
+        x if crate::layered::LAYERED.contains(&x) => return crate::layered::size(&e.path),
         "avif" | "heic" | "heif" => return crate::heif::read(&e.path)?.upright_size(),
         _ => {}
     }
@@ -1941,6 +1949,26 @@ mod orientation_tests {
             let t = generate(&e, 16).unwrap();
             assert_eq!((t.width, t.height), (16, 16), "{}", path.display());
         }
+    }
+
+    /// A Krita file shows its flattened picture, on its own and as a page of an
+    /// archive.
+    #[test]
+    fn a_krita_file_shows_its_flattened_picture() {
+        let dir = crate::test_dir::TempDir::new("krita");
+        let png = include_bytes!("../tests/fixtures/still.png");
+        let kra = dir.join("still.kra");
+        crate::book::tests::zip_of(&kra, &[("mimetype", b"application/x-krita"), ("mergedimage.png", png)]);
+        let book = dir.join("book.cbz");
+        crate::book::tests::zip_of(&book, &[("still.kra", &std::fs::read(&kra).unwrap())]);
+        for path in [kra, book.join("still.kra")] {
+            let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
+            let d = decode_image(&e, 96).unwrap_or_else(|err| panic!("{}: {err:#}", path.display()));
+            assert_eq!((d.full, off_reference(&d.image)), ((96, 64), 0.0), "{}", path.display());
+            assert_eq!(generate(&e, 16).unwrap().width, 16);
+        }
+        let e = entry(1, dir.join("still.kra").to_str().unwrap(), Kind::Image, 1, 1);
+        assert_eq!(header_shape(&e), Some((96, 64)));
     }
 
     #[test]
