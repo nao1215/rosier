@@ -268,7 +268,8 @@ impl Rosier {
         let density = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
         let blur = pane.glass.clone();
         self.strip_slots = slots;
-        let visible = self.bar_visible(ix);
+        // The note about a hidden file has its place meanwhile.
+        let visible = self.bar_visible(ix) && self.just_hidden.is_none();
 
         let glass_w = slots as f32 * pitch - STRIP_GAP + 20.0;
         let glass_left = (w - glass_w) / 2.0;

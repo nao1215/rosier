@@ -1070,7 +1070,9 @@ impl Rosier {
 
         // Where a step by hand landed, for a moment: below the top bar, so
         // it shows whether or not the bars are out.
-        if let Some(note) = self.note_over(ix) {
+        if self.just_hidden.as_ref().is_some_and(|h| h.pane == ix) {
+            root = root.child(self.hidden_note(ix, w, cx));
+        } else if let Some(note) = self.note_over(ix) {
             root = root.child(
                 div().absolute().left_0().top(px(72.0)).w(px(w)).flex().justify_center().child(
                     div()
@@ -1093,6 +1095,70 @@ impl Rosier {
             root = root.child(self.glass_controls(ix, w, h, cx));
         }
         root.children(focused.then(focus_ring)).into_any_element()
+    }
+}
+
+impl Rosier {
+    /// The note that Delete hid a file, with the button and the key that bring
+    /// it back.
+    ///
+    /// It keeps one place, above the player bar where the bar comes up, so the
+    /// button does not move away from a pointer on its way to it. The filmstrip
+    /// stays away meanwhile (see `filmstrip`).
+    fn hidden_note(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> AnyElement {
+        let foot = |p: &crate::pane::Pane| p.rect.1 + p.rect.3;
+        let lowest = self.panes.iter().map(foot).fold(0.0, f32::max);
+        let over_bar = foot(&self.panes[ix]) + 1.0 >= lowest;
+        let bottom = if over_bar { 16.0 + crate::ui_controls::PILL_H + 10.0 } else { 16.0 };
+        let keys = ["Ctrl", "Z"];
+        div()
+            .absolute()
+            .left_0()
+            .bottom(px(bottom))
+            .w(px(w))
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .id("just-hidden")
+                    .max_w(px((w - 32.0).max(80.0)))
+                    .pl_3()
+                    .pr(px(6.0))
+                    .py(px(6.0))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .rounded(px(theme::RADIUS))
+                    .bg(gpui::rgba(0x1c1c21f2))
+                    .border_1()
+                    .border_color(theme::glass_edge())
+                    .text_sm()
+                    .text_color(gpui::white())
+                    .keeps_presses()
+                    .child(icon(Icon::EyeOff, 16.0, gpui::rgba(0xffffffd0)))
+                    .child(div().truncate().child(t("note.hidden")))
+                    .child(
+                        div()
+                            .id("undo-hide")
+                            .floats_as(|| "undo-hide".into())
+                            .ml_2()
+                            .flex_none()
+                            .h(px(30.0))
+                            .pl_3()
+                            .pr(px(4.0))
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .rounded(px(theme::R_SMALL))
+                            .bg(gpui::rgba(0xffffff24))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(gpui::rgba(0xffffff3c)))
+                            .on_click(cx.listener(|this, _, _, cx| this.unhide_last(cx)))
+                            .child(div().mr_1().font_weight(gpui::FontWeight::MEDIUM).child(t("note.undo")))
+                            .children(keys.map(crate::ui::keycap)),
+                    ),
+            )
+            .into_any_element()
     }
 }
 
