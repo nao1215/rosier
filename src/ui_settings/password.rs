@@ -214,27 +214,28 @@ impl Rosier {
         let page = self.settings_window.as_ref().map(|w| &w.lock);
         let own = page.is_some_and(|p| p.own);
         let picks = Background::ALL.into_iter().map(Some).chain(own.then_some(None));
-        let screens =
-            picks.map(|pick| {
-                let on = if own { pick.is_none() } else { pick == Some(self.settings.background) };
-                let preview = page.and_then(|p| p.previews.iter().find(|(b, _)| *b == pick)).map(|(_, p)| p.clone());
-                let id = pick.map_or("own", Background::key);
-                identified(SharedString::from(format!("lock-screen-{id}")))
-                    .flex_1()
-                    .min_w(px(PREVIEW_MIN_W))
-                    .h(px(PREVIEW_H))
-                    .p(px(2.0))
-                    .rounded(px(9.0))
-                    .border_2()
-                    .border_color(if on { theme::text() } else { gpui::transparent_black().into() })
-                    .cursor_pointer()
-                    .child(
-                        div().size_full().rounded(px(6.0)).overflow_hidden().bg(theme::raised()).children(
-                            preview.map(|p| img(p).size_full().rounded(px(6.0)).object_fit(ObjectFit::Cover)),
-                        ),
-                    )
-                    .when_some(pick, |d, b| d.on_click(cx.listener(move |this, _, _, cx| this.set_background(b, cx))))
-            });
+        let screens = picks.map(|pick| {
+            let on = if own { pick.is_none() } else { pick == Some(self.settings.background) };
+            let preview = page.and_then(|p| p.previews.iter().find(|(b, _)| *b == pick)).map(|(_, p)| p.clone());
+            let id = pick.map_or("own", Background::key);
+            identified(SharedString::from(format!("lock-screen-{id}")))
+                .flex_1()
+                .min_w(px(PREVIEW_MIN_W))
+                .h(px(PREVIEW_H))
+                .p(px(2.0))
+                .rounded(px(9.0))
+                .border_2()
+                .border_color(if on { theme::text() } else { gpui::transparent_black().into() })
+                .cursor_pointer()
+                .child(
+                    // Out of the layout, where a tall picture would be as
+                    // tall as its own shape and show its top alone.
+                    div().relative().size_full().rounded(px(6.0)).overflow_hidden().bg(theme::raised()).children(
+                        preview.map(|p| img(p).absolute().size_full().rounded(px(6.0)).object_fit(ObjectFit::Cover)),
+                    ),
+                )
+                .when_some(pick, |d, b| d.on_click(cx.listener(move |this, _, _, cx| this.set_background(b, cx))))
+        });
         let screen = div().flex().flex_row().flex_wrap().gap(px(6.0)).children(screens);
         let choose = small_button("lock-picture", t("lock.picture"))
             .on_click(cx.listener(|this, _, _, cx| this.pick_lock_picture(cx)));

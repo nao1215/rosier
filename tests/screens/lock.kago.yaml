@@ -1,5 +1,6 @@
 # The lock. Its settings on the Privacy page, the dialog that sets the password,
-# and the lock screen without one and with one, over a picture and plain.
+# and the lock screen without one and with one, over a picture of the user's and
+# one of rosier's. Then the thumbnails blurred, and one of their files opened.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
@@ -59,7 +60,7 @@ scenarios:
       - move: [700, 772]
       - shot: settings
       # The switch of the password opens the dialog that sets it.
-      - click: [961, "${middle} + 432"]
+      - click: [961, "${middle} + 402"]
       - move: [700, 772]
       - shot: set-empty
       - key: f
@@ -104,16 +105,22 @@ scenarios:
       - key: enter
       - wait: {delay: 600ms}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # The plain screen, with the box: alone it is one color where the desktop
-      # draws the title bar, and kago takes that for a failed shot.
+      # Another of the pictures that come with rosier.
       - key: cmdorctrl-comma
       - key: down
       - key: down
       - key: down
       - key: down
-      - click: [602, "${middle} + 268"]
-      - key: esc
-      - key: q
-      - key: space
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [780, "${middle} + 253"]
       - move: [700, 772]
-      - shot: plain
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: picked
+      # The thumbnails blurred.
+      - click: [961, "${middle} + 495"]
+      - key: esc
+      - move: [905, 14]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: blurred
+      - key: q
+      - shot: background
