@@ -241,7 +241,6 @@ bookmarks-page = 第 { $n } 页
 bookmarks-remove = 移除书签
 about-source = 源代码
 about-privacy = 隐私政策
-about-open = 打开
 about-mit = MIT 许可证
 about-licenses = 开源许可证
 

@@ -155,7 +155,7 @@ impl Rosier {
             link_row(row.id)
                 .child(icon(row.icon, 18.0, gpui::rgb(row.color)))
                 .child(name_and_about(t(row.label), account))
-                .child(icon(Icon::External, 15.0, theme::text_faint()))
+                .child(icon(Icon::External, 16.0, theme::text_faint()))
                 .on_click(cx.listener(move |_, _, _, cx| cx.open_url(url)))
         });
         let people = div()

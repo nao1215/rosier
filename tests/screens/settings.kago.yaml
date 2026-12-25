@@ -56,6 +56,11 @@ scenarios:
       - key: down
       # The version changes with each release.
       - shot: {name: about, masks: [[540, "${middle} + 198", 220, 24]]}
+      # The privacy policy, then back.
+      - click: [700, "${middle} + 344"]
+      - move: [700, 772]
+      - shot: policy
+      - key: esc
       # The licenses. How many there are and their versions change with the
       # libraries rosier is built with.
       - click: [700, "${middle} + 394"]

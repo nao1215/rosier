@@ -80,12 +80,14 @@ pub(crate) struct SettingsWindow {
     pub(crate) support: support::Support,
     /// The licenses, while they are open from the About page.
     pub(crate) licenses: Option<about::LicenseList>,
+    /// The privacy policy is open from the About page.
+    pub(crate) policy: bool,
 }
 
 /// What of the settings a click can take from under the pointer or bring
 /// there.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct Shown(Page, bool, Option<bool>);
+pub(crate) struct Shown(Page, bool, bool, Option<bool>);
 
 impl SettingsWindow {
     fn new() -> Self {
@@ -95,11 +97,12 @@ impl SettingsWindow {
             languages: false,
             support: support::Support::new(),
             licenses: None,
+            policy: false,
         }
     }
 
     pub(crate) fn shown(&self) -> Shown {
-        Shown(self.page, self.languages, self.licenses.as_ref().map(|l| l.text.is_some()))
+        Shown(self.page, self.languages, self.policy, self.licenses.as_ref().map(|l| l.text.is_some()))
     }
 
     /// Whether something the page shows is still being read, for the screenshot
@@ -135,6 +138,7 @@ impl Rosier {
         window.page = page;
         window.languages = false;
         window.licenses = None;
+        window.policy = false;
         window.scroll.set_offset(gpui::Point::default());
         if page == Page::Support {
             self.load_support(cx);
@@ -147,6 +151,8 @@ impl Rosier {
         let Some(window) = &mut self.settings_window else { return };
         if window.languages {
             window.languages = false;
+        } else if window.policy {
+            self.show_settings_page(Page::About, cx);
         } else if let Some(licenses) = &mut window.licenses {
             if licenses.text.take().is_none() {
                 window.licenses = None;
@@ -181,7 +187,7 @@ impl Rosier {
         match key {
             "escape" if ev.is_held => return,
             "escape" => self.settings_back(cx),
-            "up" | "down" if settings.licenses.is_none() => {
+            "up" | "down" if settings.licenses.is_none() && !settings.policy => {
                 if !settings.languages {
                     let at = Page::ALL.iter().position(|p| *p == settings.page).unwrap_or(0);
                     let to = if key == "down" { at + 1 } else { at.saturating_sub(1) };
@@ -208,6 +214,7 @@ impl Rosier {
         let content_w = (f32::from(window.viewport_size().width) - 2.0 * MARGIN).min(WIDTH) - nav_w - 2.0;
         let content = match (page, &settings.licenses) {
             (Page::About, Some(_)) => self.render_licenses(cx),
+            (Page::About, None) if settings.policy => self.render_policy(cx),
             (Page::Support, _) => self.render_support(content_w, cx),
             _ => {
                 let body = match page {
