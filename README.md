@@ -411,6 +411,7 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | Z | | Keep zoom for the next picture |
 | B | | Book view: one page or two (Shift + B shifts the pairs by a page) |
 | D | | Bookmark the page |
+| Delete | | Hide the file from the library and show the next one (Ctrl + Z within five seconds brings it back) |
 | R | | Shuffle, play in order, loop or repeat one |
 | −, + | | Slideshow interval |
 | Y | | Zoom and pan all panes together |

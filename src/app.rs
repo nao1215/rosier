@@ -15,6 +15,7 @@ use gpui::{
 
 mod controls;
 mod folder_colors;
+pub(crate) mod hide;
 mod library;
 mod marks;
 mod menus;
@@ -407,6 +408,8 @@ pub struct Rosier {
     color_writer: async_channel::Sender<folder_colors::ColorSave>,
     /// Color changes given to it whose folders are not read back yet.
     colors_saving: usize,
+    /// The file hidden last from the viewer, while it can be brought back.
+    pub(crate) just_hidden: Option<hide::JustHidden>,
     /// The display language follows the system's (none was chosen).
     pub(crate) lang_system: bool,
     /// The main window, so PiP can bring it forward.
@@ -773,6 +776,7 @@ impl Rosier {
             ticks: 0,
             watch_unsaved: HashMap::new(),
             dropped_places: HashMap::new(),
+            just_hidden: None,
             heat_unsaved: HashSet::new(),
             tile_play: None,
             moving_tiles: tile_play::MovingTiles::default(),

@@ -49,6 +49,8 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["B"], "help.book"),
     (&["Shift", "B"], "help.shift"),
     (&["D"], "help.bookmark"),
+    (&["Delete"], "help.hide"),
+    (&["Ctrl", "Z"], "help.unhide"),
     (&["I"], "help.info"),
     (&["O"], "help.clipping"),
     (&["V"], "help.sphere"),

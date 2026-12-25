@@ -622,6 +622,7 @@ fn key_label(k: &str) -> String {
         "PgDn" => t("key.pgdn"),
         "Home" => t("key.home"),
         "End" => t("key.end"),
+        "Delete" => t("key.delete"),
         other => other,
     }
     .to_string()

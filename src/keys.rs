@@ -141,10 +141,11 @@ impl Rosier {
             return;
         }
         // Keys that turn something on and off act once for each press. Held
-        // down they repeat, and flipped it back and forth.
-        const TOGGLES: [&str; 21] = [
+        // down they repeat, and flipped it back and forth. Delete held would
+        // hide one file after another.
+        const TOGGLES: [&str; 22] = [
             "f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a", "x",
-            "e",
+            "e", "delete",
         ];
         if ev.is_held && TOGGLES.contains(&key) {
             return;
@@ -275,10 +276,11 @@ impl Rosier {
         }
         // A letter, digit or sign held with Ctrl (Command on macOS) or Alt
         // is no plain key: Ctrl+S started a slideshow, Ctrl+C turned the
-        // subtitles, Command+H went back. Only the turn (Ctrl+R) and the
-        // column's width (Ctrl+plus and minus) take them below.
+        // subtitles, Command+H went back. Only the turn (Ctrl+R), bringing a
+        // hidden file back (Ctrl+Z) and the column's width (Ctrl+plus and
+        // minus) take them below.
         let held = mods.control || mods.platform || mods.alt;
-        if held && key.chars().count() == 1 && !(shortcut(mods) && matches!(key, "r" | "=" | "+" | "-")) {
+        if held && key.chars().count() == 1 && !(shortcut(mods) && matches!(key, "r" | "z" | "=" | "+" | "-")) {
             return;
         }
         let f = self.focused;
@@ -348,6 +350,8 @@ impl Rosier {
             // Ctrl+R turns the picture a quarter clockwise, with Shift back.
             (Screen::Split, "r") if shortcut(mods) => self.turn_picture(f, if mods.shift { 3 } else { 1 }, cx),
             (Screen::Split, "r") => self.cycle_play_order(f, cx),
+            (Screen::Split, "z") if shortcut(mods) => self.unhide_last(cx),
+            (Screen::Split, "delete") if !mods.modified() => self.hide_shown(f, cx),
             (Screen::Split, "z") => self.toggle_lock_view(f, cx),
             (Screen::Split, "b") if mods.shift && !shortcut(mods) => self.shift_pages(f, cx),
             (Screen::Split, "d") if !mods.modified() => self.toggle_bookmark(f, cx),
