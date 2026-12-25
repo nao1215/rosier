@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: rosier version
-      placeholder: "0.20.0"
+      placeholder: "0.21.0"
     validations:
       required: true
   - type: input
