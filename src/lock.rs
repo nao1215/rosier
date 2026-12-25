@@ -160,6 +160,24 @@ pub fn write(db_path: &Path, password: Option<&Password>) -> Result<()> {
     Ok(())
 }
 
+/// Looks whether `given` is the password, and keeps what it answered. None is
+/// the answer when the next one has to wait.
+///
+/// It goes by the file, as another window of rosier may have changed the
+/// password since this one read it. Without one any more, all is right.
+pub fn answer(db_path: &Path, given: &str, now: u64) -> (Option<Password>, Option<bool>) {
+    let Some(mut password) = read(db_path) else { return (None, Some(true)) };
+    if password.wait(now) > 0 {
+        return (Some(password), None);
+    }
+    let right = password.is(given);
+    password.answered(right, now);
+    if let Err(e) = write(db_path, Some(&password)) {
+        log::warn!("keeping the count of wrong passwords: {e:#}");
+    }
+    (Some(password), Some(right))
+}
+
 /// The longest side of the picture kept for the lock screen, enough for most
 /// screens.
 const PICTURE_LONG: u32 = 2560;
@@ -167,11 +185,11 @@ const PICTURE_LONG: u32 = 2560;
 /// The picture over the locked window, a copy of the one picked, so that
 /// moving or deleting that one changes nothing.
 pub fn picture_file(db_path: &Path) -> PathBuf {
-    file(db_path).with_extension("jpg")
+    db_path.with_file_name("lockscreen.jpg")
 }
 
-/// Keeps a copy of the picture at `from` for the lock screen.
-pub fn keep_picture(db_path: &Path, from: &Path) -> Result<()> {
+/// The picture at `from` as `keep_picture` takes it.
+pub fn picture_of(from: &Path) -> Result<Vec<u8>> {
     let entry = crate::media::entry(from.to_path_buf(), || from.metadata().ok())
         .filter(|e| e.kind == crate::media::Kind::Image)
         .context("not a picture")?;
@@ -180,7 +198,12 @@ pub fn keep_picture(db_path: &Path, from: &Path) -> Result<()> {
     let rgb = image::RgbImage::from_raw(picture.width, picture.height, rgb).context("a picture cut short")?;
     let mut jpeg = Vec::new();
     rgb.write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 92))?;
-    crate::files::write_whole(&picture_file(db_path), &jpeg, true)?;
+    Ok(jpeg)
+}
+
+/// Keeps what `picture_of` made for the lock screen.
+pub fn keep_picture(db_path: &Path, jpeg: &[u8]) -> Result<()> {
+    crate::files::write_whole(&picture_file(db_path), jpeg, true)?;
     Ok(())
 }
 
@@ -277,6 +300,27 @@ mod tests {
         assert_eq!((p.wrong, p.wait(201)), (0, 0));
     }
 
+    /// A window that read the password before another one changed it neither
+    /// asks for the old one nor brings it back.
+    #[test]
+    fn the_answer_goes_by_the_password_kept_now() {
+        let dir = TempDir::new("lock-answer");
+        let db = dir.join("rosier.db");
+        write(&db, Some(&Password::new("old-one").unwrap())).unwrap();
+        write(&db, Some(&Password::new("new-one").unwrap())).unwrap();
+        assert_eq!(answer(&db, "old-one", 100).1, Some(false));
+        assert!(read(&db).unwrap().is("new-one"));
+        assert_eq!(answer(&db, "new-one", 101).1, Some(true));
+        assert_eq!(read(&db).unwrap().wrong, 0);
+        for _ in 0..5 {
+            assert_eq!(answer(&db, "x", 200).1, Some(false));
+        }
+        let (kept, waits) = answer(&db, "new-one", 201);
+        assert_eq!((kept.unwrap().wait(201), waits), (29, None));
+        write(&db, None).unwrap();
+        assert_eq!(answer(&db, "x", 202), (None, Some(true)));
+    }
+
     #[test]
     fn the_picture_is_a_copy() {
         let dir = TempDir::new("lock-picture");
@@ -284,7 +328,7 @@ mod tests {
         let from = dir.join("mine.png");
         image::RgbImage::from_pixel(8, 4, image::Rgb([255, 0, 0])).save(&from).unwrap();
         assert!(read_picture(&db).is_none());
-        keep_picture(&db, &from).unwrap();
+        keep_picture(&db, &picture_of(&from).unwrap()).unwrap();
         std::fs::remove_file(&from).unwrap();
         let kept = read_picture(&db).unwrap();
         assert_eq!((kept.width, kept.height), (8, 4));
@@ -292,7 +336,7 @@ mod tests {
         std::fs::write(dir.join("notes.txt"), "x").unwrap();
         std::fs::write(dir.join("bad.png"), "x").unwrap();
         for bad in ["notes.txt", "bad.png", "gone.png"] {
-            assert!(keep_picture(&db, &dir.join(bad)).is_err(), "{bad}");
+            assert!(picture_of(&dir.join(bad)).is_err(), "{bad}");
         }
         assert!(read_picture(&db).is_some(), "the one before stays");
         forget_picture(&db);

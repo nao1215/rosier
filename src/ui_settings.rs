@@ -146,7 +146,8 @@ impl Rosier {
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.leave_support(cx);
         self.leave_lock_page(cx);
-        self.settings_window = None;
+        // The search box of the licenses may have had the keys.
+        self.keys_back |= self.settings_window.take().is_some();
         cx.notify();
     }
 
@@ -154,6 +155,7 @@ impl Rosier {
         self.leave_support(cx);
         self.leave_lock_page(cx);
         let Some(window) = &mut self.settings_window else { return };
+        self.keys_back = true;
         window.page = page;
         window.languages = false;
         window.licenses = None;

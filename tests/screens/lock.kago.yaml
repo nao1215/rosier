@@ -28,7 +28,7 @@ app:
       content: ''
     # The picture picked for the lock screen (the system's dialog cannot be
     # driven here).
-    - path: data/lock.jpg
+    - path: data/lockscreen.jpg
       from: library/pic_00.jpg
   idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
   quit: {file: busy.quit, timeout: 10s}

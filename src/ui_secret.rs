@@ -114,8 +114,7 @@ impl SecretInput {
             }
             // The full screen key is the window's.
             "f11" => return,
-            // AltGr, which some keyboards need for @ or {, may come as both.
-            _ if mods.platform || mods.control != mods.alt => {}
+            _ if !types(mods, cfg!(target_os = "macos")) => {}
             _ => {
                 if let Some(text) = ev.keystroke.key_char.clone() {
                     self.type_in(&text, cx);
@@ -124,6 +123,14 @@ impl SecretInput {
         }
         cx.stop_propagation();
     }
+}
+
+/// Whether a key pressed with `mods` types what is on it.
+///
+/// Some keyboards need AltGr for @ or {, which may come as Control and Alt, and
+/// on a Mac they need Option.
+fn types(mods: &gpui::Modifiers, mac: bool) -> bool {
+    !mods.platform && if mac { !mods.control } else { mods.control == mods.alt }
 }
 
 impl Render for SecretInput {
@@ -206,5 +213,24 @@ impl Render for SecretInput {
                     .child(icon(Icon::Chevron, 16.0, theme::accent()))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SecretEvent::Enter)))
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::Modifiers;
+
+    #[test]
+    fn a_password_can_have_what_needs_altgr_or_option() {
+        let with = |control, alt, platform| Modifiers { control, alt, platform, ..Default::default() };
+        for (mods, mac, elsewhere) in [
+            (with(false, false, false), true, true),
+            (with(false, true, false), true, false),
+            (with(true, true, false), false, true),
+            (with(true, false, false), false, false),
+            (with(false, false, true), false, false),
+        ] {
+            assert_eq!((super::types(&mods, true), super::types(&mods, false)), (mac, elsewhere), "{mods:?}");
+        }
     }
 }

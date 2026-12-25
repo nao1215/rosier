@@ -734,7 +734,8 @@ pub fn set_taken_if_unchanged(conn: &Connection, read: &Entry, at: i64) -> Resul
 }
 
 /// What the search compares of each picture's prompt (empty for those without
-/// one), by item id, with the version of the file it was read from.
+/// one), by item id, with the version the file had at its last scan. A scan
+/// that finds a file edited drops its prompt.
 pub fn prompts(conn: &Connection) -> Result<HashMap<i64, (Version, Box<str>)>> {
     let mut st = conn.prepare("SELECT id, size, mtime, mtime_ns, text FROM prompt JOIN item ON id = item_id")?;
     let rows = st.query_map([], |r| {
