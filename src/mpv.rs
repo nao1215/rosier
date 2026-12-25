@@ -649,15 +649,12 @@ pub fn is_hdr(gamma: &str) -> bool {
 }
 
 /// What every picture and thumbnail is opened with, set once per player.
-const STILL: [(&str, &str); 7] = [
+const STILL: [(&str, &str); 6] = [
     ("pause", "yes"),
     ("audio", "no"),
     // Drawn into the picture otherwise, those in a file beside it too.
     ("sid", "no"),
     ("hr-seek", "no"),
-    // Without it mpv holds the first frame of a paused file for 200 ms
-    // before handing it over: every still and thumbnail paid that.
-    ("video-latency-hacks", "yes"),
     // zimg splits the scaling of one frame over every core, which for a
     // single still cost more than it saved: a 12 MP HEIC to 1920 took
     // 0.37 s, on one thread 0.14 s (same scaler, same picture).
@@ -668,9 +665,14 @@ const STILL: [(&str, &str); 7] = [
     ("video-rotate", "no"),
 ];
 
+/// Without it mpv holds the first frame of a paused file for 200 ms before
+/// handing it over: every still and thumbnail paid that.
+const LATENCY_HACKS: &str = "yes";
+
 /// The options a file may change, with the values the others need. All of them
 /// are set before every file, so none is left from the file before.
-const PER_FILE: [(&str, &str); 8] = [
+const PER_FILE: [(&str, &str); 9] = [
+    ("video-latency-hacks", LATENCY_HACKS),
     ("start", "none"),
     ("hwdec", "no"),
     ("vd-lavc-threads", "1"),
@@ -883,34 +885,34 @@ fn grab_once(
         }
     }
     let (vw, vh) = p.video_size().ok_or_else(|| anyhow::anyhow!("no video track"))?;
+    let rotation = if is_heif { 0 } else { p.rotation() };
+    let (vw, vh) = stored_shape((vw, vh), rotation);
+    let (w, h) = stored_shape(crate::pixels::fit_size(vw, vh, max_long), rotation);
     // An HDR picture (PQ or HLG, as AVIF, HEIC and JPEG XL can be) came
     // out with everything above 100 nits white, as HDR video did. The
     // filter goes after the picture's own transforms, and the frame is
     // asked for again through it.
+    let mut drawn = None;
     if tone.is_none() && p.get_string("video-params/gamma").is_some_and(|g| is_hdr(&g)) {
         // HDR by its video stream alone: not as stored after all.
         icc = None;
         vf_now = vf_now.trim_end_matches(as_stored).trim_end_matches(as_stored.trim_start_matches(',')).to_string();
         let tone = hdr_still_to_sdr((!viewer).then_some(max_long));
         let vf = if vf_now.is_empty() { tone } else { format!("{vf_now},{tone}") };
-        p.set("vf", &vf)?;
+        let sdr = || p.get_string("video-out-params/gamma").is_some_and(|g| !is_hdr(&g));
+        drawn = refiltered(&p, &vf, (w, h), sdr)?;
         // mpv drops a graph its FFmpeg cannot build (one without zscale)
         // and keeps the HDR frame; that one is shown as before.
-        let give_up = Instant::now() + STILL_TONE_MAP_WAIT;
-        while p.get_string("video-out-params/gamma").is_none_or(|g| is_hdr(&g)) {
-            if Instant::now() > give_up {
-                p.set("vf", &vf_now)?;
-                break;
-            }
-            p.wait_event(Duration::from_millis(5));
+        if drawn.is_none() {
+            drawn = refiltered(&p, &vf_now, (w, h), || true)?;
         }
     }
-    let rotation = if is_heif { 0 } else { p.rotation() };
-    let (vw, vh) = stored_shape((vw, vh), rotation);
-    let (w, h) = stored_shape(crate::pixels::fit_size(vw, vh, max_long), rotation);
     while Instant::now() < deadline {
-        if p.frame_ready() {
-            let mut frame = upright(p.render(w, h)?, rotation);
+        if drawn.is_none() && p.frame_ready() {
+            drawn = Some(p.render(w, h)?);
+        }
+        if let Some(frame) = drawn.take() {
+            let mut frame = upright(frame, rotation);
             if let Some(icc) = &icc {
                 crate::icc::to_srgb(&mut frame, icc);
             }
@@ -920,6 +922,30 @@ fn grab_once(
         p.wait_event(Duration::from_millis(5));
     }
     bail!("timed out waiting for a frame")
+}
+
+/// Gives the paused player the filters `vf` and draws the picture that comes
+/// out of them, or nothing if `done` stays false or no picture came.
+///
+/// A new filter makes mpv set its output up again and seek to where it is. The
+/// output is empty in between, and says it has a frame: taken at once, that was
+/// a black thumbnail. Without its latency hacks mpv tells the seek is over only
+/// after the picture was drawn, so the last frame drawn by then is the picture.
+fn refiltered(p: &Player, vf: &str, (w, h): (u32, u32), done: impl Fn() -> bool) -> Result<Option<Bgra>> {
+    p.set("video-latency-hacks", "no")?;
+    p.set("vf", vf)?;
+    let give_up = Instant::now() + STILL_TONE_MAP_WAIT;
+    let (mut drawn, mut sought) = (None, false);
+    while Instant::now() < give_up {
+        sought |= p.wait_event(Duration::from_millis(5)) == Event::Restarted;
+        if p.frame_ready() {
+            drawn = Some(p.render(w, h)?);
+        }
+        if sought && drawn.is_some() && done() {
+            return Ok(drawn);
+        }
+    }
+    Ok(None)
 }
 
 /// The first `n` bytes of the file at `path` (fewer if it is shorter, none
@@ -1448,7 +1474,8 @@ mod tests {
                 (Ok((new, full)), Ok((again, full_again))) => {
                     assert_eq!(full, full_again, "{}", file.display());
                     assert_eq!((new.width, new.height), (again.width, again.height), "{}", file.display());
-                    assert_pixels_close(&again, &new);
+                    let worst = again.pixels.iter().zip(&new.pixels).map(|(a, b)| a.abs_diff(*b)).max();
+                    assert!(worst <= Some(2), "{} ({i}, viewer {viewer}): pixel difference {worst:?}", file.display());
                 }
                 (Err(_), Err(_)) => {}
                 (new, again) => panic!("{}: {:?} {:?}", file.display(), new.err(), again.err()),
@@ -1461,6 +1488,31 @@ mod tests {
         assert!(reused > files.len(), "{reused} of {} from the kept player", files.len() * 2);
         assert!(probe_duration_inner(&mut kept, &clip()).unwrap() > 0.0);
         assert!(kept.0.is_some(), "reading a length keeps it too");
+    }
+
+    #[test]
+    fn hdr_thumbnails_are_never_black_on_a_busy_computer() {
+        if !can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        // Between the filter going in and the picture coming out of it, mpv
+        // hands over an empty frame. With more players than cores, about one
+        // grab in a hundred took it for the picture.
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get()) * 4;
+        std::thread::scope(|s| {
+            for t in 0..threads.min(64) {
+                let file = fixtures.join(["hdr_ramp.mkv", "hdr_ramp.jxl", "hdr_ramp.avif"][t % 3]);
+                s.spawn(move || {
+                    let mut kept = Kept::default();
+                    for i in 0..12 {
+                        let (b, _) = grab_inner(&mut kept, &file, "0", 128, false).unwrap();
+                        assert!(white_in_middle(&b).0 > 0, "{} ({i}) is black", file.display());
+                    }
+                });
+            }
+        });
     }
 
     #[test]
