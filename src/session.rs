@@ -55,7 +55,7 @@ pub struct PaneState {
 }
 
 /// The lines of the session file that the settings window sets.
-const SETTINGS_KEYS: [&str; 18] = [
+const SETTINGS_KEYS: [&str; 20] = [
     "scheme",
     "fade",
     "crop-margins",
@@ -64,6 +64,8 @@ const SETTINGS_KEYS: [&str; 18] = [
     "wheel",
     "video-tiles",
     "book-tiles",
+    "raw-with-jpeg",
+    "stack-bursts",
     "search-prompts",
     "blur-thumbs",
     "blur-strength",
@@ -183,6 +185,12 @@ impl Session {
         }
         if s.book_tiles != usual.book_tiles {
             put("book-tiles", s.book_tiles.key());
+        }
+        if !s.raw_with_jpeg {
+            put("raw-with-jpeg", "0");
+        }
+        if !s.stack_bursts {
+            put("stack-bursts", "0");
         }
         if s.search_prompts {
             put("search-prompts", "1");
@@ -308,6 +316,8 @@ impl Session {
                 ("book-tiles", v) => {
                     s.settings.book_tiles = TileMotion::from_key(v).unwrap_or(s.settings.book_tiles);
                 }
+                ("raw-with-jpeg", v) => s.settings.raw_with_jpeg = v != "0",
+                ("stack-bursts", v) => s.settings.stack_bursts = v != "0",
                 ("search-prompts", v) => s.settings.search_prompts = v == "1",
                 ("blur-thumbs", v) => s.settings.blur_thumbs = v == "1",
                 ("blur-strength", v) => {
@@ -514,6 +524,8 @@ mod tests {
                 wheel_zooms: true,
                 video_tiles: TileMotion::Never,
                 book_tiles: TileMotion::All,
+                raw_with_jpeg: false,
+                stack_bursts: false,
                 search_prompts: true,
                 blur_thumbs: true,
                 blur_strength: 80,
@@ -572,6 +584,8 @@ mod tests {
             wheel_zooms: true,
             video_tiles: TileMotion::Never,
             book_tiles: TileMotion::All,
+            raw_with_jpeg: false,
+            stack_bursts: false,
             search_prompts: true,
             blur_thumbs: true,
             blur_strength: 80,

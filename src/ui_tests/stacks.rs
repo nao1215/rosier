@@ -1,0 +1,116 @@
+//! Tiles that stand for several files, and the month beside the scrollbar.
+
+use super::*;
+
+/// A library of `files`, each with when it was taken.
+fn taken(cx: &mut TestAppContext, files: &[(&str, &str)]) -> Harness {
+    let dir = TempDir::new("stacks");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    for (name, at) in files {
+        std::fs::write(src.join(name), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let n = files.len();
+    assert!(h.wait_for(|r| (r.lib.taken.len() == n).then_some(())).is_some());
+    h.settle();
+    h
+}
+
+fn names(h: &mut Harness, of: impl FnOnce(&Rosier) -> Vec<usize>) -> Vec<String> {
+    let of = h.read(of);
+    of.into_iter().map(|i| h.name(Some(i))).collect()
+}
+
+const BURST: [(&str, &str); 6] = [
+    ("DSC_1.jpg", "2025:03:01 10:00:00"),
+    ("DSC_2.jpg", "2025:03:01 12:00:00"),
+    ("DSC_3.jpg", "2025:03:01 12:00:00"),
+    ("DSC_4.jpg", "2025:03:01 12:00:01"),
+    ("DSC_5.jpg", "2025:03:02 10:00:00"),
+    ("DSC_6.jpg", "2025:03:03 10:00:00"),
+];
+
+#[gpui::test]
+fn a_burst_is_one_tile_that_opens_to_every_photo(cx: &mut TestAppContext) {
+    let mut h = taken(cx, &BURST);
+    let tiles = ["DSC_1.jpg", "DSC_2.jpg", "DSC_5.jpg", "DSC_6.jpg"];
+    assert_eq!(names(&mut h, |r| r.shown.clone()), tiles);
+    h.keys("home right enter");
+    assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), BURST.map(|f| f.0));
+    assert_eq!(names(&mut h, |r| r.panes[0].current().into_iter().collect()), ["DSC_2.jpg"]);
+    // Left on its last photo, the library has its tile selected.
+    h.keys("right right");
+    assert_eq!(names(&mut h, |r| r.panes[0].current().into_iter().collect()), ["DSC_4.jpg"]);
+    h.keys("escape");
+    assert_eq!(h.selected_name(), "DSC_2.jpg");
+    // The eye on the tile hides them all, and shows them all again.
+    let tile = h.read(|r| r.selected.unwrap());
+    for hidden in [3, 0] {
+        h.update(|r, cx| r.toggle_tile_hidden(tile, cx));
+        assert_eq!(h.read(|r| (0..6).filter(|&i| r.lib.is_hidden(i)).count()), hidden);
+    }
+    h.update(|r, _| {
+        r.settings.stack_bursts = false;
+        r.reshow();
+    });
+    assert_eq!(h.read(|r| r.shown.len()), 6);
+}
+
+#[gpui::test]
+fn what_is_marked_on_a_photo_goes_to_its_raw_file(cx: &mut TestAppContext) {
+    let at = "2025:03:01 10:00:00";
+    let mut h = taken(cx, &[("a.CR2", at), ("a.JPG", at), ("b.CR2", at)]);
+    assert_eq!(names(&mut h, |r| r.shown.clone()), ["a.JPG", "b.CR2"]);
+    let marks = |r: &Rosier, i: usize| (r.lib.is_favorite(i), r.lib.rating(i), r.lib.is_hidden(i));
+    let (raw, jpeg) = (0, 1);
+    h.update(|r, cx| {
+        r.toggle_favorite(jpeg, cx);
+        r.set_rating(jpeg, 4, cx);
+        r.toggle_hidden(jpeg, cx);
+    });
+    assert_eq!(h.read(|r| (marks(r, raw), marks(r, jpeg))), ((true, 4, true), (true, 4, true)));
+    // Kept for both, also after a restart.
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (r.loaded && r.lib.entries.len() == 3).then_some(())).is_some());
+    assert_eq!(h.read(|r| marks(r, raw)), (true, 4, true));
+    h.update(|r, cx| r.toggle_hidden(jpeg, cx));
+    assert!(!h.read(|r| marks(r, raw).2));
+    // Its own tile, a RAW file is marked alone.
+    h.update(|r, _| {
+        r.settings.raw_with_jpeg = false;
+        r.reshow();
+    });
+    h.update(|r, cx| r.toggle_favorite(jpeg, cx));
+    assert_eq!(h.read(|r| (marks(r, raw).0, marks(r, jpeg).0)), (true, false));
+}
+
+#[gpui::test]
+fn the_month_shows_while_a_list_by_date_is_scrolled(cx: &mut TestAppContext) {
+    let files: Vec<(String, String)> = (0..90)
+        .map(|k| (format!("p{k:02}.jpg"), format!("20{:02}:{:02}:05 10:00:00", 10 + k / 12, 1 + k % 12)))
+        .collect();
+    let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    let mut h = taken(cx, &files);
+    let shows = || crate::ui::floating().into_iter().any(|(n, _)| n == "month");
+    h.keys("end");
+    assert!(!shows(), "not by path");
+    h.update(|r, cx| {
+        r.sort = SortBy::Taken;
+        r.sort_dir = None;
+        r.recompute_shown();
+        cx.notify();
+    });
+    h.keys("home");
+    h.settle();
+    h.update(|_, cx| cx.notify());
+    h.cx.executor().advance_clock(Duration::from_secs(3));
+    h.settle();
+    assert!(!shows(), "nothing moved");
+    h.keys("pagedown");
+    assert!(shows());
+    std::thread::sleep(Duration::from_millis(950));
+    h.cx.executor().advance_clock(Duration::from_secs(1));
+    h.settle();
+    assert!(!shows(), "it goes once the grid rests");
+}

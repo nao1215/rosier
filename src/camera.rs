@@ -181,6 +181,18 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// The year and month (1 to 12) of a time counted as [`taken`] counts one, by
+/// the reverse of `days_from_civil`.
+pub fn year_and_month(at: i64) -> (i64, u32) {
+    let days = at.div_euclid(86_400) + 719_468;
+    let era = days.div_euclid(146_097);
+    let doe = days.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let mp = (5 * (doe - (365 * yoe + yoe / 4 - yoe / 100)) + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(month <= 2), month as u32)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::io::{Read, Seek};
@@ -252,6 +264,16 @@ pub(crate) mod tests {
         assert_eq!(days_from_civil(2000, 3, 1), 11_017);
         assert_eq!(days_from_civil(2016, 2, 29), 16_860);
         assert_eq!(days_from_civil(1969, 12, 31), -1);
+    }
+
+    #[test]
+    fn every_day_is_in_its_year_and_month() {
+        for (y, m) in (1899..2101).flat_map(|y| (1..=12).map(move |m| (y, m))) {
+            let first = days_from_civil(y, m, 1) * 86_400;
+            assert_eq!(year_and_month(first), (y, m as u32));
+            let before = if m == 1 { (y - 1, 12) } else { (y, m as u32 - 1) };
+            assert_eq!(year_and_month(first - 1), before);
+        }
     }
 
     /// A JPEG with an Exif block holding DateTimeOriginal.

@@ -172,8 +172,9 @@ impl Rosier {
             let entries = &self.lib.entries;
             let at =
                 |items: &[usize]| state.file.as_ref().and_then(|f| items.iter().position(|&k| entries[k].path == *f));
-            let listed = state.listed && at(&self.shown).is_some();
-            let items = if listed { self.shown.clone() } else { self.lib.items_for(&state.source) };
+            let opened = self.stacks.opened(&self.shown);
+            let listed = state.listed && at(&opened).is_some();
+            let items = if listed { opened } else { self.lib.items_for(&state.source) };
             if items.is_empty() {
                 continue;
             }

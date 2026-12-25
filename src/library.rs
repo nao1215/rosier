@@ -901,6 +901,25 @@ impl Library {
         self.entries.binary_search_by(|e| media::natural_cmp(&e.path, path)).ok()
     }
 
+    /// The JPEG a camera saved with the RAW file at `i`, of the same name in the
+    /// same folder.
+    pub fn jpeg_beside(&self, i: usize) -> Option<usize> {
+        self.beside(i, &crate::formats::RAW, &media::JPEG)
+    }
+
+    /// The RAW file a camera saved with the JPEG at `i`.
+    pub fn raw_beside(&self, i: usize) -> Option<usize> {
+        self.beside(i, &media::JPEG, &crate::formats::RAW)
+    }
+
+    /// The file named as the one at `i`, one of `from`, but for an extension of
+    /// `to`.
+    fn beside(&self, i: usize, from: &[&str], to: &[&str]) -> Option<usize> {
+        let path = &self.entries.get(i)?.path;
+        media::ext_lower(path).filter(|e| from.contains(&e.as_str()))?;
+        to.iter().flat_map(|e| [e.to_ascii_uppercase(), e.to_string()]).find_map(|e| self.find(&path.with_extension(e)))
+    }
+
     /// Where the file `e` is now, for what was read from it meanwhile. None
     /// when it is gone or was written over.
     pub fn unchanged(&self, e: &Entry) -> Option<usize> {
@@ -1153,6 +1172,16 @@ impl Library {
             .copied()
             .filter(|&t| t != 0)
             .unwrap_or_else(|| crate::camera::on_local_clock(e.mtime as i64))
+    }
+
+    /// The time entry `i` is sorted by, as a clock where it happened showed it.
+    /// None when `sort` is not by a date.
+    pub fn dated(&self, i: usize, sort: SortBy) -> Option<i64> {
+        match sort {
+            SortBy::Taken => Some(self.taken_or_modified(i)),
+            SortBy::Date => Some(crate::camera::on_local_clock(self.entries[i].mtime as i64)),
+            SortBy::Name | SortBy::Size => None,
+        }
     }
 
     /// The video's length in seconds, or the book's page count, once known.
@@ -1937,6 +1966,18 @@ pub(crate) mod tests {
         let file = dir.join("a.jpg");
         std::fs::write(&file, b"x").unwrap();
         assert_eq!(SourceIssue::of(&file, 0), Some(SourceIssue::Missing), "a file where the folder was");
+    }
+
+    /// Photos in `/`, each with when it was taken (0 is not known).
+    pub(crate) fn photos(files: &[(&str, i64)]) -> Library {
+        let mut items: Vec<Entry> =
+            files.iter().enumerate().map(|(k, (path, _))| entry(k as i64 + 1, path, Kind::Image, 10, 1)).collect();
+        items.sort_by(|a, b| media::natural_cmp(&a.path, &b.path));
+        let sources = vec![Source { id: 1, path: "/".into() }];
+        let mut lib = Library::default();
+        lib.replace(sources.clone(), Index::build(&sources, items), Vec::new(), Vec::new());
+        lib.taken = files.iter().enumerate().map(|(k, &(_, at))| (k as i64 + 1, at)).collect();
+        lib
     }
 
     fn sample() -> Library {

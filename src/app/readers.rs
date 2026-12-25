@@ -226,7 +226,7 @@ impl Rosier {
         self.reading_taken = true;
         let path = self.db_path.clone();
         cx.spawn(async move |this, cx| {
-            // Sorted by date taken, the grid is put in order again at most
+            // Sorted by date taken or with bursts, the grid is listed again at most
             // twice a second and once at the end. Every 256 dates, a large
             // folder being read sorted the whole library hundreds of times.
             const EVERY: Duration = Duration::from_millis(500);
@@ -255,7 +255,7 @@ impl Rosier {
                             }
                         }
                         unsorted = true;
-                        if this.sort == SortBy::Taken && sorted.is_none_or(|t| t.elapsed() >= EVERY) {
+                        if this.lists_by_taken() && sorted.is_none_or(|t| t.elapsed() >= EVERY) {
                             this.reshow();
                             sorted = Some(Instant::now());
                             unsorted = false;
@@ -269,7 +269,7 @@ impl Rosier {
             }
             let _ = this.update(cx, |this, cx| {
                 this.reading_taken = false;
-                if unsorted && this.sort == SortBy::Taken {
+                if unsorted && this.lists_by_taken() {
                     this.reshow();
                     cx.notify();
                 }
@@ -278,6 +278,11 @@ impl Rosier {
             });
         })
         .detach();
+    }
+
+    /// Whether the dates taken say what the grid lists, or in which order.
+    fn lists_by_taken(&self) -> bool {
+        self.sort == SortBy::Taken || self.settings.stack_bursts
     }
 
     /// Reads the prompts for the search, once something is searched for with

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="88" height="42" viewBox="0 0 88 42" fill="none">
+  <g fill="#000" fill-opacity=".45">
+    <rect x="1" y="1.5" width="15" height="18" rx="2"/>
+    <rect x="18.5" y="1.5" width="15" height="18" rx="2"/>
+    <rect x="1" y="22.5" width="15" height="18" rx="2"/>
+    <rect x="18.5" y="22.5" width="15" height="18" rx="2"/>
+  </g>
+  <g fill="#000">
+    <circle cx="5" cy="9" r="2.4"/>
+    <circle cx="24" cy="8" r="2.4"/>
+    <circle cx="8.5" cy="29" r="2.4"/>
+    <circle cx="29" cy="30" r="2.4"/>
+    <path d="M1 15H16V17.5A2 2 0 0 1 14 19.5H3A2 2 0 0 1 1 17.5ZM18.500 15H33.500V17.500A2 2 0 0 1 31.500 19.500H20.500A2 2 0 0 1 18.500 17.500ZM1 36H16V38.500A2 2 0 0 1 14 40.500H3A2 2 0 0 1 1 38.500ZM18.500 36H33.500V38.500A2 2 0 0 1 31.500 40.500H20.500A2 2 0 0 1 18.500 38.500Z"/>
+  </g>
+  <path d="M38.500 21H46.500M43 17.500L46.500 21L43 24.500" stroke="#000" stroke-opacity=".8" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="52" y="5" width="35" height="32" rx="2.500" fill="#000" fill-opacity=".45"/>
+  <path fill="#000" d="M52 29H87V34.500A2.500 2.500 0 0 1 84.500 37H54.500A2.500 2.500 0 0 1 52 34.500Z"/>
+  <circle cx="77" cy="21" r="4" fill="#000"/>
+  <rect x="55" y="8" width="14" height="9" rx="2" fill="#000"/>
+</svg>

@@ -225,6 +225,13 @@ pub fn clock(secs: f64) -> String {
     if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
+/// The year and month of `at`, in seconds since 1970 on the clock to show.
+pub fn month(at: i64) -> String {
+    let (year, month) = crate::camera::year_and_month(at);
+    let name = t("grid.months").split(' ').nth(month as usize - 1).unwrap_or_default();
+    tf("grid.month", &[("month", name.to_string()), ("year", year.to_string())])
+}
+
 /// File size with the reader's decimal mark: 1.5 MB / 1,5 MB.
 pub fn human_size(bytes: u64) -> String {
     human_size_in(current(), bytes)

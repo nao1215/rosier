@@ -41,7 +41,12 @@ impl Rosier {
         }
         let (scope, subfolders) = (&self.scope, self.subfolders);
         self.shown = self.lib.shown_matching(scope, subfolders, self.kind, self.sort, self.sort_dir, &self.query);
+        self.stacks = crate::stacks::fold(&self.lib, &mut self.shown, &self.settings);
+        // One that went under another's tile, as dates taken came in.
+        self.selected = self.selected.map(|i| self.stacks.tile_of(i));
         self.rows_dirty = true;
+        // The list going to its place is no scrolling.
+        self.month_shown = (None, None);
     }
 
     /// Handles the search box having changed or let the keys go.
