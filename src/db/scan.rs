@@ -31,14 +31,27 @@ pub struct SyncStats {
     /// have them. Nothing changed for the user, but the index is read again so
     /// the next change within a second is seen.
     pub backfilled: usize,
+    /// Files deleted, or renamed in case, as they were. Their thumbnails are
+    /// of no more use. Not those of a drive taken out, which come back.
+    pub gone: Vec<Entry>,
 }
 
 impl SyncStats {
     /// Adds what another source's sync changed. Every field is named, so one
     /// added later is not left out here.
     pub fn add(&mut self, other: SyncStats) {
-        let SyncStats { changed_ids, added, changed, missing, unreadable, replaced, replaced_ids, renamed, backfilled } =
-            other;
+        let SyncStats {
+            changed_ids,
+            added,
+            changed,
+            missing,
+            unreadable,
+            replaced,
+            replaced_ids,
+            renamed,
+            backfilled,
+            gone,
+        } = other;
         self.changed_ids.extend(changed_ids);
         self.added += added;
         self.changed += changed;
@@ -48,6 +61,7 @@ impl SyncStats {
         self.replaced_ids.extend(replaced_ids);
         self.renamed.extend(renamed);
         self.backfilled += backfilled;
+        self.gone.extend(gone);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -77,6 +91,12 @@ pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
         params![src.id, path_blob(&e.path), kind_code(e.kind), e.size as i64, e.mtime as i64, e.mtime_ns],
     )?;
     Ok(())
+}
+
+/// The file at `path` as the index had it.
+fn as_it_was(id: i64, path: PathBuf, was: media::Version) -> Entry {
+    let kind = media::kind_of(&path).unwrap_or(Kind::Image);
+    Entry { id, path, kind, size: was.size, mtime: was.mtime, mtime_ns: was.mtime_ns }
 }
 
 /// `item.missing` of a file deleted while its source folder was there.
@@ -261,6 +281,7 @@ fn sync_scan(
                     rename_recent.execute(params![path_blob(was), path_blob(now)])?;
                 }
                 rename_shift.execute(params![old, path_blob(&e.path)])?;
+                stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
                 stats.renamed.push((blob_path(old), e.path.clone()));
                 found = Some(was);
             }
@@ -308,7 +329,7 @@ fn sync_scan(
         }
         // Whatever is left in `known` was not found on disk this time.
         let mut gone = tx.prepare("UPDATE item SET missing = ?2 WHERE id = ?1")?;
-        for (path, (id, _, missing)) in known {
+        for (path, (id, was, missing)) in known {
             let path = blob_path(path);
             // Not read this time (no permission, an I/O error) is not gone.
             if scan.unseen(&path) {
@@ -322,6 +343,9 @@ fn sync_scan(
             } else if missing == OUT && how == GONE {
                 // Its drive is back without it: deleted meanwhile.
                 gone.execute([id, GONE])?;
+            }
+            if how == GONE && missing != GONE {
+                stats.gone.push(as_it_was(id, path, was));
             }
         }
     }
@@ -838,6 +862,31 @@ mod tests {
         std::fs::rename(d.0.join("a.jpg"), media.join("a.jpg")).unwrap();
         let s = sync_source(&mut c, &src).unwrap();
         assert_eq!((s.added, s.changed), (0, 1));
+    }
+
+    /// Only what was deleted is reported gone, once, and as it was. Files of a
+    /// folder taken out come back, so theirs is not.
+    #[test]
+    fn a_deleted_file_is_reported_gone_once_and_a_drive_taken_out_is_not() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"four").unwrap();
+        std::fs::write(folder.join("b.mp4"), b"y").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let was = present_items(&c).unwrap().into_iter().find(|e| e.path.ends_with("a.jpg")).unwrap();
+        std::fs::rename(&folder, d.0.join("offline")).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().gone, []);
+        // Deleted while the drive was out.
+        std::fs::remove_file(d.0.join("offline/a.jpg")).unwrap();
+        std::fs::rename(d.0.join("offline"), &folder).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().gone, [was]);
+        assert_eq!(sync_source(&mut c, &src).unwrap().gone, []);
+        std::fs::remove_file(folder.join("b.mp4")).unwrap();
+        let gone = sync_source(&mut c, &src).unwrap().gone;
+        assert_eq!((gone.len(), gone[0].kind), (1, Kind::Video));
     }
 
     #[test]

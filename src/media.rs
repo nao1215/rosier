@@ -41,7 +41,7 @@ pub enum Kind {
     Book,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// Row id in the index. 0 for files that are not indexed (bench tools), and
     /// negative for those only looked at (see `library::with_visit`).
