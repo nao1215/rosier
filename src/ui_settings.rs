@@ -243,7 +243,7 @@ impl Rosier {
             .flex_none()
             .h_full()
             .pt(px(20.0))
-            .px(px(if narrow { 9.0 } else { 12.0 }))
+            .px(px(if narrow { 9.0 } else { 10.0 }))
             .rounded_l(px(R_INNER))
             .bg(theme::sunken())
             .border_r_1()
@@ -255,7 +255,7 @@ impl Rosier {
                 div()
                     .h(px(28.0))
                     .mb(px(12.0))
-                    .px(px(10.0))
+                    .px(px(9.0))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .when(!narrow, |d| d.child(t("settings.title"))),
             )
@@ -447,12 +447,14 @@ fn nav_row(page: Page, on: bool, narrow: bool) -> Stateful<Div> {
     let (ic, [from, to]) = page.look();
     identified(SharedString::from(format!("settings-{page:?}")))
         .min_h(px(36.0))
-        .px(px(if narrow { 7.0 } else { 10.0 }))
+        .px(px(if narrow { 7.0 } else { 8.0 }))
+        // Room for the longest name in a wide font.
+        .when(!narrow, |d| d.pr(px(4.0)))
         .flex()
         .flex_none()
         .flex_row()
         .items_center()
-        .gap(px(10.0))
+        .gap(px(9.0))
         .rounded(px(9.0))
         .cursor_pointer()
         .text_sm()
@@ -478,8 +480,7 @@ fn nav_row(page: Page, on: bool, narrow: bool) -> Stateful<Div> {
             if narrow {
                 d.tooltip(crate::ui::tip(page.name()))
             } else {
-                // A long name goes on two lines.
-                d.child(div().min_w_0().line_height(px(17.0)).child(page.name()))
+                d.child(div().min_w_0().truncate().child(page.name()))
             }
         })
 }
