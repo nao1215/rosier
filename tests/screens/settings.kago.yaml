@@ -50,6 +50,8 @@ scenarios:
       - key: down
       - shot: library
       - key: down
+      - shot: search
+      - key: down
       - shot: privacy
       - key: down
       - shot: support
@@ -104,6 +106,8 @@ scenarios:
       - key: down
       - shot: books
       - key: down
+      - key: down
+      - shot: search
       - key: down
       - key: down
       - shot: support

@@ -556,6 +556,7 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
                 Page::Library,
                 &["settings-video-tiles-0", "settings-video-tiles-2", "settings-book-tiles-0", "settings-book-tiles-2"],
             ),
+            (Page::Search, &["settings-prompts"]),
             (Page::Privacy, &["settings-private"]),
             (Page::Support, &["support-sponsor", "support-star"]),
             (Page::About, &["about-source", "about-licenses"]),
@@ -563,11 +564,6 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
             click(&mut h, &format!("settings-{at:?}"));
             for name in names.iter().chain(&["settings-close"]) {
                 inside(&format!("{code} {at:?}"), name);
-            }
-            if at == Page::Library {
-                // Under what fits, so the page scrolls to it.
-                h.keys("end");
-                inside(&format!("{code} {at:?}"), "settings-prompts");
             }
         }
     }

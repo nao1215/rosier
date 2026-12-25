@@ -39,20 +39,22 @@ pub(crate) enum Page {
     General,
     Books,
     Library,
+    Search,
     Privacy,
     Support,
     About,
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 6] =
-        [Page::General, Page::Books, Page::Library, Page::Privacy, Page::Support, Page::About];
+    pub(crate) const ALL: [Page; 7] =
+        [Page::General, Page::Books, Page::Library, Page::Search, Page::Privacy, Page::Support, Page::About];
 
     fn name(self) -> &'static str {
         t(match self {
             Page::General => "settings.general",
             Page::Books => "settings.books",
             Page::Library => "side.library",
+            Page::Search => "settings.search",
             Page::Privacy => "settings.privacy",
             Page::Support => "settings.support",
             Page::About => "settings.about",
@@ -65,6 +67,7 @@ impl Page {
             Page::General => (Icon::Settings, [0x7d8597, 0x5b6275]),
             Page::Books => (Icon::Book, [0xffa24a, 0xf0603a]),
             Page::Library => (Icon::Grid, [0x3ecf8e, 0x159a83]),
+            Page::Search => (Icon::Search, [0x5aa9ff, 0x2f74e6]),
             Page::Privacy => (Icon::EyeOff, [0x9a7bff, 0x6a4df0]),
             Page::Support => (Icon::Heart, [0xff7fa8, 0xe0356f]),
             Page::About => (Icon::Info, [0x58b7c4, 0x2c6f7f]),
@@ -226,6 +229,7 @@ impl Rosier {
                     Page::General => self.general_page(cx),
                     Page::Books => self.books_page(cx),
                     Page::Library => self.library_page(content_w - 2.0 * PAD, cx),
+                    Page::Search => self.search_page(cx),
                     Page::Privacy => self.privacy_page(cx),
                     _ => self.about_page(cx),
                 };

@@ -50,6 +50,7 @@ macro_rules! icons {
 icons! {
     BookCrop => "book-crop",
     BookHalves => "book-halves",
+    PromptSearch => "prompt-search",
     BookLtr => "book-ltr",
     BookOne => "book-one",
     BookPair => "book-pair",
