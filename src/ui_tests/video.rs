@@ -571,6 +571,13 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     let id = h.read(|r| r.lib.entries[r.lib.find(&clip).unwrap()].id);
     assert_eq!(h.read(|r| r.lib.loops.get(&id).copied()), marks);
     h.update(|r, cx| r.toggle_private(cx));
+    // Nor is one dragged there in a pane from before, once back in public.
+    open(&mut h, &clip);
+    h.update(|r, cx| r.toggle_private(cx));
+    set(&mut h, 0.0, 0.6);
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.toggle_ab(0, cx));
+    assert_eq!(h.read(|r| r.lib.loops.get(&id).copied()), marks);
     // Dragged back to the ends of the video, there is none.
     open(&mut h, &clip);
     set(&mut h, 0.0, 1.0);

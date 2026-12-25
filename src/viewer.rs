@@ -1088,7 +1088,6 @@ impl Rosier {
         }
         if p.ab.is_some() {
             p.end_ab();
-            self.keep_loop(ix);
             self.note_key(ix, i18n::t("note.ab_off").to_string(), cx);
         } else if let Some(ab) = p.ab_off.take().filter(|&(a, b)| a < b && b <= dur + 0.5) {
             p.ab = Some(ab);
