@@ -544,9 +544,9 @@ impl Rosier {
                 p.layout = None;
                 return false;
             }
-            let chosen = self.lib.layouts.get(&entry.path).copied();
-            let first = self.settings.first_book;
-            let layout = chosen.unwrap_or_else(|| crate::book::Layout::of_book(p.says_rtl, first));
+            let says_rtl = p.says_rtl;
+            let layout = self.book_layout(&entry.path, says_rtl);
+            let p = &mut self.panes[ix];
             p.layout = Some(layout);
             let n = p.book.as_ref().map_or(0, |(_, v)| v.len());
             // Entered at its start (not stepped back into from its end):

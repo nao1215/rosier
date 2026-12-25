@@ -27,16 +27,6 @@ const LIBRARY_H: f32 = 42.0;
 /// in.
 const OVERDRAW: f32 = 400.0;
 
-/// The font of the license texts, whose lines are laid out for one with
-/// letters of the same width.
-const MONOSPACE: &str = if cfg!(target_os = "macos") {
-    "Menlo"
-} else if cfg!(windows) {
-    "Consolas"
-} else {
-    "DejaVu Sans Mono"
-};
-
 /// A line of the list of libraries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Line {
@@ -243,7 +233,6 @@ impl Rosier {
                         .bg(theme::sunken())
                         .border_1()
                         .border_color(theme::line())
-                        .font_family(MONOSPACE)
                         .text_xs()
                         .line_height(px(20.0))
                         .text_color(theme::text_dim())
