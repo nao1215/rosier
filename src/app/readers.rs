@@ -55,8 +55,12 @@ pub(super) fn read_and_keep<T>(
             (e, v)
         })
         .collect();
-    if let Ok(conn) = db::open(db_path) {
-        let _ = conn.execute_batch("BEGIN");
+    // The lock to write comes first, so that nothing is deleted between what
+    // `keep` looks at and what it writes. Without it (another program keeps the
+    // database busy) nothing is kept, and it is read again another time.
+    if let Ok(conn) = db::open(db_path)
+        && conn.execute_batch("BEGIN IMMEDIATE").is_ok()
+    {
         // A file only looked at has no row to keep it in.
         for (e, v) in values.iter().filter(|(e, _)| crate::library::kept(e.id)) {
             let _ = keep(&conn, e, v);
@@ -608,6 +612,15 @@ mod tests {
             assert!(read[0].1.as_deref().is_some_and(|t| t.contains("lighthouse")), "read all the same");
             assert_eq!(db::prompts(&conn).unwrap().len(), kept);
         }
+        // Between that look and the write, nobody else deletes.
+        db::forget_prompts(&conn).unwrap();
+        conn.busy_timeout(std::time::Duration::ZERO).unwrap();
+        prompts_of(&path, entries, &keep, || {
+            assert!(db::forget_prompts(&conn).is_err(), "it has to wait");
+            true
+        });
+        db::forget_prompts(&conn).unwrap();
+        assert!(db::prompts(&conn).unwrap().is_empty());
     }
 
     #[test]
