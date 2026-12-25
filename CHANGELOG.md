@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Q hides the window behind a picture, and stops videos and their sound (#370). Q again brings back what you had open, with the videos paused. rosier comes with five pictures for this, and you can pick one of your own (#371). Under Privacy in the settings you can add a password, which rosier then also asks for when it starts. This keeps people from your screen. The files themselves are not locked.
 - Blur the thumbnails, under Privacy in the settings, keeps every thumbnail blurred until you open the file (#372). Videos and books that move in the library stay blurred too. You choose how strong the blur is.
 - On the Viewer page of the settings you can make the filmstrip larger or smaller, or turn it off (#388), and set the size of the magnifier (#387).
+- Reset, on the pages of the settings, puts what is on that page back to the defaults. Pressing it again takes that back.
 - The privacy policy and the licenses of the libraries rosier is built with open in the settings, without a network.
 
 ### Changed
