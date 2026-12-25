@@ -555,6 +555,9 @@ pub struct Library {
     reads: usize,
     /// When pictures were taken (0: no date in the file), by item id.
     pub taken: HashMap<i64, i64>,
+    /// What the search compares of each picture's prompt (empty: it has none),
+    /// by item id. Read once prompts are searched, not with the library.
+    pub prompts: HashMap<i64, Box<str>>,
     /// Width and height of pictures as shown, for the justified grid, by item
     /// id. They come from the headers, or from the whole-picture thumbnails.
     /// (0, 0) when a header could not be read.
@@ -640,6 +643,7 @@ impl Library {
     pub fn source_removed(&mut self, ids: &HashSet<i64>) {
         self.touched.retain(|id| !ids.contains(id));
         self.noted.retain(|id| !ids.contains(id));
+        self.prompts.retain(|id, _| !ids.contains(id));
     }
 
     /// Takes everything a database read gave.
@@ -697,6 +701,15 @@ impl Library {
         self.recent.merge(s.recent);
         // Before the index: it leaves them out of the counts.
         self.hidden = s.hidden;
+        // The read has no prompts. Those here stay with the files they were
+        // read from, as an id may be another file's now.
+        let mut prompts = std::mem::take(&mut self.prompts);
+        prompts.retain(|id, _| {
+            let old = self.id_index.get(id).and_then(|&i| self.entries.get(i));
+            let new = s.index.id_index.get(id).and_then(|&i| s.index.entries.get(i));
+            old.zip(new).is_some_and(|(old, new)| old.path == new.path && old.same_version(new))
+        });
+        self.prompts = prompts;
         self.replace(s.sources, s.index, s.favorites, s.excluded);
         self.watch = s.watch;
         self.heat = s.heat;
@@ -746,6 +759,7 @@ impl Library {
         // again, and where the user stopped was in the old one.
         for id in &stats.changed_ids {
             self.taken.remove(id);
+            self.prompts.remove(id);
             self.shapes.remove(id);
             self.watch.remove(id);
             self.heat.remove(id);
@@ -762,6 +776,7 @@ impl Library {
         self.lingering.retain(|id| !ids.contains(id));
         self.ratings.retain(|id, _| !ids.contains(id));
         self.taken.retain(|id, _| !ids.contains(id));
+        self.prompts.retain(|id, _| !ids.contains(id));
         self.shapes.retain(|id, _| !ids.contains(id));
         self.watch.retain(|id, _| !ids.contains(id));
         self.heat.retain(|id, _| !ids.contains(id));
@@ -1043,6 +1058,14 @@ impl Library {
     /// Pictures whose date taken has not been read yet.
     pub fn without_taken(&self) -> Vec<Entry> {
         self.entries.iter().filter(|e| e.kind == Kind::Image && !self.taken.contains_key(&e.id)).cloned().collect()
+    }
+
+    /// Pictures that can hold a prompt and have not been looked in yet.
+    pub fn without_prompt(&self) -> Vec<Entry> {
+        let new = |e: &&Entry| {
+            e.kind == Kind::Image && !self.prompts.contains_key(&e.id) && crate::ai_meta::may_have(&e.path)
+        };
+        self.entries.iter().filter(new).cloned().collect()
     }
 
     /// Pictures whose header has not been read for their shape yet.
@@ -1374,7 +1397,14 @@ impl Library {
         if query.is_empty() {
             return;
         }
-        shown.retain(|&i| self.keys.get(i).is_some_and(|k| query.matches(k)));
+        if self.prompts.is_empty() {
+            shown.retain(|&i| self.keys.get(i).is_some_and(|k| query.matches(k)));
+            return;
+        }
+        shown.retain(|&i| {
+            let prompt = self.entries.get(i).and_then(|e| self.prompts.get(&e.id)).map_or("", |p| p);
+            self.keys.get(i).is_some_and(|k| query.matches_either(k, prompt))
+        });
     }
 
     /// Files a pane plays for `source`, in order. A folder plays only its
@@ -2093,6 +2123,46 @@ pub(crate) mod tests {
         assert_eq!(found(".pg", &Scope::All), Vec::<i64>::new());
         assert_eq!(found("trip -.JPG", &Scope::All), vec![3]);
         assert_eq!(found("clip.mkv", &Scope::All), vec![5]);
+    }
+
+    #[test]
+    fn a_word_may_be_in_the_name_or_the_prompt() {
+        use crate::query::Query;
+        let mut lib = sample();
+        let found = |lib: &Library, text: &str| {
+            let mut v = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Name, None);
+            lib.search(&mut v, &Query::new(text));
+            ids(lib, &v)
+        };
+        assert_eq!(found(&lib, "fox"), Vec::<i64>::new());
+        lib.prompts.insert(2, crate::query::fold("A red fox, in the snow").into());
+        lib.prompts.insert(4, crate::query::fold("a lighthouse").into());
+        lib.prompts.insert(1, "".into());
+        assert_eq!(found(&lib, "Fox"), vec![2]);
+        assert_eq!(found(&lib, "trip fox"), vec![2], "one word in each");
+        assert_eq!(found(&lib, "fox lighthouse"), Vec::<i64>::new(), "every word in one file");
+        assert_eq!(found(&lib, "trip -fox"), vec![3, 4], "left out by its prompt");
+        assert_eq!(found(&lib, "clip"), vec![5], "a file without a prompt goes by its name");
+    }
+
+    /// A database read has no prompts, so those read earlier stay, but only
+    /// with the file they were read from.
+    #[test]
+    fn prompts_stay_with_their_files_across_a_read() {
+        let source = Source { id: 1, path: "/p".into() };
+        let entry = |id, path, size| entry(id, path, Kind::Image, size, 1);
+        let mut lib = Library::default();
+        let sources = std::slice::from_ref(&source);
+        lib.apply(snapshot(sources, vec![entry(1, "/p/a.png", 1), entry(2, "/p/b.png", 1), entry(3, "/p/c.png", 1)]));
+        for id in 1..=3 {
+            lib.prompts.insert(id, "fox".into());
+        }
+        // The second was edited, and the third's id went to another file.
+        lib.apply(snapshot(sources, vec![entry(1, "/p/a.png", 1), entry(2, "/p/b.png", 2), entry(3, "/p/d.png", 1)]));
+        assert_eq!(lib.prompts.keys().copied().collect::<Vec<_>>(), vec![1]);
+        assert_eq!(lib.without_prompt().iter().map(|e| e.id).collect::<Vec<_>>(), vec![2, 3]);
+        lib.source_removed(&HashSet::from([1]));
+        assert!(lib.prompts.is_empty());
     }
 
     /// Prints how long one keystroke's search takes over 200,000 files. Run it

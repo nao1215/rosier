@@ -20,14 +20,48 @@ pub struct Generation {
 
 /// The generation of the picture at `path`, if a generator wrote one.
 pub fn read(path: &Path) -> Option<Generation> {
-    let ext = crate::media::ext_lower(path)?;
-    if ext == "png" {
-        return from_png_text(&png_text(path)?);
+    read_up_to(path, PngPart::Whole)
+}
+
+/// The prompt of the picture at `path` as the search compares it
+/// (`query::fold`), empty without one.
+///
+/// It is read for every picture of a library, so a PNG is read only up to its
+/// pixels, where every generator known here writes the prompt. The rest of the
+/// file, nearly all of it, made reading a library many times slower.
+pub fn searched(path: &Path) -> String {
+    let Some(g) = read_up_to(path, PngPart::BeforePixels) else { return String::new() };
+    let mut at = g.prompt.len().min(SEARCHED_MAX);
+    while !g.prompt.is_char_boundary(at) {
+        at -= 1;
+    }
+    crate::query::fold(&g.prompt[..at])
+}
+
+/// Whether a file with the name of `path` can hold a prompt read here.
+pub fn may_have(path: &Path) -> bool {
+    is_png(path) || reads_exif_comment(path)
+}
+
+/// How much of a PNG is read for its text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PngPart {
+    BeforePixels,
+    Whole,
+}
+
+fn read_up_to(path: &Path, part: PngPart) -> Option<Generation> {
+    if is_png(path) {
+        return from_png_text(&png_text(path, part)?);
     }
     if reads_exif_comment(path) {
         return from_comment(&user_comment(path)?);
     }
     None
+}
+
+fn is_png(path: &Path) -> bool {
+    crate::media::ext_lower(path).is_some_and(|e| e == "png")
 }
 
 /// Whether AUTOMATIC1111 keeps its parameters in the Exif comment of the file
@@ -46,6 +80,9 @@ fn from_comment(text: &str) -> Option<Generation> {
 const KEYWORDS: [&str; 5] = ["parameters", "prompt", "Description", "Comment", "Software"];
 /// The most a compressed text chunk is inflated to.
 const INFLATE_MAX: usize = 1 << 20;
+/// The most bytes of a prompt that are searched. Real ones are far shorter, and
+/// a file made to be large does not fill the memory.
+const SEARCHED_MAX: usize = 64 << 10;
 /// The most of a prompt the panel lays out. The copy button takes it all.
 const SHOWN_MAX: usize = 4000;
 
@@ -58,14 +95,16 @@ pub fn shown(text: &str) -> String {
 }
 
 /// A PNG's text chunks (tEXt, zTXt and iTXt), keyword and text.
-fn png_text(path: &Path) -> Option<Vec<(String, String)>> {
+fn png_text(path: &Path, part: PngPart) -> Option<Vec<(String, String)>> {
     let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
     let mut reader = png::Decoder::new(file).read_info().ok()?;
     let wanted = |k: &str| KEYWORDS.contains(&k);
     // Text chunks may come after the image data too (NovelAI's Comment,
     // after its Description), which `read_info` stops before: read to the
     // end, so a prompt split around the image data is read whole.
-    let _ = reader.finish();
+    if part == PngPart::Whole {
+        let _ = reader.finish();
+    }
     let info = reader.info();
     let mut out: Vec<(String, String)> = info
         .uncompressed_latin1_text
@@ -399,6 +438,40 @@ mod tests {
         std::fs::write(&path, &png).unwrap();
         let g = read(&path);
         assert_eq!(g.unwrap().prompt, "a fox");
+    }
+
+    /// The search reads a PNG only up to its pixels. Here nothing follows them,
+    /// so reading on would fail.
+    #[test]
+    fn the_search_reads_no_pixels() {
+        let temp = crate::test_dir::TempDir::new("searched-prompt");
+        let path = temp.join("file.png");
+        let mut png = Vec::new();
+        let mut enc = png::Encoder::new(&mut png, 64, 64);
+        enc.set_color(png::ColorType::Rgb);
+        enc.add_text_chunk("parameters".into(), "A Red Fox\nNegative prompt: bear\nSteps: 20".into()).unwrap();
+        enc.write_header().unwrap().write_image_data(&[7; 64 * 64 * 3]).unwrap();
+        let pixels = png.windows(4).position(|w| w == b"IDAT").unwrap() + 4;
+        std::fs::write(&path, &png[..pixels]).unwrap();
+        // Folded for the search, and without what the picture is not of.
+        assert_eq!(searched(&path), "aredfox");
+
+        image::RgbImage::new(2, 2).save(&path).unwrap();
+        assert_eq!(searched(&path), "", "no prompt");
+        assert_eq!(searched(&temp.join("gone.png")), "");
+        assert!(may_have(Path::new("a.PNG")) && may_have(Path::new("a.jpeg")) && may_have(Path::new("a.webp")));
+        assert!(!may_have(Path::new("a.cr3")) && !may_have(Path::new("a")));
+    }
+
+    #[test]
+    fn a_huge_prompt_is_searched_up_to_a_limit() {
+        let temp = crate::test_dir::TempDir::new("huge-prompt");
+        let path = temp.join("file.png");
+        let mut enc = png::Encoder::new(std::fs::File::create(&path).unwrap(), 1, 1);
+        enc.add_itxt_chunk("parameters".into(), format!("{}\nSteps: 20", "あ".repeat(SEARCHED_MAX))).unwrap();
+        enc.write_header().unwrap().write_image_data(&[0]).unwrap();
+        let text = searched(&path);
+        assert!(text.len() <= SEARCHED_MAX && text.len() > SEARCHED_MAX - 3, "{}", text.len());
     }
 
     #[test]
