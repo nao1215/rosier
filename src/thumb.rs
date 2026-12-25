@@ -568,10 +568,6 @@ fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decod
     if data.is_empty() {
         bail!("empty file");
     }
-    // One in an archive comes whole.
-    if crate::layered::is_layered(&e.path) && data.starts_with(b"PK") {
-        return decode_still_data(e, purpose, &crate::layered::merged_of(data)?);
-    }
     if data.starts_with(&[0xFF, 0xD8])
         && let Ok((w, h)) = turbo::dimensions(data)
     {
@@ -1951,23 +1947,17 @@ mod orientation_tests {
         }
     }
 
-    /// A Krita file shows its flattened picture, on its own and as a page of an
-    /// archive.
+    /// A Krita file shows its flattened picture.
     #[test]
     fn a_krita_file_shows_its_flattened_picture() {
         let dir = crate::test_dir::TempDir::new("krita");
         let png = include_bytes!("../tests/fixtures/still.png");
         let kra = dir.join("still.kra");
         crate::book::tests::zip_of(&kra, &[("mimetype", b"application/x-krita"), ("mergedimage.png", png)]);
-        let book = dir.join("book.cbz");
-        crate::book::tests::zip_of(&book, &[("still.kra", &std::fs::read(&kra).unwrap())]);
-        for path in [kra, book.join("still.kra")] {
-            let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
-            let d = decode_image(&e, 96).unwrap_or_else(|err| panic!("{}: {err:#}", path.display()));
-            assert_eq!((d.full, off_reference(&d.image)), ((96, 64), 0.0), "{}", path.display());
-            assert_eq!(generate(&e, 16).unwrap().width, 16);
-        }
-        let e = entry(1, dir.join("still.kra").to_str().unwrap(), Kind::Image, 1, 1);
+        let e = entry(1, kra.to_str().unwrap(), Kind::Image, 1, 1);
+        let d = decode_image(&e, 96).unwrap();
+        assert_eq!((d.full, off_reference(&d.image)), ((96, 64), 0.0));
+        assert_eq!(generate(&e, 16).unwrap().width, 16);
         assert_eq!(header_shape(&e), Some((96, 64)));
     }
 
