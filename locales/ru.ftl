@@ -250,7 +250,7 @@ about-licenses = Лицензии открытого ПО
 
 settings-title = Настройки
 settings-general = Основные
-settings-books = Комиксы и книги
+settings-books = Комиксы, книги
 settings-privacy = Приватность
 settings-support = Поддержать
 settings-about = О Rosier
