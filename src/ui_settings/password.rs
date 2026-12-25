@@ -461,13 +461,21 @@ impl Rosier {
 /// is too short.
 fn password_rule(text: &str) -> AnyElement {
     let missing = lock::MIN_LEN.saturating_sub(text.len());
-    let line = div().flex().flex_row().items_center().gap_1().text_xs();
-    match (text.is_empty(), missing) {
-        (true, _) => line.text_color(theme::text_dim()).child(t("lock.rule")),
-        (false, 0) => {
-            line.text_color(theme::good()).child(icon(Icon::Check, 12.0, theme::good())).child(t("lock.rule"))
-        }
-        (false, n) => line.text_color(theme::danger()).child(tf("lock.rule-short", &[("n", n.to_string())])),
-    }
-    .into_any_element()
+    let (color, text) = match (text.is_empty(), missing) {
+        (true, _) => (theme::text_dim(), SharedString::from(t("lock.rule"))),
+        (false, 0) => (theme::good(), t("lock.rule").into()),
+        (false, n) => (theme::danger(), tf("lock.rule-short", &[("n", n.to_string())]).into()),
+    };
+    let met = color == theme::good();
+    identified("password-rule")
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .text_xs()
+        .text_color(color)
+        .children(met.then(|| icon(Icon::Check, 12.0, color)))
+        // On two lines where a language needs them.
+        .child(div().flex_1().min_w_0().child(text))
+        .into_any_element()
 }

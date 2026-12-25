@@ -16,6 +16,7 @@ justified justified
 keys library-keys library-escape help-holds-keys
 lastfav lastfav
 library library
+lock lock
 menukeys menukeys
 narrow narrow
 netpbm netpbm

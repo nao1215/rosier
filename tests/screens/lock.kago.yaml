@@ -104,7 +104,8 @@ scenarios:
       - key: enter
       - wait: {delay: 600ms}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # The plain screen.
+      # The plain screen, with the box: alone it is one color where the desktop
+      # draws the title bar, and kago takes that for a failed shot.
       - key: cmdorctrl-comma
       - key: down
       - key: down
@@ -113,5 +114,6 @@ scenarios:
       - click: [602, "${middle} + 268"]
       - key: esc
       - key: q
+      - key: space
       - move: [700, 772]
       - shot: plain
