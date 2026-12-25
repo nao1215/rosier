@@ -19,95 +19,102 @@ CANT_OPEN_HEIC = {"qimgv": "can't open HEIC"}
 CANT_OPEN = {f: {"qimgv": f"can't open {n}"} for f, n in
              [("photo-12mp.tiff", "TIFF"), ("photo-12mp.webp", "WebP"), ("photo-12mp.avif", "AVIF")]}
 NO_GRID = {a: "no thumbnail grid" for a in ("imv", "qview", "geeqie", "loupe")}
-ACCENT, OTHER, INK, FAINT = "#e8678f", "#9a9aa2", "#8b8b93", "#8b8b9340"
-plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10, "text.color": INK, "axes.labelcolor": INK,
-                     "xtick.color": INK, "ytick.color": INK, "svg.fonttype": "path"})
+# One set of files for a light page and one for a dark page (names ending in
+# "-dark"), each on the page color of GitHub's theme.
+THEMES = {
+    "": {"page": "#ffffff", "ink": "#59636e", "soft": "#6e7781", "ours": "#d6336c", "other": "#b6bdc6", "on_bar": "#3d444d", "line": "#d1d9e0"},
+    "-dark": {"page": "#0d1117", "ink": "#b1bac4", "soft": "#8b949e", "ours": "#f0719b", "other": "#5d6671", "on_bar": "#f0f6fc", "line": "#3d444d"},
+}
+plt.rcParams.update({"font.family": "DejaVu Sans"})
+# The README shows a chart 830 px wide. Sizes are in those pixels, and the file
+# has twice as many each way.
+WIDTH, DPI = 830, 200
+
 
 def median(runs):
     """The median of the runs that finished, or None when none did."""
     done = [t for t in runs if t is not None]
     return st.median(done) if done else None
 
-def panel(ax, title, data, xmax, missing={}, timeout="not shown in time", unit="s", digits=2):
-    """One chart: a bar per viewer, or why it has none (`missing`, or a
-    timeout when none of its runs finished)."""
-    apps = [a for a in NAMES if a in data or a in missing]
-    ys = list(range(len(apps)))[::-1]
-    for y, a in zip(ys, apps):
-        v = None if a in missing else median(data[a])
+def panel(ax, look, title, data, xmax, missing={}, timeout="not shown in time", unit="s", digits=2):
+    """One chart: a bar per viewer, best first, then those with none and why
+    (`missing`, or a timeout when none of its runs finished)."""
+    values = {a: None if a in missing else median(data[a]) for a in NAMES if a in data or a in missing}
+    apps = sorted(values, key=lambda a: (values[a] is None, values[a] or 0))
+    for y, a in enumerate(reversed(apps)):
+        v, ours = values[a], a == "rosier"
+        ax.text(-0.03 * xmax, y, NAMES[a], va="center", ha="right", fontsize=9.4, color=look["ink"])
         if v is None:
-            label = missing.get(a, timeout)
-            ax.text(0.01 * xmax, y, label, va="center", fontsize=9, color=INK, style="italic")
+            ax.text(0, y, missing.get(a, timeout), va="center", fontsize=8.6, color=look["soft"])
             continue
         # A bar past the axis is cut at its end, its value written inside.
         cut = v > xmax
-        ax.barh(y, min(v, xmax), height=0.56, color=ACCENT if a == "rosier" else OTHER, edgecolor="none")
-        ax.text(xmax * 0.985 if cut else v + xmax * 0.015, y, f"{v:.{digits}f} {unit}" + (" ▸" if cut else ""), va="center",
-                ha="right" if cut else "left", fontsize=9, color="white" if cut else INK,
-                fontweight="bold" if a == "rosier" else "normal")
-    ax.set_yticks(ys, [NAMES[a] for a in apps])
-    ax.set_ylim(-0.7, len(apps) - 0.4)
+        ax.barh(y, min(v, xmax), height=0.62, color=look["ours" if ours else "other"], edgecolor="none")
+        ax.text(xmax * 0.97 if cut else v + xmax * 0.025, y, f"{v:.{digits}f} {unit}" + (" ▸" if cut else ""), va="center",
+                ha="right" if cut else "left", fontsize=9.4, color=look["on_bar" if cut else "ink"])
+    ax.set_ylim(-0.6, len(apps) - 0.4)
     ax.set_xlim(0, xmax)
-    ax.set_title(title, loc="left", fontsize=10.5, color=INK, pad=6)
-    for s in ["top", "right", "left"]:
-        ax.spines[s].set_visible(False)
-    ax.spines["bottom"].set_color(FAINT)
-    ax.tick_params(axis="y", length=0)
-    ax.tick_params(axis="x", colors=INK, labelsize=8)
-    ax.grid(False)
-    ax.set_axisbelow(True)
+    ax.set_title(title, loc="left", fontsize=9.8, color=look["ink"], pad=5)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for s in ax.spines.values():
+        s.set_visible(False)
+
+def draw(name, heading, panels, rows, out=None):
+    """Saves <name>.png and <name>-dark.png: `heading` over `panels`, each the
+    arguments of `panel` after the look, with room for `rows` bars."""
+    height = 86 + rows * 25
+    for suffix, look in THEMES.items():
+        fig, axs = plt.subplots(1, len(panels), figsize=(WIDTH / 100, height / 100), squeeze=False, facecolor=look["page"])
+        for ax, (args, kwargs) in zip(axs[0], panels):
+            ax.set_facecolor(look["page"])
+            panel(ax, look, *args, **kwargs)
+        # Each file measures something else, so a line parts it from the one above.
+        fig.add_artist(plt.Line2D([0, 1], [1 - 1 / height] * 2, color=look["line"], linewidth=0.8))
+        fig.text(12 / WIDTH, 1 - 26 / height, heading, fontsize=11, color=look["ink"], va="center")
+        column = 1 / len(panels)
+        for k, ax in enumerate(axs[0]):
+            ax.set_position([k * column + 92 / WIDTH, 14 / height, column - 108 / WIDTH, 1 - 86 / height])
+            if k:
+                # Between two charts, before the names of the next.
+                fig.add_artist(plt.Line2D([k * column] * 2, [14 / height, 1 - 48 / height], color=look["line"], linewidth=0.8))
+        fig.savefig(f"{out or OUT}/{name}{suffix}.png", dpi=DPI, facecolor=look["page"])
+        plt.close(fig)
 
 def main():
-    o = json.load(open(f"{B}/open.json"))["open"]
-    fig, axs = plt.subplots(1, 3, figsize=(11, 5.0), sharey=False)
-    cases = [("photo-12mp.jpg", "12 MP JPEG (phone photo)"), ("photo-50mp.jpg", "50 MP JPEG (8688 × 5792)"), ("photo-12mp.heic", "12 MP HEIC (iPhone format)")]
-    xmax = max(m for f, _ in cases for k, v in o[f].items()
-               if k in NAMES and not (f.endswith(".heic") and k in CANT_OPEN_HEIC) and (m := median(v)) is not None) * 1.3
-    for ax, (f, title) in zip(axs, cases):
-        panel(ax, title, o[f], xmax, CANT_OPEN_HEIC if f.endswith(".heic") else {})
-    fig.text(0.01, 0.01, "Seconds from launching with the file to the picture on screen; median of 10, shorter is faster.", fontsize=8.5, color=INK)
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
-    fig.savefig(f"{OUT}/bench-open.png", transparent=True, dpi=180)
+    data = json.load(open(f"{B}/open.json"))
+    runs = "median of 10 runs"
+    def widest(of, cases, missing):
+        return max(m for f, _ in cases for k, v in of[f].items()
+                   if k in NAMES and k not in missing.get(f, {}) and (m := median(v)) is not None) * 1.42
+    cases = [("photo-12mp.jpg", "12 MP JPEG"), ("photo-50mp.jpg", "50 MP JPEG"), ("photo-12mp.heic", "12 MP HEIC")]
+    missing = {"photo-12mp.heic": CANT_OPEN_HEIC}
+    for name, of, heading, extra in [
+        ("bench-open", data["open"], f"Seconds from launch to the photo on screen, less is better ({runs})", {}),
+        ("bench-memory", data["mem"]["open"], f"Peak memory while opening a photo, less is better ({runs})", {"unit": "MB", "digits": 0}),
+    ]:
+        xmax = widest(of, cases, missing)
+        draw(name, heading, [((title, of[f], xmax, missing.get(f, {})), extra) for f, title in cases], len(NAMES))
 
     # The other formats are measured only when open.json has them (run-all).
-    if all(f in o for f in CANT_OPEN):
-        fig, axs = plt.subplots(1, 4, figsize=(13, 5.0), sharey=False)
+    if all(f in data["open"] for f in CANT_OPEN):
         cases = [("photo-12mp.png", "PNG"), ("photo-12mp.tiff", "TIFF"), ("photo-12mp.webp", "WebP"), ("photo-12mp.avif", "AVIF")]
-        xmax = max(m for f, _ in cases for k, v in o[f].items()
-                   if k in NAMES and k not in CANT_OPEN.get(f, {}) and (m := median(v)) is not None) * 1.3
-        for ax, (f, title) in zip(axs, cases):
-            panel(ax, f"12 MP {title}", o[f], xmax, CANT_OPEN.get(f, {}))
-        fig.text(0.01, 0.01, "The same 12 MP photo in other formats: seconds from launching with the file to the picture on screen; median of 10.", fontsize=8.5, color=INK)
-        fig.tight_layout(rect=(0, 0.06, 1, 1))
-        fig.savefig(f"{OUT}/bench-formats.png", transparent=True, dpi=180)
+        xmax = widest(data["open"], cases, CANT_OPEN)
+        draw("bench-formats", f"The same 12 MP photo in other formats, seconds from launch ({runs})",
+             [((title, data["open"][f], xmax, CANT_OPEN.get(f, {})), {}) for f, title in cases], len(NAMES))
 
-    # Memory: the most the viewer's processes held at once while showing it.
-    m = json.load(open(f"{B}/open.json"))["mem"]["open"]
-    fig, axs = plt.subplots(1, 3, figsize=(11, 5.0), sharey=False)
-    cases = [("photo-12mp.jpg", "12 MP JPEG"), ("photo-50mp.jpg", "50 MP JPEG"), ("photo-12mp.heic", "12 MP HEIC")]
-    xmax = max(v for f, _ in cases for k, runs in m[f].items()
-               if k in NAMES and not (f.endswith(".heic") and k in CANT_OPEN_HEIC) and (v := median(runs)) is not None) * 1.3
-    for ax, (f, title) in zip(axs, cases):
-        panel(ax, title, m[f], xmax, CANT_OPEN_HEIC if f.endswith(".heic") else {}, unit="MB", digits=0)
-    fig.text(0.01, 0.01, "Memory (PSS, MB) of the viewer and the processes it starts, at its peak while opening the photo; median of 10, smaller is better.", fontsize=8.5, color=INK)
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
-    fig.savefig(f"{OUT}/bench-memory.png", transparent=True, dpi=180)
-
-    f = json.load(open(f"{B}/folder.json"))
-    fig, axs = plt.subplots(1, 2, figsize=(9, 5.0))
+    # The viewers without a grid of thumbnails are left out, and named in the text.
+    folder = {k: {a: v for a, v in json.load(open(f"{B}/folder.json"))[k]["folder20k"].items() if a in NAMES}
+              for k in ("folder", "folder-warm")}
     # The axis fits all but the slowest viewer, whose bar is cut (pqiv took 12 s,
     # which would leave the others too thin to see).
-    times = sorted(m for k in ("folder", "folder-warm") for a, v in f[k]["folder20k"].items()
-                   if a in NAMES and (m := median(v)) is not None)
-    slow = [t for t in times if t > 4 * times[len(times) // 2]]
-    xmax = max(t for t in times if t not in slow) * 1.3
-    panel(axs[0], "First time (no thumbnails yet)", f["folder"]["folder20k"], xmax, NO_GRID, "nothing in 180 s")
+    times = sorted(m for of in folder.values() for v in of.values() if (m := median(v)) is not None)
+    xmax = max(t for t in times if t <= 4 * times[len(times) // 2]) * 1.42
     # feh did not show the folder within 180 s the first time, so its second
     # time is not run (each try would take 3 minutes).
-    panel(axs[1], "Again (thumbnails cached)", f["folder-warm"]["folder20k"], xmax, NO_GRID | {"feh": "not run"})
-    fig.text(0.01, 0.01, "Seconds from launching with a folder of 20,000 photos to its first screen of thumbnails; median of 10.", fontsize=8.5, color=INK)
-    fig.tight_layout(rect=(0, 0.08, 1, 1))
-    fig.savefig(f"{OUT}/bench-folder.png", transparent=True, dpi=180)
+    draw("bench-folder", f"Seconds from launch to a folder of 20,000 photos, less is better ({runs})",
+         [(("First time, no thumbnails yet", folder["folder"], xmax, {}, "nothing in 180 s"), {}),
+          (("Again, thumbnails cached", folder["folder-warm"], xmax, {"feh": "not run"}), {})], len(folder["folder"]))
     print("ok")
 
 if __name__ == "__main__":

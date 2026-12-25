@@ -25,11 +25,20 @@ Recorded on Linux, at the speed it happened.
 
 ## Faster than the viewers you know
 
-![Seconds from launching with a photo to the photo on screen, for a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 0.11, 0.16, 0.19; nsxiv 0.11, 0.28, 0.63; imv 0.12, 0.28, 0.66; pqiv 0.26, 0.60, 0.76; feh 0.12, 0.40, 0.64; qimgv 0.25, 0.39, cannot open HEIC; qView 0.27, 0.56, 0.77; geeqie 0.38, 0.47, 0.86; Gwenview 0.48, 0.61, 1.33; Loupe 0.51, 0.69, 0.97](docs/images/bench-open.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-open-dark.png">
+  <img alt="Seconds from launching with a photo to the photo on screen, for a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 0.11, 0.16, 0.19; nsxiv 0.11, 0.28, 0.63; imv 0.12, 0.28, 0.66; pqiv 0.26, 0.60, 0.76; feh 0.12, 0.40, 0.64; qimgv 0.25, 0.39, cannot open HEIC; qView 0.27, 0.56, 0.77; geeqie 0.38, 0.47, 0.86; Gwenview 0.48, 0.61, 1.33; Loupe 0.51, 0.69, 0.97" src="docs/images/bench-open.png">
+</picture>
 
-![Seconds from launching with a folder of 20,000 photos to its first screen of thumbnails, first time and again: rosier 0.23 and 0.14; nsxiv 0.18 and 0.16; pqiv 11.88 and 11.92; feh shows nothing within 180 s; qimgv 0.85 and 0.54; Gwenview 1.80 and 1.81; imv, qView, geeqie and Loupe have no thumbnail grid](docs/images/bench-folder.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-folder-dark.png">
+  <img alt="Seconds from launching with a folder of 20,000 photos to its first screen of thumbnails, first time and again: rosier 0.23 and 0.14; nsxiv 0.18 and 0.16; pqiv 11.88 and 11.92; feh shows nothing within 180 s; qimgv 0.85 and 0.54; Gwenview 1.80 and 1.81; imv, qView, geeqie and Loupe have no thumbnail grid" src="docs/images/bench-folder.png">
+</picture>
 
-![Memory in MB at its peak while opening a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 289, 253, 330; nsxiv 51, 202, 114; imv 88, 243, 137; pqiv 94, 511, 139; feh 54, 202, 126; qimgv 123, 270, cannot open HEIC; qView 308, 498, 569; geeqie 268, 357, 279; Gwenview 211, 326, 218; Loupe 431, 447, 403](docs/images/bench-memory.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-memory-dark.png">
+  <img alt="Memory in MB at its peak while opening a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 289, 253, 330; nsxiv 51, 202, 114; imv 88, 243, 137; pqiv 94, 511, 139; feh 54, 202, 126; qimgv 123, 270, cannot open HEIC; qView 308, 498, 569; geeqie 268, 357, 279; Gwenview 211, 326, 218; Loupe 431, 447, 403" src="docs/images/bench-memory.png">
+</picture>
 
 nsxiv opens a 12 MP JPEG just as fast, and shows a new folder 0.05 s sooner.
 
@@ -37,9 +46,15 @@ rosier uses more memory than the lightest viewers because it decodes the next pi
 
 ### Compared with comic viewers
 
-![Seconds until the first page of a 200-page book shows, as CBZ, CBR, CB7 and PDF: Rosier 0.09, 0.09, 0.09, 0.09; YACReader 0.23, 0.23, 0.23, 0.30; MComix 0.35, 0.35, 0.39, 0.73; OpenComic 0.91, 0.91, 0.97, 1.19](docs/images/bench-comics-open.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-comics-open-dark.png">
+  <img alt="Seconds until the first page of a 200-page book shows, as CBZ, CBR, CB7 and PDF: Rosier 0.09, 0.09, 0.09, 0.09; YACReader 0.23, 0.23, 0.23, 0.30; MComix 0.35, 0.35, 0.39, 0.73; OpenComic 0.91, 0.91, 0.97, 1.19" src="docs/images/bench-comics-open.png">
+</picture>
 
-![Peak memory in MB while reading the same book, as CBZ, CBR, CB7 and PDF: Rosier 135, 143, 312, 248; YACReader 447, 447, 443, 674; MComix 127, 122, 262, 152; OpenComic 692, 691, 711, 1610](docs/images/bench-comics-memory.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-comics-memory-dark.png">
+  <img alt="Peak memory in MB while reading the same book, as CBZ, CBR, CB7 and PDF: Rosier 135, 143, 312, 248; YACReader 447, 447, 443, 674; MComix 127, 122, 262, 152; OpenComic 692, 691, 711, 1610" src="docs/images/bench-comics-memory.png">
+</picture>
 
 [All the numbers and how they were measured](docs/comic-viewers.md)
 
@@ -134,7 +149,7 @@ Checked in December 2026. ? means we found no clear answer. Photos is Windows 11
 |:--|:--|:--|
 | Windows | Microsoft Store (x64) | Scoop or the zip (x64 and ARM) |
 | macOS | Homebrew (Apple silicon) | `.dmg` or `.zip` |
-| Linux | `.deb`, `.rpm`, `.apk` or AppImage (x86_64 and ARM) | `.tar.gz`, crates.io |
+| Linux | `.deb`, `.rpm`, `.apk`, AUR or AppImage (x86_64 and ARM) | `.tar.gz`, crates.io |
 
 The files are on [Releases](https://github.com/nao1215/rosier/releases). `x86_64` is for Intel and AMD, `aarch64` for ARM (Snapdragon, Apple silicon, Raspberry Pi 5 and the like).
 
@@ -196,6 +211,7 @@ On macOS 14 and earlier, right-clicking Rosier.app and choosing Open does the sa
 | `.deb` | Debian, Ubuntu, Linux Mint | installed with it |
 | `.rpm` | Fedora, openSUSE | installed with it when your repositories have it |
 | `.apk` | Alpine Linux 3.24 and later | installed with it |
+| [AUR](https://aur.archlinux.org/packages/rosier-bin) | Arch Linux | install `mpv` with it |
 | `.AppImage` | any distribution with glibc 2.35 or newer | included |
 | `.tar.gz` | any distribution with glibc 2.35 or newer | install it yourself (below) |
 
@@ -209,6 +225,12 @@ Fedora:
 
 ```sh
 sudo dnf install ./rosier-*-x86_64-unknown-linux-gnu.rpm
+```
+
+Arch Linux, with an AUR helper such as yay (the package is maintained by Dominiquini):
+
+```sh
+yay -S rosier-bin mpv
 ```
 
 AppImage: make it executable and run it.

@@ -10,6 +10,18 @@ Rosier is a desktop viewer for pictures, videos and comics on Windows, macOS and
 
 ![A tour of rosier: browsing the library, stepping through owl photos and zooming in, a video, reading a comic two pages at a time, four slideshows at once, and picture in picture over the library](images/tour.webp)
 
+## Install
+
+| OS | |
+|:--|:--|
+| Windows | [Microsoft Store](https://apps.microsoft.com/detail/9mzhbm21ch39), or `scoop bucket add nao1215 https://github.com/nao1215/scoop-bucket` and then `scoop install rosier` |
+| macOS | `brew install --cask nao1215/tap/rosier` |
+| Debian, Ubuntu, Fedora, Alpine | the `.deb`, `.rpm` or `.apk` on [Releases](https://github.com/nao1215/rosier/releases) |
+| Arch Linux | `yay -S rosier-bin mpv` ([AUR](https://aur.archlinux.org/packages/rosier-bin)) |
+| Other Linux | the AppImage on [Releases](https://github.com/nao1215/rosier/releases) |
+
+[More ways, and the first start on macOS](https://github.com/nao1215/rosier#install)
+
 ## Speed
 
 ![Seconds from launching with a photo to the photo on screen, for a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 0.11, 0.16, 0.19; nsxiv 0.11, 0.28, 0.63; imv 0.12, 0.28, 0.66; pqiv 0.26, 0.60, 0.76; feh 0.12, 0.40, 0.64; qimgv 0.25, 0.39, cannot open HEIC; qView 0.27, 0.56, 0.77; geeqie 0.38, 0.47, 0.86; Gwenview 0.48, 0.61, 1.33; Loupe 0.51, 0.69, 0.97](images/bench-open.png)
