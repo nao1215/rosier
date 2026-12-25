@@ -6,7 +6,7 @@ Usage: readers_chart.py [out dir]
 import json, os, statistics, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chart import B, INK, NAMES, OUT, panel, plt
+from chart import B, NAMES, draw
 from readers import READ
 
 NAMES.clear()
@@ -36,19 +36,14 @@ def main():
     kinds = [(kind, title) for kind, title in BOOKS if kind in books]
     books = {kind: {v: rows for v, rows in of.items() if v in NAMES} for kind, of in books.items()}
     for name, field, unit, digits, foot in [
-        ("bench-comics-open", "open", "s", 2, f"Seconds until the first page shows. Median of {n} runs."),
-        ("bench-comics-memory", "peak_mb", "MB", 0, f"Peak memory in MB (PSS). Median of {min(n, READ)} runs."),
+        ("bench-comics-open", "open", "s", 2, f"Seconds from launch to the first page, less is better (median of {n} runs)"),
+        ("bench-comics-memory", "peak_mb", "MB", 0, f"Peak memory while reading, less is better (median of {min(n, READ)} runs)"),
     ]:
         # One value a viewer, so the bars follow the same rule as the table.
         data = {kind: {v: [median([r[field] for r in (rows if field == "open" else read(rows))])] for v, rows in of.items()}
                 for kind, of in books.items()}
-        xmax = max((m for of in data.values() for (m,) in of.values() if m is not None), default=1.0) * 1.35
-        fig, axs = plt.subplots(1, len(kinds), figsize=(13 * len(kinds) / len(BOOKS), 2.9), squeeze=False)
-        for ax, (kind, title) in zip(axs[0], kinds):
-            panel(ax, title, data[kind], xmax, unit=unit, digits=digits)
-        fig.text(0.01, 0.02, foot, fontsize=8.5, color=INK)
-        fig.tight_layout(rect=(0, 0.09, 1, 1))
-        fig.savefig(f"{OUT}/{name}.png", transparent=True, dpi=180)
+        xmax = max((m for of in data.values() for (m,) in of.values() if m is not None), default=1.0) * 2.0
+        draw(name, foot, [((title, data[kind], xmax), {"unit": unit, "digits": digits}) for kind, title in kinds], len(NAMES))
     print("| Book | Viewer | Open | Next page | 40 presses | Last page | Peak MB |")
     print("|:--|:--|--:|--:|--:|--:|--:|")
     for kind, title in kinds:
