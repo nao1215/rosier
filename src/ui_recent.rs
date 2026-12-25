@@ -295,6 +295,7 @@ impl Rosier {
         let pictures: Vec<_> = files.iter().filter_map(|&i| self.thumbs.get(i).cloned()).collect();
         let card = (card_h * scale).round() as u32;
         let of = (pictures.iter().map(|p| p.id).collect::<Vec<_>>(), card, on);
+        let blur = self.settings.blur_thumbs;
         if !waits && !pictures.is_empty() && fans.get(path).is_none_or(|f| f.of != of) {
             let cards: Vec<_> = pictures
                 .iter()
@@ -304,12 +305,13 @@ impl Rosier {
                 })
                 .collect();
             if let Some(image) = fan::draw(&cards, card, on).ok().and_then(to_render_image) {
-                let old = fans.insert(path.to_path_buf(), Fan { of, image });
+                let old = fans.insert(path.to_path_buf(), Fan { of, blur, image });
                 clear_image(old.map(|f| f.image), cx);
             }
         }
         let (w, h) = fan::size(card_h);
-        match fans.get(path) {
+        // One drawn before the thumbnails were blurred shows what they hide.
+        match fans.get(path).filter(|f| f.blur || !blur) {
             Some(f) => img(f.image.clone()).w(px(w)).h(px(h)).flex_none().into_any_element(),
             None => div()
                 .w(px(card_h * fan::CARD_W))

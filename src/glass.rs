@@ -163,18 +163,19 @@ fn blur_axis(px: &mut [u8], w: u32, h: u32, horizontal: bool) {
     let (w, h) = (w as i32, h as i32);
     for y in 0..h {
         for x in 0..w {
-            let mut acc = [0u32; 3];
+            // The alpha too, or the shapes on a transparent picture stay sharp.
+            let mut acc = [0u32; 4];
             let mut n = 0;
             for d in -RADIUS..=RADIUS {
                 let (sx, sy) = if horizontal { ((x + d).clamp(0, w - 1), y) } else { (x, (y + d).clamp(0, h - 1)) };
                 let i = ((sy * w + sx) * 4) as usize;
-                for c in 0..3 {
+                for c in 0..4 {
                     acc[c] += u32::from(src[i + c]);
                 }
                 n += 1;
             }
             let o = ((y * w + x) * 4) as usize;
-            for c in 0..3 {
+            for c in 0..4 {
                 px[o + c] = (acc[c] / n) as u8;
             }
         }

@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use notify::event::{MetadataKind, ModifyKind};
 use notify::{EventKind, RecursiveMode, Watcher as _};
 
+use crate::files::device;
+
 /// How long the folders must be quiet before a rescan.
 const QUIET: Duration = Duration::from_millis(400);
 /// The longest a burst of changes puts a rescan off.
@@ -54,22 +56,6 @@ pub struct Watch {
     /// Set while `missed_one_is_back` looks, so a drive that does not
     /// answer is not asked again and again.
     looking: Arc<std::sync::atomic::AtomicBool>,
-}
-
-/// The device the folder `dir` is on. None when it is not there.
-///
-/// A drive taken out of a fixed mount point (/mnt/comics) leaves an empty
-/// folder on the disk under it, which this tells apart. Elsewhere than Unix, a
-/// folder that is there is on device 0.
-fn device(dir: &std::path::Path) -> Option<u64> {
-    let md = std::fs::metadata(dir).ok().filter(std::fs::Metadata::is_dir)?;
-    #[cfg(unix)]
-    return Some(std::os::unix::fs::MetadataExt::dev(&md));
-    #[cfg(not(unix))]
-    {
-        let _ = md;
-        Some(0)
-    }
 }
 
 /// Whether it is time to start again.

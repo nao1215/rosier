@@ -41,6 +41,8 @@ pub(crate) struct RecentRow {
 /// A folder's fan as drawn last: from which thumbnails, how high its cards
 /// are in pixels and whether they have the white edge.
 pub(crate) struct Fan {
+    /// Its thumbnails were blurred.
+    pub blur: bool,
     pub(crate) of: (Vec<gpui::ImageId>, u32, bool),
     pub(crate) image: Arc<RenderImage>,
 }

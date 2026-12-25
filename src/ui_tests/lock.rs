@@ -334,7 +334,11 @@ fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
         r.toggle_pip(cx);
     });
     waits_for(&mut h, "open", |r| r.pip.is_some());
-    assert!(h.update(|r, cx| r.pip_key("q", cx)));
+    h.update(|r, cx| {
+        r.interval_held = Some((0, 1, std::time::Instant::now()));
+        r.lock(cx);
+        assert_eq!(r.interval_held, None, "nothing goes on while a button is held");
+    });
     h.settle();
     assert!(locked(&mut h) && h.read(|r| r.pip.is_none()));
     h.keys("q");
@@ -459,10 +463,21 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     assert!(blurred * 8 < sharp, "{blurred} against {sharp}");
     // Lighter, by the slider.
     open_privacy(&mut h);
-    let bar = drawn_bounds("settings-blur-level").unwrap();
-    h.cx.simulate_click(gpui::point(bar.left() + px(2.0), bar.center().y), Modifiers::none());
+    let bar = drawn_bounds("settings-blur-strength").unwrap();
+    h.cx.simulate_click(gpui::point(bar.left() + px(0.5), bar.center().y), Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.settings.blur_level), 0);
+    assert_eq!(h.read(|r| r.settings.blur_strength), 0);
+    // It follows the pointer all the way.
+    let steps: HashSet<u8> = (0..30)
+        .map(|k| {
+            let at = gpui::point(bar.left() + px(20.0 + 2.0 * k as f32), bar.center().y);
+            h.cx.simulate_click(at, Modifiers::none());
+            h.read(|r| r.settings.blur_strength)
+        })
+        .collect();
+    assert_eq!(steps.len(), 30, "{steps:?}");
+    h.cx.simulate_click(gpui::point(bar.left() + px(0.5), bar.center().y), Modifiers::none());
+    h.settle();
     h.keys("escape");
     let lighter = h.wait_for(|r| (!r.thumbs.needs(i)).then_some(())).and_then(|()| detail(&mut h, "bars.png")).unwrap();
     assert!(lighter > blurred * 2 && lighter * 2 < sharp, "{lighter} between {blurred} and {sharp}");

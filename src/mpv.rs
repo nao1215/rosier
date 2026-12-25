@@ -516,6 +516,12 @@ impl Player {
         (w > 0 && h > 0).then_some((w as u32, h as u32))
     }
 
+    /// The pixels of a decoded frame, which is what decoding costs.
+    pub fn decoded_pixels(&self) -> Option<u64> {
+        let (w, h) = (self.get_i64("video-dec-params/w")?, self.get_i64("video-dec-params/h")?);
+        u64::try_from(w.checked_mul(h)?).ok().filter(|&n| n > 0)
+    }
+
     /// Renders the current frame scaled to `w`x`h` as opaque BGRA.
     pub fn render(&self, w: u32, h: u32) -> Result<Bgra> {
         let mut size: [c_int; 2] = [w as c_int, h as c_int];

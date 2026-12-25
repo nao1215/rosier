@@ -85,6 +85,10 @@ impl Rosier {
         }
         self.close_menus();
         self.close_loupe(cx);
+        // The button let go over the lock screen is not heard.
+        self.let_go_of_slider();
+        self.interval_held = None;
+        self.scroll_drag = None;
         // What was typed in it is not kept.
         self.close_password_dialog(cx);
         self.hover_tile(None, (0, 0), cx);

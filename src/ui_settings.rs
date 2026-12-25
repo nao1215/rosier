@@ -19,6 +19,7 @@ use crate::theme;
 use crate::ui::{DrawnAs as _, glass, glass_sheen, icon, identified, modal_backdrop, round_button, segment, segmented};
 use crate::ui_scrollbar::Bar;
 
+pub(crate) use pages::BLUR_SLIDER;
 #[cfg(test)]
 pub(crate) use password::Change;
 #[cfg(test)]

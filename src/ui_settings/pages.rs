@@ -7,7 +7,7 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
 use crate::media::Kind;
-use crate::prefs::{BLURS, FirstBook, FirstView, TileMotion};
+use crate::prefs::{FirstBook, FirstView, TileMotion};
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
 use crate::ui_controls::SliderStyle;
@@ -33,6 +33,9 @@ fn choice_drawing(ic: Icon, on: bool) -> gpui::Svg {
 /// The narrowest card with the longest choice of any language on one line under
 /// its drawing.
 const CARD_MIN: f32 = 160.0;
+
+/// The slider of the blur's strength.
+pub(crate) const BLUR_SLIDER: &str = "blur-strength";
 
 impl Rosier {
     pub(super) fn general_page(&self, cx: &mut Context<Self>) -> Div {
@@ -229,11 +232,10 @@ impl Rosier {
 
     /// How much the thumbnails are blurred, from the lightest on the left.
     fn blur_slider(&self, cx: &mut Context<Self>) -> Div {
-        let last = (BLURS.len() - 1) as f64;
-        let level = self.settings.blur_level as f64 / last;
-        let set = move |this: &mut Self, f: f64| this.settings.blur_level = (f * last).round() as usize;
-        let slider = self.slider("blur-level".into(), level, SliderStyle::on_chrome(), None, cx, set);
-        div().drawn_as(|| "settings-blur-level".into()).w(px(110.0)).child(slider)
+        let at = f64::from(self.settings.blur_strength) / 100.0;
+        let set = |this: &mut Self, f: f64| this.settings.blur_strength = (f * 100.0).round() as u8;
+        let slider = self.slider(BLUR_SLIDER.into(), at, SliderStyle::on_chrome(), None, cx, set);
+        div().drawn_as(|| "settings-blur-strength".into()).w(px(130.0)).child(slider)
     }
 
     pub(super) fn privacy_page(&self, cx: &mut Context<Self>) -> Div {

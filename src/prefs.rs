@@ -78,8 +78,8 @@ pub struct Settings {
     pub search_prompts: bool,
     /// The library's thumbnails are blurred until the file is opened.
     pub blur_thumbs: bool,
-    /// How much, from 0 to the last of `BLURS`.
-    pub blur_level: usize,
+    /// How much, from 0 to 100.
+    pub blur_strength: u8,
     /// Which of rosier's pictures the lock screen shows.
     pub background: Background,
     /// It shows the user's own picture instead.
@@ -96,7 +96,7 @@ impl Default for Settings {
             book_tiles: TileMotion::Pointed,
             search_prompts: false,
             blur_thumbs: false,
-            blur_level: BLURS.len() / 2,
+            blur_strength: 50,
             background: Background::Paper,
             own_background: false,
             first_book: FirstBook::default(),
@@ -104,14 +104,19 @@ impl Default for Settings {
     }
 }
 
-/// How many pixels the longer side of a blurred thumbnail keeps, from the
-/// lightest blur to the strongest.
-pub const BLURS: [u32; 5] = [176, 110, 72, 44, 24];
+/// How many pixels the longer side of a blurred thumbnail keeps, with the
+/// lightest blur and with the strongest.
+const BLURS: [f32; 2] = [176.0, 24.0];
 
 impl Settings {
-    /// What of `BLURS` the thumbnails are blurred to, or None as they are.
+    /// How many pixels the thumbnails are blurred to, or None as they are.
+    ///
+    /// Each step of the strength takes the same part of them away, which looks
+    /// even from one end to the other.
     pub fn blur(&self) -> Option<u32> {
-        self.blur_thumbs.then(|| BLURS[self.blur_level.min(BLURS.len() - 1)])
+        let [light, strong] = BLURS;
+        let at = f32::from(self.blur_strength.min(100)) / 100.0;
+        self.blur_thumbs.then(|| (light * (strong / light).powf(at)).round() as u32)
     }
 }
 

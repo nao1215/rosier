@@ -208,6 +208,9 @@ impl Rosier {
                 if this.lock_pick != pick {
                     return;
                 }
+                // A look for the file of the one before, still going on, is not
+                // about this one.
+                this.lock_pick += 1;
                 let kept = picture.and_then(|jpeg| lock::keep_picture(&this.db_path, &jpeg, &path));
                 match &kept {
                     Ok(()) => this.settings.own_background = true,

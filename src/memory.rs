@@ -25,6 +25,33 @@ pub fn trim() {
     no_huge_pages();
 }
 
+/// The memory of this computer in bytes. 8 GB where the system does not say.
+pub fn installed() -> u64 {
+    const UNKNOWN: u64 = 8 << 30;
+    #[cfg(unix)]
+    {
+        // SAFETY: sysconf takes a number and only returns one.
+        let (pages, size) = unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
+        match (u64::try_from(pages), u64::try_from(size)) {
+            (Ok(pages), Ok(size)) if pages > 0 && size > 0 => pages.saturating_mul(size),
+            _ => UNKNOWN,
+        }
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetPhysicallyInstalledSystemMemory(kilobytes: *mut u64) -> i32;
+        }
+        let mut kilobytes = 0;
+        // SAFETY: it writes one number, to a place that is there.
+        let ok = unsafe { GetPhysicallyInstalledSystemMemory(&raw mut kilobytes) };
+        if ok != 0 && kilobytes > 0 { kilobytes.saturating_mul(1024) } else { UNKNOWN }
+    }
+    #[cfg(not(any(unix, windows)))]
+    UNKNOWN
+}
+
 /// Turns off transparent huge pages for rosier and every program it starts from
 /// now on (the video helpers, the desktop's menu refresh).
 ///
