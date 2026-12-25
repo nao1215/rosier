@@ -91,6 +91,8 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.indexing)).unwrap();
+    // Over and over: it is a second long, and once over the next file shows.
+    h.update(|r, _| r.panes[0].repeat_one = true);
     h.update(|r, cx| r.open(video, cx));
     h.settle();
     let still = |r: &Rosier| r.panes[0].video.as_ref().is_some_and(|v| v.is_paused());

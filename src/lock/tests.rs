@@ -1,0 +1,120 @@
+//! The password as it is kept and answered, and the picture of the lock screen.
+
+use super::*;
+use crate::test_dir::TempDir;
+
+#[test]
+fn letters_digits_and_symbols_make_a_password() {
+    for good in ["1234", "abcd", "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", "aB3!", &"x".repeat(64)] {
+        assert!(valid(good), "{good}");
+    }
+    for bad in ["", "123", "ab cd", "パスワード", "ａｂｃｄ", "pass\n", "🦊🦊🦊🦊", &"x".repeat(65)] {
+        assert!(!valid(bad), "{bad}");
+        assert!(Password::new(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn only_the_password_is_taken() {
+    let p = Password::new("Rosier-1").unwrap();
+    assert!(p.is("Rosier-1"));
+    for other in ["rosier-1", "Rosier-", "Rosier-12", "", "Rosier-1 "] {
+        assert!(!p.is(other), "{other}");
+    }
+}
+
+#[test]
+fn it_is_kept_without_the_password_in_it() {
+    let dir = TempDir::new("lock-kept");
+    let db = dir.join("rosier.db");
+    assert_eq!(read(&db), None);
+    let (p, again) = (Password::new("hunter22").unwrap(), Password::new("hunter22").unwrap());
+    assert_ne!(p.hash, again.hash, "a salt of its own each time");
+    write(&db, Some(&p)).unwrap();
+    assert_eq!(read(&db).as_ref(), Some(&p));
+    let text = std::fs::read_to_string(file(&db)).unwrap();
+    assert!(!text.contains("hunter22"), "{text}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(std::fs::metadata(file(&db)).unwrap().permissions().mode() & 0o77, 0, "for this user alone");
+    }
+    write(&db, None).unwrap();
+    assert_eq!(read(&db), None);
+    write(&db, None).unwrap();
+}
+
+#[test]
+fn a_broken_file_locks_nobody_out() {
+    let dir = TempDir::new("lock-broken");
+    let db = dir.join("rosier.db");
+    let good = Password::new("1234").unwrap().to_text();
+    for bad in ["", "argon2id", "argon2id 1 1 1 00 00", &good.replace("argon2id", "md5"), &good[..60], "\u{0}é"] {
+        std::fs::write(file(&db), bad).unwrap();
+        assert_eq!(read(&db), None, "{bad}");
+    }
+    // The count alone lost costs nothing.
+    std::fs::write(file(&db), good.lines().next().unwrap()).unwrap();
+    assert!(read(&db).unwrap().is("1234"));
+}
+
+#[test]
+fn every_fifth_wrong_password_in_a_row_waits() {
+    let mut p = Password::new("1234").unwrap();
+    for _ in 0..4 {
+        p.answered(false, 100);
+        assert_eq!(p.wait(100), 0);
+    }
+    p.answered(false, 100);
+    assert_eq!((p.wait(100), p.wait(101), p.wait(129), p.wait(130)), (30, 29, 1, 0));
+    assert_eq!(p.wait(50), 30, "no longer than that with the clock set back");
+    let p2 = Password::parse(&p.to_text()).unwrap();
+    assert_eq!(p2.wait(110), 20, "also after a start");
+    p.answered(false, 200);
+    assert_eq!(p.wait(200), 0, "then one at a time until the next fifth");
+    p.answered(true, 201);
+    assert_eq!((p.wrong, p.wait(201)), (0, 0));
+}
+
+/// A window that read the password before another one changed it neither
+/// asks for the old one nor brings it back.
+#[test]
+fn the_answer_goes_by_the_password_kept_now() {
+    let dir = TempDir::new("lock-answer");
+    let db = dir.join("rosier.db");
+    write(&db, Some(&Password::new("old-one").unwrap())).unwrap();
+    write(&db, Some(&Password::new("new-one").unwrap())).unwrap();
+    assert_eq!(answer(&db, "old-one", 100).1, Some(false));
+    assert!(read(&db).unwrap().is("new-one"));
+    assert_eq!(answer(&db, "new-one", 101).1, Some(true));
+    assert_eq!(read(&db).unwrap().wrong, 0);
+    for _ in 0..5 {
+        assert_eq!(answer(&db, "x", 200).1, Some(false));
+    }
+    let (kept, waits) = answer(&db, "new-one", 201);
+    assert_eq!((kept.unwrap().wait(201), waits), (29, None));
+    write(&db, None).unwrap();
+    assert_eq!(answer(&db, "x", 202), (None, Some(true)));
+}
+
+#[test]
+fn the_picture_is_a_copy() {
+    let dir = TempDir::new("lock-picture");
+    let db = dir.join("rosier.db");
+    let from = dir.join("mine.png");
+    image::RgbImage::from_pixel(8, 4, image::Rgb([255, 0, 0])).save(&from).unwrap();
+    assert!(read_picture(&db).is_none());
+    keep_picture(&db, &picture_of(&from).unwrap()).unwrap();
+    std::fs::remove_file(&from).unwrap();
+    let kept = read_picture(&db).unwrap();
+    assert_eq!((kept.width, kept.height), (8, 4));
+    assert!(kept.pixels[2] > 200 && kept.pixels[0] < 60, "red, not blue");
+    std::fs::write(dir.join("notes.txt"), "x").unwrap();
+    std::fs::write(dir.join("bad.png"), "x").unwrap();
+    for bad in ["notes.txt", "bad.png", "gone.png"] {
+        assert!(picture_of(&dir.join(bad)).is_err(), "{bad}");
+    }
+    assert!(read_picture(&db).is_some(), "the one before stays");
+    forget_picture(&db);
+    assert!(read_picture(&db).is_none());
+}
