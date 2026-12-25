@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- When a file is deleted or moved, rosier deletes its thumbnails from the cache on disk (#314). Those of files on a drive you unplug stay. Thumbnails left by files deleted before this version stay too.
+
 ### Fixed
 
 - On macOS, rosier quits when you close its window, and with Command+Q or Quit Rosier in the menu bar (#316). It used to stay in the Dock without a window, and Command+Q did nothing.

@@ -90,11 +90,12 @@ jobs:
   # One spec, when approving one, needs one job for each display.
   screens:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    # The quit spec runs on macOS only.
+    if: needs.changes.outputs.code == 'true' && inputs.spec != 'quit'
     uses: ./.github/workflows/screens-run.yml
     with:
       jobs: >-
-        ${{ inputs.spec && '[
+        ${{ inputs.spec == 'titlebar' && '[{"display": "x11", "shard": 1, "shards": 1}]' || inputs.spec && '[
           {"display": "x11", "shard": 1, "shards": 1},
           {"display": "wayland", "shard": 1, "shards": 1},
           {"display": "windows", "shard": 1, "shards": 1}
@@ -121,7 +122,8 @@ jobs:
   # has the Metal drawable fix (zed-industries/gpui#728).
   screens-macos:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    # The titlebar spec runs on X11 only.
+    if: needs.changes.outputs.code == 'true' && inputs.spec != 'titlebar'
     uses: ./.github/workflows/screens-run.yml
     with:
       jobs: >-
