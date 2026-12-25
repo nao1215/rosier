@@ -77,6 +77,7 @@ mod tones;
 mod turbo;
 mod turn;
 mod ui;
+mod ui_app_menu;
 mod ui_browse;
 mod ui_controls;
 mod ui_filmstrip;
@@ -263,10 +264,16 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
         loose_page::forget_left();
     });
     let platform = gpui_platform::current_platform(false);
-    gpui::Application::with_platform(platform.clone()).with_assets(assets::Assets).run(move |cx: &mut App| {
+    // By default gpui leaves the app running on macOS after its last window
+    // closes, with no way to open one again.
+    let app = gpui::Application::with_platform(platform.clone())
+        .with_assets(assets::Assets)
+        .with_quit_mode(gpui::QuitMode::LastWindowClosed);
+    app.run(move |cx: &mut App| {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         color_scheme::watch(cx);
         pointer::init(platform, cx);
+        ui_app_menu::init(cx);
         cx.set_cursor_hide_mode(CursorHideMode::Never);
         let bounds = Bounds::centered(None, size(px(1440.0), px(920.0)), cx);
         #[cfg(target_os = "linux")]

@@ -3,6 +3,7 @@
 app-title = Rosier
 app-generic = Foto- und Videobetrachter
 app-description = Schneller Betrachter für riesige Ordner voller Fotos und Videos. Bis zu vier gleichzeitig.
+app-quit = Rosier beenden
 
 onboard-folders-title = Wo sind deine Fotos und Videos?
 onboard-folders-body = Unterordner sind enthalten. Weitere kannst du später hinzufügen.

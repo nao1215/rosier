@@ -3,6 +3,7 @@
 app-title = Rosier
 app-generic = Visionneuse de photos et vidéos
 app-description = Visionneuse rapide pour de très grands dossiers de photos et vidéos. Jusqu’à quatre à la fois.
+app-quit = Quitter Rosier
 
 onboard-folders-title = Où sont vos photos et vidéos ?
 onboard-folders-body = Les sous-dossiers sont inclus. Vous pourrez en ajouter plus tard.

@@ -3,6 +3,7 @@
 app-title = Rosier
 app-generic = 圖片與影片檢視器
 app-description = 快速瀏覽大量圖片與影片的檢視器，最多可同時觀看四個。
+app-quit = 結束 Rosier
 
 onboard-folders-title = 照片和影片在哪裡？
 onboard-folders-body = 包含子資料夾。之後也可以再新增。

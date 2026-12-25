@@ -3,6 +3,7 @@
 app-title = Rosier
 app-generic = Visualizador de fotos e vídeos
 app-description = Visualizador rápido para pastas enormes de fotos e vídeos. Veja até quatro ao mesmo tempo.
+app-quit = Encerrar Rosier
 
 onboard-folders-title = Onde estão suas fotos e vídeos?
 onboard-folders-body = As subpastas são incluídas. Você pode adicionar mais depois.
