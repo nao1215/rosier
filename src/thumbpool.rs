@@ -63,7 +63,7 @@ pub struct Job {
     /// Whether the thumbnail goes to the disk cache, which it does not in
     /// private mode.
     pub keep: bool,
-    /// What it is blurred to before it is given out (see `prefs::BLURS`). The
+    /// What it is blurred to before it is given out (see `Settings::blur`). The
     /// disk cache has it as it is.
     pub blur: Option<u32>,
 }

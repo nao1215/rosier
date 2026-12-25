@@ -9,6 +9,8 @@ pub const TURN: u32 = 30;
 
 /// The pixels a video is taken to have until it plays.
 pub const PIXELS_UNKNOWN: u64 = 1920 * 1080;
+/// What a playing video holds in memory for each pixel of its frame.
+const BYTES_A_PIXEL: u64 = 24;
 /// The room a solid archive takes among the books. It is unpacked again when
 /// it was closed meanwhile, and only a few archives stay open (`book`).
 pub const SOLID: u64 = 3;
@@ -26,9 +28,15 @@ pub struct Room {
 }
 
 impl Room {
-    /// The room on a machine with `threads` threads.
-    pub fn on(threads: usize) -> Room {
-        Room { pixels: (threads as u64 * 2).clamp(8, 32) << 20, books: 12 }
+    /// The room on a machine with `threads` threads and `memory` bytes.
+    ///
+    /// Sixty 1080p videos at 30 frames a second took 9 of 32 threads and 2.6 GB
+    /// (see `video::LIGHT`). A third of the threads is what this comes to at
+    /// most, and an eighth of the memory.
+    pub fn on(threads: usize, memory: u64) -> Room {
+        let decoded = threads as u64 * (5 << 20);
+        let held = memory / 8 / BYTES_A_PIXEL;
+        Room { pixels: decoded.min(held).max(8 << 20), books: 12 }
     }
 }
 
@@ -181,6 +189,10 @@ mod tests {
 
     #[test]
     fn more_threads_give_more_room_within_bounds() {
-        assert_eq!([2, 8, 64].map(|n| Room::on(n).pixels >> 20), [8, 16, 32]);
+        const GB: u64 = 1 << 30;
+        let room = |threads, gb: u64| Room::on(threads, gb * GB).pixels >> 20;
+        assert_eq!([room(1, 64), room(8, 64), room(32, 64)], [8, 40, 160]);
+        // Little memory, whatever the processor.
+        assert_eq!([room(32, 2), room(32, 8), room(32, 16)], [10, 42, 85]);
     }
 }

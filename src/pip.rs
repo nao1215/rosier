@@ -81,6 +81,10 @@ impl Render for PipView {
         let vp = window.viewport_size();
         let (w, h) = (f32::from(vp.width), f32::from(vp.height));
         let r = self.rosier.read(cx);
+        if r.locked.is_some() {
+            // It opened as the window was locked, and closes in a moment.
+            return div().id("pip").size_full().bg(gpui::black());
+        }
         let (cols, rows) = pane::layout(r.split(), r.split_side);
         let (pw, ph) = (w / cols as f32, h / rows as f32);
         let n_panes = r.panes.len();
@@ -247,6 +251,10 @@ impl Render for PipView {
             // With the window focused: Space plays or pauses, Left and Right
             // step, as in the main player. P, which opened it, and Esc close it.
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
+                if crate::ui_lock::is_lock_key(&ev.keystroke) && !ev.is_held {
+                    this.rosier.update(cx, |r, cx| r.lock(cx));
+                    return;
+                }
                 if ev.keystroke.modifiers.modified() {
                     return;
                 }
@@ -548,14 +556,13 @@ impl Rosier {
     /// the key did something.
     ///
     /// Space plays or pauses the focused pane, Left and Right step it (the
-    /// other way in a book read right to left), and Q locks rosier.
+    /// other way in a book read right to left).
     pub(crate) fn pip_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let ix = self.focused;
         if ix >= self.panes.len() {
             return false;
         }
         match key {
-            "q" => self.lock(cx),
             "space" => self.panes[ix].play_pause(),
             "right" => self.step_by_hand(ix, self.screen_step(ix, true), cx),
             "left" => self.step_by_hand(ix, self.screen_step(ix, false), cx),

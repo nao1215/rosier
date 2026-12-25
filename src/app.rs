@@ -571,6 +571,8 @@ pub struct Rosier {
     pub(crate) locked: Option<crate::ui_lock::Locked>,
     /// A box that had the keys is gone, so they go back to the window.
     pub(crate) keys_back: bool,
+    /// When a drag of the slider of the blur last reached the thumbnails.
+    blurred_at: Option<Instant>,
     /// Counts what was picked for its screen, so that only the last is kept.
     pub(crate) lock_pick: u32,
     /// What it asks for, if there is one.
@@ -784,6 +786,7 @@ impl Rosier {
             focus,
             locked: None,
             keys_back: false,
+            blurred_at: None,
             lock_pick: 0,
             password: None,
         };
@@ -1898,6 +1901,23 @@ impl Rosier {
     }
 }
 
+/// How often the thumbnails are made anew at most while the slider of their blur
+/// is dragged. At each move none would be done before the next.
+const BLUR_STEP: Duration = Duration::from_millis(120);
+
+impl Rosier {
+    /// Has the thumbnails blurred as the settings say.
+    fn blur_thumbs(&mut self, cx: &mut Context<Self>) {
+        let dragged = self.slider_held.as_ref().is_some_and(|h| h.as_ref() == crate::ui_settings::BLUR_SLIDER);
+        if dragged && self.blurred_at.is_some_and(|at| at.elapsed() < BLUR_STEP) {
+            return;
+        }
+        let gone = self.thumbs.set_blur(self.settings.blur());
+        self.blurred_at = dragged.then(Instant::now);
+        crate::render_images::drop_images(gone, cx);
+    }
+}
+
 impl Render for Rosier {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
@@ -1907,8 +1927,7 @@ impl Render for Rosier {
         theme::set_light(self.screen != Screen::Split && light);
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);
-        let gone = self.thumbs.set_blur(self.settings.blur());
-        crate::render_images::drop_images(gone, cx);
+        self.blur_thumbs(cx);
         self.take_thumbs(None, cx);
         // rosier draws its own title bar (see ui::decorations).
         let csd = ui::own_titlebar(window);

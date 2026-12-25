@@ -194,12 +194,33 @@ fn origin_file(db_path: &Path) -> PathBuf {
 
 /// Whether the picture picked was deleted since, so that its copy goes too.
 ///
-/// A drive that is not there now takes its folders along, and that says nothing
-/// about the picture.
+/// A drive that is not there now takes its folders along, or leaves the empty
+/// folder it was mounted on. That says nothing about the picture.
 pub fn origin_gone(db_path: &Path) -> bool {
-    let Ok(from) = std::fs::read_to_string(origin_file(db_path)) else { return false };
-    let from = Path::new(&from);
-    from.parent().is_some_and(Path::is_dir) && matches!(from.try_exists(), Ok(false))
+    let Ok(kept) = std::fs::read(origin_file(db_path)) else { return false };
+    let Some((device, from)) = kept.iter().position(|&b| b == b'\n').map(|n| (&kept[..n], &kept[n + 1..])) else {
+        return false;
+    };
+    let Some(from) = path_of(from) else { return false };
+    let Some(folder) = from.parent().filter(|f| f.is_dir()) else { return false };
+    let empty = std::fs::read_dir(folder).is_ok_and(|mut files| files.next().is_none());
+    let same_drive = device == device_of(&from).as_bytes();
+    matches!(from.try_exists(), Ok(false)) && (same_drive || !empty)
+}
+
+/// The drive the folder of `from` is on, as it is kept.
+fn device_of(from: &Path) -> String {
+    from.parent().and_then(crate::files::device).map_or_else(String::new, |d| d.to_string())
+}
+
+#[cfg(unix)]
+fn path_of(kept: &[u8]) -> Option<PathBuf> {
+    Some(PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(kept)))
+}
+
+#[cfg(not(unix))]
+fn path_of(kept: &[u8]) -> Option<PathBuf> {
+    Some(PathBuf::from(std::str::from_utf8(kept).ok()?))
 }
 
 /// The picture at `from` as `keep_picture` takes it.
@@ -223,11 +244,9 @@ pub fn small(from: &Path, long: u32) -> Result<Bgra> {
 /// Keeps what `picture_of` made of `from` for the lock screen.
 pub fn keep_picture(db_path: &Path, jpeg: &[u8], from: &Path) -> Result<()> {
     crate::files::write_whole(&picture_file(db_path), jpeg, true)?;
-    match from.to_str() {
-        Some(from) => crate::files::write_whole(&origin_file(db_path), from.as_bytes(), true)?,
-        // It stays until it is taken away by hand.
-        None => drop(std::fs::remove_file(origin_file(db_path))),
-    }
+    // UTF-8 on Windows, and the bytes the system has elsewhere.
+    let kept = [device_of(from).as_bytes(), b"\n", from.as_os_str().as_encoded_bytes()].concat();
+    crate::files::write_whole(&origin_file(db_path), &kept, true)?;
     Ok(())
 }
 

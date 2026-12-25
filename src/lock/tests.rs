@@ -115,6 +115,22 @@ fn the_picture_is_a_copy() {
     assert!(!origin_gone(&db));
     std::fs::create_dir(&away).unwrap();
     assert!(origin_gone(&db), "the folder is there and the picture is not");
+    // On another drive now, the empty folder is where the picture's was mounted.
+    let kept = std::fs::read(origin_file(&db)).unwrap();
+    let path = kept.iter().position(|&b| b == b'\n').unwrap();
+    std::fs::write(origin_file(&db), [b"elsewhere", &kept[path..]].concat()).unwrap();
+    assert!(!origin_gone(&db));
+    std::fs::write(away.join("another.png"), "x").unwrap();
+    assert!(origin_gone(&db), "not an empty one");
+    #[cfg(target_os = "linux")]
+    {
+        let odd = dir.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"caf\xe9.png"));
+        std::fs::copy(dir.join("elsewhere/mine.png"), &odd).unwrap();
+        keep_picture(&db, &picture_of(&odd).unwrap(), &odd).unwrap();
+        assert!(!origin_gone(&db));
+        std::fs::remove_file(&odd).unwrap();
+        assert!(origin_gone(&db), "under a name that is not UTF-8 too");
+    }
     let kept = own_picture(&db).unwrap();
     assert_eq!((kept.width, kept.height), (8, 4));
     assert!(kept.pixels[2] > 200 && kept.pixels[0] < 60, "red, not blue");

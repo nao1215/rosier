@@ -31,6 +31,22 @@ pub fn write_whole(path: &Path, data: &[u8], private: bool) -> std::io::Result<(
     moved
 }
 
+/// The device the folder `dir` is on. None when it is not there.
+///
+/// A drive taken out of a fixed mount point (/mnt/comics) leaves an empty
+/// folder on the disk under it, which this tells apart. Elsewhere than Unix, a
+/// folder that is there is on device 0.
+pub fn device(dir: &Path) -> Option<u64> {
+    let md = std::fs::metadata(dir).ok().filter(std::fs::Metadata::is_dir)?;
+    #[cfg(unix)]
+    return Some(std::os::unix::fs::MetadataExt::dev(&md));
+    #[cfg(not(unix))]
+    {
+        let _ = md;
+        Some(0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

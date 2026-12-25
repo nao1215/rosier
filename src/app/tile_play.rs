@@ -27,7 +27,7 @@ pub(crate) const TILE_PLAY_DELAY: Duration = Duration::from_millis(450);
 pub(crate) const TILE_FLIP_PAGE: Duration = Duration::from_millis(800);
 /// How long the grid rests before its tiles start to move, in ticks of the
 /// clock (five a second).
-pub(crate) const TILES_REST: u32 = 3;
+pub(crate) const TILES_REST: u32 = 2;
 /// How many books are read at once for tiles that move by themselves.
 const BOOK_READS: usize = 2;
 /// The most memory in bytes the pages of flipping tiles take together. One past
@@ -104,7 +104,10 @@ impl Default for MovingTiles {
             scroll: (0.0, 0),
             paused: false,
             ids: 0,
-            room: Room::on(std::thread::available_parallelism().map_or(4, std::num::NonZero::get)),
+            room: Room::on(
+                std::thread::available_parallelism().map_or(4, std::num::NonZero::get),
+                crate::memory::installed(),
+            ),
             reads,
         }
     }
@@ -488,9 +491,9 @@ impl Rosier {
             swap_image(&mut p.frame, image, cx);
         }
         // What the video takes of the room is known now.
-        let (i, size) = (p.entry, p.video.as_ref().filter(|_| first).and_then(Video::decoded_size));
-        if let Some((w, h)) = size {
-            self.moving_tiles.takes.insert(i, u64::from(w) * u64::from(h));
+        let (i, pixels) = (p.entry, p.video.as_ref().filter(|_| first).and_then(Video::decoded_pixels));
+        if let Some(pixels) = pixels {
+            self.moving_tiles.takes.insert(i, pixels);
         }
         cx.notify();
         true

@@ -39,6 +39,25 @@ pub struct Video {
     track_state: std::cell::Cell<crate::mpv::TrackState>,
 }
 
+/// How a video plays in a tile, among up to a hundred others.
+///
+/// Sixty 1080p videos showed their first pictures within 0.8 s this way and took
+/// 2.6 GB, against 1.3 s and 3.7 GB with the hardware decoder, which they wait
+/// for. The deblocking left out does not show in a picture that small.
+const LIGHT: [(&str, &str); 6] = [
+    // Without a sound track. A muted one still opens the sound card and shows
+    // in the system's mixer.
+    ("audio", "no"),
+    ("hwdec", "no"),
+    ("vd-lavc-threads", "1"),
+    ("vd-lavc-skiploopfilter", "all"),
+    ("demuxer-max-bytes", "4MiB"),
+    ("demuxer-max-back-bytes", "0"),
+];
+/// The pixels of a frame past which a video in a tile gets the hardware decoder
+/// after all, or every thread.
+const LIGHT_PIXELS: u64 = 2048 * 1152;
+
 /// What a video and the thread that draws it both look at.
 struct Shared {
     stop: AtomicBool,
@@ -46,6 +65,8 @@ struct Shared {
     target: AtomicU64,
     /// The frames are given out blurred.
     soft: bool,
+    /// It was started to cost little (see `LIGHT`).
+    light: bool,
     /// Whether the controls are up, so each frame needs its blurred strip.
     glass: AtomicBool,
     filters: Mutex<Filters>,
@@ -90,11 +111,10 @@ impl Video {
             ("volume", volume.as_str()),
             ("speed", speed.as_str()),
         ];
-        Self::open(path, looping, start, &sound, (640, 360), false)
+        Self::open(path, looping, start, &sound, (640, 360), (false, false))
     }
 
-    /// Plays a video over and over without its sound track. A muted one still
-    /// opens the sound card and shows in the system's mixer.
+    /// Plays a video over and over without its sound track, for a tile.
     ///
     /// Its frames fit `target`, from the first on, and are blurred with `soft`.
     pub fn start_silent(
@@ -103,7 +123,7 @@ impl Video {
         target: (u32, u32),
         soft: bool,
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
-        Self::open(path, true, start, &[("audio", "no")], target, soft)
+        Self::open(path, true, start, &LIGHT, target, (true, soft))
     }
 
     fn open(
@@ -112,7 +132,7 @@ impl Video {
         start: f64,
         sound: &[(&str, &str)],
         target: (u32, u32),
-        soft: bool,
+        (light, soft): (bool, bool),
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
         let start_at = format!("{start:.1}");
         let mut opts = vec![
@@ -143,6 +163,7 @@ impl Video {
             stop: AtomicBool::new(false),
             target: AtomicU64::new((u64::from(target.0) << 32) | u64::from(target.1)),
             soft,
+            light,
             glass: AtomicBool::new(true),
             filters: Mutex::default(),
             moves: Moves::default(),
@@ -314,6 +335,10 @@ impl Video {
         self.player.decoded_size()
     }
 
+    pub fn decoded_pixels(&self) -> Option<u64> {
+        self.player.decoded_pixels()
+    }
+
     pub fn seek_to(&self, secs: f64) {
         #[cfg(feature = "devtools")]
         self.trace.request();
@@ -443,7 +468,7 @@ fn run(
     tx: &async_channel::Sender<Msg>,
     #[cfg(feature = "devtools")] trace: &crate::vtrace::VideoTrace,
 ) {
-    let Shared { stop, target, soft, glass, filters, moves } = shared;
+    let Shared { stop, target, soft, light, glass, filters, moves } = shared;
     let mut hdr = Hdr::Unchecked;
     // The first frame always brings its strip: a video that starts paused
     // draws no other, and its controls would show without the glass.
@@ -498,6 +523,11 @@ fn run(
         let ready = ready || redraw;
         if ready {
             let Some(stored) = player.video_size() else { continue };
+            if first && *light && player.decoded_pixels().is_some_and(|n| n > LIGHT_PIXELS) {
+                // Too much for one thread.
+                let _ = player.set("vd-lavc-threads", "0");
+                let _ = player.set("hwdec", crate::mpv::HWDEC_COPY);
+            }
             let rotation = player.rotation();
             let (vw, vh) = crate::mpv::stored_shape(stored, rotation);
             let t = target.load(Relaxed);
@@ -661,5 +691,88 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
+    }
+
+    /// Plays ROSIER_MANY videos of ROSIER_MANY_DIR at once as tiles do, and says
+    /// how long each took to its first picture. ROSIER_MANY_OPTS has options of
+    /// mpv ("a=b c=d") to try.
+    #[test]
+    #[ignore = "a measurement"]
+    fn measure_many_tiles() {
+        let env = |k: &str, or: &str| std::env::var(k).unwrap_or_else(|_| or.into());
+        let n: usize = env("ROSIER_MANY", "60").parse().unwrap();
+        let starters: usize = env("ROSIER_MANY_STARTERS", "32").parse().unwrap();
+        let mut files: Vec<_> =
+            std::fs::read_dir(env("ROSIER_MANY_DIR", ".")).unwrap().map(|e| e.unwrap().path()).collect();
+        files.sort();
+        let light = env("ROSIER_MANY_OPTS", "light") == "light";
+        let opts = env("ROSIER_MANY_OPTS", "");
+        let opts: Vec<(&str, &str)> = opts.split_whitespace().filter_map(|o| o.split_once('=')).collect();
+        let cpu = || {
+            let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+            let f: Vec<&str> = stat.rsplit(')').next().unwrap().split_whitespace().collect();
+            (f[11].parse::<f64>().unwrap() + f[12].parse::<f64>().unwrap()) / 100.0
+        };
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let begin = Instant::now();
+        let playing = Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            for _ in 0..starters {
+                s.spawn(|| {
+                    loop {
+                        let k = next.fetch_add(1, Relaxed);
+                        if k >= n {
+                            return;
+                        }
+                        let mut all = if light { LIGHT.to_vec() } else { vec![("audio", "no")] };
+                        all.extend(&opts);
+                        let side: u32 = env("ROSIER_MANY_SIDE", "320").parse().unwrap();
+                        let v = Video::open(&files[k % files.len()], true, 2.0, &all, (side, side), (light, false))
+                            .unwrap();
+                        v.0.want_glass(false);
+                        playing.lock().unwrap().push((v, None::<f64>, 0u32));
+                    }
+                });
+            }
+        });
+        let opened = begin.elapsed().as_secs_f64();
+        let mut playing = playing.into_inner().unwrap();
+        let (mut busy, mut at) = (cpu(), Instant::now());
+        let mut settled = false;
+        while begin.elapsed() < Duration::from_secs(12) {
+            if !settled && begin.elapsed() > Duration::from_secs(6) {
+                settled = true;
+                playing.iter_mut().for_each(|p| p.2 = 0);
+                (busy, at) = (cpu(), Instant::now());
+            }
+            for (v, first, frames) in &mut playing {
+                while let Ok(m) = v.1.try_recv() {
+                    if matches!(m, Msg::Frame { .. }) {
+                        first.get_or_insert(begin.elapsed().as_secs_f64());
+                        *frames += 1;
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        let secs = at.elapsed().as_secs_f64();
+        let cores = (cpu() - busy) / secs;
+        let mut firsts: Vec<f64> = playing.iter().map(|p| p.1.unwrap_or(99.0)).collect();
+        firsts.sort_by(f64::total_cmp);
+        let mut fps: Vec<f64> = playing.iter().map(|p| f64::from(p.2) / secs).collect();
+        fps.sort_by(f64::total_cmp);
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let rss = status.lines().find(|l| l.starts_with("VmRSS")).unwrap().split_whitespace().nth(1).unwrap();
+        let at = |v: &[f64], q: f64| v[((v.len() - 1) as f64 * q) as usize];
+        println!(
+            "MANY n={n} opened {opened:.2}s first {:.2}/{:.2}/{:.2}s fps {:.0}/{:.0}/{:.0} cores {cores:.1} rss {} MB  {opts:?}",
+            at(&firsts, 0.0),
+            at(&firsts, 0.5),
+            at(&firsts, 1.0),
+            at(&fps, 0.0),
+            at(&fps, 0.5),
+            at(&fps, 1.0),
+            rss.parse::<u64>().unwrap() / 1024,
+        );
     }
 }
