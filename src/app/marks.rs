@@ -225,6 +225,7 @@ impl Rosier {
                             Mark::Layout(path, bits) => db::set_layout(c, &path, bits),
                             Mark::Recent(path, at) => db::set_recent(c, &path, at),
                             Mark::ForgetPrivate(dirs) => dirs.iter().try_for_each(|d| db::forget_private_source(c, d)),
+                            Mark::ForgetPrompts => db::forget_prompts(c),
                         }
                     })();
                     if let Err(e) = saved {
@@ -257,6 +258,7 @@ impl Rosier {
             // made just before quitting (the file shown, the split) was lost.
             this.save_session();
             this.forget_private_sources();
+            this.forget_prompts_at_quit();
             crate::loose_page::forget_ours();
             async {}
         })
@@ -312,7 +314,7 @@ impl Rosier {
             Mark::Turn(p, _) | Mark::Bookmarks(p, _) | Mark::Shift(p, _) | Mark::Layout(p, _) | Mark::Recent(p, _) => {
                 held(p)
             }
-            Mark::ForgetPrivate(_) => true,
+            Mark::ForgetPrivate(_) | Mark::ForgetPrompts => true,
         };
         if keep {
             let _ = self.marks.try_send(mark);

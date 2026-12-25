@@ -737,12 +737,12 @@ mod tests {
         // Unchanged: kept.
         assert!(sync_source(&mut c, &src).unwrap().changed_ids.is_empty());
         assert_eq!(taken(&c).unwrap().get(&id), Some(&1_000));
-        assert_eq!(prompts(&c).unwrap().get(&id).map(|p| &**p), Some("redfox"));
+        assert_eq!(prompts(&c).unwrap().get(&id).map(|(_, p)| &**p), Some("redfox"));
         // Rewritten (another size): read again.
         std::fs::write(folder.join("photo.jpg"), b"xy").unwrap();
         assert_eq!(sync_source(&mut c, &src).unwrap().changed_ids, vec![id]);
         assert_eq!(taken(&c).unwrap().get(&id), None);
-        assert_eq!(prompts(&c).unwrap().get(&id), None);
+        assert!(!prompts(&c).unwrap().contains_key(&id));
     }
 
     #[test]

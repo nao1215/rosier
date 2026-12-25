@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
-use super::Rosier;
+use super::{Mark, Rosier};
 use crate::library::SortBy;
 use crate::media::{Entry, Kind};
 use crate::{db, thumb};
@@ -257,9 +257,19 @@ impl Rosier {
     /// the setting on. A start of rosier waits for none of it.
     ///
     /// Those kept in the database come first, then those of pictures not looked
-    /// in yet, a batch at a time. The matches show as they come.
+    /// in yet, a batch at a time. The matches show as they come. With the
+    /// setting off it deletes those kept, if that is still to be done. Only one
+    /// of these runs at a time, and it calls this again at its end.
     pub(super) fn read_prompts(&mut self, cx: &mut Context<Self>) {
-        if self.reading_prompts.is_some() || !self.loaded || !self.settings.search_prompts || self.query.is_empty() {
+        if self.reading_prompts.is_some() || !self.loaded {
+            return;
+        }
+        let on = self.settings.search_prompts;
+        // Turned off and on again, those kept from before go first.
+        if self.prompts_to_forget && (!on || self.prompts_turn > 0) {
+            return self.forget_prompts(cx);
+        }
+        if !on || self.query.is_empty() {
             return;
         }
         let load = !std::mem::replace(&mut self.prompts_loaded, true);
@@ -267,17 +277,17 @@ impl Rosier {
             return;
         }
         self.reading_prompts = Some(0);
+        let turn = self.prompts_turn;
         let path = self.db_path.clone();
         cx.spawn(async move |this, cx| {
             if load {
                 let path = path.clone();
                 let kept = cx.background_executor().spawn(async move { db::prompts(&db::open(&path)?) }).await;
                 let _ = this.update(cx, |this, cx| {
-                    // One read here meanwhile is newer.
-                    for (id, text) in kept.unwrap_or_default() {
-                        this.lib.prompts.entry(id).or_insert(text);
+                    if this.prompts_turn == turn {
+                        this.lib.take_prompts(kept.unwrap_or_default());
+                        this.show_prompts_found(cx);
                     }
-                    this.show_prompts_found(cx);
                 });
             }
             // As often as the dates taken are put in order.
@@ -292,7 +302,7 @@ impl Rosier {
                     // In private mode nothing is kept, nor of a folder added
                     // in it.
                     let keep = |e: &Entry| !this.private && !this.in_private_source(&e.path);
-                    this.settings.search_prompts.then(|| batch.iter().filter(|e| keep(e)).map(|e| e.id).collect())
+                    (this.prompts_turn == turn).then(|| batch.iter().filter(|e| keep(e)).map(|e| e.id).collect())
                 });
                 let Ok(Some(keep)) = asked else { break };
                 let keep: std::collections::HashSet<i64> = keep;
@@ -315,6 +325,9 @@ impl Rosier {
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
+                    if this.prompts_turn != turn {
+                        return;
+                    }
                     for (e, text) in read {
                         if this.lib.unchanged_with_id(&e).is_some() {
                             this.lib.prompts.insert(e.id, text.unwrap_or_default().into());
@@ -328,13 +341,10 @@ impl Rosier {
             }
             let _ = this.update(cx, |this, cx| {
                 this.reading_prompts = None;
-                if this.settings.search_prompts {
-                    this.show_prompts_found(cx);
-                    // Files that arrived while reading get their turn.
-                    this.read_prompts(cx);
-                } else {
-                    this.forget_prompts(cx);
-                }
+                this.show_prompts_found(cx);
+                // Files that arrived while reading get their turn, or the
+                // deletion that waited for this.
+                this.read_prompts(cx);
             });
         })
         .detach();
@@ -351,26 +361,44 @@ impl Rosier {
     /// then.
     pub(crate) fn toggle_search_prompts(&mut self, cx: &mut Context<Self>) {
         self.settings.search_prompts ^= true;
-        if self.settings.search_prompts {
-            self.read_prompts(cx);
-        } else if self.reading_prompts.is_none() {
-            self.forget_prompts(cx);
+        if !self.settings.search_prompts {
+            self.prompts_turn += 1;
+            self.prompts_to_forget = true;
+            self.prompts_loaded = false;
+            // At once, while a read under way or the database takes longer.
+            self.lib.prompts = Default::default();
+            self.show_prompts_found(cx);
         }
+        self.read_prompts(cx);
         cx.notify();
     }
 
+    /// Deletes the prompts kept, then goes on with what `read_prompts` has to
+    /// do.
     fn forget_prompts(&mut self, cx: &mut Context<Self>) {
-        self.lib.prompts = Default::default();
-        self.prompts_loaded = false;
-        self.show_prompts_found(cx);
+        self.reading_prompts = Some(0);
+        self.prompts_to_forget = false;
         let path = self.db_path.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Err(e) = db::open(&path).and_then(|conn| db::forget_prompts(&conn)) {
-                    log::warn!("deleting the prompts kept: {e:#}");
-                }
-            })
-            .detach();
+        cx.spawn(async move |this, cx| {
+            let gone = cx.background_executor().spawn(async move { db::forget_prompts(&db::open(&path)?) }).await;
+            if let Err(e) = gone {
+                log::warn!("deleting the prompts kept: {e:#}");
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.reading_prompts = None;
+                this.read_prompts(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Has the writer that quitting waits for delete the prompts, in case the
+    /// background did not get to it.
+    pub(crate) fn forget_prompts_at_quit(&mut self) {
+        if self.prompts_turn > 0 && !self.settings.search_prompts {
+            self.save(Mark::ForgetPrompts);
+        }
     }
 
     /// Packs the justified rows again for shapes that came in, at most twice a

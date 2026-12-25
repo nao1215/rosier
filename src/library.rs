@@ -1060,6 +1060,17 @@ impl Library {
         self.entries.iter().filter(|e| e.kind == Kind::Image && !self.taken.contains_key(&e.id)).cloned().collect()
     }
 
+    /// Takes the prompts kept in the database. One of a file written over since
+    /// is left out, and one read here meanwhile is newer.
+    pub fn take_prompts(&mut self, kept: HashMap<i64, (crate::media::Version, Box<str>)>) {
+        for (id, (version, text)) in kept {
+            let here = self.find_id(id).and_then(|i| self.entries.get(i));
+            if here.is_some_and(|e| e.version().same_as(version)) {
+                self.prompts.entry(id).or_insert(text);
+            }
+        }
+    }
+
     /// Pictures that can hold a prompt and have not been looked in yet.
     pub fn without_prompt(&self) -> Vec<Entry> {
         let new = |e: &&Entry| {
@@ -2143,6 +2154,18 @@ pub(crate) mod tests {
         assert_eq!(found(&lib, "fox lighthouse"), Vec::<i64>::new(), "every word in one file");
         assert_eq!(found(&lib, "trip -fox"), vec![3, 4], "left out by its prompt");
         assert_eq!(found(&lib, "clip"), vec![5], "a file without a prompt goes by its name");
+    }
+
+    #[test]
+    fn a_prompt_kept_for_a_file_edited_since_is_not_taken() {
+        let mut lib = sample();
+        let (a, b) = (lib.entries[0].clone(), lib.entries[1].clone());
+        let edited = crate::media::Version { size: b.size + 1, ..b.version() };
+        lib.take_prompts(HashMap::from([(a.id, (a.version(), "fox".into())), (b.id, (edited, "bear".into()))]));
+        assert_eq!(lib.prompts.keys().copied().collect::<Vec<_>>(), vec![a.id]);
+        // What was read here meanwhile stays.
+        lib.take_prompts(HashMap::from([(a.id, (a.version(), "old".into()))]));
+        assert_eq!(&*lib.prompts[&a.id], "fox");
     }
 
     /// A database read has no prompts, so those read earlier stay, but only

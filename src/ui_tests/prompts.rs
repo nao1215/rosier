@@ -68,6 +68,57 @@ fn prompts_are_searched_once_turned_on(cx: &mut TestAppContext) {
     );
 }
 
+/// Turned off, what a prompt matched goes at once, also while they are read or
+/// deleted. Turned on again right after, they are kept for the next start.
+#[gpui::test]
+fn turning_the_prompts_off_and_on_while_they_are_read(cx: &mut TestAppContext) {
+    let mut h = generated(cx, "prompts-quick");
+    turn(&mut h, true);
+    assert_eq!(found(&mut h, "fox"), ["001.png"]);
+    let (shown, busy) = h.update(|r, cx| {
+        r.toggle_search_prompts(cx);
+        (r.shown.len(), r.reading_prompts.is_some())
+    });
+    assert_eq!((shown, busy), (0, true), "gone while the database is still at it");
+    turn(&mut h, true);
+    assert_eq!(found(&mut h, "dusk"), ["002.png"]);
+    assert_eq!(kept(&mut h), 3);
+
+    // Both while a read is under way.
+    let shown = h.update(|r, cx| {
+        r.toggle_search_prompts(cx);
+        r.toggle_search_prompts(cx);
+        r.toggle_search_prompts(cx);
+        r.shown.len()
+    });
+    assert_eq!(shown, 0);
+    assert!(found(&mut h, "fox").is_empty());
+    assert_eq!((h.read(|r| r.lib.prompts.len()), kept(&mut h)), (0, 0));
+}
+
+/// Quitting before the prompts were deleted leaves none, and neither does a
+/// start after one that could not delete them.
+#[gpui::test]
+fn no_prompt_outlasts_the_setting(cx: &mut TestAppContext) {
+    let mut h = generated(cx, "prompts-off");
+    turn(&mut h, true);
+    assert_eq!(found(&mut h, "fox").len(), 1);
+    let left = |h: &mut Harness| {
+        let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+        conn.execute("INSERT OR REPLACE INTO prompt (item_id, text) SELECT id, 'left' FROM item", []).unwrap();
+    };
+    let gone = |r: &Rosier| crate::db::prompts(&crate::db::open(&r.db_path).ok()?).ok()?.is_empty().then_some(());
+    turn(&mut h, false);
+    assert!(h.wait_for(gone).is_some());
+    left(&mut h);
+    h.update(|r, _| r.forget_prompts_at_quit());
+    assert!(h.wait_for(gone).is_some(), "by the writer that quitting waits for");
+    left(&mut h);
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(gone).is_some(), "by the next start");
+}
+
 /// A start with the setting on reads nothing until something is searched for,
 /// and then what was kept.
 #[gpui::test]

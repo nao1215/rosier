@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 use rayon::slice::ParallelSliceMut as _;
 use rusqlite::{Connection, OptionalExtension as _, params};
 
-use crate::media::{self, Entry, Kind};
+use crate::media::{self, Entry, Kind, Version};
 
 mod scan;
 pub use scan::{SyncStats, add_file, sync_source};
@@ -734,10 +734,14 @@ pub fn set_taken_if_unchanged(conn: &Connection, read: &Entry, at: i64) -> Resul
 }
 
 /// What the search compares of each picture's prompt (empty for those without
-/// one), by item id.
-pub fn prompts(conn: &Connection) -> Result<HashMap<i64, Box<str>>> {
-    let mut st = conn.prepare("SELECT item_id, text FROM prompt")?;
-    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?.into_boxed_str())))?;
+/// one), by item id, with the version of the file it was read from.
+pub fn prompts(conn: &Connection) -> Result<HashMap<i64, (Version, Box<str>)>> {
+    let mut st = conn.prepare("SELECT id, size, mtime, mtime_ns, text FROM prompt JOIN item ON id = item_id")?;
+    let rows = st.query_map([], |r| {
+        let version =
+            Version { size: r.get::<_, i64>(1)? as u64, mtime: r.get::<_, i64>(2)? as u64, mtime_ns: r.get(3)? };
+        Ok((r.get(0)?, (version, r.get::<_, String>(4)?.into_boxed_str())))
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -750,7 +754,10 @@ pub fn set_prompt_if_unchanged(conn: &Connection, read: &Entry, text: &str) -> R
 
 /// Drops every prompt kept, once prompts are no longer searched.
 pub fn forget_prompts(conn: &Connection) -> Result<()> {
-    conn.execute("DELETE FROM prompt", [])?;
+    // Asked first, as deleting waits for whoever writes to the database.
+    if conn.query_row("SELECT EXISTS (SELECT 1 FROM prompt)", [], |r| r.get(0))? {
+        conn.execute("DELETE FROM prompt", [])?;
+    }
     Ok(())
 }
 
