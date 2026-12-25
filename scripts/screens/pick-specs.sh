@@ -8,10 +8,12 @@ set -euo pipefail
 display=$1 job=$2 jobs=$3
 dir=tests/screens
 # Only X11 has rosier's own title bar with its buttons (macOS keeps its
-# traffic lights). A light copy goes where its spec goes.
-skip=titlebar.kago.yaml
-if [ "${display}" = x11 ]; then skip=none; fi
-find "${dir}" -maxdepth 1 -name '*.kago.yaml' ! -name '*.light.kago.yaml' ! -name "${skip}" |
+# traffic lights), and only macOS keeps an app without a window running. A
+# light copy goes where its spec goes.
+skip=(! -name titlebar.kago.yaml ! -name quit.kago.yaml)
+if [ "${display}" = x11 ]; then skip=(! -name quit.kago.yaml); fi
+if [ "${display}" = macos ]; then skip=(! -name titlebar.kago.yaml); fi
+find "${dir}" -maxdepth 1 -name '*.kago.yaml' ! -name '*.light.kago.yaml' "${skip[@]}" |
   awk -v display="${display}" '
     FNR == NR {
       if ($1 == "spec") { for (i = 2; i <= NF; i++) if ($i == display) column = i }
