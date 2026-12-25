@@ -3,7 +3,8 @@
 //!
 //! It knows AUTOMATIC1111 and Forge (PNG text "parameters", or the Exif user
 //! comment of a JPEG or WebP), ComfyUI (PNG text "prompt", its node graph) and
-//! NovelAI (PNG text "Description" and "Comment"). The file is never written.
+//! NovelAI (PNG text "Description" and "Comment", or the same in the lowest bits
+//! of the transparency). The file is never written.
 
 use std::path::Path;
 
@@ -54,7 +55,7 @@ enum PngPart {
 
 fn read_up_to(path: &Path, part: PngPart) -> Option<Generation> {
     if is_png(path) {
-        return from_png_text(&png_text(path, part)?);
+        return png_text(path, part).and_then(|text| from_png_text(&text)).or_else(|| from_png_text(&in_pixels(path)?));
     }
     if reads_exif_comment(path) {
         return from_comment(&user_comment(path)?);
@@ -130,6 +131,72 @@ fn png_text(path: &Path, part: PngPart) -> Option<Vec<(String, String)>> {
             out.push((t.keyword.clone(), text));
         }
     }
+    Some(out)
+}
+
+/// What NovelAI starts the copy in the pixels with.
+const IN_PIXELS: &[u8; 15] = b"stealth_pngcomp";
+
+/// The texts NovelAI also writes into the lowest bits of a PNG's transparency,
+/// down each column from the left. They stay when a program or a site takes the
+/// text chunks out.
+///
+/// The mark at their start lies in the first 120 rows, so a picture without it
+/// costs those rows and not a whole decode.
+fn in_pixels(path: &Path) -> Option<Vec<(String, String)>> {
+    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let mut reader = png::Decoder::new(file).read_info().ok()?;
+    let info = reader.info();
+    let (w, h) = (info.width as usize, info.height as usize);
+    if info.color_type != png::ColorType::Rgba
+        || info.bit_depth != png::BitDepth::Eight
+        || info.interlaced
+        || h < IN_PIXELS.len() * 8
+        || w.checked_mul(h)? > 200_000_000
+    {
+        return None;
+    }
+    let byte = |bits: &[u8]| bits.iter().fold(0u8, |b, bit| b << 1 | (bit & 1));
+    let mut mark = Vec::with_capacity(IN_PIXELS.len() * 8);
+    // The bits, row by row, eight to a byte.
+    let stride = w.div_ceil(8);
+    let mut bits: Vec<u8> = Vec::new();
+    while let Some(row) = reader.next_row().ok()? {
+        let row = row.data();
+        if mark.len() < IN_PIXELS.len() * 8 {
+            mark.push(row[3]);
+            if mark.len().is_multiple_of(8) {
+                let k = mark.len() / 8 - 1;
+                if byte(&mark[k * 8..]) != IN_PIXELS[k] {
+                    return None;
+                }
+            }
+        }
+        let at = bits.len();
+        bits.resize(at + stride, 0);
+        for (x, p) in row.as_chunks::<4>().0.iter().enumerate() {
+            bits[at + x / 8] |= (p[3] & 1) << (7 - x % 8);
+        }
+    }
+    let bit = |k: usize| bits.get(k % h * stride + k / h / 8).map_or(0, |b| b >> (7 - k / h % 8) & 1);
+    let read = |at: usize| (0..8).fold(0u8, |b, k| b << 1 | bit(at * 8 + k));
+    let start = IN_PIXELS.len();
+    let len = u32::from_be_bytes(std::array::from_fn(|k| read(start + k))) as usize / 8;
+    if len > INFLATE_MAX || start + 4 + len > w * h / 8 {
+        return None;
+    }
+    let packed: Vec<u8> = (0..len).map(|k| read(start + 4 + k)).collect();
+    let mut text = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(flate2::read::GzDecoder::new(&packed[..]), INFLATE_MAX as u64),
+        &mut text,
+    )
+    .ok()?;
+    let json: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&text).ok()?;
+    let mut out: Vec<(String, String)> = json.iter().map(|(k, v)| (k.clone(), plain(v))).collect();
+    // Only NovelAI writes them.
+    out.retain(|(k, _)| k != "Software");
+    out.push(("Software".into(), "NovelAI".into()));
     Some(out)
 }
 
@@ -382,6 +449,85 @@ fn text_of(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Bits written as NovelAI does, down each column.
+    fn hide(rgba: &mut [u8], (w, h): (usize, usize), data: &[u8]) {
+        for (k, bit) in data.iter().flat_map(|b| (0..8).map(move |i| b >> (7 - i) & 1)).enumerate() {
+            let a = &mut rgba[((k % h) * w + k / h) * 4 + 3];
+            *a = *a & 254 | bit;
+        }
+    }
+
+    fn noisy(w: usize, h: usize, a: u8) -> Vec<u8> {
+        let mut x = 7u32;
+        let mut step = || {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (x >> 29) as u8
+        };
+        (0..w * h).flat_map(|k| [(k % w / 8) as u8 + step(), (k / w / 8) as u8 + step(), 90 + step(), a]).collect()
+    }
+
+    fn write_rgba(path: &Path, rgba: &[u8], (w, h): (usize, usize)) {
+        let mut e = png::Encoder::new(std::fs::File::create(path).unwrap(), w as u32, h as u32);
+        e.set_color(png::ColorType::Rgba);
+        e.set_compression(png::Compression::Fast);
+        e.write_header().unwrap().write_image_data(rgba).unwrap();
+    }
+
+    #[test]
+    fn novelai_prompts_are_read_from_the_pixels() {
+        let dir = crate::test_dir::TempDir::new("in-pixels");
+        let json =
+            serde_json::json!({"Description": "an owl, night", "Comment": "{\"steps\": 28, \"uc\": \"blurry\"}"});
+        let mut packed = Vec::new();
+        let mut gz = flate2::write::GzEncoder::new(&mut packed, flate2::Compression::default());
+        std::io::Write::write_all(&mut gz, json.to_string().as_bytes()).unwrap();
+        gz.finish().unwrap();
+        let mut data = IN_PIXELS.to_vec();
+        data.extend((packed.len() as u32 * 8).to_be_bytes());
+        data.extend(&packed);
+        let size = (130, 150);
+        let mut rgba = noisy(size.0, size.1, 255);
+        let path = dir.join("a.png");
+        write_rgba(&path, &rgba, size);
+        assert!(in_pixels(&path).is_none());
+        hide(&mut rgba, size, &data);
+        write_rgba(&path, &rgba, size);
+        let g = from_png_text(&in_pixels(&path).unwrap()).unwrap();
+        assert_eq!((g.tool, g.prompt.as_str(), g.negative.as_deref()), ("NovelAI", "an owl, night", Some("blurry")));
+        assert_eq!(g.settings.as_deref(), Some("Steps: 28"));
+        // A length past the picture, or cut data, is no prompt.
+        data[15..19].copy_from_slice(&u32::MAX.to_be_bytes());
+        hide(&mut rgba, size, &data);
+        write_rgba(&path, &rgba, size);
+        assert!(in_pixels(&path).is_none());
+    }
+
+    /// What looking for the mark costs, against reading the text alone.
+    #[test]
+    #[ignore = "measures"]
+    fn measure_in_pixels() {
+        let dir = crate::test_dir::TempDir::new("in-pixels-speed");
+        for (size, a) in [((1024, 1536), 255), ((3840, 2160), 255)] {
+            let mut rgba = noisy(size.0, size.1, a);
+            let plain = dir.join("plain.png");
+            write_rgba(&plain, &rgba, size);
+            hide(&mut rgba, size, IN_PIXELS);
+            let marked = dir.join("marked.png");
+            write_rgba(&marked, &rgba, size);
+            let per = |f: &dyn Fn()| {
+                let t = std::time::Instant::now();
+                (0..40).for_each(|_| f());
+                t.elapsed().as_secs_f64() * 1000.0 / 40.0
+            };
+            eprintln!(
+                "{size:?}: text {:.3} ms, mark looked for {:.3} ms, all read {:.3} ms",
+                per(&|| drop(png_text(&plain, PngPart::BeforePixels))),
+                per(&|| drop(in_pixels(&plain))),
+                per(&|| drop(in_pixels(&marked)))
+            );
+        }
+    }
 
     #[test]
     fn automatic1111_parameters_split_into_prompt_negative_and_settings() {

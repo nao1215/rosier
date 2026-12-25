@@ -75,6 +75,7 @@ hayro-jpeg2000 = "0.6"
 # The prompt AI image generators write into a PNG (text chunks, a JSON
 # graph): both are already built for the image crate and gpui.
 png = "0.18"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 # Both inflate PNGs (see src/pngfast.rs): the first in one piece, the second,
 # which the png crate has already, as it is read.
 libdeflater = "1"
