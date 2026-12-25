@@ -196,7 +196,7 @@ jobs:
           # Docker Hub's alpine through Amazon ECR Public, the same digest:
           # pulling it from Docker Hub once failed on both arches with
           # "authentication required - incorrect username or password".
-          IMAGE: public.ecr.aws/docker/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+          IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
           APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
         run: |
           # The signing key goes to a file only the container reads, outside the
@@ -211,14 +211,17 @@ jobs:
             echo "::warning::APK_SIGNING_KEY is not set: the Alpine packages are not signed"
             sign=
           fi
-          # The registry turns some pulls away ("toomanyrequests").
+          # A registry turns some pulls away ("toomanyrequests", "Data limit
+          # exceeded"). Both have the same image, and the digest says so.
           for wait in 20 60 120 0; do
-            docker pull -q "${IMAGE}" && break
+            for from in public.ecr.aws/docker/library docker.io/library; do
+              docker pull -q "${from}/${IMAGE}" && break 2
+            done
             sleep "${wait}"
           done
           docker run --rm -e TAG -e ARCH -e "APK_SIGNING_KEY_FILE=${sign}" -v "${keydir}:/key:ro" \
             -e CARGO_PROFILE_RELEASE_LTO -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS \
-            -v "${PWD}:/src" -w /src "${IMAGE}" sh -euc '
+            -v "${PWD}:/src" -w /src "${from}/${IMAGE}" sh -euc '
             apk add -q rustup build-base cmake nasm pkgconf perl binutils git \
               libxkbcommon-dev wayland-dev vulkan-loader-dev fontconfig-dev freetype-dev \
               libx11-dev libxcb-dev alsa-lib-dev zstd-dev linux-headers
