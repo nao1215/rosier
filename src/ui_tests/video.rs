@@ -1421,3 +1421,41 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
     });
     assert!(h.read(|r| !r.lib.watch.contains_key(&id)), "no place recorded for the new file");
 }
+
+/// A frame step at the end of a video that loops has no frame to stop at, and
+/// mpv played on from the start, with its sound, also behind the lock.
+#[gpui::test]
+fn a_frame_step_at_the_end_does_not_play_on(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let clips = h._dir.0.join("Pictures/clips");
+    std::fs::create_dir_all(&clips).unwrap();
+    let clip = clips.canonicalize().unwrap().join("a.webm");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), &clip).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&clip)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    h.wait_for(|r| Some(r.panes[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
+    // As mpv is left by such a step.
+    h.update(|r, _| {
+        r.panes[0].paused = true;
+        r.panes[0].video.as_ref().unwrap().set_paused(false);
+    });
+    let paused = |r: &Rosier| r.panes[0].video.as_ref().unwrap().is_paused();
+    h.update(|r, cx| r.tick(cx));
+    assert!(!h.read(paused), "a step gets time to show its frame");
+    for _ in 0..6 {
+        h.update(|r, cx| r.tick(cx));
+    }
+    assert!(h.read(paused));
+    // And with the library open over it.
+    h.keys("escape");
+    h.update(|r, _| r.panes[0].video.as_ref().unwrap().set_paused(false));
+    for _ in 0..7 {
+        h.update(|r, cx| r.tick(cx));
+    }
+    assert!(h.read(|r| r.screen == Screen::Browse && paused(r)));
+}

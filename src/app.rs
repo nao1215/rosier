@@ -926,7 +926,13 @@ impl Rosier {
             .detach();
         }
         self.turn_tiles(cx);
-        if self.screen != Screen::Split && self.pip.is_none() {
+        let away = self.screen != Screen::Split && self.pip.is_none();
+        for p in self.panes.iter().filter(|p| p.paused || away) {
+            if let Some(v) = &p.video {
+                v.keep_paused();
+            }
+        }
+        if away {
             return;
         }
         let mut changed = false;

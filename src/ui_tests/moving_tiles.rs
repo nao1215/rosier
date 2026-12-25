@@ -5,7 +5,10 @@
 use super::*;
 use crate::prefs::TileMotion;
 use crate::render_images::DROPPED_IMAGES;
-use crate::turns::{PIXELS_UNKNOWN, Room, TURN};
+use crate::turns::{Room, TURN};
+
+/// The pixels a video is taken to have until it plays.
+const HD: u64 = 1920 * 1080;
 
 /// The clock's step (`Rosier::spawn_clock`).
 const TICK: Duration = Duration::from_millis(200);
@@ -292,7 +295,7 @@ const CLIPS: [(&str, &str); 3] = [("clip.webm", "c0.webm"), ("clip.webm", "c1.we
 /// known.
 #[gpui::test]
 fn small_videos_all_play_and_stop_under_a_dialog(cx: &mut TestAppContext) {
-    let Some(mut h) = videos_that_move(cx, "tiles-videos", &CLIPS, 2 * PIXELS_UNKNOWN) else { return };
+    let Some(mut h) = videos_that_move(cx, "tiles-videos", &CLIPS, 2 * HD) else { return };
     let all = |r: &Rosier| r.moving_tiles.plays.iter().filter(|p| p.frame.is_some()).count() == 3;
     ticks_until(&mut h, "all three play", all);
     let before = h.read(moving);
@@ -309,7 +312,7 @@ fn videos_found_too_large_take_turns(cx: &mut TestAppContext) {
     let Some(mut h) = videos_that_move(cx, "tiles-large", &CLIPS, 0) else { return };
     let mut seen = HashSet::new();
     // Room for all of them as long as their size is not known.
-    h.update(|r, _| r.moving_tiles.room.pixels = 3 * PIXELS_UNKNOWN);
+    h.update(|r, _| r.moving_tiles.room.pixels = 3 * HD);
     ticks_until(&mut h, "all three play", |r| moving(r).len() == 3);
     h.update(|r, _| r.moving_tiles.room.pixels = CLIP - 1);
     ticks_until(&mut h, "one is left", |r| moving(r).len() == 1);
@@ -398,7 +401,7 @@ fn sharpest(image: &gpui::RenderImage) -> u8 {
 /// no large picture for that.
 #[gpui::test]
 fn blurred_tiles_move_and_stay_blurred(cx: &mut TestAppContext) {
-    let Some(mut h) = videos_that_move(cx, "tiles-blurred", &CLIPS, 3 * PIXELS_UNKNOWN) else { return };
+    let Some(mut h) = videos_that_move(cx, "tiles-blurred", &CLIPS, 3 * HD) else { return };
     let src = h.read(|r| r.lib.sources[0].path.clone());
     let bars = || {
         let mut png = std::io::Cursor::new(Vec::new());

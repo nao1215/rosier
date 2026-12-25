@@ -7,8 +7,15 @@
 /// then waits itself, in ticks of the clock (`Rosier::tick`, five a second).
 pub const TURN: u32 = 30;
 
-/// The pixels a video is taken to have until it plays.
-pub const PIXELS_UNKNOWN: u64 = 1920 * 1080;
+/// The pixels a video of `bytes` and `seconds` is taken to have until it plays.
+///
+/// 1080p, or 4K when it holds more than 25 Mbit a second. A screen of 4K videos
+/// all taken for 1080p started four times as many as there is room for.
+pub fn pixels_until_known(bytes: u64, seconds: Option<f64>) -> u64 {
+    let large = seconds.is_some_and(|s| s > 0.0 && bytes as f64 * 8.0 / s > 25e6);
+    if large { 3840 * 2160 } else { 1920 * 1080 }
+}
+
 /// What a playing video holds in memory for each pixel of its frame.
 const BYTES_A_PIXEL: u64 = 24;
 /// The room a solid archive takes among the books. It is unpacked again when
@@ -144,6 +151,14 @@ mod tests {
             on.iter_mut().for_each(|m| m.ticks += 1);
         }
         starts
+    }
+
+    #[test]
+    fn a_video_of_many_bits_is_taken_for_4k() {
+        let minute = Some(60.0);
+        assert_eq!(pixels_until_known(75_000_000, minute), 1920 * 1080, "10 Mbit a second");
+        assert_eq!(pixels_until_known(375_000_000, minute), 3840 * 2160, "50 Mbit a second");
+        assert_eq!(pixels_until_known(375_000_000, None), 1920 * 1080);
     }
 
     #[test]

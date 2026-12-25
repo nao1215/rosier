@@ -552,3 +552,15 @@ fn the_lock_fits_in_every_language(cx: &mut TestAppContext) {
     }
     crate::i18n::set(0);
 }
+
+/// A password set in another window of rosier shows as set in the settings,
+/// which then ask for it before another takes its place.
+#[gpui::test]
+fn a_password_set_in_another_window_is_known(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    with_password(&mut h, "fox4321");
+    // As this window was before the other set it.
+    h.update(|r, _| r.password = None);
+    open_privacy(&mut h);
+    assert!(h.read(|r| r.password.is_some()));
+}

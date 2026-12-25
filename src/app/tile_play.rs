@@ -414,11 +414,13 @@ impl Rosier {
         let tiles = &self.moving_tiles;
         let (now, pointed) = (self.ticks, tiles.pointed);
         let of_kind = |i: usize| self.lib.entries.get(i).is_some_and(|e| e.kind == kind);
-        let (room, unknown) = match kind {
-            Kind::Book => (tiles.room.books, 1),
-            _ => (tiles.room.pixels, turns::PIXELS_UNKNOWN),
+        let room = if kind == Kind::Book { tiles.room.books } else { tiles.room.pixels };
+        let takes = |i: usize| {
+            tiles.takes.get(&i).copied().unwrap_or_else(|| match kind {
+                Kind::Book => 1,
+                _ => turns::pixels_until_known(self.lib.entries[i].size, self.lib.duration(i)),
+            })
         };
-        let takes = |i: usize| tiles.takes.get(&i).copied().unwrap_or(unknown);
         // Thumbnails still being made come first.
         let making = self.thumbs.pending > 0;
         let waiting: Vec<Waiting> = shown

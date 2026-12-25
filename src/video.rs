@@ -37,6 +37,8 @@ pub struct Video {
     /// The tracks as `new_tracks` last found them. It is -1 of them before the
     /// first time, so a file without any says so too.
     track_state: std::cell::Cell<crate::mpv::TrackState>,
+    /// For how many ticks it has played while its pane was paused.
+    stray_ticks: std::cell::Cell<u32>,
 }
 
 /// How a video plays in a tile, among up to a hundred others.
@@ -190,6 +192,7 @@ impl Video {
                 player: std::mem::ManuallyDrop::new(player),
                 shared,
                 track_state: std::cell::Cell::new((-1, [None; 4])),
+                stray_ticks: std::cell::Cell::new(0),
                 #[cfg(feature = "devtools")]
                 trace,
             },
@@ -228,6 +231,19 @@ impl Video {
     pub fn keep_playing(&self) {
         if self.player.get_flag("pause") == Some(true) {
             self.set_paused(false);
+        }
+    }
+
+    /// Pauses a video that plays on though its pane is paused.
+    ///
+    /// A frame step plays until its frame is shown. At the end of the video
+    /// there is none, and mpv goes on from the start when it loops. This is
+    /// called each tick, and gives a step a second to be done.
+    pub fn keep_paused(&self) {
+        let ticks = if self.player.get_flag("pause") == Some(true) { 0 } else { self.stray_ticks.get() + 1 };
+        self.stray_ticks.set(ticks);
+        if ticks > 5 {
+            self.set_paused(true);
         }
     }
 
