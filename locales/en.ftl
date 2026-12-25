@@ -273,12 +273,6 @@ settings-all-books = All books
 settings-rtl = Right to left
 settings-ltr = Left to right
 settings-first-view = Page view of a new book
-settings-thumbnails = Thumbnails
-settings-cache = Space used
-settings-counting = Counting…
-settings-delete = Delete
-settings-delete-ask = Delete all thumbnails?
-settings-delete-about = They are made again when shown
 settings-private-about = Keeps no history ({ $ctrl }+Shift+N)
 
 support-people = Developed by { $name } and contributors

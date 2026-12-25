@@ -1197,7 +1197,9 @@ impl Rosier {
             self.scope = Scope::All;
         }
         let dir = self.lib.sources.iter().find(|s| s.id == id).map(|s| s.path.clone());
-        let gone = move |this: &mut Self, ids: HashSet<i64>| {
+        let gone = move |this: &mut Self, files: Vec<crate::media::Entry>| {
+            let ids: HashSet<i64> = files.iter().map(|e| e.id).collect();
+            crate::thumb::forget_all(files);
             this.lib.source_removed(&ids);
             if let Some(dir) = &dir {
                 this.forget_recent_under(dir);

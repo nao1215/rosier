@@ -350,49 +350,6 @@ fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.settings.wheel_zooms, r.private, r.screen)), (true, false, Screen::Browse));
 }
 
-/// The thumbnails are counted, and deleted once the question is answered.
-/// Nothing else in the cache goes.
-#[gpui::test]
-fn deleting_the_thumbnails_leaves_the_rest_of_the_cache(cx: &mut TestAppContext) {
-    let mut h = Harness::open(cx, true);
-    // Not the cache the tests share.
-    let root = h._dir.0.join("cache");
-    let put = |path: &str, bytes: usize| {
-        let path = root.join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, vec![0; bytes]).unwrap();
-    };
-    for (path, bytes) in [
-        ("square-320-v2/ab/a.jpg", 1000),
-        ("square-768-v2/ab/a.jpg", 2000),
-        ("whole-512/cd/b.jpg", 3000),
-        ("pages/page.png", 500),
-        ("square-320-mine/a.jpg", 500),
-        ("notes.txt", 500),
-    ] {
-        put(path, bytes);
-    }
-    h.keys("ctrl-,");
-    h.update(|r, _| r.settings_window.as_mut().unwrap().thumbnails.root = root.clone());
-    click(&mut h, "settings-Library");
-    let bytes = |r: &Rosier| r.settings_window.as_ref()?.thumbnails.bytes;
-    assert_eq!(h.wait_for(bytes), Some(6000));
-    let there = |path: &str| root.join(path).exists();
-    // Asked first, and Esc or Cancel leaves them.
-    click(&mut h, "settings-delete");
-    h.keys("escape");
-    assert_eq!(page(&mut h), Some(Page::Library));
-    click(&mut h, "settings-delete");
-    click(&mut h, "settings-delete-cancel");
-    assert!(there("square-320-v2/ab/a.jpg") && drawn_bounds("settings-delete-confirm").is_none());
-    click(&mut h, "settings-delete");
-    click(&mut h, "settings-delete-confirm");
-    assert_eq!(h.wait_for(bytes), Some(0));
-    assert!(!there("square-320-v2") && !there("square-768-v2") && !there("whole-512"));
-    assert!(there("pages/page.png") && there("square-320-mine/a.jpg") && there("notes.txt"));
-    assert!(drawn_bounds("settings-delete").is_none(), "nothing left to delete");
-}
-
 /// The page opens what was clicked and nothing before. The Store's row is only
 /// there when rosier came from the Store.
 #[gpui::test]
@@ -511,7 +468,7 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
                 &["settings-language", "settings-scheme-2", "settings-start-1", "settings-ctrl-wheel-1"][..],
             ),
             (Page::Books, &["settings-direction-1", "settings-first-view-2", "settings-crop", "settings-split"]),
-            (Page::Library, &["settings-hover-books", "settings-row-cache"]),
+            (Page::Library, &["settings-hover-videos", "settings-hover-books"]),
             (Page::Privacy, &["settings-private"]),
             (Page::Support, &["support-sponsor", "support-star"]),
             (Page::About, &["about-source", "about-licenses"]),

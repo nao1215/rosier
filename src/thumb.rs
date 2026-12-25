@@ -45,47 +45,19 @@ pub fn px(side: u32) -> u32 {
     side & !WHOLE
 }
 
-/// The sizes thumbnails are kept in on the disk, each as a square and whole.
-const SIDES: [u32; 3] = [SQUARE_PX, 512, 768];
-
 fn cache_dir(side: u32) -> PathBuf {
-    cache_dir_in(&cache_root(), side)
-}
-
-fn cache_dir_in(root: &Path, side: u32) -> PathBuf {
     if side & WHOLE != 0 {
-        return root.join(format!("whole-{}", px(side)));
+        return cache_root().join(format!("whole-{}", px(side)));
     }
     // "-v2": thumbnails since EXIF orientation is applied. Older ones may
     // be sideways, so they are not reused (see `remove_old_cache`).
-    root.join(format!("square-{side}-v2"))
-}
-
-/// The folders under `root`, rosier's cache, that hold thumbnails and nothing
-/// else.
-fn cache_dirs(root: &Path) -> impl Iterator<Item = PathBuf> {
-    SIDES.into_iter().flat_map(move |side| [side, side | WHOLE].map(|side| cache_dir_in(root, side)))
-}
-
-/// The bytes the thumbnails kept under `root` take. It looks at every file, so
-/// not on the UI thread.
-pub fn cache_bytes(root: &Path) -> u64 {
-    // A folder that cannot be read counts for nothing.
-    cache_dirs(root).filter_map(|dir| crate::dirs::usage(&dir).ok()).map(|(_, bytes)| bytes).sum()
-}
-
-/// Deletes every thumbnail kept under `root`. They are made again when their
-/// files are shown.
-pub fn clear_cache(root: &Path) {
-    for dir in cache_dirs(root) {
-        let _ = fs::remove_dir_all(dir);
-    }
+    cache_root().join(format!("square-{side}-v2"))
 }
 
 /// Deletes thumbnail folders from before EXIF orientation was applied.
 pub fn remove_old_cache() {
     let Some(root) = cache_dir(SQUARE_PX).parent().map(Path::to_path_buf) else { return };
-    for side in SIDES {
+    for side in [SQUARE_PX, 512, 768] {
         let _ = fs::remove_dir_all(root.join(format!("square-{side}")));
     }
 }
@@ -969,11 +941,19 @@ fn made_small(b: Bgra) -> Result<Bgra> {
 /// Deletes the cached thumbnails of `e` (the file as it was), of every
 /// size.
 pub fn forget(e: &Entry) {
-    for side in SIDES {
+    for side in [SQUARE_PX, 512, 768] {
         for q in 0..4 {
             let _ = fs::remove_file(cache_path_turned(e, side, q));
             let _ = fs::remove_file(cache_path_turned(e, side | WHOLE, q));
         }
+    }
+}
+
+/// [`forget`] for files that left the library, on a thread of its own. No one
+/// waits for it.
+pub fn forget_all(files: Vec<Entry>) {
+    if !files.is_empty() {
+        std::thread::spawn(move || files.iter().for_each(forget));
     }
 }
 

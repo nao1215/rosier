@@ -270,12 +270,6 @@ settings-all-books = 所有图书
 settings-rtl = 从右到左
 settings-ltr = 从左到右
 settings-first-view = 首次打开的图书的显示方式
-settings-thumbnails = 缩略图
-settings-cache = 占用空间
-settings-counting = 正在统计…
-settings-delete = 删除
-settings-delete-ask = 删除所有缩略图？
-settings-delete-about = 下次显示时会重新生成
 settings-private-about = 不保留记录（{ $ctrl }+Shift+N）
 
 support-people = 由 { $name } 和贡献者开发

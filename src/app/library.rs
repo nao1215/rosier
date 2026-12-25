@@ -317,11 +317,7 @@ impl Rosier {
                         let edited: std::collections::HashSet<i64> = total.changed_ids.iter().copied().collect();
                         entries.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
                     }
-                    // Those of the files gone. No one waits for them.
-                    let gone = std::mem::take(&mut total.gone);
-                    if !gone.is_empty() {
-                        std::thread::spawn(move || gone.iter().for_each(crate::thumb::forget));
-                    }
+                    crate::thumb::forget_all(std::mem::take(&mut total.gone));
                     Ok::<_, anyhow::Error>((total, index.map(|i| (i, stamp)), issues, failed))
                 })
                 .await;
