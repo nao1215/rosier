@@ -18,7 +18,8 @@ pub struct Room {
 }
 
 impl Room {
-    /// The room on a machine with `cores` threads.
+    /// The room on a machine with `cores` threads. A careful guess until it is
+    /// measured.
     pub fn on(cores: usize) -> Room {
         let tiles = (cores / 4).clamp(1, 4);
         Room { tiles, books: tiles.min(2) }

@@ -408,9 +408,9 @@ impl Rosier {
     fn start_play(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(entry) = self.play_of(id).map(|p| p.entry) else { return };
         if self.lib.entries[entry].kind == Kind::Book {
-            self.start_tile_flip(id, cx)
+            self.start_tile_flip(id, cx);
         } else {
-            self.start_tile_play(id, cx)
+            self.start_tile_play(id, cx);
         }
     }
 
