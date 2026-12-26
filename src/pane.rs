@@ -683,6 +683,12 @@ impl Pane {
         self.glass_src = None;
         self.full_res = None;
         self.full_res_loading = None;
+        // What is still under way ends without saying so to this pane.
+        (self.detail_busy, self.detail_again) = (false, false);
+        (self.sphere_busy, self.sphere_again) = (false, false);
+        self.preview_busy = false;
+        #[cfg(feature = "devtools")]
+        crate::optrace::reset(self);
         self.info = None;
         self.error = None;
         self.note = None;
