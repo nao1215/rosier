@@ -464,12 +464,14 @@ impl Marked {
     }
 }
 
-/// Those with stars, favorites, hidden files, turns and bookmarks.
+/// Those with stars, favorites, hidden files, turns, bookmarks and margins
+/// cropped.
 pub fn marked(conn: &Connection) -> Result<Marked> {
     let mut ids = hidden_items(conn)?;
     ids.extend(favorites(conn)?);
     ids.extend(ratings(conn)?.into_keys());
-    Ok(Marked { ids, paths: turns(conn)?.into_keys().chain(bookmarks(conn)?.into_keys()).collect() })
+    let paths = turns(conn)?.into_keys().chain(bookmarks(conn)?.into_keys()).chain(crops(conn)?.into_keys()).collect();
+    Ok(Marked { ids, paths })
 }
 
 /// Sums over the files in the index. They differ once a file was added,

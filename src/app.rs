@@ -267,8 +267,15 @@ pub struct Rosier {
     pub(crate) narrowed: Option<crate::library::Narrowed>,
     /// How many files' shapes are still to be read for it.
     pub(crate) reading_sizes: Option<usize>,
-    /// When the files were listed as shapes came in.
-    sizes_listed: Option<std::time::Instant>,
+    /// The kind of file they are read of, and what stops the reading.
+    size_reader: Option<(KindFilter, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
+    /// Files whose shape could not be read, as they were then.
+    size_failed: HashMap<i64, crate::media::Version>,
+    /// The counts in `narrowed` are from before a file was marked.
+    pub(crate) narrowed_stale: bool,
+    /// When the files were last listed as shapes came in, and how long to wait
+    /// with the next time.
+    sizes_listed: Option<(std::time::Instant, std::time::Duration)>,
     /// The menu of the filter buttons that is open.
     pub(crate) filter_menu: Option<crate::ui_filter::Filter>,
     /// The pointer is on the filter buttons.
@@ -693,6 +700,9 @@ impl Rosier {
             narrowed: None,
             reading_sizes: None,
             sizes_listed: None,
+            size_reader: None,
+            size_failed: HashMap::new(),
+            narrowed_stale: false,
             filter_menu: None,
             over_filters: false,
             sort: SortBy::Name,

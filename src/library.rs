@@ -63,12 +63,15 @@ pub enum Orientation {
     All,
     Tall,
     Wide,
-    /// No side longer than the other by more than `SQUARE_WITHIN`.
+    /// See `is_square`.
     Square,
 }
 
-/// How much longer one side of a square picture may be than the other.
-const SQUARE_WITHIN: f32 = 1.05;
+/// Whether a picture of these sides is square, one no more than 5% longer than
+/// the other.
+fn is_square((w, h): (u32, u32)) -> bool {
+    u64::from(w.max(h)) * 20 <= u64::from(w.min(h)) * 21
+}
 
 /// How many files each list and folder of the sidebar holds of one kind and
 /// orientation, counted as the list is made. `Counts` has them of all.
@@ -685,6 +688,7 @@ impl Library {
         self.touched.retain(|id| !ids.contains(id));
         self.noted.retain(|id| !ids.contains(id));
         self.prompts.retain(|id, _| !ids.contains(id));
+        self.shapes.retain(|id, _| !ids.contains(id));
     }
 
     /// Takes everything a database read gave.
@@ -751,12 +755,18 @@ impl Library {
         self.hidden = s.hidden;
         // The read has no prompts. Those here stay with the files they were
         // read from, as an id may be another file's now.
-        let mut prompts = std::mem::take(&mut self.prompts);
-        prompts.retain(|id, _| {
+        let same_file = |id: &i64| {
             let old = self.id_index.get(id).and_then(|&i| self.entries.get(i));
             let new = s.index.id_index.get(id).and_then(|&i| s.index.entries.get(i));
             old.zip(new).is_some_and(|(old, new)| old.path == new.path && old.same_version(new))
-        });
+        };
+        // Shapes learned from thumbnails are kept only here: a reload keeps
+        // them over a header that did not say.
+        let known = |wh: &(u32, u32)| wh.0 > 0 && wh.1 > 0;
+        let learned: Vec<_> =
+            self.shapes.iter().filter(|(id, wh)| known(wh) && same_file(id)).map(|(id, wh)| (*id, *wh)).collect();
+        let mut prompts = std::mem::take(&mut self.prompts);
+        prompts.retain(|id, _| same_file(id));
         self.prompts = prompts;
         self.replace(s.sources, s.index, s.favorites, s.excluded);
         self.watch = s.watch;
@@ -764,10 +774,8 @@ impl Library {
         self.loops = s.loops;
         self.ratings = s.ratings;
         self.taken = s.taken;
-        // Shapes learned from thumbnails are kept only here: a reload keeps
-        // them over a header that did not say.
-        let learned = std::mem::replace(&mut self.shapes, s.shapes);
-        for (id, wh) in learned.into_iter().filter(|(_, wh)| wh.0 > 0 && wh.1 > 0) {
+        self.shapes = s.shapes;
+        for (id, wh) in learned {
             self.shapes
                 .entry(id)
                 .and_modify(|v| {
@@ -1071,15 +1079,17 @@ impl Library {
 
     /// The shape of entry `i`. None while it is not known.
     fn orientation(&self, i: usize) -> Option<Orientation> {
-        self.shapes.get(&self.entries.get(i)?.id).filter(|wh| wh.0 > 0 && wh.1 > 0)?;
-        let shape = self.shape(i);
-        Some(if shape * SQUARE_WITHIN < 1.0 {
-            Orientation::Tall
-        } else if shape > SQUARE_WITHIN {
-            Orientation::Wide
-        } else {
-            Orientation::Square
+        let wh = *self.shapes.get(&self.entries.get(i)?.id).filter(|wh| wh.0 > 0 && wh.1 > 0)?;
+        Some(match self.shape(i) {
+            _ if is_square(wh) => Orientation::Square,
+            shape if shape < 1.0 => Orientation::Tall,
+            _ => Orientation::Wide,
         })
+    }
+
+    /// Whether entry `i` is the library's and of `orientation`.
+    fn listed_as(&self, i: usize, orientation: Orientation) -> bool {
+        kept(self.entries[i].id) && self.orientation(i) == Some(orientation)
     }
 
     fn is_kind(&self, i: usize, kind: KindFilter) -> bool {
@@ -1097,14 +1107,14 @@ impl Library {
         if orientation == Orientation::All {
             return None;
         }
-        let fits = |i: usize| self.is_kind(i, kind) && self.orientation(i) == Some(orientation);
+        let fits = |i: usize| self.is_kind(i, kind) && self.listed_as(i, orientation);
         let count = |v: &mut dyn Iterator<Item = usize>| v.filter(|&i| fits(i)).count();
         let mut out = Narrowed { sources: vec![0; self.sources.len()], ..Default::default() };
         for (dir, files) in &self.dirs {
             let Some((si, source)) = self.sources.iter().enumerate().find(|(_, s)| dir.starts_with(&s.path)) else {
                 continue;
             };
-            let n = count(&mut files.iter().copied().filter(|&i| self.listed(i)));
+            let n = count(&mut files.iter().copied().filter(|&i| !self.is_hidden(i)));
             if n == 0 {
                 continue;
             }
@@ -1116,7 +1126,7 @@ impl Library {
         out.all = out.sources.iter().sum();
         let e = &self.entries;
         let unfinished =
-            |&i: &usize| e[i].kind != Kind::Image && !self.is_finished(i) && kept(e[i].id) && self.listed(i);
+            |&i: &usize| e[i].kind != Kind::Image && !self.is_finished(i) && kept(e[i].id) && !self.is_hidden(i);
         out.lists = ListCounts {
             favorites: count(&mut self.favorite_iter()),
             unfinished: count(&mut (0..e.len()).filter(unfinished)),
@@ -1127,11 +1137,15 @@ impl Library {
         Some(out)
     }
 
-    /// The files whose shape no header told, and videos and books, which have
-    /// none that is read as they are indexed.
-    pub fn without_size(&self) -> Vec<Entry> {
-        let known = |e: &&Entry| self.shapes.get(&e.id).is_some_and(|wh| wh.0 > 0 && wh.1 > 0);
-        self.entries.iter().filter(|e| !known(e)).cloned().collect()
+    /// The files of the library of `kind` whose shape is not known. A picture
+    /// whose header is still to be read is not among them.
+    pub fn without_size(&self, kind: KindFilter) -> Vec<Entry> {
+        let unknown = |e: &Entry| match self.shapes.get(&e.id) {
+            Some(wh) => wh.0 == 0 || wh.1 == 0,
+            None => e.kind != Kind::Image,
+        };
+        let wanted = |&(i, e): &(usize, &Entry)| kept(e.id) && self.is_kind(i, kind) && unknown(e);
+        self.entries.iter().enumerate().filter(wanted).map(|(_, e)| e.clone()).collect()
     }
 
     /// How many files each list of the sidebar holds under the kind filter
@@ -1564,7 +1578,7 @@ impl Library {
         };
         shown.retain(|&i| self.is_kind(i, kind));
         if orientation != Orientation::All {
-            shown.retain(|&i| self.orientation(i) == Some(orientation));
+            shown.retain(|&i| self.listed_as(i, orientation));
         }
         // Before the sort, which then has only what matches to put in order.
         self.search(&mut shown, query);
