@@ -58,27 +58,21 @@ impl<V> ByPath<V> {
 
     /// Takes what the database had when it was `read`. Of the paths `outside`
     /// every library folder it knows nothing, and what is here stays. So does
-    /// what was changed here since. `another` read under way may be from before
-    /// those changes too.
-    pub fn take_read(&mut self, read: HashMap<PathBuf, V>, outside: impl Fn(&Path) -> bool, another: bool) {
+    /// what was changed here since. That stays noted until the next read begins:
+    /// another one under way may be from before it, and it may not be saved yet.
+    pub fn take_read(&mut self, read: HashMap<PathBuf, V>, outside: impl Fn(&Path) -> bool) {
         self.kept.retain(|p, _| self.changed.contains(p) || outside(p));
         for (p, v) in read {
             if !self.changed.contains(&p) {
                 self.kept.entry(p).or_insert(v);
             }
         }
-        if !another {
-            self.changed.clear();
-        }
     }
 
     /// Takes what the database had, and leaves what it says nothing of.
-    pub fn add_read(&mut self, read: HashMap<PathBuf, V>, another: bool) {
+    pub fn add_read(&mut self, read: HashMap<PathBuf, V>) {
         let read = read.into_iter().filter(|(p, _)| !self.changed.contains(p));
         self.kept.extend(read);
-        if !another {
-            self.changed.clear();
-        }
     }
 }
 
@@ -112,11 +106,13 @@ mod tests {
         m.set(&p("/a/set"), Some(7));
         m.set(&p("/a/off"), None);
         let outside = |p: &Path| !p.starts_with("/a");
-        for another in [true, false] {
-            m.take_read(before.clone(), outside, another);
+        for _ in 0..2 {
+            m.take_read(before.clone(), outside);
             assert_eq!(*m, read(&[("/a/set", 7), ("/out/seen", 1)]));
         }
-        m.take_read(read(&[("/a/set", 3)]), outside, false);
+        // They may not be saved yet, and the next read waits for that.
+        assert!(m.read_began());
+        m.take_read(read(&[("/a/set", 3)]), outside);
         assert_eq!(*m, read(&[("/a/set", 3), ("/out/seen", 1)]));
     }
 
@@ -127,7 +123,7 @@ mod tests {
         let mut m = ByPath::default();
         m.set(&p("/a/x"), Some(1));
         assert!(m.read_began());
-        m.take_read(read(&[("/a/x", 2)]), |_| false, false);
+        m.take_read(read(&[("/a/x", 2)]), |_| false);
         assert_eq!(*m, read(&[("/a/x", 2)]));
         assert!(!m.read_began());
     }
