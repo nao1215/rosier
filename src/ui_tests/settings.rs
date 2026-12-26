@@ -25,6 +25,14 @@ fn open_page(h: &mut Harness, to: Page) {
     assert_eq!(page(h), Some(to));
 }
 
+/// Scrolls the page to its end.
+fn scroll_down(h: &mut Harness) {
+    let position = drawn_bounds("settings-window").unwrap().center() + point(px(60.0), px(0.0));
+    let delta = gpui::ScrollDelta::Pixels(point(px(0.0), px(-2000.0)));
+    h.cx.simulate_event(gpui::ScrollEvent { position, delta, ..Default::default() });
+    h.settle();
+}
+
 fn session_text(h: &mut Harness) -> String {
     h.update(|r, _| r.save_session());
     let file = h.read(|r| crate::session::file(&r.db_path));
@@ -448,6 +456,7 @@ fn books_open_as_set_unless_something_else_decides(cx: &mut TestAppContext) {
 fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_page(&mut h, Page::Privacy);
+    scroll_down(&mut h);
     click(&mut h, "settings-private");
     assert!(h.read(|r| r.private && !r.thumbs.keep));
     click(&mut h, "settings-Viewer");
@@ -724,4 +733,59 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.settings.search_prompts, r.scheme_choice)), (true, None));
     assert_eq!(h.read(|r| crate::prefs::Settings { search_prompts: false, ..r.settings }), usual);
     assert!(h.read(|r| r.password.is_some()));
+}
+
+/// File names off the screen are off it everywhere but in the info panel, and
+/// folders have numbers. Both last, and Reset brings the names back.
+#[gpui::test]
+fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let trip = root.join("trip");
+    let words = |h: &mut Harness| h.read(|r| (r.status_meta().join(" "), r.folder_title(&trip)));
+    h.keys("home right");
+    let before = words(&mut h);
+    assert!(before.0.contains(".jpg") || before.0.contains(".png"), "{before:?}");
+    assert!(before.1.ends_with("trip"));
+    open_page(&mut h, Page::Privacy);
+    h.update(|r, cx| {
+        r.settings.hide_file_names = true;
+        r.settings.hide_folder_names = true;
+        cx.notify();
+    });
+    h.keys("escape");
+    let after = words(&mut h);
+    assert!(!after.0.contains(".jpg") && !after.0.contains(".png"), "{after:?}");
+    // The library folder is 1, and those in it follow in the sidebar's order.
+    let folders = h.read(|r| r.lib.side_folders[0].iter().map(|f| f.path.clone()).collect::<Vec<_>>());
+    for (k, dir) in std::iter::once(&root).chain(&folders).enumerate() {
+        let n = crate::i18n::tf("names.folder", &[("n", (k + 1).to_string())]);
+        assert_eq!(h.read(|r| r.folder_title(dir)), n);
+        assert_eq!(h.read(|r| r.row_alias(0, k.checked_sub(1))), Some(n));
+    }
+    open_named(&mut h, "img_2.jpg");
+    let title = h.read(|r| r.title()).unwrap();
+    assert_eq!(title, (h.read(|r| r.counter(0)), None), "the place alone");
+    let text = session_text(&mut h);
+    assert!(text.contains("hide-file-names 1") && text.contains("hide-folder-names 1"));
+    open_page(&mut h, Page::Privacy);
+    click(&mut h, "settings-reset");
+    assert!(h.read(|r| !r.settings.hide_file_names && !r.settings.hide_folder_names));
+    assert_eq!(h.read(|r| r.title()).unwrap().0, "img_2.jpg");
+}
+
+/// The cards of the page set each.
+#[gpui::test]
+fn names_are_hidden_with_the_cards(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_page(&mut h, Page::Privacy);
+    let now = |h: &mut Harness| h.read(|r| (r.settings.hide_file_names, r.settings.hide_folder_names));
+    assert_eq!(now(&mut h), (false, false));
+    click(&mut h, "settings-file-names-1");
+    assert_eq!(now(&mut h), (true, false));
+    scroll_down(&mut h);
+    click(&mut h, "settings-folder-names-1");
+    assert_eq!(now(&mut h), (true, true));
+    click(&mut h, "settings-folder-names-0");
+    assert_eq!(now(&mut h), (true, false));
 }

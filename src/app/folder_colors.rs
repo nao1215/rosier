@@ -204,7 +204,9 @@ impl Rosier {
         self.colors_saving = self.colors_saving.saturating_sub(1);
         if let Err(e) = saved {
             log::warn!("could not save the colors of {}: {e:#}", dir.display());
-            let name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned();
+            let name = self.folder_alias(&dir);
+            let name =
+                name.unwrap_or_else(|| dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned());
             self.save_failed(i18n::tf("status.colors_error", &[("name", name)]), cx);
         }
         self.reread_folder_colors(vec![dir], cx);

@@ -472,7 +472,7 @@ impl Rosier {
                     }
                 })
                 .rounded(px(theme::R_MENU))
-                .border_2()
+                .border(px(1.5))
                 .border_color(if on { theme::text_dim() } else { theme::line() })
                 .bg(if on { theme::raised_hover() } else { theme::raised() })
                 .text_size(px(13.0))

@@ -121,10 +121,10 @@ fn the_star_clicked_again_takes_the_rating_away(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].current()), Some(i), "nothing else was pressed");
 }
 
-/// The copy buttons take the whole of a prompt, of which the panel shows a
-/// few lines.
+/// A click on a prompt copies the whole of it, of which the panel shows a few
+/// lines.
 #[gpui::test]
-fn the_copy_buttons_take_the_whole_prompt(cx: &mut TestAppContext) {
+fn a_click_copies_the_whole_prompt(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/ai");
     std::fs::create_dir_all(&dir).unwrap();
@@ -147,8 +147,8 @@ fn the_copy_buttons_take_the_whole_prompt(cx: &mut TestAppContext) {
         h.wait_for(|r| r.panes[0].info.as_ref().filter(|(at, info)| *at == i && info.generation.is_some()).map(drop));
     assert!(read.is_some());
     h.settle();
-    for (button, want) in [("info.prompt-copy-0", &prompt), ("info.negative-copy-0", &negative)] {
-        click(&mut h, button);
+    for (line, want) in [("info.prompt-0", &prompt), ("info.negative-0", &negative)] {
+        click(&mut h, line);
         assert_eq!(h.cx.read_from_clipboard().and_then(|c| c.text()).as_ref(), Some(want));
     }
     assert_eq!(h.read(|r| r.panes[0].current()), Some(i));

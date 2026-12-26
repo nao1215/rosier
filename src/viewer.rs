@@ -45,7 +45,7 @@ pub(crate) fn cannot_open(path: &Path) -> PaneError {
 }
 
 /// How long a step by hand shows where it landed.
-const NOTE_TIME: std::time::Duration = std::time::Duration::from_millis(1500);
+pub(crate) const NOTE_TIME: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// Long side to decode a picture at for pane `p`, which is that of the pane in
 /// pixels.
@@ -1181,15 +1181,20 @@ impl Rosier {
     }
 
     /// What the title bar says in the viewer, which is the name of the file in
-    /// the chosen pane, and its place when there is more than one.
+    /// the chosen pane, and its place when there is more than one. With file names
+    /// hidden it is the place alone.
     pub(crate) fn title(&self) -> Option<(String, Option<String>)> {
         if self.screen != Screen::Split {
             return None;
         }
         let p = self.panes.get(self.focused)?;
-        let name = self.lib.path(p.current()?)?.file_name()?.to_string_lossy().into_owned();
+        let path = self.lib.path(p.current()?)?;
         let n = p.book.as_ref().map_or(p.items.len(), |(_, pages)| pages.len());
-        Some((name, (n > 1).then(|| self.counter(self.focused))))
+        let place = (n > 1).then(|| self.counter(self.focused));
+        match self.file_name_of(path) {
+            Some(name) => Some((name, place)),
+            None => Some((place?, None)),
+        }
     }
 
     fn step_pane(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {

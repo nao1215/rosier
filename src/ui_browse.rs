@@ -34,6 +34,18 @@ fn color_dots(colors: &[Color]) -> Div {
     div().flex_none().flex().flex_row().children(dots)
 }
 
+/// The name of a folder in its row. With an `alias`, that is in its place, and
+/// the name shows while the pointer is on the row (`group`).
+fn named(group: Option<&'static str>, name: String, alias: Option<String>) -> Div {
+    let place = div().min_w_0();
+    let (Some(alias), Some(group)) = (alias, group) else { return place.truncate().child(name) };
+    place
+        .flex_grow_1()
+        .relative()
+        .child(div().truncate().group_hover(group, |s| s.opacity(0.0)).child(alias))
+        .child(div().absolute().inset_0().truncate().opacity(0.0).group_hover(group, |s| s.opacity(1.0)).child(name))
+}
+
 impl Rosier {
     /// The library's ambient backdrop, which is the stage and on it the
     /// selection blurred to a wash of its colors under a scrim.
@@ -469,7 +481,7 @@ impl Rosier {
         // action in the same right-hand spot, so counts stay in one column.
         let item = |id: SharedString,
                     ic: Icon,
-                    label: String,
+                    (label, alias): (String, Option<String>),
                     colors: &[Color],
                     count: usize,
                     active: bool,
@@ -520,15 +532,12 @@ impl Rosier {
                         // the row, so the buttons at its end keep their own
                         // tooltips.
                         .child(match path {
-                            Some(path) => div()
+                            Some(path) => named(group, label, alias)
                                 .id("name")
-                                .min_w_0()
-                                .truncate()
                                 // Not while the folder menu is open: the pointer
                                 // is still on the name, and the tooltip would
                                 // show over the menu.
                                 .when(!folder_menu_open, |name| name.tooltip(crate::ui::tip(path)))
-                                .child(label)
                                 .into_any_element(),
                             None => div().min_w_0().truncate().child(label).into_any_element(),
                         })
@@ -604,7 +613,7 @@ impl Rosier {
                 cursor_row = Some(rows.len());
             }
             rows.push(
-                item(id.into(), ic, t(label).into(), &[], n, on, 0.0, None, None)
+                item(id.into(), ic, (t(label).into(), None), &[], n, on, 0.0, None, None)
                     .when(cursor, |d| d.border_color(theme::accent()))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)))
                     .into_any_element(),
@@ -623,7 +632,7 @@ impl Rosier {
                 item(
                     format!("side-src-{si}").into(),
                     Icon::Folder,
-                    grid::source_name(src),
+                    (grid::source_name(src), self.row_alias(si, None)),
                     self.lib.colors_of(&src.path),
                     self.lib.source_counts.get(si).map_or(0, |c| c.of(self.kind)),
                     active,
@@ -701,7 +710,7 @@ impl Rosier {
                     item(
                         format!("side-f-{si}-{fi}").into(),
                         Icon::Folder,
-                        f.name.clone(),
+                        (f.name.clone(), self.row_alias(si, Some(fi))),
                         self.lib.colors_of(&f.path),
                         f.count.of(self.kind),
                         active,
@@ -785,7 +794,7 @@ impl Rosier {
                         .text_xs()
                         .text_color(theme::text_faint())
                         .child(icon(Icon::Folder, 14.0, theme::text_faint()))
-                        .child(div().flex_grow_1().truncate().line_through().child(name))
+                        .child(named(Some("side-hidden"), name, self.folder_alias(x)).flex_grow_1().line_through())
                         .child(
                             crate::ui::identified(("side-show", k))
                                 .flex_none()
@@ -889,7 +898,8 @@ impl Rosier {
             Scope::Continue => vec![(t("side.continue").into(), None)],
             Scope::Hidden => vec![(t("side.hidden_files").into(), None)],
             Scope::Folder(p) => {
-                grid::folder_crumbs(p, &self.lib.sources).into_iter().map(|(name, path)| (name, Some(path))).collect()
+                let crumbs = grid::folder_crumbs(p, &self.lib.sources).into_iter();
+                crumbs.map(|(name, path)| (self.folder_alias(&path).unwrap_or(name), Some(path))).collect()
             }
         };
         let last = crumbs.len().saturating_sub(1);
@@ -1198,8 +1208,8 @@ impl Rosier {
         // The selected file, so the keys need no pointer to say what is
         // selected (the tile shows its name only on hover).
         if let Some(e) = self.selected.filter(|i| self.shown.contains(i)).and_then(|i| self.lib.entries.get(i)) {
-            let name = e.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
-            meta.push(format!("{name} ({})", human_size(e.size)));
+            let size = human_size(e.size);
+            meta.push(self.file_name(e).map_or_else(|| size.clone(), |name| format!("{name} ({size})")));
         }
         // Folders being read: added ones show up as they are found.
         if self.indexing && self.loaded {
@@ -1294,7 +1304,7 @@ impl Rosier {
             }
             None => div().into_any_element(),
         };
-        let name = entry.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+        let name = self.file_name(entry);
         let info = div()
             .absolute()
             .bottom_0()
@@ -1302,6 +1312,8 @@ impl Rosier {
             .w_full()
             .px_2()
             .py_2()
+            // As dark behind the size alone as behind both lines.
+            .when(name.is_none(), |d| d.pt(px(24.0)))
             .bg(gpui::linear_gradient(
                 0.0,
                 gpui::linear_color_stop(gpui::rgba(0x000000d0), 0.0),
@@ -1311,7 +1323,7 @@ impl Rosier {
             .text_color(gpui::white())
             .opacity(0.0)
             .group_hover("tile", |s| s.opacity(1.0))
-            .child(div().truncate().child(name))
+            .children(name.map(|name| div().truncate().child(name)))
             .child(div().text_color(gpui::rgba(0xffffffb0)).child(human_size(entry.size)));
         // Videos show their length and books their page count once known;
         // how far a video was watched runs along the bottom edge.

@@ -86,6 +86,10 @@ pub struct Settings {
     pub blur_thumbs: bool,
     /// How much, from 0 to 100.
     pub blur_strength: u8,
+    /// File names show only in the info panel.
+    pub hide_file_names: bool,
+    /// Folders have a number for a name.
+    pub hide_folder_names: bool,
     /// Which of rosier's pictures the lock screen shows.
     pub background: Background,
     /// It shows the user's own picture instead.
@@ -118,6 +122,8 @@ impl Default for Settings {
             search_prompts: false,
             blur_thumbs: false,
             blur_strength: 50,
+            hide_file_names: false,
+            hide_folder_names: false,
             background: Background::Paper,
             own_background: false,
             magnifier: 50,

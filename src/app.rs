@@ -19,6 +19,7 @@ pub(crate) mod hide;
 mod library;
 mod marks;
 mod menus;
+mod names;
 mod page_thumbs;
 mod presses;
 mod readers;
@@ -588,6 +589,8 @@ pub struct Rosier {
     pub(crate) probing: bool,
     /// Videos whose length could not be read, not tried again this run.
     pub(crate) probe_failed: HashSet<i64>,
+    /// The line of the info panel copied last, and when, while it says so.
+    pub(crate) copied: Option<(String, std::time::Instant)>,
     /// Pictures that could not be opened for the date they were taken or their
     /// size, as with their drive out. They are tried again once the library
     /// changes.
@@ -821,6 +824,7 @@ impl Rosier {
             top_more: false,
             probing: false,
             probe_failed: HashSet::new(),
+            copied: None,
             unread: HashSet::new(),
             search,
             query: crate::query::Query::default(),
