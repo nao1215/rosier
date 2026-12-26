@@ -306,6 +306,8 @@ pub struct Pane {
     pub tones: Option<Tones>,
     /// Book views decoded ahead, at most two.
     pub book_ready: Vec<(BookKey, Ready)>,
+    /// The sharp pictures made for those above and the one on screen.
+    pub crisps: Vec<crate::viewer::crisp::Crisp>,
     /// How far the top page has scrolled above the pane in vertical scroll (see
     /// `strip`).
     ///
@@ -440,6 +442,9 @@ impl Pane {
         for ready in self.ready.drain(..).chain(self.book_ready.drain(..).map(|(_, r)| r)) {
             add(ready.image);
         }
+        for image in self.crisps.drain(..).filter_map(|c| c.image) {
+            add(image);
+        }
         images
     }
 
@@ -540,6 +545,7 @@ impl Pane {
             opened_private: false,
             place: 0,
             book_ready: Vec::new(),
+            crisps: Vec::new(),
             scroll: 0.0,
             strip: Vec::new(),
             strip_loading: Vec::new(),

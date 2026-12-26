@@ -39,10 +39,12 @@ impl Kept {
             Page::Viewer => {
                 s.wheel_zooms = usual.wheel_zooms;
                 s.magnifier = usual.magnifier;
+                s.sharp_photos = usual.sharp_photos;
                 (s.filmstrip, s.filmstrip_size) = (usual.filmstrip, usual.filmstrip_size);
             }
             Page::Books => {
                 s.first_book = usual.first_book;
+                s.sharp_books = usual.sharp_books;
                 (new.crop_margins, new.split_wide) = (false, false);
             }
             Page::Library => {

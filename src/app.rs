@@ -418,6 +418,8 @@ pub struct Rosier {
     pub(crate) just_hidden: Option<hide::JustHidden>,
     /// The tiles that stand for several files.
     pub(crate) stacks: crate::stacks::Stacks,
+    /// The picture being made sharp.
+    pub(crate) crisping: Option<crate::viewer::crisp::Making>,
     /// The display language follows the system's (none was chosen).
     pub(crate) lang_system: bool,
     /// The main window, so PiP can bring it forward.
@@ -787,6 +789,7 @@ impl Rosier {
             dropped_places: HashMap::new(),
             just_hidden: None,
             stacks: Default::default(),
+            crisping: None,
             heat_unsaved: HashSet::new(),
             tile_play: None,
             moving_tiles: tile_play::MovingTiles::default(),
@@ -1087,6 +1090,7 @@ impl Rosier {
             // whose edges resample differently.
             (self.panes.iter().any(crate::optrace::sharpening), "sharper picture"),
             (self.panes.iter().any(|p| p.sphere_busy || p.sphere_again), "sphere view"),
+            (self.crisping.is_some(), "sharp enlarging"),
             (self.loupe_busy(), "magnifier"),
             (self.settings_window.as_ref().is_some_and(|w| w.loading()), "settings"),
         ]
@@ -1947,6 +1951,7 @@ impl Rosier {
         let gone = self.thumbs.set_blur(self.settings.blur());
         self.blurred_at = dragged.then(Instant::now);
         self.blur_sample(cx);
+        self.sharp_samples(cx);
         crate::render_images::drop_images(gone, cx);
     }
 }

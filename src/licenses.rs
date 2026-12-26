@@ -157,7 +157,7 @@ mod tests {
             l.libraries.iter().take(3).map(|l| l.name.clone()).collect::<Vec<_>>()
         };
         assert_eq!(first(true), ["FFmpeg", "libmpv", "libjpeg-turbo"]);
-        assert_eq!(first(false), ["libjpeg-turbo", "libwebp", "Lucide"]);
+        assert_eq!(first(false), ["libjpeg-turbo", "libwebp", "ArtCNN"]);
         let l = Licenses::read(&all, true).unwrap();
         for library in &l.libraries[..2] {
             let text = l.lines(library).join("\n");

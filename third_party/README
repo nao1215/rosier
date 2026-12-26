@@ -19,6 +19,11 @@ libwebp
   Still WebP pictures are decoded with libwebp (https://chromium.googlesource.com/webm/libwebp),
   built from source into rosier; see libwebp-COPYING and libwebp-PATENTS.
 
+ArtCNN
+  Small comic pages are enlarged with ArtCNN C4F16, a neural network by João
+  Chrisóstomo (https://github.com/Artoriuz/ArtCNN), MIT License, see
+  artcnn-LICENSE. assets/models/ holds its weights as rosier reads them.
+
 libmpv and FFmpeg
   rosier plays video, and reads AVIF, HEIC and JPEG XL pictures, with libmpv
   (https://mpv.io/), which uses FFmpeg (https://ffmpeg.org/). rosier loads it

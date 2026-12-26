@@ -233,6 +233,7 @@ fit-contain = 适应
 fit-cover = 填充
 fit-stretch = 拉伸
 fit-actual = 实际大小
+fit-sharp = 放大时锐化
 tip-fit = 图片如何适应窗格
 tip-book = 书本视图
 tip-bookmarks = 书签

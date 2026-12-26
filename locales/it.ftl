@@ -236,6 +236,7 @@ fit-contain = Adatta
 fit-cover = Riempi
 fit-stretch = Allunga
 fit-actual = Dimensione reale
+fit-sharp = Nitidezza quando ingrandita
 tip-fit = Come l'immagine riempie il riquadro
 tip-book = Vista libro
 tip-bookmarks = Segnalibri

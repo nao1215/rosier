@@ -37,6 +37,15 @@ fn decode_pages_with(
     crop: bool,
     decode: fn(&crate::media::Entry, u32) -> anyhow::Result<thumb::Decoded>,
 ) -> anyhow::Result<Ready> {
+    join_decoded_pages(read_all(pages, long, crop, decode), rtl, long)
+}
+
+fn read_all(
+    pages: &[crate::media::Entry],
+    long: u32,
+    crop: bool,
+    decode: fn(&crate::media::Entry, u32) -> anyhow::Result<thumb::Decoded>,
+) -> Vec<anyhow::Result<thumb::Decoded>> {
     use rayon::prelude::*;
     // The pages of a spread decode side by side. A page that cannot be
     // read leaves the other shown; only when none can is it an error.
@@ -44,10 +53,33 @@ fn decode_pages_with(
     if crop {
         crate::crop::trim(&mut results.iter_mut().flatten().map(|d| (&mut d.image, &mut d.full)).collect::<Vec<_>>());
     }
-    join_decoded_pages(results, rtl, long)
+    results
+}
+
+/// The pages of a book view side by side, at no more than their own size.
+pub(super) fn read_pages(
+    pages: &[crate::media::Entry],
+    rtl: bool,
+    long: u32,
+    crop: bool,
+) -> anyhow::Result<crate::pixels::Bgra> {
+    Ok(join(read_all(pages, long, crop, thumb::decode_image), rtl)?.0)
 }
 
 fn join_decoded_pages(results: Vec<anyhow::Result<thumb::Decoded>>, rtl: bool, long: u32) -> anyhow::Result<Ready> {
+    let (image, full, complete) = join(results, rtl)?;
+    let strip = glass::strip(&image);
+    let image = to_render_image(crate::resize::roomy(image, full, long))
+        .ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
+    Ok(Ready { entry: usize::MAX, long, image, strip, full, partial: false, complete })
+}
+
+/// The pages in `results` side by side, how large they are at full size, and
+/// whether all of them are there.
+fn join(
+    results: Vec<anyhow::Result<thumb::Decoded>>,
+    rtl: bool,
+) -> anyhow::Result<(crate::pixels::Bgra, (u32, u32), bool)> {
     let mut decoded = Vec::with_capacity(results.len());
     let mut first_error = None;
     let mut full = (0u32, 0u32);
@@ -74,11 +106,7 @@ fn join_decoded_pages(results: Vec<anyhow::Result<thumb::Decoded>>, rtl: bool, l
     if decoded.is_empty() {
         return Err(first_error.unwrap_or_else(|| anyhow::anyhow!("no pages")));
     }
-    let image = crate::book::join_pages(decoded, rtl);
-    let strip = glass::strip(&image);
-    let image = to_render_image(crate::resize::roomy(image, full, long))
-        .ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
-    Ok(Ready { entry: usize::MAX, long, image, strip, full, partial: false, complete: first_error.is_none() })
+    Ok((crate::book::join_pages(decoded, rtl), full, first_error.is_none()))
 }
 #[cfg(test)]
 mod tests {

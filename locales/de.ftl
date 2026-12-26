@@ -236,6 +236,7 @@ fit-contain = Einpassen
 fit-cover = Ausfüllen
 fit-stretch = Strecken
 fit-actual = Originalgröße
+fit-sharp = Beim Vergrößern schärfen
 tip-fit = Wie das Bild den Bereich füllt
 tip-book = Buchansicht
 tip-bookmarks = Lesezeichen

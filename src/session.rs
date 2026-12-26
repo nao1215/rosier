@@ -55,7 +55,7 @@ pub struct PaneState {
 }
 
 /// The lines of the session file that the settings window sets.
-const SETTINGS_KEYS: [&str; 20] = [
+const SETTINGS_KEYS: [&str; 22] = [
     "scheme",
     "fade",
     "crop-margins",
@@ -74,6 +74,8 @@ const SETTINGS_KEYS: [&str; 20] = [
     "magnifier",
     "filmstrip",
     "filmstrip-size",
+    "sharp-photos",
+    "sharp-books",
     "book-direction",
     "book-view",
 ];
@@ -207,6 +209,12 @@ impl Session {
         if s.magnifier != usual.magnifier {
             put("magnifier", &s.magnifier.to_string());
         }
+        if s.sharp_photos {
+            put("sharp-photos", "1");
+        }
+        if s.sharp_books {
+            put("sharp-books", "1");
+        }
         if !s.filmstrip {
             put("filmstrip", "0");
         }
@@ -326,6 +334,8 @@ impl Session {
                     }
                 }
                 ("own-background", v) => s.settings.own_background = v == "1",
+                ("sharp-photos", v) => s.settings.sharp_photos = v == "1",
+                ("sharp-books", v) => s.settings.sharp_books = v == "1",
                 ("filmstrip", v) => s.settings.filmstrip = v != "0",
                 ("filmstrip-size", v) => {
                     if let Some(size) = v.parse().ok().filter(|&n| n <= 100) {
@@ -524,6 +534,8 @@ mod tests {
                 wheel_zooms: true,
                 video_tiles: TileMotion::Never,
                 book_tiles: TileMotion::All,
+                sharp_photos: true,
+                sharp_books: true,
                 raw_with_jpeg: false,
                 stack_bursts: false,
                 search_prompts: true,
@@ -584,6 +596,8 @@ mod tests {
             wheel_zooms: true,
             video_tiles: TileMotion::Never,
             book_tiles: TileMotion::All,
+            sharp_photos: true,
+            sharp_books: true,
             raw_with_jpeg: false,
             stack_bursts: false,
             search_prompts: true,

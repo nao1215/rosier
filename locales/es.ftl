@@ -236,6 +236,7 @@ fit-contain = Ajustar
 fit-cover = Rellenar
 fit-stretch = Estirar
 fit-actual = Tamaño real
+fit-sharp = Enfocar al ampliar
 tip-fit = Cómo se ajusta la imagen al panel
 tip-book = Vista de libro
 tip-bookmarks = Marcadores

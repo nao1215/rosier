@@ -237,6 +237,7 @@ fit-contain = Вписать
 fit-cover = Заполнить
 fit-stretch = Растянуть
 fit-actual = Реальный размер
+fit-sharp = Повышать резкость при увеличении
 tip-fit = Как снимок заполняет панель
 tip-book = Режим книги
 tip-bookmarks = Закладки
