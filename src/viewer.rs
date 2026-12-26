@@ -1126,14 +1126,14 @@ impl Rosier {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let (Some(marks), Some(video)) = (p.ab_marks(), &p.video) else { return };
         let dur = p.video_length();
-        let (a, b_) = crate::pane::drag_ab(marks, b, f * dur, dur);
+        let Some((a, b_)) = crate::pane::drag_ab(marks, b, f * dur, dur) else { return };
         if p.ab.is_some() {
             p.ab = Some((a, b_));
             video.set_ab(p.ab);
         } else {
             p.ab_off = Some((a, b_));
         }
-        let shown = if b { b_ } else { a } / dur.max(f64::EPSILON);
+        let shown = if b { b_ } else { a } / dur;
         self.hover_seek(ix, Some(shown as f32), cx);
     }
 

@@ -1777,10 +1777,13 @@ pub const AB_MIN: f64 = 0.5;
 
 /// The A-B loop `ab` of a video `dur` long once its end (`b`) or its start is
 /// dragged to `t` seconds. It is kept inside the video and `AB_MIN` from the
-/// other end.
-pub fn drag_ab(ab: (f64, f64), b: bool, t: f64, dur: f64) -> (f64, f64) {
+/// other end. None while the length is not known yet, right after the video was
+/// opened. B went to 0 then, before A.
+pub fn drag_ab(ab: (f64, f64), b: bool, t: f64, dur: f64) -> Option<(f64, f64)> {
     let (a0, b0) = ab;
-    if b { (a0, t.min(dur).max(a0 + AB_MIN).min(dur)) } else { (t.max(0.0).min(b0 - AB_MIN).max(0.0), b0) }
+    (dur > 0.0).then(|| {
+        if b { (a0, t.min(dur).max(a0 + AB_MIN).min(dur)) } else { (t.max(0.0).min(b0 - AB_MIN).max(0.0), b0) }
+    })
 }
 
 #[cfg(test)]
@@ -2564,7 +2567,7 @@ mod tests {
                     let b = next() < 0.5;
                     // Up to half a video before the start and past the end.
                     let t = (next() * 2.0 - 0.5) * dur;
-                    ab = drag_ab(ab, b, t, dur);
+                    ab = drag_ab(ab, b, t, dur).unwrap();
                     let (a, bb) = ab;
                     assert!(a >= 0.0 && bb <= dur && a <= bb, "dur {dur}: {ab:?}");
                     if dur >= AB_MIN {
@@ -2578,12 +2581,13 @@ mod tests {
     #[test]
     fn the_ab_marks_stay_inside_the_video_and_apart() {
         let ab = (0.0, 60.0);
-        assert_eq!(drag_ab(ab, false, 12.0, 60.0), (12.0, 60.0));
-        assert_eq!(drag_ab(ab, true, 20.0, 60.0), (0.0, 20.0));
-        assert_eq!(drag_ab(ab, false, -3.0, 60.0), (0.0, 60.0), "not before the start");
-        assert_eq!(drag_ab(ab, true, 99.0, 60.0), (0.0, 60.0), "not past the end");
-        assert_eq!(drag_ab((10.0, 20.0), false, 25.0, 60.0), (19.5, 20.0), "A stops short of B");
-        assert_eq!(drag_ab((10.0, 20.0), true, 5.0, 60.0), (10.0, 10.5), "B stops short of A");
+        assert_eq!(drag_ab(ab, false, 12.0, 60.0), Some((12.0, 60.0)));
+        assert_eq!(drag_ab(ab, true, 20.0, 60.0), Some((0.0, 20.0)));
+        assert_eq!(drag_ab(ab, false, -3.0, 60.0), Some((0.0, 60.0)), "not before the start");
+        assert_eq!(drag_ab(ab, true, 99.0, 60.0), Some((0.0, 60.0)), "not past the end");
+        assert_eq!(drag_ab((10.0, 20.0), false, 25.0, 60.0), Some((19.5, 20.0)), "A stops short of B");
+        assert_eq!(drag_ab((10.0, 20.0), true, 5.0, 60.0), Some((10.0, 10.5)), "B stops short of A");
+        assert_eq!(drag_ab((10.0, 20.0), true, 15.0, 0.0), None, "length not known yet");
     }
 
     /// A pane 800x400 on a 1x screen with a `frame` sized picture decoded
