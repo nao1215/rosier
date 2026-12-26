@@ -1025,7 +1025,8 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
         |r: &Rosier| files.iter().all(|f| r.lib.find(f).is_some_and(|i| r.lib.duration(i).is_some())).then_some(());
     assert!(h.wait_for(known).is_some());
     let away = h._dir.0.join("away");
-    std::fs::rename(&dir, &away).unwrap();
+    // Windows moves no folder while a file in it is read, as for its tile.
+    assert!(h.wait_for(|_| std::fs::rename(&dir, &away).ok()).is_some());
     // Read while it is out, before rosier knows.
     h.update(|r, cx| {
         r.hold_rescans = true;
@@ -1039,7 +1040,7 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
     let idle = |r: &Rosier| (!r.reading.lengths && !r.reading.pages).then_some(());
     assert!(h.wait_for(idle).is_some());
     assert!(h.read(|r| known(r).is_none()));
-    std::fs::rename(&away, &dir).unwrap();
+    assert!(h.wait_for(|_| std::fs::rename(&away, &dir).ok()).is_some());
     h.update(|r, cx| {
         r.hold_rescans = false;
         r.rescan(cx);
