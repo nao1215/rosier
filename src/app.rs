@@ -215,6 +215,8 @@ pub(crate) enum Mark {
     ForgetPrivate(Vec<PathBuf>),
     /// Every prompt kept for the search.
     ForgetPrompts,
+    /// Nothing to save. Says that all given before it is.
+    Saved(async_channel::Sender<()>),
 }
 
 pub struct Rosier {
@@ -1345,6 +1347,9 @@ impl Rosier {
             this.lib.source_removed(&ids);
             if let Some(dir) = &dir {
                 this.forget_recent_under(dir);
+                if this.private_sources.contains(dir) {
+                    crate::turn::forget_in(dir);
+                }
             }
             this.watch_unsaved.retain(|id, _| !ids.contains(id));
             this.heat_unsaved.retain(|id| !ids.contains(id));

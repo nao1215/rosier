@@ -16,10 +16,24 @@ pub fn of(path: &Path) -> u8 {
     TURNS.read().ok().and_then(|t| t.as_ref()?.get(path).copied()).unwrap_or(0)
 }
 
-/// Takes the turns the library database had when it was read. See
-/// `ByPath::take_read`.
-pub fn take_read(turns: HashMap<PathBuf, u8>, outside: impl Fn(&Path) -> bool, another: bool) {
-    change(|t| t.take_read(turns, outside, another));
+/// Takes the turns the library database had when it was read. One it does not
+/// have stays, as of a picture turned before the library was there to keep it.
+pub fn add_read(turns: HashMap<PathBuf, u8>, another: bool) {
+    change(|t| t.add_read(turns, another));
+}
+
+/// See `ByPath::read_began`.
+pub fn read_began() -> bool {
+    change(ByPath::read_began).unwrap_or(false)
+}
+
+/// Forgets the turns of the pictures in the folder `dir`, which was added in
+/// private mode.
+pub fn forget_in(dir: &Path) {
+    change(|t| {
+        let there: Vec<PathBuf> = t.keys().filter(|p| p.starts_with(dir)).cloned().collect();
+        there.iter().for_each(|p| t.set(p, None));
+    });
 }
 
 /// Forgets the turn of the picture at `path` (a new file under its name).

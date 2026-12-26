@@ -673,8 +673,20 @@ impl SourceIssue {
 impl Library {
     /// Takes note that a database read is under way, until `apply` takes what
     /// it gave or `read_ended` says it failed.
-    pub fn read_started(&mut self) {
+    ///
+    /// Returns whether it has to wait for the changes made here by path to be
+    /// saved. It then has them, or what another rosier made of them since.
+    pub fn read_started(&mut self) -> bool {
         self.reads += 1;
+        self.reads == 1
+            && [
+                self.bookmarks.read_began(),
+                self.layouts.read_began(),
+                self.crops.read_began(),
+                self.shifts.read_began(),
+                crate::turn::read_began(),
+            ]
+            .contains(&true)
     }
 
     pub fn read_ended(&mut self) {
@@ -749,7 +761,7 @@ impl Library {
         self.shifts.take_read(s.shifts, outside, another);
         self.bookmarks.take_read(s.bookmarks, outside, another);
         self.crops.take_read(s.crops, outside, another);
-        crate::turn::take_read(s.turns, outside, another);
+        crate::turn::add_read(s.turns, another);
         self.recent.merge(s.recent);
         // Before the index: it leaves them out of the counts.
         self.hidden = s.hidden;
@@ -2087,10 +2099,10 @@ pub(crate) mod tests {
             (maps, crate::turn::of(book))
         };
         assert_eq!(kept(&lib), ([1; 4], 1));
-        // The database has none of them at the next read. A folder added in
-        // private mode was taken out, and is added again.
+        // The database has none of them at the next read.
         lib.apply(snapshot(&sources, vec![]));
-        assert_eq!(kept(&lib), ([0; 4], 0));
+        assert_eq!(kept(&lib).0, [0; 4]);
+        crate::turn::forget(book);
     }
 
     #[test]

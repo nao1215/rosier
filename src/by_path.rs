@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug)]
 pub struct ByPath<V> {
     kept: HashMap<PathBuf, V>,
-    /// Changed here since the last database read came in. A read may have been
-    /// taken before them.
+    /// Changed here since the database read under way began, which may not have
+    /// them.
     changed: HashSet<PathBuf>,
 }
 
@@ -39,14 +39,21 @@ impl<V> ByPath<V> {
         };
     }
 
-    /// The file `from` has the name `to` now. What an earlier file of that name
-    /// had gives way, as in the database.
+    /// The file `from` has the name `to` now. What it had goes over what an
+    /// earlier file of that name had, as in the database. With nothing kept for
+    /// `from`, a read may have brought the new name's already.
     pub fn rename(&mut self, from: &Path, to: &Path) {
-        let own = self.kept.remove(from);
-        if own.is_some() || self.kept.contains_key(to) {
+        if let Some(own) = self.kept.remove(from) {
             self.changed.insert(from.to_path_buf());
-            self.set(to, own);
+            self.set(to, Some(own));
         }
+    }
+
+    /// A database read begins, with no other under way. The changes made until
+    /// now are for it to tell, once they are saved. Returns whether there were
+    /// any.
+    pub fn read_began(&mut self) -> bool {
+        !std::mem::take(&mut self.changed).is_empty()
     }
 
     /// Takes what the database had when it was `read`. Of the paths `outside`
@@ -54,12 +61,23 @@ impl<V> ByPath<V> {
     /// what was changed here since. `another` read under way may be from before
     /// those changes too.
     pub fn take_read(&mut self, read: HashMap<PathBuf, V>, outside: impl Fn(&Path) -> bool, another: bool) {
-        let changed = if another { self.changed.clone() } else { std::mem::take(&mut self.changed) };
-        self.kept.retain(|p, _| changed.contains(p) || outside(p));
+        self.kept.retain(|p, _| self.changed.contains(p) || outside(p));
         for (p, v) in read {
-            if !changed.contains(&p) {
+            if !self.changed.contains(&p) {
                 self.kept.entry(p).or_insert(v);
             }
+        }
+        if !another {
+            self.changed.clear();
+        }
+    }
+
+    /// Takes what the database had, and leaves what it says nothing of.
+    pub fn add_read(&mut self, read: HashMap<PathBuf, V>, another: bool) {
+        let read = read.into_iter().filter(|(p, _)| !self.changed.contains(p));
+        self.kept.extend(read);
+        if !another {
+            self.changed.clear();
         }
     }
 }
@@ -102,13 +120,26 @@ mod tests {
         assert_eq!(*m, read(&[("/a/set", 3), ("/out/seen", 1)]));
     }
 
-    /// The renamed file keeps its own setting, or none if it had none.
+    /// A read that begins once a change is saved tells what another rosier made
+    /// of it since.
     #[test]
-    fn a_renamed_file_leaves_nothing_of_an_earlier_one() {
+    fn a_change_from_before_a_read_gives_way_to_it() {
+        let mut m = ByPath::default();
+        m.set(&p("/a/x"), Some(1));
+        assert!(m.read_began());
+        m.take_read(read(&[("/a/x", 2)]), |_| false, false);
+        assert_eq!(*m, read(&[("/a/x", 2)]));
+        assert!(!m.read_began());
+    }
+
+    /// The renamed file keeps its own setting. One read under its new name
+    /// already stays.
+    #[test]
+    fn a_renamed_file_takes_its_setting_along() {
         let mut m = ByPath::default();
         m.extend(read(&[("/a/x", 1), ("/a/X", 2), ("/a/Y", 3)]));
         m.rename(&p("/a/x"), &p("/a/X"));
         m.rename(&p("/a/y"), &p("/a/Y"));
-        assert_eq!(*m, read(&[("/a/X", 1)]));
+        assert_eq!(*m, read(&[("/a/X", 1), ("/a/Y", 3)]));
     }
 }

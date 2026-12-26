@@ -64,13 +64,20 @@ impl Rosier {
         self.looked = self.looked.keep(&shown);
         let looked = self.looked.clone();
         self.indexing = true;
-        self.lib.read_started();
+        let saved = self.lib.read_started().then(|| {
+            let (tell, told) = async_channel::bounded(1);
+            self.save(super::Mark::Saved(tell));
+            told
+        });
         // A picture waiting to open shows before the rest of the library is
         // read: in a library of a few hundred thousand files that read takes
         // longer than the picture's decode and the window together.
         let (first_tx, first_rx) = async_channel::bounded(1);
         cx.spawn(async move |this, cx| {
             let read = cx.background_executor().spawn(async move {
+                if let Some(saved) = saved {
+                    let _ = saved.recv().await;
+                }
                 let conn = db::open(&db_path)?;
                 for p in &add {
                     let private = own.contains(&crate::media::canonical_or_original(p));
