@@ -178,7 +178,7 @@ Checked in December 2026. ? means we found no clear answer. Photos is Windows 11
 | OS | Install with | Other ways |
 |:--|:--|:--|
 | Windows | Microsoft Store (x64 and ARM) | Scoop or the zip (x64 and ARM) |
-| macOS | Homebrew (Apple silicon) | `.dmg` or `.zip` |
+| macOS 15 or later | Homebrew (Apple silicon) | `.dmg` or `.zip` |
 | Linux | `.deb`, `.rpm`, `.apk`, AUR or AppImage (x86_64 and ARM) | `.tar.gz`, crates.io |
 
 The files are on [Releases](https://github.com/nao1215/rosier/releases). `x86_64` is for Intel and AMD, `aarch64` for ARM (Snapdragon, Apple silicon, Raspberry Pi 5 and the like).
@@ -229,8 +229,6 @@ Open the `.dmg` and drag Rosier to Applications, or unzip the `.zip` and move `R
 | 1 | Open Rosier. macOS says it cannot check it; choose Done. |
 | 2 | Open System Settings > Privacy & Security, scroll to Security, and choose Open Anyway next to the message about Rosier. |
 | 3 | Confirm with your password. Rosier opens, and from then on it opens normally. |
-
-On macOS 14 and earlier, right-clicking Rosier.app and choosing Open does the same.
 
 </details>
 

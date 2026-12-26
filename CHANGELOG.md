@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A book opens the way it says it is read (#406). rosier follows the direction and the spreads of an EPUB, the double pages of a ComicInfo.xml and the direction of a PDF. What you choose for a book still comes first, and Shift+B pairs a page that the book leaves alone.
+- The macOS app opens on macOS 15. It needed macOS 26, because the libraries for video were built for it.
 - The buttons for pictures, videos and books are one button now, beside the new one for tall, wide and square. Each opens its choices.
 - Crop margins in the book menu is remembered for each book (#405). It used to switch every book. The setting still decides for the books you haven't chosen for.
 - The first thumbnails of a folder on a hard disk show in about 0.3 s instead of 1 s, and the whole screen fills a little sooner (#378). rosier now reads one file at a time from such a disk. This works on Linux and Windows. SSDs and network drives are read as before.
