@@ -469,6 +469,7 @@ impl Rosier {
     pub(crate) fn drop_from_continue(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, w)) = self.lib.forget_place(i) else { return };
         self.watch_unsaved.remove(&id);
+        self.narrowed_stale = true;
         // Where a pane holding it stands, so that place is not noted again.
         let video = self.panes.iter().filter(|p| p.current() == Some(i)).find_map(|p| p.video.as_ref());
         let book = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|(b, _)| *b == i));
@@ -490,6 +491,7 @@ impl Rosier {
     pub(crate) fn unfinish(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, w)) = self.lib.unfinish(i) else { return };
         self.watch_unsaved.remove(&id);
+        self.narrowed_stale = true;
         for p in
             self.panes.iter_mut().filter(|p| p.current() == Some(i) || p.book.as_ref().is_some_and(|(b, _)| *b == i))
         {
