@@ -1085,20 +1085,23 @@ impl Rosier {
             // One timer for a scroll, however many frames it takes.
             if since.is_none() {
                 cx.spawn(async move |this, cx| {
+                    let mut wait = STAYS;
                     loop {
-                        cx.background_executor().timer(STAYS).await;
-                        let stays = this.update(cx, |this, cx| {
+                        cx.background_executor().timer(wait).await;
+                        // What is left of it since the last move.
+                        let left = this.update(cx, |this, cx| {
                             let held = this.scroll_drag.is_some_and(|(b, _)| b == Bar::Library);
-                            let stays = this.month_shown.1.is_some_and(|t| held || t.elapsed() < STAYS);
-                            if !stays {
+                            let since = this.month_shown.1?.elapsed();
+                            let left = if held { STAYS } else { STAYS.saturating_sub(since) };
+                            if left.is_zero() {
                                 this.month_shown.1 = None;
                                 cx.notify();
+                                return None;
                             }
-                            stays
+                            Some(left)
                         });
-                        if !stays.unwrap_or(false) {
-                            break;
-                        }
+                        let Ok(Some(left)) = left else { break };
+                        wait = left;
                     }
                 })
                 .detach();

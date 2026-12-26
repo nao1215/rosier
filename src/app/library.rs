@@ -554,14 +554,20 @@ impl Rosier {
             // Its last file went (the other panes may still show theirs):
             // the pane is empty, not left on that file's picture.
             if p.source.is_some() && p.items.is_empty() {
-                let gone = p.take_images();
-                p.video = None;
-                p.source = None;
-                p.shown = None;
-                p.full_res = None;
-                p.full_res_loading = None;
-                drop_images(gone, cx);
+                drop_images(p.clear(), cx);
                 continue;
+            }
+            // Pages of a column that were written over are read again.
+            let rewritten = |path: &std::path::Path| {
+                let was = old.binary_search_by(|e| crate::media::natural_cmp(&e.path, path)).ok();
+                was.is_some_and(|i| self.lib.rewritten(&old[i]))
+            };
+            let pages: Vec<_> = p.strip.extract_if(.., |s| rewritten(&s.path)).collect();
+            p.strip_failed.retain(|path| !rewritten(path));
+            let again = !pages.is_empty();
+            for page in pages {
+                p.aspects.remove(&page.path);
+                drop_images(vec![page.image], cx);
             }
             p.shown = p.shown.and_then(|i| self.lib.moved(&old, i));
             // Its full-size picture too: decoded again, it took a second and
@@ -592,6 +598,9 @@ impl Rosier {
                 self.reload_current(ix, cx);
             } else if p.shown.is_some() {
                 self.prefetch(ix, cx);
+            }
+            if again {
+                self.fill_strip(ix, cx);
             }
         }
         self.leave_gone_folder();

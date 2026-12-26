@@ -114,3 +114,26 @@ fn the_month_shows_while_a_list_by_date_is_scrolled(cx: &mut TestAppContext) {
     h.settle();
     assert!(!shows(), "it goes once the grid rests");
 }
+
+/// A photo of a burst hidden just now keeps its tile, with its own eye.
+#[gpui::test]
+fn a_hidden_photo_is_no_part_of_a_burst(cx: &mut TestAppContext) {
+    let mut h = taken(
+        cx,
+        &[
+            ("DSC_1.jpg", "2025:03:01 12:00:00"),
+            ("DSC_2.jpg", "2025:03:01 12:00:00"),
+            ("DSC_3.jpg", "2025:03:01 12:00:01"),
+            ("DSC_4.jpg", "2025:03:01 12:00:01"),
+        ],
+    );
+    h.update(|r, cx| {
+        r.settings.stack_bursts = false;
+        r.reshow();
+        r.toggle_hidden(0, cx);
+        r.settings.stack_bursts = true;
+        r.reshow();
+    });
+    assert_eq!(names(&mut h, |r| r.shown.clone()), ["DSC_1.jpg", "DSC_2.jpg"]);
+    assert_eq!(h.read(|r| r.stacks.burst(1).map(<[usize]>::len)), Some(3));
+}

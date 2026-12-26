@@ -1308,7 +1308,16 @@ impl Rosier {
     /// A column in vertical scroll draws its pages as they come. Otherwise the
     /// item's own picture must have arrived.
     pub(crate) fn mark_ready(&self, ix: usize) -> bool {
-        self.strip_at(ix).is_some() || self.panes.get(ix).is_some_and(|p| p.on_screen())
+        let Some(p) = self.panes.get(ix) else { return false };
+        if self.strip_at(ix).is_none() {
+            return p.on_screen();
+        }
+        if p.book.is_some() {
+            return true;
+        }
+        // In a column of pictures it is the topmost, which may still be read.
+        let path = p.current().and_then(|i| self.lib.path(i));
+        path.is_some_and(|path| p.strip.iter().any(|s| s.path == path) || p.strip_failed.iter().any(|f| f == path))
     }
 
     /// The pane loading or showing `generation`'s item, wherever it is now.
@@ -1400,6 +1409,10 @@ impl Rosier {
             items.insert(at, i);
         }
         let pos = items.iter().position(|&k| k == i).unwrap_or(0);
+        // What was hidden from the list before does not come back into this one.
+        if let Some(hidden) = &mut self.just_hidden {
+            hidden.leave(self.panes[ix].place);
+        }
         // The folder's remembered book view, if it has one; else the pane
         // keeps the one it reads in.
         let remembered = self.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.lib.layouts.get(d)).copied();

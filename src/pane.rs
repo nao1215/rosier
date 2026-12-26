@@ -655,6 +655,21 @@ impl Pane {
                 sent_back: false,
             });
         }
+        self.forget_item();
+    }
+
+    /// Empties the pane, and returns its images to let go of. How it shows and
+    /// plays stays.
+    pub fn clear(&mut self) -> Vec<Arc<RenderImage>> {
+        let images = self.take_images();
+        self.forget_item();
+        self.source = None;
+        images
+    }
+
+    /// Lets go of all that belongs to the file on screen but its images, and of
+    /// what is still being read for it.
+    fn forget_item(&mut self) {
         self.video = None;
         self.video_of = None;
         self.motion = None;

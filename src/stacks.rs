@@ -90,7 +90,8 @@ fn fold_bursts(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
     for (at, &i) in shown.iter().enumerate() {
         let e = &lib.entries[i];
         let Some(taken) = lib.taken.get(&e.id).copied().filter(|&t| t != 0 && e.kind == Kind::Image) else { continue };
-        photos.push((camera(&e.path), taken, at));
+        // One hidden just now keeps its own tile, for the eye on it to say so.
+        photos.push((camera(&e.path) ^ u64::from(lib.is_hidden(i)), taken, at));
     }
     photos.sort_unstable();
     let together = |a: &(u64, i64, usize), b: &(u64, i64, usize)| a.0 == b.0 && b.1 - a.1 <= BURST_GAP;
@@ -172,6 +173,16 @@ mod tests {
         want.sort_unstable();
         assert_eq!(raws, want);
         assert!(lib.raws_beside(at("/p/1.jpg")).is_empty());
+    }
+
+    /// With a .jpeg beside the .jpg, the RAW file belongs to one of them only.
+    #[test]
+    fn a_raw_file_has_one_jpeg() {
+        let (names, lib, _) = folded(&[("/p/a.cr2", 0), ("/p/a.jpeg", 0), ("/p/a.jpg", 0)], Settings::default());
+        assert_eq!(names, ["/p/a.jpeg", "/p/a.jpg"]);
+        let at = |p: &str| lib.find(Path::new(p)).unwrap();
+        assert_eq!(lib.raws_beside(at("/p/a.jpeg")), [at("/p/a.cr2")]);
+        assert!(lib.raws_beside(at("/p/a.jpg")).is_empty());
     }
 
     #[test]

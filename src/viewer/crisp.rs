@@ -36,17 +36,22 @@ pub(crate) struct Crisp {
 impl Crisp {
     /// Whether it does for `want`. A little larger or smaller is not made anew.
     fn is_for(&self, want: &Want) -> bool {
-        let near = |a: u32, b: u32| a.abs_diff(b) * 50 <= b;
-        self.of == want.of.id
-            && self.lines == want.lines
-            && near(self.size.0, want.size.0)
-            && near(self.size.1, want.size.1)
+        does_for((self.of, self.size, self.lines), want)
     }
+}
+
+/// Whether the picture `of` made at `size`, with the network for `lines`, does
+/// for `want`.
+fn does_for((of, size, lines): (ImageId, (u32, u32), bool), want: &Want) -> bool {
+    let near = |a: u32, b: u32| a.abs_diff(b) * 50 <= b;
+    of == want.of.id && lines == want.lines && near(size.0, want.size.0) && near(size.1, want.size.1)
 }
 
 /// The one being made.
 pub(crate) struct Making {
     of: ImageId,
+    size: (u32, u32),
+    lines: bool,
     stop: Arc<AtomicBool>,
 }
 
@@ -213,8 +218,11 @@ impl Rosier {
         // count too.
         let wanted: Vec<ImageId> = wants.iter().map(|(_, w)| w.of.id).collect();
         let leaving = |p: &crate::pane::Pane, of: ImageId| {
-            let shown =
-                p.frame.as_ref().is_some_and(|f| f.id == of) || p.fade_from.as_ref().is_some_and(|f| f.0.id == of);
+            // The one on screen while the next is read, or looked at closely.
+            // Shown no larger than it is, it is itself again.
+            let stays = p.shown_gen != p.generation || p.enlarged();
+            let shown = stays && p.frame.as_ref().is_some_and(|f| f.id == of)
+                || p.fade_from.as_ref().is_some_and(|f| f.0.id == of);
             shown && !wanted.contains(&of)
         };
         let kept = self.panes.iter().flat_map(|p| p.crisps.iter().filter(|c| leaving(p, c.of)));
@@ -225,6 +233,7 @@ impl Rosier {
             pixels += if fits { more } else { 0 };
             fits
         });
+        let mut again = false;
         for ix in 0..self.panes.len() {
             let on = self.sharp_on(ix);
             let p = &mut self.panes[ix];
@@ -235,10 +244,17 @@ impl Rosier {
                 !(stays.next().unwrap_or(false) || on && wanted)
             });
             let gone: Vec<_> = gone.filter_map(|c| c.image).collect();
+            // This frame was laid out with them.
+            again |= !gone.is_empty();
             drop_images(gone, cx);
         }
+        if again {
+            let view = cx.entity();
+            cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
+        }
         if let Some(making) = &self.crisping {
-            if !wants.iter().any(|(_, w)| w.of.id == making.of) {
+            // At another size it is made anew, not first at the one before.
+            if !wants.iter().any(|(_, w)| does_for((making.of, making.size, making.lines), w)) {
                 making.stop.store(true, Relaxed);
             }
             return;
@@ -246,7 +262,7 @@ impl Rosier {
         let next = wants.into_iter().find(|(ix, w)| !self.panes[*ix].crisps.iter().any(|c| c.is_for(w)));
         let Some((_, want)) = next else { return };
         let stop = Arc::new(AtomicBool::new(false));
-        self.crisping = Some(Making { of: want.of.id, stop: stop.clone() });
+        self.crisping = Some(Making { of: want.of.id, size: want.size, lines: want.lines, stop: stop.clone() });
         #[cfg(test)]
         let gate = self.test_gates.remove("crisp");
         cx.spawn(async move |this, cx| {

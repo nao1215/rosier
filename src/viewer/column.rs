@@ -376,6 +376,7 @@ impl Rosier {
             };
             cx.spawn(async move |this, cx| {
                 let path = e.path.clone();
+                let read = e.clone();
                 let res = cx
                     .background_executor()
                     .spawn(async move {
@@ -405,6 +406,13 @@ impl Rosier {
                     };
                     let p = &mut this.panes[ix];
                     p.strip_loading.retain(|q| *q != path);
+                    // Written over meanwhile: read again as it is now.
+                    if this.lib.rewritten(&read) {
+                        drop_images(res.into_iter().map(|page| page.image).collect(), cx);
+                        this.fill_strip(ix, cx);
+                        return;
+                    }
+                    let p = &mut this.panes[ix];
                     let Ok(page) = res else {
                         p.strip_failed.push(path.clone());
                         // Nothing to show around here: the pane says why

@@ -211,3 +211,120 @@ fn undo_takes_back_what_delete_did_and_no_more(cx: &mut TestAppContext) {
     assert!(!hidden(&mut h).contains(&jpeg));
     assert_eq!(h.read(|r| r.panes[0].items.clone()), [z]);
 }
+
+/// A library of the pictures `names` and of comics with the names in `books`.
+fn mixed(cx: &mut TestAppContext, names: &[&str], books: &[&str]) -> Harness {
+    let dir = TempDir::new("hide-mixed");
+    let src = dir.0.join("Pictures");
+    for (k, name) in names.iter().enumerate() {
+        picture(&src.join(name), 64, 48, k as u8 * 40 + 1);
+    }
+    for name in books {
+        comic(&src.join(name), (0..4).map(|k| png(36, 52, k * 20)));
+    }
+    let n = names.len() + books.len();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.lib.entries.len() == n).then_some(())).is_some());
+    h
+}
+
+/// The next file is a book, which has opened by the time of the undo.
+#[gpui::test]
+fn undo_comes_back_from_a_book(cx: &mut TestAppContext) {
+    let mut h = mixed(cx, &["a.jpg", "c.jpg"], &["b.cbz"]);
+    h.keys("home enter");
+    let a = h.wait_for(|r| r.mark_target(0)).unwrap();
+    let list = h.read(|r| r.panes[0].items.clone());
+    h.keys("delete");
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().map(|_| ())).is_some());
+    h.keys("secondary-z");
+    assert_eq!(h.read(|r| (r.panes[0].items.clone(), r.panes[0].current())), (list, Some(a)));
+    assert!(h.wait_for(|r| r.mark_target(0).filter(|&i| i == a)).is_some());
+    assert!(h.read(|r| r.panes[0].book.is_none()));
+}
+
+/// Back in the library the viewer's list gets the file again too, and what it
+/// shows stays.
+#[gpui::test]
+fn undo_in_the_library_mends_the_viewers_list(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("enter");
+    assert!(h.wait_for(|r| r.mark_target(0)).is_some());
+    let list = h.read(|r| r.panes[0].items.clone());
+    h.keys("delete");
+    let next = h.read(|r| r.panes[0].current());
+    h.keys("escape secondary-z");
+    assert!(hidden(&mut h).is_empty());
+    assert_eq!(h.read(|r| (r.panes[0].items.clone(), r.panes[0].current())), (list, next));
+}
+
+/// Another list opened since from the same folder does not get the file.
+#[gpui::test]
+fn undo_leaves_a_list_opened_since_alone(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (one, other) = h.read(|r| (r.shown[0], r.shown[2]));
+    h.keys("home enter");
+    assert!(h.wait_for(|r| r.mark_target(0)).is_some());
+    h.keys("delete escape");
+    h.update(|r, cx| {
+        r.shown = vec![other];
+        r.open(other, cx);
+    });
+    h.keys("secondary-z");
+    assert!(!hidden(&mut h).contains(&one));
+    assert_eq!(h.read(|r| (r.panes[0].items.clone(), r.panes[0].current())), (vec![other], Some(other)));
+}
+
+/// Two pages side by side in another pane are paired anew without the file.
+#[gpui::test]
+fn another_panes_spread_goes_without_the_hidden_picture(cx: &mut TestAppContext) {
+    let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"], &[]);
+    let of = h.read(|r| r.shown.clone());
+    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(0, of[1], cx);
+        r.play_in_pane(1, of[0], cx);
+        r.set_layout(1, Some(spread), cx);
+        r.set_focus(0);
+    });
+    let before = h.wait_for(|r| r.panes[1].on_screen().then_some(r.panes[1].generation)).unwrap();
+    assert!(h.wait_for(|r| r.mark_target(0).filter(|&i| i == of[1])).is_some());
+    h.keys("delete");
+    assert_eq!(h.read(|r| r.panes[1].items.clone()), [of[0], of[2], of[3]]);
+    assert_ne!(h.read(|r| r.panes[1].generation), before, "read again");
+}
+
+/// The topmost picture of a column that is still being read has not been seen.
+#[gpui::test]
+fn delete_waits_for_the_picture_in_a_column(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_for(|r| r.mark_target(0)).is_some());
+    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    assert!(h.wait_for(|r| r.strip_at(0).and(r.mark_target(0))).is_some());
+    let seen = h.update(|r, _| {
+        let strip = std::mem::take(&mut r.panes[0].strip);
+        let before = r.mark_target(0);
+        r.panes[0].strip = strip;
+        (before, r.mark_target(0).is_some())
+    });
+    assert_eq!(seen, (None, true));
+}
+
+/// The full-size picture goes with the last file, up to a gigabyte of it.
+#[gpui::test]
+fn nothing_of_the_last_file_stays(cx: &mut TestAppContext) {
+    let mut h = mixed(cx, &["a.jpg"], &[]);
+    h.keys("enter");
+    let a = h.wait_for(|r| r.mark_target(0)).unwrap();
+    h.update(|r, _| {
+        let full = crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
+        r.panes[0].full_res = Some((a, std::sync::Arc::new(full)));
+    });
+    h.keys("delete");
+    assert!(h.read(|r| r.panes[0].full_res.is_none() && r.panes[0].frame.is_none() && r.panes[0].source.is_none()));
+    h.update(|r, cx| r.unhide_last(cx));
+    assert!(hidden(&mut h).is_empty());
+}

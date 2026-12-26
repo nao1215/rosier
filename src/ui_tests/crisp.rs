@@ -202,3 +202,27 @@ fn sharp_pictures_stay_within_their_memory(cx: &mut TestAppContext) {
         assert!((20_000_000..=64_000_000).contains(&pixels), "{pixels}");
     }
 }
+
+/// Shown at its own size a picture is itself again, also right after.
+#[gpui::test]
+fn at_its_own_size_a_picture_is_itself(cx: &mut TestAppContext) {
+    let dir = TempDir::new("crisp-own");
+    let src = dir.0.join("Pictures");
+    picture(&src.join("a.png"), 640, 400, 3);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.toggle_sharp(false, cx));
+    assert!(h.wait_for(drawn).is_some());
+    let fit = |h: &mut Harness, fit| {
+        h.update(|r, cx| {
+            r.panes[0].fit = fit;
+            cx.notify();
+        });
+    };
+    fit(&mut h, crate::pane::Fit::Actual);
+    h.settle();
+    assert_eq!(h.read(|r| (drawn(r), r.panes[0].crisps.len())), (None, 0));
+    fit(&mut h, crate::pane::Fit::Contain);
+    assert!(h.wait_for(drawn).is_some());
+}

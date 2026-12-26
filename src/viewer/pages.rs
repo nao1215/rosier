@@ -679,11 +679,14 @@ impl Rosier {
             return;
         }
         let generation = self.panes[ix].generation;
+        let read = pages.clone();
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { decode_pages(&pages, rtl, long, crop) }).await;
+            let res = cx.background_executor().spawn(async move { decode_pages(&read, rtl, long, crop) }).await;
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
-                if let (Ok(r), Some(ix)) = (res, this.pane_of(generation)) {
+                if let (Ok(r), Some(ix)) = (res, this.pane_of(generation))
+                    && !pages.iter().any(|e| this.lib.rewritten(e))
+                {
                     let p = &mut this.panes[ix];
                     let evicted = p.keep_book_ready(key, r);
                     drop_images(evicted, cx);
