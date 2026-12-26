@@ -1,6 +1,8 @@
 //! What a comic archive says about itself in its ComicInfo.xml
 //! (https://anansi-project.github.io/docs/comicinfo/documentation).
 
+use crate::xml::attr;
+
 /// The name of the file, whichever way its letters are cased.
 pub const NAME: &str = "ComicInfo.xml";
 
@@ -18,6 +20,9 @@ pub struct ComicInfo {
     pub summary: Option<String>,
     /// Whether it is read right to left. None when the file does not say.
     pub rtl: Option<bool>,
+    /// The pages, from 0, that are two printed pages or the front cover. They
+    /// stand alone in a spread.
+    pub alone: Vec<usize>,
 }
 
 /// Reads the bytes of a ComicInfo.xml. A field it lacks, or that cannot be
@@ -39,7 +44,13 @@ pub fn parse(data: &[u8]) -> ComicInfo {
             }
         }
     }
+    let alone = crate::xml::tags(&xml, "Page").filter_map(|page| {
+        let double = attr(page, "DoublePage").is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        let cover = attr(page, "Type").is_some_and(|v| v == "FrontCover");
+        (double || cover).then(|| attr(page, "Image")?.parse().ok()).flatten()
+    });
     ComicInfo {
+        alone: alone.collect(),
         series: field("Series"),
         number: field("Number"),
         // -1 is how the schema writes "not given".
@@ -140,10 +151,12 @@ mod tests {
   <Writer>David Revoy, Another</Writer>
   <Penciller>David Revoy</Penciller>
   <Manga>No</Manga>
-  <Pages><Page Image="0" Type="FrontCover" /></Pages>
+  <Pages><Page Image="0" Type="FrontCover" /><Page Image="1" /><Page Image="2" DoublePage="false"/>
+    <Page Image="3" DoublePage="True"/><Page DoublePage="true"/></Pages>
             </ComicInfo>"#;
         let some = |s: &str| Some(s.to_owned());
         let want = ComicInfo {
+            alone: vec![0, 3],
             series: some("Pepper&Carrot"),
             number: some("21"),
             volume: None,

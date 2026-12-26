@@ -364,8 +364,9 @@ impl Rosier {
                     };
                     listed.unwrap_or_else(|| crate::book::pages(&work_path)).map(|pages| {
                         let (wide, unread) = crate::book::wide_pages(&work_path, &pages, upto);
-                        let says = crate::book::comic_info(&work_path, pages.first().map(String::as_str));
-                        (pages, wide, unread, says)
+                        let comic = crate::book::comic_info(&work_path, pages.first().map(String::as_str));
+                        let says = crate::book::says(&work_path, comic.as_ref());
+                        (pages, wide, unread, says, comic)
                     })
                 })
                 .await;
@@ -377,15 +378,15 @@ impl Rosier {
                 let Some((ix, entry_ix)) = this.still_showing(generation, &path) else { return };
                 let p = &mut this.panes[ix];
                 match res {
-                    Ok((pages, wide, unread, says)) => {
+                    Ok((pages, wide, unread, says, comic)) => {
                         let (pages, wide) = (Arc::new(pages), Arc::new(wide));
                         p.book_orig = Some((pages.clone(), wide.clone()));
                         p.book = Some((entry_ix, pages.clone()));
                         p.wide = wide;
                         p.page_orig = Arc::default();
-                        if let Some(says) = says {
-                            p.says_rtl = says.rtl;
-                            p.info = Some((entry_ix, crate::camera::Info { comic: Some(says), ..Default::default() }));
+                        p.says = says;
+                        if comic.is_some() {
+                            p.info = Some((entry_ix, crate::camera::Info { comic, ..Default::default() }));
                         }
                         this.split_book(ix);
                         // Same item: keep the generation, show it now.

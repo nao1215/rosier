@@ -71,3 +71,42 @@ fn the_info_panel_shows_what_a_comic_says(cx: &mut TestAppContext) {
     open_comic(&mut h, "unsaid.cbz", None, None);
     assert!(h.read(|r| r.panes[0].info.as_ref().is_none_or(|(_, i)| i.comic.is_none())), "not the one before");
 }
+
+/// A page the comic has as two printed pages stands alone, and the pairs go on
+/// after it. Shift+B on it pairs it all the same, and again leaves it alone.
+#[gpui::test]
+fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let page = png(60, 90, 80);
+    let names: Vec<String> = (0..7).map(|k| format!("{k:02}.png")).collect();
+    let xml = r#"<ComicInfo><Manga>No</Manga><Pages><Page Image="0" Type="FrontCover"/><Page Image="3" DoublePage="true"/></Pages></ComicInfo>"#;
+    let mut files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
+    files.push(("ComicInfo.xml", xml.as_bytes()));
+    open_archive(&mut h, "double.cbz", None, |path| crate::book::tests::zip_of(path, &files));
+    let views = |h: &mut Harness| {
+        h.keys("home");
+        let mut out = Vec::new();
+        for _ in 0..7 {
+            let (n, now) = h.read(|r| {
+                let p = &r.panes[0];
+                let n = p.book.as_ref().unwrap().1.len();
+                (n, p.layout.unwrap().shown_pages(p.page, n, &r.alone(0)))
+            });
+            let last = now.last() == Some(&(n - 1));
+            out.push(now);
+            if last {
+                break;
+            }
+            h.keys("right");
+        }
+        out
+    };
+    let as_it_says = vec![vec![0], vec![1, 2], vec![3], vec![4, 5], vec![6]];
+    assert_eq!(views(&mut h), as_it_says);
+    h.update(|r, cx| r.go_to_page(0, 3, cx));
+    h.keys("shift-b");
+    assert_eq!(views(&mut h), [vec![0], vec![1, 2], vec![3, 4], vec![5, 6]]);
+    h.update(|r, cx| r.go_to_page(0, 3, cx));
+    h.keys("shift-b");
+    assert_eq!(views(&mut h), as_it_says);
+}

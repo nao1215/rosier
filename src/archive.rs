@@ -491,6 +491,20 @@ impl Archive {
         Some(pdf.pages().iter().map(|p| p.render_dimensions()).collect())
     }
 
+    /// Whether a PDF says it is read right to left. None when it does not say,
+    /// and for archives that are not PDFs.
+    pub(crate) fn pdf_rtl(&self) -> Option<bool> {
+        use hayro::hayro_syntax::object::{Dict, Name};
+        let Inner::Pdf { pdf, .. } = &self.0 else { return None };
+        let catalog = pdf.xref().get::<Dict<'_>>(pdf.xref().root_id())?;
+        let direction = catalog.get::<Dict<'_>>("ViewerPreferences")?.get::<Name<'_>>("Direction")?;
+        match direction.as_ref() {
+            b"R2L" => Some(true),
+            b"L2R" => Some(false),
+            _ => None,
+        }
+    }
+
     /// The bytes of file `name`, if it is no larger than `max` bytes.
     pub(crate) fn read(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
         Ok(self.picture(name, max)?.into_bytes())
