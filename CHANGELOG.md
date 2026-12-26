@@ -9,9 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Less memory, on the General page of the settings, is for PCs that are short of it (#398). rosier then decodes a picture only when you go to it, keeps fewer thumbnails and makes only a few at a time. Going to the next picture and filling the library take longer.
+- You can hide file names and folder names on the Privacy page of the settings (#402). A file's name then shows only in the info panel (I). Folders have numbers, and the one under the pointer shows its name.
+- A click on a line of the info panel copies it (#416). This works for the file name, the path, the prompts and the generation settings. "Copied" shows on the line for a moment.
+- `cargo binstall rosier` installs the released program on Linux and Windows (#413). macOS still builds it from source.
 
 ### Changed
 
+- Crop margins in the book menu is remembered for each book (#405). It used to switch every book. The setting still decides for the books you haven't chosen for.
 - The first thumbnails of a folder on a hard disk show in about 0.3 s instead of 1 s, and the whole screen fills a little sooner (#378). rosier now reads one file at a time from such a disk. This works on Linux and Windows. SSDs and network drives are read as before.
 - The program that decodes videos and HEIC photos for rosier ends after a minute without work, which frees up to 90 MB (#397). It used to stay until you closed rosier.
 - The website is now https://rosierviewer.com/, in English and Japanese.

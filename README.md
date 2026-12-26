@@ -134,6 +134,8 @@ More from the same machine:
 | Q locks rosier, with a password if you set one | Thumbnails stay blurred until you open a file |
 |:--|:--|
 | <img src="docs/images/lock.jpg" alt="The lock screen: colorful waves fill the window, with a box for the password in the middle" width="400"> | <img src="docs/images/blur.jpg" alt="The library with every thumbnail blurred: flowers, portraits, an owl and turtles can only be guessed at" width="400"> |
+| Hide file and folder names; a folder shows its name under the pointer | Each has its own choice in the settings |
+| <img src="docs/images/names.jpg" alt="The library with numbers for folder names in the sidebar. The folder under the pointer shows its name, owls, and the status bar gives only a size" width="400"> | <img src="docs/images/names-settings.jpg" alt="The Privacy page of the settings, with a picture of what Show and Hide do for file names and for folder names" width="400"> |
 
 ### Formats and more
 
@@ -312,6 +314,12 @@ sudo apt install libturbojpeg0-dev libxkbcommon-x11-dev libwayland-dev libvulkan
 
 ```sh
 cargo install rosier
+```
+
+On Linux and Windows, [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads the released program and builds nothing. Videos still need libmpv.
+
+```sh
+cargo binstall rosier
 ```
 
 </details>
