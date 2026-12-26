@@ -41,7 +41,7 @@ fn names(h: &mut Harness) -> Vec<String> {
 
 /// Waits until `want` is listed, as shapes come in.
 fn lists(h: &mut Harness, want: &[&str]) {
-    h.wait_for(|r| (r.shown.len() == want.len() && r.reading_sizes.is_none()).then_some(()));
+    h.wait_for(|r| (r.shown.len() == want.len() && r.reading.sizes.is_none()).then_some(()));
     assert_eq!(names(h), want);
 }
 

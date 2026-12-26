@@ -354,7 +354,7 @@ mod tests {
         p.full = (4000, 3000);
         p.rect = (0.0, 0.0, 800.0, 600.0);
         p.px_size = (800, 600);
-        p.items = vec![3];
+        p.queue_for_test().items = vec![3];
         p.shown = Some(2);
         p.trace.generation = Some(p.generation);
         p.trace.long = 8000;

@@ -93,8 +93,8 @@ fn the_filmstrip_lets_go_of_the_pointer_when_it_goes(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| (r.strip_x.is_some(), r.strip_edge.0)), (true, 1), "resting on the end");
     h.update(|r, cx| {
-        r.panes[0].items.truncate(1);
-        r.panes[0].pos = 0;
+        r.panes[0].queue_for_test().items.truncate(1);
+        r.panes[0].queue_for_test().pos = 0;
         cx.notify();
     });
     h.settle();

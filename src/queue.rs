@@ -1,0 +1,282 @@
+//! The files a pane goes through, where it is among them, and the way shuffle
+//! took.
+
+use std::collections::HashSet;
+
+/// How many steps shuffle remembers, back and ahead.
+const REMEMBERED: usize = 1000;
+
+/// A pane's list. The pane lets others read it, and every change goes through
+/// a method, so the place, the order from before a shuffle and the history
+/// stay true to the list.
+#[derive(Debug, Default)]
+pub struct Queue {
+    /// Entry indices to play, in order.
+    pub items: Vec<usize>,
+    /// Position in `items` of what is shown now.
+    pub pos: usize,
+    /// The list's own order, to go back to, while a shuffled folder is read as
+    /// pages (two side by side, or in vertical scroll).
+    ///
+    /// Its `items` are then in a random order made once, the picture on screen
+    /// first, and steps go through them in that order, so the pages still pair
+    /// and follow each other.
+    pub unshuffled: Option<Vec<usize>>,
+    /// With shuffle on, the position the next step forward goes to, picked
+    /// early so that picture can be decoded ahead.
+    pub upcoming: Option<usize>,
+    /// With shuffle on, the positions shown before, the latest last. Left goes
+    /// back through them. Kept in memory only.
+    pub shuffle_back: Vec<usize>,
+    /// Where Right goes again after going back with Left, the nearest last.
+    pub shuffle_ahead: Vec<usize>,
+}
+
+impl Queue {
+    pub fn current(&self) -> Option<usize> {
+        self.items.get(self.pos).copied()
+    }
+
+    fn place_of(&self, item: Option<usize>) -> Option<usize> {
+        self.items.iter().position(|&k| Some(k) == item)
+    }
+
+    /// Takes another list, in its own order, at `pos`.
+    pub fn open(&mut self, items: Vec<usize>, pos: usize) {
+        *self = Queue { items, pos, ..Queue::default() };
+    }
+
+    /// Goes to `pos` as a jump by the user. Shuffle picks the next step anew.
+    pub fn jump(&mut self, pos: usize) {
+        self.pos = pos;
+        self.forget_shuffle();
+    }
+
+    /// Forgets where shuffle went and goes next, as the list changed under it.
+    pub fn forget_shuffle(&mut self) {
+        self.forget_history();
+        self.upcoming = None;
+    }
+
+    pub fn forget_history(&mut self) {
+        self.shuffle_back.clear();
+        self.shuffle_ahead.clear();
+    }
+
+    /// Whether a step picks the next item at random. It does with `shuffle` on
+    /// and the items not already in a random order (see `unshuffled`).
+    pub fn at_random(&self, shuffle: bool) -> bool {
+        shuffle && self.unshuffled.is_none()
+    }
+
+    /// Puts `items`, a list made anew, in the order they were in before
+    /// (`order`), those new to it last.
+    pub fn keep_order(&mut self, order: &[usize]) {
+        let on = self.current();
+        let list = std::mem::take(&mut self.items);
+        let there: HashSet<usize> = list.iter().copied().collect();
+        self.items = order.iter().copied().filter(|k| there.contains(k)).collect();
+        let kept: HashSet<usize> = self.items.iter().copied().collect();
+        self.items.extend(list.iter().copied().filter(|k| !kept.contains(k)));
+        self.pos = on.and_then(|on| self.place_of(Some(on))).unwrap_or(0);
+        self.unshuffled = Some(list);
+    }
+
+    /// Takes `items`, the same source's list as it is now, in the random order
+    /// the ones before were in, if they were.
+    pub fn list_again(&mut self, items: Vec<usize>) {
+        if self.items != items {
+            self.forget_shuffle();
+        }
+        let order = std::mem::replace(&mut self.items, items);
+        if self.unshuffled.take().is_some() {
+            self.keep_order(&order);
+        }
+    }
+
+    /// Puts the items in a random order made once, the item on screen first
+    /// (`random`), or back in the list's order. The item on screen stays.
+    pub fn arrange(&mut self, random: bool, rng: &mut Rng) {
+        let current = self.current();
+        match (random, self.unshuffled.is_some()) {
+            (true, false) => {
+                let list = self.items.clone();
+                if let Some(at) = self.place_of(current) {
+                    self.items.swap(0, at);
+                }
+                // Fisher-Yates over all but the first.
+                for k in (2..self.items.len()).rev() {
+                    let j = 1 + rng.below(k);
+                    self.items.swap(k, j);
+                }
+                self.unshuffled = Some(list);
+            }
+            (false, true) => self.items = self.unshuffled.take().unwrap_or_default(),
+            _ => return,
+        }
+        if let Some(at) = self.place_of(current) {
+            self.pos = at;
+        }
+        self.forget_shuffle();
+    }
+
+    /// Moves `delta` items along, wrapping at either end.
+    ///
+    /// With `shuffle` on, a step forward jumps to any other item, and a step
+    /// back goes back through what was shown, in the order it was shown. Past
+    /// the first of those it goes to another item picked at random.
+    pub fn step(&mut self, delta: isize, shuffle: bool, rng: &mut Rng) {
+        let n = self.items.len();
+        if n == 0 {
+            return;
+        }
+        if !self.at_random(shuffle) || n == 1 {
+            self.forget_history();
+            self.pos = (self.pos as isize + delta).rem_euclid(n as isize) as usize;
+        } else if delta > 0 {
+            let to = self.next(shuffle, rng).unwrap_or(0);
+            if self.shuffle_ahead.last() == Some(&to) {
+                self.shuffle_ahead.pop();
+            } else {
+                self.shuffle_ahead.clear();
+            }
+            remember(&mut self.shuffle_back, self.pos);
+            self.pos = to;
+        } else if delta < 0 {
+            let pos = self.pos;
+            let back = loop {
+                match self.shuffle_back.pop() {
+                    Some(b) if b < n && b != pos => break b,
+                    Some(_) => {}
+                    None => break (pos + 1 + rng.below(n - 1)) % n,
+                }
+            };
+            remember(&mut self.shuffle_ahead, pos);
+            self.pos = back;
+        }
+        self.upcoming = None;
+    }
+
+    /// The position one step forward will go to.
+    pub fn next(&mut self, shuffle: bool, rng: &mut Rng) -> Option<usize> {
+        let n = self.items.len();
+        if n == 0 {
+            return None;
+        }
+        if !self.at_random(shuffle) || n == 1 {
+            return Some((self.pos + 1) % n);
+        }
+        // Back through the history, then forward again: where it was.
+        let pos = self.pos;
+        if let Some(&a) = self.shuffle_ahead.last()
+            && a < n
+            && a != pos
+        {
+            return Some(a);
+        }
+        // Anything but the current item; picked anew when the list or the
+        // position changed under the one picked before.
+        if self.upcoming.is_some_and(|u| u >= n || u == pos) {
+            self.upcoming = None;
+        }
+        Some(*self.upcoming.get_or_insert_with(|| (pos + 1 + rng.below(n - 1)) % n))
+    }
+
+    /// The position one step back will go to. None past the first item shuffle
+    /// showed, as the step then picks at random.
+    pub fn previous(&self, shuffle: bool) -> Option<usize> {
+        let (n, pos) = (self.items.len(), self.pos);
+        if self.at_random(shuffle) {
+            return self.shuffle_back.iter().rev().copied().find(|&b| b < n && b != pos);
+        }
+        (n > 0).then(|| (pos + n - 1) % n)
+    }
+
+    /// Takes `items`, and the order from before a shuffle that goes with them,
+    /// after the library or the favorites changed. The place stays as it was.
+    pub fn replace(&mut self, items: Vec<usize>, unshuffled: Option<Vec<usize>>) {
+        if self.items != items {
+            self.forget_history();
+        }
+        self.items = items;
+        self.unshuffled = unshuffled;
+    }
+
+    /// Takes the order to go back to with shuffle off, less what is no longer in
+    /// the list.
+    pub fn set_unshuffled(&mut self, order: Vec<usize>) {
+        let there: HashSet<usize> = self.items.iter().copied().collect();
+        self.unshuffled = Some(order.into_iter().filter(|k| there.contains(k)).collect());
+    }
+
+    /// Takes out the items `keep` says no to. Returns how many before the place
+    /// stayed, which is where the item on screen or the one after it is now.
+    pub fn retain(&mut self, keep: impl Fn(usize) -> bool) -> usize {
+        let (before, n) = (self.items.iter().take(self.pos).filter(|&&k| keep(k)).count(), self.items.len());
+        self.items.retain(|&k| keep(k));
+        if self.items.len() < n {
+            // Its places are other items' now.
+            self.forget_shuffle();
+        }
+        if let Some(order) = &mut self.unshuffled {
+            order.retain(|&k| keep(k));
+        }
+        before
+    }
+
+    /// Adds `item` at the end, unless the list has it.
+    pub fn add(&mut self, item: usize) {
+        if !self.items.contains(&item) {
+            self.items.push(item);
+            if let Some(order) = &mut self.unshuffled {
+                order.push(item);
+            }
+        }
+    }
+
+    /// Points at the same files after the library changed. `moved` says where
+    /// each went, if it is still there. Where the one on screen went, the next
+    /// one still there takes its place, or the last.
+    pub fn follow(&mut self, moved: impl Fn(usize) -> Option<usize>) {
+        let next = self.items.iter().skip(self.pos).find_map(|&i| moved(i));
+        for list in std::iter::once(&mut self.items).chain(&mut self.unshuffled) {
+            *list = list.iter().filter_map(|&i| moved(i)).collect();
+        }
+        let last = self.items.len().saturating_sub(1);
+        self.pos = next.and_then(|on| self.place_of(Some(on))).unwrap_or(last);
+        self.forget_shuffle();
+    }
+}
+
+/// Adds `pos` to `steps`, letting the oldest go.
+fn remember(steps: &mut Vec<usize>, pos: usize) {
+    if steps.len() >= REMEMBERED {
+        steps.drain(..steps.len() + 1 - REMEMBERED);
+    }
+    steps.push(pos);
+}
+
+/// Tiny xorshift so shuffle needs no extra dependency.
+pub struct Rng(u64);
+
+impl Rng {
+    /// Gives the same numbers each time for the same `seed`.
+    #[cfg(test)]
+    pub fn of(seed: u64) -> Self {
+        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
+    pub fn seeded() -> Self {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
+        Rng(t | 1)
+    }
+
+    pub fn below(&mut self, n: usize) -> usize {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        (x % n.max(1) as u64) as usize
+    }
+}

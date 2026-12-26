@@ -7,7 +7,7 @@
 use super::*;
 use crate::library::PaneSource;
 use crate::media::Kind;
-use crate::pane::Rng;
+use crate::queue::Rng;
 
 const KEYS: [&str; 67] = [
     "delete",
@@ -108,7 +108,7 @@ fn check(r: &Rosier) {
         let told = p.source.is_some() && p.error.is_some();
         assert!(told || p.source.is_some() != p.items.is_empty(), "pane {ix} has a source or files, not both");
         assert!(p.shown.is_none_or(|i| i < files), "pane {ix} shows a file past the library's");
-        assert!(p.book.as_ref().is_none_or(|(b, _)| Some(*b) == p.current()), "pane {ix} is in another file's book");
+        assert!(p.book.as_ref().is_none_or(|b| Some(b.entry) == p.current()), "pane {ix} is in another file's book");
         if p.source == Some(PaneSource::Favorites) {
             assert!(p.items.iter().all(|&i| r.lib.is_favorite(i)), "pane {ix} keeps a file that is no favorite");
         }

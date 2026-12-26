@@ -39,20 +39,12 @@ impl SetAside {
     /// Points the pane at the same files after the library changed from `old`.
     pub(super) fn follow(&mut self, lib: &Library, old: &[Entry]) {
         let p = &mut self.pane;
-        let moved = |v: &[usize]| -> Vec<usize> { v.iter().filter_map(|&i| lib.moved(old, i)).collect() };
         let was = p.current();
         let on = was.and_then(|i| lib.moved(old, i));
-        // Gone: the next file still there takes its place.
-        let next = p.items.iter().skip(p.pos).find_map(|&i| lib.moved(old, i));
-        p.items = moved(&p.items);
-        p.unshuffled = p.unshuffled.as_deref().map(moved);
-        let last = p.items.len().saturating_sub(1);
-        p.pos = next.and_then(|on| p.items.iter().position(|&i| i == on)).unwrap_or(last);
+        p.follow_items(|i| lib.moved(old, i));
         self.moved_on |= was.is_some() && on.is_none();
         // Written over, it is another video or book.
         let on = on.filter(|&k| was.is_some_and(|i| lib.entries[k].same_version(&old[i])));
-        p.forget_shuffle_history();
-        p.upcoming_reset();
         match (&mut p.back_at, on.and_then(|i| lib.path(i))) {
             // Renamed in case only, it is the same file still.
             (Some(back), Some(path)) => back.path = path.to_path_buf(),
@@ -74,20 +66,14 @@ impl SetAside {
         let on = p.current();
         let favorites = p.source == Some(PaneSource::Favorites);
         if p.listed && favorites {
-            p.items.retain(|&i| lib.is_favorite(i));
-            if let Some(order) = &mut p.unshuffled {
-                order.retain(|&i| lib.is_favorite(i));
-            }
+            p.retain_items(|i| lib.is_favorite(i));
         } else if !p.listed
             && let Some(source) = &p.source
         {
             let now = lib.items_for(source);
             // A folder's list leaves out a hidden file opened from outside.
             if favorites || on.is_none_or(|on| now.contains(&on)) {
-                let order = std::mem::replace(&mut p.items, now);
-                if p.unshuffled.take().is_some() {
-                    p.keep_order(&order);
-                }
+                p.list_again(now);
             }
         }
         if p.items.is_empty() {
@@ -95,7 +81,7 @@ impl SetAside {
             empty.restore_preferences(p.preferences());
             return empty;
         }
-        p.pos = on.and_then(|on| p.items.iter().position(|&i| i == on)).unwrap_or(p.pos.min(p.items.len() - 1));
+        p.go_to(on.and_then(|on| p.items.iter().position(|&i| i == on)).unwrap_or(p.pos.min(p.items.len() - 1)));
         if p.current() != on {
             // Taken out of the favorites: the next one has its own place.
             p.forget_place();
@@ -110,11 +96,8 @@ impl SetAside {
     /// screen.
     pub(super) fn made_favorite(&mut self, i: usize) {
         let p = &mut self.pane;
-        if p.listed && p.source == Some(PaneSource::Favorites) && !p.items.contains(&i) {
-            p.items.push(i);
-            if let Some(order) = &mut p.unshuffled {
-                order.push(i);
-            }
+        if p.listed && p.source == Some(PaneSource::Favorites) {
+            p.add_item(i);
         }
     }
 }

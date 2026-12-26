@@ -796,7 +796,7 @@ fn video_lengths_are_read_together_and_kept(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let all = |r: &Rosier| movies.iter().all(|m| r.lib.find(m).is_some_and(|i| r.lib.duration(i).is_some()));
     assert!(h.wait_for(|r| all(r).then_some(())).is_some(), "every length is read");
-    assert!(h.wait_for(|r| (!r.probing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.reading.lengths).then_some(())).is_some());
     let mut h = h.restart(cx);
     assert!(h.read(|r| r.lib.without_duration().is_empty()), "kept in the database");
     assert!(h.read(all));
@@ -1269,7 +1269,7 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
             &[],
             vec![crate::library::tests::entry(1, "/missing.webm", crate::media::Kind::Video, 1, 1)],
         ));
-        r.panes[0].items = vec![0];
+        r.panes[0].queue_for_test().items = vec![0];
         r.panes[0].time = (0.0, 60.0);
         r.hover_seek(0, Some(0.5), cx);
     });

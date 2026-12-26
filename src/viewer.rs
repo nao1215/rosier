@@ -24,6 +24,7 @@ use gpui::{Context, RenderImage};
 
 use crate::app::{FADE, PaneMenu, Rosier, Screen};
 use crate::media::{Entry, Kind};
+use crate::open_book::OpenBook;
 use crate::pane::{Note, Pane, PaneError, Ready};
 use crate::render_images::{clear_image, drop_images, render_shown, swap_image, to_render_image};
 use crate::video::Video;
@@ -379,12 +380,11 @@ impl Rosier {
                 let p = &mut this.panes[ix];
                 match res {
                     Ok((pages, wide, unread, says, comic)) => {
-                        let (pages, wide) = (Arc::new(pages), Arc::new(wide));
-                        p.book_orig = Some((pages.clone(), wide.clone()));
-                        p.book = Some((entry_ix, pages.clone()));
-                        p.wide = wide;
-                        p.page_orig = Arc::default();
-                        p.says = says;
+                        // As the book has them (not cut in halves).
+                        let known = unread.map(|from| wide[..from.min(wide.len())].to_vec());
+                        let book = OpenBook::new(entry_ix, pages, wide, says);
+                        let pages = book.own_pages().clone();
+                        p.book = Some(book);
                         if comic.is_some() {
                             p.info = Some((entry_ix, crate::camera::Info { comic, ..Default::default() }));
                         }
@@ -392,12 +392,7 @@ impl Rosier {
                         // Same item: keep the generation, show it now.
                         this.open_book(ix, entry_ix);
                         this.show_book(ix, generation, cx);
-                        if let Some(from) = unread {
-                            // As the book has them (not cut in halves).
-                            let known = this.panes[ix]
-                                .book_orig
-                                .as_ref()
-                                .map_or(Vec::new(), |(_, w)| w[..from.min(w.len())].to_vec());
+                        if let Some(known) = known {
                             this.read_wide_pages(path.clone(), pages, known, cx);
                         }
                     }
@@ -540,12 +535,7 @@ impl Rosier {
         let lib = &self.lib;
         let pane = &mut self.panes[ix];
         let keep = |k: usize| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
-        let before = pane.pos;
-        let kept_before = pane.items[..before.min(pane.items.len())].iter().filter(|&&k| keep(k)).count();
-        pane.items.retain(|&k| keep(k));
-        if let Some(list) = pane.unshuffled.as_mut() {
-            list.retain(|&k| keep(k));
-        }
+        let kept_before = pane.retain_items(keep);
         // The library catches up in the background.
         self.rescan(cx);
         if self.panes[ix].items.is_empty() {
@@ -1029,6 +1019,7 @@ impl Rosier {
         }
         let by_hand = !self.panes[ix].auto_step_next;
         let (before, before_page, before_scroll) = (self.panes[ix].pos, self.panes[ix].page, self.panes[ix].scroll);
+        let item = self.panes[ix].current();
         self.step_pane(ix, delta, cx);
         // In order: the slideshow, or a video played to its end, stops
         // after the last item instead of going round to the first.
@@ -1045,7 +1036,10 @@ impl Rosier {
         );
         if !by_hand && wrapped && p.stop_at_end && !p.shuffle && !p.repeat_one {
             let p = &mut self.panes[ix];
-            (p.pos, p.page, p.scroll) = (before, before_page, before_scroll);
+            // By the item: a shuffled folder read as pages went back to its
+            // own order as the next one loaded.
+            p.go_to(p.items.iter().position(|&k| Some(k) == item).unwrap_or(before));
+            (p.page, p.scroll) = (before_page, before_scroll);
             p.paused = true;
             self.load_current(ix, cx);
             // Loaded again at its end, paused, a video draws no new frame:
@@ -1194,7 +1188,7 @@ impl Rosier {
         }
         let p = self.panes.get(self.focused)?;
         let path = self.lib.path(p.current()?)?;
-        let n = p.book.as_ref().map_or(p.items.len(), |(_, pages)| pages.len());
+        let (_, n) = p.place();
         let place = (n > 1).then(|| self.counter(self.focused));
         match self.file_name_of(path) {
             Some(name) => Some((name, place)),
@@ -1238,8 +1232,8 @@ impl Rosier {
                     self.step_book(ix, delta);
                     self.panes[ix].page = if fwd { 0 } else { usize::MAX };
                 }
-                (false, true) => p.pos = 0,
-                (false, false) => p.pos = n - 1,
+                (false, true) => p.go_to(0),
+                (false, false) => p.go_to(n - 1),
             }
             self.load_current(ix, cx);
             return;
@@ -1253,10 +1247,7 @@ impl Rosier {
             && !(p.steps_at_random() && p.book.is_none())
         {
             let in_book = p.book.is_some();
-            let (start, n) = match &p.book {
-                Some((_, pages)) => (p.page, pages.len()),
-                None => (p.pos, p.items.len()),
-            };
+            let (start, n) = p.place();
             let (to, last) = {
                 let alone = self.alone(ix);
                 (layout.step_in(start, delta, n, &alone), layout.view_start_in(n - 1, &alone))
@@ -1264,7 +1255,7 @@ impl Rosier {
             let p = &mut self.panes[ix];
             match to {
                 Some(s) if in_book => p.page = s,
-                Some(s) => p.pos = s,
+                Some(s) => p.go_to(s),
                 // Past either end of a book: the next or previous item,
                 // entered from its first or last page.
                 None if in_book => {
@@ -1272,7 +1263,7 @@ impl Rosier {
                     self.panes[ix].page = if delta < 0 { usize::MAX } else { 0 };
                 }
                 // Past either end of a folder: around to the other end.
-                None => p.pos = if delta > 0 { 0 } else { last },
+                None => p.go_to(if delta > 0 { 0 } else { last }),
             }
         } else {
             p.step(delta, &mut self.rng);
@@ -1298,10 +1289,7 @@ impl Rosier {
             return;
         }
         let p = &self.panes[ix];
-        let n = match &p.book {
-            Some((_, pages)) => pages.len(),
-            None => p.items.len(),
-        };
+        let (_, n) = p.place();
         if n == 0 {
             return;
         }
@@ -1313,12 +1301,12 @@ impl Rosier {
         };
         let p = &mut self.panes[ix];
         // There already: loaded again, a video lost its tracks and A-B loop.
-        let at = if p.book.is_some() { p.page } else { p.pos };
+        let (at, _) = p.place();
         if at != to || p.error.is_some() {
             if p.book.is_some() {
                 p.page = to;
             } else {
-                p.pos = to;
+                p.go_to(to);
                 p.page = 0;
             }
             self.load_current(ix, cx);
@@ -1330,10 +1318,7 @@ impl Rosier {
     /// are shown ("12-13 / 120"). In vertical scroll they are the top row's.
     pub(crate) fn counter(&self, ix: usize) -> String {
         let pane = &self.panes[ix];
-        let (start, n) = match &pane.book {
-            Some((_, pages)) => (pane.page, pages.len()),
-            None => (pane.pos, pane.items.len()),
-        };
+        let (start, n) = pane.place();
         let alone = self.alone(ix);
         let shown = pane.layout.map(|l| {
             let mut v = l.shown_pages(start, n, &alone);

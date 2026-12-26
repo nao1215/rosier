@@ -184,12 +184,18 @@ impl Rosier {
         if p.video.is_some() {
             return None;
         }
-        let (n, at) = p.book.as_ref().map_or((p.items.len(), p.pos), |(_, pages)| (pages.len(), p.page));
+        let (at, n) = p.place();
         if n < 2 || at >= n {
             return None;
         }
         let paired = p.layout.filter(|_| p.book.is_some() || !p.steps_at_random());
-        let mut reel = Reel { n, at, on_screen: Vec::new(), rtl: self.reads_rtl(ix), book: p.book.clone() };
+        let mut reel = Reel {
+            n,
+            at,
+            on_screen: Vec::new(),
+            rtl: self.reads_rtl(ix),
+            book: p.book.as_ref().map(|b| (b.entry, b.pages().clone())),
+        };
         let on_screen = paired.map_or_else(|| vec![at], |l| l.shown_pages(at, n, &self.alone(ix)));
         reel.on_screen = on_screen.into_iter().map(|k| reel.flip(k)).collect();
         reel.at = reel.flip(at);

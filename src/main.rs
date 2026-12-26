@@ -51,6 +51,7 @@ mod memory;
 mod meta;
 mod motion;
 mod mpv;
+mod open_book;
 #[cfg(feature = "devtools")]
 mod optrace;
 mod orient;
@@ -63,6 +64,7 @@ mod pointer;
 mod prefs;
 mod privacy;
 mod query;
+mod queue;
 mod rarset;
 mod recent;
 mod render_images;
