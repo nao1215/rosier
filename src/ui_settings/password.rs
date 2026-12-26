@@ -244,7 +244,7 @@ impl Rosier {
                 .h(px(PREVIEW_H))
                 .p(px(2.0))
                 .rounded(px(9.0))
-                .border_2()
+                .border(px(1.5))
                 .border_color(if on { theme::text() } else { gpui::transparent_black().into() })
                 .cursor_pointer()
                 .child(

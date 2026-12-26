@@ -238,7 +238,12 @@ impl Rosier {
                         .flex_row()
                         .items_start()
                         .gap_2()
-                        .child(div().flex_grow_1().min_w_0().text_sm().text_color(gpui::white()).child(name))
+                        .child(div().flex_grow_1().min_w_0().child(self.copied_by_click(
+                            format!("info-name-{ix}"),
+                            name.clone(),
+                            div().text_sm().text_color(gpui::white()).child(name),
+                            cx,
+                        )))
                         .child(
                             crate::ui::round_button(("info-close", ix), 22.0)
                                 .hover(|s| s.bg(gpui::rgba(0xffffff24)))
@@ -247,7 +252,10 @@ impl Rosier {
                         ),
                 )
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(place))
-                .children(folder.map(|f| div().text_xs().text_color(gpui::rgba(0xffffff90)).child(f)))
+                .children(folder.map(|f| {
+                    let line = div().text_xs().text_color(gpui::rgba(0xffffff90)).child(f);
+                    self.copied_by_click(format!("info-path-{ix}"), crate::media::shown(&e.path), line, cx)
+                }))
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
                 .children(rows.into_iter().filter_map(|(label, v)| v.map(|v| info_line(label.into(), v))))
                 .children(exif.comic.into_iter().flat_map(comic_rows))
@@ -255,6 +263,73 @@ impl Rosier {
                 .children(exif.generation.map(|g| self.generation_rows(ix, g, cx)))
                 .into_any_element(),
         )
+    }
+
+    /// `line` of the info panel, which a click copies as `text`. It lights up
+    /// under the pointer, and says that it was copied for a moment. A prompt has
+    /// the mark for it all the time, beside its heading.
+    fn copied_by_click(&self, id: String, text: String, line: gpui::Div, cx: &Context<Self>) -> AnyElement {
+        let marked = id.starts_with("info.");
+        let copied = self.copied.as_ref().is_some_and(|(at, _)| *at == id);
+        let mark = |d: gpui::Div| d.absolute().top(px(2.0)).right(px(4.0)).rounded_full();
+        let tag = copied.then(|| {
+            let ink = gpui::rgba(0x1a1a1cff);
+            mark(div())
+                .drawn_as(|| "info-copied".into())
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .px_2()
+                .py_0p5()
+                .bg(gpui::rgba(0xececeeff))
+                .text_xs()
+                .text_color(ink)
+                .child(icon(Icon::Check, 12.0, ink))
+                .child(t("note.copied"))
+        });
+        let group = SharedString::from(id.clone());
+        let hint = (!copied).then(|| {
+            mark(div())
+                .p(px(3.0))
+                .when(!marked, |d| d.bg(gpui::rgba(0x3a3a3eff)))
+                .when(!marked, |d| d.opacity(0.0).group_hover(group.clone(), |s| s.opacity(1.0)))
+                .child(icon(Icon::Copy, 13.0, gpui::rgba(0xffffffe0)))
+        });
+        crate::ui::identified(group.clone())
+            .group(group)
+            .relative()
+            .mx(px(-6.0))
+            .px(px(6.0))
+            .rounded(px(theme::R_BADGE))
+            .cursor_pointer()
+            .when(copied, |d| d.bg(gpui::rgba(0xffffff1c)))
+            .hover(|s| s.bg(gpui::rgba(0xffffff1c)))
+            .child(line)
+            .children(hint)
+            .children(tag)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+                this.say_copied(id.clone(), cx);
+            }))
+            .into_any_element()
+    }
+
+    /// Has the line `id` of the info panel say that it was copied, for a moment.
+    fn say_copied(&mut self, id: String, cx: &mut Context<Self>) {
+        let at = std::time::Instant::now();
+        self.copied = Some((id, at));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(crate::viewer::NOTE_TIME).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.copied.take_if(|(_, last)| *last == at).is_some() {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// The histogram of the picture on screen, red, green and blue over each
@@ -354,35 +429,18 @@ impl Rosier {
     /// The prompt an AI image generator wrote into the picture.
     ///
     /// It says which generator, the prompt and the negative prompt (a few lines
-    /// of each, while the copy button takes all of it) and its settings.
+    /// of each, while a click copies all of it) and its settings.
     fn generation_rows(&self, ix: usize, g: crate::ai_meta::Generation, cx: &mut Context<Self>) -> AnyElement {
         let dim = gpui::rgba(0xffffff90);
         let text_block = |key: &'static str, text: String, lines: usize| {
-            let copied = text.clone();
-            div()
+            let shown = crate::ai_meta::shown(&text);
+            let block = div()
                 .flex()
                 .flex_col()
                 .gap_0p5()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(div().text_xs().text_color(dim).child(t(key)))
-                        .child(
-                            crate::ui::round_button(SharedString::from(format!("{key}-copy-{ix}")), 22.0)
-                                .hover(|s| s.bg(gpui::rgba(0xffffff24)))
-                                .tooltip(crate::ui::tip(t("info.copy")))
-                                .child(icon(Icon::Copy, 13.0, gpui::rgba(0xffffffc0)))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.clone()));
-                                    this.note_key(ix, t("note.copied").to_string(), cx);
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(div().text_xs().text_color(gpui::white()).line_clamp(lines).child(crate::ai_meta::shown(&text)))
+                .child(div().text_xs().text_color(dim).child(t(key)))
+                .child(div().text_xs().text_color(gpui::white()).line_clamp(lines).child(shown));
+            self.copied_by_click(format!("{key}-{ix}"), text, block, cx)
         };
         div()
             .flex()
@@ -394,7 +452,10 @@ impl Rosier {
             .child(div().text_xs().text_color(dim).child(g.tool))
             .children((!g.prompt.is_empty()).then(|| text_block("info.prompt", g.prompt, 6)))
             .children(g.negative.map(|n| text_block("info.negative", n, 3)))
-            .children(g.settings.map(|s| div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(s)))
+            .children(g.settings.map(|s| {
+                let line = div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(s.clone());
+                self.copied_by_click(format!("info-settings-{ix}"), s, line, cx)
+            }))
             .into_any_element()
     }
 
@@ -1047,7 +1108,11 @@ impl Rosier {
                     .child(div().text_color(theme::danger()).child(t("pane.error")))
                     .child(div().text_sm().text_color(theme::text_dim()).child(t(error.reason)))
                     .children(
-                        error.name.clone().map(|n| div().text_xs().text_color(theme::text_faint()).truncate().child(n)),
+                        error
+                            .name
+                            .clone()
+                            .filter(|_| !self.settings.hide_file_names)
+                            .map(|n| div().text_xs().text_color(theme::text_faint()).truncate().child(n)),
                     ),
                 None => div().text_color(theme::text_faint()).child(t("pane.loading")),
             };

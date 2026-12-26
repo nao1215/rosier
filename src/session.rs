@@ -55,7 +55,7 @@ pub struct PaneState {
 }
 
 /// The lines of the session file that the settings window sets.
-const SETTINGS_KEYS: [&str; 23] = [
+const SETTINGS_KEYS: [&str; 25] = [
     "scheme",
     "fade",
     "crop-margins",
@@ -70,6 +70,8 @@ const SETTINGS_KEYS: [&str; 23] = [
     "search-prompts",
     "blur-thumbs",
     "blur-strength",
+    "hide-file-names",
+    "hide-folder-names",
     "background",
     "own-background",
     "magnifier",
@@ -185,6 +187,12 @@ impl Session {
         }
         if s.wheel_zooms {
             put("wheel", "zoom");
+        }
+        if s.hide_file_names {
+            put("hide-file-names", "1");
+        }
+        if s.hide_folder_names {
+            put("hide-folder-names", "1");
         }
         if s.video_tiles != usual.video_tiles {
             put("video-tiles", s.video_tiles.key());
@@ -322,6 +330,8 @@ impl Session {
                 ("split-wide", v) => s.split_wide = v == "1",
                 ("start", v) => s.settings.start_in_library = v == "library",
                 ("save-memory", v) => s.settings.save_memory = v == "1",
+                ("hide-file-names", v) => s.settings.hide_file_names = v == "1",
+                ("hide-folder-names", v) => s.settings.hide_folder_names = v == "1",
                 ("wheel", v) => s.settings.wheel_zooms = v == "zoom",
                 ("video-tiles", v) => {
                     s.settings.video_tiles = TileMotion::from_key(v).unwrap_or(s.settings.video_tiles);
@@ -547,6 +557,8 @@ mod tests {
                 search_prompts: true,
                 blur_thumbs: true,
                 blur_strength: 80,
+                hide_file_names: true,
+                hide_folder_names: true,
                 own_background: true,
                 magnifier: 90,
                 filmstrip: false,
@@ -610,6 +622,8 @@ mod tests {
             search_prompts: true,
             blur_thumbs: true,
             blur_strength: 80,
+            hide_file_names: true,
+            hide_folder_names: true,
             own_background: true,
             magnifier: 90,
             filmstrip: false,

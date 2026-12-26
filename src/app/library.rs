@@ -360,8 +360,9 @@ impl Rosier {
                         // so, in place of the count of files gone.
                         let new_issue = this.lib.sources.iter().find_map(|s| {
                             let issue = *issues.get(&s.id)?;
-                            (this.lib.source_issues.get(&s.id) != Some(&issue))
-                                .then(|| issue.note(crate::grid::source_name(s)))
+                            (this.lib.source_issues.get(&s.id) != Some(&issue)).then(|| {
+                                issue.note(this.folder_alias(&s.path).unwrap_or_else(|| crate::grid::source_name(s)))
+                            })
                         });
                         // A folder gone took its watch with it. It is
                         // watched and read again once it is back.

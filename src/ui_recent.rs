@@ -6,11 +6,11 @@ use std::path::Path;
 use gpui::{AnyElement, Context, HoverListenerMode, MouseButton, MouseMoveEvent, Window, div, img, prelude::*, px};
 
 use crate::app::{Fan, Rosier};
+use crate::fan;
 use crate::i18n::t;
 use crate::render_images::{clear_image, to_render_image};
 use crate::theme;
 use crate::ui::DrawnAs as _;
-use crate::{fan, grid};
 
 /// The height of an item, the width of a book's cover, and from one item to
 /// the next.
@@ -174,11 +174,7 @@ impl Rosier {
         let name = marked.map(|k| {
             let path = &row.items[k];
             let book = self.lib.find(path).is_some();
-            let name = if book {
-                path.file_name().map_or_default(|n| n.to_string_lossy().into_owned())
-            } else {
-                grid::folder_title(path, &self.lib.sources)
-            };
+            let name = if book { self.file_name_of(path).unwrap_or_default() } else { self.folder_title(path) };
             let middle = left + k as f32 * PITCH - row.scroll + SIDE / 2.0;
             // Below its item, as wide as the nearer edge of the pane allows.
             let w = NAME_W.min(2.0 * (middle.min(rw - middle) - 8.0)).max(PITCH);
