@@ -123,8 +123,29 @@ fn a_picture_turned_changes_sides(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.turn_picture(0, 1, cx);
         r.go_browse(None, cx);
-        r.recompute_shown();
     });
     assert_eq!(names(&mut h), ["wide.jpg"]);
     h.update(|r, cx| r.turn_picture(0, 3, cx));
+}
+
+/// The counts follow what is marked, and 5% either way is square.
+#[gpui::test]
+fn counts_follow_the_marks(cx: &mut TestAppContext) {
+    let dir = TempDir::new("shapes-marks");
+    let src = dir.0.join("Pictures");
+    for (name, w, h) in [("a.png", 100, 105), ("b.png", 105, 100), ("c.png", 100, 106), ("d.png", 106, 100)] {
+        picture(&src.join(name), w, h, 7);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    click(&mut h, "filter-orientation");
+    click(&mut h, "filter-orientation-3");
+    lists(&mut h, &["a.png", "b.png"]);
+    let counts = |h: &mut Harness| h.read(|r| r.narrowed.as_ref().map(|n| (n.lists.favorites, n.lists.hidden, n.all)));
+    assert_eq!(counts(&mut h), Some((0, 0, 2)));
+    let (a, b) = h.read(|r| (r.shown[0], r.shown[1]));
+    h.update(|r, cx| {
+        r.toggle_favorite(a, cx);
+        r.toggle_hidden(b, cx);
+    });
+    assert_eq!(counts(&mut h), Some((1, 1, 1)));
 }

@@ -183,6 +183,7 @@ impl Rosier {
             self.recompute_keeping_place();
         }
         self.save(Mark::Rating(id, stars));
+        self.narrowed_stale = true;
         cx.notify();
     }
 
@@ -372,6 +373,7 @@ impl Rosier {
         if self.scope == Scope::Favorites {
             self.recompute_keeping_place();
         }
+        self.narrowed_stale = true;
         if on && crate::library::kept(id) {
             for aside in self.set_aside.values_mut() {
                 aside.made_favorite(i);
@@ -422,6 +424,7 @@ impl Rosier {
                 self.save(Mark::Hidden(raw, on));
             }
         }
+        self.narrowed_stale = true;
         cx.notify();
     }
 

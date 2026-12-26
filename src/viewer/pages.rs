@@ -759,7 +759,11 @@ impl Rosier {
             self.split_book(ix);
         }
         let bits = layout.map(crate::book::Layout::to_bits);
-        self.save(crate::app::Mark::Layout(key, bits));
+        // Not of a folder only looked at, though one of the library's is around
+        // it.
+        if crate::library::kept(self.lib.entries[i].id) {
+            self.save(crate::app::Mark::Layout(key, bits));
+        }
         // The same item in another view, opened in private mode or not as
         // it was.
         self.reload_current(ix, cx);

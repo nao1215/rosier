@@ -33,6 +33,12 @@ impl Rosier {
         self.recompute_shown();
     }
 
+    /// Counts the sidebar's files under the orientation filter anew.
+    pub(crate) fn count_narrowed(&mut self) {
+        self.narrowed = self.lib.narrowed(self.kind, self.orientation);
+        self.narrowed_stale = false;
+    }
+
     /// Recomputes which files the grid shows from scope, kind and sort.
     pub(crate) fn recompute_shown(&mut self) {
         #[cfg(test)]
@@ -42,7 +48,7 @@ impl Rosier {
         let (scope, subfolders) = (&self.scope, self.subfolders);
         let filter = (self.kind, self.orientation);
         self.shown = self.lib.shown_matching(scope, subfolders, filter, self.sort, self.sort_dir, &self.query);
-        self.narrowed = self.lib.narrowed(self.kind, self.orientation);
+        self.count_narrowed();
         self.stacks = crate::stacks::fold(&self.lib, &mut self.shown, &self.settings);
         // One that went under another's tile, as dates taken came in.
         self.selected = self.selected.map(|i| self.stacks.tile_of(i));

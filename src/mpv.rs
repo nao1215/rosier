@@ -1023,12 +1023,19 @@ fn probe_size_inner(kept: &mut Kept, path: &std::path::Path) -> Result<(u32, u32
         let tracks = p.get_i64("track-list/count").unwrap_or(0);
         if tracks > 0 {
             let of = |i: i64, name: &str| p.get_i64(&format!("track-list/{i}/{name}"));
-            let size = (0..tracks).find_map(|i| {
-                let video = p.get_string(&format!("track-list/{i}/type"))? == "video";
-                let cover = p.get_flag(&format!("track-list/{i}/albumart")).unwrap_or(false);
+            let is_video = |&i: &i64| {
+                p.get_string(&format!("track-list/{i}/type")).as_deref() == Some("video")
+                    && !p.get_flag(&format!("track-list/{i}/albumart")).unwrap_or(false)
+            };
+            let videos: Vec<i64> = (0..tracks).filter(is_video).collect();
+            // With more than one, which plays is not known before it does. The
+            // pixels of an old video may not be square.
+            let size = videos.first().filter(|_| videos.len() == 1).and_then(|&i| {
                 let (w, h) = (of(i, "demux-w")?, of(i, "demux-h")?);
+                let wide = p.get_f64(&format!("track-list/{i}/demux-par")).filter(|par| *par > 0.0).unwrap_or(1.0);
+                let w = (w as f64 * wide).round() as i64;
                 let turned = of(i, "demux-rotation").is_some_and(|r| r % 180 == 90);
-                (video && !cover && w > 0 && h > 0).then_some(if turned { (h, w) } else { (w, h) })
+                (w > 0 && h > 0).then_some(if turned { (h, w) } else { (w, h) })
             });
             kept.put_back(p);
             let (w, h) = size.ok_or_else(|| anyhow::anyhow!("the container does not say the size"))?;

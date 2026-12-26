@@ -773,8 +773,12 @@ impl Rosier {
         let q = crate::turn::turn(&entry.path, quarters);
         self.save(crate::app::Mark::Turn(entry.path.clone(), q));
         crate::thumb::forget(&entry);
-        // A quarter turn swaps its sides in the justified grid.
+        // A quarter turn swaps its sides in the justified grid, and what the
+        // orientation filter makes of it.
         self.rows_dirty = true;
+        if self.orientation != crate::library::Orientation::All {
+            self.reshow();
+        }
         for cache in [&mut self.thumbs, &mut self.strip_thumbs] {
             drop_images(cache.remap(|k| (k != i).then_some(k)), cx);
         }

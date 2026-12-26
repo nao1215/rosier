@@ -476,6 +476,9 @@ impl Rosier {
         {
             self.folder_menu = None;
         }
+        if self.narrowed_stale {
+            self.count_narrowed();
+        }
         let folder_menu_open = self.folder_menu.is_some();
         // Rows with a hover action (`group` set) swap their count for the
         // action in the same right-hand spot, so counts stay in one column.
