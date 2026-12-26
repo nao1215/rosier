@@ -1441,6 +1441,7 @@ pub(crate) mod tests {
         let list = pages(&path).unwrap();
         let last = list.len() - 1;
         let far = last * 4 / 5;
+        assert!(last >= 20, "a book of more pages");
         let steps =
             [("start", vec![0, 1, 2, 3, 4]), ("far", vec![far, far + 1, far + 2, far + 1]), ("end", vec![last])];
         let back = [("back a few", vec![last - 10]), ("back far", vec![far / 4, far / 4 + 1])];

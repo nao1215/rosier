@@ -2243,17 +2243,10 @@ fn a_book_written_over_stays_on_the_half_of_its_page(cx: &mut TestAppContext) {
     for page in [4, 2, 3] {
         h.update(|r, cx| r.go_to_page(0, page, cx));
         h.settle();
-        let version = h.read(|r| (r.lib.entries[i].size, r.lib.entries[i].mtime_ns));
         write(100 + page as u8);
         h.update(|r, cx| r.rescan(cx));
-        assert!(
-            h.wait_for(|r| {
-                let e = &r.lib.entries[i];
-                ((e.size, e.mtime_ns) != version && r.panes[0].book.is_some() && r.panes[0].frame.is_some())
-                    .then_some(())
-            })
-            .is_some()
-        );
+        let shade = |r: &Rosier| r.panes[0].frame.as_ref().map(|f| f.as_bytes(0).unwrap()[0]);
+        assert!(h.wait_for(|r| (shade(r)? == 100 + page as u8).then_some(())).is_some(), "the new page {page}");
         h.settle();
         assert_eq!(h.read(|r| (r.panes[0].page, r.panes[0].book.as_ref().unwrap().len())), (page, 6));
     }

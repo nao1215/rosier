@@ -172,10 +172,11 @@ impl Rosier {
         let last = rows.len().saturating_sub(1);
         let opens = |r: &usize| self.panes[ix].book.is_none() && !self.is_picture(ix, rows[*r]);
         let (top, offset) = (end.top..last).rev().find(opens).map_or((end.top, end.offset), |r| (r + 1, 0.0));
-        let (was, item) = (self.panes[ix].opened_private, self.panes[ix].current());
+        let place = |p: &Pane| (p.current(), p.book.is_some().then_some((p.page, p.scroll)));
+        let (was, before) = (self.panes[ix].opened_private, place(&self.panes[ix]));
         self.move_strip(ix, rows.get(top).copied().unwrap_or(0), offset, cx);
         let p = &mut self.panes[ix];
-        p.opened_private |= private && (was || p.current() != item);
+        p.opened_private = if place(p) == before { was } else { private };
         p.note_end(private);
     }
 
