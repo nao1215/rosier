@@ -108,7 +108,8 @@ impl Early {
         // are read here, before the library is.
         let load_turns = |conn: &rusqlite::Connection| {
             if let Ok(turns) = db::turns(conn) {
-                crate::turn::load(turns);
+                // The library's folders are not known yet.
+                crate::turn::take_read(turns, |_| true, false);
             }
         };
         let what = match entry.kind {

@@ -6,53 +6,45 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
+use crate::by_path::ByPath;
 use crate::pixels::Bgra;
 
-static TURNS: RwLock<Option<HashMap<PathBuf, u8>>> = RwLock::new(None);
+static TURNS: RwLock<Option<ByPath<u8>>> = RwLock::new(None);
 
 /// Quarter turns clockwise (0 to 3) the picture at `path` is shown with.
 pub fn of(path: &Path) -> u8 {
     TURNS.read().ok().and_then(|t| t.as_ref()?.get(path).copied()).unwrap_or(0)
 }
 
-/// Adds the turned pictures the library database has to those known.
-pub fn load(turns: HashMap<PathBuf, u8>) {
-    if let Ok(mut t) = TURNS.write() {
-        t.get_or_insert_with(HashMap::new).extend(turns);
-    }
+/// Takes the turns the library database had when it was read. See
+/// `ByPath::take_read`.
+pub fn take_read(turns: HashMap<PathBuf, u8>, outside: impl Fn(&Path) -> bool, another: bool) {
+    change(|t| t.take_read(turns, outside, another));
 }
 
 /// Forgets the turn of the picture at `path` (a new file under its name).
 pub fn forget(path: &Path) {
-    if let Ok(mut t) = TURNS.write()
-        && let Some(map) = t.as_mut()
-    {
-        map.remove(path);
-    }
+    change(|t| t.set(path, None));
 }
 
 /// Moves the turn of the picture at `from` to `to` (renamed).
 pub fn rename(from: &Path, to: &Path) {
-    if let Ok(mut t) = TURNS.write()
-        && let Some(map) = t.as_mut()
-        && let Some(q) = map.remove(from)
-    {
-        map.insert(to.to_path_buf(), q);
-    }
+    change(|t| t.rename(from, to));
 }
 
 /// Turns the picture at `path` `quarters` more clockwise (3 for one back).
 /// Returns its new turn.
 pub fn turn(path: &Path, quarters: u8) -> u8 {
-    let Ok(mut t) = TURNS.write() else { return 0 };
-    let map = t.get_or_insert_with(HashMap::new);
-    let q = (map.get(path).copied().unwrap_or(0) + quarters) % 4;
-    if q == 0 {
-        map.remove(path);
-    } else {
-        map.insert(path.to_path_buf(), q);
-    }
-    q
+    change(|t| {
+        let q = (t.get(path).copied().unwrap_or(0) + quarters) % 4;
+        t.set(path, (q != 0).then_some(q));
+        q
+    })
+    .unwrap_or(0)
+}
+
+fn change<T>(f: impl FnOnce(&mut ByPath<u8>) -> T) -> Option<T> {
+    TURNS.write().ok().map(|mut t| f(t.get_or_insert_with(ByPath::default)))
 }
 
 /// `b` turned `q` quarters clockwise.

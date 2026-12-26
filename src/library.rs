@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::by_path::ByPath;
 use crate::db::{Source, Watch};
 use crate::folder_colors::Color;
 use crate::media::{self, Entry, Kind};
@@ -557,6 +558,7 @@ pub struct Snapshot {
     pub recent: Vec<(PathBuf, i64)>,
     pub shifts: HashMap<PathBuf, BookShift>,
     pub bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
+    pub turns: HashMap<PathBuf, u8>,
 }
 
 #[derive(Default)]
@@ -612,16 +614,16 @@ pub struct Library {
     /// Book view per folder or book, as the user left it. A folder with no
     /// entry is shown one item at a time, and a book with none as a spread,
     /// read right to left unless it says otherwise.
-    pub layouts: HashMap<PathBuf, crate::book::Layout>,
+    pub layouts: ByPath<crate::book::Layout>,
     /// Whether a book's margins are cropped, where the user said so for that
     /// book.
-    pub crops: HashMap<PathBuf, bool>,
+    pub crops: ByPath<bool>,
     /// The folders and books opened last.
     pub recent: Recent,
     /// Bookmarked pages, by book.
-    pub bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
+    pub bookmarks: ByPath<std::collections::BTreeSet<usize>>,
     /// Pages set alone in a spread, by book.
-    pub shifts: HashMap<PathBuf, BookShift>,
+    pub shifts: ByPath<BookShift>,
     /// Files per source, for the sidebar. `side_folders` holds the folders
     /// under each at every depth.
     pub source_counts: Vec<Counts>,
@@ -741,15 +743,13 @@ impl Library {
         keep_ids(&mut self.taken, &mut s.taken);
         s.hidden.extend(self.hidden.iter().copied().filter(|&id| !kept(id)));
         s.favorites.extend(self.favorites.iter().copied().filter(|&id| !kept(id)));
-        s.shifts.extend(self.shifts.drain().filter(|(p, _)| outside(p)));
-        s.bookmarks.extend(self.bookmarks.drain().filter(|(p, _)| outside(p)));
-        s.crops.extend(self.crops.drain().filter(|(p, _)| outside(p)));
-        self.crops = s.crops;
-        let layouts: Vec<_> = self.layouts.drain().filter(|(p, _)| outside(p)).collect();
-        self.shifts = s.shifts;
-        self.bookmarks = s.bookmarks;
-        self.layouts = s.layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
-        self.layouts.extend(layouts);
+        let another = self.reads > 0;
+        let layouts = s.layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
+        self.layouts.take_read(layouts, outside, another);
+        self.shifts.take_read(s.shifts, outside, another);
+        self.bookmarks.take_read(s.bookmarks, outside, another);
+        self.crops.take_read(s.crops, outside, another);
+        crate::turn::take_read(s.turns, outside, another);
         self.recent.merge(s.recent);
         // Before the index: it leaves them out of the counts.
         self.hidden = s.hidden;
@@ -794,26 +794,16 @@ impl Library {
         // anew is new.
         for (from, to) in &stats.renamed {
             crate::turn::rename(from, to);
-            if let Some(b) = self.bookmarks.remove(from) {
-                self.bookmarks.insert(to.clone(), b);
-            }
             self.recent.rename(from, to);
-            if let Some(l) = self.layouts.remove(from) {
-                self.layouts.insert(to.clone(), l);
-            }
-            // What an earlier file of that name had gives way, as in the database.
-            self.crops.remove(to);
-            if let Some(crop) = self.crops.remove(from) {
-                self.crops.insert(to.clone(), crop);
-            }
-            if let Some(s) = self.shifts.remove(from) {
-                self.shifts.insert(to.clone(), s);
-            }
+            self.bookmarks.rename(from, to);
+            self.layouts.rename(from, to);
+            self.crops.rename(from, to);
+            self.shifts.rename(from, to);
         }
         for p in &stats.replaced {
             crate::turn::forget(p);
-            self.bookmarks.remove(p);
-            self.crops.remove(p);
+            self.bookmarks.set(p, None);
+            self.crops.set(p, None);
         }
         // A new file under a deleted one's name may have its id: it starts
         // without the old one's marks.
@@ -1824,9 +1814,9 @@ pub(crate) mod tests {
         }
         let (inside, outside) = (PathBuf::from("/a/in.cbz"), PathBuf::from("/out/side.cbz"));
         for p in [&inside, &outside] {
-            lib.bookmarks.insert(p.clone(), [3].into());
-            lib.shifts.insert(p.clone(), Default::default());
-            lib.layouts.insert(p.clone(), crate::book::Layout::from_bits(1));
+            lib.bookmarks.extend([(p.clone(), [3].into())]);
+            lib.shifts.extend([(p.clone(), Default::default())]);
+            lib.layouts.extend([(p.clone(), crate::book::Layout::from_bits(1))]);
         }
         lib.apply(snapshot(&sources, items));
         fn only<K: Clone + Ord, V>(m: &HashMap<K, V>) -> Vec<K> {
@@ -1869,6 +1859,7 @@ pub(crate) mod tests {
             recent: Vec::new(),
             shifts: HashMap::new(),
             bookmarks: HashMap::new(),
+            turns: HashMap::new(),
         }
     }
 
@@ -1889,8 +1880,8 @@ pub(crate) mod tests {
         }
         let path = |n: &str| PathBuf::from(format!("/scan-changes/{n}"));
         for n in ["gone.cbz", "old.cbz", "same.cbz"] {
-            lib.bookmarks.insert(path(n), Default::default());
-            lib.layouts.insert(path(n), crate::book::Layout::from_bits(1));
+            lib.bookmarks.extend([(path(n), Default::default())]);
+            lib.layouts.extend([(path(n), crate::book::Layout::from_bits(1))]);
             crate::turn::turn(&path(n), 1);
         }
         lib.apply_sync(&crate::db::SyncStats {
@@ -2065,6 +2056,7 @@ pub(crate) mod tests {
             recent: Vec::new(),
             shifts: HashMap::new(),
             bookmarks: HashMap::new(),
+            turns: HashMap::new(),
         };
         lib.set_rating(0, 5);
         lib.toggle_favorite(0);
@@ -2074,6 +2066,31 @@ pub(crate) mod tests {
         assert_eq!(lib.ratings.get(&1), Some(&5));
         assert!(lib.favorites.contains(&1) && lib.hidden.contains(&1));
         assert_eq!(lib.ratings.get(&2), None, "the stars taken away stay away");
+    }
+
+    /// So do what is kept by path. A bookmark added while a folder came in was
+    /// saved, and gone from the screen until rosier started again.
+    #[test]
+    fn what_is_kept_by_path_and_set_while_the_library_was_read_stays() {
+        let sources = vec![Source { id: 1, path: PathBuf::from("/by-path-read") }];
+        let book = Path::new("/by-path-read/a.cbz");
+        let mut lib = Library::default();
+        let before = snapshot(&sources, vec![]);
+        lib.bookmarks.set(book, Some([3].into()));
+        lib.crops.set(book, Some(true));
+        lib.shifts.set(book, Some(BookShift::default()));
+        lib.layouts.set(book, Some(crate::book::Layout::from_bits(1)));
+        crate::turn::turn(book, 1);
+        lib.apply(before);
+        let kept = |lib: &Library| {
+            let maps = [lib.bookmarks.len(), lib.crops.len(), lib.shifts.len(), lib.layouts.len()];
+            (maps, crate::turn::of(book))
+        };
+        assert_eq!(kept(&lib), ([1; 4], 1));
+        // The database has none of them at the next read. A folder added in
+        // private mode was taken out, and is added again.
+        lib.apply(snapshot(&sources, vec![]));
+        assert_eq!(kept(&lib), ([0; 4], 0));
     }
 
     #[test]
