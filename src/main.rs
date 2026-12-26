@@ -28,6 +28,7 @@ mod fan;
 mod files;
 mod folder_colors;
 mod formats;
+mod frames;
 mod glass;
 #[cfg(target_os = "linux")]
 mod graphics;

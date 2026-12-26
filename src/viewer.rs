@@ -583,6 +583,7 @@ impl Rosier {
         pane.shown_at = Instant::now();
         pane.shown_gen = pane.generation;
         let old = pane.frame.replace(r.image);
+        pane.frames.restart();
         // The picture before fades out over the new one; one that was
         // still fading is let go.
         // Only a slideshow fades; a picture the user steps to shows at once.

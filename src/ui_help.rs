@@ -80,6 +80,9 @@ const VIDEO: &[(&[&str], &str)] = &[
     (&["M"], "help.mute"),
 ];
 
+/// Those that also work on an animated picture.
+const ANIMATION: &[(&[&str], &str)] = &[(&[",", "."], "help.frame"), (&["<", ">"], "help.speed-of-animation")];
+
 type Row = (&'static [&'static str], &'static str);
 type Rows = Vec<Row>;
 
@@ -125,7 +128,7 @@ impl Rosier {
     /// The groups of keys that work on the current screen.
     ///
     /// In the library they are the library's. In the viewer they are the
-    /// player's, and a video's while the focused pane plays one. On the first
+    /// player's, and a video's or an animation's while the focused pane plays one. On the first
     /// screen there is full screen alone.
     pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
         match self.screen {
@@ -158,7 +161,9 @@ impl Rosier {
                             _ => (k, l),
                         })
                         .collect();
-                    vec![(Some("help.player"), player)]
+                    let animation = self.panes.get(self.focused).is_some_and(crate::pane::Pane::is_animation);
+                    let more = animation.then(|| (Some("help.animation"), ANIMATION.to_vec()));
+                    std::iter::once((Some("help.player"), player)).chain(more).collect()
                 }
             }
         }

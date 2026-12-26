@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sorted by date taken or modified, the library shows the year and month beside the scrollbar while you scroll (#377).
 - CLIP STUDIO PAINT files (.clip) open (#384). rosier shows the picture saved in the file, which is smaller than the canvas for large drawings. The info panel then gives the size of the canvas.
 - Sharpen when enlarged makes pictures smaller than your screen less blurry (#386). Turn it on under Fit in the viewer or in the settings, for photos and for comics on their own. Comics use ArtCNN, a small neural network that keeps their lines sharp. It runs on your PC and needs no GPU.
+- Animated GIF, WebP and PNG pictures have the bar of a video (#256). Space pauses them, `,` and `.` step one frame, and dragging the seek bar goes to any frame. You can play them slower or faster too. Space no longer starts a slideshow on them, but S still does.
 - The info panel and the prompt search find a NovelAI prompt in the pixels of a PNG after its text was removed (#381).
 
 ## [0.21.0] - 2026-12-26

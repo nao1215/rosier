@@ -1200,3 +1200,74 @@ fn the_window_is_named_after_the_file_shown(cx: &mut TestAppContext) {
     h.keys("escape");
     assert_eq!(named(&mut h), (None, "Rosier".into()));
 }
+
+/// Opens a GIF of `frames` frames, each `cs` hundredths of a second long, in
+/// pane 0.
+fn open_gif(h: &mut Harness, frames: u8, cs: u16) {
+    let path = h._dir.0.join("Pictures/anim/loop.gif");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, crate::anim::tests::gif(frames, 40, 20, cs)).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().unwrap())).expect("the rescan finds the GIF");
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_for(|r| r.panes[0].animation().map(|_| ())).is_some());
+}
+
+fn frame_at(h: &mut Harness) -> usize {
+    h.read(|r| r.panes[0].frames.at(r.panes[0].animation().unwrap().frame_count()))
+}
+
+/// Space and the play button pause an animation, as they do a video. The
+/// slideshow stays on S.
+#[gpui::test]
+fn space_pauses_an_animation(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_gif(&mut h, 4, 8);
+    assert!(h.read(|r| r.panes[0].playing()));
+    h.keys("space");
+    assert!(h.read(|r| r.panes[0].paused && !r.panes[0].slideshow && !r.panes[0].playing()));
+    let at = frame_at(&mut h);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    h.update(|_, cx| cx.notify());
+    assert_eq!(frame_at(&mut h), at, "it stands still");
+    h.keys("space");
+    assert!(h.read(|r| r.panes[0].playing()));
+    h.keys("s");
+    assert!(h.read(|r| r.panes[0].slideshow));
+}
+
+/// "," and "." step one frame and pause there, round both ends.
+#[gpui::test]
+fn an_animation_steps_by_frames(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_gif(&mut h, 4, 6_000);
+    assert_eq!(frame_at(&mut h), 0);
+    h.keys(".");
+    assert!(h.read(|r| r.panes[0].paused));
+    assert_eq!(frame_at(&mut h), 1);
+    h.keys(", ,");
+    assert_eq!(frame_at(&mut h), 3);
+    h.keys(".");
+    assert_eq!(frame_at(&mut h), 0);
+    // The frame drawn is the one the bar says.
+    h.update(|r, _| r.panes[0].seek_frame(0.7));
+    assert_eq!(frame_at(&mut h), 2);
+    // Another picture starts from its own first frame, and a still one has the
+    // slideshow on Space again.
+    h.keys("left");
+    assert!(h.wait_for(|r| (r.panes[0].on_screen() && !r.panes[0].is_animation()).then_some(())).is_some());
+    h.keys("space");
+    assert!(h.read(|r| r.panes[0].slideshow && !r.panes[0].paused));
+}
+
+/// The bar of an animation has the parts of a video's that go with it.
+#[gpui::test]
+fn the_keys_of_an_animation_are_in_the_help(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    let titles = |h: &mut Harness| h.read(|r| r.help_groups().iter().map(|g| g.0).collect::<Vec<_>>());
+    assert_eq!(titles(&mut h), vec![Some("help.player")]);
+    open_gif(&mut h, 4, 8);
+    assert_eq!(titles(&mut h), vec![Some("help.player"), Some("help.animation")]);
+}

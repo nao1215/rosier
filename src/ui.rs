@@ -89,12 +89,13 @@ pub fn drawn_bounds(name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
 /// An animation gets an element id named after the image, which is what makes
 /// gpui play its frames. A new image starts again from its first frame.
 pub fn media(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32) -> Div {
-    media_fit(frame, w, h, false)
+    media_fit(frame, w, h, false, None)
 }
 
 /// `media`, with `fill` drawing the picture over the whole box whatever its
-/// shape (the Stretch fit). Otherwise it keeps its proportions in it.
-pub fn media_fit(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32, fill: bool) -> Div {
+/// shape (the Stretch fit). Otherwise it keeps its proportions in it. Of an
+/// animation it draws the frame `at`, or plays it when that is None.
+pub fn media_fit(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32, fill: bool, at: Option<usize>) -> Div {
     // A pixel over every side, cut off by the box: the GPU samples a scaled
     // sprite's outermost texels together with its neighbour in the texture
     // atlas, which drew a line of another picture's colour along the edge
@@ -110,12 +111,28 @@ pub fn media_fit(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32, fill
         (shown / (2.0 * (n - 1.0))).ceil().max(1.0)
     };
     let (pw, ph) = (pad(w, i32::from(size.width)), pad(h, i32::from(size.height)));
-    let image = gpui::img(frame.clone()).absolute().left(px(-pw)).top(px(-ph)).w(px(w + 2.0 * pw)).h(px(h + 2.0 * ph));
-    let image = if fill { image.object_fit(gpui::ObjectFit::Fill) } else { image };
-    let image = if frame.frame_count() > 1 {
-        image.id(("anim", frame.id.0)).into_any_element()
-    } else {
-        image.into_any_element()
+    let object_fit = if fill { gpui::ObjectFit::Fill } else { gpui::ObjectFit::Contain };
+    let (w2, h2) = (px(w + 2.0 * pw), px(h + 2.0 * ph));
+    let image = match at.filter(|&k| k < frame.frame_count()) {
+        Some(k) if frame.frame_count() > 1 => {
+            let frame = frame.clone();
+            let paint = move |bounds: gpui::Bounds<gpui::Pixels>, _, window: &mut gpui::Window, _: &mut gpui::App| {
+                let inside = object_fit.get_bounds(bounds, frame.size(k));
+                if let Err(e) = window.paint_image(bounds, inside, gpui::Corners::default(), frame, k, false) {
+                    log::warn!("could not draw frame {k}: {e}");
+                }
+            };
+            gpui::canvas(|_, _, _| (), paint).absolute().left(px(-pw)).top(px(-ph)).w(w2).h(h2).into_any_element()
+        }
+        _ => {
+            let image = gpui::img(frame.clone()).object_fit(object_fit);
+            let image = image.absolute().left(px(-pw)).top(px(-ph)).w(w2).h(h2);
+            if frame.frame_count() > 1 {
+                image.id(("anim", frame.id.0)).into_any_element()
+            } else {
+                image.into_any_element()
+            }
+        }
     };
     div().absolute().w(px(w)).h(px(h)).overflow_hidden().child(image)
 }

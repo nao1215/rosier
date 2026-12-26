@@ -403,6 +403,7 @@ impl Rosier {
         if self.panes.iter().any(|p| p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE)) {
             window.request_animation_frame();
         }
+        self.play_frames(window);
         if self.settings_differ() {
             cx.defer_in(window, |this, _, cx| this.share_settings(cx));
         }
@@ -1218,6 +1219,8 @@ pub(crate) struct Layer {
     stretch: bool,
     detail: bool,
     opacity: f32,
+    /// Which frame of an animation. None plays it.
+    at: Option<usize>,
 }
 
 impl Layer {
@@ -1235,7 +1238,7 @@ impl Layer {
             Some(image) if self.detail => {
                 img(image.clone()).absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).into_any_element()
             }
-            Some(image) => crate::ui::media_fit(image, w, h, self.stretch)
+            Some(image) => crate::ui::media_fit(image, w, h, self.stretch, self.at)
                 .left(px(x))
                 .top(px(y))
                 .when(self.opacity < 1.0, |d| d.opacity(self.opacity))
@@ -1247,6 +1250,20 @@ impl Layer {
 }
 
 impl Rosier {
+    /// Moves the animations of the panes on, and has `window`, which shows them,
+    /// drawn again while one plays. They rest while the window is not in use.
+    pub(crate) fn play_frames(&mut self, window: &Window) {
+        let seen = window.is_window_active();
+        let shown = self.split();
+        let mut playing = false;
+        for pane in self.panes.iter_mut().take(shown) {
+            playing |= pane.play_frames(seen);
+        }
+        if playing {
+            window.request_animation_frame();
+        }
+    }
+
     /// What pane `ix`, `w` by `h`, shows, bottom first, and whether it is a
     /// column of pages. Empty when it shows no picture (nothing open, still
     /// loading, or it could not be opened).
@@ -1266,12 +1283,20 @@ impl Rosier {
             stretch,
             detail: false,
             opacity,
+            at: None,
         };
         let mut layers = Vec::new();
         if let Some((_, pages)) = self.strip_visible(ix).filter(|_| pane.error.is_none()) {
             for (x, y, pw, ph, image) in pages {
                 let image = image.map(|i| self.crisp(ix, &i).clone());
-                layers.push(Layer { image, rect: (x, y, pw, ph), stretch: false, detail: false, opacity: 1.0 });
+                layers.push(Layer {
+                    image,
+                    rect: (x, y, pw, ph),
+                    stretch: false,
+                    detail: false,
+                    opacity: 1.0,
+                    at: None,
+                });
             }
             return (layers, true);
         }
@@ -1288,6 +1313,7 @@ impl Rosier {
                 stretch: true,
                 detail: false,
                 opacity: 1.0,
+                at: None,
             });
             return (layers, false);
         }
@@ -1311,9 +1337,11 @@ impl Rosier {
             // out too: left whole, its sides vanished in one frame at the end.
             let covered =
                 ox <= at.0 + 1.0 && oy <= at.1 + 1.0 && ox + dw >= at.0 + at.2 - 1.0 && oy + dh >= at.1 + at.3 - 1.0;
-            layers.push(layer(Some(self.crisp(ix, old)), at, if covered { 1.0 } else { 1.0 - opacity }));
+            let under = layer(Some(self.crisp(ix, old)), at, if covered { 1.0 } else { 1.0 - opacity });
+            layers.push(Layer { at: Some(pane.frames.left(old.frame_count())), ..under });
         }
-        layers.push(layer(Some(self.crisp(ix, frame)), (ox, oy, dw, dh), opacity));
+        let shown = layer(Some(self.crisp(ix, frame)), (ox, oy, dw, dh), opacity);
+        layers.push(Layer { at: Some(pane.frames.at(frame.frame_count())), ..shown });
         pane.frame_drawn.set(true);
         // Zoomed past the whole view's resolution: the visible part at
         // full detail on top, placed where it sits in the picture now.
@@ -1324,6 +1352,7 @@ impl Rosier {
                 stretch: false,
                 detail: true,
                 opacity: 1.0,
+                at: None,
             });
         }
         // The clipping overlay (O), over the picture it was made from.

@@ -343,7 +343,7 @@ impl Rosier {
             (Screen::Split, "right" | "l") => self.step_by_hand(f, self.screen_step(f, true), cx),
             (Screen::Split, "left" | "h") => self.step_by_hand(f, self.screen_step(f, false), cx),
             // Images: Space starts the slideshow, then pauses/resumes it.
-            // Video: play/pause.
+            // Video and animation: play/pause.
             (Screen::Split, "space") => self.panes[f].play_pause(),
             (Screen::Split, "0") => self.toggle_actual_size(f, cx),
             (Screen::Split, "s") => self.panes[f].toggle_slideshow(),
@@ -454,9 +454,9 @@ impl Rosier {
 }
 
 impl Rosier {
-    /// Says a video's speed over its pane: "1.5×".
+    /// Says the speed of a video or animation over its pane: "1.5×".
     fn note_speed(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if self.panes[ix].video.is_some() {
+        if self.panes[ix].video.is_some() || self.panes[ix].is_animation() {
             let text = format!("{}×", self.panes[ix].speed);
             self.note_key(ix, text, cx);
         }
