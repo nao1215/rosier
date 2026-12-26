@@ -22,7 +22,7 @@ mod menus;
 mod names;
 mod page_thumbs;
 mod presses;
-mod readers;
+pub(crate) mod readers;
 mod recent;
 mod restore;
 mod sidebar;
@@ -268,17 +268,8 @@ pub struct Rosier {
     pub(crate) orientation: Orientation,
     /// The counts of the sidebar while an orientation is chosen.
     pub(crate) narrowed: Option<crate::library::Narrowed>,
-    /// How many files' shapes are still to be read for it.
-    pub(crate) reading_sizes: Option<usize>,
-    /// The kind of file they are read of, and what stops the reading.
-    size_reader: Option<(KindFilter, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
-    /// Files whose shape could not be read, as they were then.
-    size_failed: HashMap<i64, crate::media::Version>,
     /// The counts in `narrowed` are from before a file was marked.
     pub(crate) narrowed_stale: bool,
-    /// When the files were last listed as shapes came in, and how long to wait
-    /// with the next time.
-    sizes_listed: Option<(std::time::Instant, std::time::Duration)>,
     /// The menu of the filter buttons that is open.
     pub(crate) filter_menu: Option<crate::ui_filter::Filter>,
     /// The pointer is on the filter buttons.
@@ -303,8 +294,6 @@ pub struct Rosier {
     pub(crate) subfolders: Subfolders,
     /// Width the grid's rows fill, tiles and the gap after each, in px.
     pub(crate) grid_w: f32,
-    /// Reading picture shapes for the justified grid in the background.
-    reading_shapes: bool,
     /// Shapes came in since the justified rows were packed.
     reflow: bool,
     /// When the justified rows were last packed again for shapes.
@@ -363,18 +352,6 @@ pub struct Rosier {
     /// Set when the keys moved the sidebar's cursor, so that it scrolls into
     /// view.
     pub(crate) side_cursor_moved: bool,
-    /// Dates taken are being read in the background.
-    reading_taken: bool,
-    /// How many pictures are still to be looked in for a prompt, while prompts
-    /// are read or deleted in the background, one of these at a time.
-    pub(crate) reading_prompts: Option<usize>,
-    /// The prompts kept in the database were read, or are being.
-    prompts_loaded: bool,
-    /// The prompts kept in the database are to be deleted.
-    prompts_to_forget: bool,
-    /// Goes up each time the search in prompts is turned off, so that a read
-    /// under way then gives nothing and writes nothing.
-    prompts_turn: Arc<std::sync::atomic::AtomicU32>,
     /// Slideshow pictures cross-fade into the next one (a toggle in the
     /// controls).
     pub(crate) fade: bool,
@@ -383,9 +360,6 @@ pub struct Rosier {
     /// O shows red over the clipped highlights of the picture on screen and
     /// blue over its clipped shadows. Off each time rosier starts.
     pub(crate) show_clipping: bool,
-    counting_pages: bool,
-    /// Books whose pages could not be counted, not tried again this run.
-    pages_failed: HashSet<i64>,
     /// Small pictures of bookmarked pages for the book menu, by page path.
     pub(crate) bookmark_thumbs: HashMap<PathBuf, Option<Arc<RenderImage>>>,
     /// Zooming or panning one pane does the same in the others showing a
@@ -611,17 +585,11 @@ pub struct Rosier {
     pub(crate) pane_menu: Option<(usize, PaneMenu)>,
     /// The narrow top bar's "…" menu is open.
     pub(crate) top_more: bool,
-    /// Whether video lengths are being read in the background.
-    pub(crate) probing: bool,
-    /// Videos whose length could not be read, not tried again this run.
-    pub(crate) probe_failed: HashSet<i64>,
     /// The line of the info panel copied last, its text and when, while it says
     /// so.
     pub(crate) copied: Option<(String, String, std::time::Instant)>,
-    /// Pictures that could not be opened for the date they were taken or their
-    /// size, as with their drive out. They are tried again once the library
-    /// changes.
-    pub(crate) unread: HashSet<i64>,
+    /// What is read from the files in the background.
+    pub(crate) reading: readers::Readers,
 
     /// The search box over the sidebar, and what it narrows the grid to.
     pub(crate) search: Entity<crate::search::SearchInput>,
@@ -705,10 +673,6 @@ impl Rosier {
             kind: KindFilter::All,
             orientation: Orientation::All,
             narrowed: None,
-            reading_sizes: None,
-            sizes_listed: None,
-            size_reader: None,
-            size_failed: HashMap::new(),
             narrowed_stale: false,
             filter_menu: None,
             over_filters: false,
@@ -722,7 +686,6 @@ impl Rosier {
             justified: false,
             subfolders: Subfolders::Included,
             grid_w: 0.0,
-            reading_shapes: false,
             reflow: false,
             last_reflow: None,
             reflow_waiting: false,
@@ -756,8 +719,6 @@ impl Rosier {
             fade: true,
             show_info: false,
             show_clipping: false,
-            counting_pages: false,
-            pages_failed: HashSet::new(),
             bookmark_thumbs: HashMap::new(),
             sync_view: false,
             sync_settings: false,
@@ -766,13 +727,6 @@ impl Rosier {
             split_wide: false,
             private: false,
             public_scope: None,
-            reading_taken: false,
-            reading_prompts: None,
-            prompts_loaded: false,
-            // Unless the setting is on (see `read_prompts`). A start with it off
-            // finishes a deletion that the last one did not get to.
-            prompts_to_forget: true,
-            prompts_turn: Default::default(),
             picking_for: None,
             thumbs: ThumbCache::new(),
             strip_thumbs: ThumbCache::apart(),
@@ -860,10 +814,8 @@ impl Rosier {
             tile_hover_seq: 0,
             pane_menu: None,
             top_more: false,
-            probing: false,
-            probe_failed: HashSet::new(),
             copied: None,
-            unread: HashSet::new(),
+            reading: readers::Readers::default(),
             search,
             query: crate::query::Query::default(),
             focus,
@@ -1141,11 +1093,11 @@ impl Rosier {
         });
         [
             (self.indexing, "indexing"),
-            (self.probing, "video lengths"),
-            (self.reading_taken, "dates taken"),
-            (self.reading_prompts.is_some(), "prompts"),
-            (self.reading_shapes, "picture sizes"),
-            (self.counting_pages, "book pages"),
+            (self.reading.lengths, "video lengths"),
+            (self.reading.taken, "dates taken"),
+            (self.reading.prompts.is_some(), "prompts"),
+            (self.reading.shapes, "picture sizes"),
+            (self.reading.pages, "book pages"),
             (self.colors_busy(), "folder colors"),
             (self.ambient_loading || backdrop, "backdrop"),
             (self.thumbs.pending > 0 || self.strip_thumbs.pending > 0, "thumbnails"),

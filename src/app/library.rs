@@ -346,8 +346,6 @@ impl Rosier {
                         for id in total.replaced_ids.iter().chain(&total.changed_ids) {
                             this.watch_unsaved.remove(id);
                             this.heat_unsaved.remove(id);
-                            this.probe_failed.remove(id);
-                            this.pages_failed.remove(id);
                         }
                         // An open info panel shows an edited file's details
                         // anew (they may have been what changed).
@@ -380,8 +378,8 @@ impl Rosier {
                         }
                         this.lib.source_issues = issues;
                         // Readable since, with nothing else about it changed.
-                        if !this.unread.is_empty() {
-                            this.unread.clear();
+                        if this.reading.failed.try_away_again() {
+                            this.probe_durations(cx);
                             this.read_taken(cx);
                             this.read_shapes(cx);
                         }
@@ -638,8 +636,8 @@ impl Rosier {
         // Once the library is read: before it, the list is the one picture
         // rosier was started on.
         if self.loaded {
+            self.reading.failed.try_away_again();
             self.probe_durations(cx);
-            self.unread.clear();
             self.read_taken(cx);
             self.read_prompts(cx);
             self.read_shapes(cx);
