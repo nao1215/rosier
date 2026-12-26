@@ -13,7 +13,7 @@ use crate::assets::Icon;
 use crate::folder_colors::Color;
 use crate::i18n::clock;
 use crate::i18n::{human_size, t, tf, thousands};
-use crate::library::{KindFilter, Scope, SortBy, Subfolders};
+use crate::library::{Scope, SortBy, Subfolders};
 use crate::media::Kind;
 use crate::ui::{DrawnAs, button, glass, glass_sheen, icon, segment, segmented};
 use crate::ui_scrollbar::Bar;
@@ -560,15 +560,7 @@ impl Rosier {
         };
 
         let mut rows: Vec<AnyElement> = Vec::new();
-        // "Library" header with the kind filter beside it, as icons. The one
-        // for books shows only in a library that has some, or while it is on.
-        // Four are drawn narrower, about as wide as three, so the header has
-        // the room it had.
-        let books = self.lib.has_books() || self.kind == KindFilter::Books;
-        let kinds =
-            [(KindFilter::All, Icon::Library), (KindFilter::Photos, Icon::Image), (KindFilter::Videos, Icon::Film)]
-                .into_iter()
-                .chain(books.then_some((KindFilter::Books, Icon::Book)));
+        // "Library" header with the filters beside it.
         rows.push(
             div()
                 .flex()
@@ -588,24 +580,7 @@ impl Rosier {
                         .text_color(theme::text_faint())
                         .child(t("side.library")),
                 )
-                .child(segmented().children(kinds.map(|(k, ic)| {
-                    let on = self.kind == k;
-                    segment(SharedString::from(format!("kind-{k:?}")), on)
-                        .tooltip(crate::ui::tip(t(match k {
-                            KindFilter::All => "side.all",
-                            KindFilter::Photos => "tip.photos",
-                            KindFilter::Videos => "tip.videos",
-                            KindFilter::Books => "tip.books",
-                        })))
-                        .h(px(22.0))
-                        .map(|d| if books { d.px_1() } else { d.px_2() })
-                        .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.kind = k;
-                            this.recompute_shown();
-                            cx.notify();
-                        }))
-                })))
+                .child(self.filter_buttons(cx))
                 .into_any_element(),
         );
         let mut cursor_row = None;
@@ -637,7 +612,10 @@ impl Rosier {
                     Icon::Folder,
                     (grid::source_name(src), self.row_alias(si, None)),
                     self.lib.colors_of(&src.path),
-                    self.lib.source_counts.get(si).map_or(0, |c| c.of(self.kind)),
+                    match &self.narrowed {
+                        Some(n) => n.source(si),
+                        None => self.lib.source_counts.get(si).map_or(0, |c| c.of(self.kind)),
+                    },
                     active,
                     0.0,
                     Some("side-src"),
@@ -715,7 +693,7 @@ impl Rosier {
                         Icon::Folder,
                         (f.name.clone(), self.row_alias(si, Some(fi))),
                         self.lib.colors_of(&f.path),
-                        f.count.of(self.kind),
+                        self.narrowed.as_ref().map_or_else(|| f.count.of(self.kind), |n| n.folder(&f.path)),
                         active,
                         indent,
                         Some("side-sub"),
@@ -1224,6 +1202,9 @@ impl Rosier {
         }
         if let Some(n) = self.reading_prompts.filter(|&n| n > 0) {
             meta.push(tf("status.prompts", &[("n", crate::i18n::thousands(n))]));
+        }
+        if let Some(n) = self.reading_sizes.filter(|_| self.orientation != crate::library::Orientation::All) {
+            meta.push(tf("status.shapes", &[("n", crate::i18n::thousands(n))]));
         }
         if self.thumbs.pending > 0 {
             meta.push(tf("status.thumbs", &[("n", self.thumbs.pending.to_string())]));

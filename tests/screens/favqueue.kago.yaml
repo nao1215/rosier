@@ -54,7 +54,9 @@ scenarios:
       - key: f
       # Favorites, then Photos only (the filter in the sidebar header).
       - click: [80, "${top} + 114"]
-      - click: [168, "${top} + 43"]
+      - click: [186, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - click: [230, "${top} + 113"]
       # Off the filter, so its tooltip is not in the shot.
       - move: [900, 500]
       - shot: favorite-photos

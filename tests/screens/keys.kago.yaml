@@ -66,7 +66,9 @@ scenarios:
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Pictures only, so no video plays off to the next file; the third.
-      - click: [168, "${top} + 43"]
+      - click: [186, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - click: [230, "${top} + 113"]
       - key: home
       - key: right
       - key: right
@@ -172,7 +174,9 @@ scenarios:
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Pictures only, the third: 3/14.
-      - click: [168, "${top} + 43"]
+      - click: [186, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - click: [230, "${top} + 113"]
       - key: home
       - key: right
       - key: right
@@ -198,7 +202,9 @@ scenarios:
       - move: [905, 14]
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - click: [168, "${top} + 43"]
+      - click: [186, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - click: [230, "${top} + 113"]
       - key: home
       - key: right
       - key: right
@@ -222,7 +228,9 @@ scenarios:
       - move: [905, 14]
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - click: [168, "${top} + 43"]
+      - click: [186, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - click: [230, "${top} + 113"]
       - key: home
       - key: right
       - key: right

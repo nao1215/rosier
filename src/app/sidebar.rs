@@ -35,16 +35,12 @@ impl Rosier {
     /// open list.
     pub(crate) fn side_lists(&self) -> Vec<(Scope, &'static str, Icon, &'static str, usize)> {
         let lib = &self.lib;
-        let n = lib.list_counts(self.kind);
+        let counted = lib.list_counts(self.kind);
+        let n = self.narrowed.as_ref().map_or(&counted, |n| &n.lists);
+        let all = lib.source_counts.iter().map(|c| c.of(self.kind)).sum();
+        let all = self.narrowed.as_ref().map_or(all, |n| n.all);
         let lists = [
-            (
-                Scope::All,
-                "side-all",
-                Icon::Library,
-                "side.all",
-                lib.source_counts.iter().map(|c| c.of(self.kind)).sum(),
-                true,
-            ),
+            (Scope::All, "side-all", Icon::Library, "side.all", all, true),
             (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", n.favorites, true),
             (Scope::Unfinished, "side-unfinished", Icon::CircleDashed, "side.unfinished", n.unfinished, false),
             (Scope::Rated, "side-rated", Icon::Star, "side.rated", n.rated, true),

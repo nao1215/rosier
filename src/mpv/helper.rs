@@ -112,6 +112,17 @@ pub(super) fn probe_duration(path: &Path) -> Result<f64> {
     }
 }
 
+pub(super) fn probe_size(path: &Path) -> Result<(u32, u32)> {
+    start_reaper();
+    match POOL.call(Request::Size(path.into()), deadline(true))? {
+        Some(reply) => match reply.result()? {
+            Reply::Size(w, h) => Ok((w, h)),
+            _ => bail!("invalid decoder size reply"),
+        },
+        None => crate::decoder::guard(path, || super::probe_size_inner(&mut super::Kept::default(), path)),
+    }
+}
+
 fn exit(code: i32) -> ! {
     // SAFETY: this is only called inside a helper. Do not run C atexit
     // handlers or flush process-wide streams: a stuck native thread could
@@ -191,6 +202,10 @@ pub(crate) fn run() -> Result<()> {
             Request::Probe(path) => crate::decoder::guard(
                 &path,
                 AssertUnwindSafe(|| super::probe_duration_inner(&mut kept, &path).map(Reply::Duration)),
+            ),
+            Request::Size(path) => crate::decoder::guard(
+                &path,
+                AssertUnwindSafe(|| super::probe_size_inner(&mut kept, &path).map(|(w, h)| Reply::Size(w, h))),
             ),
             Request::Sleep(ms) => {
                 std::thread::sleep(Duration::from_millis(u64::from(ms.min(120_000))));

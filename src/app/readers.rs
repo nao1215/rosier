@@ -65,6 +65,16 @@ pub(super) async fn read_and_keep<T>(
         let v = read(&e);
         values.push((e, v));
     }
+    keep_values(db_path, &values, keep);
+    values
+}
+
+/// Keeps `values` with `keep`, one transaction for all.
+fn keep_values<T>(
+    db_path: &std::path::Path,
+    values: &[(Entry, T)],
+    keep: impl Fn(&rusqlite::Connection, &Entry, &T) -> anyhow::Result<bool>,
+) {
     // The lock to write comes first, so that nothing is deleted between what
     // `keep` looks at and what it writes. Without it (another program keeps the
     // database busy) nothing is kept, and it is read again another time.
@@ -77,7 +87,6 @@ pub(super) async fn read_and_keep<T>(
         }
         let _ = conn.execute_batch("COMMIT");
     }
-    values
 }
 
 /// Reads the prompts of `batch` for the search, and keeps those of `keep`.
@@ -492,12 +501,16 @@ impl Rosier {
     /// It does so only while the grid is justified, so the square grid's index
     /// never waits on it. Each batch packs the rows again.
     pub(crate) fn read_shapes(&mut self, cx: &mut Context<Self>) {
-        if self.reading_shapes || !self.justified {
+        let filtered = self.orientation != crate::library::Orientation::All;
+        if self.reading_shapes || !(self.justified || filtered) {
             return;
         }
         let mut todo = self.lib.without_shape();
         todo.retain(|e| !self.unread.contains(&e.id));
         if todo.is_empty() {
+            if filtered {
+                self.read_sizes(cx);
+            }
             return;
         }
         self.reading_shapes = true;
@@ -546,6 +559,7 @@ impl Rosier {
                                 .or_insert(wh);
                             moved |= (this.lib.shape(i) - before).abs() > 0.01;
                         }
+                        this.list_sizes(false, cx);
                         // Packed again only when a tile changes shape: a
                         // batch of squares, or of headers that said
                         // nothing, leaves the rows as they are.
@@ -557,7 +571,7 @@ impl Rosier {
                             packed = Instant::now();
                             cx.notify();
                         }
-                        this.justified
+                        this.justified || this.orientation != crate::library::Orientation::All
                     })
                     .unwrap_or(false);
                 if !go_on {
@@ -566,6 +580,7 @@ impl Rosier {
             }
             let _ = this.update(cx, |this, cx| {
                 this.reading_shapes = false;
+                this.list_sizes(true, cx);
                 // Files that arrived while reading get their turn.
                 this.read_shapes(cx);
             });
@@ -633,6 +648,90 @@ impl Rosier {
             });
         })
         .detach();
+    }
+
+    /// Reads, for the orientation filter, the shape of the files no header told
+    /// it of, and of videos and books. It is kept, so each is read once.
+    fn read_sizes(&mut self, cx: &mut Context<Self>) {
+        let mut todo = self.lib.without_size();
+        todo.retain(|e| !self.unread.contains(&e.id));
+        if todo.is_empty() {
+            return;
+        }
+        self.reading_shapes = true;
+        let path = self.db_path.clone();
+        cx.spawn(async move |this, cx| {
+            let mut left = todo.len();
+            for batch in todo.chunks(PROBE_WORKERS * 4).map(<[Entry]>::to_vec) {
+                let go_on = this.update(cx, |this, cx| {
+                    this.reading_sizes = Some(left);
+                    cx.notify();
+                    this.orientation != crate::library::Orientation::All
+                });
+                if !go_on.unwrap_or(false) {
+                    break;
+                }
+                left -= batch.len();
+                let path = path.clone();
+                let read = cx
+                    .background_executor()
+                    .spawn(async move {
+                        after_the_thumbnails(&batch[0].path).await;
+                        let shape = |e: Entry| {
+                            let wh = thumb::decoded_shape(&e).ok();
+                            (e, wh)
+                        };
+                        let share = batch.len().div_ceil(PROBE_WORKERS);
+                        let values: Vec<(Entry, Option<(u32, u32)>)> = std::thread::scope(|s| {
+                            let threads: Vec<_> = batch
+                                .chunks(share)
+                                .map(|part| s.spawn(move || part.iter().cloned().map(shape).collect::<Vec<_>>()))
+                                .collect();
+                            threads.into_iter().flat_map(|t| t.join().unwrap_or_default()).collect()
+                        });
+                        let keep = |conn: &rusqlite::Connection, e: &Entry, wh: &Option<(u32, u32)>| {
+                            wh.map_or(Ok(false), |wh| db::set_shape_if_unchanged(conn, e, wh))
+                        };
+                        keep_values(&path, &values, keep);
+                        values
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    for (e, wh) in read {
+                        match wh {
+                            Some(wh) if this.lib.unchanged_with_id(&e).is_some() => {
+                                this.lib.shapes.insert(e.id, wh);
+                            }
+                            Some(_) => {}
+                            None => _ = this.unread.insert(e.id),
+                        }
+                    }
+                    this.list_sizes(false, cx);
+                });
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.reading_shapes = false;
+                this.reading_sizes = None;
+                this.list_sizes(true, cx);
+                // Files that arrived while reading get their turn.
+                this.read_shapes(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Lists again what the orientation filter lets through, as shapes come in,
+    /// at most twice a second but for the last.
+    fn list_sizes(&mut self, last: bool, cx: &mut Context<Self>) {
+        const EVERY: Duration = Duration::from_millis(500);
+        if self.orientation == crate::library::Orientation::All {
+            return;
+        }
+        if last || self.sizes_listed.is_none_or(|at| at.elapsed() >= EVERY) {
+            self.sizes_listed = Some(Instant::now());
+            self.reshow();
+            cx.notify();
+        }
     }
 }
 

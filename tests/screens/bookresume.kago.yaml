@@ -122,7 +122,9 @@ scenarios:
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: library-read-through
-      - click: [220, "${top} + 43"]
+      - click: [186, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - click: [230, "${top} + 177"]
       - move: [900, 500]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: books-only

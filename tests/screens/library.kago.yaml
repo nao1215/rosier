@@ -94,11 +94,17 @@ scenarios:
       - shot: sidebar-hidden
       - key: cmdorctrl-b
       # Photos only, then videos only (the filter in the sidebar header).
-      - click: [168, "${top} + 43"]
+      - click: [186, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - click: [230, "${top} + 113"]
       - shot: photos-only
-      - click: [194, "${top} + 43"]
+      - click: [186, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - click: [230, "${top} + 145"]
       - shot: videos-only
-      - click: [142, "${top} + 43"]
+      - click: [186, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - click: [230, "${top} + 81"]
       # Sort by size: the largest first, the button marked with a down arrow.
       # A button grows to the left for its arrow, so the same point hits it
       # again: the second click sorts the smallest first, the third turns
@@ -142,3 +148,16 @@ scenarios:
       - click: [885, 772]
       - click: [80, "${top} + 69"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The two filters over the lists. Each opens its choices, and the
+      # button then shows the one chosen.
+      - click: [186, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - shot: filter-kind
+      - key: esc
+      - click: [220, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - shot: filter-orientation
+      - click: [264, "${top} + 113"]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 2s, timeout: 60s}
+      - shot: filter-tall

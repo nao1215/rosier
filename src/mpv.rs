@@ -1010,6 +1010,37 @@ fn probe_duration_inner(kept: &mut Kept, path: &std::path::Path) -> Result<f64> 
     bail!("timed out reading the duration")
 }
 
+/// The size of the video at `path` the right way up, read without decoding.
+pub fn probe_size(path: &std::path::Path) -> Result<(u32, u32)> {
+    helper::probe_size(path)
+}
+
+fn probe_size_inner(kept: &mut Kept, path: &std::path::Path) -> Result<(u32, u32)> {
+    let p = kept.take(&[])?;
+    p.load_file(path)?;
+    let deadline = Instant::now() + PROBE_WAIT;
+    while Instant::now() < deadline {
+        let tracks = p.get_i64("track-list/count").unwrap_or(0);
+        if tracks > 0 {
+            let of = |i: i64, name: &str| p.get_i64(&format!("track-list/{i}/{name}"));
+            let size = (0..tracks).find_map(|i| {
+                let video = p.get_string(&format!("track-list/{i}/type"))? == "video";
+                let cover = p.get_flag(&format!("track-list/{i}/albumart")).unwrap_or(false);
+                let (w, h) = (of(i, "demux-w")?, of(i, "demux-h")?);
+                let turned = of(i, "demux-rotation").is_some_and(|r| r % 180 == 90);
+                (video && !cover && w > 0 && h > 0).then_some(if turned { (h, w) } else { (w, h) })
+            });
+            kept.put_back(p);
+            let (w, h) = size.ok_or_else(|| anyhow::anyhow!("the container does not say the size"))?;
+            return Ok((u32::try_from(w)?, u32::try_from(h)?));
+        }
+        if matches!(p.wait_event(Duration::from_millis(50)), Event::Ended | Event::Failed | Event::Shutdown) {
+            bail!("mpv could not open the file");
+        }
+    }
+    bail!("timed out reading the size")
+}
+
 /// The audio outputs mpv may try when its own order could hang, as lists to try
 /// in turn in case this libmpv lacks some of the outputs. None leaves the order
 /// to mpv.
@@ -1583,6 +1614,18 @@ mod tests {
         let d = probe_duration(&clip()).unwrap();
         assert!((d - 1.0).abs() < 0.1, "{d}");
         assert!(probe_duration(std::path::Path::new("/no/such/clip.mp4")).is_err());
+    }
+
+    #[test]
+    fn probes_the_size() {
+        if !can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let (w, h) = probe_size(&clip()).unwrap();
+        let (_, full) = grab_once(&mut Kept::default(), &clip(), "0", 64, false, false).unwrap();
+        assert_eq!((w, h), full);
+        assert!(probe_size(std::path::Path::new("/no/such/clip.mp4")).is_err());
     }
 
     /// A playlist named like a video or a picture made mpv fetch the address

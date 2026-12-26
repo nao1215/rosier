@@ -38,6 +38,7 @@ impl Rosier {
         Session {
             scope: if private { Scope::All } else { scope.clone() },
             kind: self.kind,
+            orientation: self.orientation,
             sort: self.sort,
             sort_dir: self.sort_dir,
             tile_size: self.tile_size,
@@ -129,6 +130,7 @@ impl Rosier {
     pub(super) fn apply_view(&mut self, s: &Session) {
         self.scope = s.scope.clone();
         self.kind = s.kind;
+        self.orientation = s.orientation;
         self.sort = s.sort;
         self.sort_dir = s.sort_dir;
         self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
