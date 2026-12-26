@@ -1951,7 +1951,6 @@ impl Rosier {
         let gone = self.thumbs.set_blur(self.settings.blur());
         self.blurred_at = dragged.then(Instant::now);
         self.blur_sample(cx);
-        self.sharp_samples(cx);
         crate::render_images::drop_images(gone, cx);
     }
 }

@@ -2,7 +2,7 @@
 
 use gpui::{Context, Div, Stateful, div, img, prelude::*, px};
 
-use super::{drawing, drawn_row, group, heading, moving, picture_row, row};
+use super::{drawing, drawn_row, group, heading, moving, row};
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
@@ -43,34 +43,12 @@ const SIZE_W: f32 = 110.0;
 /// The slider of the blur's strength.
 pub(crate) const BLUR_SLIDER: &str = "blur-strength";
 
-/// The size of the picture beside a switch for enlarging sharply, that of the
-/// drawings above it for `pages`.
-fn sharp_size(pages: bool) -> (f32, f32) {
-    if pages { (88.0, 44.0) } else { SAMPLE }
-}
-
-/// A picture for that, three times as large as it is, enlarged with the switch
-/// `on` or off. It is part of a comic for `pages`.
-pub(super) fn enlarged_sample(pages: bool, on: bool) -> Option<crate::pixels::Bgra> {
-    const TIMES: u32 = 3;
-    let (w, h) = sharp_size(pages);
-    // Twice, for screens that show two pixels for each.
-    let size = (w as u32 * 2, h as u32 * 2);
-    let whole = if pages {
-        crate::lock::decoded(include_bytes!("../../assets/samples/comic.webp"), image::ImageFormat::WebP)?
-    } else {
-        crate::lock::builtin_small(crate::prefs::Background::Paper)?
-    };
-    // The middle, in the shape of the box.
-    let part = (whole.width.min(whole.height * size.0 / size.1), whole.height.min(whole.width * size.1 / size.0));
-    let share = |part: u32, of: u32| (1.0 - part as f32 / of as f32) / 2.0;
-    let (x, y) = (share(part.0, whole.width), share(part.1, whole.height));
-    let tiny = (size.0 / TIMES, size.1 / TIMES);
-    let tiny = crate::resize::cut(&whole, [x, y, 1.0 - x, 1.0 - y], tiny, false).ok()?;
-    if !on {
-        return crate::resize::cut(&tiny, [0.0, 0.0, 1.0, 1.0], size, false).ok();
-    }
-    crate::viewer::crisp::enlarge(&tiny, size, pages, &|| true).ok()?
+/// The picture of the drawings as it is when it was small and is enlarged.
+pub(super) fn soft_sample() -> Option<crate::pixels::Bgra> {
+    let whole = crate::lock::builtin_small(crate::prefs::Background::Mist)?;
+    let all = [0.0, 0.0, 1.0, 1.0];
+    let tiny = crate::resize::cut(&whole, all, (whole.width / 9, whole.height / 9), false).ok()?;
+    crate::resize::cut(&tiny, all, (whole.width, whole.height), false).ok()
 }
 
 impl Rosier {
@@ -256,28 +234,21 @@ impl Rosier {
         row("settings-row-magnifier", t("settings.magnifier"), None, control)
     }
 
-    /// The picture beside a switch for enlarging sharply.
-    fn sharp_sample(&self, pages: bool) -> Div {
-        let picture = self.settings_window.as_ref().and_then(|w| w.sharp[usize::from(pages)].as_ref());
-        let picture = picture.map(|(_, p)| img(p.clone()).size_full().rounded(px(5.0)));
-        let frame =
-            div().drawn_as(|| "sharp-drawing".into()).flex_none().w(px(sharp_size(pages).0)).h(px(sharp_size(pages).1));
-        frame.rounded(px(5.0)).overflow_hidden().children(picture)
-    }
-
+    /// Whether small photos are enlarged sharply, with a picture that is soft on
+    /// the left and sharp on the right.
     fn sharp_row_for_photos(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let half = SAMPLE.0 / 2.0;
+        let soft = self.settings_window.as_ref().and_then(|w| w.soft.clone());
+        let soft = soft.map(|p| img(p).absolute().top_0().left_0().w(px(SAMPLE.0)).h(px(SAMPLE.1)).rounded(px(5.0)));
+        let left = div().absolute().top_0().left_0().w(px(half)).h_full().overflow_hidden().children(soft);
+        let line = div().absolute().top_0().left(px(half - 0.5)).w(px(1.0)).h_full().bg(gpui::white());
+        let sample = self.sample(div().absolute().size_full().child(left).child(line));
         let on = self.settings.sharp_photos;
         let switch = self.switch("settings-sharp-photos", on, cx, |this, cx| this.toggle_sharp(false, cx));
         // In line with those above.
         let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
-        let control = control.child(self.sharp_sample(false)).child(div().w(px(SIZE_W))).child(switch);
+        let control = control.child(sample).child(div().w(px(SIZE_W))).child(switch);
         row("settings-row-sharp-photos", t("fit.sharp"), None, control)
-    }
-
-    fn sharp_row_for_books(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let on = self.settings.sharp_books;
-        let switch = self.switch("settings-sharp-books", on, cx, |this, cx| this.toggle_sharp(true, cx));
-        picture_row("settings-row-sharp-books", self.sharp_sample(true), t("fit.sharp"), switch)
     }
 
     /// The language in use, and the list of them under it while it is open.
@@ -376,6 +347,8 @@ impl Rosier {
         );
         let crop = self.switch("settings-crop", self.crop_margins, cx, Self::toggle_crop);
         let split = self.switch("settings-split", self.split_wide, cx, Self::toggle_split_wide);
+        let on = self.settings.sharp_books;
+        let sharp = self.switch("settings-sharp-books", on, cx, |this, cx| this.toggle_sharp(true, cx));
         div()
             .child(heading(t("settings.direction")).pt_0())
             .child(direction)
@@ -385,7 +358,7 @@ impl Rosier {
             .child(group(vec![
                 drawn_row("settings-row-crop", Icon::BookCrop, t("book.crop"), crop),
                 drawn_row("settings-row-split", Icon::BookHalves, t("book.split"), split),
-                self.sharp_row_for_books(cx),
+                drawn_row("settings-row-sharp-books", Icon::BookSharp, t("fit.sharp"), sharp),
             ]))
     }
 

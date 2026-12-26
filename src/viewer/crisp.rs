@@ -89,7 +89,7 @@ fn make(want: &Want, wanted: &(dyn Fn() -> bool + Sync)) -> anyhow::Result<Optio
 
 /// `small` at `size`, with the network for `lines` unless it is too large for
 /// that. None once `wanted` says no.
-pub(crate) fn enlarge(
+fn enlarge(
     small: &Bgra,
     size: (u32, u32),
     lines: bool,
