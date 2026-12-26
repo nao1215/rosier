@@ -379,10 +379,9 @@ mod tests {
     fn a_line_is_free_once_its_last_reader_leaves() {
         let line = Line::new();
         gpui::block_on(line.when_free());
-        let done = AtomicUsize::new(0);
         std::thread::scope(|s| {
             let (tx, rx) = std::sync::mpsc::channel::<()>();
-            let (line, done) = (&line, &done);
+            let line = &line;
             s.spawn(move || {
                 line.take_turn(|| {
                     let _ = rx.recv();
@@ -392,17 +391,16 @@ mod tests {
             while line.state().reading == 0 {
                 std::thread::yield_now();
             }
-            for _ in 0..2 {
-                s.spawn(move || {
-                    gpui::block_on(line.when_free());
-                    done.fetch_add(1, SeqCst);
-                });
+            let mut waits = [Box::pin(line.when_free()), Box::pin(line.when_free())];
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            for wait in &mut waits {
+                assert!(wait.as_mut().poll(&mut cx).is_pending(), "waits while a picture is read");
             }
-            std::thread::sleep(Duration::from_millis(50));
-            assert_eq!(done.load(SeqCst), 0, "waits while a picture is read");
             drop(tx);
+            for wait in waits {
+                gpui::block_on(wait);
+            }
         });
-        assert_eq!(done.into_inner(), 2);
         gpui::block_on(line.when_free());
     }
 
