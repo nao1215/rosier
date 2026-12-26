@@ -45,7 +45,9 @@ def picture(seed, w, h):
 def exif(seed, thumb):
     """EXIF (little-endian TIFF): IFD0 with Make, Model and a pointer to the
     Exif IFD (DateTimeOriginal), IFD1 with the JPEG thumbnail."""
-    day, sec = divmod(seed, 86400)
+    # Ten seconds apart. Photos a second apart are one burst, which the library
+    # shows as one tile.
+    day, sec = divmod(seed * 10, 86400)
     taken = b"2025:%02d:%02d %02d:%02d:%02d\0" % (1 + day // 28 % 12, 1 + day % 28, sec // 3600, sec // 60 % 60, sec % 60)
     make, model = b"Bench\0", b"Phone 12MP\0"
     # Layout: header 8, IFD0 (3 entries) at 8, Exif IFD (1 entry) after it,
