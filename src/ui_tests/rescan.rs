@@ -278,14 +278,16 @@ fn regression_a_length_read_from_a_file_since_replaced_is_not_kept(cx: &mut Test
     h.update(|r, cx| {
         let mut was = r.lib.entries[0].clone();
         was.size += 1;
-        let id = was.id;
-        r.apply_probes(vec![(was.clone(), None)], cx);
-        assert!(!r.probe_failed.contains(&id), "the file there now is read again");
-        r.apply_probes(vec![(was, Some(12.0))], cx);
+        r.apply_probes(vec![(was.clone(), Err(false))], cx);
+        assert!(
+            r.reading.failed.to_read(crate::app::readers::Part::Length, &r.lib.entries[0]),
+            "the file there now is read again"
+        );
+        r.apply_probes(vec![(was, Ok(12.0))], cx);
         assert_ne!(r.lib.duration(0), Some(12.0), "nor the old file's length kept for it");
         // An answer for the file as it is now is kept.
         let now = r.lib.entries[0].clone();
-        r.apply_probes(vec![(now, Some(7.0))], cx);
+        r.apply_probes(vec![(now, Ok(7.0))], cx);
         assert_eq!(r.lib.duration(0), Some(7.0));
     });
 }

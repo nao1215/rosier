@@ -1203,10 +1203,10 @@ impl Rosier {
         if self.indexing && self.loaded {
             meta.push(t("status.scanning").into());
         }
-        if let Some(n) = self.reading_prompts.filter(|&n| n > 0) {
+        if let Some(n) = self.reading.prompts.filter(|&n| n > 0) {
             meta.push(tf("status.prompts", &[("n", crate::i18n::thousands(n))]));
         }
-        if let Some(n) = self.reading_sizes.filter(|_| self.orientation != crate::library::Orientation::All) {
+        if let Some(n) = self.reading.sizes.filter(|_| self.orientation != crate::library::Orientation::All) {
             meta.push(tf("status.shapes", &[("n", crate::i18n::thousands(n))]));
         }
         if self.thumbs.pending > 0 {

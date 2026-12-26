@@ -1007,3 +1007,42 @@ fn dates_are_read_again_once_the_drive_is_back(cx: &mut TestAppContext) {
     let date = |r: &Rosier| r.lib.taken.get(&r.lib.entries.first()?.id).copied();
     assert!(h.wait_for(date).unwrap() > 0);
 }
+
+/// So have a book its number of pages and a video its length, when the drive
+/// was out as they were read.
+#[gpui::test]
+fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let mut files = vec![dir.join("0.cbz")];
+    comic(&files[0], (0..3).map(|_| png(60, 90, 80)));
+    if crate::mpv::can_load() {
+        files.push(dir.join("0.mp4"));
+        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4"), &files[1]).unwrap();
+    }
+    h.update(|r, cx| r.rescan(cx));
+    let known =
+        |r: &Rosier| files.iter().all(|f| r.lib.find(f).is_some_and(|i| r.lib.duration(i).is_some())).then_some(());
+    assert!(h.wait_for(known).is_some());
+    let away = h._dir.0.join("away");
+    std::fs::rename(&dir, &away).unwrap();
+    // Read while it is out, before rosier knows.
+    h.update(|r, cx| {
+        r.hold_rescans = true;
+        for f in &files {
+            let id = r.lib.entries[r.lib.find(f).unwrap()].id;
+            r.lib.watch.remove(&id);
+        }
+        r.probe_durations(cx);
+        r.count_pages(cx);
+    });
+    let idle = |r: &Rosier| (!r.reading.lengths && !r.reading.pages).then_some(());
+    assert!(h.wait_for(idle).is_some());
+    assert!(h.read(|r| known(r).is_none()));
+    std::fs::rename(&away, &dir).unwrap();
+    h.update(|r, cx| {
+        r.hold_rescans = false;
+        r.rescan(cx);
+    });
+    assert!(h.wait_for(known).is_some());
+}

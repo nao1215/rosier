@@ -25,7 +25,7 @@ fn prompted(path: &Path, prompt: &str) {
 /// Searches for `text` and returns the names shown once nothing is read.
 fn found(h: &mut Harness, text: &str) -> Vec<String> {
     h.update(|r, cx| r.search.update(cx, |s, cx| s.set_text(text, cx)));
-    let idle = |r: &Rosier| r.reading_prompts.is_none().then_some(());
+    let idle = |r: &Rosier| r.reading.prompts.is_none().then_some(());
     assert!(h.wait_for(idle).is_some());
     h.read(|r| r.shown.iter().map(|&i| r.lib.entries[i].path.file_name().unwrap().to_string_lossy().into()).collect())
 }
@@ -77,7 +77,7 @@ fn turning_the_prompts_off_and_on_while_they_are_read(cx: &mut TestAppContext) {
     assert_eq!(found(&mut h, "fox"), ["001.png"]);
     let (shown, busy) = h.update(|r, cx| {
         r.toggle_search_prompts(cx);
-        (r.shown.len(), r.reading_prompts.is_some())
+        (r.shown.len(), r.reading.prompts.is_some())
     });
     assert_eq!((shown, busy), (0, true), "gone while the database is still at it");
     turn(&mut h, true);
