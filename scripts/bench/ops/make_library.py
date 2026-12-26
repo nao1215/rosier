@@ -80,6 +80,8 @@ def generate(root):
     for p in sorted(FIXTURES.iterdir()):
         if p.suffix in (".mp4", ".mkv", ".webm"):
             shutil.copyfile(p, videos / p.name)
+    # The others last a second or so. Named to come last.
+    shutil.copyfile(FIXTURES.parent / "screens/replaced/long.webm", videos / "zz-long.webm")
     large = root / "large"; large.mkdir()
     pictures = sorted((small / "jpeg12").iterdir())[:8]
     for i in range(20_000):
