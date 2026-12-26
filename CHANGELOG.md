@@ -19,8 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - With the library's thumbnails blurred, the folders and books in an empty pane are clear like the filmstrip. They used to be blurred.
-- The filmstrip set to a large size no longer looks soft when the library's tiles are small.
+- The filmstrip set to a large size no longer looks soft when the library's tiles are small, or for tall photos when the library shows whole pictures.
 - A star or a favorite is saved right away while rosier waits for a drive that is slow to answer (#378).
+- Stars and favorites on a drive you took out are kept when the folder it was mounted on has files of its own (Linux and macOS).
+- Dates taken are read again once a drive is back. If rosier started without the drive, its photos could stay sorted by the date they were modified.
+- A folder dropped in private mode no longer leaves its path in the saved session. This happened if you opened a photo from it after leaving private mode.
+- A photo you reach in private mode by zooming out in vertical scroll stays out of the saved session too.
+- A photo hidden with Delete is also skipped by a pane that has a comic open, and by a pane that is away while you use fewer panes. Ctrl+Z brings it back there too.
+- End goes to the bottom of a tall last page in vertical scroll at the first press.
+- A slideshow in vertical scroll keeps moving in picture in picture while the main window shows the library.
+- `rosier scan` deletes the old thumbnail of a file that was written over.
 
 ## [0.22.0] - 2026-12-26
 

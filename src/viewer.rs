@@ -1032,9 +1032,12 @@ impl Rosier {
         let volume_round = self.panes[ix].went_round.take();
         let p = &self.panes[ix];
         // A step forward that ends where it began went round too: the only
-        // item of its list (a folder with one video) comes back to itself.
-        let wrapped = volume_round
-            .map_or(delta > 0 && (p.pos < before || (p.pos == before && p.page <= before_page)), |r| r && delta > 0);
+        // item of its list (a folder with one video) comes back to itself. One
+        // further down the same tall page did not.
+        let wrapped = volume_round.map_or(
+            delta > 0 && (p.pos < before || (p.pos == before && (p.page, p.scroll) <= (before_page, before_scroll))),
+            |r| r && delta > 0,
+        );
         if !by_hand && wrapped && p.stop_at_end && !p.shuffle && !p.repeat_one {
             let p = &mut self.panes[ix];
             (p.pos, p.page, p.scroll) = (before, before_page, before_scroll);
@@ -1277,7 +1280,11 @@ impl Rosier {
         p.auto_step = std::mem::take(&mut p.auto_step_next);
         p.glide_stopped = false;
         if self.strip_at(ix).is_some() {
-            self.scroll_strip(ix, if end { f32::MAX } else { f32::MIN }, cx);
+            if end {
+                self.strip_to_end(ix, cx);
+            } else {
+                self.scroll_strip(ix, f32::MIN, cx);
+            }
             return;
         }
         let p = &self.panes[ix];

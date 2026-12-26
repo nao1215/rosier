@@ -441,20 +441,7 @@ impl Rosier {
             }
         }
         // A slideshow in vertical scroll glides a little every frame.
-        for ix in 0..self.panes.len() {
-            #[cfg(test)]
-            if self.hold_glides {
-                break;
-            }
-            if self.gliding(ix) {
-                window.request_animation_frame();
-                cx.defer_in(window, move |this, _, cx| {
-                    this.glide_strip(ix, cx);
-                });
-            } else {
-                self.panes[ix].glided_at = None;
-            }
-        }
+        self.glide_with(window, cx);
         self.controls_shown = (0..self.panes.len()).any(|i| self.controls_visible(i));
         let mut grid_rows = Vec::new();
         for r in 0..rows {
