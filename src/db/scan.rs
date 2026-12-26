@@ -296,17 +296,8 @@ fn sync_scan_since(
         let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
         let mut forget_loop = tx.prepare("DELETE FROM ab_loop WHERE item_id = ?1")?;
         let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
-        // A picture's turn and a book's bookmarks are kept by path.
-        let mut forget_turn = tx.prepare("DELETE FROM turn WHERE path = ?1")?;
-        let mut forget_bookmarks = tx.prepare("DELETE FROM bookmark WHERE path = ?1")?;
-        let mut forget_crop = tx.prepare("DELETE FROM book_crop WHERE path = ?1")?;
         let mut rename = tx.prepare("UPDATE item SET path = ?2 WHERE id = ?1")?;
-        let mut rename_turn = tx.prepare("UPDATE turn SET path = ?2 WHERE path = ?1")?;
-        let mut rename_bookmarks = tx.prepare("UPDATE bookmark SET path = ?2 WHERE path = ?1")?;
-        let mut rename_layout = tx.prepare("UPDATE book_layout SET path = ?2 WHERE path = ?1")?;
-        let mut rename_crop = tx.prepare("UPDATE book_crop SET path = ?2 WHERE path = ?1")?;
         let mut rename_recent = tx.prepare("UPDATE OR REPLACE recent SET path = ?2 WHERE path = ?1")?;
-        let mut rename_shift = tx.prepare("UPDATE book_shift SET path = ?2 WHERE path = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
             let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
@@ -324,17 +315,16 @@ fn sync_scan_since(
                 // What an earlier file of the new name left (a folder removed
                 // keeps turns and bookmarks by path) gives way to the file's
                 // own.
-                for table in ["turn", "bookmark", "book_layout", "book_shift", "book_crop"] {
+                for table in super::BY_PATH {
                     tx.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
+                    tx.execute(
+                        &format!("UPDATE {table} SET path = ?2 WHERE path = ?1"),
+                        params![old, path_blob(&e.path)],
+                    )?;
                 }
-                rename_turn.execute(params![old, path_blob(&e.path)])?;
-                rename_bookmarks.execute(params![old, path_blob(&e.path)])?;
-                rename_layout.execute(params![old, path_blob(&e.path)])?;
-                rename_crop.execute(params![old, path_blob(&e.path)])?;
                 for (was, now) in crate::recent::renamed(&blob_path(old.clone()), &e.path) {
                     rename_recent.execute(params![path_blob(was), path_blob(now)])?;
                 }
-                rename_shift.execute(params![old, path_blob(&e.path)])?;
                 stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
                 stats.renamed.push((blob_path(old), e.path.clone()));
                 found = Some(was);
@@ -346,9 +336,9 @@ fn sync_scan_since(
                 && !was.same_as(e.version())
             {
                 forget_item.execute([id])?;
-                forget_turn.execute([path_blob(&e.path)])?;
-                forget_bookmarks.execute([path_blob(&e.path)])?;
-                forget_crop.execute([path_blob(&e.path)])?;
+                for table in super::OF_THE_FILE {
+                    tx.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
+                }
                 stats.replaced.push(e.path.clone());
                 stats.replaced_ids.push(*id);
                 found = None;
@@ -483,6 +473,7 @@ mod tests {
         assert!(ratings(&c).unwrap().is_empty(), "the new picture has no stars");
         assert!(turns(&c).unwrap().is_empty(), "nor the old one's turn");
         assert!(bookmarks(&c).unwrap().is_empty(), "nor its bookmarks");
+        assert!(crops(&c).unwrap().is_empty(), "nor its margins");
     }
 
     /// The id of a file dropped for a new one under its name is given back,

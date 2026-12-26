@@ -981,9 +981,19 @@ pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
     })
 }
 
+/// The tables of what the user set for a file and is kept by its path (see
+/// `by_path::ByPath`). A renamed file takes it along, and a folder added in
+/// private mode leaves none of it.
+const BY_PATH: [&str; 5] = ["turn", "bookmark", "book_layout", "book_shift", "book_crop"];
+
+/// Those of `BY_PATH` that a new file under a deleted one's name starts
+/// without. The way to read a book stays with the name. The pages set alone
+/// carry the file's size and time, and count for that file only.
+const OF_THE_FILE: [&str; 3] = ["turn", "bookmark", "book_crop"];
+
 /// Deletes what is kept by path of the folder at `path` and of all in it.
 fn forget_kept_by_path(conn: &Connection, path: &Path) -> Result<()> {
-    for table in ["turn", "bookmark", "book_layout", "book_shift", "book_crop"] {
+    for table in BY_PATH {
         delete_in(conn, table, path)?;
     }
     Ok(())
