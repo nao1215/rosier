@@ -781,7 +781,9 @@ fn names_are_hidden_with_the_cards(cx: &mut TestAppContext) {
     open_page(&mut h, Page::Privacy);
     let now = |h: &mut Harness| h.read(|r| (r.settings.hide_file_names, r.settings.hide_folder_names));
     assert_eq!(now(&mut h), (false, false));
+    h.update(|r, _| r.sync_note = Some("Took the stars off beach.jpg".into()));
     click(&mut h, "settings-file-names-1");
+    assert_eq!(h.read(|r| r.sync_note.clone()), None, "a name said before goes too");
     assert_eq!(now(&mut h), (true, false));
     scroll_down(&mut h);
     click(&mut h, "settings-folder-names-1");

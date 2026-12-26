@@ -316,7 +316,7 @@ sudo apt install libturbojpeg0-dev libxkbcommon-x11-dev libwayland-dev libvulkan
 cargo install rosier
 ```
 
-On Linux and Windows, [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads the released program and builds nothing. Videos still need libmpv.
+On Windows and on Linux with glibc, [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads the released program and builds nothing. Videos still need libmpv.
 
 ```sh
 cargo binstall rosier

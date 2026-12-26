@@ -78,6 +78,8 @@ impl Rosier {
             return false;
         }
         let saved = std::mem::take(&mut self.watch_unsaved);
+        // Files begun or finished move between the lists the sidebar counts.
+        self.narrowed_stale |= !saved.is_empty();
         // Not finished loses the files seen to their end, and the places in
         // the others change nothing in it.
         let listed = match self.scope {

@@ -521,7 +521,11 @@ impl Rosier {
             false,
             cx,
             |hidden, _| self.file_name_drawing(hidden),
-            |this, hidden, _| this.settings.hide_file_names = hidden,
+            |this, hidden, _| {
+                this.settings.hide_file_names = hidden;
+                // The status bar may still say what was done to a file by name.
+                this.sync_note = None;
+            },
         );
         let folders = self.cards(
             ("settings-folder-names", self.settings.hide_folder_names),
