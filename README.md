@@ -17,7 +17,7 @@
 
 A fast viewer for huge folders of pictures and videos. Watch up to four at once, or read a comic.
 
-rosier reads your folders where they are and never moves, renames or uploads a file. It runs on Linux, Windows and macOS, in 11 languages. [Privacy policy / プライバシーポリシー](https://nao1215.github.io/rosier/privacy/)
+rosier reads your folders where they are and never moves, renames or uploads a file. It runs on Linux, Windows and macOS, in 11 languages. [Website](https://rosierviewer.com/) · [Privacy policy / プライバシーポリシー](https://rosierviewer.com/privacy/)
 
 ![A tour of rosier: browsing the library, stepping through owl photos and zooming in, a video, reading a comic two pages at a time, four slideshows at once, and picture in picture over the library](docs/images/tour.webp)
 

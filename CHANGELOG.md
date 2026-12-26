@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The website is now https://rosierviewer.com/, in English and Japanese.
+
 ## [0.22.0] - 2026-12-26
 
 ### Added
