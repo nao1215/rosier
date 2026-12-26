@@ -423,7 +423,7 @@ impl Rosier {
             .child(view)
             .child(heading(t("settings.all-books")))
             .child(group(vec![
-                drawn_row("settings-row-crop", Icon::BookCrop, t("book.crop"), crop),
+                drawn_row("settings-row-crop", Icon::BookCrop, t("settings.crop-others"), crop),
                 drawn_row("settings-row-split", Icon::BookHalves, t("book.split"), split),
                 drawn_row("settings-row-sharp-books", Icon::BookSharp, t("fit.sharp"), sharp),
             ]))

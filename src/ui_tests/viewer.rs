@@ -1355,3 +1355,25 @@ fn a_click_on_the_info_panel_copies_the_line(cx: &mut TestAppContext) {
         assert_eq!(behind(&mut h), before);
     }
 }
+
+/// "Copied" goes with the file it was said of. The × pressed twice closes the
+/// panel and does nothing to the picture that was under it.
+#[gpui::test]
+fn the_info_panel_says_copied_of_one_file(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.keys("i");
+    let said = || crate::ui::drawn_bounds("info-copied").is_some();
+    let at = crate::ui::drawn_bounds("info-name-0").unwrap().center();
+    h.cx.simulate_click(at, Modifiers::none());
+    h.settle();
+    assert!(said());
+    h.keys("right");
+    assert!(!said(), "another file's name");
+    let at = crate::ui::drawn_bounds("info-close-0").unwrap().center();
+    press(&mut h, at, 1);
+    press(&mut h, at, 2);
+    assert!(!h.read(|r| r.show_info));
+    assert!(!h.cx.update(|window, _| window.is_fullscreen()));
+}

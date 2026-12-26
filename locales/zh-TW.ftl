@@ -296,6 +296,7 @@ settings-move-pointed = 游標停留時
 settings-move-all = 全部動起來
 settings-direction = 首次開啟的書籍的閱讀方向
 settings-all-books = 所有書籍
+settings-crop-others = 裁掉頁邊（以單本設定為準）
 settings-rtl = 由右至左
 settings-ltr = 由左至右
 settings-first-view = 首次開啟的書籍的顯示方式

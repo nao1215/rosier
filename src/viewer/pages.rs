@@ -216,26 +216,28 @@ impl Rosier {
             self.toggle_crop(cx);
             return;
         };
+        let before: Vec<bool> = (0..self.panes.len()).map(|ix| self.crops(ix)).collect();
         let crop = !self.crops(ix);
         self.lib.crops.insert(path.clone(), crop);
         self.save(crate::app::Mark::Crop(path, crop));
-        self.show_cropped(|p| p.book.as_ref().map(|(b, _)| *b) == book, cx);
+        self.show_cropped(&before, cx);
     }
 
     /// Crops the margins of the books that have nothing said for them, and of
     /// folders read as books, or keeps them ("Crop margins" in the settings).
     pub(crate) fn toggle_crop(&mut self, cx: &mut Context<Self>) {
+        let before: Vec<bool> = (0..self.panes.len()).map(|ix| self.crops(ix)).collect();
         self.crop_margins = !self.crop_margins;
-        self.show_cropped(|_| true, cx);
+        self.show_cropped(&before, cx);
     }
 
-    /// Shows the panes `of` picks again, as their margins changed.
-    fn show_cropped(&mut self, of: impl Fn(&crate::pane::Pane) -> bool, cx: &mut Context<Self>) {
+    /// Shows again the panes whose margins changed from `before`.
+    fn show_cropped(&mut self, before: &[bool], cx: &mut Context<Self>) {
         // Only pages turned one view at a time: a column in vertical scroll
         // keeps its place, a video plays on.
         for ix in 0..self.panes.len() {
             let p = &self.panes[ix];
-            let paged = of(p) && p.layout.is_some_and(|l| !l.vertical) && p.video.is_none();
+            let paged = self.crops(ix) != before[ix] && p.layout.is_some_and(|l| !l.vertical) && p.video.is_none();
             // The same pages again, in private mode or not as they were
             // opened.
             if paged && self.book_view(ix).is_some() {

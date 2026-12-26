@@ -922,7 +922,14 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<Vec<Entry>> {
         .prepare("SELECT id, path, kind, size, mtime, mtime_ns FROM item WHERE source_id = ?1")?
         .query_map([id], entry_row)?
         .collect::<rusqlite::Result<_>>()?;
-    forget_source(conn, &blob_path(path))?;
+    let path = blob_path(path);
+    all_or_nothing(conn, || {
+        // Added in private mode, it leaves nothing: once it is out, no start
+        // knows any more that there is something to forget.
+        let private = is_private(conn, id);
+        forget_source(conn, &path)?;
+        if private { forget_kept_by_path(conn, &path) } else { Ok(()) }
+    })?;
     Ok(files)
 }
 
@@ -964,11 +971,16 @@ pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
             return Ok(());
         }
         forget_source(conn, path)?;
-        for table in ["turn", "bookmark", "book_layout", "book_shift", "book_crop"] {
-            delete_in(conn, table, path)?;
-        }
-        Ok(())
+        forget_kept_by_path(conn, path)
     })
+}
+
+/// Deletes what is kept by path of the folder at `path` and of all in it.
+fn forget_kept_by_path(conn: &Connection, path: &Path) -> Result<()> {
+    for table in ["turn", "bookmark", "book_layout", "book_shift", "book_crop"] {
+        delete_in(conn, table, path)?;
+    }
+    Ok(())
 }
 
 /// Deletes what `table` keeps for the folder at `path` and for all in it,
@@ -1263,6 +1275,22 @@ mod tests {
         forget_private_sources(&c).unwrap();
         assert_eq!(layouts(&c).unwrap().into_keys().collect::<Vec<_>>(), vec![beside.clone()]);
         assert_eq!(crops(&c).unwrap().into_keys().collect::<Vec<_>>(), vec![beside]);
+    }
+
+    /// Taken out of the library by hand, a private folder leaves nothing either.
+    /// One of the library's keeps the views for when it is added again.
+    #[test]
+    fn a_private_folder_taken_out_by_hand_leaves_nothing() {
+        for private in [true, false] {
+            let (d, c) = tmpdb();
+            let folder = d.0.join("secret");
+            std::fs::create_dir_all(&folder).unwrap();
+            add_source_in(&c, &folder, private).unwrap();
+            let src = sources(&c).unwrap().remove(0);
+            set_crop(&c, &src.path.join("a.cbz"), true).unwrap();
+            remove_source(&c, src.id).unwrap();
+            assert_eq!(crops(&c).unwrap().is_empty(), private);
+        }
     }
 
     /// Forgetting a private folder that fails halfway is tried again at the
