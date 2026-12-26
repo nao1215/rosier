@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-26
+
 ### Added
 
 - Delete in the viewer hides the picture or video from the library and shows the next one (#380). The file stays on disk. For five seconds, Ctrl+Z (Command+Z on macOS) or the Undo button brings it back.
@@ -780,7 +782,8 @@ Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/nao1215/rosier/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/nao1215/rosier/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/nao1215/rosier/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/nao1215/rosier/compare/v0.18.0...v0.19.0

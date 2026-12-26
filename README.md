@@ -104,6 +104,8 @@ More from the same machine:
 | <img src="docs/images/picture-4k.jpg" alt="A 4K illustration of a woman on a street of old Japanese houses under cherry blossoms" width="400"> | <img src="docs/images/picture-4k-zoomed.jpg" alt="The same picture zoomed into her face" width="400"> |
 | What the camera recorded | A filmstrip under the pointer |
 | <img src="docs/images/info.jpg" alt="A photo of a desert dune with the info panel: Canon EOS 5DS R, 24-105 mm, f/11, 1/50 s, ISO 100" width="400"> | <img src="docs/images/filmstrip.webp" alt="Over a photo, the thumbnails around it grow under the pointer; resting on the right end slides them on into the next folders, and a click shows that photo" width="400"> |
+| An animated picture, paused and stepped like a video | Delete hides a file, and Undo brings it back |
+| <img src="docs/images/animation.webp" alt="An animated picture of an owl plays, pauses and steps on a few frames. A drag along the seek bar goes back, and it plays on" width="400"> | <img src="docs/images/hide.jpg" alt="A barn owl with a note at the bottom saying Hidden from the library, and an Undo button" width="400"> |
 
 ### Comics
 
@@ -138,7 +140,9 @@ More from the same machine:
 | | |
 |:--|:--|
 | Panes | 1, 2 or 4 at once, each with its own folder and slideshow |
-| Pictures | JPEG, PNG, WebP, AVIF, HEIC, JPEG XL, camera RAW, PSD and more |
+| Pictures | JPEG, PNG, WebP, AVIF, HEIC, JPEG XL, camera RAW, PSD, Krita, CLIP STUDIO PAINT and more |
+| Small pictures | Sharpened when they fill the screen, if you turn it on |
+| Bursts, RAW and JPEG | One tile for the photos of a burst, and for a RAW file with its JPEG |
 | Comics | CBZ, CBR, CB7, CBT, PDF and picture EPUB, two pages at a time or one long column |
 | Videos | MP4, MKV, WebM, MOV and more, 0.25× to 4×, with subtitles |
 | 360° and VR180 | Look around with the mouse, no headset needed |
@@ -171,7 +175,7 @@ Checked in December 2026. ? means we found no clear answer. Photos is Windows 11
 
 | OS | Install with | Other ways |
 |:--|:--|:--|
-| Windows | Microsoft Store (x64) | Scoop or the zip (x64 and ARM) |
+| Windows | Microsoft Store (x64 and ARM) | Scoop or the zip (x64 and ARM) |
 | macOS | Homebrew (Apple silicon) | `.dmg` or `.zip` |
 | Linux | `.deb`, `.rpm`, `.apk`, AUR or AppImage (x86_64 and ARM) | `.tar.gz`, crates.io |
 
@@ -181,7 +185,7 @@ The files are on [Releases](https://github.com/nao1215/rosier/releases). `x86_64
 
 <a href="https://apps.microsoft.com/detail/9mzhbm21ch39"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Get it from Microsoft"/></a>
 
-The Microsoft Store build runs on Windows 10 22H2 and later, on x64 PCs. On an ARM PC, use Scoop or the zip.
+The Microsoft Store build runs on Windows 10 22H2 and later, on x64 and ARM PCs.
 
 <details>
 <summary>With Scoop</summary>
@@ -315,7 +319,7 @@ cargo install rosier
 <details>
 <summary>Verifying a release</summary>
 
-From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.21.0`):
+From v0.3.0 on, `checksums.txt` is signed with cosign, and each release carries SLSA provenance (`rosier-<tag>.intoto.jsonl`), GitHub build attestations and a CycloneDX SBOM (`rosier-<tag>-sbom.cdx.json`). With the files of one release in the current directory, `<tag>` being its tag (such as `v0.22.0`):
 
 ```sh
 sha256sum --ignore-missing --check checksums.txt
@@ -369,7 +373,7 @@ rosier info
 
 ```text
 FIELD            VALUE
-version          0.21.0
+version          0.22.0
 os               linux
 architecture     x86_64
 database         /home/you/.local/share/rosier/rosier.db
@@ -400,7 +404,7 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | Ctrl + B | Show or hide the sidebar | |
 | Ctrl + , | Settings | Settings |
 | F | Favorite | Favorite |
-| Space | | Play, pause, start a slideshow |
+| Space | | Play or pause; on a still picture, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the speaker ±5 volume |
 | Ctrl + wheel, or a pinch on a touchpad | Tile size | Zoom; column width in vertical scroll (also Ctrl + −, +) |
 | Ctrl + 1 to 5, Ctrl + 0 | Stars, none | Stars, none |
