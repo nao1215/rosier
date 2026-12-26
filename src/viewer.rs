@@ -1024,6 +1024,7 @@ impl Rosier {
         }
         let by_hand = !self.panes[ix].auto_step_next;
         let (before, before_page, before_scroll) = (self.panes[ix].pos, self.panes[ix].page, self.panes[ix].scroll);
+        let item = self.panes[ix].current();
         self.step_pane(ix, delta, cx);
         // In order: the slideshow, or a video played to its end, stops
         // after the last item instead of going round to the first.
@@ -1040,7 +1041,9 @@ impl Rosier {
         );
         if !by_hand && wrapped && p.stop_at_end && !p.shuffle && !p.repeat_one {
             let p = &mut self.panes[ix];
-            p.go_to(before);
+            // By the item: a shuffled folder read as pages went back to its
+            // own order as the next one loaded.
+            p.go_to(p.items.iter().position(|&k| Some(k) == item).unwrap_or(before));
             (p.page, p.scroll) = (before_page, before_scroll);
             p.paused = true;
             self.load_current(ix, cx);

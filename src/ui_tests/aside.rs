@@ -252,6 +252,34 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[1].items.clone()), [i, i + 2]);
 }
 
+/// A favorite taken out while a shuffled pane is away moves the others up. Left
+/// then went to the place shuffle remembered, where another file is now.
+#[gpui::test]
+fn a_shuffled_pane_forgets_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let i = h.read(|r| r.shown[1]);
+    h.update(|r, cx| {
+        (0..4).for_each(|k| r.toggle_favorite(i + k, cx));
+        r.set_scope(Scope::Favorites, cx);
+        r.set_split(2, cx);
+        r.go_browse(Some(1), cx);
+    });
+    h.update(|r, cx| {
+        r.play_in_pane(1, i + 1, cx);
+        r.panes[1].shuffle = true;
+        let mut rng = crate::queue::Rng::of(3);
+        r.panes[1].step(1, &mut rng);
+        assert_eq!(r.panes[1].shuffle_back, [1]);
+        r.play_in_pane(0, 0, cx);
+        r.set_focus(0);
+        r.set_split(1, cx);
+        r.toggle_favorite(i, cx);
+        r.set_split(2, cx);
+    });
+    assert_eq!(h.read(|r| r.panes[1].items.clone()), [i + 1, i + 2, i + 3]);
+    assert!(h.read(|r| r.panes[1].shuffle_back.is_empty()), "place 1 is another file now");
+}
+
 /// When the book of a pane that is away is taken out of the favorites, the next
 /// favorite opens at the page it was left at, not at that book's.
 #[gpui::test]

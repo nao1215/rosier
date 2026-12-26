@@ -2071,3 +2071,38 @@ fn a_rewritten_picture_in_a_column_shows_anew(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| full(r).filter(|&f| f == (200, 120))).is_some());
 }
+
+/// A slideshow set to stop at the end while a book is on, in a folder that was
+/// shuffled as pages, stops at that book. The list goes back to its own order
+/// then, and it stopped at the file that is where the book was.
+#[gpui::test]
+fn stopping_at_the_end_of_a_shuffled_folder_stays_on_the_book(cx: &mut TestAppContext) {
+    let dir = TempDir::new("stop-at-book");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    comic(&src.join("a.cbz"), (0..3).map(|k| png(40, 60, k * 60)));
+    picture(&src.join("b.png"), 40, 60, 9);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.lib.entries.len() == 2 && !r.indexing).then_some(())).is_some());
+    let named = |r: &Rosier| r.lib.path(r.panes[0].current().unwrap()).unwrap().file_name().unwrap().to_owned();
+    h.update(|r, cx| r.play_in_pane(0, 1, cx));
+    assert!(h.wait_frame(0));
+    let two = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| {
+        r.panes[0].shuffle = true;
+        r.set_layout(0, Some(two), cx);
+    });
+    assert_eq!(h.read(|r| (named(r), r.panes[0].pos)), ("b.png".into(), 0), "shuffled, the picture first");
+    h.update(|r, cx| r.advance(0, 1, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        (p.shuffle, p.stop_at_end) = (false, true);
+        p.page = 2;
+        p.auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    h.settle();
+    assert_eq!(h.read(named), "a.cbz");
+    assert!(h.read(|r| r.panes[0].paused));
+}
