@@ -181,9 +181,11 @@ fn undo_takes_back_what_delete_did_and_no_more(cx: &mut TestAppContext) {
     for raw in ["a.cr2", "a.dng"] {
         std::fs::copy(src.join("a.jpg"), src.join(raw)).unwrap();
     }
-    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(h.wait_for(|r| (r.lib.entries.len() == 5).then_some(())).is_some());
-    let at = |h: &mut Harness, name: &str| h.read(|r| r.lib.find(&src.join(name)).unwrap());
+    // By name: Windows keeps the folder under another path than it was given.
+    let at =
+        |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with(name)).unwrap());
     let (jpeg, cr2, dng) = (at(&mut h, "a.jpg"), at(&mut h, "a.cr2"), at(&mut h, "a.dng"));
     h.update(|r, cx| r.toggle_hidden(dng, cx));
     // From a file manager: the folder's list has the RAW files too.
