@@ -5,6 +5,7 @@ edition = "2024"
 description = "A fast picture and video viewer for large folders"
 license = "MIT"
 repository = "https://github.com/nao1215/rosier"
+homepage = "https://rosierviewer.com/"
 readme = "README.md"
 keywords = ["image-viewer", "video-player", "slideshow", "gpui", "gallery"]
 categories = ["multimedia::images", "multimedia::video", "gui"]
