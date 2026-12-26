@@ -42,7 +42,9 @@ scenarios:
       - move: [900, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Pictures only; the third, then the fourth, its slideshow every 7 s.
-      - click: [168, "${top} + 43"]
+      - click: [186, "${top} + 43"]
+      - wait: {delay: 300ms}
+      - click: [230, "${top} + 113"]
       - key: home
       - key: right
       - key: right
