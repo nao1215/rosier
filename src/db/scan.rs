@@ -325,6 +325,8 @@ fn sync_scan_since(
                 }
                 for (was, now) in crate::recent::renamed(&blob_path(old.clone()), &e.path) {
                     rename_recent.execute(params![path_blob(was), path_blob(now)])?;
+                }
+                for (was, now) in crate::recent::renamed_folders(&blob_path(old.clone()), &e.path) {
                     rename_layout.execute(params![path_blob(was), path_blob(now)])?;
                 }
                 stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
@@ -1114,7 +1116,8 @@ mod tests {
         let (d, mut c) = tmpdb();
         let folder = d.0.join("media");
         std::fs::create_dir_all(folder.join("trip")).unwrap();
-        for file in ["trip/a.jpg", "trip/b.jpg", "vol.cbz"] {
+        std::fs::create_dir_all(folder.join("all/sub")).unwrap();
+        for file in ["trip/a.jpg", "trip/b.jpg", "vol.cbz", "all/sub/a.jpg"] {
             std::fs::write(folder.join(file), b"x").unwrap();
         }
         add_source(&c, &folder).unwrap();
@@ -1124,6 +1127,8 @@ mod tests {
             set_recent(&c, &src.path.join(name), Some(k as i64)).unwrap();
         }
         set_layout(&c, &src.path.join("trip"), Some(5)).unwrap();
+        set_layout(&c, &src.path.join("all"), Some(6)).unwrap();
+        std::fs::rename(folder.join("all"), folder.join("All")).unwrap();
         std::fs::rename(folder.join("trip"), folder.join("Trip")).unwrap();
         std::fs::rename(folder.join("vol.cbz"), folder.join("Vol.cbz")).unwrap();
         sync_source_with(&mut c, &src, true).unwrap();
@@ -1131,6 +1136,7 @@ mod tests {
         names.sort();
         assert_eq!(names, [src.path.join("Trip"), src.path.join("Vol.cbz")]);
         // So is the way its pictures were read.
-        assert_eq!(layouts(&c).unwrap(), std::collections::HashMap::from([(src.path.join("Trip"), 5)]));
+        let kept = [("Trip", 5), ("All", 6)].map(|(name, bits)| (src.path.join(name), bits));
+        assert_eq!(layouts(&c).unwrap(), std::collections::HashMap::from(kept));
     }
 }

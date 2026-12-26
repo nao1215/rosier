@@ -89,6 +89,12 @@ pub fn renamed<'a>(from: &'a Path, to: &'a Path) -> impl Iterator<Item = (&'a Pa
     std::iter::once((from, to)).chain(folder)
 }
 
+/// The folders a file renamed from `from` to `to` in case only is in, by their
+/// names before and now, those with a new name.
+pub fn renamed_folders<'a>(from: &'a Path, to: &'a Path) -> impl Iterator<Item = (&'a Path, &'a Path)> {
+    from.ancestors().zip(to.ancestors()).skip(1).take_while(|(a, b)| a != b)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

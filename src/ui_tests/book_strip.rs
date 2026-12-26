@@ -280,3 +280,30 @@ fn end_stays_private_and_on_the_last_picture(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].book.is_none())), (last, true));
     assert!(h.read(|r| r.session().panes[0].is_none()));
 }
+
+/// End pressed before private mode, in a comic whose tall last page is read only
+/// in it. The column goes down to the real end by itself, and the comic counts
+/// as read in public.
+#[gpui::test]
+fn end_stays_public_when_the_page_is_read_in_private(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/long.cbz");
+    comic(&path, (0..9).map(|k| png(60, if k == 8 { 600 } else { 90 }, k * 20)));
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    assert!(h.wait_for(|r| r.strip_at(0).map(|_| ())).is_some());
+    let place = |r: &Rosier| (r.panes[0].page, r.panes[0].scroll);
+    let before = h.update(|r, cx| {
+        r.go_to_end(0, true, cx);
+        r.toggle_private(cx);
+        place(r)
+    });
+    assert!(h.wait_for(|r| r.panes[0].aspects.values().any(|&a| a > 5.0).then_some(())).is_some());
+    h.settle();
+    assert_eq!(h.read(|r| (place(r) != before, r.strip_at_end(0))), (true, true), "{before:?}");
+    h.update(|r, cx| r.toggle_private(cx));
+    assert!(h.read(|r| r.session().panes[0].is_some()));
+}

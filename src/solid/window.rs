@@ -172,11 +172,16 @@ impl Shared {
         }
     }
 
-    /// Holds file `i`, and lets go of those farthest from the one being read
-    /// past the room there is.
+    /// Holds file `i`, and lets go of those farthest from the one being read.
     fn put(&self, state: &mut State, i: usize, data: Vec<u8>) {
         state.held_bytes += data.len() as u64;
         state.held.insert(i, data);
+        self.trim(state);
+        self.changed.notify_all();
+    }
+
+    /// Lets go of what is past the room there is.
+    fn trim(&self, state: &mut State) {
         while state.held_bytes > KEEP * self.ahead {
             // Those ahead count half: books are mostly read on, and one of
             // them let go has the thread start again.
@@ -188,7 +193,6 @@ impl Shared {
             let Some(far) = free.max_by_key(|k| away(k)).copied() else { break };
             state.held_bytes -= state.held.remove(&far).map_or(0, |d| d.len() as u64);
         }
-        self.changed.notify_all();
     }
 
     /// Decodes from file `from` for as long as it is wanted. Whether to go on
@@ -375,6 +379,8 @@ impl Drop for Wait {
                 state.waited.remove(&self.1);
             }
         }
+        // Those waited for are held whatever there is room for.
+        self.0.trim(&mut state);
         self.0.changed.notify_all();
     }
 }
@@ -558,6 +564,25 @@ mod tests {
             shared.put(&mut state, i, vec![0; 1 << 20]);
         }
         assert_eq!(state.held.keys().copied().collect::<Vec<_>>(), [0, 6, 7, 8]);
+    }
+
+    /// Files too large to be held together are let go once their readers are
+    /// done.
+    #[test]
+    fn what_was_waited_for_is_let_go() {
+        let w = window(1, 9, None);
+        let waits = [0, 1].map(|i| w.want(&i.to_string()).unwrap());
+        {
+            let mut state = w.0.state();
+            state.held.clear();
+            state.held_bytes = 0;
+            for i in 0..2 {
+                w.0.put(&mut state, i, vec![0; 3 << 20]);
+            }
+            assert_eq!(state.held.len(), 2);
+        }
+        drop(waits);
+        assert!(w.0.state().held_bytes <= KEEP << 20);
     }
 
     /// Readers all over the archive at once each get their file.
