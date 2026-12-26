@@ -45,6 +45,8 @@ struct Queue {
     emptied: bool,
     /// The pane was given another list since, if of the same folder.
     left: bool,
+    /// What it showed, and what it went to as it was paired anew.
+    paired: Option<(PathBuf, PathBuf)>,
     /// The file was opened in private mode, which it still is when it comes
     /// back.
     private: bool,
@@ -115,6 +117,7 @@ impl Rosier {
                 unshuffled: p.unshuffled.as_deref().map(|order| places(order, &files)),
                 emptied: false,
                 left: false,
+                paired: None,
                 private: p.opened_private,
             };
             let without = |list: &[usize]| list.iter().copied().filter(|k| !files.contains(k)).collect::<Vec<_>>();
@@ -127,10 +130,11 @@ impl Rosier {
             let next = (p.pos - before).min(items.len().saturating_sub(1));
             p.replace_items(items, Some(next), true);
             p.unshuffled = order;
-            queues.push(queue);
-            if k != ix {
-                self.pair_again(k, cx);
+            if k != ix && self.pair_again(k, cx) {
+                let path = |i: Option<usize>| Some(self.lib.path(i?)?.to_path_buf());
+                queue.paired = path(here).zip(path(self.panes[k].current()));
             }
+            queues.push(queue);
         }
         let p = &mut self.panes[ix];
         p.shown = None;
@@ -161,12 +165,15 @@ impl Rosier {
     }
 
     /// Reads the two pages side by side in pane `ix` again, as its list changed
-    /// and with it what goes beside what.
-    fn pair_again(&mut self, ix: usize, cx: &mut Context<Self>) {
+    /// and with it what goes beside what. Returns whether it has any.
+    fn pair_again(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
         let p = &self.panes[ix];
-        if p.book.is_none() && p.layout.is_some_and(|l| l.spread && !l.vertical) {
+        let picture = p.current().is_some_and(|i| self.lib.entries[i].kind == crate::media::Kind::Image);
+        let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| l.spread && !l.vertical);
+        if pairs {
             self.reload_current(ix, cx);
         }
+        pairs
     }
 
     /// The pane that still has the list `queue` is about.
@@ -206,8 +213,17 @@ impl Rosier {
             if queue.emptied && !back {
                 continue;
             }
+            // One taken out of the favorites meanwhile is in their list no more.
+            let of_it = |i: &usize| queue.source != Some(PaneSource::Favorites) || self.lib.is_favorite(*i);
+            let files: Vec<Option<usize>> = files.iter().map(|f| f.filter(of_it)).collect();
             let p = &mut self.panes[ix];
-            let here = p.current();
+            let mut here = p.current();
+            // Still where the pairing took it, it goes back to what it showed.
+            if let Some((showed, went)) = &queue.paired
+                && here.and_then(|i| self.lib.path(i)) == Some(went.as_path())
+            {
+                here = self.lib.find(showed).or(here);
+            }
             let mut items = p.items.clone();
             let mut order = p.unshuffled.clone();
             match (&mut order, &queue.unshuffled) {
@@ -235,7 +251,7 @@ impl Rosier {
                 self.load_current(ix, cx);
                 self.panes[ix].opened_private |= queue.private;
             } else {
-                self.pair_again(ix, cx);
+                let _ = self.pair_again(ix, cx);
             }
         }
         cx.notify();

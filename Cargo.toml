@@ -97,6 +97,8 @@ getrandom = "0.4"
 # is here because it finds something worth knowing: an unsafe block nobody
 # justified, a check switched off without a word, work done for nothing.
 [lints.rust]
+# cargo-llvm-cov sets it.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 unused_lifetimes = "warn"
 unused_macro_rules = "warn"
 

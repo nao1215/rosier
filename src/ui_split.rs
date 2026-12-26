@@ -1238,7 +1238,7 @@ impl Layer {
             Some(image) if self.detail => {
                 img(image.clone()).absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).into_any_element()
             }
-            Some(image) => crate::ui::media_fit(image, w, h, self.stretch, self.at)
+            Some(image) => crate::ui::media(image, w, h, self.stretch, self.at)
                 .left(px(x))
                 .top(px(y))
                 .when(self.opacity < 1.0, |d| d.opacity(self.opacity))
@@ -1251,13 +1251,16 @@ impl Layer {
 
 impl Rosier {
     /// Moves the animations of the panes on, and has `window`, which shows them,
-    /// drawn again while one plays. They rest while the window is not in use.
+    /// drawn again while one plays. They rest while no window with them is in
+    /// use. One that is not leaves their time to the one that is.
     pub(crate) fn play_frames(&mut self, window: &Window) {
-        let seen = window.is_window_active();
-        let shown = self.split();
+        if !window.is_window_active() {
+            return;
+        }
         let mut playing = false;
+        let shown = self.split();
         for pane in self.panes.iter_mut().take(shown) {
-            playing |= pane.play_frames(seen);
+            playing |= pane.play_frames();
         }
         if playing {
             window.request_animation_frame();

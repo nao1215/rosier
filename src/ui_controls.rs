@@ -254,8 +254,7 @@ impl Rosier {
         let mut marks: Vec<AnyElement> = Vec::new();
         let mut sound: Vec<AnyElement> = Vec::new();
 
-        let has_tracks = pane.tracks.iter().filter(|t| t.kind == TrackKind::Audio).count() > 1
-            || pane.tracks.iter().any(|t| t.kind == TrackKind::Sub);
+        let has_tracks = has_tracks(pane);
         if is_video {
             let (pos, dur) = pane.time;
             core.push(div().flex_none().w(px(52.0)).text_right().child(clock(pos)).into_any_element());
@@ -1013,6 +1012,18 @@ fn text_button(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> {
         .cursor_pointer()
         .text_sm()
         .hover(|s| s.bg(gpui::rgba(0xffffff30)))
+}
+
+/// Whether there are tracks to choose from in the video of `pane`.
+fn has_tracks(pane: &crate::pane::Pane) -> bool {
+    pane.tracks.iter().filter(|t| t.kind == TrackKind::Audio).count() > 1
+        || pane.tracks.iter().any(|t| t.kind == TrackKind::Sub)
+}
+
+/// Whether the player bar of `pane` leaves something for its "…" menu.
+pub(crate) fn bar_has_more(pane: &crate::pane::Pane) -> bool {
+    let moves = pane.video.is_some() || pane.is_animation();
+    bar_fits(moves, has_tracks(pane), pane.rect.2) != (true, true)
 }
 
 /// Which parts of the player bar fit a pane `w` wide, as the slideshow's (and a

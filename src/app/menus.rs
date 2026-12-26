@@ -79,6 +79,10 @@ impl Rosier {
             self.pane_menu = None;
             self.layout_open = false;
         }
+        // What came after a video or an animation may need no "…".
+        self.pane_menu.take_if(|(ix, menu)| {
+            *menu == PaneMenu::More && !self.panes.get(*ix).is_some_and(crate::ui_controls::bar_has_more)
+        });
         if self.screen != Screen::Split || width >= crate::ui_split::NARROW_W {
             self.top_more = false;
         }

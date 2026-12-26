@@ -804,7 +804,9 @@ impl Pane {
     }
 
     fn shows_one_picture(&self) -> bool {
-        self.video.is_none() && self.error.is_none() && !self.layout.is_some_and(|l| l.vertical)
+        // Looked around in (V), it is a view of the first frame.
+        let still = self.sphere.is_some() || self.layout.is_some_and(|l| l.vertical);
+        self.video.is_none() && self.error.is_none() && !still
     }
 
     /// The animation on screen, once all of its frames are there.
@@ -819,9 +821,9 @@ impl Pane {
     }
 
     /// Moves the animation on to the frame due now, or keeps it still while the
-    /// pane is paused or `seen` is false. Returns whether it plays.
-    pub fn play_frames(&mut self, seen: bool) -> bool {
-        let Some(image) = self.animation().filter(|_| seen && !self.paused).cloned() else {
+    /// pane is paused. Returns whether it plays.
+    pub fn play_frames(&mut self) -> bool {
+        let Some(image) = self.animation().filter(|_| !self.paused).cloned() else {
             self.frames.stop();
             return false;
         };
@@ -1178,6 +1180,10 @@ impl Pane {
     pub fn toggle_slideshow(&mut self) {
         self.slideshow = !self.slideshow;
         self.shown_at = Instant::now();
+        // Paused at one of its frames, an animation would hold it up unseen.
+        if self.slideshow && self.is_animation() {
+            self.paused = false;
+        }
     }
 
     /// Goes to the next play order, as the play order button does.
