@@ -1010,6 +1010,22 @@ fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     if side == disk { Ok(b) } else { made_small(b) }
 }
 
+/// Reads what making the thumbnail of the picture `e` will read, for a hard
+/// disk, where files are read in turn. Returns how many bytes that was.
+pub fn read_ahead(e: &Entry) -> u64 {
+    let raw = crate::media::ext_lower(&e.path).is_some_and(|ext| crate::formats::RAW.contains(&ext.as_str()));
+    if raw
+        && let Ok(Some((preview, _))) = crate::decoder::guard(&e.path, || Ok(crate::formats::raw_preview_in(&e.path)))
+    {
+        return preview.len() as u64;
+    }
+    // Only a few pieces of it are read, wherever they are.
+    if crate::layered::is_layered(&e.path) {
+        return 0;
+    }
+    crate::disk::into_cache(&e.path)
+}
+
 /// Whether making a thumbnail for `e` is slow or memory-hungry, as for a video,
 /// a book, or an image format that cannot be decoded at reduced size.
 pub fn is_heavy(e: &Entry) -> bool {
