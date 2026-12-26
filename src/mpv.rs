@@ -315,14 +315,15 @@ impl Player {
             // Refused by an mpv built without the script.
             let _ = p.option(k, v);
         }
-        if let Some(lists) = audio_outputs() {
+        let own_output = opts.iter().any(|(k, _)| *k == "ao");
+        if let Some(lists) = audio_outputs().filter(|_| !own_output) {
             // The first list this mpv takes.
             let _ = lists.iter().any(|list| p.option("ao", list).is_ok());
         }
         // Tests decode real audio tracks without connecting to the user's
         // sound server, whose sockets may be visible but sandboxed.
         #[cfg(test)]
-        if !opts.iter().any(|(k, _)| *k == "ao") {
+        if !own_output {
             p.option("ao", "null")?;
         }
         // SAFETY: the handle is live and not initialized yet.
