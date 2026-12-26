@@ -201,4 +201,18 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
     });
     h.settle();
     assert_eq!(begun(&mut h), 1);
+    h.update(|r, cx| r.drop_from_continue(r.shown[2], cx));
+    assert_eq!(begun(&mut h), 0, "taken off the list");
+    let unfinished = |h: &mut Harness| h.read(|r| r.narrowed.as_ref().unwrap().lists.unfinished);
+    h.update(|r, cx| {
+        let id = r.lib.entries[r.shown[2]].id;
+        let read = crate::db::Watch { duration: Some(9.0), position: 0.0, at: 6, finished: true };
+        r.lib.watch.insert(id, read);
+        r.watch_unsaved.insert(id, read);
+        r.save_watch();
+        cx.notify();
+    });
+    let before = unfinished(&mut h);
+    h.update(|r, cx| r.unfinish(r.shown[2], cx));
+    assert_eq!(unfinished(&mut h), before + 1, "not read to its end after all");
 }
