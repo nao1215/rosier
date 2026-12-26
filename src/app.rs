@@ -126,13 +126,9 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
                 cx.update(|cx| cx.quit());
                 return;
             }
-            if let Ok(at) = std::fs::read_to_string(&magnify) {
+            if let Some((x, y)) = std::fs::read_to_string(&magnify).ok().and_then(|at| place_in(&at)) {
                 let _ = std::fs::remove_file(&magnify);
-                let mut at = at.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
-                if let (Some(x), Some(y)) = (at.next(), at.next()) {
-                    let at = gpui::point(px(x), px(y));
-                    let _ = view.update(cx, |r, cx| r.loupe_at(at, HeldBy::Key, cx));
-                }
+                let _ = view.update(cx, |r, cx| r.loupe_at(gpui::point(px(x), px(y)), HeldBy::Key, cx));
                 last.set(None);
             }
             if rest.exists() {
@@ -150,6 +146,15 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
         }
     })
     .detach();
+}
+
+/// The place in `line`, as "640 400" and the end of the line. None until all of
+/// it is there: a shell makes the file first and writes to it after, and taken
+/// in between the magnifier did not come up.
+#[cfg(any(test, feature = "devtools"))]
+fn place_in(line: &str) -> Option<(f32, f32)> {
+    let (x, y) = line.strip_suffix('\n')?.trim_end().split_once(' ')?;
+    Some((x.parse().ok()?, y.parse().ok()?))
 }
 
 /// Whether the backdrop behind the library is left out, which
@@ -2094,5 +2099,19 @@ impl Render for Rosier {
             )
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::place_in;
+
+    #[test]
+    fn a_place_is_read_once_all_of_it_is_there() {
+        for early in ["", "11", "1100 7", "1100 770"] {
+            assert_eq!(place_in(early), None, "{early:?}");
+        }
+        assert_eq!(place_in("1100 770\n"), Some((1100.0, 770.0)));
+        assert_eq!(place_in("1100 770 \r\n"), Some((1100.0, 770.0)), "as cmd.exe writes it");
     }
 }
