@@ -137,7 +137,7 @@ impl Rosier {
                 let recent = db::recent(&conn)?;
                 let shifts = db::shifts(&conn)?;
                 let bookmarks = db::bookmarks(&conn)?;
-                crate::turn::load(db::turns(&conn)?);
+                let turns = db::turns(&conn)?;
                 let snapshot = crate::library::Snapshot {
                     sources,
                     index,
@@ -155,6 +155,7 @@ impl Rosier {
                     recent,
                     shifts,
                     bookmarks,
+                    turns,
                 };
                 Ok::<_, anyhow::Error>((snapshot, looked, stamp))
             });

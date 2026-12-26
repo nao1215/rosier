@@ -492,7 +492,7 @@ fn bookmarks_made_in_private_mode_leave_no_thumbnail(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let marks = std::collections::BTreeSet::from([0]);
     h.update(|r, cx| {
-        r.lib.bookmarks.insert(path.clone(), marks.into_iter().collect());
+        r.lib.bookmarks.set(&path, Some(marks.into_iter().collect()));
         r.make_bookmark_thumbs(0, cx);
     });
     assert!(h.wait_for(|r| r.bookmark_thumbs.values().any(Option::is_some).then_some(())).is_some(), "it is drawn");

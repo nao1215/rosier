@@ -220,7 +220,7 @@ impl Rosier {
         };
         let before: Vec<bool> = (0..self.panes.len()).map(|ix| self.crops(ix)).collect();
         let crop = !self.crops(ix);
-        self.lib.crops.insert(path.clone(), crop);
+        self.lib.crops.set(&path, Some(crop));
         self.save(crate::app::Mark::Crop(path, crop));
         self.show_cropped(&before, cx);
     }
@@ -353,7 +353,7 @@ impl Rosier {
         let page = p.orig_page(page);
         let mut shown: Vec<usize> = shown.into_iter().map(|k| p.orig_page(k)).collect();
         shown.dedup();
-        let marks = self.lib.bookmarks.entry(path.clone()).or_default();
+        let mut marks = self.lib.bookmarks.get(&path).cloned().unwrap_or_default();
         let on_screen: Vec<usize> = shown.into_iter().filter(|k| marks.contains(k)).collect();
         let changes: Vec<(usize, bool)> =
             if on_screen.is_empty() { vec![(page, true)] } else { on_screen.into_iter().map(|k| (k, false)).collect() };
@@ -364,9 +364,7 @@ impl Rosier {
                 marks.remove(&k);
             }
         }
-        if marks.is_empty() {
-            self.lib.bookmarks.remove(&path);
-        }
+        self.lib.bookmarks.set(&path, (!marks.is_empty()).then_some(marks));
         // Through the one writer: in order, so a bookmark set and taken
         // away in quick succession does not come back after a restart.
         self.save(crate::app::Mark::Bookmarks(path, changes));
@@ -377,11 +375,9 @@ impl Rosier {
     pub(crate) fn remove_bookmark(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
         let Some((b, _)) = self.panes.get(ix).and_then(|p| p.book.clone()) else { return };
         let path = self.lib.entries[b].path.clone();
-        if let Some(marks) = self.lib.bookmarks.get_mut(&path) {
+        if let Some(mut marks) = self.lib.bookmarks.get(&path).cloned() {
             marks.remove(&page);
-            if marks.is_empty() {
-                self.lib.bookmarks.remove(&path);
-            }
+            self.lib.bookmarks.set(&path, (!marks.is_empty()).then_some(marks));
         }
         self.save(crate::app::Mark::Bookmarks(path, vec![(page, false)]));
         cx.notify();
@@ -519,7 +515,7 @@ impl Rosier {
         } else if !shift.pages.remove(&page) {
             shift.pages.insert(page);
         }
-        self.lib.shifts.insert(path.clone(), shift.clone());
+        self.lib.shifts.set(&path, Some(shift.clone()));
         // Every pane on this book: the view now holding the page it showed.
         let on_book: Vec<usize> =
             (0..self.panes.len()).filter(|&k| self.panes[k].book.as_ref().is_some_and(|(e, _)| *e == b)).collect();
@@ -767,10 +763,7 @@ impl Rosier {
         } else {
             layout
         };
-        match layout {
-            Some(l) => self.lib.layouts.insert(key.clone(), l),
-            None => self.lib.layouts.remove(&key),
-        };
+        self.lib.layouts.set(&key, layout);
         // The pane goes on reading folders this way, across folders too.
         if !in_book {
             self.panes[ix].folder_layout = layout;

@@ -115,7 +115,7 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
         let e = r.lib.entries[r.panes[0].current().unwrap()].clone();
         let (size, mtime, mtime_ns) = (e.size, e.mtime, e.mtime_ns);
         let set = crate::library::BookShift { size, mtime, mtime_ns, pages: [3].into(), ..Default::default() };
-        r.lib.shifts.insert(path, set);
+        r.lib.shifts.set(&path, Some(set));
     });
     assert_eq!(views(&mut h), as_it_says);
     // Two pages from the first on takes in the cover the comic names.
