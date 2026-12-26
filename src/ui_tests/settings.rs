@@ -789,3 +789,21 @@ fn names_are_hidden_with_the_cards(cx: &mut TestAppContext) {
     click(&mut h, "settings-folder-names-0");
     assert_eq!(now(&mut h), (true, false));
 }
+
+/// Folders that only lead to one another are one row in the sidebar. By number
+/// the way to it has the library folder and that row, each once.
+#[gpui::test]
+fn the_way_to_a_numbered_folder_has_each_number_once(cx: &mut TestAppContext) {
+    let dir = TempDir::new("names-deep");
+    let src = dir.0.join("Pictures");
+    picture(&src.join("a/b/c/x.png"), 16, 16, 1);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let c = h.wait_for(|r| r.lib.side_folders.first()?.last().map(|f| f.path.clone())).unwrap();
+    h.update(|r, cx| {
+        r.settings.hide_folder_names = true;
+        r.set_scope(Scope::Folder(c.clone()), cx);
+    });
+    assert!(c.ends_with("c"));
+    assert_eq!(h.read(|r| (r.numbered(&c), r.numbered(c.parent().unwrap()))), (true, false));
+    assert!(drawn_bounds("crumb-1").is_some() && drawn_bounds("crumb-2").is_none());
+}

@@ -299,6 +299,7 @@ fn sync_scan_since(
         // A picture's turn and a book's bookmarks are kept by path.
         let mut forget_turn = tx.prepare("DELETE FROM turn WHERE path = ?1")?;
         let mut forget_bookmarks = tx.prepare("DELETE FROM bookmark WHERE path = ?1")?;
+        let mut forget_crop = tx.prepare("DELETE FROM book_crop WHERE path = ?1")?;
         let mut rename = tx.prepare("UPDATE item SET path = ?2 WHERE id = ?1")?;
         let mut rename_turn = tx.prepare("UPDATE turn SET path = ?2 WHERE path = ?1")?;
         let mut rename_bookmarks = tx.prepare("UPDATE bookmark SET path = ?2 WHERE path = ?1")?;
@@ -347,6 +348,7 @@ fn sync_scan_since(
                 forget_item.execute([id])?;
                 forget_turn.execute([path_blob(&e.path)])?;
                 forget_bookmarks.execute([path_blob(&e.path)])?;
+                forget_crop.execute([path_blob(&e.path)])?;
                 stats.replaced.push(e.path.clone());
                 stats.replaced_ids.push(*id);
                 found = None;
@@ -469,6 +471,7 @@ mod tests {
         let path = present_items(&c).unwrap()[0].path.clone();
         set_turn(&c, &path, 1).unwrap();
         set_bookmark(&c, &path, 2, true).unwrap();
+        set_crop(&c, &path, true).unwrap();
         // Deleted while its folder is there, then another picture is saved
         // under the same name (an image generator counting from 1 again).
         std::fs::remove_file(folder.join("ComfyUI_00001_.png")).unwrap();

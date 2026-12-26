@@ -57,16 +57,24 @@ impl Rosier {
     ///
     /// One the sidebar does not list, as a hidden one, goes on after them.
     fn folder_number(&self, dir: &Path) -> usize {
-        for (si, source) in self.lib.sources.iter().enumerate().filter(|(_, s)| dir.starts_with(&s.path)) {
+        self.listed_number(dir).unwrap_or_else(|| {
+            let hidden = self.lib.excluded.iter().position(|x| x == dir).unwrap_or(self.lib.excluded.len());
+            self.first_number(self.lib.sources.len()) + hidden
+        })
+    }
+
+    /// Whether the sidebar has a number for `dir`.
+    pub(crate) fn numbered(&self, dir: &Path) -> bool {
+        self.listed_number(dir).is_some()
+    }
+
+    fn listed_number(&self, dir: &Path) -> Option<usize> {
+        self.lib.sources.iter().enumerate().filter(|(_, s)| dir.starts_with(&s.path)).find_map(|(si, source)| {
             if dir == source.path {
-                return self.first_number(si);
+                return Some(self.first_number(si));
             }
-            let folders = self.lib.side_folders.get(si);
-            if let Some(fi) = folders.and_then(|f| f.iter().position(|f| f.path == dir)) {
-                return self.first_number(si) + fi + 1;
-            }
-        }
-        let hidden = self.lib.excluded.iter().position(|x| x == dir).unwrap_or(self.lib.excluded.len());
-        self.first_number(self.lib.sources.len()) + hidden
+            let fi = self.lib.side_folders.get(si)?.iter().position(|f| f.path == dir)?;
+            Some(self.first_number(si) + fi + 1)
+        })
     }
 }

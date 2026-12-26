@@ -296,6 +296,7 @@ settings-move-pointed = 커서를 올렸을 때
 settings-move-all = 모두 움직이기
 settings-direction = 처음 여는 책의 읽는 방향
 settings-all-books = 모든 책
+settings-crop-others = 여백 자르기 (책별 설정 우선)
 settings-rtl = 오른쪽에서 왼쪽
 settings-ltr = 왼쪽에서 오른쪽
 settings-first-view = 처음 여는 책의 보기 방식

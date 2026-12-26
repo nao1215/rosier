@@ -299,6 +299,7 @@ settings-move-pointed = Under the pointer
 settings-move-all = Move them all
 settings-direction = Reading direction of a new book
 settings-all-books = All books
+settings-crop-others = Crop margins, unless a book has its own
 settings-rtl = Right to left
 settings-ltr = Left to right
 settings-first-view = Page view of a new book

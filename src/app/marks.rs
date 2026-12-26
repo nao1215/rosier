@@ -332,7 +332,12 @@ impl Rosier {
     /// Saves `mark`, unless it is about a file or folder only looked at
     /// (opened from outside the library), which leaves nothing behind.
     pub(crate) fn save(&self, mark: Mark) {
-        let held = |p: &std::path::Path| self.lib.sources.iter().any(|s| p.starts_with(&s.path));
+        // A file in a library folder may be only looked at too, as in a hidden
+        // folder there.
+        let held = |p: &std::path::Path| {
+            let visited = self.lib.find(p).is_some_and(|i| !crate::library::kept(self.lib.entries[i].id));
+            !visited && self.lib.sources.iter().any(|s| p.starts_with(&s.path))
+        };
         let keep = match &mark {
             Mark::Rating(id, _)
             | Mark::Favorite(id, _)

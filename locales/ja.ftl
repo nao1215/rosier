@@ -296,6 +296,7 @@ settings-move-pointed = カーソルを合わせたとき
 settings-move-all = すべて動かす
 settings-direction = 初めて開く本の読む方向
 settings-all-books = すべての本
+settings-crop-others = 余白をカット（本ごとの選択が優先）
 settings-rtl = 右開き
 settings-ltr = 左開き
 settings-first-view = 初めて開く本のページ表示

@@ -224,6 +224,7 @@ impl Rosier {
                 .max_h(px((pane.rect.3 - top - theme::GUTTER).max(80.0)))
                 .overflow_y_scroll()
                 .on_scroll(|_, _, cx| cx.stop_propagation())
+                .on_pinch(|_, _, cx| cx.stop_propagation())
                 .keeps_presses()
                 .p_3()
                 .flex()
@@ -270,7 +271,7 @@ impl Rosier {
     /// the mark for it all the time, beside its heading.
     fn copied_by_click(&self, id: String, text: String, line: gpui::Div, cx: &Context<Self>) -> AnyElement {
         let marked = id.starts_with("info.");
-        let copied = self.copied.as_ref().is_some_and(|(at, _)| *at == id);
+        let copied = self.copied.as_ref().is_some_and(|(at, what, _)| *at == id && *what == text);
         let mark = |d: gpui::Div| d.absolute().top(px(2.0)).right(px(4.0)).rounded_full();
         let tag = copied.then(|| {
             let ink = gpui::rgba(0x1a1a1cff);
@@ -311,20 +312,21 @@ impl Rosier {
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
-                this.say_copied(id.clone(), cx);
+                this.say_copied(id.clone(), text.clone(), cx);
             }))
             .into_any_element()
     }
 
-    /// Has the line `id` of the info panel say that it was copied, for a moment.
-    fn say_copied(&mut self, id: String, cx: &mut Context<Self>) {
+    /// Has the line `id` of the info panel say that it was copied, for a moment
+    /// and while it still reads `text`.
+    fn say_copied(&mut self, id: String, text: String, cx: &mut Context<Self>) {
         let at = std::time::Instant::now();
-        self.copied = Some((id, at));
+        self.copied = Some((id, text, at));
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(crate::viewer::NOTE_TIME).await;
             let _ = this.update(cx, |this, cx| {
-                if this.copied.take_if(|(_, last)| *last == at).is_some() {
+                if this.copied.take_if(|(_, _, last)| *last == at).is_some() {
                     cx.notify();
                 }
             });

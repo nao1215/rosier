@@ -299,6 +299,7 @@ settings-move-pointed = Bajo el puntero
 settings-move-all = Mover todas
 settings-direction = Sentido de lectura de un libro nuevo
 settings-all-books = Todos los libros
+settings-crop-others = Recortar los márgenes, salvo elección propia del libro
 settings-rtl = Derecha a izquierda
 settings-ltr = Izquierda a derecha
 settings-first-view = Vista de un libro nuevo

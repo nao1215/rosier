@@ -300,6 +300,7 @@ settings-move-pointed = Под курсором
 settings-move-all = Двигать все
 settings-direction = Направление чтения новой книги
 settings-all-books = Все книги
+settings-crop-others = Обрезать поля, если у книги нет своей настройки
 settings-rtl = Справа налево
 settings-ltr = Слева направо
 settings-first-view = Вид новой книги

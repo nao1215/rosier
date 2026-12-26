@@ -759,6 +759,8 @@ impl Library {
             if let Some(l) = self.layouts.remove(from) {
                 self.layouts.insert(to.clone(), l);
             }
+            // What an earlier file of that name had gives way, as in the database.
+            self.crops.remove(to);
             if let Some(crop) = self.crops.remove(from) {
                 self.crops.insert(to.clone(), crop);
             }
@@ -769,6 +771,7 @@ impl Library {
         for p in &stats.replaced {
             crate::turn::forget(p);
             self.bookmarks.remove(p);
+            self.crops.remove(p);
         }
         // A new file under a deleted one's name may have its id: it starts
         // without the old one's marks.

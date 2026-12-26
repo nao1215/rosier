@@ -532,7 +532,10 @@ impl Rosier {
                         // the row, so the buttons at its end keep their own
                         // tooltips.
                         .child(match path {
-                            Some(path) => named(group, label, alias)
+                            // Not with its name hidden: that shows under the
+                            // pointer, and the folders above stay hidden.
+                            Some(_) if alias.is_some() => named(group, label, alias).into_any_element(),
+                            Some(path) => named(group, label, None)
                                 .id("name")
                                 // Not while the folder menu is open: the pointer
                                 // is still on the name, and the tooltip would
@@ -898,7 +901,11 @@ impl Rosier {
             Scope::Continue => vec![(t("side.continue").into(), None)],
             Scope::Hidden => vec![(t("side.hidden_files").into(), None)],
             Scope::Folder(p) => {
+                // By number, only those the sidebar numbers: one it leaves out,
+                // as it holds nothing but the next, has none.
                 let crumbs = grid::folder_crumbs(p, &self.lib.sources).into_iter();
+                let crumbs =
+                    crumbs.filter(|(_, path)| path == p || !self.settings.hide_folder_names || self.numbered(path));
                 crumbs.map(|(name, path)| (self.folder_alias(&path).unwrap_or(name), Some(path))).collect()
             }
         };

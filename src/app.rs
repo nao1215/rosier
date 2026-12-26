@@ -591,8 +591,9 @@ pub struct Rosier {
     pub(crate) probing: bool,
     /// Videos whose length could not be read, not tried again this run.
     pub(crate) probe_failed: HashSet<i64>,
-    /// The line of the info panel copied last, and when, while it says so.
-    pub(crate) copied: Option<(String, std::time::Instant)>,
+    /// The line of the info panel copied last, its text and when, while it says
+    /// so.
+    pub(crate) copied: Option<(String, String, std::time::Instant)>,
     /// Pictures that could not be opened for the date they were taken or their
     /// size, as with their drive out. They are tried again once the library
     /// changes.
