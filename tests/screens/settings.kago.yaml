@@ -44,6 +44,12 @@ scenarios:
       - click: [223, 766]
       - move: [700, 772]
       - shot: general
+      # Less memory, then back to how it was.
+      - click: [867, "${middle} + 578"]
+      - move: [700, 772]
+      - shot: memory
+      - click: [602, "${middle} + 578"]
+      - move: [700, 772]
       # Down goes to the next page.
       - key: down
       - shot: viewer
