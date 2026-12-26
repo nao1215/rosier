@@ -369,6 +369,13 @@ impl Rosier {
         }
     }
 
+    /// Tells once all given to be saved until now is.
+    pub(super) fn saved(&self) -> async_channel::Receiver<()> {
+        let (tell, told) = async_channel::bounded(1);
+        self.save(Mark::Saved(tell));
+        told
+    }
+
     pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_favorite(i) else { return };
         // Saved in the order they were added, which is the list's own.
@@ -503,8 +510,15 @@ impl Rosier {
         cx: &mut Context<Self>,
     ) {
         let db_path = self.db_path.clone();
+        // After the marks made before it. Saved later, one would be back for a
+        // folder that was taken out.
+        let saved = self.saved();
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { change(&db::open(&db_path)?) }).await;
+            let change = async move {
+                let _ = saved.recv().await;
+                change(&db::open(&db_path)?)
+            };
+            let res = cx.background_executor().spawn(change).await;
             let _ = this.update(cx, |this, cx| {
                 match res {
                     Ok(told) => done(this, told),

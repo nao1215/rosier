@@ -420,6 +420,34 @@ fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestApp
     assert!(crate::db::sources(&conn).unwrap().iter().all(|s| !book.starts_with(&s.path)));
 }
 
+/// A mark made just before a private folder is taken out by hand goes with it.
+/// Saved after the folder went, it stayed in the database for good, as nothing
+/// tells any more that the folder was private.
+#[gpui::test(iterations = 5)]
+fn a_mark_made_just_before_a_private_folder_goes_is_gone_too(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let secret = h._dir.0.join("secret");
+    std::fs::create_dir_all(&secret).unwrap();
+    crate::book::tests::zip_of(&secret.join("a.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    let book = secret.canonicalize().unwrap().join("a.cbz");
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
+    assert!(h.wait_for(|r| r.lib.find(&book).filter(|_| !r.indexing)).is_some());
+    h.update(|r, cx| {
+        for page in 0..40 {
+            r.save(crate::app::Mark::Bookmarks(book.clone(), vec![(page, true)]));
+        }
+        r.save(crate::app::Mark::Crop(book.clone(), true));
+        let id = r.lib.sources.iter().find(|s| book.starts_with(&s.path)).unwrap().id;
+        r.remove_source(id, cx);
+    });
+    assert!(h.wait_for(|r| r.lib.find(&book).is_none().then_some(())).is_some());
+    h.settle();
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    assert!(crate::db::bookmarks(&conn).unwrap().is_empty());
+    assert!(crate::db::crops(&conn).unwrap().is_empty());
+}
+
 /// "Add folder" in private mode, on a folder around the library's own, adds it
 /// for good, as outside private mode. The library's files keep their stars
 /// after a restart.
