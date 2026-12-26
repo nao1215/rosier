@@ -33,7 +33,7 @@ impl Kept {
         let s = &mut new.settings;
         match page {
             Page::General => {
-                s.start_in_library = usual.start_in_library;
+                (s.start_in_library, s.save_memory) = (usual.start_in_library, usual.save_memory);
                 (new.language, new.light) = (None, None);
             }
             Page::Viewer => {
@@ -88,6 +88,7 @@ impl Rosier {
             self.toggle_split_wide(cx);
         }
         self.settings = to.settings;
+        self.apply_memory(cx);
         let stacks = |s: &Settings| (s.raw_with_jpeg, s.stack_bursts);
         if stacks(&now.settings) != stacks(&to.settings) {
             self.reshow();

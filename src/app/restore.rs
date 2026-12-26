@@ -138,6 +138,7 @@ impl Rosier {
         self.crop_margins = s.crop_margins;
         self.split_wide = s.split_wide;
         self.settings = s.settings;
+        self.tell_memory();
         self.split_side = s.split_side;
         self.panes = (0..s.split).map(Pane::at_place).collect();
         self.focused = s.focused.min(s.split - 1);

@@ -40,20 +40,32 @@ fn thumbnail_helpers_for(cores: usize) -> usize {
 ///
 /// Each holds 30-80 MB. A folder of HEIC thumbnails starts several, and they
 /// outlived the burst for good. At 20 s a library with 50 videos stayed about
-/// 500 MB over its usual size for that long after its thumbnails were made. The
-/// last helper used stays, so the next video or HEIC still opens without a
-/// start-up.
+/// 500 MB over its usual size for that long after its thumbnails were made.
 const IDLE: Duration = Duration::from_secs(5);
+/// How long the last one may, so that the next video or HEIC opens without a
+/// start-up while such files are looked at.
+///
+/// It used to stay for good. One HEIC beside a photo, decoded ahead and never
+/// looked at, then kept rosier 90 MB larger.
+const LAST_IDLE: Duration = Duration::from_secs(60);
+/// Whether the last one goes as soon as the others, as memory comes before
+/// speed.
+static KEEPS_NONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Lets spare helpers go once they have sat for `IDLE`, keeping the last
-/// one used so the next HEIC or AVIF opens without a start-up.
+pub(crate) fn keep_none(on: bool) {
+    KEEPS_NONE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Lets spare helpers go once they have sat for `IDLE`, and the last one used
+/// after `LAST_IDLE`.
 fn start_reaper() {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
         let _ = std::thread::Builder::new().name("mpv-reaper".into()).spawn(|| {
             loop {
                 std::thread::sleep(IDLE / 4);
-                POOL.reap(Instant::now());
+                let last = if KEEPS_NONE.load(std::sync::atomic::Ordering::Relaxed) { IDLE } else { LAST_IDLE };
+                POOL.reap(Instant::now(), last);
             }
         });
     });
@@ -352,12 +364,18 @@ impl Pool {
 }
 
 impl Pool {
-    /// Ends the spare helpers unused for `IDLE` at `now`, all but the newest.
-    fn reap(&self, now: Instant) {
+    /// Ends the spare helpers unused for `IDLE` at `now`, and the newest once it
+    /// is unused for `last`.
+    fn reap(&self, now: Instant, last: Duration) {
         let gone: Vec<Helper> = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let spare = state.idle.len().saturating_sub(1);
-            let old = state.idle[..spare].iter().take_while(|(_, at)| now.duration_since(*at) >= IDLE).count();
+            let newest = state.idle.len().saturating_sub(1);
+            let old = state
+                .idle
+                .iter()
+                .enumerate()
+                .take_while(|(i, (_, at))| now.duration_since(*at) >= if *i == newest { last } else { IDLE })
+                .count();
             state.count -= old;
             state.idle.drain(..old).map(|(h, _)| h).collect()
         };
@@ -429,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn spare_helpers_go_after_sitting_idle_but_the_last_one_stays() {
+    fn spare_helpers_go_after_sitting_idle_and_the_last_one_later() {
         let pool = Pool::new(3);
         std::thread::scope(|scope| {
             for _ in 0..3 {
@@ -438,14 +456,21 @@ mod tests {
         });
         let pids: Vec<u32> = pool.state.lock().unwrap().idle.iter().map(|(h, _)| h.child.id()).collect();
         assert_eq!(pids.len(), 3);
-        pool.reap(Instant::now());
+        pool.reap(Instant::now(), LAST_IDLE);
         assert_eq!(pool.state.lock().unwrap().idle.len(), 3, "nothing has sat long enough yet");
-        pool.reap(Instant::now() + IDLE);
-        let state = pool.state.lock().unwrap();
-        assert_eq!((state.idle.len(), state.count), (1, 1));
-        assert_eq!(state.idle[0].0.child.id(), pids[2], "the last one used stays");
+        pool.reap(Instant::now() + IDLE, LAST_IDLE);
+        {
+            let state = pool.state.lock().unwrap();
+            assert_eq!((state.idle.len(), state.count), (1, 1));
+            assert_eq!(state.idle[0].0.child.id(), pids[2], "the last one used stays longer");
+        }
+        pool.reap(Instant::now() + LAST_IDLE, LAST_IDLE);
+        {
+            let state = pool.state.lock().unwrap();
+            assert_eq!((state.idle.len(), state.count), (0, 0));
+        }
         #[cfg(unix)]
-        for &pid in &pids[..2] {
+        for &pid in &pids {
             // SAFETY: signal 0 only checks whether the PID still exists.
             assert_eq!(unsafe { libc::kill(pid as i32, 0) }, -1, "the spare helper was reaped");
         }
