@@ -110,7 +110,7 @@ pub struct Pane {
     /// The user muted this pane's sound (every pane plays its own).
     pub muted: bool,
     pub interval: Duration,
-    /// Paused by the user (slideshow timer and video both stop).
+    /// Paused by the user (slideshow timer, video and animation all stop).
     pub paused: bool,
     /// What is on screen, a decoded image or the latest video frame.
     pub frame: Option<Arc<RenderImage>>,
@@ -191,6 +191,8 @@ pub struct Pane {
     pub preview_busy: bool,
     /// The picture shown before, and since when it fades out.
     pub fade_from: Option<(Arc<RenderImage>, Instant)>,
+    /// Which frame of `frame` shows, when it is an animation.
+    pub frames: crate::frames::Frames,
     /// The picture at full size as (entry, pixels), once zooming needs more
     /// than the whole view was decoded at.
     pub full_res: Option<(usize, Arc<crate::pixels::Bgra>)>,
@@ -509,6 +511,7 @@ impl Pane {
             preview: None,
             preview_busy: false,
             fade_from: None,
+            frames: crate::frames::Frames::default(),
             full_res: None,
             full_res_loading: None,
             detail: None,
@@ -773,9 +776,50 @@ impl Pane {
         self.items.get(self.pos).copied()
     }
 
-    /// Whether the play button shows "pause": a video or slideshow running.
+    /// Whether the play button shows "pause": a video, an animated picture or a
+    /// slideshow running.
     pub fn playing(&self) -> bool {
-        !self.paused && (self.video.is_some() || self.slideshow)
+        !self.paused && (self.video.is_some() || self.slideshow || self.is_animation())
+    }
+
+    /// Whether an animated GIF, WebP or PNG is on screen, which plays and pauses
+    /// as a video does. In vertical scroll the pages move on their own.
+    pub fn is_animation(&self) -> bool {
+        self.animation().is_some() || (self.partial && self.frame.is_some() && self.shows_one_picture())
+    }
+
+    fn shows_one_picture(&self) -> bool {
+        self.video.is_none() && self.error.is_none() && !self.layout.is_some_and(|l| l.vertical)
+    }
+
+    /// The animation on screen, once all of its frames are there.
+    pub fn animation(&self) -> Option<&Arc<RenderImage>> {
+        self.frame.as_ref().filter(|f| f.frame_count() > 1 && self.shows_one_picture())
+    }
+
+    /// The blurred picture for the bars over it. An animation has none, as it
+    /// would be of the first frame, whose colors stayed there over the others.
+    pub fn blur_under_bars(&self) -> Option<Arc<RenderImage>> {
+        self.glass.clone().filter(|_| !self.is_animation())
+    }
+
+    /// Moves the animation on to the frame due now, or keeps it still while the
+    /// pane is paused or `seen` is false. Returns whether it plays.
+    pub fn play_frames(&mut self, seen: bool) -> bool {
+        let Some(image) = self.animation().filter(|_| seen && !self.paused).cloned() else {
+            self.frames.stop();
+            return false;
+        };
+        let delay = |k| Duration::from(image.delay(k));
+        self.frames.play(Instant::now(), image.frame_count(), self.speed, delay);
+        true
+    }
+
+    /// Puts the animation at the fraction `f` of its frames.
+    pub fn seek_frame(&mut self, f: f64) {
+        if let Some(n) = self.animation().map(|image| image.frame_count()) {
+            self.frames.go((f.clamp(0.0, 1.0) * (n - 1) as f64).round() as usize);
+        }
     }
 
     /// Which play order the pane is in, for a video on screen (`video`) or a
@@ -1093,9 +1137,10 @@ impl Pane {
     }
 
     /// Handles the play button and Space. On a still image the first press
-    /// starts the slideshow. After that, and for video, it pauses and resumes.
+    /// starts the slideshow. After that, and for a video or an animation, it
+    /// pauses and resumes.
     pub fn play_pause(&mut self) {
-        if self.video.is_none() && !self.slideshow {
+        if self.video.is_none() && !self.is_animation() && !self.slideshow {
             self.toggle_slideshow();
             self.paused = false;
         } else {
@@ -1300,9 +1345,14 @@ impl Pane {
         }
     }
 
-    /// Moves the video one frame back or forward and pauses there ("," and
-    /// ".").
+    /// Moves the video or animation one frame back or forward and pauses there
+    /// ("," and "."). An animation goes round.
     pub fn frame_step(&mut self, forward: bool) {
+        if let Some(n) = self.animation().map(|image| image.frame_count()) {
+            let at = self.frames.at(n);
+            self.frames.go(if forward { (at + 1) % n } else { (at + n - 1) % n });
+            self.paused = true;
+        }
         if let Some(v) = &self.video {
             v.frame_step(forward);
             self.paused = true;

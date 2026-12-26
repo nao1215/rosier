@@ -60,7 +60,8 @@ impl Rosier {
         // The speed and track menus show only over a video: left set after
         // the video ended (the next item a picture), they are not open.
         let of_pane = self.pane_menu.is_some_and(|(ix, menu)| match menu {
-            PaneMenu::Speed | PaneMenu::Tracks => self.panes.get(ix).is_some_and(|p| p.video.is_some()),
+            PaneMenu::Speed => self.panes.get(ix).is_some_and(|p| p.video.is_some() || p.is_animation()),
+            PaneMenu::Tracks => self.panes.get(ix).is_some_and(|p| p.video.is_some()),
             _ => true,
         });
         self.folder_menu.is_some() || self.recent_menu.is_some() || self.top_more || of_pane

@@ -1,0 +1,62 @@
+# An animated picture has a video's bar, with its frames for the time. Space
+# pauses it, "," and "." step one frame round both ends, and the seek bar goes
+# to any. Each frame of steps.gif shows for ten minutes, so a shot of it playing
+# always has the first.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: animation
+app:
+  command: '"${env:ROSIER_BIN}" index "${specdir}/animation" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: animation
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 300]
+      - move: [650, 310]
+      - shot: playing
+      - key: period
+      - move: [640, 300]
+      - shot: stepped
+      - key: comma
+      - key: comma
+      - move: [650, 310]
+      - shot: round
+      # Two thirds along the seek bar is the third frame of four.
+      - click: [650, 764]
+      - move: [640, 300]
+      - shot: seeked
+      - key: space
+      - move: [650, 310]
+      - shot: played-on
+      - key: question
+      - shot: help

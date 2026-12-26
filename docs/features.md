@@ -22,7 +22,7 @@ title: What rosier does
 | High dynamic range | OpenEXR, Radiance HDR |
 | Netpbm | PBM, PGM, PPM, PNM, PAM, PFM |
 
-- GIF, WebP and PNG animations play.
+- GIF, WebP and PNG animations play. They pause, seek, change speed and step frame by frame like a video.
 - Embedded color profiles (Display P3, Adobe RGB) are shown as meant. OpenEXR, Radiance HDR and HDR pictures (PQ, HLG) are tone-mapped.
 - AVIF and HEIC are read through libmpv, as videos are.
 - The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI). A NovelAI prompt is also found in the pixels of a PNG that lost its text.

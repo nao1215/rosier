@@ -208,6 +208,8 @@ impl Rosier {
         let pane = &self.panes[ix];
         let (pill_top, pill_w) = pill_geometry(w, h);
         let is_video = pane.video.is_some();
+        // An animated picture has a video's bar, with its frames for the time.
+        let moves = is_video || pane.is_animation();
 
         // Tooltips only while the bar is on screen: one left over from a
         // pointer that stopped on a button would float over a faded bar.
@@ -277,6 +279,11 @@ impl Rosier {
             if pane.speed != 1.0 && !bar_fits(is_video, has_tracks, w).0 {
                 core.push(div().flex_none().text_sm().child(format!("{}×", pane.speed)).into_any_element());
             }
+        } else if moves {
+            core.push(self.frame_bar(ix, cx));
+            core.push(self.frame_steps(ix, shown, cx));
+        }
+        if moves {
             let open = self.menu_of(ix, PaneMenu::Speed);
             sound.push(
                 text_button(("speed", ix))
@@ -388,7 +395,7 @@ impl Rosier {
                 }))
                 .into_any_element(),
         );
-        if !is_video {
+        if !moves {
             slides.push(
                 toggle_btn(format!("fade-{ix}").into(), Icon::Fade, self.fade, Some("tip.fade"))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -449,7 +456,7 @@ impl Rosier {
 
         // What a narrow bar has no room for goes into the "…" menu at its
         // end, so every control can still be reached.
-        let (keep_slides, keep_marks) = bar_fits(is_video, has_tracks, w);
+        let (keep_slides, keep_marks) = bar_fits(moves, has_tracks, w);
         let mut row_items = core;
         let mut more: Vec<AnyElement> = Vec::new();
         if keep_marks {
@@ -480,7 +487,7 @@ impl Rosier {
             .h_full()
             // A video's bar has its width (the seek bar stretches); a
             // picture's fits its buttons, so it grows when the stars open.
-            .when(is_video, |d| d.w_full())
+            .when(moves, |d| d.w_full())
             .flex()
             .flex_row()
             .items_center()
@@ -490,13 +497,13 @@ impl Rosier {
             .text_color(gpui::white())
             .children(row_items);
 
-        let pill = crate::ui::media_glass(pane.glass.clone(), crate::ui::GlassShape::Pill)
+        let pill = crate::ui::media_glass(pane.blur_under_bars(), crate::ui::GlassShape::Pill)
             .id(("pill", ix))
             .floats_as(|| "pill".into())
             .keeps_presses()
             // The wheel on the seek bar seeks. A little beside it, it went to
             // the next file.
-            .when(is_video, |d| d.on_scroll(|_, _, cx| cx.stop_propagation()))
+            .when(moves, |d| d.on_scroll(|_, _, cx| cx.stop_propagation()))
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered {
@@ -511,13 +518,13 @@ impl Rosier {
                 cx.notify();
             }))
             .relative()
-            .when(is_video, |d| d.w(px(pill_w)))
+            .when(moves, |d| d.w(px(pill_w)))
             .max_w(px(w - 16.0))
             .h(px(PILL_H))
             .when(!self.bar_visible(ix), |d| d.opacity(0.0))
             .child(row)
             .children((self.menu_of(ix, PaneMenu::Tracks) && is_video).then(|| self.track_menu_el(ix, cx)))
-            .children((self.menu_of(ix, PaneMenu::Speed) && is_video).then(|| self.speed_menu_el(ix, cx)))
+            .children((self.menu_of(ix, PaneMenu::Speed) && moves).then(|| self.speed_menu_el(ix, cx)))
             .children(more_menu);
         // Centred across the area: grows to both sides alike.
         div().absolute().left_0().top(px(pill_top)).w(px(w)).flex().justify_center().child(pill).into_any_element()
@@ -601,6 +608,83 @@ impl Rosier {
                     cx.notify();
                 }
             }))
+            .into_any_element()
+    }
+
+    /// The seek bar of an animation in pane `ix`, over its frames. The wheel over
+    /// it steps through them.
+    fn frame_bar(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let pane = &self.panes[ix];
+        let n = pane.animation().map_or(1, |image| image.frame_count());
+        div()
+            .id(("frame-wrap", ix))
+            .relative()
+            .flex_grow_1()
+            .min_w(px(40.0))
+            .mx_1()
+            .child(self.slider_along(
+                format!("frames-{ix}").into(),
+                pane.frames.at(n) as f64 / (n.max(2) - 1) as f64,
+                0.0,
+                SliderStyle::on_glass(),
+                None,
+                false,
+                cx,
+                move |this, f| {
+                    if let Some(p) = this.panes.get_mut(ix) {
+                        p.seek_frame(f);
+                    }
+                },
+            ))
+            .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
+                cx.stop_propagation();
+                let n = notches(&mut this.wheel_rest, &ev.delta);
+                if n != 0
+                    && let Some(p) = this.panes.get_mut(ix)
+                {
+                    p.frame_step(n > 0);
+                    cx.notify();
+                }
+            }))
+            .into_any_element()
+    }
+
+    /// The number of the frame on screen in pane `ix`, between buttons to the
+    /// one before and after it.
+    fn frame_steps(&self, ix: usize, shown: bool, cx: &mut Context<Self>) -> AnyElement {
+        let pane = &self.panes[ix];
+        let count = pane.animation().map(|image| image.frame_count());
+        let label = count.map_or_else(|| "…".into(), |n| format!("{} / {n}", pane.frames.at(n) + 1));
+        let step = |forward: bool| {
+            let turn = gpui::Transformation::rotate(gpui::percentage(if forward { 0.0 } else { 0.5 }));
+            crate::ui::round_button(
+                SharedString::from(format!("frame-{}-{ix}", if forward { "on" } else { "back" })),
+                24.0,
+            )
+            .when(shown, |d| d.tooltip(crate::ui::tip(t("help.frame"))))
+            .hover(|s| s.bg(gpui::rgba(0xffffff24)))
+            .child(icon(Icon::Chevron, 14.0, gpui::rgba(0xffffffd0)).with_transformation(turn))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(p) = this.panes.get_mut(ix) {
+                    p.frame_step(forward);
+                }
+                cx.notify();
+            }))
+        };
+        div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .px_1()
+            .h(px(30.0))
+            .rounded_full()
+            .bg(gpui::rgba(0xffffff12))
+            .child(step(false))
+            // As wide for the first frame as for the last, so nothing moves.
+            .child(div().min_w(px(frames_w(count.unwrap_or(1)))).text_center().child(label))
+            .child(step(true))
             .into_any_element()
     }
 
@@ -907,6 +991,11 @@ impl Rosier {
             p.seek(f);
         }
     }
+}
+
+/// How wide "12 / 48" is at most, for `count` frames.
+fn frames_w(count: usize) -> f32 {
+    20.0 + 14.0 * count.to_string().len() as f32
 }
 
 /// A button in the player bar that shows text, as A-B and the speed do.

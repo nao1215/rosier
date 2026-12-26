@@ -266,7 +266,7 @@ impl Rosier {
         let slots = strip_slots(w, n);
         let (centre, first, last) = strip_window(reel.at, n, slots, self.strip_shift(ix));
         let density = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
-        let blur = pane.glass.clone();
+        let blur = pane.blur_under_bars();
         self.strip_slots = slots;
         // The note about a hidden file has its place meanwhile.
         let visible = self.bar_visible(ix) && self.just_hidden.is_none();
