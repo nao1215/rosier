@@ -35,11 +35,23 @@ struct State {
     reading: usize,
     /// How many may read at once, by how fast the last read came.
     wide: usize,
+    /// Closed once nobody reads or waits to, for `when_free`.
+    free: Option<async_channel::Sender<()>>,
+    until: Option<async_channel::Receiver<()>>,
+}
+
+impl State {
+    fn busy(&self) -> bool {
+        self.reading > 0 || self.serving != self.next
+    }
 }
 
 impl Line {
     pub const fn new() -> Line {
-        Line { state: Mutex::new(State { next: 0, serving: 0, reading: 0, wide: 1 }), moved: Condvar::new() }
+        Line {
+            state: Mutex::new(State { next: 0, serving: 0, reading: 0, wide: 1, free: None, until: None }),
+            moved: Condvar::new(),
+        }
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -68,10 +80,24 @@ impl Line {
         drop(leave);
     }
 
-    /// Whether anyone reads or waits to.
-    pub fn is_busy(&self) -> bool {
-        let st = self.state();
-        st.reading > 0 || st.serving != st.next
+    /// Waits, off any thread, until nobody reads or waits to. At once when that
+    /// is so already.
+    pub async fn when_free(&self) {
+        let until = {
+            let mut st = self.state();
+            if !st.busy() {
+                return;
+            }
+            if st.until.is_none() {
+                let (free, until) = async_channel::bounded(1);
+                (st.free, st.until) = (Some(free), Some(until));
+            }
+            st.until.clone()
+        };
+        if let Some(until) = until {
+            // Nothing is sent. It ends when the other end is dropped.
+            let _ = until.recv().await;
+        }
     }
 }
 
@@ -80,7 +106,12 @@ struct Leave<'a>(&'a Line);
 
 impl Drop for Leave<'_> {
     fn drop(&mut self) {
-        self.0.state().reading -= 1;
+        let mut st = self.0.state();
+        st.reading -= 1;
+        let free = if st.busy() { None } else { (st.free.take(), st.until.take()).0 };
+        drop(st);
+        // Outside the lock, as it wakes who waits.
+        drop(free);
         self.0.moved.notify_all();
     }
 }
@@ -103,7 +134,9 @@ pub fn line_of(path: &Path) -> Option<&'static Line> {
         if let Some((_, line)) = disks.iter().find(|(d, _)| *d == disk) {
             *line
         } else {
-            let line = spins(&disk).then(|| &*Box::leak(Box::new(Line::new())));
+            // Every disk does in the tests, so that they go the longer way on any
+            // computer.
+            let line = (cfg!(test) || spins(&disk)).then(|| &*Box::leak(Box::new(Line::new())));
             log::info!("the disk {disk} of {} {}", folder.display(), if line.is_some() { "spins" } else { "does not" });
             disks.push((disk, line));
             line
@@ -340,15 +373,37 @@ mod tests {
         assert!(read);
     }
 
+    /// Whoever waits for a free line is woken by the last reader, and by no
+    /// clock.
     #[test]
-    fn a_line_is_busy_until_its_last_reader_leaves() {
+    fn a_line_is_free_once_its_last_reader_leaves() {
         let line = Line::new();
-        assert!(!line.is_busy());
-        line.take_turn(|| {
-            assert!(line.is_busy());
-            0
+        gpui::block_on(line.when_free());
+        let done = AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            let (tx, rx) = std::sync::mpsc::channel::<()>();
+            let (line, done) = (&line, &done);
+            s.spawn(move || {
+                line.take_turn(|| {
+                    let _ = rx.recv();
+                    0
+                });
+            });
+            while line.state().reading == 0 {
+                std::thread::yield_now();
+            }
+            for _ in 0..2 {
+                s.spawn(move || {
+                    gpui::block_on(line.when_free());
+                    done.fetch_add(1, SeqCst);
+                });
+            }
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(done.load(SeqCst), 0, "waits while a picture is read");
+            drop(tx);
         });
-        assert!(!line.is_busy());
+        assert_eq!(done.into_inner(), 2);
+        gpui::block_on(line.when_free());
     }
 
     #[test]
