@@ -120,12 +120,12 @@ impl Rosier {
             left + PITCH > -PITCH && left < track.w + PITCH
         };
         // As the filmstrip does: only what the row shows is asked for.
-        self.thumbs.begin_frame();
+        self.begin_viewer_thumbs(cx);
         let mut items = Vec::new();
         for (k, path) in row.items.iter().enumerate().filter(|&(k, _)| near(k)) {
             let files = self.lib.stand_for(path, 3);
             for &i in &files {
-                self.thumbs.saw(i);
+                self.viewer_thumbs_mut().saw(i);
             }
             let on = marked == Some(k);
             let book = files.first().copied().filter(|&i| self.lib.path(i) == Some(path));
@@ -291,11 +291,11 @@ impl Rosier {
         fans: &mut std::collections::HashMap<std::path::PathBuf, Fan>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let waits = files.iter().any(|&i| self.thumbs.get(i).is_none() && !self.thumbs.failed(i));
-        let pictures: Vec<_> = files.iter().filter_map(|&i| self.thumbs.get(i).cloned()).collect();
+        let thumbs = self.viewer_thumbs();
+        let waits = files.iter().any(|&i| thumbs.get(i).is_none() && !thumbs.failed(i));
+        let pictures: Vec<_> = files.iter().filter_map(|&i| thumbs.get(i).cloned()).collect();
         let card = (card_h * scale).round() as u32;
         let of = (pictures.iter().map(|p| p.id).collect::<Vec<_>>(), card, on);
-        let blur = self.settings.blur_thumbs;
         if !waits && !pictures.is_empty() && fans.get(path).is_none_or(|f| f.of != of) {
             let cards: Vec<_> = pictures
                 .iter()
@@ -305,13 +305,12 @@ impl Rosier {
                 })
                 .collect();
             if let Some(image) = fan::draw(&cards, card, on).ok().and_then(to_render_image) {
-                let old = fans.insert(path.to_path_buf(), Fan { of, blur, image });
+                let old = fans.insert(path.to_path_buf(), Fan { of, image });
                 clear_image(old.map(|f| f.image), cx);
             }
         }
         let (w, h) = fan::size(card_h);
-        // One drawn before the thumbnails were blurred shows what they hide.
-        match fans.get(path).filter(|f| f.blur || !blur) {
+        match fans.get(path) {
             Some(f) => img(f.image.clone()).w(px(w)).h(px(h)).flex_none().into_any_element(),
             None => div()
                 .w(px(card_h * fan::CARD_W))

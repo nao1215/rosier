@@ -6,7 +6,6 @@ use std::time::Instant;
 use gpui::{AnyElement, Context, HoverListenerMode, MouseMoveEvent, div, img, prelude::*, px};
 
 use crate::app::Rosier;
-use crate::render_images::drop_images;
 use crate::theme;
 use crate::ui::DrawnAs as _;
 use crate::ui_controls::PILL_H;
@@ -18,6 +17,8 @@ const STRIP_GAP: f32 = 6.0;
 /// Sizes by distance from the pointer. The first is of the one under it, the
 /// next of its neighbours, and so on, and the last is the size at rest.
 const STRIP_STEPS: [f32; 6] = [140.0, 118.0, 98.0, 80.0, 66.0, 56.0];
+/// The side of the one under the pointer.
+pub(crate) const LARGEST: f32 = STRIP_STEPS[0];
 /// Gaps by distance from the pointer. The pictures overlap next to it and draw
 /// apart farther away. The last is the gap at rest.
 const STRIP_GAPS: [f32; 6] = [-24.0, -16.0, -8.0, -2.0, 3.0, 6.0];
@@ -310,15 +311,10 @@ impl Rosier {
             // from eviction and asked for (the grid starts its frames the same
             // way). Without it, every thumbnail slid past stayed "on screen"
             // for good.
-            self.thumbs.begin_frame();
-            let side = self.thumbs.side();
-            // A file is open by now, and the next is picked here. Blurred they
-            // would be of no use.
-            let cache = if self.settings.blur_thumbs { &mut self.strip_thumbs } else { &mut self.thumbs };
-            drop_images(cache.set_side(side), cx);
-            cache.begin_frame();
+            self.begin_viewer_thumbs(cx);
             for k in first..=last {
-                cache.saw(self.panes[ix].items[reel.flip(k)]);
+                let i = self.panes[ix].items[reel.flip(k)];
+                self.viewer_thumbs_mut().saw(i);
             }
             self.flush_wanted();
         }
@@ -401,8 +397,7 @@ impl Rosier {
                 // By file, as on the grid's tiles: a rescan can land between
                 // the drawing and the click.
                 let file: std::rc::Rc<std::path::Path> = self.lib.entries[i].path.as_path().into();
-                let cache = if self.settings.blur_thumbs { &self.strip_thumbs } else { &self.thumbs };
-                let thumb = cache.get(i).map(|image| {
+                let thumb = self.viewer_thumbs().get(i).map(|image| {
                     let sz = image.size(0);
                     let (iw, ih) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
                     let fill = side + 4.0 / zoom;

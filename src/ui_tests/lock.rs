@@ -428,7 +428,7 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
 }
 
 /// How much neighboring pixels differ, in the line of `image` where they do most.
-fn lines(image: &gpui::RenderImage) -> Option<u64> {
+pub(super) fn lines(image: &gpui::RenderImage) -> Option<u64> {
     let (w, px) = (i32::from(image.size(0).width) as usize, image.as_bytes(0).unwrap());
     px.chunks(w * 4).map(|l| l.windows(5).step_by(4).map(|p| u64::from(p[0].abs_diff(p[4]))).sum::<u64>()).max()
 }

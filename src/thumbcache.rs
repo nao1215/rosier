@@ -72,6 +72,9 @@ pub struct ThumbCache<T> {
     pub pending: usize,
     /// Results taken by `finish`, counted so that `ask` changes with each.
     results: u64,
+    /// How many times a blurred one was taken to be drawn.
+    #[cfg(test)]
+    pub blurred_drawn: std::cell::Cell<usize>,
 }
 
 impl<T> ThumbCache<T> {
@@ -91,6 +94,8 @@ impl<T> ThumbCache<T> {
             epoch: 0,
             pending: 0,
             results: 0,
+            #[cfg(test)]
+            blurred_drawn: std::cell::Cell::default(),
         }
     }
 
@@ -106,6 +111,8 @@ impl<T> ThumbCache<T> {
     }
 
     pub fn get(&self, i: usize) -> Option<&T> {
+        #[cfg(test)]
+        self.blurred_drawn.set(self.blurred_drawn.get() + usize::from(self.blur.is_some()));
         self.images.get(&i)
     }
 

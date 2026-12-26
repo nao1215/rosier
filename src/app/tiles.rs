@@ -314,6 +314,41 @@ impl Rosier {
         self.pool.set_wanted(jobs);
     }
 
+    /// Settles for this frame which thumbnails the viewer shows, in the
+    /// filmstrip and in the row of an empty pane, on a screen of this `scale`.
+    ///
+    /// They are the library's, unless those are blurred or smaller than the
+    /// filmstrip draws them. Then the viewer has its own. A file is open there,
+    /// and the next is picked by them.
+    pub(crate) fn settle_viewer_thumbs(&mut self, scale: f32, cx: &mut Context<Self>) {
+        let need =
+            if self.settings.filmstrip { crate::ui_filmstrip::LARGEST * self.settings.filmstrip_scale() } else { 0.0 };
+        let (need, side) = (need * scale, self.thumbs.side());
+        let small = need > thumb::px(side) as f32;
+        self.viewer_side = if small { thumb::side_for(need) } else { side };
+        self.viewer_apart = self.screen == super::Screen::Split && (small || self.settings.blur_thumbs);
+        if !self.viewer_apart && self.strip_thumbs.in_use() {
+            drop_images(self.strip_thumbs.clear(), cx);
+        }
+    }
+
+    pub(crate) fn viewer_thumbs(&self) -> &crate::thumbcache::ThumbCache<Arc<RenderImage>> {
+        if self.viewer_apart { &self.strip_thumbs } else { &self.thumbs }
+    }
+
+    pub(crate) fn viewer_thumbs_mut(&mut self) -> &mut crate::thumbcache::ThumbCache<Arc<RenderImage>> {
+        if self.viewer_apart { &mut self.strip_thumbs } else { &mut self.thumbs }
+    }
+
+    /// Starts a frame of them.
+    pub(crate) fn begin_viewer_thumbs(&mut self, cx: &mut Context<Self>) {
+        self.thumbs.begin_frame();
+        if self.viewer_apart {
+            drop_images(self.strip_thumbs.set_side(self.viewer_side), cx);
+            self.strip_thumbs.begin_frame();
+        }
+    }
+
     /// Has everything that holds memory to be fast hold less of it, or as much
     /// as it likes, by the setting.
     ///
