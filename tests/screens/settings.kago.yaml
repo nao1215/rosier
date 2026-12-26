@@ -59,26 +59,26 @@ scenarios:
       - shot: support
       - key: down
       # The version changes with each release.
-      - shot: {name: about, masks: [[540, "${middle} + 198", 220, 24]]}
+      - shot: {name: about, masks: [[540, "${middle} + 168", 220, 24]]}
       # The privacy policy, then back.
-      - click: [700, "${middle} + 344"]
+      - click: [700, "${middle} + 314"]
       - move: [700, 772]
       - shot: policy
       - key: esc
       # The licenses. How many there are and their versions change with the
       # libraries rosier is built with.
-      - click: [700, "${middle} + 394"]
+      - click: [700, "${middle} + 364"]
       - move: [700, 772]
-      - shot: {name: licenses, masks: [[476, "${middle} + 375", 518, 280]]}
+      - shot: {name: licenses, masks: [[476, "${middle} + 345", 518, 340]]}
       # libwebp is the second of the pictures' libraries on Linux; found by its
       # name it is the first everywhere.
-      - click: [700, "${middle} + 207"]
+      - click: [700, "${middle} + 177"]
       - key: w
       - key: e
       - key: b
       - key: p
       - move: [700, 772]
-      - click: [700, "${middle} + 285"]
+      - click: [700, "${middle} + 255"]
       - move: [700, 772]
       - shot: license
       # Esc goes back to the list, then to the page, then closes the settings.
@@ -92,7 +92,7 @@ scenarios:
       - move: [905, 14]
       - move: [900, 12]
       - click: [223, 766]
-      - click: [900, "${middle} + 216"]
+      - click: [900, "${middle} + 186"]
       - move: [700, 772]
       - shot: languages
   # The pages are icons alone in a small window, and what does not fit beside a

@@ -294,7 +294,8 @@ pub fn builtin_small(background: Background) -> Option<Bgra> {
     decoded(webp, image::ImageFormat::WebP)
 }
 
-fn decoded(file: &[u8], format: image::ImageFormat) -> Option<Bgra> {
+/// The picture in `file`, one that comes with rosier.
+pub(crate) fn decoded(file: &[u8], format: image::ImageFormat) -> Option<Bgra> {
     let picture = image::load_from_memory_with_format(file, format).ok()?.into_rgba8();
     Some(Bgra::from_rgba(picture.width(), picture.height(), picture.into_raw()))
 }

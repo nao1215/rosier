@@ -467,6 +467,8 @@ impl Rosier {
             grid_rows.push(div().flex().flex_row().children(row));
         }
 
+        self.refresh_crisps(cx);
+
         // The bars act on the chosen pane, and show only when it shows
         // something (an empty pane has nothing for them to act on). They sit
         // in that pane, along its bottom: over another pane they would cover
@@ -1270,6 +1272,7 @@ impl Rosier {
         let mut layers = Vec::new();
         if let Some((_, pages)) = self.strip_visible(ix).filter(|_| pane.error.is_none()) {
             for (x, y, pw, ph, image) in pages {
+                let image = image.map(|i| self.crisp(ix, &i).clone());
                 layers.push(Layer { image, rect: (x, y, pw, ph), stretch: false, detail: false, opacity: 1.0 });
             }
             return (layers, true);
@@ -1312,7 +1315,7 @@ impl Rosier {
                 ox <= at.0 + 1.0 && oy <= at.1 + 1.0 && ox + dw >= at.0 + at.2 - 1.0 && oy + dh >= at.1 + at.3 - 1.0;
             layers.push(layer(Some(old), at, if covered { 1.0 } else { 1.0 - opacity }));
         }
-        layers.push(layer(Some(frame), (ox, oy, dw, dh), opacity));
+        layers.push(layer(Some(self.crisp(ix, frame)), (ox, oy, dw, dh), opacity));
         pane.frame_drawn.set(true);
         // Zoomed past the whole view's resolution: the visible part at
         // full detail on top, placed where it sits in the picture now.

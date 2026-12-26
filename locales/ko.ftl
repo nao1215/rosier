@@ -233,6 +233,7 @@ fit-contain = 맞춤
 fit-cover = 채우기
 fit-stretch = 늘이기
 fit-actual = 실제 크기
+fit-sharp = 확대할 때 선명하게
 tip-fit = 사진을 창에 맞추는 방식
 tip-book = 책 보기
 tip-bookmarks = 책갈피

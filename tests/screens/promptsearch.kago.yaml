@@ -46,7 +46,7 @@ scenarios:
       - key: down
       - key: down
       - key: down
-      - click: [961, "${middle} + 216"]
+      - click: [961, "${middle} + 186"]
       - move: [700, 772]
       - shot: turned-on
       - key: esc

@@ -236,6 +236,7 @@ fit-contain = Fit
 fit-cover = Fill
 fit-stretch = Stretch
 fit-actual = Actual size
+fit-sharp = Sharpen when enlarged
 tip-fit = How the picture fits the pane
 tip-book = Book view
 tip-bookmarks = Bookmarks

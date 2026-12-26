@@ -28,6 +28,7 @@ title: What rosier does
 - The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI). A NovelAI prompt is also found in the pixels of a PNG that lost its text.
 - Krita, OpenRaster and CLIP STUDIO PAINT files show the finished picture saved in them, not their layers. A .clip file of a large canvas holds a smaller copy, so it looks soft when you zoom in.
 - O marks clipped highlights and shadows.
+- Sharpen when enlarged, in the fit menu and the settings, makes a photo smaller than the screen less blurry. Zoomed in by hand to twice its size or more, a picture still shows its own pixels.
 
 ## Books
 
@@ -40,6 +41,7 @@ title: What rosier does
 - Read one page, two side by side, or one long column. Pages go right to left or left to right.
 - A comic with a ComicInfo.xml opens in the direction it says. The info panel shows its series, title, authors and summary.
 - Pick a page in the filmstrip to go straight to it.
+- Sharpen when enlarged has its own switch for comics and uses ArtCNN, a small neural network, to keep the lines sharp. The page shows at once, and the sharper one takes its place a moment later.
 - Hold the right mouse button or X to magnify small lettering. This works on photos too.
 - Rest the pointer on a book's tile to flip through its pages.
 - A check marks the comics, EPUBs and PDFs you have finished.

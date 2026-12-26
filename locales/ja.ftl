@@ -233,6 +233,7 @@ fit-contain = 全体を収める
 fit-cover = 枠を埋める
 fit-stretch = 引き伸ばす
 fit-actual = 実寸
+fit-sharp = 拡大時にシャープ
 tip-fit = 画像の合わせ方
 tip-book = 本の表示
 tip-bookmarks = 栞

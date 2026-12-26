@@ -31,7 +31,19 @@ impl Rosier {
                     .when(f == pane::Fit::Actual, |d| d.child(crate::ui::keycap("0")))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
             }))
+            .children(self.sharp_row(ix, cx))
             .into_any_element()
+    }
+
+    /// Whether small pictures are enlarged sharply, under the fit. The menu stays
+    /// open, so one can go back and forth and look.
+    fn sharp_row(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.panes.get(ix).filter(|p| p.video.is_none())?;
+        let pages = self.reads_pages(ix);
+        let on = if pages { self.settings.sharp_books } else { self.settings.sharp_photos };
+        let row = menu_row(format!("sharp-{ix}").into(), t("fit.sharp").to_string(), on)
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_sharp(pages, cx)));
+        Some(div().mt_1().pt_1().border_t_1().border_color(theme::line()).child(row).into_any_element())
     }
 
     /// A menu by the bar it opens from, `w` wide. It closes when a press lands

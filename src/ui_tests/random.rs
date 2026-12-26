@@ -430,7 +430,7 @@ fn step(h: &mut Harness, rng: &mut Rng, made: &mut usize) -> String {
         }
         37 | 38 => {
             use crate::prefs::TileMotion::{All, Never, Pointed};
-            let (what, n) = (rng.below(8), rng.below(3));
+            let (what, n) = (rng.below(11), rng.below(3));
             h.update(|r, cx| {
                 r.show_settings_page(crate::ui_settings::Page::ALL[rng.below(crate::ui_settings::Page::ALL.len())], cx);
                 let s = &mut r.settings;
@@ -442,6 +442,9 @@ fn step(h: &mut Harness, rng: &mut Rng, made: &mut usize) -> String {
                     4 => s.filmstrip = !s.filmstrip,
                     5 => s.filmstrip_size = [0, 50, 100][n],
                     6 => s.magnifier = [0, 50, 100][n],
+                    7 => s.sharp_photos = !s.sharp_photos,
+                    8 => s.sharp_books = !s.sharp_books,
+                    9 => s.stack_bursts = !s.stack_bursts,
                     _ => s.wheel_zooms = !s.wheel_zooms,
                 }
                 cx.notify();

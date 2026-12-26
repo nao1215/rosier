@@ -66,6 +66,16 @@ fn resize(src: &impl fast_image_resize::IntoImageView, w: u32, h: u32) -> Result
     Ok(Bgra { width: w, height: h, pixels: dst.into_vec() })
 }
 
+/// `b` at `size` with Lanczos, which keeps edges clearer than the filter for
+/// the rest. For a picture enlarged, or shrunk after that.
+pub fn to(b: &Bgra, size: (u32, u32)) -> Result<Bgra> {
+    let src = fast_image_resize::images::ImageRef::new(b.width, b.height, &b.pixels, PixelType::U8x4)?;
+    let mut dst = Image::new(size.0, size.1, PixelType::U8x4);
+    let opts = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3)).use_alpha(false);
+    Resizer::new().resize(&src, &mut dst, &opts)?;
+    Ok(Bgra { width: size.0, height: size.1, pixels: dst.into_vec() })
+}
+
 /// Cuts the part `n` ([x0, y0, x1, y1] as fractions) out of `b` and scales
 /// it to `size`, in one pass.
 pub fn cut(b: &Bgra, n: [f32; 4], size: (u32, u32), nearest: bool) -> Result<Bgra> {

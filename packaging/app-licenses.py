@@ -45,6 +45,7 @@ LIBRARIES = [
         ["libjpeg-turbo-LICENSE.md", "libjpeg-turbo-README.ijg"],
     ),
     ("libwebp", "media", "BSD-3-Clause", None, ["libwebp-COPYING", "libwebp-PATENTS"]),
+    ("ArtCNN", "media", "MIT", None, ["artcnn-LICENSE"]),
     ("Lucide", "icons", "ISC", None, ["lucide-LICENSE"]),
 ]
 

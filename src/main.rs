@@ -4,6 +4,7 @@ mod ai_meta;
 mod anim;
 mod app;
 mod archive;
+mod artcnn;
 mod assets;
 #[cfg(feature = "devtools")]
 mod bench;

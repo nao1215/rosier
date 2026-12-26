@@ -49,7 +49,7 @@ scenarios:
       # runners.
       - shot: system
       - click: [223, 766]
-      - click: [735, "${middle} + 332"]
+      - click: [735, "${middle} + 302"]
       - key: esc
       - move: [700, 400]
       - wait: {delay: 300ms}
@@ -62,13 +62,13 @@ scenarios:
       - shot: light-dialog
       - key: esc
       - click: [223, 766]
-      - click: [911, "${middle} + 332"]
+      - click: [911, "${middle} + 302"]
       - key: esc
       - move: [700, 400]
       - wait: {delay: 300ms}
       - shot: dark
       - click: [223, 766]
-      - click: [558, "${middle} + 332"]
+      - click: [558, "${middle} + 302"]
       - key: esc
       - move: [700, 400]
       - wait: {delay: 300ms}

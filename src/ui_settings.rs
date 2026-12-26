@@ -28,7 +28,7 @@ pub(crate) use support::STORE_REVIEW_URL;
 
 /// The window's size, less where rosier's own window is smaller.
 const WIDTH: f32 = 760.0;
-const HEIGHT: f32 = 540.0;
+const HEIGHT: f32 = 600.0;
 /// The width of the column of pages with their names, and of the icons alone.
 const NAV_W: f32 = 190.0;
 const NAV_ICONS_W: f32 = 56.0;
@@ -108,6 +108,8 @@ pub(crate) struct SettingsWindow {
     pub(crate) lock: password::LockPage,
     /// The two pictures the drawings on the Viewer page are made of.
     samples: Vec<std::sync::Arc<gpui::RenderImage>>,
+    /// A photo and a drawing, small and enlarged as it is set now, with that.
+    sharp: [Option<(bool, std::sync::Arc<gpui::RenderImage>)>; 2],
     /// One as the thumbnails are blurred now, and how.
     blurred: Option<(Option<u32>, std::sync::Arc<gpui::RenderImage>)>,
     /// How the page was before it was put back to how rosier comes.
@@ -123,6 +125,7 @@ impl SettingsWindow {
     fn new() -> Self {
         Self {
             page: Page::General,
+            sharp: [None, None],
             blurred: None,
             undo: None,
             samples: [crate::prefs::Background::Mist, crate::prefs::Background::Dunes]
@@ -178,6 +181,7 @@ impl Rosier {
         if let Some(window) = self.settings_window.take() {
             self.keys_back = true;
             crate::render_images::drop_images(window.samples, cx);
+            crate::render_images::drop_images(window.sharp.into_iter().flatten().map(|s| s.1).collect(), cx);
             crate::render_images::drop_images(window.blurred.into_iter().map(|b| b.1).collect(), cx);
         }
         cx.notify();
@@ -409,6 +413,24 @@ impl Rosier {
         crate::render_images::drop_images(old.into_iter().map(|b| b.1).collect(), cx);
     }
 
+    /// Keeps the pictures beside the switches for enlarging sharply as those
+    /// are, on the pages they are on.
+    pub(crate) fn sharp_samples(&mut self, cx: &mut Context<Self>) {
+        let on = [self.settings.sharp_photos, self.settings.sharp_books];
+        let Some(window) = self.settings_window.as_mut() else { return };
+        let k = match window.page {
+            Page::Viewer => 0,
+            Page::Books => 1,
+            _ => return,
+        };
+        if window.sharp[k].as_ref().is_some_and(|s| s.0 == on[k]) {
+            return;
+        }
+        let new = pages::enlarged_sample(k == 1, on[k]).and_then(crate::render_images::to_render_image);
+        let old = std::mem::replace(&mut window.sharp[k], new.map(|p| (on[k], p)));
+        crate::render_images::drop_images(old.into_iter().map(|s| s.1).collect(), cx);
+    }
+
     fn settings_close(&self, color: gpui::Rgba, cx: &mut Context<Self>) -> Stateful<Div> {
         round_button("settings-close", 28.0)
             .hover(|s| s.bg(theme::raised_hover()))
@@ -612,6 +634,16 @@ fn row(
 
 /// A row with a drawing of what its switch does.
 fn drawn_row(id: &'static str, ic: Icon, name: impl Into<SharedString>, control: impl IntoElement) -> Stateful<Div> {
+    picture_row(id, drawing(ic, (88.0, 42.0), theme::text_dim()), name, control)
+}
+
+/// The same with a picture of any kind.
+fn picture_row(
+    id: &'static str,
+    picture: impl IntoElement,
+    name: impl Into<SharedString>,
+    control: impl IntoElement,
+) -> Stateful<Div> {
     identified(id)
         .min_h(px(56.0))
         .px(px(14.0))
@@ -619,7 +651,7 @@ fn drawn_row(id: &'static str, ic: Icon, name: impl Into<SharedString>, control:
         .flex_row()
         .items_center()
         .gap(px(16.0))
-        .child(drawing(ic, (88.0, 42.0), theme::text_dim()))
+        .child(picture)
         .child(name_and_about(name, None))
         .child(control)
 }

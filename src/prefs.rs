@@ -95,6 +95,12 @@ pub struct Settings {
     /// How large, from 0 to 100.
     pub filmstrip_size: u8,
     pub first_book: FirstBook,
+    /// Photos smaller than they are shown are enlarged with Lanczos, which keeps
+    /// edges clearer than the GPU does as it draws.
+    pub sharp_photos: bool,
+    /// The pages of books are, with a small model that draws their lines again.
+    /// It would make drawn lines of fur and grass in a photo.
+    pub sharp_books: bool,
 }
 
 impl Default for Settings {
@@ -115,6 +121,8 @@ impl Default for Settings {
             filmstrip: true,
             filmstrip_size: 50,
             first_book: FirstBook::default(),
+            sharp_photos: false,
+            sharp_books: false,
         }
     }
 }

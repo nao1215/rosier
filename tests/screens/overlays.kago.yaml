@@ -63,8 +63,8 @@ scenarios:
       - move: [700, 772]
       - shot: settings
       # 日本語 is the second language in the list.
-      - click: [900, "${middle} + 216"]
-      - click: [840, "${middle} + 330"]
+      - click: [900, "${middle} + 186"]
+      - click: [840, "${middle} + 300"]
       - move: [700, 772]
       - shot: settings-japanese
       - key: esc
