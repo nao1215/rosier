@@ -68,6 +68,14 @@ class OpsTests(unittest.TestCase):
             with path.open("ab") as f: f.write(row + b"\n")
             with self.assertRaises(RuntimeError): reader.read()
 
+    def test_a_modifier_held_for_a_wheel_is_not_a_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "trace"
+            rows = [dict(seq=k, input=i, ms=1, t=0) for k, i in enumerate(["key:control", "key:0"])]
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            reader = TraceReader(path, Mock(poll=Mock(return_value=None)), 1)
+            self.assertEqual([r["input"] for r in reader.wait("key:")], ["key:0"])
+
     def test_multi_input_latency_uses_app_timestamps(self):
         self.assertAlmostEqual(latency([dict(t=.2, ms=40), dict(t=.21, ms=50)]), 60)
 

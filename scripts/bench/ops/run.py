@@ -22,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 STEPS = {"key": (1, None), "click": (2, 2), "move": (2, 2), "drag": (4, 4),
          "wheel": (3, 3), "ctrlwheel": (3, 3), "wait": (1, 1), "idle": (0, 0),
          "shot": (1, 1), "record": (1, 2), "stop": (0, 0)}
+MODIFIERS = {"key:control", "key:shift", "key:alt"}
 CONFIG = {"session", "library", "startup", "launch", "prefetch", "onboarding"}
 
 
@@ -78,7 +79,10 @@ class TraceReader:
             if row["seq"] != self.seq + 1: raise RuntimeError("trace sequence lost or duplicated")
             if any(not math.isfinite(row[k]) or row[k] < 0 for k in ("ms", "t")):
                 raise RuntimeError("invalid trace time")
-            self.seq = row["seq"]; records.append(row)
+            self.seq = row["seq"]
+            # Ctrl held for a wheel is traced as a key of its own, sometimes
+            # only after the next key.
+            if row["input"] not in MODIFIERS: records.append(row)
         return records
 
     def wait(self, prefix, count=1):
@@ -112,7 +116,6 @@ class Driver:
             rows = []
             for key in args:
                 self.x("key", "--clearmodifiers", "--delay", 0, key)
-                # Modifier-only transitions are not KeystrokeEvents in gpui.
                 rows.extend(self.trace.wait("key:"))
             return rows
         if verb == "idle": return self.step(["key", "F24"])
