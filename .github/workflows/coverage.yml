@@ -93,7 +93,7 @@ jobs:
       # The screenshot specs run the instrumented rosier too, so what only a
       # real window reaches (start-up, the title bar, the player) is counted.
       - name: Install kago, the compositor and CJK fonts
-        uses: nao1215/setup-kago@c033488363765e10b38bf4ad265ec3cad51962d4 # v0.2.0
+        uses: nao1215/setup-kago@b3884c39944ba8ca5879a1f826d61e9dc3fa991d # v0.2.1
         with:
           version: v0.16.2
           packages: fonts-noto-cjk
