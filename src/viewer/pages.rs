@@ -512,15 +512,35 @@ impl Rosier {
         }
         // Kept in the book's own page numbers (see Pane::page_orig).
         let half = self.is_half(ix, page);
-        let page = orig(page);
-        if !half && self.panes[ix].says.alone.contains(&page) {
+        let (at, page) = (page, orig(page));
+        let says = &self.panes[ix].says.alone;
+        // Those of the pair on screen that the book has alone, by their place.
+        let pair = if shown.len() == 2 { shown } else { Vec::new() };
+        let paired: Vec<usize> =
+            pair.into_iter().filter(|&k| !self.is_half(ix, k) && shift.paired.contains(&orig(k))).collect();
+        let mut on = start;
+        if let Some(&first) = paired.first() {
+            for k in paired {
+                shift.paired.remove(&orig(k));
+            }
+            // Pressed again, it pairs that page once more.
+            on = first;
+        } else if !half && says.contains(&page) {
             shift.pages.remove(&page);
-            if !shift.paired.remove(&page) {
-                shift.paired.insert(page);
+            shift.paired.insert(page);
+            // The next may stand alone too, with none before it to pair with.
+            let next = at + 1;
+            if next < n && !self.is_half(ix, next) && says.contains(&orig(next)) && !shift.pages.contains(&orig(next)) {
+                let wide = |k: usize| self.panes[ix].wide.get(k).copied().unwrap_or(false);
+                let alone = |k: usize| wide(k) || self.set_alone(ix, k, Some(&shift));
+                if layout.view_start_in(at, &alone) == at && layout.view_in(at, n, &alone).len() == 1 {
+                    shift.paired.insert(orig(next));
+                }
             }
         } else if !shift.pages.remove(&page) {
             shift.pages.insert(page);
         }
+        self.panes[ix].page = on;
         self.lib.shifts.set(&path, Some(shift.clone()));
         // Every pane on this book: the view now holding the page it showed.
         let on_book: Vec<usize> =

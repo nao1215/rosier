@@ -128,6 +128,37 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
 
 /// Cut in two, the halves of a double page are a pair, and Shift+B moves them
 /// apart and together again.
+/// Shift+B pairs a page the comic has alone with the one before or after it,
+/// which it may have alone too. Pressed again it puts both back.
+#[gpui::test]
+fn shift_b_twice_leaves_the_pages_a_comic_has_alone_as_they_were(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let page = png(60, 90, 80);
+    let names: Vec<String> = (0..7).map(|k| format!("{k:02}.png")).collect();
+    let pairs = |r: &Rosier| {
+        let p = &r.panes[0];
+        let (l, n, alone) = (p.layout.unwrap(), p.book.as_ref().unwrap().1.len(), r.alone(0));
+        (1..n).filter(|&k| l.view_start_in(k, &alone) < k).collect::<Vec<_>>()
+    };
+    for (name, says, at, before, after) in [
+        ("one.cbz", vec![2], 2, vec![4, 6], vec![2, 4, 6]),
+        ("two.cbz", vec![3, 4], 3, vec![2, 6], vec![2, 4, 6]),
+        ("two-last.cbz", vec![3, 4], 4, vec![2, 6], vec![2, 5]),
+    ] {
+        let pages: String = says.iter().map(|k| format!(r#"<Page Image="{k}" DoublePage="true"/>"#)).collect();
+        let xml = format!("<ComicInfo><Manga>No</Manga><Pages>{pages}</Pages></ComicInfo>");
+        let mut files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
+        files.push(("ComicInfo.xml", xml.as_bytes()));
+        open_archive(&mut h, name, None, |path| crate::book::tests::zip_of(path, &files));
+        assert_eq!(h.read(pairs), before, "{name} as it says");
+        h.update(|r, cx| r.go_to_page(0, at, cx));
+        for want in [&after, &before, &after] {
+            h.keys("shift-b");
+            assert_eq!(h.read(pairs), *want, "{name}");
+        }
+    }
+}
+
 #[gpui::test]
 fn shift_b_moves_the_halves_of_a_double_page(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);

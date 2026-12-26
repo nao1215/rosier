@@ -18,8 +18,8 @@ pub fn of(path: &Path) -> u8 {
 
 /// Takes the turns the library database had when it was read. One it does not
 /// have stays, as of a picture turned before the library was there to keep it.
-pub fn add_read(turns: HashMap<PathBuf, u8>, another: bool) {
-    change(|t| t.add_read(turns, another));
+pub fn add_read(turns: HashMap<PathBuf, u8>) {
+    change(|t| t.add_read(turns));
 }
 
 /// See `ByPath::read_began`.

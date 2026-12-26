@@ -756,13 +756,12 @@ impl Library {
         keep_ids(&mut self.taken, &mut s.taken);
         s.hidden.extend(self.hidden.iter().copied().filter(|&id| !kept(id)));
         s.favorites.extend(self.favorites.iter().copied().filter(|&id| !kept(id)));
-        let another = self.reads > 0;
         let layouts = s.layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
-        self.layouts.take_read(layouts, outside, another);
-        self.shifts.take_read(s.shifts, outside, another);
-        self.bookmarks.take_read(s.bookmarks, outside, another);
-        self.crops.take_read(s.crops, outside, another);
-        crate::turn::add_read(s.turns, another);
+        self.layouts.take_read(layouts, outside);
+        self.shifts.take_read(s.shifts, outside);
+        self.bookmarks.take_read(s.bookmarks, outside);
+        self.crops.take_read(s.crops, outside);
+        crate::turn::add_read(s.turns);
         self.recent.merge(s.recent);
         // Before the index: it leaves them out of the counts.
         self.hidden = s.hidden;
@@ -2101,6 +2100,7 @@ pub(crate) mod tests {
         };
         assert_eq!(kept(&lib), ([1; 4], 1));
         // The database has none of them at the next read.
+        assert!(lib.read_started(), "it waits until they are saved");
         lib.apply(snapshot(&sources, vec![]));
         assert_eq!(kept(&lib).0, [0; 4]);
         crate::turn::forget(book);

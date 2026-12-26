@@ -108,7 +108,7 @@ impl Early {
         // are read here, before the library is.
         let load_turns = |conn: &rusqlite::Connection| {
             if let Ok(turns) = db::turns(conn) {
-                crate::turn::add_read(turns, false);
+                crate::turn::add_read(turns);
             }
         };
         let what = match entry.kind {
