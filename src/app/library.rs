@@ -64,11 +64,7 @@ impl Rosier {
         self.looked = self.looked.keep(&shown);
         let looked = self.looked.clone();
         self.indexing = true;
-        let saved = self.lib.read_started().then(|| {
-            let (tell, told) = async_channel::bounded(1);
-            self.save(super::Mark::Saved(tell));
-            told
-        });
+        let saved = self.lib.read_started().then(|| self.saved());
         // A picture waiting to open shows before the rest of the library is
         // read: in a library of a few hundred thousand files that read takes
         // longer than the picture's decode and the window together.
