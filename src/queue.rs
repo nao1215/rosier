@@ -85,6 +85,9 @@ impl Queue {
     /// Takes `items`, the same source's list as it is now, in the random order
     /// the ones before were in, if they were.
     pub fn list_again(&mut self, items: Vec<usize>) {
+        if self.items != items {
+            self.forget_shuffle();
+        }
         let order = std::mem::replace(&mut self.items, items);
         if self.unshuffled.take().is_some() {
             self.keep_order(&order);
@@ -209,8 +212,12 @@ impl Queue {
     /// Takes out the items `keep` says no to. Returns how many before the place
     /// stayed, which is where the item on screen or the one after it is now.
     pub fn retain(&mut self, keep: impl Fn(usize) -> bool) -> usize {
-        let before = self.items.iter().take(self.pos).filter(|&&k| keep(k)).count();
+        let (before, n) = (self.items.iter().take(self.pos).filter(|&&k| keep(k)).count(), self.items.len());
         self.items.retain(|&k| keep(k));
+        if self.items.len() < n {
+            // Its places are other items' now.
+            self.forget_shuffle();
+        }
         if let Some(order) = &mut self.unshuffled {
             order.retain(|&k| keep(k));
         }
