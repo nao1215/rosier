@@ -906,12 +906,23 @@ pub fn cached(e: &Entry, side: u32) -> Option<Bgra> {
     .ok()
 }
 
+/// Where the larger thumbnails of the shape of `side` would be on the disk.
+fn larger(e: &Entry, side: u32, q: u8) -> impl Iterator<Item = PathBuf> {
+    let sizes = [512, 768].into_iter().filter(move |&s| s > px(side));
+    sizes.map(move |s| cache_path_turned(e, side & WHOLE | s, q))
+}
+
+/// Whether the thumbnail of `e` at `side` is made of a larger one, without
+/// reading the file.
+pub fn has_larger(e: &Entry, side: u32) -> bool {
+    larger(e, on_disk(side), crate::turn::of(&e.path)).any(|p| p.exists())
+}
+
 /// A thumbnail of `e` turned `q` quarters at `side`, from a larger one of the
 /// same shape made before. The tiles were made smaller since, and the file
 /// itself takes many times longer to read.
 fn from_larger(e: &Entry, side: u32, q: u8) -> Option<Bgra> {
-    let larger = [512, 768].into_iter().filter(|&s| s > px(side));
-    let data = larger.map(|s| cache_path_turned(e, side & WHOLE | s, q)).find_map(|p| fs::read(p).ok())?;
+    let data = larger(e, side, q).find_map(|p| fs::read(p).ok())?;
     crate::decoder::guard(&e.path, || {
         let b = turbo::decode_scaled(&data, u32::MAX)?;
         // Made of a small picture, it is no larger than what is wanted.
@@ -1307,6 +1318,8 @@ mod tests {
             let straight = make(&e, SQUARE_PX | whole).unwrap();
             forget(&e);
             make(&e, 512 | whole).unwrap();
+            assert!(has_larger(&e, SQUARE_PX | whole) && !has_larger(&e, 768 | whole));
+            assert!(!has_larger(&e, SQUARE_PX | (whole ^ WHOLE)), "of the other shape");
             let file = fs::read(&path).unwrap();
             fs::remove_file(&path).unwrap();
             let from = make(&e, SQUARE_PX | whole).unwrap();

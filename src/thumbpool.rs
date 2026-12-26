@@ -279,7 +279,8 @@ fn serial() -> bool {
 }
 
 /// Reads the job's file when it is on a hard disk, in turn with the other
-/// workers, so that it is in memory when it is decoded.
+/// workers, so that it is in memory when it is decoded. A thumbnail made of a
+/// larger one needs no file.
 ///
 /// Returns false when the screen moved on while it waited for its turn. The job
 /// is then done with, and the rows on screen now need not wait for its read.
@@ -288,6 +289,9 @@ fn read_ahead(shared: &Shared, job: &Job) -> bool {
         return true;
     }
     let Some(line) = crate::disk::line_of(&job.entry.path) else { return true };
+    if thumb::has_larger(&job.entry, job.side) {
+        return true;
+    }
     read_in_turn(shared, job, line, thumb::read_ahead)
 }
 
