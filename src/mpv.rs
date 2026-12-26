@@ -65,12 +65,14 @@ const EVENT_END_FILE: c_int = 7;
 const EVENT_PLAYBACK_RESTART: c_int = 21;
 /// libmpv's `mpv_end_file_reason` for playback stopped because of an error.
 const END_FILE_REASON_ERROR: c_int = 4;
+const ERROR_AO_INIT_FAILED: c_int = -14;
+const ERROR_NOTHING_TO_PLAY: c_int = -16;
 
 /// The start of libmpv's `mpv_event_end_file`.
 #[repr(C)]
 struct MpvEventEndFile {
     reason: c_int,
-    _error: c_int,
+    error: c_int,
 }
 
 /// What `Player::wait_event` saw.
@@ -85,6 +87,8 @@ pub enum Event {
     Ended,
     /// The file could not be played.
     Failed,
+    /// No picture or sound came since the file was opened or last sought.
+    NothingLeft,
     /// Playback (re)started after loading or seeking.
     Restarted,
 }
@@ -318,7 +322,9 @@ impl Player {
         // Tests decode real audio tracks without connecting to the user's
         // sound server, whose sockets may be visible but sandboxed.
         #[cfg(test)]
-        p.option("ao", "null")?;
+        if !opts.iter().any(|(k, _)| *k == "ao") {
+            p.option("ao", "null")?;
+        }
         // SAFETY: the handle is live and not initialized yet.
         let rc = unsafe { (p.api.initialize)(p.h) };
         if rc < 0 {
@@ -478,7 +484,13 @@ impl Player {
                 20 => Event::Seeking,
                 EVENT_END_FILE => {
                     let end = (*ev).data as *const MpvEventEndFile;
-                    if !end.is_null() && (*end).reason == END_FILE_REASON_ERROR { Event::Failed } else { Event::Ended }
+                    if end.is_null() || (*end).reason != END_FILE_REASON_ERROR {
+                        Event::Ended
+                    } else if matches!((*end).error, ERROR_AO_INIT_FAILED | ERROR_NOTHING_TO_PLAY) {
+                        Event::NothingLeft
+                    } else {
+                        Event::Failed
+                    }
                 }
                 _ => Event::Other,
             }
@@ -728,7 +740,7 @@ impl Kept {
             if p.frame_ready() {
                 let _ = p.render(16, 16);
             }
-            if matches!(p.wait_event(Duration::from_millis(2)), Event::Ended | Event::Failed) {
+            if matches!(p.wait_event(Duration::from_millis(2)), Event::Ended | Event::Failed | Event::NothingLeft) {
                 self.0 = Some(p);
                 return;
             }
@@ -888,7 +900,7 @@ fn grab_once(
     loop {
         match p.wait_event(Duration::from_millis(200)) {
             Event::Restarted => break,
-            Event::Ended | Event::Failed | Event::Shutdown => bail!("mpv could not open the file"),
+            Event::Ended | Event::Failed | Event::NothingLeft | Event::Shutdown => bail!("mpv could not open the file"),
             _ if Instant::now() > deadline => bail!("timed out opening the file"),
             _ => {}
         }
@@ -1003,7 +1015,10 @@ fn probe_duration_inner(kept: &mut Kept, path: &std::path::Path) -> Result<f64> 
             kept.put_back(p);
             return Ok(d);
         }
-        if matches!(p.wait_event(Duration::from_millis(50)), Event::Ended | Event::Failed | Event::Shutdown) {
+        if matches!(
+            p.wait_event(Duration::from_millis(50)),
+            Event::Ended | Event::Failed | Event::NothingLeft | Event::Shutdown
+        ) {
             bail!("mpv could not open the file");
         }
     }
@@ -1041,7 +1056,10 @@ fn probe_size_inner(kept: &mut Kept, path: &std::path::Path) -> Result<(u32, u32
             let (w, h) = size.ok_or_else(|| anyhow::anyhow!("the container does not say the size"))?;
             return Ok((u32::try_from(w)?, u32::try_from(h)?));
         }
-        if matches!(p.wait_event(Duration::from_millis(50)), Event::Ended | Event::Failed | Event::Shutdown) {
+        if matches!(
+            p.wait_event(Duration::from_millis(50)),
+            Event::Ended | Event::Failed | Event::NothingLeft | Event::Shutdown
+        ) {
             bail!("mpv could not open the file");
         }
     }

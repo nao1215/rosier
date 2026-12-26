@@ -506,7 +506,12 @@ fn run(
                 let _ = tx.force_send(Msg::Ended);
                 return;
             }
-            Event::Failed => {
+            // It has played, so it was sought past its end.
+            Event::NothingLeft if !first => {
+                let _ = tx.force_send(Msg::Ended);
+                return;
+            }
+            Event::Failed | Event::NothingLeft => {
                 let _ = tx.force_send(Msg::Failed);
                 return;
             }
@@ -630,6 +635,31 @@ mod tests {
         while (video.status().0 - 20.0).abs() > 1.5 {
             assert!(Instant::now() < deadline, "at {} s", video.status().0);
             std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// With no sound to be had, a video sought past its end has ended. mpv said
+    /// the sound failed, which showed as a file that cannot be opened.
+    #[test]
+    fn a_seek_past_the_end_without_sound_ends_the_video() {
+        if !crate::mpv::can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        // Its pictures last a second, its sound 30.
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv");
+        let no_sound = [("ao", "pcm"), ("ao-pcm-file", "/no/such/folder/sound.wav")];
+        let (video, rx) = Video::open(&clip, false, 0.0, &no_sound, (64, 36), (false, false)).unwrap();
+        video.set_paused(true);
+        video.seek(10.0);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            match rx.try_recv() {
+                Ok(Msg::Ended) => break,
+                Ok(Msg::Failed) => panic!("failed"),
+                _ => std::thread::sleep(Duration::from_millis(5)),
+            }
+            assert!(Instant::now() < deadline, "never ended");
         }
     }
 

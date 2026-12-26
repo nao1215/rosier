@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A bookmark, a turn, or a book's view or margins set while rosier read the library again, as when you add a folder, stay on screen. They were saved, but didn't show until the next start.
+- A slideshow set to stop at the end stays on the last book when you had shuffled the folder before. It used to stop on another file.
+- After a favorite goes while its pane is away, going back in a shuffled list no longer lands on the wrong picture.
+- The length of a video and the page count of a book show once their drive is back. If rosier looked for them while the drive was out, the tiles stayed without them until the next start.
+- On a PC with no working sound output, jumping past the end of a video ends it. rosier used to say the file can't be opened.
 - An A-B mark moved right after a video opens no longer spoils the loop kept for it. rosier didn't know the length of the video yet.
 - With the library's thumbnails blurred, the folders and books in an empty pane are clear like the filmstrip. They used to be blurred.
 - The filmstrip set to a large size no longer looks soft when the library's tiles are small, or for tall photos when the library shows whole pictures.
