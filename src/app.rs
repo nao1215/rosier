@@ -2017,6 +2017,10 @@ impl Render for Rosier {
             Screen::Browse => self.render_browse(window, cx),
             Screen::Split => self.render_split(window, cx),
         };
+        // With the panes laid out. Picture in picture shows them over the library.
+        if self.screen == Screen::Split || self.pip.is_some() {
+            self.refresh_crisps(cx);
+        }
         let help = self.show_help.then(|| self.render_help(cx));
         let settings = self.render_settings(window, cx);
         let confirm = self.render_confirm_remove(cx);

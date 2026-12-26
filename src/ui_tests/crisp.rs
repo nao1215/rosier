@@ -95,3 +95,73 @@ fn a_picture_left_is_not_made_sharp(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.crisping.is_none().then_some(())).is_some());
     assert_eq!(h.read(|r| r.panes[0].crisps.len()), 0);
 }
+
+/// In a column the pages are as sharp as they are wide now, those so small that
+/// they were given room for their edges too.
+#[gpui::test]
+fn a_column_made_wider_is_made_sharp_again(cx: &mut TestAppContext) {
+    let dir = TempDir::new("crisp-column");
+    let src = dir.0.join("Pictures");
+    comic(&src.join("a.cbz"), (0..5).map(|k| png(200, 260, k * 20)));
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| {
+        r.set_layout(0, Some(vertical), cx);
+        r.toggle_sharp(true, cx);
+    });
+    let width = |r: &Rosier| {
+        let page = r.panes[0].strip.first()?;
+        let sharp = r.crisp(0, &page.image);
+        (sharp.id != page.image.id).then(|| i32::from(sharp.size(0).width))
+    };
+    let before = h.wait_for(width).expect("made sharp");
+    h.update(|r, cx| r.zoom_strip(0, 0.6, cx));
+    let after = h.wait_for(|r| width(r).filter(|&w| w != before)).expect("made anew");
+    assert!((f64::from(after) / f64::from(before) - 0.6).abs() < 0.03, "{before} to {after}");
+}
+
+/// A page turned to while it is being made sharp ahead is not made twice.
+#[gpui::test]
+fn a_page_turned_to_keeps_what_is_being_made(cx: &mut TestAppContext) {
+    let dir = TempDir::new("crisp-turned");
+    let src = dir.0.join("Pictures");
+    for k in 0..4u8 {
+        picture(&src.join(format!("{k}.png")), 640, 400, k * 30);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.toggle_sharp(false, cx));
+    assert!(h.wait_for(drawn).is_some());
+    let (open, gate) = async_channel::unbounded();
+    h.update(|r, _| r.test_gates.insert("crisp", gate));
+    h.keys("right");
+    // The one after it is being made, and held.
+    assert!(h.wait_for(|r| (r.crisping.is_some() && drawn(r).is_some()).then_some(())).is_some());
+    h.keys("right");
+    h.settle();
+    assert_eq!(h.read(drawn), None, "not done yet");
+    open.try_send(()).unwrap();
+    h.settle();
+    assert!(h.read(|r| drawn(r).is_some()), "used as soon as it is there");
+}
+
+/// Filling the pane, a long strip would be larger than GPUs take, and is left
+/// as it was.
+#[gpui::test]
+fn a_picture_too_large_for_the_gpu_is_left(cx: &mut TestAppContext) {
+    let dir = TempDir::new("crisp-long");
+    let src = dir.0.join("Pictures");
+    picture(&src.join("a.png"), 2000, 60, 3);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.set_fit(0, crate::pane::Fit::Cover, cx);
+        r.toggle_sharp(false, cx);
+    });
+    h.settle();
+    assert_eq!(h.read(|r| (drawn(r), r.panes[0].crisps.len())), (None, 0));
+}

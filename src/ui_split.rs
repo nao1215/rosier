@@ -467,8 +467,6 @@ impl Rosier {
             grid_rows.push(div().flex().flex_row().children(row));
         }
 
-        self.refresh_crisps(cx);
-
         // The bars act on the chosen pane, and show only when it shows
         // something (an empty pane has nothing for them to act on). They sit
         // in that pane, along its bottom: over another pane they would cover
@@ -1313,7 +1311,7 @@ impl Rosier {
             // out too: left whole, its sides vanished in one frame at the end.
             let covered =
                 ox <= at.0 + 1.0 && oy <= at.1 + 1.0 && ox + dw >= at.0 + at.2 - 1.0 && oy + dh >= at.1 + at.3 - 1.0;
-            layers.push(layer(Some(old), at, if covered { 1.0 } else { 1.0 - opacity }));
+            layers.push(layer(Some(self.crisp(ix, old)), at, if covered { 1.0 } else { 1.0 - opacity }));
         }
         layers.push(layer(Some(self.crisp(ix, frame)), (ox, oy, dw, dh), opacity));
         pane.frame_drawn.set(true);
