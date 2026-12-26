@@ -302,3 +302,44 @@ fn a_file_from_outside_leaves_the_panes_away_alone(cx: &mut TestAppContext) {
     h.keys("4");
     assert_eq!(on_panes(&mut h)[1..], was[1..]);
 }
+
+/// The pages another rosier set alone in a book show here once the library is
+/// read again, though pages were set here before that. They were left out, and
+/// the next Shift+B saved the book without them.
+#[gpui::test]
+fn pages_another_rosier_set_alone_come_in_with_a_read(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (db, book) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].path.join("trip/book.cbz")));
+    let alone =
+        |pages: &[usize]| crate::library::BookShift { pages: pages.iter().copied().collect(), ..Default::default() };
+    h.update(|r, cx| {
+        r.lib.shifts.set(&book, Some(alone(&[1])));
+        r.save(crate::app::Mark::Shift(book.clone(), alone(&[1])));
+        cx.notify();
+    });
+    h.settle();
+    crate::db::set_shift(&crate::db::open(&db).unwrap(), &book, &alone(&[1, 5])).unwrap();
+    h.update(|r, cx| r.folders_picked(Vec::new(), cx));
+    assert!(h.wait_for(|r| (r.lib.shifts.get(&book) == Some(&alone(&[1, 5]))).then_some(())).is_some());
+}
+
+/// Letting go of an A-B mark before the video's length is known, as when the
+/// next video came on during the drag, keeps the loop it has.
+#[gpui::test]
+fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let clips = h.read(|r| r.lib.sources[0].path.join("clips"));
+    std::fs::create_dir_all(&clips).unwrap();
+    let clip = clips.join("a.webm");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), &clip).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&clip)).unwrap();
+    let kept = h.update(|r, cx| {
+        r.lib.set_loop(i, Some((0.0, 0.7)));
+        r.play_in_pane(0, i, cx);
+        assert_eq!(r.panes[0].video_length(), 0.0, "the case this is about");
+        r.ab_dropped(0, cx);
+        r.lib.loop_of(i)
+    });
+    assert_eq!(kept, Some((0.0, 0.7)));
+}

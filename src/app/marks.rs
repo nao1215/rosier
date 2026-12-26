@@ -204,6 +204,10 @@ impl Rosier {
         else {
             return;
         };
+        // Nothing was dragged yet, and any loop looks like the whole of it.
+        if p.video_length() <= 0.0 {
+            return;
+        }
         let ab = p.ab_marks().filter(|&ab| !p.is_whole(ab));
         if let Some(id) = self.lib.set_loop(i, ab) {
             self.save(Mark::Loop(id, ab));
@@ -257,6 +261,10 @@ impl Rosier {
                             Mark::Recent(path, at) => db::set_recent(c, &path, at),
                             Mark::ForgetPrivate(dirs) => dirs.iter().try_for_each(|d| db::forget_private_source(c, d)),
                             Mark::ForgetPrompts => db::forget_prompts(c),
+                            Mark::Saved(tell) => {
+                                let _ = tell.try_send(());
+                                Ok(())
+                            }
                         }
                     })();
                     if let Err(e) = saved {
@@ -354,7 +362,7 @@ impl Rosier {
             | Mark::Layout(p, _)
             | Mark::Crop(p, _)
             | Mark::Recent(p, _) => held(p),
-            Mark::ForgetPrivate(_) | Mark::ForgetPrompts => true,
+            Mark::ForgetPrivate(_) | Mark::ForgetPrompts | Mark::Saved(_) => true,
         };
         if keep {
             let _ = self.marks.try_send(mark);
