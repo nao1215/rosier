@@ -1269,7 +1269,7 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
             &[],
             vec![crate::library::tests::entry(1, "/missing.webm", crate::media::Kind::Video, 1, 1)],
         ));
-        r.panes[0].items = vec![0];
+        r.panes[0].queue_for_test().items = vec![0];
         r.panes[0].time = (0.0, 60.0);
         r.hover_seek(0, Some(0.5), cx);
     });

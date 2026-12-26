@@ -7,7 +7,7 @@
 use super::*;
 use crate::library::PaneSource;
 use crate::media::Kind;
-use crate::pane::Rng;
+use crate::queue::Rng;
 
 const KEYS: [&str; 67] = [
     "delete",

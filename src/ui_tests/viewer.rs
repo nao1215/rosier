@@ -1133,7 +1133,7 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
     // starting over.
     h.update(|r, cx| {
         let p = &mut r.panes[0];
-        p.items.truncate(1);
+        p.queue_for_test().items.truncate(1);
         p.jump(0);
         p.stop_at_end = true;
         p.paused = false;

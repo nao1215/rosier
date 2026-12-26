@@ -540,12 +540,7 @@ impl Rosier {
         let lib = &self.lib;
         let pane = &mut self.panes[ix];
         let keep = |k: usize| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
-        let before = pane.pos;
-        let kept_before = pane.items[..before.min(pane.items.len())].iter().filter(|&&k| keep(k)).count();
-        pane.items.retain(|&k| keep(k));
-        if let Some(list) = pane.unshuffled.as_mut() {
-            list.retain(|&k| keep(k));
-        }
+        let kept_before = pane.retain_items(keep);
         // The library catches up in the background.
         self.rescan(cx);
         if self.panes[ix].items.is_empty() {
@@ -1045,7 +1040,8 @@ impl Rosier {
         );
         if !by_hand && wrapped && p.stop_at_end && !p.shuffle && !p.repeat_one {
             let p = &mut self.panes[ix];
-            (p.pos, p.page, p.scroll) = (before, before_page, before_scroll);
+            p.go_to(before);
+            (p.page, p.scroll) = (before_page, before_scroll);
             p.paused = true;
             self.load_current(ix, cx);
             // Loaded again at its end, paused, a video draws no new frame:
@@ -1238,8 +1234,8 @@ impl Rosier {
                     self.step_book(ix, delta);
                     self.panes[ix].page = if fwd { 0 } else { usize::MAX };
                 }
-                (false, true) => p.pos = 0,
-                (false, false) => p.pos = n - 1,
+                (false, true) => p.go_to(0),
+                (false, false) => p.go_to(n - 1),
             }
             self.load_current(ix, cx);
             return;
@@ -1264,7 +1260,7 @@ impl Rosier {
             let p = &mut self.panes[ix];
             match to {
                 Some(s) if in_book => p.page = s,
-                Some(s) => p.pos = s,
+                Some(s) => p.go_to(s),
                 // Past either end of a book: the next or previous item,
                 // entered from its first or last page.
                 None if in_book => {
@@ -1272,7 +1268,7 @@ impl Rosier {
                     self.panes[ix].page = if delta < 0 { usize::MAX } else { 0 };
                 }
                 // Past either end of a folder: around to the other end.
-                None => p.pos = if delta > 0 { 0 } else { last },
+                None => p.go_to(if delta > 0 { 0 } else { last }),
             }
         } else {
             p.step(delta, &mut self.rng);
@@ -1318,7 +1314,7 @@ impl Rosier {
             if p.book.is_some() {
                 p.page = to;
             } else {
-                p.pos = to;
+                p.go_to(to);
                 p.page = 0;
             }
             self.load_current(ix, cx);

@@ -38,7 +38,8 @@ pub(crate) use folder_colors::FolderMenu;
 
 use crate::library::{KindFilter, Library, Orientation, Scope, SortBy, Subfolders};
 use crate::media::Kind;
-use crate::pane::{Pane, PaneSource, Rng};
+use crate::pane::{Pane, PaneSource};
+use crate::queue::Rng;
 use crate::render_images::{swap_image, to_render_image};
 use crate::session::Session;
 use crate::thumbcache::{self, ThumbCache};
@@ -1419,9 +1420,9 @@ impl Rosier {
         };
         let found = current.as_ref().and_then(|p| items.iter().position(|&k| self.lib.entries[k].path == *p));
         if let Some(at) = next.filter(|_| found.is_none()).and_then(|n| items.iter().position(|&k| k == n)) {
-            self.panes[ix].pos = at;
+            self.panes[ix].go_to(at);
         }
-        self.panes[ix].replace_items(items, found, current.is_some())
+        self.panes[ix].replace_items(items, None, found, current.is_some())
     }
 
     /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the
@@ -1488,8 +1489,7 @@ impl Rosier {
             pane.folder_layout = remembered;
         }
         pane.source = Some(source);
-        pane.items = items;
-        pane.unshuffled = None;
+        pane.open_list(items, pos);
         pane.listed = from_grid;
         pane.jump(pos);
         // One opened from outside at a start that is locked waits.

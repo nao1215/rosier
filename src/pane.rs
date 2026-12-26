@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::RenderImage;
 
+use crate::queue::{Queue, Rng};
 use crate::video::Video;
 
 /// Why a pane cannot show its file. The reason is a message key, translated
@@ -82,10 +83,9 @@ pub struct Pane {
     #[cfg(feature = "devtools")]
     pub trace: crate::optrace::PaneTrace,
     pub source: Option<PaneSource>,
-    /// Entry indices to play, in order.
-    pub items: Vec<usize>,
-    /// Position in `items` of what is shown now.
-    pub pos: usize,
+    /// What it goes through and where it is, for the methods here to change.
+    /// Others read it through the pane (`items`, `pos` and so on).
+    queue: Queue,
     /// Whether `items` is the library's list it was opened from (across
     /// folders), kept as it was rather than rebuilt from `source`.
     pub listed: bool,
@@ -95,13 +95,6 @@ pub struct Pane {
     /// `PanePreferences`.
     pub repeat_one: bool,
     pub stop_at_end: bool,
-    /// The list's own order, to go back to, while a shuffled folder is read as
-    /// pages (two side by side, or in vertical scroll).
-    ///
-    /// Its `items` are then in a random order made once, the picture on screen
-    /// first, and steps go through them in that order, so the pages still pair
-    /// and follow each other.
-    pub unshuffled: Option<Vec<usize>>,
     /// Zoom and pan carry over to the next picture (Z), to compare the
     /// same spot across a series.
     pub lock_view: bool,
@@ -169,14 +162,6 @@ pub struct Pane {
     pub full: (u32, u32),
     /// Pictures decoded ahead (and the last one shown), oldest first.
     pub ready: Vec<Ready>,
-    /// With shuffle on, the position the next step forward goes to, picked
-    /// early so that picture can be decoded ahead.
-    upcoming: Option<usize>,
-    /// With shuffle on, the positions shown before, the latest last. Left goes
-    /// back through them. Kept in memory only.
-    shuffle_back: Vec<usize>,
-    /// Where Right goes again after going back with Left, the nearest last.
-    shuffle_ahead: Vec<usize>,
     /// The last step went back, so the next one likely does too.
     pub went_back: bool,
     /// Audio and subtitle tracks of the playing video.
@@ -404,6 +389,15 @@ pub struct SentToEnd {
     private: bool,
 }
 
+/// To read what the pane goes through.
+impl std::ops::Deref for Pane {
+    type Target = Queue;
+
+    fn deref(&self) -> &Queue {
+        &self.queue
+    }
+}
+
 impl Pane {
     pub fn invalidate(&mut self) {
         self.generation = next_generation();
@@ -473,13 +467,11 @@ impl Pane {
             trace: crate::optrace::PaneTrace::default(),
             source: None,
             listed: false,
-            items: Vec::new(),
-            pos: 0,
+            queue: Queue::default(),
             slideshow: false,
             shuffle: preferences.shuffle,
             repeat_one: preferences.repeat_one,
             stop_at_end: preferences.stop_at_end,
-            unshuffled: None,
             lock_view: preferences.lock_view,
             fit: preferences.fit,
             muted: preferences.muted,
@@ -512,9 +504,6 @@ impl Pane {
             shown: None,
             full: (0, 0),
             ready: Vec::new(),
-            upcoming: None,
-            shuffle_back: Vec::new(),
-            shuffle_ahead: Vec::new(),
             went_back: false,
             tracks: Vec::new(),
             chapters: Vec::new(),
@@ -718,18 +707,52 @@ impl Pane {
         (self.page, self.scroll, self.resumed, self.end_seen) = (0, 0.0, false, false);
     }
 
-    /// Puts `items`, a list made anew, in the order they were in before
-    /// (`order`), those new to it last.
+    /// To set up a list no user's steps lead to.
+    #[cfg(test)]
+    pub fn queue_for_test(&mut self) -> &mut Queue {
+        &mut self.queue
+    }
+
+    /// See `Queue::keep_order`.
     pub fn keep_order(&mut self, order: &[usize]) {
-        use std::collections::HashSet;
-        let list = std::mem::take(&mut self.items);
-        let on = list.get(self.pos).copied();
-        let there: HashSet<usize> = list.iter().copied().collect();
-        self.items = order.iter().copied().filter(|k| there.contains(k)).collect();
-        let kept: HashSet<usize> = self.items.iter().copied().collect();
-        self.items.extend(list.iter().copied().filter(|k| !kept.contains(k)));
-        self.pos = on.and_then(|c| self.items.iter().position(|&k| k == c)).unwrap_or(0);
-        self.unshuffled = Some(list);
+        self.queue.keep_order(order);
+    }
+
+    /// See `Queue::list_again`.
+    pub fn list_again(&mut self, items: Vec<usize>) {
+        self.queue.list_again(items);
+    }
+
+    /// See `Queue::set_unshuffled`.
+    pub fn set_unshuffled(&mut self, order: Vec<usize>) {
+        self.queue.set_unshuffled(order);
+    }
+
+    /// See `Queue::retain`.
+    pub fn retain_items(&mut self, keep: impl Fn(usize) -> bool) -> usize {
+        self.queue.retain(keep)
+    }
+
+    /// See `Queue::add`.
+    pub fn add_item(&mut self, item: usize) {
+        self.queue.add(item);
+    }
+
+    /// See `Queue::follow`.
+    pub fn follow_items(&mut self, moved: impl Fn(usize) -> Option<usize>) {
+        self.queue.follow(moved);
+    }
+
+    /// Takes another list, at `pos`. What the pane shows stays until it is
+    /// loaded.
+    pub fn open_list(&mut self, items: Vec<usize>, pos: usize) {
+        self.queue.open(items, pos);
+    }
+
+    /// Goes to `pos`, a place in the list that follows from the one before (a
+    /// spread, a row of a column, an end of the folder).
+    pub fn go_to(&mut self, pos: usize) {
+        self.queue.pos = pos;
     }
 
     /// Begins loading the selected item without changing the queue or book page.
@@ -800,7 +823,7 @@ impl Pane {
         if self.book.is_some() {
             self.page = top;
         } else {
-            self.pos = top;
+            self.go_to(top);
         }
         self.scroll = offset;
     }
@@ -817,10 +840,6 @@ impl Pane {
         let end = self.sent_to_end.as_ref()?;
         let here = end.generation == self.generation && end.place == (self.pos, self.page, self.scroll);
         here.then_some(end.private)
-    }
-
-    pub fn current(&self) -> Option<usize> {
-        self.items.get(self.pos).copied()
     }
 
     /// Whether the play button shows "pause": a video, an animated picture or a
@@ -920,110 +939,34 @@ impl Pane {
     /// Whether a step picks the next item at random. It does when shuffle is on
     /// and the items are not already in a random order (see `unshuffled`).
     pub fn steps_at_random(&self) -> bool {
-        self.shuffle && self.unshuffled.is_none()
+        self.queue.at_random(self.shuffle)
     }
 
-    /// Puts the items in a random order made once, the item on screen first
-    /// (`random`), or back in the list's order. The item on screen stays.
+    /// See `Queue::arrange`.
     pub fn arrange(&mut self, random: bool, rng: &mut Rng) {
-        let current = self.current();
-        match (random, self.unshuffled.is_some()) {
-            (true, false) => {
-                let list = self.items.clone();
-                if let Some(at) = current.and_then(|c| self.items.iter().position(|&k| k == c)) {
-                    self.items.swap(0, at);
-                }
-                // Fisher-Yates over all but the first.
-                for k in (2..self.items.len()).rev() {
-                    let j = 1 + rng.below(k);
-                    self.items.swap(k, j);
-                }
-                self.unshuffled = Some(list);
-            }
-            (false, true) => self.items = self.unshuffled.take().unwrap_or_default(),
-            _ => return,
-        }
-        if let Some(at) = current.and_then(|c| self.items.iter().position(|&k| k == c)) {
-            self.pos = at;
-        }
-        self.forget_shuffle_history();
-        self.upcoming = None;
+        self.queue.arrange(random, rng);
     }
 
-    /// Moves `delta` items along, wrapping at either end.
-    ///
-    /// With shuffle on, a step forward jumps to any other item, and a step back
-    /// goes back through what was shown, in the order it was shown. Past the
-    /// first of those it goes to another item picked at random.
+    /// See `Queue::step`.
     pub fn step(&mut self, delta: isize, rng: &mut Rng) {
-        let n = self.items.len();
-        if n == 0 {
-            return;
-        }
-        if !self.steps_at_random() || n == 1 {
-            self.forget_shuffle_history();
-            self.pos = (self.pos as isize + delta).rem_euclid(n as isize) as usize;
-        } else if delta > 0 {
-            let to = self.peek_next(rng).unwrap_or(0);
-            if self.shuffle_ahead.last() == Some(&to) {
-                self.shuffle_ahead.pop();
-            } else {
-                self.shuffle_ahead.clear();
-            }
-            self.remember_shown();
-            self.pos = to;
-        } else if delta < 0 {
-            let pos = self.pos;
-            let back = loop {
-                match self.shuffle_back.pop() {
-                    Some(b) if b < n && b != pos => break b,
-                    Some(_) => {}
-                    None => break (pos + 1 + rng.below(n - 1)) % n,
-                }
-            };
-            // Kept as the history back is (see `remember_shown`).
-            if self.shuffle_ahead.len() >= 1000 {
-                self.shuffle_ahead.remove(0);
-            }
-            self.shuffle_ahead.push(pos);
-            self.pos = back;
-        }
-        self.upcoming = None;
-    }
-
-    /// Notes the item on screen in the shuffle's history, keeping the last
-    /// thousand.
-    fn remember_shown(&mut self) {
-        const KEEP: usize = 1000;
-        if self.shuffle_back.len() >= KEEP {
-            self.shuffle_back.drain(..self.shuffle_back.len() + 1 - KEEP);
-        }
-        self.shuffle_back.push(self.pos);
+        self.queue.step(delta, self.shuffle, rng);
     }
 
     /// Forgets where shuffle went, as the list it went through changed.
     pub fn forget_shuffle_history(&mut self) {
-        self.shuffle_back.clear();
-        self.shuffle_ahead.clear();
+        self.queue.forget_history();
     }
 
     /// Shows item `pos` (a book from its first page), as a jump by the user.
     /// There is no fade, and shuffle picks the next step anew.
     pub fn jump(&mut self, pos: usize) {
-        self.pos = pos;
+        self.queue.jump(pos);
         self.page = 0;
         self.resumed = false;
-        self.upcoming = None;
-        self.forget_shuffle_history();
         self.went_back = false;
         self.auto_step = false;
         self.auto_step_next = false;
         self.glide_stopped = false;
-    }
-
-    /// Forgets the shuffle's next step, as the list changed under it.
-    pub fn upcoming_reset(&mut self) {
-        self.upcoming = None;
     }
 
     /// The position the next step will most likely go to, which is on in the
@@ -1032,12 +975,7 @@ impl Pane {
         if !self.went_back {
             return self.peek_next(rng);
         }
-        let (n, pos) = (self.items.len(), self.pos);
-        if self.steps_at_random() {
-            // Past the first shown, the step picks at random: none to decode.
-            return self.shuffle_back.iter().rev().copied().find(|&b| b < n && b != pos);
-        }
-        (n > 0).then(|| (pos + n - 1) % n)
+        self.queue.previous(self.shuffle)
     }
 
     /// Whether the video, `pos` seconds into its `dur`, is watched to its end
@@ -1052,27 +990,7 @@ impl Pane {
 
     /// The position one step forward will go to.
     pub fn peek_next(&mut self, rng: &mut Rng) -> Option<usize> {
-        let n = self.items.len();
-        if n == 0 {
-            return None;
-        }
-        if !self.steps_at_random() || n == 1 {
-            return Some((self.pos + 1) % n);
-        }
-        // Back through the history, then forward again: where it was.
-        let pos = self.pos;
-        if let Some(&a) = self.shuffle_ahead.last()
-            && a < n
-            && a != pos
-        {
-            return Some(a);
-        }
-        // Anything but the current item; picked anew when the list or the
-        // position changed under the one picked before.
-        if self.upcoming.is_some_and(|u| u >= n || u == pos) {
-            self.upcoming = None;
-        }
-        Some(*self.upcoming.get_or_insert_with(|| (pos + 1 + rng.below(n - 1)) % n))
+        self.queue.next(self.shuffle, rng)
     }
 
     /// Takes the ready picture of `entry` if it was decoded at `long` or
@@ -1262,22 +1180,24 @@ impl Pane {
 
     /// Takes `items` (entry indices) as the queue, after the library or the
     /// favorites changed. `found` is where the item shown is in it, if still
-    /// there.
+    /// there, and `unshuffled` the order from before a shuffle that goes with it.
     ///
     /// An open book follows its entry, or closes when it went. Returns whether
     /// the item shown went (`had_current`) and the pane moved on to another.
-    pub fn replace_items(&mut self, items: Vec<usize>, found: Option<usize>, had_current: bool) -> bool {
+    pub fn replace_items(
+        &mut self,
+        items: Vec<usize>,
+        unshuffled: Option<Vec<usize>>,
+        found: Option<usize>,
+        had_current: bool,
+    ) -> bool {
         let pos = found.unwrap_or(self.pos).min(items.len().saturating_sub(1));
-        if self.items != items {
-            self.forget_shuffle_history();
-        }
-        self.items = items;
-        self.unshuffled = None;
+        self.queue.replace(items, unshuffled);
         // A page may have been copied in whole since.
         self.strip_failed.clear();
         if let Some(book) = self.book.as_mut() {
             match found {
-                Some(_) => book.0 = self.items[pos],
+                Some(_) => book.0 = self.queue.items[pos],
                 None => {
                     self.book = None;
                     self.wide = Arc::default();
@@ -1285,8 +1205,8 @@ impl Pane {
             }
         }
         if found.is_some() {
-            self.pos = pos;
-            self.upcoming_reset();
+            self.queue.pos = pos;
+            self.queue.upcoming = None;
             false
         } else {
             self.jump(pos);
@@ -1668,31 +1588,6 @@ pub fn full_res_long(full: (u32, u32)) -> u32 {
 /// larger, and memory would balloon).
 pub const WHOLE_MAX: u32 = 8192;
 
-/// Tiny xorshift so shuffle needs no extra dependency.
-pub struct Rng(u64);
-
-impl Rng {
-    /// Gives the same numbers each time for the same `seed`.
-    #[cfg(test)]
-    pub fn of(seed: u64) -> Self {
-        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
-    }
-
-    pub fn seeded() -> Self {
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
-        Rng(t | 1)
-    }
-
-    pub fn below(&mut self, n: usize) -> usize {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.0 = x;
-        (x % n.max(1) as u64) as usize
-    }
-}
-
 /// Where `x` falls along a bar starting at `left` and `width` wide, from 0 at
 /// its left end to 1 at its right. Outside it, the nearer end.
 pub fn fraction_at(x: f32, left: f32, width: f32) -> f32 {
@@ -1891,9 +1786,9 @@ mod tests {
             p.has_motion = true;
             p.preview_busy = true;
             p.paused = true;
-            p.pos = 1;
+            p.queue.pos = 1;
             p.page = 7;
-            p.upcoming = Some(2);
+            p.queue.upcoming = Some(2);
             p.auto_step = true;
             p.auto_step_next = true;
             p.glide_stopped = true;
@@ -1987,7 +1882,7 @@ mod tests {
         p.glass_src = Some(shown.strip);
         (p.decoded_long, p.frame_long) = (1000, 1000);
         assert!(p.request_sharper(2000));
-        p.pos = 1;
+        p.queue.pos = 1;
         p.begin_item(false);
         assert!(p.take_ready(0, 2000).is_none(), "it was never decoded that large");
         assert_eq!(p.take_ready(0, 1000).map(|r| r.long), Some(1000));
@@ -2083,7 +1978,7 @@ mod tests {
 
     fn pane(n: usize) -> Pane {
         let mut p = Pane::empty();
-        p.items = (0..n).collect();
+        p.queue.items = (0..n).collect();
         p
     }
 
@@ -2124,22 +2019,22 @@ mod tests {
 
     #[test]
     fn a_shuffle_step_picked_before_the_list_changed_is_picked_anew() {
-        let mut rng = Rng(1);
+        let mut rng = Rng::of(1);
         let mut p = pane(50);
         p.shuffle = true;
         // Picked ahead in a long list, then the pane is given a short one.
         let mut u = p.peek_next(&mut rng).unwrap();
         while u < 5 {
-            p.upcoming = None;
+            p.queue.upcoming = None;
             u = p.peek_next(&mut rng).unwrap();
         }
-        p.items = (0..5).collect();
-        p.pos = 0;
+        p.queue.items = (0..5).collect();
+        p.queue.pos = 0;
         p.step(1, &mut rng);
         assert!(p.pos < 5, "{}", p.pos);
         // Jumped onto the step picked ahead: the next step goes elsewhere.
         let u = p.peek_next(&mut rng).unwrap();
-        p.pos = u;
+        p.queue.pos = u;
         p.step(1, &mut rng);
         assert_ne!(p.pos, u);
     }
@@ -2173,9 +2068,9 @@ mod tests {
     /// picture on screen first, and gives the list back as it was.
     #[test]
     fn a_random_order_starts_at_the_picture_shown_and_goes_back() {
-        let mut rng = Rng(7);
+        let mut rng = Rng::of(7);
         let list: Vec<usize> = (10..40).collect();
-        let mut p = Pane { items: list.clone(), pos: 12, ..Pane::empty() };
+        let mut p = Pane { queue: Queue { items: list.clone(), pos: 12, ..Queue::default() }, ..Pane::empty() };
         let shown = p.current();
         p.arrange(false, &mut rng);
         assert_eq!((p.items.clone(), p.pos), (list.clone(), 12), "in order already");
@@ -2191,7 +2086,7 @@ mod tests {
         p.arrange(true, &mut rng);
         assert_eq!(p.items, order);
         // Back from further on, still on the picture shown.
-        p.pos = 5;
+        p.queue.pos = 5;
         let shown = p.current();
         p.arrange(false, &mut rng);
         assert_eq!((p.current(), p.items.clone(), p.unshuffled.clone()), (shown, list, None));
@@ -2211,7 +2106,7 @@ mod tests {
 
     #[test]
     fn steps_wrap_around_and_shuffle_never_repeats() {
-        let mut rng = Rng(7);
+        let mut rng = Rng::of(7);
         let mut p = pane(3);
         p.step(-1, &mut rng);
         assert_eq!(p.pos, 2);
@@ -2234,7 +2129,7 @@ mod tests {
 
     #[test]
     fn holding_back_in_shuffle_keeps_a_bounded_history() {
-        let mut rng = Rng(5);
+        let mut rng = Rng::of(5);
         let mut p = pane(2);
         p.shuffle = true;
         for _ in 0..5000 {
@@ -2245,7 +2140,7 @@ mod tests {
 
     #[test]
     fn shuffle_goes_back_through_what_was_shown() {
-        let mut rng = Rng(11);
+        let mut rng = Rng::of(11);
         let mut p = pane(20);
         p.shuffle = true;
         let mut seen = vec![p.pos];
@@ -2399,7 +2294,7 @@ mod tests {
 
     #[test]
     fn shuffle_decides_the_next_item_early() {
-        let mut rng = Rng(11);
+        let mut rng = Rng::of(11);
         let mut p = pane(10);
         assert_eq!(p.peek_next(&mut rng), Some(1), "in order without shuffle");
         assert_eq!(p.peek(&mut rng), Some(1));
@@ -2711,7 +2606,7 @@ mod tests {
 
     #[test]
     fn shuffle_remembers_the_last_thousand() {
-        let mut rng = Rng(3);
+        let mut rng = Rng::of(3);
         let mut p = pane(50);
         p.shuffle = true;
         let mut seen = Vec::new();
@@ -2724,17 +2619,17 @@ mod tests {
 
     #[test]
     fn shuffle_going_back_passes_over_what_is_gone_or_on_screen() {
-        let mut rng = Rng(3);
+        let mut rng = Rng::of(3);
         let mut p = pane(5);
         p.shuffle = true;
-        p.pos = 2;
-        p.shuffle_back = vec![4, 5, 9, 2];
+        p.queue.pos = 2;
+        p.queue.shuffle_back = vec![4, 5, 9, 2];
         p.step(-1, &mut rng);
         assert_eq!(p.pos, 4);
         // With nothing to go back to, any other item, and never the same.
         for _ in 0..200 {
             let before = p.pos;
-            p.shuffle_back.clear();
+            p.queue.shuffle_back.clear();
             p.step(-1, &mut rng);
             assert!(p.pos < 5 && p.pos != before);
         }
@@ -2744,9 +2639,9 @@ mod tests {
     fn the_next_step_is_picked_anew_after_a_reset() {
         let mut p = pane(5);
         p.shuffle = true;
-        p.upcoming = Some(3);
-        assert_eq!(p.peek_next(&mut Rng(1)), Some(3));
-        p.upcoming_reset();
+        p.queue.upcoming = Some(3);
+        assert_eq!(p.peek_next(&mut Rng::of(1)), Some(3));
+        p.queue.forget_shuffle();
         assert_eq!(p.upcoming, None);
     }
 

@@ -63,6 +63,7 @@ mod pointer;
 mod prefs;
 mod privacy;
 mod query;
+mod queue;
 mod rarset;
 mod recent;
 mod render_images;

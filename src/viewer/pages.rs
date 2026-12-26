@@ -267,7 +267,7 @@ impl Rosier {
         match step {
             Some((pos, round)) => {
                 p.forget_shuffle_history();
-                p.pos = pos;
+                p.go_to(pos);
                 p.went_round = Some(round);
             }
             None => p.step(delta.signum(), &mut self.rng),
@@ -659,7 +659,7 @@ impl Rosier {
             if let Some(l) = p.layout {
                 let pos = p.pos;
                 let start = l.view_start_in(pos, &self.alone(ix));
-                self.panes[ix].pos = start;
+                self.panes[ix].go_to(start);
             }
         }
         true
