@@ -678,6 +678,8 @@ pub struct BookShift {
     pub mtime: u64,
     pub mtime_ns: u32,
     pub pages: std::collections::BTreeSet<usize>,
+    /// Pages the book has alone that the user paired.
+    pub paired: std::collections::BTreeSet<usize>,
 }
 
 /// The pages each book has set alone, with the size and modification time
@@ -691,20 +693,22 @@ pub fn shifts(conn: &Connection) -> Result<HashMap<PathBuf, BookShift>> {
             mtime: r.get::<_, i64>(2)? as u64,
             mtime_ns: r.get::<_, i64>(3)? as u32,
             pages: pages.split(',').filter_map(|p| p.parse().ok()).collect(),
+            paired: pages.split(',').filter_map(|p| p.strip_prefix('p')?.parse().ok()).collect(),
         };
         Ok((blob_path(r.get(0)?), shift))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Remembers the pages of the book at `path` set alone. An empty set forgets
-/// them.
+/// Remembers the pages of the book at `path` set alone or paired. With none it
+/// forgets them. A paired one has a "p" before it, which older versions skip.
 pub fn set_shift(conn: &Connection, path: &Path, shift: &BookShift) -> Result<()> {
-    if shift.pages.is_empty() {
+    if shift.pages.is_empty() && shift.paired.is_empty() {
         conn.execute("DELETE FROM book_shift WHERE path = ?1", [path_blob(path)])?;
         return Ok(());
     }
-    let pages = shift.pages.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
+    let paired = shift.paired.iter().map(|p| format!("p{p}"));
+    let pages = shift.pages.iter().map(usize::to_string).chain(paired).collect::<Vec<_>>().join(",");
     conn.execute(
         "INSERT INTO book_shift (path, size, mtime, mtime_ns, pages) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime,
@@ -1277,6 +1281,23 @@ mod tests {
         forget_private_sources(&c).unwrap();
         assert_eq!(layouts(&c).unwrap().into_keys().collect::<Vec<_>>(), vec![beside.clone()]);
         assert_eq!(crops(&c).unwrap().into_keys().collect::<Vec<_>>(), vec![beside]);
+    }
+
+    /// Pages set alone and pages paired come back as they were, and with none left
+    /// the row goes.
+    #[test]
+    fn pages_set_alone_and_paired_are_kept() {
+        let (_d, c) = tmpdb();
+        let book = Path::new("/books/a.cbz");
+        let mut shift = BookShift { size: 7, mtime: 8, mtime_ns: 9, pages: [1, 12].into(), paired: [3].into() };
+        set_shift(&c, book, &shift).unwrap();
+        assert_eq!(shifts(&c).unwrap()[book], shift);
+        shift.pages.clear();
+        set_shift(&c, book, &shift).unwrap();
+        assert_eq!(shifts(&c).unwrap()[book], shift);
+        shift.paired.clear();
+        set_shift(&c, book, &shift).unwrap();
+        assert!(shifts(&c).unwrap().is_empty());
     }
 
     /// Taken out of the library by hand, a private folder leaves nothing either.

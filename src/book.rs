@@ -236,14 +236,58 @@ pub struct Says {
     pub cover: Option<bool>,
     /// The other pages, from 0, that stand alone in a spread.
     pub alone: std::sync::Arc<std::collections::BTreeSet<usize>>,
+    /// The places of its spreads, where it says which side each page is on, with
+    /// the page there. `settle` makes `cover` and `alone` of them.
+    places: std::sync::Arc<Vec<(Option<usize>, Option<Side>)>>,
+}
+
+impl Says {
+    /// Works out which pages stand alone, as their sides say and as those that
+    /// are `wide` do.
+    ///
+    /// Two places pair where the first may be on the side a spread starts with
+    /// and the next on the other.
+    pub fn settle(&mut self, wide: &[bool]) {
+        if self.places.is_empty() {
+            return;
+        }
+        let rtl = self.rtl.unwrap_or(false);
+        let (first, second) = if rtl { (Side::Right, Side::Left) } else { (Side::Left, Side::Right) };
+        let side = |k: usize| {
+            let &(page, side) = self.places.get(k)?;
+            let wide = page.is_some_and(|p| wide.get(p).copied().unwrap_or(false));
+            Some(if wide { Some(Side::Center) } else { side })
+        };
+        let mut alone = std::collections::BTreeSet::new();
+        let mut k = 0;
+        while k < self.places.len() {
+            let starts = side(k).flatten().is_none_or(|s| s == first);
+            let ends = side(k + 1).is_some_and(|next| next.is_none_or(|s| s == second));
+            // A first page that says nothing, and none after it, is the cover.
+            let cover = k == 0 && side(0).flatten().is_none() && side(1).flatten().is_none();
+            if starts && ends && !cover {
+                // Beside a page with no picture, the other is alone.
+                if let (Some(page), None) | (None, Some(page)) = (self.places[k].0, self.places[k + 1].0) {
+                    alone.insert(page);
+                }
+                k += 2;
+            } else {
+                alone.extend(self.places[k].0);
+                k += 1;
+            }
+        }
+        self.cover = Some(alone.remove(&0));
+        self.alone = std::sync::Arc::new(alone);
+    }
 }
 
 /// What the book at `path` says of its layout, in its ComicInfo.xml (`comic`),
 /// its EPUB package or its PDF catalog.
 pub(crate) fn says(path: &Path, comic: Option<&crate::comic_info::ComicInfo>) -> Says {
     if let Some(comic) = comic {
-        let alone = std::sync::Arc::new(comic.alone.iter().copied().collect());
-        return Says { rtl: comic.rtl, cover: None, alone };
+        let mut alone: std::collections::BTreeSet<usize> = comic.alone.iter().copied().collect();
+        let cover = alone.remove(&0).then_some(true);
+        return Says { rtl: comic.rtl, cover, alone: std::sync::Arc::new(alone), ..Default::default() };
     }
     crate::decoder::guard(path, || {
         let shared = open(path, None)?;
@@ -254,7 +298,7 @@ pub(crate) fn says(path: &Path, comic: Option<&crate::comic_info::ComicInfo>) ->
         let names = a.names();
         // Read again from the start for each file, as a solid 7z, no EPUB is.
         let epub = names.iter().any(|n| n == CONTAINER) && !a.starts_over();
-        Ok(epub.then(|| epub_spine(&mut a, &names)).flatten().map_or_default(|spine| spine.says()))
+        Ok(epub.then(|| epub_spine(&mut a, &names)).flatten().map_or_default(Spine::says))
     })
     .unwrap_or_default()
 }
@@ -634,44 +678,24 @@ enum Side {
     Center,
 }
 
-/// An EPUB's pictures in spine order, with the side of the spread each says it
-/// is on, and the direction the spine goes.
+/// An EPUB's pictures in spine order, with the places of its spreads and the
+/// direction it goes. A document without a picture has a place if it says its
+/// side.
 struct Spine {
     pages: Vec<String>,
-    sides: Vec<Option<Side>>,
+    places: Vec<(Option<usize>, Option<Side>)>,
     rtl: Option<bool>,
 }
 
 impl Spine {
-    /// The pages that stand alone, as their sides say.
-    ///
-    /// Two pages pair where the first may be on the side a spread starts with and
-    /// the next on the other. Where no page says a side, nothing is said.
-    fn says(&self) -> Says {
-        let mut says = Says { rtl: self.rtl, ..Default::default() };
-        if self.sides.iter().all(Option::is_none) {
-            return says;
+    fn says(self) -> Says {
+        if self.places.iter().all(|(_, side)| side.is_none()) {
+            return Says { rtl: self.rtl, ..Default::default() };
         }
         // With no direction said, an EPUB goes left to right.
-        let rtl = self.rtl.unwrap_or(false);
-        says.rtl = Some(rtl);
-        let (first, second) = if rtl { (Side::Right, Side::Left) } else { (Side::Left, Side::Right) };
-        let mut alone = std::collections::BTreeSet::new();
-        let mut k = 0;
-        while k < self.sides.len() {
-            let starts = self.sides[k].is_none_or(|s| s == first);
-            let ends = self.sides.get(k + 1).is_some_and(|next| next.is_none_or(|s| s == second));
-            // Two that say nothing are left as the reader pairs them, but a cover.
-            let cover = k == 0 && self.sides[..self.sides.len().min(2)].iter().all(Option::is_none);
-            if starts && ends && !cover {
-                k += 2;
-            } else {
-                alone.insert(k);
-                k += 1;
-            }
-        }
-        says.cover = Some(alone.remove(&0));
-        says.alone = std::sync::Arc::new(alone);
+        let rtl = Some(self.rtl.unwrap_or(false));
+        let mut says = Says { rtl, places: std::sync::Arc::new(self.places), ..Default::default() };
+        says.settle(&[]);
         says
     }
 }
@@ -705,13 +729,13 @@ fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
             _ => None,
         })
     };
-    let (mut out, mut sides) = (Vec::new(), Vec::new());
+    let (mut out, mut places) = (Vec::new(), Vec::new());
     for itemref in tags(&opf, "itemref") {
         let Some(idref) = attr(itemref, "idref") else { continue };
         let Some((_, href)) = manifest.iter().find(|(id, _)| *id == idref) else { continue };
         if is_page(href) {
+            places.push((Some(out.len()), side(itemref)));
             out.push(href.clone());
-            sides.push(side(itemref));
             continue;
         }
         let Some(doc) = read_text(z, href) else { continue };
@@ -720,15 +744,17 @@ fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
         let src = tags(&doc, "img")
             .find_map(|t| attr(t, "src"))
             .or_else(|| tags(&doc, "image").find_map(|t| attr(t, "xlink:href").or_else(|| attr(t, "href"))));
-        if let Some(src) = src {
-            let p = join(dir, &src);
-            if names.contains(&p) && !out.contains(&p) {
+        let side = side(itemref);
+        match src.map(|src| join(dir, &src)).filter(|p| names.contains(p) && !out.contains(p)) {
+            Some(p) => {
+                places.push((Some(out.len()), side));
                 out.push(p);
-                sides.push(side(itemref));
             }
+            None if side.is_some() => places.push((None, side)),
+            None => {}
         }
     }
-    Some(Spine { pages: out, sides, rtl })
+    Some(Spine { pages: out, places, rtl })
 }
 
 /// A URL path with its percent-escapes ("%20", "caf%C3%A9") decoded. A "%"
@@ -1445,20 +1471,27 @@ pub(crate) mod tests {
     /// pages say. `sides` has one letter for each, "-" for none.
     #[test]
     fn an_epub_says_which_pages_stand_alone() {
-        let says = |rtl: Option<bool>, sides: &str| {
-            let sides: Vec<Option<Side>> = sides
-                .chars()
-                .map(|c| match c {
+        // A capital letter is a place with no picture.
+        let settled = |rtl: Option<bool>, sides: &str, wide: &[usize]| {
+            let mut pages = 0;
+            let mut places = Vec::new();
+            for c in sides.chars() {
+                let side = match c.to_ascii_lowercase() {
                     'l' => Some(Side::Left),
                     'r' => Some(Side::Right),
                     'c' => Some(Side::Center),
                     _ => None,
-                })
-                .collect();
-            let pages = vec![String::new(); sides.len()];
-            let says = Spine { pages, sides, rtl }.says();
+                };
+                places.push(((!c.is_uppercase()).then_some(pages), side));
+                pages += usize::from(!c.is_uppercase());
+            }
+            let mut says = Spine { pages: vec![String::new(); pages], places, rtl }.says();
+            says.settle(&(0..pages).map(|k| wide.contains(&k)).collect::<Vec<_>>());
             (says.cover, says.alone.iter().copied().collect::<Vec<_>>())
         };
+        let says = |rtl: Option<bool>, sides: &str| settled(rtl, sides, &[]);
+        assert_eq!(settled(Some(true), "crlrlrl", &[1]), (Some(true), vec![1, 2]), "a wide page leaves the rest");
+        assert_eq!(says(Some(true), "crL-l"), (Some(true), vec![1]), "beside a blank page");
         assert_eq!(says(Some(true), "-----"), (None, vec![]), "nothing said");
         // Right to left, a spread starts on the right.
         assert_eq!(says(Some(true), "crlrl"), (Some(true), vec![]));
