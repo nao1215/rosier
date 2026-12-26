@@ -534,11 +534,8 @@ fn pin_on_kde() {
     std::thread::spawn(|| {
         // Give the compositor a moment to map the window.
         std::thread::sleep(std::time::Duration::from_millis(400));
-        let script = kwin_script(TITLE);
-        let path = std::env::temp_dir().join(format!("rosier-pip-{}.js", std::process::id()));
-        if std::fs::write(&path, script).is_err() {
-            return;
-        }
+        // KWin runs what the file holds, so nobody else may write it.
+        let Ok(script) = crate::loose_page::LoosePage::new(kwin_script(TITLE).as_bytes(), "js") else { return };
         let call = |object: &str, method: &str, args: &[&str]| {
             std::process::Command::new("gdbus")
                 .args(["call", "--session", "--dest", "org.kde.KWin", "--object-path", object, "--method", method])
@@ -550,13 +547,12 @@ fn pin_on_kde() {
         };
         let name = "rosier-pip";
         let _ = call("/Scripting", "org.kde.kwin.Scripting.unloadScript", &[name]);
-        let path_s = path.to_string_lossy().into_owned();
+        let path_s = script.path().to_string_lossy().into_owned();
         if let Some(out) = call("/Scripting", "org.kde.kwin.Scripting.loadScript", &[&path_s, name])
             && let Some(id) = script_id(&out)
         {
             let _ = call(&format!("/Scripting/Script{id}"), "org.kde.kwin.Script.run", &[]);
         }
-        let _ = std::fs::remove_file(&path);
     });
 }
 
