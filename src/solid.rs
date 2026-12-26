@@ -5,6 +5,11 @@
 //! can be read as soon as it is there. Read under the book's lock, the last
 //! page of a 175 MB book kept its first one off the screen for the six seconds
 //! the whole book takes.
+//!
+//! `window` has those of a book too large for that.
+
+pub(crate) mod sevenz;
+pub(crate) mod window;
 
 use std::collections::HashMap;
 use std::ops::ControlFlow;

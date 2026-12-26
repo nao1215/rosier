@@ -5672,6 +5672,7 @@ dependencies = [
  "libmimalloc-sys",
  "libwebp-sys",
  "log",
+ "lzma-rust2",
  "mimalloc",
  "moxcms 0.9.3",
  "notify",
