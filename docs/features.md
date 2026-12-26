@@ -63,7 +63,7 @@ title: What rosier does
 ## Library
 
 - Search narrows the tiles as you type. It doesn't mind hiragana or katakana, hyphens or spaces. `-draft` leaves files out, and `.png` finds an extension. With a switch in the settings, it looks in the prompts of AI-generated pictures too.
-- Show photos, videos or books alone.
+- Show photos, videos or books alone, and only the tall, wide or square ones. The two buttons over the lists open the choices.
 - Sort by name, date taken, date modified or size. Click the button again to turn the order round.
 - Sorted by date, the year and month show beside the scrollbar while you scroll.
 - A photo saved as RAW and JPEG is one tile, and so is a burst of three or more photos. The viewer shows the JPEG of a pair and every photo of a burst. The Library page of the settings turns either off.
