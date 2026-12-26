@@ -172,8 +172,12 @@ impl Rosier {
             // A RAW file that went under its JPEG since is the JPEG there.
             let file = state.file.as_ref().and_then(|f| self.lib.find(f));
             let place = |items: &[usize], i: usize| items.iter().position(|&k| k == i);
-            let at =
-                |items: &[usize]| file.and_then(|i| place(items, i).or_else(|| place(items, self.stacks.tile_of(i))));
+            let at = |items: &[usize]| {
+                file.and_then(|i| {
+                    let jpeg = || self.lib.jpeg_beside(i).and_then(|jpeg| place(items, jpeg));
+                    place(items, i).or_else(jpeg).or_else(|| place(items, self.stacks.tile_of(i)))
+                })
+            };
             let opened = self.stacks.opened(&self.shown);
             let listed = state.listed && at(&opened).is_some();
             let items = if listed { opened } else { self.lib.items_for(&state.source) };

@@ -106,7 +106,7 @@ fn fold_bursts(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
     }
 }
 
-/// A number for the folder of `path` with its name but for the digits, which is
+/// A number for the folder of `path` with its name but for its numbers, which is
 /// one for the photos of one camera in a folder. A second camera names its own
 /// differently, and so does an edited copy.
 ///
@@ -115,7 +115,10 @@ fn fold_bursts(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
 fn camera(path: &Path) -> u64 {
     let all = path.as_os_str().as_encoded_bytes();
     let name = all.iter().rposition(|&b| std::path::is_separator(char::from(b))).map_or(0, |at| at + 1);
-    let words: Vec<u8> = all[name..].iter().filter(|b| !b.is_ascii_digit()).map(u8::to_ascii_lowercase).collect();
+    // Each number is one 0, so that where it stands counts.
+    let mut words: Vec<u8> =
+        all[name..].iter().map(|b| if b.is_ascii_digit() { b'0' } else { b.to_ascii_lowercase() }).collect();
+    words.dedup_by(|a, b| (*a, *b) == (b'0', b'0'));
     let mut hash = DefaultHasher::new();
     hash.write(&all[..name]);
     hash.write(&words);
@@ -155,6 +158,22 @@ mod tests {
         assert_eq!(folded(&files, off).0.len(), files.len());
     }
 
+    /// A camera and a program may write the extension in another case, and a
+    /// converted RAW file lies beside the camera's.
+    #[test]
+    fn every_raw_file_of_a_photo_is_found_in_any_case() {
+        let files = [("/p/1.jpg", 0), ("/p/01.Cr2", 0), ("/p/01.Jpg", 0), ("/p/01.dng", 0), ("/p/01.png", 0)];
+        let (names, lib, _) = folded(&files, Settings::default());
+        assert_eq!(names.len(), 3, "{names:?}");
+        let at = |p: &str| lib.find(Path::new(p)).unwrap();
+        let mut raws = lib.raws_beside(at("/p/01.Jpg"));
+        let mut want = [at("/p/01.Cr2"), at("/p/01.dng")];
+        raws.sort_unstable();
+        want.sort_unstable();
+        assert_eq!(raws, want);
+        assert!(lib.raws_beside(at("/p/1.jpg")).is_empty());
+    }
+
     #[test]
     fn photos_a_second_apart_are_a_burst() {
         let files = [
@@ -167,6 +186,10 @@ mod tests {
             ("/p/P1.jpg", 200),
             ("/p/Q1.jpg", 200),
             ("/p/R1.jpg", 200),
+            // Nor are names with the number in another place.
+            ("/p/Z1B.jpg", 300),
+            ("/p/ZB2.jpg", 300),
+            ("/p/Z3B.jpg", 300),
             ("/p/S1.jpg", 0),
             ("/p/S2.jpg", 0),
             ("/p/S3.jpg", 0),

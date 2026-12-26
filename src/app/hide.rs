@@ -20,20 +20,47 @@ fn undo_time() -> Duration {
     Duration::from_secs(5)
 }
 
-/// The file hidden last from the viewer.
+/// What Delete hid last in the viewer.
 pub(crate) struct JustHidden {
-    path: PathBuf,
-    /// The pane it was in, by its place in the split (see `Pane::place`), as
-    /// its number changes when the split does.
-    place: usize,
-    /// Where it was in the pane's list, and in the order from before a shuffle.
-    pos: usize,
-    unshuffled_pos: Option<usize>,
-    /// What the pane played, when this was all there was.
-    emptied: Option<(PaneSource, bool)>,
-    /// It was opened in private mode, which it still is when it comes back.
-    private: bool,
+    /// The file, and the RAW files that went with it.
+    files: Vec<PathBuf>,
+    /// The lists they were in, that of the pane it was on screen in first.
+    queues: Vec<Queue>,
     at: Instant,
+}
+
+/// Where the hidden files were in the list of a pane.
+struct Queue {
+    /// The pane's place in the split (see `Pane::place`), as its number changes
+    /// when the split does.
+    place: usize,
+    /// What it played. With something else in it since, the list is another.
+    source: Option<PaneSource>,
+    listed: bool,
+    /// The places in the list, and in the order from before a shuffle, each
+    /// with the number of the file in `JustHidden::files`.
+    places: Vec<(usize, usize)>,
+    unshuffled: Option<Vec<(usize, usize)>>,
+    /// Nothing was left in it.
+    emptied: bool,
+    /// The file was opened in private mode, which it still is when it comes
+    /// back.
+    private: bool,
+}
+
+/// Where in `list` each of `files` is.
+fn places(list: &[usize], files: &[usize]) -> Vec<(usize, usize)> {
+    let of = |(at, i)| files.iter().position(|f| f == i).map(|k| (at, k));
+    list.iter().enumerate().filter_map(of).collect()
+}
+
+/// Puts `files` back in `list` at `places`, in the order they were taken out.
+fn put_back(list: &mut Vec<usize>, places: &[(usize, usize)], files: &[Option<usize>]) {
+    for &(at, k) in places {
+        if let Some(i) = files[k].filter(|i| !list.contains(i)) {
+            list.insert(at.min(list.len()), i);
+        }
+    }
 }
 
 impl Rosier {
@@ -42,63 +69,69 @@ impl Rosier {
     /// at, which the library does not hold, and one that is hidden already.
     pub(crate) fn hide_shown(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(i) = self.mark_target(ix).filter(|_| self.panes[ix].book.is_none()) else { return };
-        let Some(entry) = self.lib.entries.get(i).filter(|e| crate::library::kept(e.id)) else { return };
-        if self.lib.is_hidden(i) {
+        if self.lib.is_hidden(i) || !self.lib.entries.get(i).is_some_and(|e| crate::library::kept(e.id)) {
             return;
         }
-        let path = entry.path.clone();
         // Where a video stopped is kept with it.
         self.note_video_places();
+        let mut files: Vec<usize> =
+            self.lib.raws_beside(i).into_iter().filter(|&raw| !self.lib.is_hidden(raw)).collect();
         self.toggle_hidden(i, cx);
-        // It leaves the library's lists at once. A tile hidden there stays
+        files.retain(|&raw| self.lib.is_hidden(raw));
+        files.insert(0, i);
+        // They leave the library's lists at once. A tile hidden there stays
         // until another list is chosen, but this one is not on show.
-        for k in self.lib.raws_beside(i).into_iter().chain([i]) {
-            if self.lib.is_hidden(k) {
-                let id = self.lib.entries[k].id;
-                self.lib.lingering.remove(&id);
-            }
+        for &k in &files {
+            let id = self.lib.entries[k].id;
+            self.lib.lingering.remove(&id);
         }
         self.reshow();
-        let place_in = |list: &[usize]| list.iter().position(|&k| k == i);
-        let p = &self.panes[ix];
-        let mut last = JustHidden {
-            path,
-            place: p.place,
-            pos: p.pos,
-            unshuffled_pos: p.unshuffled.as_deref().and_then(place_in),
-            emptied: None,
-            private: p.opened_private,
-            at: Instant::now(),
-        };
-        let at = last.at;
-        // The others go past it too, but for one that has it on screen.
-        for k in 0..self.panes.len() {
+        let mut queues = Vec::new();
+        // The other panes go past them too, but for one that has one on screen.
+        let others = (0..self.panes.len()).filter(|&k| k != ix);
+        for k in std::iter::once(ix).chain(others) {
             let p = &mut self.panes[k];
-            if p.book.is_some() || !p.items.contains(&i) || (k != ix && p.current() == Some(i)) {
+            let here = p.current();
+            let at = places(&p.items, &files);
+            if at.is_empty() || p.book.is_some() || k != ix && here.is_some_and(|i| files.contains(&i)) {
                 continue;
             }
-            let here = p.current().filter(|&c| c != i);
-            let order = p.unshuffled.take();
-            let items: Vec<usize> = p.items.iter().copied().filter(|&k| k != i).collect();
-            let found = here.and_then(|c| items.iter().position(|&k| k == c));
+            let mut queue = Queue {
+                place: p.place,
+                source: p.source.clone(),
+                listed: p.listed,
+                places: at,
+                unshuffled: p.unshuffled.as_deref().map(|order| places(order, &files)),
+                emptied: false,
+                private: p.opened_private,
+            };
+            let without = |list: &[usize]| list.iter().copied().filter(|k| !files.contains(k)).collect::<Vec<_>>();
+            // Those before it that go too bring the next one forward.
+            let before = queue.places.iter().filter(|(at, _)| *at < p.pos).count();
+            let order = p.unshuffled.as_deref().map(without);
+            let items = without(&p.items);
+            queue.emptied = items.is_empty();
             // Past the last one it is the one before.
-            let next = p.pos.min(items.len().saturating_sub(1));
-            p.replace_items(items, Some(found.unwrap_or(next)), true);
-            p.unshuffled = order.map(|order| order.into_iter().filter(|&k| k != i).collect());
+            let next = (p.pos - before).min(items.len().saturating_sub(1));
+            p.replace_items(items, Some(next), true);
+            p.unshuffled = order;
+            queues.push(queue);
         }
         let p = &mut self.panes[ix];
         p.shown = None;
         if p.items.is_empty() {
             let gone = p.take_images();
             p.video = None;
-            last.emptied = p.source.take().map(|s| (s, p.listed));
+            p.source = None;
             drop_images(gone, cx);
         } else {
             self.load_current(ix, cx);
         }
         // Gone while the note shows.
         self.let_go_of_strip();
-        self.just_hidden = Some(last);
+        let at = Instant::now();
+        let files = files.into_iter().map(|k| self.lib.entries[k].path.clone()).collect();
+        self.just_hidden = Some(JustHidden { files, queues, at });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(undo_time()).await;
             let _ = this.update(cx, |this, cx| {
@@ -115,44 +148,68 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The pane the file hidden last was in, unless it is not on show or plays
-    /// something else since.
-    pub(crate) fn hidden_from(&self) -> Option<usize> {
-        let last = self.just_hidden.as_ref()?;
-        self.panes.iter().position(|p| p.place == last.place && p.source.is_some() == last.emptied.is_none())
+    /// The pane that still has the list `queue` is about.
+    fn pane_with(&self, queue: &Queue) -> Option<usize> {
+        self.panes.iter().position(|p| {
+            p.place == queue.place
+                && if queue.emptied { p.source.is_none() } else { p.source == queue.source && p.listed == queue.listed }
+        })
     }
 
-    /// Shows the file hidden last again, in the pane and place it had. In the
+    /// The pane the file hidden last was on screen in.
+    pub(crate) fn hidden_from(&self) -> Option<usize> {
+        self.pane_with(self.just_hidden.as_ref()?.queues.first()?)
+    }
+
+    /// Shows what was hidden last again, in the lists and places it had. In the
     /// library it is selected.
     pub(crate) fn unhide_last(&mut self, cx: &mut Context<Self>) {
-        let pane = self.hidden_from();
         let Some(last) = self.just_hidden.take() else { return };
-        let Some(i) = self.lib.find(&last.path).filter(|&i| self.lib.is_hidden(i)) else { return };
-        self.toggle_hidden(i, cx);
+        // One shown again by other means meanwhile is left as it is.
+        let files: Vec<Option<usize>> =
+            last.files.iter().map(|f| self.lib.find(f).filter(|&i| self.lib.is_hidden(i))).collect();
+        for &i in files.iter().flatten() {
+            self.show_again(i);
+        }
         self.reshow();
-        if self.screen == Screen::Browse && self.shown.contains(&i) {
+        let tile = files[0].map(|i| self.stacks.tile_of(i)).filter(|i| self.shown.contains(i));
+        if let Some(i) = tile.filter(|_| self.screen == Screen::Browse) {
             self.select(i);
         }
-        if self.screen == Screen::Split
-            && let Some(ix) = pane
-        {
+        for (k, queue) in last.queues.iter().enumerate() {
+            let Some(ix) = self.pane_with(queue).filter(|_| self.screen == Screen::Split) else { continue };
             let p = &mut self.panes[ix];
-            if let Some((source, listed)) = last.emptied {
-                (p.source, p.listed) = (Some(source), listed);
+            if p.book.is_some() {
+                continue;
             }
-            let without = |list: &[usize]| list.iter().copied().filter(|&k| k != i).collect::<Vec<_>>();
-            let mut order = p.unshuffled.take().map(|order| without(&order));
-            if let Some(order) = &mut order {
-                order.insert(last.unshuffled_pos.unwrap_or(last.pos).min(order.len()), i);
+            let here = p.current();
+            let mut items = p.items.clone();
+            let mut order = p.unshuffled.clone();
+            match (&mut order, &queue.unshuffled) {
+                (Some(order), Some(places)) => {
+                    put_back(order, places, &files);
+                    put_back(&mut items, &queue.places, &files);
+                }
+                // The shuffle ended since, or began.
+                (None, Some(places)) => put_back(&mut items, places, &files),
+                (Some(order), None) => {
+                    put_back(order, &queue.places, &files);
+                    put_back(&mut items, &queue.places, &files);
+                }
+                (None, None) => put_back(&mut items, &queue.places, &files),
             }
-            let mut items = without(&p.items);
-            let at = last.pos.min(items.len());
-            items.insert(at, i);
-            p.replace_items(items, Some(at), true);
+            // The pane it was on screen in shows it again.
+            let to = files[0].filter(|_| k == 0).or(here);
+            let at = to.and_then(|i| items.iter().position(|&k| k == i));
+            p.source.clone_from(&queue.source);
+            p.listed = queue.listed;
+            p.replace_items(items, at, true);
             p.unshuffled = order;
-            p.shown = None;
-            self.load_current(ix, cx);
-            self.panes[ix].opened_private |= last.private;
+            if k == 0 && files[0].is_some() {
+                p.shown = None;
+                self.load_current(ix, cx);
+                self.panes[ix].opened_private |= queue.private;
+            }
         }
         cx.notify();
     }

@@ -9,6 +9,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, ensure};
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
 /// The extensions of the files read here.
 pub(crate) const LAYERED: [&str; 3] = ["kra", "ora", "clip"];
@@ -79,6 +80,7 @@ fn is_clip(path: &Path) -> bool {
 /// The database in the .clip file at `path`, in memory. The layers' chunks
 /// before it, nearly all of a large file, are stepped over.
 fn clip_database(path: &Path) -> Result<rusqlite::Connection> {
+    let started = std::time::Instant::now();
     let mut file = std::fs::File::open(path)?;
     let mut head = [0; 24];
     file.read_exact(&mut head)?;
@@ -91,6 +93,7 @@ fn clip_database(path: &Path) -> Result<rusqlite::Connection> {
             b"CHNKSQLi" => break size,
             kind => ensure!(kind.starts_with(b"CHNK"), "broken: no chunk where one should be"),
         }
+        ensure!(started.elapsed() < CLIP_TIME, "it takes too long to read");
         file.seek(SeekFrom::Current(i64::try_from(size)?))?;
     };
     ensure!(size <= MERGED_MAX, "its database is too large");
@@ -98,10 +101,15 @@ fn clip_database(path: &Path) -> Result<rusqlite::Connection> {
     ensure!(file.metadata()?.len() >= file.stream_position()?.saturating_add(size), "its database is cut off");
     let mut db = rusqlite::Connection::open_in_memory()?;
     db.deserialize_read_exact(rusqlite::MAIN_DB, file, usize::try_from(size)?, true)?;
-    // It is a stranger's. What its schema calls is not run, and a view in the
-    // place of a table does not keep a worker busy for long.
-    db.pragma_update(None, "trusted_schema", false)?;
-    let started = std::time::Instant::now();
+    // It is a stranger's. A view or a column that computes something in the
+    // place of what is asked for is refused, and a table made to be slow is
+    // given up.
+    db.authorizer(Some(|c: AuthContext<'_>| match c.action {
+        _ if c.accessor.is_some() => Authorization::Deny,
+        AuthAction::Select | AuthAction::Read { .. } => Authorization::Allow,
+        AuthAction::Function { function_name: "substr" } => Authorization::Allow,
+        _ => Authorization::Deny,
+    }))?;
     db.progress_handler(100_000, Some(move || started.elapsed() > CLIP_TIME))?;
     Ok(db)
 }
@@ -148,21 +156,31 @@ mod tests {
         std::fs::write(path, file).unwrap();
     }
 
-    /// A database can have a view that never ends in the place of the table.
+    /// A database can have a view in the place of the table, one that never ends
+    /// or makes a huge picture up.
     #[test]
-    fn a_clip_file_does_not_keep_rosier_busy() {
-        let dir = crate::test_dir::TempDir::new("clip-endless");
+    fn a_clip_file_with_views_is_refused() {
+        let dir = crate::test_dir::TempDir::new("clip-views");
+        for view in [
+            "WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n) SELECT k AS ImageWidth, x'00' AS ImageData FROM n",
+            "SELECT 1 AS ImageWidth, randomblob(1 << 24) AS ImageData",
+            "SELECT 1 AS ImageWidth, x'89504e470d0a1a0a' AS ImageData",
+        ] {
+            let db = rusqlite::Connection::open_in_memory().unwrap();
+            db.execute_batch(&format!("CREATE VIEW CanvasPreview AS {view};")).unwrap();
+            let path = dir.join("a.clip");
+            write_clip(&path, db);
+            assert!(merged_in(&path).is_err(), "{view}");
+        }
         let db = rusqlite::Connection::open_in_memory().unwrap();
         db.execute_batch(
-            "CREATE VIEW CanvasPreview AS WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n)
-                SELECT count(*) AS ImageWidth, x'00' AS ImageData FROM n;",
+            "CREATE TABLE CanvasPreview (ImageWidth INTEGER, ImageData BLOB AS (zeroblob(ImageWidth)));
+             INSERT INTO CanvasPreview (ImageWidth) VALUES (100);",
         )
         .unwrap();
-        let path = dir.join("a.clip");
+        let path = dir.join("b.clip");
         write_clip(&path, db);
-        let started = std::time::Instant::now();
         assert!(merged_in(&path).is_err());
-        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
     #[test]

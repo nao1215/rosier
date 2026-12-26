@@ -914,14 +914,23 @@ impl Library {
     }
 
     /// The files named as the one at `i`, one of `from`, but for an extension
-    /// of `to`.
+    /// of `to`, in any case.
+    ///
+    /// Entries are in the order of their names, so they lie next to it. A name
+    /// with another number of zeros can lie between.
     fn beside<'a>(&'a self, i: usize, from: &[&str], to: &'a [&str]) -> impl Iterator<Item = usize> + use<'a> {
-        let path = self.entries.get(i).map(|e| &e.path);
-        let path = path.filter(|p| media::ext_lower(p).is_some_and(|e| from.contains(&e.as_str())));
+        const NEAR: usize = 16;
+        let is = |path: &Path, of: &[&str]| media::ext_lower(path).is_some_and(|e| of.contains(&e.as_str()));
+        let stem = |path: &'a Path| {
+            let all = path.as_os_str().as_encoded_bytes();
+            &all[..all.iter().rposition(|&b| b == b'.').unwrap_or(all.len())]
+        };
+        let path = self.entries.get(i).map(|e| e.path.as_path()).filter(|p| is(p, from));
         path.into_iter().flat_map(move |path| {
-            to.iter()
-                .flat_map(|e| [e.to_ascii_uppercase(), e.to_string()])
-                .filter_map(|e| self.find(&path.with_extension(e)))
+            (i.saturating_sub(NEAR)..(i + NEAR + 1).min(self.entries.len())).filter(move |&k| {
+                let other = &self.entries[k].path;
+                k != i && stem(other) == stem(path) && is(other, to)
+            })
         })
     }
 

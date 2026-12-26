@@ -1354,6 +1354,12 @@ impl Rosier {
         self.play(ix, i, true, cx);
     }
 
+    /// Plays entry `i` in the first pane as a file opened from a file manager.
+    #[cfg(test)]
+    pub(crate) fn open_from_outside_for_test(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.play_file(0, i, cx);
+    }
+
     fn play(&mut self, ix: usize, i: usize, from_outside: bool, cx: &mut Context<Self>) {
         // Chosen after a file dropped from outside, so that one, still
         // being read, does not take the pane when it is.
