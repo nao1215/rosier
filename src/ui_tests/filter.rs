@@ -149,3 +149,33 @@ fn counts_follow_the_marks(cx: &mut TestAppContext) {
     });
     assert_eq!(counts(&mut h), Some((1, 1, 1)));
 }
+
+/// The files come in as their shapes are read, in any order. The first one
+/// listed is selected all the while, unless the user went to another.
+#[gpui::test]
+fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
+    let mut h = shapes(cx);
+    click(&mut h, "filter-orientation");
+    click(&mut h, "filter-orientation-1");
+    lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
+    for moved in [false, true] {
+        let first = h.read(|r| r.shown[0]);
+        let shape = h.update(|r, _| {
+            let shape = r.lib.shapes.remove(&r.lib.entries[first].id).unwrap();
+            r.selected = None;
+            r.recompute_shown();
+            shape
+        });
+        let second = h.read(|r| r.shown[0]);
+        assert!(first != second && h.read(|r| r.selected) == Some(second));
+        if moved {
+            h.keys("right");
+        }
+        let at = h.read(|r| r.selected);
+        h.update(|r, cx| {
+            r.lib.shapes.insert(r.lib.entries[first].id, shape);
+            r.list_sizes(true, cx);
+        });
+        assert_eq!(h.read(|r| r.selected), if moved { at } else { Some(first) });
+    }
+}
