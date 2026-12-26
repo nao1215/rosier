@@ -34,7 +34,7 @@ impl Rosier {
         let Some((pages, rtl)) = self.book_view(ix) else { return false };
         let long = page_long(&self.panes[ix], pages.len());
         self.panes[ix].shown = None;
-        let crop = self.crop_margins;
+        let crop = self.crops(ix);
         let key = book_key(&pages, rtl, long, crop);
         if let Some(r) = self.panes[ix].take_book_ready(&key) {
             self.show_ready(ix, r, cx);
@@ -200,14 +200,42 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Shows book pages without the plain border around them, or with it again,
-    /// in every pane ("Crop margins" in the book menu).
+    /// Whether pane `ix` shows pages without the plain border around them, as said
+    /// for its book, or for every book that has nothing said for it.
+    pub(crate) fn crops(&self, ix: usize) -> bool {
+        let book = self.panes[ix].book.as_ref().and_then(|(b, _)| self.lib.path(*b));
+        book.and_then(|path| self.lib.crops.get(path)).copied().unwrap_or(self.crop_margins)
+    }
+
+    /// Shows the pages of pane `ix`'s book without the plain border around them,
+    /// or with it again, and remembers it for that book ("Crop margins" in the
+    /// book menu). In a folder read as a book it is the setting.
+    pub(crate) fn crop_book(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let book = self.panes.get(ix).and_then(|p| p.book.as_ref()).map(|(b, _)| *b);
+        let Some(path) = book.and_then(|b| self.lib.path(b)).map(PathBuf::from) else {
+            self.toggle_crop(cx);
+            return;
+        };
+        let crop = !self.crops(ix);
+        self.lib.crops.insert(path.clone(), crop);
+        self.save(crate::app::Mark::Crop(path, crop));
+        self.show_cropped(|p| p.book.as_ref().map(|(b, _)| *b) == book, cx);
+    }
+
+    /// Crops the margins of the books that have nothing said for them, and of
+    /// folders read as books, or keeps them ("Crop margins" in the settings).
     pub(crate) fn toggle_crop(&mut self, cx: &mut Context<Self>) {
         self.crop_margins = !self.crop_margins;
+        self.show_cropped(|_| true, cx);
+    }
+
+    /// Shows the panes `of` picks again, as their margins changed.
+    fn show_cropped(&mut self, of: impl Fn(&crate::pane::Pane) -> bool, cx: &mut Context<Self>) {
         // Only pages turned one view at a time: a column in vertical scroll
         // keeps its place, a video plays on.
         for ix in 0..self.panes.len() {
-            let paged = self.panes[ix].layout.is_some_and(|l| !l.vertical) && self.panes[ix].video.is_none();
+            let p = &self.panes[ix];
+            let paged = of(p) && p.layout.is_some_and(|l| !l.vertical) && p.video.is_none();
             // The same pages again, in private mode or not as they were
             // opened.
             if paged && self.book_view(ix).is_some() {
@@ -676,7 +704,7 @@ impl Rosier {
         let Some(next) = layout.step_in(start, delta, n, &self.alone(ix)) else { return };
         let Some((pages, rtl)) = self.book_view_at(ix, next) else { return };
         let long = page_long(p, pages.len());
-        let crop = self.crop_margins;
+        let crop = self.crops(ix);
         let key = book_key(&pages, rtl, long, crop);
         if self.panes[ix].still_wants_book(&key) {
             return;

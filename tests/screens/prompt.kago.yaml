@@ -1,5 +1,5 @@
 # A picture an AI image generator made: the info panel (I) shows its
-# prompt and negative prompt, each with a copy button, and its settings.
+# prompt and negative prompt, which a click copies, and its settings.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:

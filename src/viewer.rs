@@ -967,7 +967,7 @@ impl Rosier {
         let entry = self.lib.entries[i].clone();
         // In book view the pages on screen are decoded again, side by side.
         let pages = self.book_view(ix);
-        let crop = self.crop_margins;
+        let crop = self.crops(ix);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()

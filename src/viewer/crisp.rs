@@ -195,7 +195,7 @@ impl Rosier {
             // another one.
             let again = match self.book_view(ix) {
                 _ if p.shown_gen != p.generation => None,
-                Some((pages, rtl)) => Some(Again::Pages { pages, rtl, crop: self.crop_margins }),
+                Some((pages, rtl)) => Some(Again::Pages { pages, rtl, crop: self.crops(ix) }),
                 None => p.current().and_then(|i| self.lib.entries.get(i)).cloned().map(Again::Picture),
             };
             wants.extend(want(frame, p.full, drawn(frame, p.zoom), false, again));

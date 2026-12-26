@@ -137,13 +137,13 @@ impl Rosier {
                 },
             ))
         });
-        // Pages without their margins, in every book: not in vertical scroll,
+        // Pages without their margins, in this book: not in vertical scroll,
         // where the pages keep their own shape.
         let crop = cur.is_some_and(|l| !l.vertical).then(|| {
-            menu_row(format!("book.crop-{ix}").into(), t("book.crop").to_string(), self.crop_margins).on_click(
+            menu_row(format!("book.crop-{ix}").into(), t("book.crop").to_string(), self.crops(ix)).on_click(
                 cx.listener(move |this, _, _, cx| {
                     this.pane_menu = None;
-                    this.toggle_crop(cx);
+                    this.crop_book(ix, cx);
                 }),
             )
         });

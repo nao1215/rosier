@@ -61,6 +61,11 @@ scenarios:
       - shot: search
       - key: down
       - shot: privacy
+      # The rest of the page, with what names show.
+      - wheel: [700, 600, 10]
+      - move: [700, 772]
+      - wait: {delay: 300ms}
+      - shot: privacy-names
       - key: down
       - shot: support
       - key: down

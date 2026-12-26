@@ -46,9 +46,9 @@ scenarios:
       - move: [640, "${top} + 114"]
       - wait: {delay: 300ms}
       - shot: tile
-      # A folder in the sidebar.
+      # A folder in the sidebar, whose path comes up beside its name.
       - move: [80, "${top} + 260"]
-      - wait: {delay: 300ms}
+      - wait: {delay: 1s}
       - shot: folder
       - click: [80, "${top} + 260"]
       - move: [900, 12]

@@ -108,6 +108,12 @@ CREATE TABLE IF NOT EXISTS book_layout (
     path BLOB PRIMARY KEY,
     bits INTEGER NOT NULL
 );
+-- Whether a book's pages show without their margins, where the user said so for
+-- that book. The others follow the setting.
+CREATE TABLE IF NOT EXISTS book_crop (
+    path BLOB PRIMARY KEY,
+    crop INTEGER NOT NULL
+);
 -- Pictures the user turned, in quarter turns clockwise (1 to 3).
 CREATE TABLE IF NOT EXISTS turn (
     path    BLOB PRIMARY KEY,
@@ -567,6 +573,22 @@ pub fn set_layout(conn: &Connection, path: &Path, bits: Option<i64>) -> Result<(
     Ok(())
 }
 
+/// The books whose margins the user had cropped (true) or kept, each for
+/// itself.
+pub fn crops(conn: &Connection) -> Result<HashMap<PathBuf, bool>> {
+    let mut st = conn.prepare("SELECT path, crop FROM book_crop")?;
+    let rows = st.query_map([], |r| Ok((blob_path(r.get(0)?), r.get::<_, i64>(1)? != 0)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn set_crop(conn: &Connection, path: &Path, crop: bool) -> Result<()> {
+    conn.execute(
+        "INSERT INTO book_crop (path, crop) VALUES (?1, ?2) ON CONFLICT(path) DO UPDATE SET crop = excluded.crop",
+        params![path_blob(path), i64::from(crop)],
+    )?;
+    Ok(())
+}
+
 /// The folders and books opened last, and when.
 pub fn recent(conn: &Connection) -> Result<Vec<(PathBuf, i64)>> {
     let mut st = conn.prepare("SELECT path, at FROM recent ORDER BY at DESC")?;
@@ -942,7 +964,7 @@ pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
             return Ok(());
         }
         forget_source(conn, path)?;
-        for table in ["turn", "bookmark", "book_layout", "book_shift"] {
+        for table in ["turn", "bookmark", "book_layout", "book_shift", "book_crop"] {
             delete_in(conn, table, path)?;
         }
         Ok(())
@@ -1236,9 +1258,11 @@ mod tests {
         let beside = stored.with_file_name("secrets");
         for p in [&stored, &stored.join("a.cbz"), &beside] {
             set_layout(&c, p, Some(1)).unwrap();
+            set_crop(&c, p, true).unwrap();
         }
         forget_private_sources(&c).unwrap();
-        assert_eq!(layouts(&c).unwrap().into_keys().collect::<Vec<_>>(), vec![beside]);
+        assert_eq!(layouts(&c).unwrap().into_keys().collect::<Vec<_>>(), vec![beside.clone()]);
+        assert_eq!(crops(&c).unwrap().into_keys().collect::<Vec<_>>(), vec![beside]);
     }
 
     /// Forgetting a private folder that fails halfway is tried again at the

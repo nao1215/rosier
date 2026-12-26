@@ -303,6 +303,7 @@ fn sync_scan_since(
         let mut rename_turn = tx.prepare("UPDATE turn SET path = ?2 WHERE path = ?1")?;
         let mut rename_bookmarks = tx.prepare("UPDATE bookmark SET path = ?2 WHERE path = ?1")?;
         let mut rename_layout = tx.prepare("UPDATE book_layout SET path = ?2 WHERE path = ?1")?;
+        let mut rename_crop = tx.prepare("UPDATE book_crop SET path = ?2 WHERE path = ?1")?;
         let mut rename_recent = tx.prepare("UPDATE OR REPLACE recent SET path = ?2 WHERE path = ?1")?;
         let mut rename_shift = tx.prepare("UPDATE book_shift SET path = ?2 WHERE path = ?1")?;
         for e in scanned {
@@ -322,12 +323,13 @@ fn sync_scan_since(
                 // What an earlier file of the new name left (a folder removed
                 // keeps turns and bookmarks by path) gives way to the file's
                 // own.
-                for table in ["turn", "bookmark", "book_layout", "book_shift"] {
+                for table in ["turn", "bookmark", "book_layout", "book_shift", "book_crop"] {
                     tx.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
                 }
                 rename_turn.execute(params![old, path_blob(&e.path)])?;
                 rename_bookmarks.execute(params![old, path_blob(&e.path)])?;
                 rename_layout.execute(params![old, path_blob(&e.path)])?;
+                rename_crop.execute(params![old, path_blob(&e.path)])?;
                 for (was, now) in crate::recent::renamed(&blob_path(old.clone()), &e.path) {
                     rename_recent.execute(params![path_blob(was), path_blob(now)])?;
                 }
