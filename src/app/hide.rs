@@ -43,9 +43,20 @@ struct Queue {
     unshuffled: Option<Vec<(usize, usize)>>,
     /// Nothing was left in it.
     emptied: bool,
+    /// The pane was given another list since, if of the same folder.
+    left: bool,
     /// The file was opened in private mode, which it still is when it comes
     /// back.
     private: bool,
+}
+
+impl JustHidden {
+    /// Takes note that the pane at `place` goes through another list now.
+    pub(crate) fn leave(&mut self, place: usize) {
+        for queue in self.queues.iter_mut().filter(|q| q.place == place) {
+            queue.left = true;
+        }
+    }
 }
 
 /// Where in `list` each of `files` is.
@@ -103,6 +114,7 @@ impl Rosier {
                 places: at,
                 unshuffled: p.unshuffled.as_deref().map(|order| places(order, &files)),
                 emptied: false,
+                left: false,
                 private: p.opened_private,
             };
             let without = |list: &[usize]| list.iter().copied().filter(|k| !files.contains(k)).collect::<Vec<_>>();
@@ -116,14 +128,14 @@ impl Rosier {
             p.replace_items(items, Some(next), true);
             p.unshuffled = order;
             queues.push(queue);
+            if k != ix {
+                self.pair_again(k, cx);
+            }
         }
         let p = &mut self.panes[ix];
         p.shown = None;
         if p.items.is_empty() {
-            let gone = p.take_images();
-            p.video = None;
-            p.source = None;
-            drop_images(gone, cx);
+            drop_images(p.clear(), cx);
         } else {
             self.load_current(ix, cx);
         }
@@ -148,10 +160,20 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Reads the two pages side by side in pane `ix` again, as its list changed
+    /// and with it what goes beside what.
+    fn pair_again(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let p = &self.panes[ix];
+        if p.book.is_none() && p.layout.is_some_and(|l| l.spread && !l.vertical) {
+            self.reload_current(ix, cx);
+        }
+    }
+
     /// The pane that still has the list `queue` is about.
     fn pane_with(&self, queue: &Queue) -> Option<usize> {
         self.panes.iter().position(|p| {
-            p.place == queue.place
+            !queue.left
+                && p.place == queue.place
                 && if queue.emptied { p.source.is_none() } else { p.source == queue.source && p.listed == queue.listed }
         })
     }
@@ -177,11 +199,14 @@ impl Rosier {
             self.select(i);
         }
         for (k, queue) in last.queues.iter().enumerate() {
-            let Some(ix) = self.pane_with(queue).filter(|_| self.screen == Screen::Split) else { continue };
-            let p = &mut self.panes[ix];
-            if p.book.is_some() {
+            let Some(ix) = self.pane_with(queue) else { continue };
+            // Behind the library the lists get it back, and what each shows
+            // stays. A pane it left empty stays that.
+            let back = k == 0 && self.screen == Screen::Split;
+            if queue.emptied && !back {
                 continue;
             }
+            let p = &mut self.panes[ix];
             let here = p.current();
             let mut items = p.items.clone();
             let mut order = p.unshuffled.clone();
@@ -199,16 +224,18 @@ impl Rosier {
                 (None, None) => put_back(&mut items, &queue.places, &files),
             }
             // The pane it was on screen in shows it again.
-            let to = files[0].filter(|_| k == 0).or(here);
+            let to = files[0].filter(|_| back).or(here);
             let at = to.and_then(|i| items.iter().position(|&k| k == i));
             p.source.clone_from(&queue.source);
             p.listed = queue.listed;
             p.replace_items(items, at, true);
             p.unshuffled = order;
-            if k == 0 && files[0].is_some() {
+            if back && files[0].is_some() {
                 p.shown = None;
                 self.load_current(ix, cx);
                 self.panes[ix].opened_private |= queue.private;
+            } else {
+                self.pair_again(ix, cx);
             }
         }
         cx.notify();

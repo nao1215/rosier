@@ -909,8 +909,10 @@ impl Library {
 
     /// The RAW files saved with the JPEG at `i`. There are two when a camera's
     /// was converted to DNG.
+    ///
+    /// With both a .jpg and a .jpeg of the name, they are the first one's.
     pub fn raws_beside(&self, i: usize) -> Vec<usize> {
-        self.beside(i, &media::JPEG, &crate::formats::RAW).collect()
+        self.beside(i, &media::JPEG, &crate::formats::RAW).filter(|&raw| self.jpeg_beside(raw) == Some(i)).collect()
     }
 
     /// The files named as the one at `i`, one of `from`, but for an extension
@@ -938,6 +940,12 @@ impl Library {
     /// when it is gone or was written over.
     pub fn unchanged(&self, e: &Entry) -> Option<usize> {
         self.find(&e.path).filter(|&i| self.entries[i].same_version(e))
+    }
+
+    /// Whether the file `e` was written over since. What is in no list (a page
+    /// of a book) was not.
+    pub fn rewritten(&self, e: &Entry) -> bool {
+        self.find(&e.path).is_some_and(|i| !self.entries[i].same_version(e))
     }
 
     /// As `unchanged`, also under a name that changed in case only. It is for

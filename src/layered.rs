@@ -59,7 +59,8 @@ fn clip_picture(db: &rusqlite::Connection, most: u64) -> Result<Vec<u8>> {
 fn merged(path: &Path, most: u64) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     if is_clip(path) {
-        data = clip_picture(&clip_database(path)?, most)?;
+        let db = clip_database(path)?;
+        data = clip_picture(&db, most)?;
     } else {
         let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path)?))?;
         zip.by_name("mergedimage.png").context(NO_PICTURE)?.take(most).read_to_end(&mut data)?;
@@ -77,9 +78,28 @@ fn is_clip(path: &Path) -> bool {
     crate::exts::ext_lower(path).is_some_and(|e| e == "clip")
 }
 
-/// The database in the .clip file at `path`, in memory. The layers' chunks
-/// before it, nearly all of a large file, are stepped over.
-fn clip_database(path: &Path) -> Result<rusqlite::Connection> {
+/// A database larger than this is read one at a time.
+const LARGE: u64 = 32 << 20;
+
+/// The database of a .clip file, in memory.
+struct ClipDatabase {
+    db: rusqlite::Connection,
+    /// Held while a large one is, as thumbnails are made many at once.
+    _alone: Option<std::sync::MutexGuard<'static, ()>>,
+}
+
+impl std::ops::Deref for ClipDatabase {
+    type Target = rusqlite::Connection;
+
+    fn deref(&self) -> &rusqlite::Connection {
+        &self.db
+    }
+}
+
+/// The database in the .clip file at `path`. The layers' chunks before it,
+/// nearly all of a large file, are stepped over.
+fn clip_database(path: &Path) -> Result<ClipDatabase> {
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let started = std::time::Instant::now();
     let mut file = std::fs::File::open(path)?;
     let mut head = [0; 24];
@@ -99,6 +119,9 @@ fn clip_database(path: &Path) -> Result<rusqlite::Connection> {
     ensure!(size <= MERGED_MAX, "its database is too large");
     // Asked for only as much as is there.
     ensure!(file.metadata()?.len() >= file.stream_position()?.saturating_add(size), "its database is cut off");
+    let alone = (size > LARGE).then(|| ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    // Not the wait for the one before.
+    let started = std::time::Instant::now();
     let mut db = rusqlite::Connection::open_in_memory()?;
     db.deserialize_read_exact(rusqlite::MAIN_DB, file, usize::try_from(size)?, true)?;
     // It is a stranger's. A view or a column that computes something in the
@@ -111,7 +134,7 @@ fn clip_database(path: &Path) -> Result<rusqlite::Connection> {
         _ => Authorization::Deny,
     }))?;
     db.progress_handler(100_000, Some(move || started.elapsed() > CLIP_TIME))?;
-    Ok(db)
+    Ok(ClipDatabase { db, _alone: alone })
 }
 
 /// The width and height of the canvas of the .clip file at `path`, if the

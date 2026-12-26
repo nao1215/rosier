@@ -106,6 +106,8 @@ impl Rosier {
             // Files hidden or shown again on the last list leave it now.
             self.lib.lingering.clear();
             self.recompute_shown();
+            // The month was the last list's.
+            self.month_shown = (None, None);
             self.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
             self.selected = None;
         }

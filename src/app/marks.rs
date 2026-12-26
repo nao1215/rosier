@@ -391,11 +391,7 @@ impl Rosier {
                 // The last favorite taken out: nothing is left to show, and
                 // its picture does not stay on as if still listed.
                 if self.panes[ix].items.is_empty() {
-                    let p = &mut self.panes[ix];
-                    let gone = p.take_images();
-                    p.video = None;
-                    p.source = None;
-                    drop_images(gone, cx);
+                    drop_images(self.panes[ix].clear(), cx);
                 }
             }
         }

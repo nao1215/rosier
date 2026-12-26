@@ -2028,3 +2028,22 @@ fn a_book_given_at_the_start_opens_where_it_was_left(cx: &mut TestAppContext) {
         assert!(h.read(|r| r.early.is_none() && r.early_page.is_none() && r.panes[0].frame.is_some()));
     }
 }
+
+/// A picture in a column written over by another of its name is read again.
+#[gpui::test]
+fn a_rewritten_picture_in_a_column_shows_anew(cx: &mut TestAppContext) {
+    let dir = TempDir::new("column-rewritten");
+    let src = dir.0.join("Pictures");
+    for name in ["1.png", "2.png", "3.png"] {
+        picture(&src.join(name), 200, 300, 5);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    h.keys("enter");
+    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    let full = |r: &Rosier| Some(r.panes[0].strip.iter().find(|s| s.path.ends_with("1.png"))?.full);
+    assert_eq!(h.wait_for(full), Some((200, 300)));
+    picture(&src.join("1.png"), 200, 120, 9);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| full(r).filter(|&f| f == (200, 120))).is_some());
+}

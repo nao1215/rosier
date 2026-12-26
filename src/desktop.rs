@@ -484,11 +484,12 @@ mod imp {
     pub fn refresh() {
         let Ok(exe) = std::env::current_exe() else { return };
         match reg::get(super::OPEN_COMMAND_KEY, "").as_deref().and_then(super::command_exe) {
-            // Registered and there: an older rosier may have registered
+            // Registered and there: before an update it may have registered
             // fewer file types (Netpbm came later), so any missing are
-            // added for the program the entries name.
+            // added. Another rosier than this one may not open them.
             Some(named) if named.exists() => {
-                if super::open_with_missing(&named, |k, n| reg::get(k, n).is_some()) {
+                let same = named.canonicalize().ok().zip(exe.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+                if same && super::open_with_missing(&named, |k, n| reg::get(k, n).is_some()) {
                     let _ = register_open_with(&named);
                 }
             }

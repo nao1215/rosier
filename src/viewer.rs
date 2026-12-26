@@ -702,11 +702,11 @@ impl Rosier {
         let generation = pane.generation;
         let current = pane.current().and_then(|i| self.lib.path(i)).map(std::path::Path::to_path_buf);
         let entry = entry.clone();
-        let path = entry.path.clone();
+        let read = entry.clone();
         #[cfg(test)]
         let gate = self.test_gates.remove("prefetch");
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { decode_ready(&entry, next, long) }).await;
+            let res = cx.background_executor().spawn(async move { decode_ready(&read, next, long) }).await;
             #[cfg(test)]
             if let Some(gate) = gate {
                 let _ = gate.recv().await;
@@ -719,7 +719,8 @@ impl Rosier {
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 if let (Ok(mut r), Some(ix)) = (res, this.pane_of(generation))
                     && this.panes[ix].current().and_then(|i| this.lib.path(i)) == current.as_deref()
-                    && let Some(next) = this.lib.find(&path).filter(|i| this.panes[ix].items.contains(i))
+                    // Written over meanwhile, it is not what the file holds.
+                    && let Some(next) = this.lib.unchanged(&entry).filter(|i| this.panes[ix].items.contains(i))
                 {
                     r.entry = next;
                     let evicted = this.panes[ix].keep(r);
