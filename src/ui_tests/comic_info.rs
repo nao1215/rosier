@@ -125,3 +125,42 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
     });
     assert_eq!(views(&mut h)[0], [0, 1]);
 }
+
+/// Cut in two, the halves of a double page are a pair, and Shift+B moves them
+/// apart and together again.
+#[gpui::test]
+fn shift_b_moves_the_halves_of_a_double_page(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let pages: Vec<_> = (0..6).map(|k| png(if k == 3 { 120 } else { 60 }, 90, 80)).collect();
+    let names: Vec<String> = (0..6).map(|k| format!("{k:02}.png")).collect();
+    let xml = r#"<ComicInfo><Manga>No</Manga><Pages><Page Image="3" DoublePage="true"/></Pages></ComicInfo>"#;
+    let mut files: Vec<(&str, &[u8])> = names.iter().map(String::as_str).zip(pages.iter().map(Vec::as_slice)).collect();
+    files.push(("ComicInfo.xml", xml.as_bytes()));
+    open_archive(&mut h, "halves.cbz", None, |path| crate::book::tests::zip_of(path, &files));
+    h.update(|r, cx| r.toggle_split_wide(cx));
+    h.settle();
+    assert!(h.wait_for(|r| (r.panes[0].book.as_ref()?.1.len() == 7).then_some(())).is_some(), "cut in two");
+    let shown = |h: &mut Harness| {
+        h.update(|r, cx| r.go_to_page(0, 3, cx));
+        h.read(|r| r.panes[0].layout.unwrap().shown_pages(r.panes[0].page, 7, &r.alone(0)))
+    };
+    for want in [vec![3, 4], vec![3], vec![3, 4]] {
+        assert_eq!(shown(&mut h), want);
+        h.keys("shift-b");
+    }
+}
+
+/// Before an EPUB shows, the sizes of its first two pages are read, as it may
+/// say they are a pair. A comic's cover stands alone.
+#[gpui::test]
+fn an_epub_opens_knowing_its_first_two_pages(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let page = png(60, 90, 80);
+    for (name, want) in [("two.EPUB", 2), ("one.cbz", 1)] {
+        open_archive(&mut h, name, None, |path| {
+            crate::book::tests::zip_of(path, &[("0.png", &page), ("1.png", &page)]);
+        });
+        let sizes = h.read(|r| r.sizes_to_open(0, r.panes[0].current().unwrap()));
+        assert_eq!(sizes, want, "{name}");
+    }
+}
