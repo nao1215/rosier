@@ -1,8 +1,9 @@
 [package]
 name = "rosier"
-version = "0.22.0"
+version = "0.23.0"
 edition = "2024"
-description = "A fast picture and video viewer for large folders"
+description = "A fast viewer for huge folders of pictures, videos and comics"
+homepage = "https://rosierviewer.com/"
 license = "MIT"
 repository = "https://github.com/nao1215/rosier"
 readme = "README.md"
@@ -145,9 +146,9 @@ pkg-fmt = "zip"
 
 [package.metadata.generate-rpm]
 name = "rosier"
-summary = "Fast viewer for huge folders of pictures and videos"
+summary = "Fast viewer for huge folders of pictures, videos and comics"
 license = "MIT"
-url = "https://github.com/nao1215/rosier"
+url = "https://rosierviewer.com/"
 assets = [
     { source = "target/rpmroot/usr/bin/rosier", dest = "/usr/bin/rosier", mode = "755" },
     { source = "target/rpmroot/usr/share/applications/rosier.desktop", dest = "/usr/share/applications/rosier.desktop", mode = "644" },
