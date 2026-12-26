@@ -387,8 +387,12 @@ pub struct Rosier {
     pub(crate) picking_for: Option<usize>,
 
     pub(crate) thumbs: ThumbCache<Arc<RenderImage>>,
-    /// Those of the filmstrip while the library's are blurred.
+    /// The viewer's own, while the library's are blurred or too small for it.
     pub(crate) strip_thumbs: ThumbCache<Arc<RenderImage>>,
+    /// Whether the viewer shows `strip_thumbs`, and their size (see
+    /// `settle_viewer_thumbs`).
+    pub(crate) viewer_apart: bool,
+    pub(crate) viewer_side: u32,
     /// The pages in the filmstrip of the book on screen.
     pub(crate) page_thumbs: page_thumbs::PageThumbs,
     /// What the workers were last asked for, so the log says each change once
@@ -726,6 +730,8 @@ impl Rosier {
             picking_for: None,
             thumbs: ThumbCache::new(),
             strip_thumbs: ThumbCache::apart(),
+            viewer_apart: false,
+            viewer_side: crate::thumb::SQUARE_PX,
             page_thumbs: Default::default(),
             thumbs_asked: Default::default(),
             grid_motion: grid::Motion::default(),
@@ -1987,9 +1993,7 @@ impl Render for Rosier {
         // rosier draws its own title bar (see ui::decorations).
         let csd = ui::own_titlebar(window);
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
-        if (self.screen != Screen::Split || !self.settings.blur_thumbs) && self.strip_thumbs.in_use() {
-            crate::render_images::drop_images(self.strip_thumbs.clear(), cx);
-        }
+        self.settle_viewer_thumbs(window.scale_factor(), cx);
         if self.screen != Screen::Split {
             self.close_recent(cx);
             self.let_go_of_strip();

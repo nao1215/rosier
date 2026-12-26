@@ -74,6 +74,73 @@ fn a_click_fills_the_pane_and_goes_to_the_next(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.focused, r.recent.is_none())), (3, true), "all full");
 }
 
+/// With the library's thumbnails blurred the row is clear, as the filmstrip is.
+#[gpui::test]
+fn the_row_is_clear_when_the_library_is_blurred(cx: &mut TestAppContext) {
+    let dir = TempDir::new("recent-clear");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(src.join("bars")).unwrap();
+    let bars = image::RgbImage::from_fn(256, 256, |x, _| image::Rgb([if x / 8 % 2 == 0 { 0 } else { 255 }; 3]));
+    bars.save(src.join("bars/bars.png")).unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.update(|r, cx| r.open(0, cx));
+    assert!(h.wait_frame(0));
+    h.keys("2");
+    let fan = |r: &Rosier| r.recent.as_ref()?.fans.values().next().map(|f| f.image.clone());
+    let clear = h.wait_for(fan).unwrap();
+    h.update(|r, cx| {
+        r.settings.blur_thumbs = true;
+        cx.notify();
+    });
+    let now = h.wait_for(|r| fan(r).filter(|f| f.id != clear.id)).expect("drawn from the others");
+    let (now, clear) = (super::lock::lines(&now).unwrap(), super::lock::lines(&clear).unwrap());
+    assert!(clear > 1000 && now * 10 > clear * 9, "{now} against {clear}");
+}
+
+/// The viewer never draws a thumbnail the library has blurred, with a picture, a
+/// book or nothing in a pane, beside others or alone, whatever the size of the
+/// filmstrip and with the pointer on the row.
+#[gpui::test]
+fn nothing_in_the_viewer_is_blurred(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-sweep");
+    h.update(|r, _| r.settings.blur_thumbs = true);
+    let files = h.read(|r| {
+        let at = |end: &str| r.lib.entries.iter().position(|e| e.path.ends_with(end)).unwrap();
+        [at("f3/p1.png"), at("vol.cbz")]
+    });
+    let (mut strips, mut rows) = (0, 0);
+    for file in files {
+        for panes in [1, 2, 4] {
+            for size in [0, 100] {
+                h.update(|r, cx| {
+                    r.set_split(1, cx);
+                    r.open(file, cx);
+                    r.set_split(panes, cx);
+                    r.settings.filmstrip_size = size;
+                    r.controls_shown = true;
+                    cx.notify();
+                });
+                h.settle();
+                if panes > 1 {
+                    hover(&mut h, item(0));
+                    h.cx.executor().advance_clock(Duration::from_millis(600));
+                    h.settle();
+                }
+                h.update(|r, cx| {
+                    r.thumbs.blurred_drawn.set(0);
+                    cx.notify();
+                });
+                h.settle();
+                let (blurred, row) = h.read(|r| (r.thumbs.blurred_drawn.get(), r.recent.is_some()));
+                assert_eq!(blurred, 0, "{file} in {panes} panes, filmstrip {size}");
+                strips += usize::from(h.read(|r| r.strip_slots > 0));
+                rows += usize::from(row);
+            }
+        }
+    }
+    assert!(strips >= 4 && rows >= 8, "{strips} filmstrips and {rows} rows seen");
+}
+
 /// The second press of a double click on an item does nothing, though it lands
 /// on what came up in the row's place.
 #[gpui::test]
@@ -237,6 +304,8 @@ fn one_that_was_away_comes_back_to_its_place(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_book_flips_under_the_pointer(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-flip");
+    // Clear in the viewer, with the library's thumbnails blurred too.
+    h.update(|r, _| r.settings.blur_thumbs = true);
     hover(&mut h, item(1));
     assert!(h.read(|r| r.tile_play.is_none()));
     hover(&mut h, item(0));
@@ -245,6 +314,8 @@ fn a_book_flips_under_the_pointer(cx: &mut TestAppContext) {
     assert!(h.wait_for(flips).is_some());
     h.update(|r, cx| r.tick(cx));
     assert!(h.read(|r| r.tile_play.is_some()), "the clock leaves it on");
+    let page = h.read(|r| r.tile_frame(r.tile_play.as_ref().unwrap().entry).map(|p| p.size(0).height.0));
+    assert!(page.is_some_and(|p| p >= 78), "{page:?} pixels high");
     hover(&mut h, item(1));
     assert!(h.read(|r| r.tile_play.is_none()));
 }

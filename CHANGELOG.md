@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With the library's thumbnails blurred, the folders and books in an empty pane are clear like the filmstrip. They used to be blurred.
+- The filmstrip set to a large size no longer looks soft when the library's tiles are small.
 - A star or a favorite is saved right away while rosier waits for a drive that is slow to answer (#378).
 
 ## [0.22.0] - 2026-12-26

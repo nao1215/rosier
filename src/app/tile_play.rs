@@ -200,10 +200,16 @@ impl Rosier {
         }
     }
 
+    /// What a tile that moves is blurred to. In the viewer it is a book in the
+    /// row of an empty pane, which is clear.
+    fn tile_blur(&self) -> Option<u32> {
+        self.settings.blur().filter(|_| self.screen != super::Screen::Split)
+    }
+
     /// The picture tile `i` shows now while it plays or flips.
     pub(crate) fn tile_frame(&self, i: usize) -> Option<&Arc<RenderImage>> {
         // One started before the thumbnails were blurred shows what they hide.
-        let blur = self.settings.blur();
+        let blur = self.tile_blur();
         self.tile_plays().find(|p| p.entry == i && p.blur == blur)?.frame.as_ref()
     }
 
@@ -266,7 +272,7 @@ impl Rosier {
             let _ = this.update(cx, |this, cx| {
                 if this.tile_hover_seq == seq
                     && (this.screen == Screen::Browse || this.recent_flips(i))
-                    && this.thumbs.visible.contains(&i)
+                    && this.viewer_thumbs().visible.contains(&i)
                     && this.lib.path(i) == Some(path.as_path())
                 {
                     if by_itself(this, i) {
@@ -395,7 +401,7 @@ impl Rosier {
         // One drawn at another size by now starts again.
         self.keep_tiles(
             |this, p| {
-                let as_drawn = p.px == this.tile_size_of(p.entry).1 && p.blur == this.settings.blur();
+                let as_drawn = p.px == this.tile_size_of(p.entry).1 && p.blur == this.tile_blur();
                 as_drawn && !this.moving_tiles.still.contains(&p.entry)
             },
             cx,
@@ -453,7 +459,7 @@ impl Rosier {
     fn new_play(&mut self, entry: usize, px: (u32, u32)) -> TilePlay {
         self.moving_tiles.ids += 1;
         let (id, since) = (self.moving_tiles.ids, self.ticks);
-        TilePlay { entry, id, since, px, blur: self.settings.blur(), video: None, frame: None, pages: Vec::new() }
+        TilePlay { entry, id, since, px, blur: self.tile_blur(), video: None, frame: None, pages: Vec::new() }
     }
 
     fn start_play(&mut self, id: u64, cx: &mut Context<Self>) {
