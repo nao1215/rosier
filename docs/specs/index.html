@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rosier specs, file types and features</title>
+<meta name="description" content="The file extensions Rosier opens, what it can do, and the systems it runs on.">
+<link rel="canonical" href="https://rosierviewer.com/specs/">
+<link rel="alternate" hreflang="en" href="https://rosierviewer.com/specs/">
+<link rel="alternate" hreflang="ja" href="https://rosierviewer.com/ja/specs/">
+<link rel="alternate" hreflang="x-default" href="https://rosierviewer.com/specs/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Rosier">
+<meta property="og:title" content="Rosier specs, file types and features">
+<meta property="og:description" content="The file extensions Rosier opens, what it can do, and the systems it runs on.">
+<meta property="og:url" content="https://rosierviewer.com/specs/">
+<meta property="og:image" content="https://rosierviewer.com/site/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Rosier window. The library scrolls, a photo opens, and the next ones follow.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../site/icon.png">
+<link rel="stylesheet" href="../site/site.css">
+</head>
+<body>
+
+<header class="wrap top">
+  <a class="name" href="../"><img src="../site/icon.png" alt="" width="30" height="30">Rosier</a>
+  <nav>
+    <a href="../ja/specs/" hreflang="ja" lang="ja">日本語</a>
+    <a href="./" aria-current="page">Specs</a>
+    <a class="gh" href="https://github.com/nao1215/rosier"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg><span>GitHub</span></a>
+    <a class="get" href="../#get">Get Rosier</a>
+  </nav>
+</header>
+
+<main class="wrap specs">
+  <h1>Specs</h1>
+
+  <h2>Supported file extensions</h2>
+  <dl class="sheet">
+    <div>
+      <dt>Pictures</dt>
+      <dd><ul class="ext"><li>JPG</li><li>JPEG</li><li>PNG</li><li>APNG</li><li>GIF</li><li>WEBP</li><li>HEIC</li><li>HEIF</li><li>AVIF</li><li>JXL</li><li>BMP</li><li>TIF</li><li>TIFF</li><li>SVG</li><li>ICO</li></ul><ul class="ext"><li>JFIF</li><li>JPE</li><li>JP2</li><li>J2K</li><li>J2C</li><li>JPC</li><li>JPF</li><li>JPX</li><li>TGA</li><li>QOI</li><li>DDS</li><li>EXR</li><li>HDR</li><li>PBM</li><li>PGM</li><li>PPM</li><li>PNM</li><li>PAM</li><li>PFM</li></ul><p>DDS files must be DXT1, DXT3 or DXT5.</p></dd>
+    </div>
+    <div>
+      <dt>Camera RAW</dt>
+      <dd><ul class="ext"><li>CR2</li><li>CR3</li><li>NEF</li><li>NRW</li><li>ARW</li><li>DNG</li><li>ORF</li><li>RW2</li><li>RAF</li><li>PEF</li><li>SRW</li></ul><p>Shows the preview saved in the file.</p></dd>
+    </div>
+    <div>
+      <dt>Videos</dt>
+      <dd><ul class="ext"><li>MP4</li><li>MKV</li><li>WEBM</li><li>MOV</li><li>AVI</li><li>M4V</li><li>WMV</li><li>FLV</li><li>MPG</li><li>MPEG</li><li>TS</li><li>M2TS</li><li>MTS</li><li>3GP</li><li>OGV</li></ul></dd>
+    </div>
+    <div>
+      <dt>Comics and books</dt>
+      <dd><ul class="ext"><li>CBZ</li><li>CBR</li><li>CB7</li><li>CBT</li><li>ZIP</li><li>RAR</li><li>7Z</li><li>TAR</li><li>PDF</li><li>EPUB</li></ul><p>EPUB opens if its pages are pictures. Folders of pictures open too.</p></dd>
+    </div>
+    <div>
+      <dt>Layered art</dt>
+      <dd><ul class="ext"><li>PSD</li><li>KRA</li><li>ORA</li><li>CLIP</li></ul><p>Shows the finished picture saved in the file, not its layers. PSD must be RGB or grayscale. A large CLIP canvas may look soft.</p></dd>
+    </div>
+  </dl>
+
+  <div class="bar">
+    <h2>Features</h2>
+    <button class="pause" type="button" data-pause="Pause the videos" data-play="Play the videos" hidden></button>
+  </div>
+  <div class="can">
+    <section>
+      <div class="window w-open">
+        <video muted loop playsinline preload="none" poster="../site/open.jpg" width="1920" height="1200" aria-label="The Rosier window. The library scrolls, a photo opens, and the next ones follow.">
+          <source src="../site/open.mp4" type="video/mp4">
+        </video>
+      </div>
+      <h3>Library</h3>
+      <ul><li>Search as you type</li><li>Sort by name, date or size</li><li>Stars and favorites</li><li>Folder colors</li><li>One tile for a burst or a RAW and JPEG pair</li></ul>
+    </section>
+    <section>
+      <div class="window"><img src="../site/info.jpg" alt="A photo of a desert dune. A panel lists the camera, lens and exposure above a histogram." width="1280" height="800" loading="lazy"></div>
+      <h3>Pictures</h3>
+      <ul><li>Camera details and a histogram</li><li>Zoom and magnifier</li><li>Filmstrip</li><li>Slideshow and shuffle</li><li>Frame by frame GIF, WebP and PNG animation</li><li>360° and VR180</li></ul>
+    </section>
+    <section>
+      <div class="window w-video">
+        <video muted loop playsinline preload="none" poster="../site/video.jpg" width="1920" height="1200" aria-label="A video of a pied kingfisher plays, and the pointer previews scenes on the timeline and jumps to one.">
+          <source src="../site/video.mp4" type="video/mp4">
+        </video>
+      </div>
+      <h3>Videos</h3>
+      <ul><li>Scene previews on the timeline</li><li>0.25× to 4× speed</li><li>Frame by frame</li><li>Subtitles, audio tracks and chapters</li><li>Volume up to 150%</li><li>Starts where you stopped</li></ul>
+    </section>
+    <section>
+      <div class="window w-comic">
+        <video muted loop playsinline preload="none" poster="../site/comic.jpg" width="1920" height="1200" aria-label="Turning the pages of a comic, two at a time.">
+          <source src="../site/comic.mp4" type="video/mp4">
+        </video>
+      </div>
+      <h3>Comics</h3>
+      <ul><li>One page, two pages or one long column</li><li>Right to left or left to right</li><li>Magnifier</li><li>Opens where you stopped</li><li>A check on finished books</li></ul>
+    </section>
+    <section>
+      <div class="window w-four">
+        <video muted loop playsinline preload="none" poster="../site/four.jpg" width="1920" height="1200" aria-label="One window in four parts, with waves, a kingfisher, a comic and a river.">
+          <source src="../site/four.mp4" type="video/mp4">
+        </video>
+      </div>
+      <h3>Several at once</h3>
+      <ul><li>1, 2 or 4 panes</li><li>Pictures, videos and comics together</li><li>Zoom and move photos in step</li><li>A slideshow in each pane</li><li>Picture in picture</li></ul>
+    </section>
+    <section>
+      <div class="window w-lock">
+        <video muted loop playsinline preload="none" poster="../site/lock.jpg" width="1920" height="1200" aria-label="The thumbnails turn blurred, a picture covers the window, and a password opens it again.">
+          <source src="../site/lock.mp4" type="video/mp4">
+        </video>
+      </div>
+      <h3>Privacy</h3>
+      <ul><li>Screen lock with a password</li><li>Blurred thumbnails</li><li>Private mode that keeps no history</li><li>Hidden folders and files</li></ul>
+    </section>
+  </div>
+
+  <h2>System</h2>
+  <dl class="sheet system">
+    <div>
+      <dt>Windows</dt>
+      <dd><p>Windows 10 22H2 or later, x64 and ARM64</p></dd>
+    </div>
+    <div>
+      <dt>macOS</dt>
+      <dd><p>macOS 26 or later, Apple silicon</p></dd>
+    </div>
+    <div>
+      <dt>Linux</dt>
+      <dd><p>x86_64 and ARM64<br>.deb, .rpm, .apk, AppImage, .tar.gz and AUR<br>Videos, HEIC and AVIF need libmpv</p></dd>
+    </div>
+    <div>
+      <dt>Languages</dt>
+      <dd><p>11<br><span lang="en">English</span>, <span lang="ja">日本語</span>, <span lang="zh-Hans">简体中文</span>, <span lang="zh-Hant">繁體中文</span>, <span lang="ko">한국어</span>, <span lang="es">Español</span>, <span lang="pt-BR">Português</span>, <span lang="fr">Français</span>, <span lang="de">Deutsch</span>, <span lang="it">Italiano</span>, <span lang="ru">Русский</span></p></dd>
+    </div>
+    <div>
+      <dt>License</dt>
+      <dd><p>MIT</p></dd>
+    </div>
+    <div>
+      <dt>Price</dt>
+      <dd><p>Free</p></dd>
+    </div>
+  </dl>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Rosier</span>
+    <nav><a href="../features">Features</a><a href="https://github.com/nao1215/rosier#faster-than-the-viewers-you-know">Speed and how it was measured</a><a href="../privacy/">Privacy</a><a href="../credits/">Photo credits</a><a href="https://github.com/nao1215/rosier">GitHub</a></nav>
+  </div>
+</footer>
+
+<script src="../site/site.js" defer></script>
+</body>
+</html>
