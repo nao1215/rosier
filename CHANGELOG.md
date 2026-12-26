@@ -6,9 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Less memory, on the General page of the settings, is for PCs that are short of it (#398). rosier then decodes a picture only when you go to it, keeps fewer thumbnails and makes only a few at a time. Going to the next picture and filling the library take longer.
+
 ### Changed
 
+- The first thumbnails of a folder on a hard disk show in about 0.3 s instead of 1 s, and the whole screen fills a little sooner (#378). rosier now reads one file at a time from such a disk. This works on Linux and Windows. SSDs and network drives are read as before.
+- The program that decodes videos and HEIC photos for rosier ends after a minute without work, which frees up to 90 MB (#397). It used to stay until you closed rosier.
 - The website is now https://rosierviewer.com/, in English and Japanese.
+
+### Fixed
+
+- A star or a favorite is saved right away while rosier waits for a drive that is slow to answer (#378).
 
 ## [0.22.0] - 2026-12-26
 

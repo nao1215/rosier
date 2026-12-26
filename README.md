@@ -42,7 +42,7 @@ Recorded on Linux, at the speed it happened.
 
 nsxiv opens a 12 MP JPEG just as fast, and shows a new folder 0.05 s sooner.
 
-rosier uses more memory than the lightest viewers because it decodes the next picture ahead of time, whichever way you are going, so that one appears at once.
+rosier uses more memory than the lightest viewers because it decodes the next picture ahead of time, whichever way you are going, so that one appears at once. Less memory in the settings turns that off.
 
 ### Compared with comic viewers
 
