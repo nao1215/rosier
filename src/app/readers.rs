@@ -36,26 +36,40 @@ pub(super) fn probe_with_retry(probe: impl Fn() -> Option<f64>, pause: impl FnOn
     })
 }
 
+/// Lets the thumbnails being made read their files first, when `path` is on a
+/// hard disk, but waits no longer than ten seconds.
+///
+/// It gives its thread back while it waits. On a computer with two cores the
+/// stars and favorites are written on one of the same threads.
+async fn after_the_thumbnails(clock: &gpui::BackgroundExecutor, path: &std::path::Path) {
+    let Some(line) = crate::disk::line_of(path) else { return };
+    for _ in 0..200 {
+        if !line.is_busy() {
+            return;
+        }
+        clock.timer(Duration::from_millis(50)).await;
+    }
+}
+
 /// Reads a value from each file of `batch` (off the UI thread) and keeps it in
 /// the library database in one transaction. Returns the files with what was
 /// read.
 ///
 /// A value is kept only while the item is still the file read. The background
 /// readers of dates taken and picture sizes use this.
-pub(super) fn read_and_keep<T>(
+pub(super) async fn read_and_keep<T>(
+    clock: gpui::BackgroundExecutor,
     db_path: &std::path::Path,
     batch: Vec<Entry>,
     read: impl Fn(&Entry) -> T,
     keep: impl Fn(&rusqlite::Connection, &Entry, &T) -> anyhow::Result<bool>,
 ) -> Vec<(Entry, T)> {
-    let values: Vec<(Entry, T)> = batch
-        .into_iter()
-        .map(|e| {
-            crate::disk::after_the_thumbnails(&e.path);
-            let v = read(&e);
-            (e, v)
-        })
-        .collect();
+    let mut values: Vec<(Entry, T)> = Vec::with_capacity(batch.len());
+    for e in batch {
+        after_the_thumbnails(&clock, &e.path).await;
+        let v = read(&e);
+        values.push((e, v));
+    }
     // The lock to write comes first, so that nothing is deleted between what
     // `keep` looks at and what it writes. Without it (another program keeps the
     // database busy) nothing is kept, and it is read again another time.
@@ -76,13 +90,15 @@ pub(super) fn read_and_keep<T>(
 /// One of a file that could not be opened is None, and is looked for again
 /// after the next start. None is kept once `wanted` is false: they were deleted
 /// or are being, and a quit does not wait for this.
-fn prompts_of(
+async fn prompts_of(
+    clock: gpui::BackgroundExecutor,
     db_path: &std::path::Path,
     batch: Vec<Entry>,
     keep: &std::collections::HashSet<i64>,
     wanted: impl Fn() -> bool,
 ) -> Vec<(Entry, Option<String>)> {
     read_and_keep(
+        clock,
         db_path,
         batch,
         |e| crate::ai_meta::searched(&e.path),
@@ -91,6 +107,7 @@ fn prompts_of(
             _ => Ok(false),
         },
     )
+    .await
 }
 
 impl Rosier {
@@ -116,6 +133,7 @@ impl Rosier {
         for _ in 0..PROBE_WORKERS {
             let queue = queue.clone();
             let one_tx = one_tx.clone();
+            let clock = cx.background_executor().clone();
             cx.background_executor()
                 .spawn(async move {
                     // libmpv is loaded only once there are videos to measure,
@@ -126,7 +144,7 @@ impl Rosier {
                     loop {
                         let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
                         let Some(e) = next else { return };
-                        crate::disk::after_the_thumbnails(&e.path);
+                        after_the_thumbnails(&clock, &e.path).await;
                         let d = probe_with_retry(
                             || {
                                 crate::mpv::probe_duration(&e.path)
@@ -235,16 +253,18 @@ impl Rosier {
             let mut sorted: Option<Instant> = None;
             let mut unsorted = false;
             for batch in todo.chunks(256).map(<[Entry]>::to_vec) {
-                let path = path.clone();
+                let (path, clock) = (path.clone(), cx.background_executor().clone());
                 let read = cx
                     .background_executor()
                     .spawn(async move {
                         read_and_keep(
+                            clock,
                             &path,
                             batch,
                             |e| crate::camera::taken(&e.path).unwrap_or(0),
                             |conn, e, at| db::set_taken_if_unchanged(conn, e, *at),
                         )
+                        .await
                     })
                     .await;
                 let alive = this
@@ -349,10 +369,11 @@ impl Rosier {
                 let Ok(Some(keep)) = asked else { break };
                 let keep: std::collections::HashSet<i64> = keep;
                 let (path, batch, turns) = (path.clone(), batch.to_vec(), turns.clone());
+                let clock = cx.background_executor().clone();
                 left -= batch.len();
                 let read = cx
                     .background_executor()
-                    .spawn(async move { prompts_of(&path, batch, &keep, || turns.load(Relaxed) == turn) })
+                    .spawn(async move { prompts_of(clock, &path, batch, &keep, || turns.load(Relaxed) == turn).await })
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     if this.prompts_turn.load(Relaxed) != turn {
@@ -488,16 +509,18 @@ impl Rosier {
             let mut owed = false;
             for (n, batch) in todo.chunks(512).map(<[Entry]>::to_vec).enumerate() {
                 let last = n + 1 == batches;
-                let path = path.clone();
+                let (path, clock) = (path.clone(), cx.background_executor().clone());
                 let read = cx
                     .background_executor()
                     .spawn(async move {
                         read_and_keep(
+                            clock,
                             &path,
                             batch,
                             |e| thumb::header_shape(e).unwrap_or((0, 0)),
                             |conn, e, wh| db::set_shape_if_unchanged(conn, e, *wh),
                         )
+                        .await
                     })
                     .await;
                 let go_on = this
@@ -572,10 +595,12 @@ impl Rosier {
         let path = self.db_path.clone();
         let keep = !self.private;
         cx.spawn(async move |this, cx| {
+            let clock = cx.background_executor().clone();
             let counted = cx
                 .background_executor()
                 .spawn(async move {
                     read_and_keep(
+                        clock,
                         &path,
                         todo,
                         |e| crate::book::pages(&e.path).map(|pages| pages.len()).ok(),
@@ -584,6 +609,7 @@ impl Rosier {
                             _ => Ok(false),
                         },
                     )
+                    .await
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -613,8 +639,9 @@ mod tests {
 
     use super::{db, probe_with_retry, prompts_of};
 
-    #[test]
-    fn a_batch_read_before_the_search_in_prompts_went_off_is_not_kept() {
+    #[gpui::test]
+    fn a_batch_read_before_the_search_in_prompts_went_off_is_not_kept(cx: &mut gpui::TestAppContext) {
+        let clock = || cx.background_executor.clone();
         let dir = crate::test_dir::TempDir::new("prompts-late");
         let picture = dir.join("fox.png");
         std::fs::write(&picture, include_bytes!("../../tests/screens/ai/generated.png")).unwrap();
@@ -626,17 +653,17 @@ mod tests {
         let entries = db::present_items(&conn).unwrap();
         let keep = entries.iter().map(|e| e.id).collect();
         for (wanted, kept) in [(false, 0), (true, 1)] {
-            let read = prompts_of(&path, entries.clone(), &keep, || wanted);
+            let read = gpui::block_on(prompts_of(clock(), &path, entries.clone(), &keep, || wanted));
             assert!(read[0].1.as_deref().is_some_and(|t| t.contains("lighthouse")), "read all the same");
             assert_eq!(db::prompts(&conn).unwrap().len(), kept);
         }
         // Between that look and the write, nobody else deletes.
         db::forget_prompts(&conn).unwrap();
         conn.busy_timeout(std::time::Duration::ZERO).unwrap();
-        prompts_of(&path, entries, &keep, || {
+        gpui::block_on(prompts_of(clock(), &path, entries, &keep, || {
             assert!(db::forget_prompts(&conn).is_err(), "it has to wait");
             true
-        });
+        }));
         db::forget_prompts(&conn).unwrap();
         assert!(db::prompts(&conn).unwrap().is_empty());
     }

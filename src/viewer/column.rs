@@ -293,8 +293,12 @@ impl Rosier {
         let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
         let last =
             crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows[r], pw)).last().map_or(row, |v| v.0);
-        let lo = row.saturating_sub(crate::strip::BEHIND);
-        let hi = (last + crate::strip::AHEAD).min(rows.len().saturating_sub(1));
+        // One ahead while memory comes before speed, as a row would come up
+        // empty without it.
+        let (behind, ahead) =
+            if self.settings.save_memory { (0, 1) } else { (crate::strip::BEHIND, crate::strip::AHEAD) };
+        let lo = row.saturating_sub(behind);
+        let hi = (last + ahead).min(rows.len().saturating_sub(1));
         // Nearest first: the top row, the rest on screen, then ahead; the
         // top row's first page in reading order first of all.
         // Each with the width it is drawn at (a wide page in a column of
