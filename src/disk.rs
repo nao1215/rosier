@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// The bytes a second from which a read did not come off a hard disk. It was
 /// in the system's cache, or the drive is an SSD behind a USB bridge that says
@@ -68,11 +68,10 @@ impl Line {
         drop(leave);
     }
 
-    /// Waits while anyone reads or waits to, but for `most` at the longest.
-    fn wait_until_free(&self, most: Duration) {
+    /// Whether anyone reads or waits to.
+    pub fn is_busy(&self) -> bool {
         let st = self.state();
-        let busy = |s: &mut State| s.reading > 0 || s.serving != s.next;
-        drop(self.moved.wait_timeout_while(st, most, busy).unwrap_or_else(|e| e.into_inner()));
+        st.reading > 0 || st.serving != st.next
     }
 }
 
@@ -112,14 +111,6 @@ pub fn line_of(path: &Path) -> Option<&'static Line> {
     };
     folders.lock().unwrap_or_else(|e| e.into_inner()).insert(folder.to_path_buf(), line);
     line
-}
-
-/// Lets the thumbnails being made read their files first, when `path` is on a
-/// hard disk. Work in the background calls this before each file it reads.
-pub fn after_the_thumbnails(path: &Path) {
-    if let Some(line) = line_of(path) {
-        line.wait_until_free(Duration::from_secs(10));
-    }
 }
 
 /// Reads `path` to the end, so that the system has it in memory when it is
@@ -286,6 +277,7 @@ fn spins(_disk: &str) -> bool {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use std::time::Duration;
 
     /// Runs `readers` reads of `bytes`, each taking `takes`, and returns the
     /// most there were at once and the order they went in.
@@ -349,28 +341,14 @@ mod tests {
     }
 
     #[test]
-    fn work_in_the_background_waits_for_the_readers_but_not_for_ever() {
+    fn a_line_is_busy_until_its_last_reader_leaves() {
         let line = Line::new();
-        line.wait_until_free(Duration::from_secs(60));
-        std::thread::scope(|s| {
-            let (tx, rx) = std::sync::mpsc::channel::<()>();
-            let line = &line;
-            s.spawn(move || {
-                line.take_turn(|| {
-                    let _ = rx.recv();
-                    0
-                });
-            });
-            while line.state().reading == 0 {
-                std::thread::yield_now();
-            }
-            let since = Instant::now();
-            line.wait_until_free(Duration::from_millis(50));
-            assert!(since.elapsed() >= Duration::from_millis(50), "waited while a picture was read");
-            drop(tx);
-            line.wait_until_free(Duration::from_secs(60));
+        assert!(!line.is_busy());
+        line.take_turn(|| {
+            assert!(line.is_busy());
+            0
         });
-        assert_eq!(line.state().reading, 0);
+        assert!(!line.is_busy());
     }
 
     #[test]

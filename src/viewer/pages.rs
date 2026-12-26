@@ -688,6 +688,7 @@ impl Rosier {
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 if let (Ok(r), Some(ix)) = (res, this.pane_of(generation))
+                    && !this.settings.save_memory
                     && !pages.iter().any(|e| this.lib.rewritten(e))
                 {
                     let p = &mut this.panes[ix];

@@ -724,6 +724,7 @@ impl Rosier {
                 }
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 if let (Ok(mut r), Some(ix)) = (res, this.pane_of(generation))
+                    && !this.settings.save_memory
                     && this.panes[ix].current().and_then(|i| this.lib.path(i)) == current.as_deref()
                     // Written over meanwhile, it is not what the file holds.
                     && let Some(next) = this.lib.unchanged(&entry).filter(|i| this.panes[ix].items.contains(i))

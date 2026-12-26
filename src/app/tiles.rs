@@ -327,10 +327,14 @@ impl Rosier {
         crate::mpv::keep_none(small);
     }
 
-    /// Does so once the setting was changed.
+    /// Does so once the setting was changed, and writes it down.
     pub(crate) fn apply_memory(&mut self, cx: &mut Context<Self>) {
         self.tell_memory();
         self.take_thumbs(None, cx);
+        for ix in 0..self.panes.len() {
+            self.fill_strip(ix, cx);
+        }
+        self.save_session();
         cx.notify();
     }
 

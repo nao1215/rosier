@@ -226,6 +226,25 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (!r.panes[0].ready.is_empty()).then_some(())).is_some(), "ready again");
 }
 
+/// In vertical scroll the rows behind are let go and one ahead is kept.
+#[gpui::test]
+fn memory_before_speed_keeps_fewer_rows_of_a_column(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_2.jpg");
+    let column = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(column), cx));
+    let rows = |h: &mut Harness| {
+        let idle = |r: &Rosier| (r.test_strip_requests > 0 && r.panes[0].strip_loading.is_empty()).then_some(());
+        assert!(h.wait_for(idle).is_some());
+        h.read(|r| r.panes[0].strip.len())
+    };
+    let before = rows(&mut h);
+    h.keys("ctrl-,");
+    click(&mut h, "settings-memory-1");
+    let after = rows(&mut h);
+    assert!(after < before && after > 0, "{before} rows, then {after}");
+}
+
 /// The wheel zooms and Ctrl + wheel steps once that is set. Over the filmstrip
 /// it steps still.
 #[gpui::test]

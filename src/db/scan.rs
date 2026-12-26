@@ -135,7 +135,8 @@ fn own_device(dir: &Path) -> Option<bool> {
 
 /// [`sync_source`] on a folder whose names ignore case (`ignore_case`) or not.
 fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> Result<SyncStats> {
-    sync_scan(conn, src, ignore_case, media::scan(&src.path), &own_device)
+    let newest = newest_item(conn)?;
+    sync_scan_since(conn, src, ignore_case, newest, media::scan(&src.path), &own_device)
 }
 
 /// The drives seen below `src` by now.
@@ -173,12 +174,31 @@ fn drives_out(
     Ok(out)
 }
 
-/// Reconciles the index with what `scan` found in `src`. `own_device` tells
-/// whether a folder is a mount point with its drive in.
+/// The highest id a file has by now.
+fn newest_item(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("SELECT coalesce(max(id), 0) FROM item", [], |r| r.get(0))?)
+}
+
+#[cfg(test)]
 fn sync_scan(
     conn: &mut Connection,
     src: &Source,
     ignore_case: bool,
+    scan: media::Scan,
+    own_device: &dyn Fn(&Path) -> Option<bool>,
+) -> Result<SyncStats> {
+    let newest = newest_item(conn)?;
+    sync_scan_since(conn, src, ignore_case, newest, scan, own_device)
+}
+
+/// Reconciles the index with what `scan` found in `src`. `own_device` tells
+/// whether a folder is a mount point with its drive in, and `newest` is the
+/// highest id a file had before the scan.
+fn sync_scan_since(
+    conn: &mut Connection,
+    src: &Source,
+    ignore_case: bool,
+    newest: i64,
     scan: media::Scan,
     own_device: &dyn Fn(&Path) -> Option<bool>,
 ) -> Result<SyncStats> {
@@ -354,6 +374,11 @@ fn sync_scan(
             let path = blob_path(path);
             // Not read this time (no permission, an I/O error) is not gone.
             if scan.unseen(&path) {
+                continue;
+            }
+            // Added by another rosier since this scan began. It may be newer
+            // than the scan of its folder.
+            if id > newest {
                 continue;
             }
             let out = !source_there || drives_out.iter().any(|d| path.starts_with(d));
@@ -718,6 +743,29 @@ mod tests {
             })));
         });
         sync_source(&mut c, &src).unwrap();
+        assert_eq!(present_items(&c).unwrap().len(), 2);
+    }
+
+    /// A file made and added by another rosier after this one looked is not
+    /// taken for deleted.
+    #[test]
+    fn a_file_added_since_the_scan_began_stays() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let (db, other_src) = (d.0.join("t.db"), src.clone());
+        AFTER_SCAN.with(|h| {
+            h.set(Some(Box::new(move || {
+                std::fs::write(folder.join("new.jpg"), b"new").unwrap();
+                let mut other = open(&db).unwrap();
+                sync_source(&mut other, &other_src).unwrap();
+            })));
+        });
+        assert_eq!(sync_source(&mut c, &src).unwrap().missing, 0);
         assert_eq!(present_items(&c).unwrap().len(), 2);
     }
 
