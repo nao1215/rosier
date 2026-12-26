@@ -516,6 +516,7 @@ pub struct Snapshot {
     pub taken: HashMap<i64, i64>,
     pub shapes: HashMap<i64, (u32, u32)>,
     pub layouts: HashMap<PathBuf, i64>,
+    pub crops: HashMap<PathBuf, bool>,
     pub recent: Vec<(PathBuf, i64)>,
     pub shifts: HashMap<PathBuf, BookShift>,
     pub bookmarks: HashMap<PathBuf, std::collections::BTreeSet<usize>>,
@@ -575,6 +576,9 @@ pub struct Library {
     /// entry is shown one item at a time, and a book with none as a spread,
     /// read right to left unless it says otherwise.
     pub layouts: HashMap<PathBuf, crate::book::Layout>,
+    /// Whether a book's margins are cropped, where the user said so for that
+    /// book.
+    pub crops: HashMap<PathBuf, bool>,
     /// The folders and books opened last.
     pub recent: Recent,
     /// Bookmarked pages, by book.
@@ -701,6 +705,8 @@ impl Library {
         s.favorites.extend(self.favorites.iter().copied().filter(|&id| !kept(id)));
         s.shifts.extend(self.shifts.drain().filter(|(p, _)| outside(p)));
         s.bookmarks.extend(self.bookmarks.drain().filter(|(p, _)| outside(p)));
+        s.crops.extend(self.crops.drain().filter(|(p, _)| outside(p)));
+        self.crops = s.crops;
         let layouts: Vec<_> = self.layouts.drain().filter(|(p, _)| outside(p)).collect();
         self.shifts = s.shifts;
         self.bookmarks = s.bookmarks;
@@ -752,6 +758,9 @@ impl Library {
             self.recent.rename(from, to);
             if let Some(l) = self.layouts.remove(from) {
                 self.layouts.insert(to.clone(), l);
+            }
+            if let Some(crop) = self.crops.remove(from) {
+                self.crops.insert(to.clone(), crop);
             }
             if let Some(s) = self.shifts.remove(from) {
                 self.shifts.insert(to.clone(), s);
@@ -1741,6 +1750,7 @@ pub(crate) mod tests {
             taken: HashMap::new(),
             shapes: HashMap::new(),
             layouts: HashMap::new(),
+            crops: HashMap::new(),
             recent: Vec::new(),
             shifts: HashMap::new(),
             bookmarks: HashMap::new(),
@@ -1929,6 +1939,7 @@ pub(crate) mod tests {
             taken: HashMap::new(),
             shapes: HashMap::new(),
             layouts: HashMap::new(),
+            crops: HashMap::new(),
             recent: Vec::new(),
             shifts: HashMap::new(),
             bookmarks: HashMap::new(),

@@ -306,7 +306,7 @@ impl Rosier {
             return None;
         }
         let from = match self.book_view(ix) {
-            Some((pages, rtl)) => From::View { pages, rtl, crop: self.crop_margins },
+            Some((pages, rtl)) => From::View { pages, rtl, crop: self.crops(ix) },
             None => {
                 let e = p.current().and_then(|i| self.lib.entries.get(i))?;
                 From::File(Box::new(e.clone()))

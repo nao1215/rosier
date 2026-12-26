@@ -669,6 +669,36 @@ fn crop_margins_shows_pages_without_their_border(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].zoom) > 7.0);
 }
 
+/// Cropped from its menu, a book stays so when it is opened again, and the next
+/// one is as the settings have it. The setting does not change what was said for
+/// a book.
+#[gpui::test]
+fn crop_margins_is_remembered_for_each_book(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    for name in ["scanned.cbz", "digital.cbz"] {
+        comic(&h._dir.0.join("Pictures/comics").join(name), (0..2).map(|k| png(60, 90, k * 60)));
+    }
+    h.update(|r, cx| r.rescan(cx));
+    let open = |h: &mut Harness, name: &str| {
+        let i = h.wait_for(|r| r.lib.entries.iter().position(|e| e.path.ends_with(name))).unwrap();
+        h.update(|r, cx| r.play_in_pane(0, i, cx));
+        assert!(h.wait_for(|r| r.panes[0].book.as_ref().filter(|b| b.0 == i).map(drop)).is_some());
+        h.read(|r| r.crops(0))
+    };
+    assert!(!open(&mut h, "scanned.cbz"));
+    h.update(|r, cx| r.crop_book(0, cx));
+    assert!(h.read(|r| r.crops(0) && !r.crop_margins), "this book alone");
+    assert!(!open(&mut h, "digital.cbz"));
+    let mut h = h.restart(cx);
+    assert!(open(&mut h, "scanned.cbz") && !open(&mut h, "digital.cbz"), "after a restart too");
+    // Kept whole while the setting crops the others.
+    h.update(|r, cx| r.crop_book(0, cx));
+    h.update(|r, cx| r.crop_book(0, cx));
+    h.update(|r, cx| r.toggle_crop(cx));
+    assert!(!h.read(|r| r.crops(0)));
+    assert!(open(&mut h, "scanned.cbz"));
+}
+
 /// Past the last page of a book comes the next volume of its folder by name,
 /// whatever order the list is in. Past the first page comes the one before.
 #[gpui::test]

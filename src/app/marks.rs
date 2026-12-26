@@ -250,6 +250,7 @@ impl Rosier {
                             }
                             Mark::Shift(path, shift) => db::set_shift(c, &path, &shift),
                             Mark::Layout(path, bits) => db::set_layout(c, &path, bits),
+                            Mark::Crop(path, crop) => db::set_crop(c, &path, crop),
                             Mark::Recent(path, at) => db::set_recent(c, &path, at),
                             Mark::ForgetPrivate(dirs) => dirs.iter().try_for_each(|d| db::forget_private_source(c, d)),
                             Mark::ForgetPrompts => db::forget_prompts(c),
@@ -339,9 +340,12 @@ impl Rosier {
             | Mark::Watch(id, _)
             | Mark::Heat(id, _)
             | Mark::Loop(id, _) => crate::library::kept(*id),
-            Mark::Turn(p, _) | Mark::Bookmarks(p, _) | Mark::Shift(p, _) | Mark::Layout(p, _) | Mark::Recent(p, _) => {
-                held(p)
-            }
+            Mark::Turn(p, _)
+            | Mark::Bookmarks(p, _)
+            | Mark::Shift(p, _)
+            | Mark::Layout(p, _)
+            | Mark::Crop(p, _)
+            | Mark::Recent(p, _) => held(p),
             Mark::ForgetPrivate(_) | Mark::ForgetPrompts => true,
         };
         if keep {

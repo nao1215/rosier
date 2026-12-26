@@ -198,8 +198,7 @@ pub fn reset(p: &mut Pane) {
     p.trace = PaneTrace::default();
 }
 pub fn decoded(r: &mut Rosier, ix: usize, ready: &Ready) {
-    let book =
-        r.book_view(ix).map(|(pages, rtl)| crate::viewer::pages::book_key(&pages, rtl, ready.long, r.crop_margins));
+    let book = r.book_view(ix).map(|(pages, rtl)| crate::viewer::pages::book_key(&pages, rtl, ready.long, r.crops(ix)));
     let p = &mut r.panes[ix];
     p.trace.generation = Some(p.generation);
     p.trace.book = book;
@@ -322,7 +321,7 @@ pub fn settled(r: &Rosier) -> bool {
         }
         if let Some((pages, rtl)) = r.book_view(ix) {
             let key =
-                crate::viewer::pages::book_key(&pages, rtl, crate::viewer::page_long(p, pages.len()), r.crop_margins);
+                crate::viewer::pages::book_key(&pages, rtl, crate::viewer::page_long(p, pages.len()), r.crops(ix));
             return spread_ready(p, &key);
         }
         match r.lib.entries[i].kind {

@@ -133,6 +133,7 @@ impl Rosier {
                 let taken = db::taken(&conn)?;
                 let shapes = db::shapes(&conn)?;
                 let layouts = db::layouts(&conn)?;
+                let crops = db::crops(&conn)?;
                 let recent = db::recent(&conn)?;
                 let shifts = db::shifts(&conn)?;
                 let bookmarks = db::bookmarks(&conn)?;
@@ -150,6 +151,7 @@ impl Rosier {
                     taken,
                     shapes,
                     layouts,
+                    crops,
                     recent,
                     shifts,
                     bookmarks,

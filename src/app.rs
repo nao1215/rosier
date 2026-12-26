@@ -206,6 +206,8 @@ pub(crate) enum Mark {
     Shift(PathBuf, crate::library::BookShift),
     /// The book view of a folder or book (None: one item at a time).
     Layout(PathBuf, Option<i64>),
+    /// Whether the margins of a book are cropped.
+    Crop(PathBuf, bool),
     /// A folder or book opened, and when in ms since 1970 (None: taken off the
     /// list).
     Recent(PathBuf, Option<i64>),
