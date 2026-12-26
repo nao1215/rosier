@@ -2,16 +2,17 @@
 //! panel.
 //!
 //! It knows AUTOMATIC1111 and Forge (PNG text "parameters", or the Exif user
-//! comment of a JPEG or WebP), ComfyUI (PNG text "prompt", its node graph) and
-//! NovelAI (PNG text "Description" and "Comment", or the same in the lowest bits
-//! of the transparency). The file is never written.
+//! comment of a JPEG or WebP), SwarmUI and Fooocus (JSON in the same places),
+//! InvokeAI (PNG text "invokeai_metadata"), ComfyUI (PNG text "prompt", its node
+//! graph) and NovelAI (PNG text "Description" and "Comment", or the same in the
+//! lowest bits of the transparency). The file is never written.
 
 use std::path::Path;
 
 /// What made a picture and how.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Generation {
-    /// "AUTOMATIC1111", "ComfyUI" or "NovelAI".
+    /// Its name, as in "AUTOMATIC1111".
     pub tool: &'static str,
     pub prompt: String,
     pub negative: Option<String>,
@@ -67,20 +68,23 @@ fn is_png(path: &Path) -> bool {
     crate::media::ext_lower(path).is_some_and(|e| e == "png")
 }
 
-/// Whether AUTOMATIC1111 keeps its parameters in the Exif comment of the file
-/// at `path`, which is so for a JPEG (by any of its names) and a WebP.
+/// Whether a generator keeps its parameters in the Exif comment of the file at
+/// `path`, which is so for a JPEG (by any of its names) and a WebP.
 fn reads_exif_comment(path: &Path) -> bool {
     crate::media::ext_lower(path).is_some_and(|e| e == "webp" || crate::media::JPEG.contains(&e.as_str()))
 }
 
 /// The parameters in an Exif comment. Cameras and editors write captions there
-/// too, so only a comment with AUTOMATIC1111's settings line counts.
+/// too, so only a generator's JSON or AUTOMATIC1111's settings line counts.
 fn from_comment(text: &str) -> Option<Generation> {
-    a1111(text).filter(|g| g.settings.is_some())
+    match json_parameters(text) {
+        Some((keys, json)) => keys.read(&json),
+        None => a1111(text).filter(|g| g.settings.is_some()),
+    }
 }
 
 /// The keywords read. Other text, maybe large, is left compressed.
-const KEYWORDS: [&str; 5] = ["parameters", "prompt", "Description", "Comment", "Software"];
+const KEYWORDS: [&str; 6] = ["parameters", "invokeai_metadata", "prompt", "Description", "Comment", "Software"];
 /// The most a compressed text chunk is inflated to.
 const INFLATE_MAX: usize = 1 << 20;
 /// The most bytes of a prompt that are searched. Real ones are far shorter, and
@@ -203,7 +207,14 @@ fn in_pixels(path: &Path) -> Option<Vec<(String, String)>> {
 fn from_png_text(text: &[(String, String)]) -> Option<Generation> {
     let get = |k: &str| text.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
     if let Some(p) = get("parameters") {
-        return a1111(p);
+        return match json_parameters(p) {
+            Some((keys, json)) => keys.read(&json),
+            None => a1111(p),
+        };
+    }
+    // Beside it InvokeAI may write its graph, under a keyword of its own.
+    if let Some(m) = get("invokeai_metadata") {
+        return INVOKEAI.read(&serde_json::from_str(m).ok()?);
     }
     if get("Software") == Some("NovelAI") {
         return novelai(get("Description")?, get("Comment"));
@@ -215,9 +226,16 @@ fn from_png_text(text: &[(String, String)]) -> Option<Generation> {
 /// parameters there in UTF-16 after "UNICODE\0".
 fn user_comment(path: &Path) -> Option<String> {
     let exif = crate::exif_block::read_lenient(path)?;
-    let field = exif.get_field(exif::Tag::UserComment, exif::In::PRIMARY)?;
-    let exif::Value::Undefined(bytes, _) = &field.value else { return None };
-    decode_comment(bytes)
+    if let Some(field) = exif.get_field(exif::Tag::UserComment, exif::In::PRIMARY)
+        && let exif::Value::Undefined(bytes, _) = &field.value
+    {
+        return decode_comment(bytes);
+    }
+    // Fooocus puts it in the first directory and not in the Exif one, as plain
+    // text.
+    let field = exif.get_field(exif::Tag(exif::Context::Tiff, 0x9286), exif::In::PRIMARY)?;
+    let exif::Value::Ascii(parts) = &field.value else { return None };
+    Some(String::from_utf8_lossy(parts.first()?).into_owned())
 }
 
 fn decode_comment(bytes: &[u8]) -> Option<String> {
@@ -238,6 +256,89 @@ fn decode_comment(bytes: &[u8]) -> Option<String> {
     };
     let text = text.trim_end_matches('\0').trim().to_string();
     (!text.is_empty()).then_some(text)
+}
+
+/// Where a generator that writes JSON keeps what is shown, as JSON pointers.
+/// Any of it can be missing.
+struct JsonKeys {
+    tool: &'static str,
+    prompt: &'static str,
+    negative: &'static str,
+    /// Each with the label AUTOMATIC1111 gives it.
+    settings: &'static [(&'static str, &'static str)],
+}
+
+static SWARMUI: JsonKeys = JsonKeys {
+    tool: "SwarmUI",
+    prompt: "/sui_image_params/prompt",
+    negative: "/sui_image_params/negativeprompt",
+    settings: &[
+        ("Steps", "/sui_image_params/steps"),
+        ("Sampler", "/sui_image_params/sampler"),
+        ("CFG scale", "/sui_image_params/cfgscale"),
+        ("Seed", "/sui_image_params/seed"),
+        ("Model", "/sui_image_params/model"),
+    ],
+};
+/// The prompts are those typed. `full_prompt` has the words of the styles too.
+static FOOOCUS: JsonKeys = JsonKeys {
+    tool: "Fooocus",
+    prompt: "/prompt",
+    negative: "/negative_prompt",
+    settings: &[
+        ("Steps", "/steps"),
+        ("Sampler", "/sampler"),
+        ("CFG scale", "/guidance_scale"),
+        ("Seed", "/seed"),
+        ("Model", "/base_model"),
+    ],
+};
+static INVOKEAI: JsonKeys = JsonKeys {
+    tool: "InvokeAI",
+    prompt: "/positive_prompt",
+    negative: "/negative_prompt",
+    settings: &[
+        ("Steps", "/steps"),
+        ("Sampler", "/scheduler"),
+        ("CFG scale", "/cfg_scale"),
+        ("Seed", "/seed"),
+        ("Model", "/model/name"),
+        // Up to version 3.
+        ("Model", "/model/model_name"),
+    ],
+};
+
+impl JsonKeys {
+    fn read(&self, json: &serde_json::Value) -> Option<Generation> {
+        let at = |key: &str| json.pointer(key).filter(|v| !v.is_null()).map(plain).filter(|v| !v.is_empty());
+        let settings: Vec<String> =
+            self.settings.iter().filter_map(|(label, key)| Some(format!("{label}: {}", at(key)?))).collect();
+        let prompt = at(self.prompt).unwrap_or_default();
+        (!prompt.is_empty() || !settings.is_empty()).then(|| Generation {
+            tool: self.tool,
+            prompt,
+            negative: at(self.negative),
+            settings: (!settings.is_empty()).then(|| settings.join(", ")),
+        })
+    }
+}
+
+/// The JSON of a generator that writes it where AUTOMATIC1111 writes its lines,
+/// and where that generator keeps what is shown. None for any other text.
+fn json_parameters(text: &str) -> Option<(&'static JsonKeys, serde_json::Value)> {
+    if !text.starts_with('{') {
+        return None;
+    }
+    let json: serde_json::Value = serde_json::from_str(text).ok()?;
+    let keys = if json.get("sui_image_params").is_some() {
+        &SWARMUI
+    } else if json.get("full_prompt").is_some() && json.get("base_model").is_some() {
+        // It names itself only outside this text.
+        &FOOOCUS
+    } else {
+        return None;
+    };
+    Some((keys, json))
 }
 
 /// Reads "prompt\nNegative prompt: …\nSteps: 20, Sampler: …". The prompt and
@@ -552,6 +653,89 @@ mod tests {
         assert_eq!(a1111(""), None);
     }
 
+    /// It writes line breaks between the fields.
+    const SWARMUI_TEXT: &str = "{\n  \"sui_image_params\": {\n    \"prompt\": \"a red fox, 夜\",\n    \"model\": \
+        \"OfficialStableDiffusion/sd_xl_base_1.0\",\n    \"seed\": 1,\n    \"steps\": 20,\n    \"cfgscale\": 7.0,\n    \
+        \"aspectratio\": \"1:1\",\n    \"negativeprompt\": \"\",\n    \"swarm_version\": \"0.9.3.1\"\n  },\n  \
+        \"sui_extra_data\": {\n    \"date\": \"2025-01-25\"\n  }\n}";
+    /// As Python's json.dumps writes it, with only ASCII.
+    const FOOOCUS_TEXT: &str = r#"{"base_model": "juggernautXL", "base_model_hash": "aeb7e9e689", "full_negative_prompt": ["bear", "anime"], "full_prompt": ["a red fox, \u591c", "cinematic still"], "guidance_scale": 4.0, "negative_prompt": "bear", "prompt": "a red fox, \u591c", "sampler": "dpmpp_2m_sde_gpu", "seed": "1234567890123", "steps": 30, "version": "Fooocus v2.5.5"}"#;
+
+    /// They show as AUTOMATIC1111's do, where the whole JSON was taken for a
+    /// prompt of its.
+    #[test]
+    fn json_parameters_are_read_by_their_generator() {
+        let read = |key: &str, text: &str| from_png_text(&[(key.to_string(), text.to_string())]);
+        let g = read("parameters", SWARMUI_TEXT).unwrap();
+        assert_eq!((g.tool, g.prompt.as_str(), g.negative), ("SwarmUI", "a red fox, 夜", None));
+        let settings = "Steps: 20, CFG scale: 7.0, Seed: 1, Model: OfficialStableDiffusion/sd_xl_base_1.0";
+        assert_eq!(g.settings.as_deref(), Some(settings));
+
+        let g = read("parameters", FOOOCUS_TEXT).unwrap();
+        assert_eq!((g.tool, g.prompt.as_str(), g.negative.as_deref()), ("Fooocus", "a red fox, 夜", Some("bear")));
+        let settings = "Steps: 30, Sampler: dpmpp_2m_sde_gpu, CFG scale: 4.0, Seed: 1234567890123, Model: juggernautXL";
+        assert_eq!(g.settings.as_deref(), Some(settings));
+
+        let text = r#"{"generation_mode":"sdxl_txt2img","positive_prompt":"a red fox","negative_prompt":null,"width":1024,
+            "seed":7,"cfg_scale":6.5,"steps":28,"scheduler":"dpmpp_3m_k","model":{"key":"k","hash":"blake3:0","name":"Juggernaut XL v9","base":"sdxl","type":"main"}}"#;
+        let g = read("invokeai_metadata", text).unwrap();
+        assert_eq!((g.tool, g.prompt.as_str(), g.negative), ("InvokeAI", "a red fox", None));
+        let settings = "Steps: 28, Sampler: dpmpp_3m_k, CFG scale: 6.5, Seed: 7, Model: Juggernaut XL v9";
+        assert_eq!(g.settings.as_deref(), Some(settings));
+
+        let g = read("invokeai_metadata", r#"{"model":{"model_name":"juggernautXL","base_model":"sdxl"}}"#).unwrap();
+        assert_eq!(g.settings.as_deref(), Some("Model: juggernautXL"));
+
+        // Any of it can be missing, and a prompt may start with a brace.
+        assert_eq!(read("parameters", r#"{"sui_image_params": {"seed": "3"}}"#).unwrap().settings.unwrap(), "Seed: 3");
+        assert_eq!(read("parameters", r#"{"sui_image_params": {}}"#), None);
+        assert_eq!(read("invokeai_metadata", "{}"), None);
+        let g = read("parameters", "{red|blue} fox\nSteps: 20").unwrap();
+        assert_eq!((g.tool, g.prompt.as_str()), ("AUTOMATIC1111", "{red|blue} fox"));
+    }
+
+    /// Fooocus writes the comment of a JPEG as plain text into the first
+    /// directory, with Pillow.
+    #[test]
+    fn the_exif_comments_with_json_are_read() {
+        let entry = |tag: u16, kind: u16, len: usize, at: u32| {
+            [&tag.to_be_bytes()[..], &kind.to_be_bytes(), &(len as u32).to_be_bytes(), &at.to_be_bytes()].concat()
+        };
+        let jpeg = |tiff: Vec<u8>| {
+            let mut out = Vec::new();
+            image::RgbImage::new(8, 8).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Jpeg).unwrap();
+            let body = [b"Exif\0\0", &tiff[..]].concat();
+            let segment = [&[0xFF, 0xE1][..], &(body.len() as u16 + 2).to_be_bytes(), &body].concat();
+            out.splice(2..2, segment);
+            out
+        };
+        let head = b"MM\0*\0\0\0\x08\0\x01";
+        let pillow = format!("{FOOOCUS_TEXT}\0");
+        let fooocus = [&head[..], &entry(0x9286, 2, pillow.len(), 26), &[0; 4], pillow.as_bytes()].concat();
+        // SwarmUI's is where it belongs, in the Exif directory.
+        let comment =
+            [b"UNICODE\0".to_vec(), SWARMUI_TEXT.encode_utf16().flat_map(u16::to_be_bytes).collect()].concat();
+        let swarmui = [
+            &head[..],
+            &entry(0x8769, 4, 1, 26),
+            &[0; 4],
+            &[0, 1],
+            &entry(0x9286, 7, comment.len(), 44),
+            &[0; 4],
+            &comment,
+        ]
+        .concat();
+        let temp = crate::test_dir::TempDir::new("json-comment");
+        for (tool, tiff) in [("Fooocus", fooocus), ("SwarmUI", swarmui)] {
+            let path = temp.join("file.jpg");
+            std::fs::write(&path, jpeg(tiff)).unwrap();
+            let g = read(&path).unwrap_or_else(|| panic!("{tool}: nothing read"));
+            assert_eq!((g.tool, g.prompt.as_str()), (tool, "a red fox, 夜"));
+            assert_eq!(searched(&path).as_deref(), Some("aredfox夜"));
+        }
+        assert_eq!(from_comment(r#"{"caption": "a fox"}"#), None, "someone else's");
+    }
+
     /// CRC-32 as PNG chunks carry it.
     fn crc32(bytes: &[u8]) -> u32 {
         let mut c = !0u32;
@@ -804,6 +988,8 @@ mod tests {
             ("AUTOMATIC1111/automatic1111_cropped.png", "AUTOMATIC1111", "photo of a duck"),
             ("AUTOMATIC1111/automatic1111_cropped.jpg", "AUTOMATIC1111", "photo of a duck"),
             ("NovelAI/novelai1_cropped.png", "NovelAI", "masterpiece"),
+            ("Fooocus/fooocus1_cropped.png", "Fooocus", ""),
+            ("InvokeAI/invokeai_imeta1.png", "InvokeAI", "digital artwork"),
             ("ComfyUI/img2img_cropped.png", "ComfyUI", ""),
             ("ComfyUI/night_evening_day_morning_cropped.png", "ComfyUI", ""),
             ("ComfyUI/noisy_latents_3_subjects_cropped.png", "ComfyUI", ""),

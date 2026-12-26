@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A click on a line of the info panel copies it (#416). This works for the file name, the path, the prompts and the generation settings. "Copied" shows on the line for a moment.
 - The library can list only tall, wide or square files (#414). This goes for pictures, videos and books, and together with the kind of file, as in only tall videos. The first time, rosier reads the size of videos and of some picture formats, and says how many are left.
 - rosier can lock by itself after 1, 5, 10, 15 or 30 minutes without the keyboard or the mouse (#420). It is off until you choose a time on the Privacy page of the settings. It doesn't lock while a video or a slideshow plays, and it locks when the PC wakes from a sleep of that long.
+- The info panel and the prompt search read the prompts of SwarmUI, Fooocus and InvokeAI (#421). A SwarmUI or Fooocus picture used to show all of its JSON as the prompt.
 - `cargo binstall rosier` installs the released program on Windows and on Linux with glibc (#413). macOS still builds it from source.
 
 ### Changed

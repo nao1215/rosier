@@ -215,6 +215,15 @@ fn migrate(conn: &Connection) -> Result<()> {
              PRAGMA user_version = 2;",
         )?;
     }
+    // More generators are known now. Those noted without a prompt are looked at
+    // again, and those whose whole JSON was taken for one (as `query::fold`
+    // leaves it).
+    if version < 3 {
+        conn.execute_batch(
+            "DELETE FROM prompt WHERE text = '' OR text LIKE '%suiimageparams%' OR text LIKE '%basemodelhash%';
+             PRAGMA user_version = 3;",
+        )?;
+    }
     Ok(())
 }
 
@@ -1592,31 +1601,39 @@ mod tests {
         assert_eq!(dated(&open(&d.0.join("t.db")).unwrap()).len(), 4, "once");
     }
 
-    /// A PNG noted without a prompt before the pixels were read too is looked at
-    /// again, once.
+    /// A picture noted without a prompt, or with the JSON of a generator for one,
+    /// before that generator was known is looked at again, once.
     #[test]
-    fn pngs_without_a_prompt_are_looked_at_again() {
+    fn pictures_of_a_generator_not_known_before_are_looked_at_again() {
         let (d, mut c) = tmpdb();
         let folder = d.0.join("media");
         std::fs::create_dir_all(&folder).unwrap();
-        for file in ["a.PNG", "b.jpg", "c.png"] {
+        for file in ["a.PNG", "b.jpg", "c.png", "d.png"] {
             std::fs::write(folder.join(file), b"x").unwrap();
         }
         add_source(&c, &folder).unwrap();
         let src = sources(&c).unwrap().remove(0);
         sync_source(&mut c, &src).unwrap();
+        let json = crate::query::fold(r#"{ "sui_image_params": { "prompt": "an owl" } }"#);
         let note = |c: &Connection| {
             for e in present_items(c).unwrap() {
-                let text = if e.path.ends_with("c.png") { "an owl" } else { "" };
+                let text = match e.path.file_name().unwrap().to_str().unwrap() {
+                    "c.png" => "anowl",
+                    "d.png" => json.as_str(),
+                    _ => "",
+                };
                 assert!(set_prompt_if_unchanged(c, &e, text).unwrap());
             }
         };
+        for version in 1..=2 {
+            note(&c);
+            c.execute_batch(&format!("PRAGMA user_version = {version}")).unwrap();
+            c = open(&d.0.join("t.db")).unwrap();
+            let left: Vec<_> = prompts(&c).unwrap().into_values().map(|(_, text)| text).collect();
+            assert_eq!(left, ["anowl".into()], "from version {version}");
+        }
         note(&c);
-        c.execute_batch("PRAGMA user_version = 1").unwrap();
-        let c = open(&d.0.join("t.db")).unwrap();
-        assert_eq!(prompts(&c).unwrap().len(), 2);
-        note(&c);
-        assert_eq!(prompts(&open(&d.0.join("t.db")).unwrap()).unwrap().len(), 3, "once");
+        assert_eq!(prompts(&open(&d.0.join("t.db")).unwrap()).unwrap().len(), 4, "once");
     }
 
     /// Only the last opened are kept, and an older time does not take a
