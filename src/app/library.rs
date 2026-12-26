@@ -563,9 +563,7 @@ impl Rosier {
                 self.panes[ix].keep_order(order);
             }
             if let Some(order) = old_unshuffled[ix].take() {
-                let items: std::collections::HashSet<usize> = self.panes[ix].items.iter().copied().collect();
-                let order = order.into_iter().filter(|k| items.contains(k)).collect();
-                self.panes[ix].unshuffled = Some(order);
+                self.panes[ix].set_unshuffled(order);
             }
             let p = &mut self.panes[ix];
             // Its last file went (the other panes may still show theirs):

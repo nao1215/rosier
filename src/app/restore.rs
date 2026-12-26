@@ -194,9 +194,7 @@ impl Rosier {
             }
             let pos = at(&items).unwrap_or(0);
             let pane = &mut self.panes[ix];
-            pane.pos = pos;
-            pane.items = items;
-            pane.unshuffled = None;
+            pane.open_list(items, pos);
             pane.listed = listed;
             pane.source = Some(state.source);
             pane.restore_preferences(state.preferences);

@@ -95,7 +95,7 @@ fn the_only_file_comes_back_too(cx: &mut TestAppContext) {
         let other = r.shown[4];
         r.play_in_pane(1, other, cx);
         r.play_in_pane(0, one, cx);
-        r.panes[0].replace_items(vec![one], Some(0), true);
+        r.panes[0].replace_items(vec![one], None, Some(0), true);
     });
     assert!(h.wait_for(|r| r.mark_target(0).filter(|&i| i == one)).is_some());
     h.keys("delete");
