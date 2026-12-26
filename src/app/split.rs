@@ -15,7 +15,7 @@ use crate::render_images::drop_images;
 pub(crate) struct SetAside {
     pub(super) pane: Pane,
     /// Set when its file went and it is on the next one, which it never showed.
-    moved_on: bool,
+    pub(super) moved_on: bool,
 }
 
 impl SetAside {

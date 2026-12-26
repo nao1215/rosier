@@ -31,7 +31,7 @@ pub struct SyncStats {
     /// have them. Nothing changed for the user, but the index is read again so
     /// the next change within a second is seen.
     pub backfilled: usize,
-    /// Files deleted, or renamed in case, as they were. Their thumbnails are
+    /// Files deleted, edited or renamed in case, as they were. Their thumbnails are
     /// of no more use. Not those of a drive taken out, which come back.
     pub gone: Vec<Entry>,
 }
@@ -376,6 +376,7 @@ fn sync_scan_since(
                         forget_heat.execute([id])?;
                         forget_loop.execute([id])?;
                         stats.changed_ids.push(id);
+                        stats.gone.push(as_it_was(id, e.path.clone(), was));
                     }
                 }
             }
@@ -682,6 +683,36 @@ mod tests {
             std::fs::write(nas.join("b.jpg"), b"x").unwrap();
             assert_eq!(sync(&mut c, false).gone.len(), 1, "inside: {inside}");
         }
+    }
+
+    /// The folder around a drive is added while the drive is out, and takes the
+    /// drive's files over. They keep their marks as before.
+    #[test]
+    fn marks_survive_a_parent_added_while_the_drive_is_out() {
+        let (d, mut c) = tmpdb();
+        let nas = d.0.join("photos/nas");
+        std::fs::create_dir_all(&nas).unwrap();
+        std::fs::write(nas.join("a.jpg"), b"x").unwrap();
+        add_source(&c, &nas).unwrap();
+        let sync = |c: &mut Connection, mounted: bool| {
+            let src = sources(c).unwrap().remove(0);
+            let own = |p: &Path| Some(mounted && p.ends_with("nas"));
+            sync_scan(c, &src, false, media::scan(&src.path), &own).unwrap()
+        };
+        sync(&mut c, true);
+        let id = present_items(&c).unwrap()[0].id;
+        set_rating(&c, id, 4).unwrap();
+        std::fs::rename(&nas, d.0.join("drive")).unwrap();
+        std::fs::create_dir(&nas).unwrap();
+        sync(&mut c, false);
+        add_source(&c, &d.0.join("photos")).unwrap();
+        sync(&mut c, false);
+        std::fs::write(d.0.join("drive/a.jpg"), b"edited elsewhere").unwrap();
+        std::fs::remove_dir(&nas).unwrap();
+        std::fs::rename(d.0.join("drive"), &nas).unwrap();
+        sync(&mut c, true);
+        assert_eq!(present_items(&c).unwrap()[0].id, id);
+        assert_eq!(ratings(&c).unwrap()[&id], 4);
     }
 
     /// A drive that takes seconds to answer holds no lock: a star given

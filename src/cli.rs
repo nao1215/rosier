@@ -557,13 +557,6 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
                 match db::sync_source(&mut conn, &s) {
                     Ok(stats) => out.rows.push({
                         stats.gone.iter().for_each(crate::thumb::forget);
-                        // One rewritten within the same second at the same size
-                        // has the same name in the cache.
-                        if !stats.changed_ids.is_empty() {
-                            let edited: std::collections::HashSet<i64> = stats.changed_ids.iter().copied().collect();
-                            let items = db::present_items(&conn)?;
-                            items.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
-                        }
                         if stats.unreadable > 0 {
                             eprintln!(
                                 "rosier: {}: could not read {} folders or files; their items were left as they were",

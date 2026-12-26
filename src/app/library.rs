@@ -373,6 +373,12 @@ impl Rosier {
                             }
                         }
                         this.lib.source_issues = issues;
+                        // Readable since, with nothing else about it changed.
+                        if !this.unread.is_empty() {
+                            this.unread.clear();
+                            this.read_taken(cx);
+                            this.read_shapes(cx);
+                        }
                         if let Some(e) = failed {
                             // Over the count of files, which would hide it.
                             this.sync_note = error(e);

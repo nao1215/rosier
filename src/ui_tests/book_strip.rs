@@ -228,3 +228,54 @@ fn a_column_glides_in_picture_in_picture(cx: &mut TestAppContext) {
     }
     assert!(h.read(|r| (r.panes[0].pos, r.panes[0].scroll)) > before, "it glides");
 }
+
+/// What End did in one folder is not done again in the next, which starts at the
+/// same place.
+#[gpui::test]
+fn end_in_one_folder_leaves_the_next_alone(cx: &mut TestAppContext) {
+    let dir = TempDir::new("two-ends");
+    let src = dir.0.join("Pictures");
+    picture(&src.join("one/a.png"), 90, 60, 40);
+    for k in 0..6u8 {
+        picture(&src.join(format!("two/b{k}.png")), 60, 90, k * 40);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    open_named(&mut h, "a.png");
+    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    assert!(h.wait_for(|r| (!r.panes[0].aspects.is_empty()).then_some(())).is_some());
+    h.keys("end");
+    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("b0.png"))).unwrap();
+    h.update(|r, cx| {
+        r.play_in_pane(0, i, cx);
+        r.set_layout(0, Some(COLUMN), cx);
+    });
+    assert!(h.wait_for(|r| (r.panes[0].aspects.len() > 2).then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].scroll)), (Some(i), 0.0));
+}
+
+/// End pressed in private mode keeps what it shows out of the session, also when
+/// the last page is read after the mode. A short last picture after a book stays,
+/// and the book does not open.
+#[gpui::test]
+fn end_stays_private_and_on_the_last_picture(cx: &mut TestAppContext) {
+    let dir = TempDir::new("private-end");
+    let src = dir.0.join("Pictures");
+    for k in 0..6u8 {
+        picture(&src.join(format!("a{k}.png")), 60, 90, k * 40);
+    }
+    comic(&src.join("b.cbz"), (0..2).map(|k| png(36, 52, k * 20)));
+    picture(&src.join("c.png"), 300, 60, 9);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    open_named(&mut h, "a0.png");
+    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    assert!(h.wait_for(|r| (!r.panes[0].aspects.is_empty()).then_some(())).is_some());
+    let last = h.read(|r| r.panes[0].items.last().copied());
+    h.update(|r, cx| {
+        r.toggle_private(cx);
+        r.go_to_end(0, true, cx);
+        r.toggle_private(cx);
+    });
+    assert!(h.wait_for(|r| r.panes[0].aspects.values().any(|&a| a < 0.5).then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].book.is_none())), (last, true));
+    assert!(h.read(|r| r.session().panes[0].is_none()));
+}

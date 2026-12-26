@@ -176,8 +176,16 @@ impl Rosier {
             }
             queues.push(queue);
         }
-        for aside in self.set_aside.values_mut().filter(|a| a.pane.current().is_none_or(|i| !files.contains(&i))) {
-            queues.extend(take_out(&mut aside.pane, &files));
+        for aside in self.set_aside.values_mut() {
+            let was = aside.pane.current();
+            let Some(mut queue) = take_out(&mut aside.pane, &files) else { continue };
+            // It keeps its source while it is away.
+            queue.emptied = false;
+            if aside.pane.current() != was {
+                aside.pane.forget_place();
+                aside.moved_on = true;
+            }
+            queues.push(queue);
         }
         let p = &mut self.panes[ix];
         p.shown = None;
