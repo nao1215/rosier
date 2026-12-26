@@ -13,7 +13,7 @@ use crate::render_images::drop_images;
 
 /// A pane taken away, with its pictures and its video closed.
 pub(crate) struct SetAside {
-    pane: Pane,
+    pub(super) pane: Pane,
     /// Set when its file went and it is on the next one, which it never showed.
     moved_on: bool,
 }
