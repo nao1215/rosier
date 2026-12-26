@@ -1508,7 +1508,8 @@ pub(crate) mod tests {
     #[test]
     fn an_epub_and_a_pdf_say_their_direction() {
         let dir = TempDir::new("says");
-        let epub = dir.join("a.epub");
+        // Each has a name of its own. Written over within a tick of the clock, a
+        // book of the same size passes for the one open already.
         let container = br#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#;
         for (direction, want) in [("rtl", true), ("ltr", false), ("default", false)] {
             let opf = format!(
@@ -1518,6 +1519,7 @@ pub(crate) mod tests {
             );
             let files: [(&str, &[u8]); 5] =
                 [(CONTAINER, container), ("c.opf", opf.as_bytes()), ("a.jpg", b"A"), ("b.jpg", b"B"), ("c.jpg", b"C")];
+            let epub = dir.join(format!("{direction}.epub"));
             zip_of(&epub, &files);
             let says = super::says(&epub, None);
             assert_eq!((says.rtl, says.cover), (Some(want), Some(true)), "{direction}");
@@ -1528,6 +1530,7 @@ pub(crate) mod tests {
         pdf_of(&pdf, 2);
         assert_eq!(super::says(&pdf, None), Says::default());
         for (direction, want) in [("R2L", true), ("L2R", false)] {
+            let pdf = dir.join(format!("{direction}.pdf"));
             pdf_saying(&pdf, 2, (100, 50), &format!("/ViewerPreferences << /Direction /{direction} >>"));
             assert_eq!(super::says(&pdf, None).rtl, Some(want), "{direction}");
         }
