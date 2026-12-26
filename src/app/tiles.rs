@@ -40,7 +40,9 @@ impl Rosier {
             self.test_recomputed += 1;
         }
         let (scope, subfolders) = (&self.scope, self.subfolders);
-        self.shown = self.lib.shown_matching(scope, subfolders, self.kind, self.sort, self.sort_dir, &self.query);
+        let filter = (self.kind, self.orientation);
+        self.shown = self.lib.shown_matching(scope, subfolders, filter, self.sort, self.sort_dir, &self.query);
+        self.narrowed = self.lib.narrowed(self.kind, self.orientation);
         self.stacks = crate::stacks::fold(&self.lib, &mut self.shown, &self.settings);
         // One that went under another's tile, as dates taken came in.
         self.selected = self.selected.map(|i| self.stacks.tile_of(i));

@@ -19,6 +19,7 @@ mod books;
 mod comic_info;
 mod crisp;
 mod filmstrip;
+mod filter;
 mod grid;
 mod hide_key;
 mod lock;

@@ -36,7 +36,7 @@ pub(crate) use recent::{Fan, RecentRow};
 
 pub(crate) use folder_colors::FolderMenu;
 
-use crate::library::{KindFilter, Library, Scope, SortBy, Subfolders};
+use crate::library::{KindFilter, Library, Orientation, Scope, SortBy, Subfolders};
 use crate::media::Kind;
 use crate::pane::{Pane, PaneSource, Rng};
 use crate::render_images::{swap_image, to_render_image};
@@ -262,6 +262,17 @@ pub struct Rosier {
     // Browse.
     pub(crate) scope: Scope,
     pub(crate) kind: KindFilter,
+    pub(crate) orientation: Orientation,
+    /// The counts of the sidebar while an orientation is chosen.
+    pub(crate) narrowed: Option<crate::library::Narrowed>,
+    /// How many files' shapes are still to be read for it.
+    pub(crate) reading_sizes: Option<usize>,
+    /// When the files were listed as shapes came in.
+    sizes_listed: Option<std::time::Instant>,
+    /// The menu of the filter buttons that is open.
+    pub(crate) filter_menu: Option<crate::ui_filter::Filter>,
+    /// The pointer is on the filter buttons.
+    pub(crate) over_filters: bool,
     pub(crate) sort: SortBy,
     /// Which way `sort` runs; None for the list's own order.
     pub(crate) sort_dir: Option<crate::library::Dir>,
@@ -678,6 +689,12 @@ impl Rosier {
             screen: Screen::Browse,
             scope: Scope::All,
             kind: KindFilter::All,
+            orientation: Orientation::All,
+            narrowed: None,
+            reading_sizes: None,
+            sizes_listed: None,
+            filter_menu: None,
+            over_filters: false,
             sort: SortBy::Name,
             sort_dir: None,
             tile_size: theme::TILE_DEFAULT,

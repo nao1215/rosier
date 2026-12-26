@@ -871,6 +871,24 @@ fn jpeg_shape(path: &Path) -> Option<(u32, u32)> {
     }
 }
 
+/// The upright width and height of the file `e` as its picture, a video's first
+/// frames or a book's cover have it, for a file whose header does not say.
+pub fn decoded_shape(e: &Entry) -> Result<(u32, u32)> {
+    if e.kind == Kind::Video
+        && let Ok(size) = crate::mpv::probe_size(&e.path)
+    {
+        return Ok(size);
+    }
+    let side = SQUARE_PX | WHOLE;
+    let q = crate::turn::of(&e.path);
+    let b = match cached(e, side) {
+        Some(b) => b,
+        None => generate(e, side)?,
+    };
+    // The thumbnail is turned as the user turned the file.
+    Ok(if q % 2 == 1 { (b.height, b.width) } else { (b.width, b.height) })
+}
+
 /// Scales to `height` px tall (never up), cropping the middle of anything
 /// wider than 3:1 or narrower than 1:3, as the justified grid shows it.
 fn whole_picture(b: Bgra, height: u32) -> Result<Bgra> {

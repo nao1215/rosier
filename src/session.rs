@@ -7,13 +7,14 @@
 use std::path::{Path, PathBuf};
 
 use crate::library::PaneSource;
-use crate::library::{Dir, KindFilter, Scope, SortBy};
+use crate::library::{Dir, KindFilter, Orientation, Scope, SortBy};
 use crate::prefs::{Background, FirstView, Fit, MAX_VOLUME, PanePreferences, Settings, TileMotion, clamp_interval};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
     pub scope: Scope,
     pub kind: KindFilter,
+    pub orientation: Orientation,
     pub sort: SortBy,
     /// Which way `sort` runs; None for the list's own order.
     pub sort_dir: Option<Dir>,
@@ -151,6 +152,9 @@ impl Session {
             }
         }
         put("kind", ["all", "photos", "videos", "books"][self.kind as usize]);
+        if self.orientation != Orientation::All {
+            put("orientation", ["all", "tall", "wide", "square"][self.orientation as usize]);
+        }
         put("sort", ["name", "date", "size", "taken"][self.sort as usize]);
         if let Some(dir) = self.sort_dir {
             put("sort-dir", if dir == Dir::Asc { "asc" } else { "desc" });
@@ -311,6 +315,9 @@ impl Session {
                 ("kind", "photos") => s.kind = KindFilter::Photos,
                 ("kind", "videos") => s.kind = KindFilter::Videos,
                 ("kind", "books") => s.kind = KindFilter::Books,
+                ("orientation", "tall") => s.orientation = Orientation::Tall,
+                ("orientation", "wide") => s.orientation = Orientation::Wide,
+                ("orientation", "square") => s.orientation = Orientation::Square,
                 ("sort", "name") => s.sort = SortBy::Name,
                 ("sort", "date") => s.sort = SortBy::Date,
                 ("sort", "taken") => s.sort = SortBy::Taken,
@@ -474,6 +481,7 @@ mod tests {
         Session {
             scope: Scope::All,
             kind: KindFilter::All,
+            orientation: Orientation::All,
             sort: SortBy::Name,
             sort_dir: None,
             tile_size: 180.0,
@@ -532,6 +540,7 @@ mod tests {
         let s = Session {
             scope: Scope::Folder("/pics/trip 2026".into()),
             kind: KindFilter::Videos,
+            orientation: Orientation::Tall,
             sort: SortBy::Date,
             sort_dir: Some(Dir::Asc),
             tile_size: 240.0,

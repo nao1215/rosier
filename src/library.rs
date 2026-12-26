@@ -39,7 +39,7 @@ pub enum Subfolders {
 }
 
 /// The numbers next to the lists at the top of the sidebar.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct ListCounts {
     pub favorites: usize,
     pub unfinished: usize,
@@ -54,6 +54,40 @@ pub enum KindFilter {
     Photos,
     Videos,
     Books,
+}
+
+/// Which files the library lists by their shape.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Orientation {
+    #[default]
+    All,
+    Tall,
+    Wide,
+    /// No side longer than the other by more than `SQUARE_WITHIN`.
+    Square,
+}
+
+/// How much longer one side of a square picture may be than the other.
+const SQUARE_WITHIN: f32 = 1.05;
+
+/// How many files each list and folder of the sidebar holds of one kind and
+/// orientation, counted as the list is made. `Counts` has them of all.
+#[derive(Default)]
+pub struct Narrowed {
+    pub lists: ListCounts,
+    pub all: usize,
+    sources: Vec<usize>,
+    folders: HashMap<PathBuf, usize>,
+}
+
+impl Narrowed {
+    pub fn source(&self, si: usize) -> usize {
+        self.sources.get(si).copied().unwrap_or(0)
+    }
+
+    pub fn folder(&self, dir: &Path) -> usize {
+        self.folders.get(dir).copied().unwrap_or(0)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1035,6 +1069,71 @@ impl Library {
         }
     }
 
+    /// The shape of entry `i`. None while it is not known.
+    fn orientation(&self, i: usize) -> Option<Orientation> {
+        self.shapes.get(&self.entries.get(i)?.id).filter(|wh| wh.0 > 0 && wh.1 > 0)?;
+        let shape = self.shape(i);
+        Some(if shape * SQUARE_WITHIN < 1.0 {
+            Orientation::Tall
+        } else if shape > SQUARE_WITHIN {
+            Orientation::Wide
+        } else {
+            Orientation::Square
+        })
+    }
+
+    fn is_kind(&self, i: usize, kind: KindFilter) -> bool {
+        match kind {
+            KindFilter::All => true,
+            KindFilter::Photos => self.entries[i].kind == Kind::Image,
+            KindFilter::Videos => self.entries[i].kind == Kind::Video,
+            KindFilter::Books => self.entries[i].kind == Kind::Book,
+        }
+    }
+
+    /// The counts of the sidebar for `kind` and `orientation` together. None for
+    /// every orientation, whose counts are kept.
+    pub fn narrowed(&self, kind: KindFilter, orientation: Orientation) -> Option<Narrowed> {
+        if orientation == Orientation::All {
+            return None;
+        }
+        let fits = |i: usize| self.is_kind(i, kind) && self.orientation(i) == Some(orientation);
+        let count = |v: &mut dyn Iterator<Item = usize>| v.filter(|&i| fits(i)).count();
+        let mut out = Narrowed { sources: vec![0; self.sources.len()], ..Default::default() };
+        for (dir, files) in &self.dirs {
+            let Some((si, source)) = self.sources.iter().enumerate().find(|(_, s)| dir.starts_with(&s.path)) else {
+                continue;
+            };
+            let n = count(&mut files.iter().copied().filter(|&i| self.listed(i)));
+            if n == 0 {
+                continue;
+            }
+            out.sources[si] += n;
+            for d in dir.ancestors().take_while(|d| *d != source.path) {
+                *out.folders.entry(d.to_path_buf()).or_default() += n;
+            }
+        }
+        out.all = out.sources.iter().sum();
+        let e = &self.entries;
+        let unfinished =
+            |&i: &usize| e[i].kind != Kind::Image && !self.is_finished(i) && kept(e[i].id) && self.listed(i);
+        out.lists = ListCounts {
+            favorites: count(&mut self.favorite_iter()),
+            unfinished: count(&mut (0..e.len()).filter(unfinished)),
+            rated: count(&mut self.rated_iter()),
+            continued: count(&mut self.continue_iter().map(|(_, i)| i)),
+            hidden: count(&mut self.hidden_iter()),
+        };
+        Some(out)
+    }
+
+    /// The files whose shape no header told, and videos and books, which have
+    /// none that is read as they are indexed.
+    pub fn without_size(&self) -> Vec<Entry> {
+        let known = |e: &&Entry| self.shapes.get(&e.id).is_some_and(|wh| wh.0 > 0 && wh.1 > 0);
+        self.entries.iter().filter(|e| !known(e)).cloned().collect()
+    }
+
     /// How many files each list of the sidebar holds under the kind filter
     /// `kind`, without building the lists. The sidebar asks on every frame.
     pub fn list_counts(&self, kind: KindFilter) -> ListCounts {
@@ -1408,10 +1507,11 @@ impl Library {
         sort: SortBy,
         dir: Option<Dir>,
     ) -> Vec<usize> {
-        self.shown_matching(scope, subfolders, kind, sort, dir, &crate::query::Query::default())
+        let filter = (kind, Orientation::All);
+        self.shown_matching(scope, subfolders, filter, sort, dir, &crate::query::Query::default())
     }
 
-    /// Which files the grid shows for `scope`, `kind` and `query`, in `sort`
+    /// Which files the grid shows for `scope`, the filters and `query`, in `sort`
     /// order, run in `dir` (None: the way each sort runs by default).
     ///
     /// A folder shows its subfolders' files too unless `subfolders` excludes
@@ -1420,7 +1520,7 @@ impl Library {
         &self,
         scope: &Scope,
         subfolders: Subfolders,
-        kind: KindFilter,
+        (kind, orientation): (KindFilter, Orientation),
         sort: SortBy,
         dir: Option<Dir>,
         query: &crate::query::Query,
@@ -1462,12 +1562,10 @@ impl Library {
                 v
             }
         };
-        shown.retain(|&i| match kind {
-            KindFilter::All => true,
-            KindFilter::Photos => e[i].kind == Kind::Image,
-            KindFilter::Videos => e[i].kind == Kind::Video,
-            KindFilter::Books => e[i].kind == Kind::Book,
-        });
+        shown.retain(|&i| self.is_kind(i, kind));
+        if orientation != Orientation::All {
+            shown.retain(|&i| self.orientation(i) == Some(orientation));
+        }
         // Before the sort, which then has only what matches to put in order.
         self.search(&mut shown, query);
         match sort {
@@ -1860,7 +1958,14 @@ pub(crate) mod tests {
         let count = |text: &str| {
             SORT_KEYS.set(0);
             let query = crate::query::Query::new(text);
-            let v = lib.shown_matching(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Taken, None, &query);
+            let v = lib.shown_matching(
+                &Scope::All,
+                Subfolders::Included,
+                (KindFilter::All, Orientation::All),
+                SortBy::Taken,
+                None,
+                &query,
+            );
             assert!(v.is_sorted_by_key(|&i| std::cmp::Reverse(lib.entries[i].mtime)));
             (v.len(), SORT_KEYS.get())
         };

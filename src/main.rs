@@ -90,6 +90,7 @@ mod ui_app_menu;
 mod ui_browse;
 mod ui_controls;
 mod ui_filmstrip;
+mod ui_filter;
 mod ui_help;
 mod ui_lock;
 mod ui_menus;
