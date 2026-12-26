@@ -337,7 +337,9 @@ fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppConte
     let kept = h.update(|r, cx| {
         r.lib.set_loop(i, Some((0.0, 0.7)));
         r.play_in_pane(0, i, cx);
-        assert_eq!(r.panes[0].video_length(), 0.0, "the case this is about");
+        // Neither mpv nor the library has read the length yet.
+        r.panes[0].video = None;
+        r.panes[0].time = (0.0, 0.0);
         r.ab_dropped(0, cx);
         r.lib.loop_of(i)
     });
