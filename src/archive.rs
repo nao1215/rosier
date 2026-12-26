@@ -12,6 +12,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 
 use crate::solid::Solid;
+use crate::solid::window::{self, Window};
 
 /// A source of bytes an archive reads from. It is the file, or the bytes of an
 /// archive held inside another.
@@ -98,6 +99,11 @@ enum Inner {
         solid_size: Option<u64>,
         /// A solid one's files decoded so far (see `SOLID_AHEAD`).
         solid: Option<Solid>,
+        /// The files around the one being read, of a solid one past
+        /// `SOLID_MAX`.
+        window: Option<Window>,
+        /// The first file read of such a one, by itself.
+        alone: Option<String>,
     },
     Tar {
         src: Box<dyn Source>,
@@ -148,8 +154,8 @@ const PDF_SIDE_MAX: f32 = 16384.0;
 /// The most pixels a PDF page is drawn with, which take 200 MB as RGBA.
 const PDF_PIXELS_MAX: f32 = 50_000_000.0;
 
-/// The largest solid 7z kept decoded in memory. A larger one is read a file at
-/// a time.
+/// The largest solid 7z kept decoded in memory. Of a larger one the files
+/// around the page being read are kept (see `solid::window`).
 ///
 /// Read a file at a time, a solid 7z decodes its whole block for each one, 1.8
 /// s a page for a 68-page, 41 MB comic. Decoded once and kept, the book costs
@@ -254,7 +260,15 @@ impl Archive {
             let sizes = files.iter().map(|f| (f.name.clone(), f.size)).collect();
             let total = || files.iter().map(|f| f.size).fold(0, u64::saturating_add);
             let solid_size = reader.archive().is_solid.then(total);
-            return Ok(Self(Inner::SevenZ { reader: Some(Box::new(reader)), names, sizes, solid_size, solid: None }));
+            return Ok(Self(Inner::SevenZ {
+                reader: Some(Box::new(reader)),
+                names,
+                sizes,
+                solid_size,
+                solid: None,
+                window: None,
+                alone: None,
+            }));
         }
         // A TAR's mark is in its first header, at byte 257: "ustar\0"
         // (POSIX) or "ustar  \0" (GNU). Checked before the PDF: a TAR whose
@@ -350,8 +364,9 @@ impl Archive {
         let Inner::SevenZ { reader: Some(reader), names, .. } = &mut self.0 else { bail!("not a 7z") };
         #[cfg(test)]
         BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
-        // Half of the cores: the book is being read meanwhile.
-        reader.set_thread_count(std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)) as u32);
+        // Each thread holds up to 256 MB, and the book is being read meanwhile.
+        // On 16 threads it took 4 GB, on two 1.5 GB.
+        reader.set_thread_count(1);
         let shown: std::collections::HashMap<&str, &str> =
             names.iter().map(|(shown, stored)| (stored.as_str(), shown.as_str())).collect();
         let mut data = Vec::new();
@@ -371,8 +386,7 @@ impl Archive {
         Ok(())
     }
 
-    /// Has file `name` of a solid 7z small enough to keep decoded, or on its
-    /// way. Returns what to wait for before the file can be read, best without
+    /// Has file `name` of a solid 7z decoded, or on its way. Returns what to wait for before the file can be read, best without
     /// holding the archive. None when it reads at once, as any other archive's
     /// does.
     ///
@@ -380,12 +394,28 @@ impl Archive {
     /// them has a thread decode the rest. With `read_on`, as for a book opened
     /// to be read, the thread starts right away. Its first page is then there
     /// after 0.04 s, without waiting for the few past it.
-    pub(crate) fn decode_solid(&mut self, name: &str, read_on: bool) -> Result<Option<crate::solid::Wait>> {
-        let Inner::SevenZ { reader, names, solid_size, solid, .. } = &mut self.0 else { return Ok(None) };
-        if solid_size.is_none_or(|total| total > SOLID_MAX) {
+    ///
+    /// One too large to keep gives its first file by itself, for a tile, and has
+    /// a thread for the others.
+    pub(crate) fn decode_solid(&mut self, name: &str, read_on: bool) -> Result<Option<Wait>> {
+        let Inner::SevenZ { reader, names, solid_size, solid, window, alone, .. } = &mut self.0 else {
             return Ok(None);
-        }
+        };
+        let Some(total) = *solid_size else { return Ok(None) };
         let stored = stored_name(names, name)?;
+        if total > SOLID_MAX {
+            if window.is_none() {
+                if !read_on && alone.get_or_insert_with(|| stored.to_owned()) == stored {
+                    return Ok(None);
+                }
+                #[cfg(test)]
+                BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
+                let reader = reader.take().context("the 7z is being decoded")?;
+                *window = Some(window_of(*reader));
+            }
+            let wait = window.as_ref().map(|w| w.wait_for(stored)).transpose()?.flatten();
+            return Ok(wait.map(Wait::Near));
+        }
         let solid = match solid {
             Some(solid) => solid,
             None if read_on => solid.insert(Solid::new(Default::default(), false)),
@@ -432,7 +462,7 @@ impl Archive {
                 Ok(())
             });
         }
-        Ok(solid.wait_for(stored))
+        Ok(solid.wait_for(stored).map(Wait::Kept))
     }
 
     /// The files besides this one it was read with, or that it waits for. They
@@ -548,9 +578,13 @@ impl Archive {
                 self.decode_solid(name, false)?;
                 match &mut self.0 {
                     Inner::SevenZ { solid: Some(solid), .. } => solid.take(&stored)?,
+                    Inner::SevenZ { window: Some(window), .. } => window.take(&stored)?,
                     Inner::SevenZ { reader: Some(reader), .. } => {
                         #[cfg(test)]
                         BLOCK_PASSES.set(BLOCK_PASSES.get() + 1);
+                        // On all of the cores a book's cover took 4 s and
+                        // 4 GB, as they unpack far past it.
+                        reader.set_thread_count(1);
                         reader.read_file(&stored)?
                     }
                     _ => bail!("{name} cannot be read"),
@@ -574,6 +608,28 @@ impl Archive {
 fn stored_name<'a>(names: &'a [(String, String)], name: &str) -> Result<&'a str> {
     let found = names.iter().find(|(shown, _)| shown == name);
     found.map(|(_, stored)| stored.as_str()).with_context(|| format!("no {name} in the archive"))
+}
+
+/// Unpacks the files of a 7z around the one being read.
+fn window_of(reader: SevenZ) -> Window {
+    let archive = reader.archive().clone();
+    let unpacker = crate::solid::sevenz::Unpacker::new(archive, reader.into_inner());
+    Window::start(unpacker.files(), unpacker)
+}
+
+/// Waits for a file of a solid 7z, without holding the book.
+pub(crate) enum Wait {
+    Kept(crate::solid::Wait),
+    Near(window::Wait),
+}
+
+impl Wait {
+    pub(crate) fn wait(self) {
+        match self {
+            Self::Kept(wait) => wait.wait(),
+            Self::Near(wait) => wait.wait(),
+        }
+    }
 }
 
 /// The files of a solid 7z up to `name` and `SOLID_AHEAD` past it. Those
@@ -1022,6 +1078,40 @@ mod tests {
         }
         let Inner::SevenZ { solid: Some(solid), .. } = &a.0 else { panic!("a solid 7z") };
         assert!(!solid.started, "no read past the first one's files decoded the whole book");
+    }
+
+    /// Pages of a solid 7z too large to keep, read on and back. It was unpacked
+    /// from its start for each of them.
+    #[test]
+    fn a_large_solid_7z_is_not_unpacked_for_every_page() {
+        let dir = crate::test_dir::TempDir::new("large7z");
+        for blocks in [1, 3] {
+            let path = dir.join(format!("{blocks}.cb7"));
+            let pages: Vec<(String, Vec<u8>)> = (0..60u32)
+                .map(|k| (format!("in/{k:02}.jpg"), (0..200_000).map(|i| (i * 7 + i / 251 * k + k) as u8).collect()))
+                .collect();
+            let mut w = sevenz_rust2::ArchiveWriter::create(&path).unwrap();
+            let folder = sevenz_rust2::ArchiveEntry::new_directory("in");
+            w.push_archive_entry::<&[u8]>(folder, None).unwrap();
+            for block in pages.chunks(60 / blocks) {
+                let entries = block.iter().map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n)).collect();
+                let readers = block.iter().map(|(_, d)| sevenz_rust2::SourceReader::new(d.as_slice())).collect();
+                w.push_archive_entries(entries, readers).unwrap();
+            }
+            w.finish().unwrap();
+            let mut a = Archive::open(&path).unwrap();
+            assert!(a.starts_over());
+            let mut read = |k: usize| assert!(a.read(&pages[k].0, u64::MAX).unwrap() == pages[k].1, "page {k}");
+            // On, with a look at the page before, then to the end and back.
+            for k in 0..30 {
+                read(k);
+                read(k.saturating_sub(1));
+            }
+            [59, 58, 3, 4, 2, 40].into_iter().for_each(&mut read);
+            let Inner::SevenZ { window: Some(window), .. } = &a.0 else { panic!("a large solid 7z") };
+            let passes = window.passes();
+            assert!(passes.len() <= 3 + blocks, "{passes:?}");
+        }
     }
 
     /// The first read of a 7z of two solid blocks stops in the first block and

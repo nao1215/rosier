@@ -39,6 +39,7 @@ use crate::xml::{attr, tags};
 /// memory whole. One stored without compression is read where it lies, whatever
 /// its size.
 const INNER_MAX: u64 = 512 << 20;
+const _: () = assert!(crate::solid::window::FILE_MAX >= INNER_MAX && INNER_MAX >= PAGE_MAX);
 
 /// What an open archive is kept under: the path, size and modification time of
 /// its file, and the name of the book inside it, empty for the file itself. A
@@ -1429,6 +1430,57 @@ pub(crate) mod tests {
         BLOCK_PASSES.set(0);
         assert_eq!(wide_pages_rest(&path, &list, &wide[..1], &|| false), None);
         assert_eq!(BLOCK_PASSES.get(), 0);
+    }
+
+    /// How long the pages of a large book take: on from its start, far into it
+    /// and back again.
+    #[test]
+    #[ignore = "a measurement, requires ROSIER_LARGE_BOOK"]
+    fn time_of_a_large_book() {
+        let path = std::path::PathBuf::from(std::env::var("ROSIER_LARGE_BOOK").unwrap());
+        let list = pages(&path).unwrap();
+        let last = list.len() - 1;
+        let far = last * 4 / 5;
+        let steps =
+            [("start", vec![0, 1, 2, 3, 4]), ("far", vec![far, far + 1, far + 2, far + 1]), ("end", vec![last])];
+        let back = [("back a few", vec![last - 10]), ("back far", vec![far / 4, far / 4 + 1])];
+        hold(&path, || {
+            for (what, turned) in steps.into_iter().chain(back) {
+                for k in turned {
+                    let from = Instant::now();
+                    read_page(&path, &list[k], PageSize::Viewer).unwrap();
+                    println!("{what}: page {k} {:.2} s", from.elapsed().as_secs_f64());
+                }
+            }
+        });
+        let from = Instant::now();
+        wide_pages_rest(&path, &list, &[false], &|| true).unwrap();
+        println!("wide pages: {:.1} s", from.elapsed().as_secs_f64());
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        println!("{}", status.lines().find(|l| l.starts_with("VmHWM")).unwrap_or_default());
+    }
+
+    /// Every page of a large book is the file it was packed from, read in an
+    /// order that jumps about.
+    #[test]
+    #[ignore = "requires ROSIER_LARGE_BOOK and the folder of its pages, ROSIER_LARGE_PAGES"]
+    fn a_large_book_reads_as_its_files() {
+        let path = std::path::PathBuf::from(std::env::var("ROSIER_LARGE_BOOK").unwrap());
+        let from = std::path::PathBuf::from(std::env::var("ROSIER_LARGE_PAGES").unwrap());
+        let list = pages(&path).unwrap();
+        hold(&path, || {
+            // Runs of 40, the last of them first, and back in every other one.
+            for (n, run) in list.chunks(40).enumerate().rev() {
+                let mut run = run.to_vec();
+                if n % 2 == 0 {
+                    run.reverse();
+                }
+                for name in run {
+                    let page = read_page(&path, &name, PageSize::Viewer).unwrap().into_bytes();
+                    assert!(page == std::fs::read(from.join(&name)).unwrap(), "{name}");
+                }
+            }
+        });
     }
 
     /// A TAR archive holding `files`.
