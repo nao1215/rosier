@@ -1,0 +1,25 @@
+# names.jpg: the library of library.jpg with file and folder names hidden. The
+# folder under the pointer shows its name, and the status bar only the size.
+session sort date
+session hide-file-names 1
+session hide-folder-names 1
+idle
+move 900 12
+wait 300
+move 170 572
+wait 300
+shot names
+# names-settings.jpg: where they are hidden.
+key ctrl+comma
+wait 400
+key Down
+key Down
+key Down
+key Down
+key Down
+idle
+wheel 720 500 10
+wait 600
+move 960 705
+wait 300
+shot settings

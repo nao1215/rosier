@@ -10,6 +10,8 @@ still picture-4k.jpg picture-4k-whole
 still picture-4k-zoomed.jpg picture-4k-zoomed
 still lock.jpg privacy-lock
 still blur.jpg privacy-blur
+still names.jpg names-names
+still names-settings.jpg names-settings
 
 anim tour.webp width 960
 cut tour-library-browse 0.5 7.0 Browse the library
