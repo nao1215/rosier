@@ -208,9 +208,19 @@ impl Rosier {
             order.flat_map(|ix| self.crisp_wants(ix).into_iter().map(move |w| (ix, w))).collect();
         // What is on screen in any pane before what is ahead in another.
         wants.sort_by_key(|(_, w)| w.ahead);
-        let mut pixels = 0;
+        let pixels_of = |size: (u32, u32)| u64::from(size.0) * u64::from(size.1);
+        // Those on their way out stay as they are until they have gone. They
+        // count too.
+        let wanted: Vec<ImageId> = wants.iter().map(|(_, w)| w.of.id).collect();
+        let leaving = |p: &crate::pane::Pane, of: ImageId| {
+            let shown =
+                p.frame.as_ref().is_some_and(|f| f.id == of) || p.fade_from.as_ref().is_some_and(|f| f.0.id == of);
+            shown && !wanted.contains(&of)
+        };
+        let kept = self.panes.iter().flat_map(|p| p.crisps.iter().filter(|c| leaving(p, c.of)));
+        let mut pixels: u64 = kept.map(|c| pixels_of(c.size)).sum();
         wants.retain(|(_, w)| {
-            let more = u64::from(w.size.0) * u64::from(w.size.1);
+            let more = pixels_of(w.size);
             let fits = pixels + more <= MOST;
             pixels += if fits { more } else { 0 };
             fits
@@ -218,11 +228,11 @@ impl Rosier {
         for ix in 0..self.panes.len() {
             let on = self.sharp_on(ix);
             let p = &mut self.panes[ix];
-            // One on its way out stays as it is until it has gone.
-            let shown = [p.frame.as_ref().map(|f| f.id), p.fade_from.as_ref().map(|f| f.0.id)];
+            let stays: Vec<bool> = p.crisps.iter().map(|c| on && leaving(p, c.of)).collect();
+            let mut stays = stays.into_iter();
             let gone = p.crisps.extract_if(.., |c| {
-                let kept = shown.contains(&Some(c.of)) || wants.iter().any(|(k, w)| *k == ix && w.of.id == c.of);
-                !(on && kept)
+                let wanted = wants.iter().any(|(k, w)| *k == ix && w.of.id == c.of);
+                !(stays.next().unwrap_or(false) || on && wanted)
             });
             let gone: Vec<_> = gone.filter_map(|c| c.image).collect();
             drop_images(gone, cx);

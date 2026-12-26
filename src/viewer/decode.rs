@@ -56,14 +56,17 @@ fn read_all(
     results
 }
 
-/// The pages of a book view side by side, at no more than their own size.
+/// The pages of a book view side by side, at no more than their own size. An
+/// error when one of them cannot be read.
 pub(super) fn read_pages(
     pages: &[crate::media::Entry],
     rtl: bool,
     long: u32,
     crop: bool,
 ) -> anyhow::Result<crate::pixels::Bgra> {
-    Ok(join(read_all(pages, long, crop, thumb::decode_image), rtl)?.0)
+    let (image, _, complete) = join(read_all(pages, long, crop, thumb::decode_image), rtl)?;
+    anyhow::ensure!(complete, "a page cannot be read");
+    Ok(image)
 }
 
 fn join_decoded_pages(results: Vec<anyhow::Result<thumb::Decoded>>, rtl: bool, long: u32) -> anyhow::Result<Ready> {
@@ -130,6 +133,18 @@ mod tests {
         let path = dir.join(name);
         img.save(&path).unwrap();
         crate::media::entry(path.clone(), || path.metadata().ok()).unwrap()
+    }
+
+    /// A spread read again to be made sharp has both pages or is left as it is.
+    #[test]
+    fn half_a_spread_is_not_read_again() {
+        let dir = crate::test_dir::TempDir::new("read-pages");
+        let whole = page_file(&dir, "a.png", [0, 0, 9, 9]);
+        let broken = page_file(&dir, "b.png", [0, 0, 9, 9]);
+        let read = |pages: &[crate::media::Entry]| read_pages(pages, false, 600, false);
+        assert_eq!(read(&[whole.clone(), broken.clone()]).unwrap().width, 400);
+        std::fs::write(&broken.path, b"gone").unwrap();
+        assert!(read(&[whole, broken]).is_err());
     }
 
     /// Cropped, the two pages of a spread stay at one scale. A page with little
