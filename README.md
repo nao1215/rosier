@@ -148,7 +148,8 @@ More from the same machine:
 | Comics | CBZ, CBR, CB7, CBT, PDF and picture EPUB, two pages at a time or one long column |
 | Videos | MP4, MKV, WebM, MOV and more, 0.25× to 4×, with subtitles |
 | 360° and VR180 | Look around with the mouse, no headset needed |
-| Library | Search as you type, sort, stars, favorites, folder colors |
+| Search | By file name as you type. A setting adds the prompts of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI) |
+| Library | Sort, stars, favorites, folder colors |
 | Where you left off | Panes, videos and books open where you stopped |
 | Languages | 11, following the system or picked in the settings |
 

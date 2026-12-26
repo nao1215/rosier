@@ -39,7 +39,7 @@ title: What rosier does
 | Pages | JPEG, PNG, GIF, WebP, BMP, TIFF (.tif), AVIF, JPEG XL |
 
 - Read one page, two side by side, or one long column. Pages go right to left or left to right.
-- A comic with a ComicInfo.xml, an EPUB and a PDF open in the direction they say. The pages that a ComicInfo.xml or an EPUB leaves alone in a spread stand alone. Shift+B pairs one anyway. The info panel shows its series, title, authors and summary.
+- A comic with a ComicInfo.xml, an EPUB and a PDF open in the direction they say. The pages that a ComicInfo.xml or an EPUB leaves alone in a spread stand alone. Shift+B pairs one anyway, unless it is wide. The info panel shows its series, title, authors and summary.
 - Crop margins, in the book menu, shows pages without the plain border around them. rosier remembers it for each book. The switch in the settings is for the books you haven't chosen for, and for folders read as books.
 - Pick a page in the filmstrip to go straight to it.
 - Sharpen when enlarged has its own switch for comics and uses ArtCNN, a small neural network, to keep the lines sharp. The page shows at once, and the sharper one takes its place a moment later.
@@ -94,7 +94,7 @@ Not finished lists every video and book you haven't seen to the end, including t
 
 - The library follows the system's light or dark setting, or the one you pick in the settings. The viewer stays dark.
 - In the settings (Ctrl+,) you can change the language, where rosier starts, what the wheel does over a picture, how large the filmstrip and the magnifier are, and how a new book opens. The filmstrip can be turned off. You can also have all the videos and books on screen move in the library, or none. Large videos take turns when there are too many for your PC. The privacy policy and the licenses of the libraries rosier is built with are there too.
-- Q covers the window with a picture and stops what plays. Pick one of the five that come with rosier or one of your own under Privacy in the settings. rosier keeps a copy of yours, and deletes it the next time you lock or start rosier after the original is gone. You can add a password. To get rid of a forgotten one, close rosier and delete the `lock` file next to the database that `rosier info` shows. Your library stays.
+- Q covers the window with a picture and stops what plays. Pick one of the five that come with rosier or one of your own under Privacy in the settings. rosier keeps a copy of yours, and deletes it the next time you lock or start rosier after the original is gone. You can add a password. rosier can also lock by itself after 1, 5, 10, 15 or 30 minutes without the keyboard or the mouse. It doesn't while a video or a slideshow plays. To get rid of a forgotten one, close rosier and delete the `lock` file next to the database that `rosier info` shows. Your library stays.
 - Blur the thumbnails, also under Privacy, keeps the library's thumbnails blurred until you open the file. The slider beside it sets how strong the blur is.
 - File names and folder names can be hidden too, each on its own, under Privacy. A tile then shows only the size, and the window's title only the place in the list. Folders have numbers, and the one under the pointer shows its name. The info panel (I) still has both.
 - 11 languages, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский.

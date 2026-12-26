@@ -12,11 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - You can hide file names and folder names on the Privacy page of the settings (#402). A file's name then shows only in the info panel (I). Folders have numbers, and the one under the pointer shows its name.
 - A click on a line of the info panel copies it (#416). This works for the file name, the path, the prompts and the generation settings. "Copied" shows on the line for a moment.
 - The library can list only tall, wide or square files (#414). This goes for pictures, videos and books, and together with the kind of file, as in only tall videos. The first time, rosier reads the size of videos and of some picture formats, and says how many are left.
+- rosier can lock by itself after 1, 5, 10, 15 or 30 minutes without the keyboard or the mouse (#420). It is off until you choose a time on the Privacy page of the settings. It doesn't lock while a video or a slideshow plays, and it locks when the PC wakes from a sleep of that long.
 - `cargo binstall rosier` installs the released program on Windows and on Linux with glibc (#413). macOS still builds it from source.
 
 ### Changed
 
-- A book opens the way it says it is read (#406). rosier follows the direction and the spreads of an EPUB, the double pages of a ComicInfo.xml and the direction of a PDF. What you choose for a book still comes first, and Shift+B pairs a page that the book leaves alone.
+- A book opens the way it says it is read (#406). rosier follows the direction and the spreads of an EPUB, the double pages of a ComicInfo.xml and the direction of a PDF. What you choose for a book still comes first, and Shift+B pairs a page that the book leaves alone, unless it is wide.
 - The macOS app opens on macOS 15. It needed macOS 26, because the libraries for video were built for it.
 - The buttons for pictures, videos and books are one button now, beside the new one for tall, wide and square. Each opens its choices.
 - Crop margins in the book menu is remembered for each book (#405). It used to switch every book. The setting still decides for the books you haven't chosen for.
