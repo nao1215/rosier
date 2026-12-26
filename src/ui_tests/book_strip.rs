@@ -65,7 +65,7 @@ fn a_page_picked_in_the_filmstrip_opens_with_its_pair(cx: &mut TestAppContext) {
     show_bars(&mut h);
     let name = |k: usize| format!("{k:03}.png");
     let made = |r: &Rosier, k: usize| {
-        let (b, _) = r.panes[0].book.as_ref().unwrap();
+        let b = &r.panes[0].book.as_ref().unwrap().entry;
         r.page_thumbs.get(&r.lib.entries[*b], &name(k)).is_some()
     };
     assert!(h.wait_for(|r| (0..8).all(|k| made(r, k)).then_some(())).is_some(), "the pages have their pictures");
@@ -156,7 +156,8 @@ fn a_huge_7z_has_numbers_without_pictures(cx: &mut TestAppContext) {
     show_bars(&mut h);
     assert!(h.wait_for(|r| (!r.page_thumbs.busy()).then_some(())).is_some());
     let any = h.read(|r| {
-        let (b, pages) = r.panes[0].book.as_ref().unwrap();
+        let book = r.panes[0].book.as_ref().unwrap();
+        let (b, pages) = (&book.entry, book.pages());
         pages.iter().any(|p| r.page_thumbs.get(&r.lib.entries[*b], p).is_some())
     });
     assert!(!any, "none was unpacked for the strip");

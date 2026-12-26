@@ -143,16 +143,16 @@ impl Rosier {
         let mut noted = false;
         for ix in 0..self.panes.len() {
             let p = &self.panes[ix];
-            let (Some((b, pages)), Some(l)) = (&p.book, p.layout) else { continue };
+            let (Some(book), Some(l)) = (&p.book, p.layout) else { continue };
             if !p.resumed || p.opened_private {
                 continue;
             }
-            let (b, n, page) = (*b, pages.len(), p.page);
+            let (b, n, page) = (book.entry, book.len(), p.page);
             // In vertical scroll a book is read through when its column is
             // scrolled to the end: that can leave a row before the last at
             // the top, and a last page several screens tall at the top is
             // not read yet. In the book's own page numbers (see
-            // Pane::page_orig). Otherwise it is decided on the pages shown:
+            // OpenBook). Otherwise it is decided on the pages shown:
             // on the first half of a wide last page, the book's last page is
             // not read yet though it is the page shown.
             let read = if l.vertical { self.strip_at_end(ix) } else { page >= book_last(l, n, &self.alone(ix)) };
@@ -472,7 +472,7 @@ impl Rosier {
         self.narrowed_stale = true;
         // Where a pane holding it stands, so that place is not noted again.
         let video = self.panes.iter().filter(|p| p.current() == Some(i)).find_map(|p| p.video.as_ref());
-        let book = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|(b, _)| *b == i));
+        let book = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|b| b.entry == i));
         if let Some(v) = video {
             self.dropped_places.insert(id, v.status().0);
         } else if let Some(p) = book {
@@ -493,7 +493,7 @@ impl Rosier {
         self.watch_unsaved.remove(&id);
         self.narrowed_stale = true;
         for p in
-            self.panes.iter_mut().filter(|p| p.current() == Some(i) || p.book.as_ref().is_some_and(|(b, _)| *b == i))
+            self.panes.iter_mut().filter(|p| p.current() == Some(i) || p.book.as_ref().is_some_and(|b| b.entry == i))
         {
             p.end_seen = true;
         }

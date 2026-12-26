@@ -418,7 +418,8 @@ fn a_pane_with_a_comic_goes_past_the_hidden_file(cx: &mut TestAppContext) {
     let list = h.read(|r| r.panes[0].items.clone());
     h.keys("delete");
     assert_eq!(hidden(&mut h), [b]);
-    let first = |r: &Rosier| (r.panes[0].items.clone(), r.panes[0].current(), r.panes[0].book.as_ref().map(|b| b.0));
+    let first =
+        |r: &Rosier| (r.panes[0].items.clone(), r.panes[0].current(), r.panes[0].book.as_ref().map(|b| b.entry));
     let rest: Vec<usize> = list.iter().copied().filter(|&i| i != b).collect();
     assert_eq!(h.read(first), (rest, Some(a), Some(a)));
     h.keys("secondary-z");

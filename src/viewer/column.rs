@@ -38,10 +38,10 @@ impl Rosier {
             return None;
         }
         match &p.book {
-            Some((_, pages)) => Some((p.page, pages.len())),
+            Some(_) => Some(p.place()),
             None => {
                 let first = self.lib.entries.get(*p.items.get(p.pos)?)?;
-                (first.kind == Kind::Image).then_some((p.pos, p.items.len()))
+                (first.kind == Kind::Image).then_some(p.place())
             }
         }
     }
@@ -50,7 +50,7 @@ impl Rosier {
     pub(crate) fn strip_entry(&self, ix: usize, k: usize) -> Option<Entry> {
         let p = &self.panes[ix];
         match &p.book {
-            Some((b, pages)) => Some(crate::book::page_entry(&self.lib.entries[*b], pages.get(k)?)),
+            Some(b) => Some(crate::book::page_entry(&self.lib.entries[b.entry], b.pages().get(k)?)),
             None => self.lib.entries.get(*p.items.get(k)?).cloned(),
         }
     }
@@ -91,7 +91,7 @@ impl Rosier {
     pub(crate) fn strip_scale(&self, ix: usize) -> f32 {
         let p = &self.panes[ix];
         match &p.strip_scale {
-            Some((book, s)) if book.as_deref() == p.book.as_ref().and_then(|b| self.lib.path(b.0)) => *s,
+            Some((book, s)) if book.as_deref() == p.book.as_ref().and_then(|b| self.lib.path(b.entry)) => *s,
             _ => 1.0,
         }
     }
@@ -109,7 +109,7 @@ impl Rosier {
         let max = Self::strip_max(w, cw);
         let now = self.strip_scale(ix).clamp(crate::strip::MIN_SCALE, max);
         let to = (now * factor).clamp(crate::strip::MIN_SCALE, max);
-        let key = self.panes[ix].book.as_ref().and_then(|b| self.lib.path(b.0)).map(PathBuf::from);
+        let key = self.panes[ix].book.as_ref().and_then(|b| self.lib.path(b.entry)).map(PathBuf::from);
         self.panes[ix].strip_scale = Some((key, to));
         if (to - now).abs() < 1e-4 {
             return;
@@ -191,7 +191,7 @@ impl Rosier {
     /// wide page in a column of spreads takes the row's two places.
     pub(super) fn strip_width(&self, ix: usize, k: usize, pw: f32) -> f32 {
         let p = &self.panes[ix];
-        let two = p.layout.is_some_and(|l| l.spread) && p.book.is_some() && p.wide.get(k).copied().unwrap_or(false);
+        let two = p.layout.is_some_and(|l| l.spread) && p.book.as_ref().is_some_and(|b| b.is_wide(k));
         if two { pw * 2.0 } else { pw }
     }
 
