@@ -464,7 +464,11 @@ mod tests {
             x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             (x >> 29) as u8
         };
-        (0..w * h).flat_map(|k| [(k % w / 8) as u8 + step(), (k / w / 8) as u8 + step(), 90 + step(), a]).collect()
+        (0..w * h)
+            .flat_map(|k| {
+                [((k % w / 8) as u8).wrapping_add(step()), ((k / w / 8) as u8).wrapping_add(step()), 90 + step(), a]
+            })
+            .collect()
     }
 
     fn write_rgba(path: &Path, rgba: &[u8], (w, h): (usize, usize)) {

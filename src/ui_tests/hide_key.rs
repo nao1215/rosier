@@ -109,23 +109,27 @@ fn the_only_file_comes_back_too(cx: &mut TestAppContext) {
 #[gpui::test]
 fn undo_goes_to_the_pane_it_came_from(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (a, b) = h.read(|r| (r.shown[1], r.shown[4]));
+    let (a, b) = h.read(|r| (r.shown[5], r.shown[7]));
     h.keys("2");
     h.update(|r, cx| {
         r.play_in_pane(1, b, cx);
         r.play_in_pane(0, a, cx);
     });
     assert!(h.wait_for(|r| r.mark_target(0)).is_some());
+    assert!(h.read(|r| r.panes.iter().all(|p| p.items.contains(&a))), "one folder");
     h.keys("delete");
     assert_eq!(hidden(&mut h), [a]);
     assert!(h.read(|r| r.panes.iter().all(|p| !p.items.contains(&a))));
     assert_eq!(h.read(|r| r.panes[1].current()), Some(b));
-    // The second pane alone takes the first place, and nothing of the other.
+    // The second pane alone takes the first place. Its own list has the file
+    // again, and it stays on what it shows.
     h.keys("tab 1");
     assert_eq!(h.read(|r| r.panes[0].current()), Some(b));
     h.keys("secondary-z");
     assert!(hidden(&mut h).is_empty());
-    assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].items.contains(&a))), (Some(b), false));
+    let list = h.read(|r| r.panes[0].items.clone());
+    assert_eq!((h.read(|r| r.panes[0].current()), list.contains(&a)), (Some(b), true));
+    assert!(list.is_sorted());
 }
 
 /// A file in the list of hidden ones is hidden already: Delete leaves it, and
@@ -163,4 +167,45 @@ fn the_order_from_before_a_shuffle_stays(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), Some(rest));
     h.keys("secondary-z");
     assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), Some(list));
+}
+
+/// The RAW file goes and comes back with its JPEG, but not one hidden before.
+/// With another folder in the pane since, its list is left alone.
+#[gpui::test]
+fn undo_takes_back_what_delete_did_and_no_more(cx: &mut TestAppContext) {
+    let dir = TempDir::new("hide-raw");
+    let src = dir.0.join("Pictures");
+    for name in ["a.jpg", "b.jpg", "other/z.jpg"] {
+        picture(&src.join(name), 32, 32, 1);
+    }
+    for raw in ["a.cr2", "a.dng"] {
+        std::fs::copy(src.join("a.jpg"), src.join(raw)).unwrap();
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    assert!(h.wait_for(|r| (r.lib.entries.len() == 5).then_some(())).is_some());
+    let at = |h: &mut Harness, name: &str| h.read(|r| r.lib.find(&src.join(name)).unwrap());
+    let (jpeg, cr2, dng) = (at(&mut h, "a.jpg"), at(&mut h, "a.cr2"), at(&mut h, "a.dng"));
+    h.update(|r, cx| r.toggle_hidden(dng, cx));
+    // From a file manager: the folder's list has the RAW files too.
+    h.update(|r, cx| r.open_from_outside_for_test(jpeg, cx));
+    assert!(h.wait_for(|r| r.mark_target(0).filter(|&i| i == jpeg)).is_some());
+    let list = h.read(|r| r.panes[0].items.clone());
+    assert!(list.contains(&cr2));
+    h.keys("delete");
+    let mut gone = vec![jpeg, cr2, dng];
+    gone.sort_unstable();
+    assert_eq!(hidden(&mut h), gone);
+    assert!(h.read(|r| !r.panes[0].items.contains(&cr2)));
+    // Grouping turned off meanwhile changes nothing about it.
+    h.update(|r, _| r.settings.raw_with_jpeg = false);
+    h.keys("secondary-z");
+    assert_eq!(hidden(&mut h), [dng]);
+    assert_eq!(h.read(|r| (r.panes[0].items.clone(), r.panes[0].current())), (list, Some(jpeg)));
+
+    h.keys("delete");
+    let z = at(&mut h, "other/z.jpg");
+    h.update(|r, cx| r.open_from_outside_for_test(z, cx));
+    h.keys("secondary-z");
+    assert!(!hidden(&mut h).contains(&jpeg));
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), [z]);
 }

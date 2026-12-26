@@ -1073,7 +1073,8 @@ impl Rosier {
         let row_h = self.cell_w.max(1.0);
         let top = self.scroll_top();
         // More of a row on screen than not is the topmost.
-        let row = self.rows.rows.get((top / row_h).round() as usize)?;
+        let last = self.rows.rows.len().checked_sub(1)?;
+        let row = &self.rows.rows[((top / row_h).round() as usize).min(last)];
         let at = self.lib.dated(*row.first()?, self.sort)?;
         let (before, since) = self.month_shown;
         let moved = before.is_some_and(|b| (b - top).abs() > 0.5);

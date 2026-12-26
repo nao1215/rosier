@@ -1103,18 +1103,11 @@ impl Rosier {
 impl Rosier {
     /// The note about the file Delete hid from pane `ix`, over its foot.
     ///
-    /// It keeps one place, above the player bar where the bar comes up, so the
-    /// button does not move away from a pointer on its way to it. The filmstrip
-    /// stays away meanwhile (see `filmstrip`).
+    /// It keeps one place, above where the player bar comes up, so the button
+    /// does not move away from a pointer on its way to it. The filmstrip stays
+    /// away meanwhile (see `filmstrip`).
     fn hidden_note(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.hidden_from() != Some(ix) {
-            return None;
-        }
-        let foot = |p: &crate::pane::Pane| p.rect.1 + p.rect.3;
-        let lowest = self.panes.iter().map(foot).fold(0.0, f32::max);
-        let over_bar = foot(&self.panes[ix]) + 1.0 >= lowest;
-        let bottom = if over_bar { 16.0 + crate::ui_controls::PILL_H + 10.0 } else { 16.0 };
-        Some(self.hidden_note_at(bottom, w, cx))
+        (self.hidden_from() == Some(ix)).then(|| self.hidden_note_at(16.0 + crate::ui_controls::PILL_H + 10.0, w, cx))
     }
 
     /// The note that Delete hid a file, with the button and the key that bring

@@ -44,6 +44,7 @@ impl Rosier {
         self.stacks = crate::stacks::fold(&self.lib, &mut self.shown, &self.settings);
         // One that went under another's tile, as dates taken came in.
         self.selected = self.selected.map(|i| self.stacks.tile_of(i));
+        self.resize_anchor = self.resize_anchor.map(|(i, x, y)| (self.stacks.tile_of(i), x, y));
         self.rows_dirty = true;
         // The list going to its place is no scrolling.
         self.month_shown.0 = None;

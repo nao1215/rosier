@@ -430,6 +430,15 @@ impl Rosier {
         }
     }
 
+    /// Shows entry `i` again if it is hidden, and nothing with it.
+    pub(crate) fn show_again(&mut self, i: usize) {
+        if self.lib.is_hidden(i)
+            && let Some((id, on)) = self.lib.toggle_hidden(i)
+        {
+            self.save(Mark::Hidden(id, on));
+        }
+    }
+
     /// Takes entry `i` off Continue watching (its button on the tile). The list
     /// shows without it at once.
     pub(crate) fn drop_from_continue(&mut self, i: usize, cx: &mut Context<Self>) {
