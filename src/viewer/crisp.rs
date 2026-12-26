@@ -17,8 +17,9 @@ use crate::render_images::{drop_images, to_render_image};
 
 /// A picture shown this many times its size is worth it.
 const FROM: f32 = 1.05;
-/// The most pixels it is made of, 160 MB of them.
-const MOST: u64 = 40_000_000;
+/// The most pixels all of them have at a time, 256 MB of them. Those on screen
+/// come before those ahead.
+const MOST: u64 = 64_000_000;
 /// The most pixels the network doubles. More are enlarged without it.
 const MOST_LINES: u64 = 4_000_000;
 
@@ -54,6 +55,8 @@ struct Want {
     of: Arc<RenderImage>,
     size: (u32, u32),
     lines: bool,
+    /// It is not on screen yet.
+    ahead: bool,
     /// What to read again, for a small picture that was enlarged already to
     /// give it room (see `resize::roomy`).
     again: Option<Again>,
@@ -114,17 +117,20 @@ impl Rosier {
     pub(crate) fn crisp<'a>(&'a self, ix: usize, image: &'a Arc<RenderImage>) -> &'a Arc<RenderImage> {
         let p = &self.panes[ix];
         // Enlarged by hand, the pixels show as they are.
-        if p.enlarged() {
+        if p.enlarged() || !self.sharp_on(ix) {
             return image;
         }
         p.crisps.iter().find(|c| c.of == image.id).and_then(|c| c.image.as_ref()).unwrap_or(image)
     }
 
+    fn sharp_on(&self, ix: usize) -> bool {
+        if self.reads_pages(ix) { self.settings.sharp_books } else { self.settings.sharp_photos }
+    }
+
     /// What pane `ix` shows that is to be made sharp, the most wanted first.
     fn crisp_wants(&self, ix: usize) -> Vec<Want> {
         let p = &self.panes[ix];
-        let lines = self.reads_pages(ix);
-        let on = if lines { self.settings.sharp_books } else { self.settings.sharp_photos };
+        let (lines, on) = (self.reads_pages(ix), self.sharp_on(ix));
         let (_, _, pane_w, _) = p.rect;
         if !on || pane_w <= 0.0 || p.video.is_some() || p.sphere.is_some() || p.error.is_some() || p.enlarged() {
             return Vec::new();
@@ -132,30 +138,38 @@ impl Rosier {
         let px = p.px_size.0 as f32 / pane_w;
         // `of`, whose picture is `full` large, in `w` by `h` pixels of the
         // screen.
-        let want = |of: &Arc<RenderImage>, full: (u32, u32), (w, h): (f32, f32), again: Option<Again>| {
+        let want = |of: &Arc<RenderImage>, full: (u32, u32), (w, h): (f32, f32), ahead: bool, again: Option<Again>| {
             let have = size_of(of);
             let roomy = have.0.max(have.1) > full.0.max(full.1) as f32;
             let own = if roomy { (full.0 as f32, full.1 as f32) } else { have };
             let size = (w.round() as u32, h.round() as u32);
             let larger = w > own.0 * FROM || h > own.1 * FROM;
-            let fits = u64::from(size.0) * u64::from(size.1) <= MOST && size.0 > 0 && size.1 > 0;
+            // GPUs refuse larger ones.
+            let fits = [size.0, size.1].iter().all(|v| (1..=crate::pane::WHOLE_MAX).contains(v));
             (larger && fits && of.frame_count() == 1 && (!roomy || again.is_some())).then(|| Want {
                 of: of.clone(),
                 size,
                 lines,
+                ahead,
                 again: again.filter(|_| roomy),
             })
         };
-        if let Some((_, shown)) = self.strip_visible(ix) {
-            let visible: Vec<ImageId> = shown.iter().filter_map(|s| Some(s.4.as_ref()?.id)).collect();
-            let mut pages: Vec<_> = p.strip.iter().filter(|s| !s.animated).collect();
-            pages.sort_by_key(|s| visible.iter().position(|&v| v == s.image.id).unwrap_or(usize::MAX));
-            return pages
-                .into_iter()
-                .filter_map(|s| {
-                    let (w, h) = size_of(&s.image);
-                    let scale = s.long as f32 / w.max(h).max(1.0);
-                    want(&s.image, s.full, (w * scale, h * scale), None)
+        if let Some((_, visible)) = self.strip_pages(ix) {
+            // As wide as they are drawn now, and as many again further down.
+            let visible: Vec<(usize, bool)> = visible.into_iter().map(|(_, k)| (k, false)).collect();
+            let below = visible.last().map_or(0, |v| v.0 + 1);
+            let further = (below..below + visible.len().max(2)).map(|k| (k, true));
+            let Some((_, _, _, pw)) = self.strip_rows(ix) else { return Vec::new() };
+            return visible
+                .iter()
+                .copied()
+                .chain(further)
+                .filter_map(|(k, ahead)| {
+                    let entry = self.strip_entry(ix, k)?;
+                    let page = p.strip.iter().find(|s| s.path == entry.path && !s.animated)?;
+                    let w = self.strip_width(ix, k, pw);
+                    let size = (w * px, self.strip_height(ix, k, w) * px);
+                    want(&page.image, page.full, size, ahead, Some(Again::Picture(entry)))
                 })
                 .collect();
         }
@@ -166,16 +180,21 @@ impl Rosier {
         };
         let mut wants = Vec::new();
         if let Some(frame) = p.frame.as_ref().filter(|_| !p.partial) {
+            // The picture before stays while the next is read, whose file is
+            // another one.
             let again = match self.book_view(ix) {
+                _ if p.shown_gen != p.generation => None,
                 Some((pages, rtl)) => Some(Again::Pages { pages, rtl, crop: self.crop_margins }),
                 None => p.current().and_then(|i| self.lib.entries.get(i)).cloned().map(Again::Picture),
             };
-            wants.extend(want(frame, p.full, drawn(frame, p.zoom), again));
+            wants.extend(want(frame, p.full, drawn(frame, p.zoom), false, again));
         }
-        // Those decoded ahead come fitted, unless the view is kept.
-        let zoom = if p.lock_view { p.zoom } else { 1.0 };
-        let ahead = p.book_ready.iter().map(|(_, r)| r).chain(&p.ready).filter(|r| !r.partial);
-        wants.extend(ahead.filter_map(|r| want(&r.image, r.full, drawn(&r.image, zoom), None)));
+        // Those decoded ahead come fitted. In a view that is kept, or at their
+        // own size, how large each will be is not known yet.
+        if !p.lock_view && p.fit != crate::pane::Fit::Actual {
+            let ahead = p.book_ready.iter().map(|(_, r)| r).chain(p.ready.iter().rev()).filter(|r| !r.partial);
+            wants.extend(ahead.filter_map(|r| want(&r.image, r.full, drawn(&r.image, 1.0), true, None)));
+        }
         wants
     }
 
@@ -183,31 +202,39 @@ impl Rosier {
     /// those no longer shown.
     pub(crate) fn refresh_crisps(&mut self, cx: &mut Context<Self>) {
         let focused = self.focused;
-        let mut next: Option<(usize, Want)> = None;
-        let mut still_wanted = false;
-        for ix in std::iter::once(focused).chain((0..self.panes.len()).filter(|&k| k != focused)) {
-            if ix >= self.panes.len() {
-                continue;
-            }
-            let wants = self.crisp_wants(ix);
+        let order = std::iter::once(focused).chain((0..self.panes.len()).filter(|&k| k != focused));
+        let order = order.filter(|&ix| ix < self.panes.len());
+        let mut wants: Vec<(usize, Want)> =
+            order.flat_map(|ix| self.crisp_wants(ix).into_iter().map(move |w| (ix, w))).collect();
+        // What is on screen in any pane before what is ahead in another.
+        wants.sort_by_key(|(_, w)| w.ahead);
+        let mut pixels = 0;
+        wants.retain(|(_, w)| {
+            let more = u64::from(w.size.0) * u64::from(w.size.1);
+            let fits = pixels + more <= MOST;
+            pixels += if fits { more } else { 0 };
+            fits
+        });
+        for ix in 0..self.panes.len() {
+            let on = self.sharp_on(ix);
             let p = &mut self.panes[ix];
-            let gone = p.crisps.extract_if(.., |c| !wants.iter().any(|w| w.of.id == c.of));
+            // One on its way out stays as it is until it has gone.
+            let shown = [p.frame.as_ref().map(|f| f.id), p.fade_from.as_ref().map(|f| f.0.id)];
+            let gone = p.crisps.extract_if(.., |c| {
+                let kept = shown.contains(&Some(c.of)) || wants.iter().any(|(k, w)| *k == ix && w.of.id == c.of);
+                !(on && kept)
+            });
             let gone: Vec<_> = gone.filter_map(|c| c.image).collect();
             drop_images(gone, cx);
-            still_wanted |= self.crisping.as_ref().is_some_and(|m| wants.iter().any(|w| w.of.id == m.of));
-            let p = &self.panes[ix];
-            let missing = wants.into_iter().find(|w| !p.crisps.iter().any(|c| c.is_for(w)));
-            // The picture on screen in any pane before those ahead in another.
-            next = next.or(missing.map(|w| (ix, w)));
         }
         if let Some(making) = &self.crisping {
-            if !still_wanted {
+            if !wants.iter().any(|(_, w)| w.of.id == making.of) {
                 making.stop.store(true, Relaxed);
             }
             return;
         }
-        let Some((ix, want)) = next else { return };
-        let generation = self.panes[ix].generation;
+        let next = wants.into_iter().find(|(ix, w)| !self.panes[*ix].crisps.iter().any(|c| c.is_for(w)));
+        let Some((_, want)) = next else { return };
         let stop = Arc::new(AtomicBool::new(false));
         self.crisping = Some(Making { of: want.of.id, stop: stop.clone() });
         #[cfg(test)]
@@ -228,8 +255,14 @@ impl Rosier {
                     log::warn!("a picture was not made sharp: {e:#}");
                     None
                 });
-                // The pane may have moved, or shows another picture.
-                match this.pane_of(generation).filter(|_| !stopped) {
+                // By the picture: one made ahead may be on screen by now, and
+                // its pane may have moved.
+                let of = want.of.id;
+                let holds = |p: &crate::pane::Pane| {
+                    let ready = p.ready.iter().chain(p.book_ready.iter().map(|(_, r)| r)).map(|r| &r.image);
+                    ready.chain(&p.frame).chain(p.strip.iter().map(|s| &s.image)).any(|i| i.id == of)
+                };
+                match this.panes.iter().position(holds).filter(|_| !stopped) {
                     Some(ix) => {
                         let crisp = Crisp { of: want.of.id, size: want.size, lines: want.lines, image };
                         let p = &mut this.panes[ix];

@@ -135,36 +135,41 @@ pub(crate) fn double(b: &Bgra, mut smooth: Bgra, wanted: &(dyn Fn() -> bool + Sy
     }
     let light: Arc<[f32]> = b.pixels.as_chunks::<4>().0.iter().map(brightness).collect();
     // A band of squares for each stretch of rows, which each worker writes.
-    let bands = |smooth: &mut [u8]| {
-        smooth.par_chunks_mut(SIDE * 2 * w * 2 * 4).enumerate().try_for_each(|(band, rows)| {
-            for left in (0..w).step_by(SIDE) {
-                if !wanted() {
-                    return None;
-                }
-                let top = band * SIDE;
-                // Past its edge the picture goes on as it ends there.
-                let at = |v: usize, from: usize, len: usize| (from + v).saturating_sub(REACH + 1).min(len - 1);
-                let mut square = vec![0.0; W * W];
-                for (y, row) in square.as_chunks_mut::<W>().0.iter_mut().enumerate() {
-                    let line = &light[at(y, top, h) * w..][..w];
-                    row.iter_mut().enumerate().for_each(|(x, v)| *v = line[at(x, left, w)]);
-                }
-                let out = run_best(&square);
-                for y in 0..SIDE.min(h - top) * 2 {
-                    let line = &mut rows[y * w * 2 * 4..][..w * 2 * 4];
-                    for (x, p) in line.as_chunks_mut::<4>().0[left * 2..].iter_mut().take(SIDE * 2).enumerate() {
-                        let which = (y % 2) * 2 + x % 2;
-                        let v = out[which * W * W + (y / 2 + REACH + 1) * W + x / 2 + REACH + 1];
-                        let add = (v.clamp(0.0, 1.0) - brightness(p)) * 255.0;
-                        for c in &mut p[..3] {
-                            *c = (f32::from(*c) + add).round() as u8;
-                        }
+    let one = |(band, rows): (usize, &mut [u8])| {
+        for left in (0..w).step_by(SIDE) {
+            if !wanted() {
+                return None;
+            }
+            let top = band * SIDE;
+            // Past its edge the picture goes on as it ends there.
+            let at = |v: usize, from: usize, len: usize| (from + v).saturating_sub(REACH + 1).min(len - 1);
+            let mut square = vec![0.0; W * W];
+            for (y, row) in square.as_chunks_mut::<W>().0.iter_mut().enumerate() {
+                let line = &light[at(y, top, h) * w..][..w];
+                row.iter_mut().enumerate().for_each(|(x, v)| *v = line[at(x, left, w)]);
+            }
+            let out = run_best(&square);
+            for y in 0..SIDE.min(h - top) * 2 {
+                let line = &mut rows[y * w * 2 * 4..][..w * 2 * 4];
+                for (x, p) in line.as_chunks_mut::<4>().0[left * 2..].iter_mut().take(SIDE * 2).enumerate() {
+                    let which = (y % 2) * 2 + x % 2;
+                    let v = out[which * W * W + (y / 2 + REACH + 1) * W + x / 2 + REACH + 1];
+                    let add = (v.clamp(0.0, 1.0) - brightness(p)) * 255.0;
+                    for c in &mut p[..3] {
+                        *c = (f32::from(*c) + add).round() as u8;
                     }
                 }
             }
-            Some(())
-        })
+        }
+        Some(())
     };
+    let rows = SIDE * 2 * w * 2 * 4;
+    // A small one is done here, without waiting for the workers.
+    if h <= SIDE {
+        smooth.pixels.chunks_mut(rows).enumerate().try_for_each(one)?;
+        return Some(smooth);
+    }
+    let bands = |smooth: &mut [u8]| smooth.par_chunks_mut(rows).enumerate().try_for_each(one);
     match &*WORKERS {
         Some(pool) => pool.install(|| bands(&mut smooth.pixels)),
         None => bands(&mut smooth.pixels),
