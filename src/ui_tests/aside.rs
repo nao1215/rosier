@@ -298,7 +298,7 @@ fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
         r.set_scope(Scope::Favorites, cx);
         r.play_in_pane(0, a, cx);
     });
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().filter(|(k, _)| *k == a).map(|_| ())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().filter(|b| b.entry == a).map(|_| ())).is_some());
     h.update(|r, cx| {
         r.go_to_page(0, 4, cx);
         r.set_focus(1);
@@ -306,7 +306,7 @@ fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
         r.toggle_favorite(a, cx);
         r.set_split(2, cx);
     });
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().filter(|(k, _)| *k == b).map(|_| ())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().filter(|o| o.entry == b).map(|_| ())).is_some());
     assert_eq!(h.read(|r| r.panes[0].page), 0);
 }
 

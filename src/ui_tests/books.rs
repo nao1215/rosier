@@ -133,7 +133,10 @@ fn a_wide_page_stands_alone_and_shift_b_moves_the_pairs(cx: &mut TestAppContext)
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.panes[0].wide.to_vec()), vec![false, false, false, true, false, false, false]);
+    assert_eq!(
+        h.read(|r| r.panes[0].book.as_ref().unwrap().own_wide().to_vec()),
+        vec![false, false, false, true, false, false, false]
+    );
     let shown = |h: &mut Harness| h.read(|r| r.book_view(0).map(|v| v.0.len())).unwrap_or(0);
     h.keys("left");
     assert_eq!((h.read(|r| r.panes[0].page), shown(&mut h)), (1, 2));
@@ -326,7 +329,7 @@ fn an_open_book_follows_its_file_when_the_library_changes(cx: &mut TestAppContex
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&dir.join("a.jpg")).is_none().then_some(())).is_some());
     h.settle();
-    let (open, current) = h.read(|r| (r.panes[0].book.as_ref().map(|b| b.0), r.panes[0].current()));
+    let (open, current) = h.read(|r| (r.panes[0].book.as_ref().map(|b| b.entry), r.panes[0].current()));
     assert_eq!(open, current, "the book open is the pane's item");
     assert_eq!(h.read(|r| open.and_then(|k| r.lib.path(k)).map(Path::to_path_buf)), Some(book));
     assert!(h.read(|r| r.strip_visible(0)).is_some(), "the column still draws");
@@ -375,7 +378,7 @@ fn another_book_opens_at_its_cover(cx: &mut TestAppContext) {
     h.keys("left left");
     assert_eq!(h.read(|r| r.panes[0].page), 3);
     h.update(|r, cx| r.play_in_pane(0, b, cx));
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(k, _)| *k == b).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|o| o.entry == b).then_some(())).is_some());
     assert_eq!(h.read(|r| r.panes[0].page), 0);
 }
 
@@ -391,7 +394,7 @@ fn a_book_taken_off_continue_watching_stays_off_until_a_page_turns(cx: &mut Test
     h.update(|r, cx| r.rescan(cx));
     let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some());
     h.keys("left");
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.continue_entries()), vec![a]);
@@ -415,7 +418,7 @@ fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
     let (mut h, a, b) = two_comics(cx);
     let open = |h: &mut Harness, k: usize| {
         h.update(|r, cx| r.play_in_pane(0, k, cx));
-        assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == k).then_some(())).is_some());
+        assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == k).then_some(())).is_some());
         h.read(|r| r.panes[0].page)
     };
     assert_eq!(open(&mut h, a), 0, "never read: the cover");
@@ -463,14 +466,14 @@ fn home_in_a_book_moved_by_a_rescan_stays_at_the_cover(cx: &mut TestAppContext) 
     let path = dir.join("m.cbz").canonicalize().unwrap();
     let b = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, b, cx));
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == b).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|o| o.entry == b).then_some(())).is_some());
     h.keys("left left");
     h.update(|r, cx| r.tick(cx));
     picture(&dir.join("a.jpg"), 40, 40, 1);
     h.update(|r, cx| r.rescan(cx));
     let moved = h.wait_for(|r| r.lib.find(&path).filter(|&k| k != b)).unwrap();
     h.settle();
-    assert_eq!(h.read(|r| r.panes[0].book.as_ref().map(|(o, _)| *o)), Some(moved));
+    assert_eq!(h.read(|r| r.panes[0].book.as_ref().map(|b| b.entry)), Some(moved));
     h.keys("home");
     h.settle();
     assert_eq!(h.read(|r| r.panes[0].page), 0, "Home goes to the cover");
@@ -484,7 +487,7 @@ fn home_in_a_book_moved_by_a_rescan_stays_at_the_cover(cx: &mut TestAppContext) 
 fn a_book_left_at_once_from_its_end_counts_as_read(cx: &mut TestAppContext) {
     let (mut h, a, _) = two_comics(cx);
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some());
     h.keys("left");
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(a)), Some(1));
@@ -499,15 +502,15 @@ fn a_book_left_at_once_from_its_end_counts_as_read(cx: &mut TestAppContext) {
 fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut TestAppContext) {
     let (mut h, a, b) = two_comics(cx);
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some());
     h.keys("left");
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(a)), Some(1));
     h.update(|r, cx| r.play_in_pane(0, b, cx));
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == b).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|o| o.entry == b).then_some(())).is_some());
     // Right (back, reading right to left) from b's cover: a's last spread.
     h.keys("right");
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some());
     assert_eq!(h.read(|r| r.panes[0].page), 5);
 }
 
@@ -542,7 +545,7 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     assert_eq!(shown, vec![v2, v1], "vol2 first");
     h.update(|r, cx| r.play_in_pane(0, v1, cx));
     let on = |h: &mut Harness, i: usize| {
-        h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == i).then_some(())).is_some()
+        h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == i).then_some(())).is_some()
     };
     assert!(on(&mut h, v1));
     h.keys("end");
@@ -579,14 +582,14 @@ fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
-    let pages = |h: &mut Harness| h.read(|r| r.panes[0].book.as_ref().map(|(_, p)| p.len()));
+    let pages = |h: &mut Harness| h.read(|r| r.panes[0].book.as_ref().map(|b| b.len()));
     assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
     let single = crate::book::Layout { spread: false, rtl: true, vertical: false, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(single), cx));
     assert_eq!(pages(&mut h), Some(4));
     h.update(|r, cx| r.toggle_split_wide(cx));
     assert_eq!(pages(&mut h), Some(5), "the wide page in two");
-    let names = h.read(|r| r.panes[0].book.as_ref().unwrap().1.as_ref().clone());
+    let names = h.read(|r| r.panes[0].book.as_ref().unwrap().pages().to_vec());
     assert_eq!(&names[1..3], ["#right/2.png", "#left/2.png"]);
     // The left half (third shown page) bookmarked: the book's page 2.
     h.update(|r, cx| r.go_to_page(0, 2, cx));
@@ -620,7 +623,7 @@ fn the_first_half_of_a_wide_last_page_keeps_the_place(cx: &mut TestAppContext) {
     let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(single), cx));
     h.update(|r, cx| r.toggle_split_wide(cx));
-    assert_eq!(h.read(|r| r.panes[0].book.as_ref().map(|(_, p)| p.len())), Some(4));
+    assert_eq!(h.read(|r| r.panes[0].book.as_ref().map(|b| b.len())), Some(4));
     h.update(|r, cx| r.go_to_page(0, 2, cx));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(2), "the last page, half read");
@@ -682,7 +685,7 @@ fn crop_margins_is_remembered_for_each_book(cx: &mut TestAppContext) {
     let open = |h: &mut Harness, name: &str| {
         let i = h.wait_for(|r| r.lib.entries.iter().position(|e| e.path.ends_with(name))).unwrap();
         h.update(|r, cx| r.play_in_pane(0, i, cx));
-        assert!(h.wait_for(|r| r.panes[0].book.as_ref().filter(|b| b.0 == i).map(drop)).is_some());
+        assert!(h.wait_for(|r| r.panes[0].book.as_ref().filter(|b| b.entry == i).map(drop)).is_some());
         h.read(|r| r.crops(0))
     };
     assert!(!open(&mut h, "scanned.cbz"));
@@ -730,7 +733,7 @@ fn the_end_of_a_book_goes_on_to_the_next_volume(cx: &mut TestAppContext) {
     assert_ne!(after_v1, v2, "the list itself would not go to vol2");
     h.update(|r, cx| r.play_in_pane(0, v1, cx));
     let on = |h: &mut Harness, i: usize| {
-        h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == i).then_some(())).is_some()
+        h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == i).then_some(())).is_some()
     };
     assert!(on(&mut h, v1));
     // Read right to left: End is the last spread, Left goes past it.
@@ -1202,7 +1205,7 @@ fn a_book_is_finished_once_its_last_page_shows(cx: &mut TestAppContext) {
     assert!(!h.read(|r| r.lib.is_finished(bad)), "its last page never showed");
     let good = h.read(|r| r.lib.find(&dir.join("good.cbz"))).unwrap();
     h.update(|r, cx| r.play_in_pane(0, good, cx));
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.0 == good).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == good).then_some(())).is_some());
     h.keys("end");
     h.settle();
     assert!(h.update(|r, _| r.note_book_pages(1)), "a change to draw");
@@ -1269,7 +1272,7 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     let one = h.wait_for(|r| r.lib.find(&one)).unwrap();
     for time in ["first", "after the mark was taken off"] {
         h.update(|r, cx| r.play_in_pane(0, one, cx));
-        assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.0 == one).then_some(())).is_some());
+        assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == one).then_some(())).is_some());
         h.settle();
         h.update(|r, _| r.note_book_pages(1));
         assert!(h.read(|r| r.lib.is_finished(one)), "{time}");
@@ -1478,7 +1481,7 @@ fn a_book_waits_only_for_the_sizes_it_shows_first(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     // The wide page is found out after the book shows, and stands alone.
-    assert!(h.wait_for(|r| r.panes[0].wide.get(3).copied().unwrap_or(false).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref()?.is_wide(3).then_some(())).is_some());
     h.update(|r, cx| {
         r.go_to_page(0, 3, cx);
         let layout = crate::book::Layout { cover: false, ..r.panes[0].layout.unwrap() };
@@ -1795,8 +1798,8 @@ fn regression_pending_book_follows_its_path(cx: &mut TestAppContext) {
     });
     h.update(|r, cx| remove_from_library(r, &src.join("a.png"), cx));
     tx.close();
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().map(|b| b.0)).is_some());
-    assert_eq!(h.read(|r| r.panes[0].book.as_ref().unwrap().0), 0);
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().map(|b| b.entry)).is_some());
+    assert_eq!(h.read(|r| r.panes[0].book.as_ref().unwrap().entry), 0);
     assert!(h.wait_frame(0));
 }
 
@@ -2040,7 +2043,7 @@ fn a_book_given_at_the_start_opens_where_it_was_left(cx: &mut TestAppContext) {
         assert!(h.wait_frame(0));
         let here = |r: &Rosier| {
             let p = &r.panes[0];
-            let book = p.book.as_ref().and_then(|(b, pages)| Some((r.lib.path(*b)?.to_path_buf(), pages.len())));
+            let book = p.book.as_ref().and_then(|b| Some((r.lib.path(b.entry)?.to_path_buf(), b.len())));
             (book, p.page, p.layout.map(|l| l.spread))
         };
         let wanted = (Some((file.clone(), 8)), left_at, Some(!in_library));

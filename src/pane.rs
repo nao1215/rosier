@@ -231,23 +231,8 @@ pub struct Pane {
     /// The book view this pane reads folders of pictures in, kept while it
     /// steps on across folders (None: the folder's own, if it has one).
     pub folder_layout: Option<crate::book::Layout>,
-    /// The book on screen: its entry and its pages.
-    pub book: Option<(usize, Arc<Vec<String>>)>,
-    /// Which of `book`'s pages are wider than tall (shown alone in a spread),
-    /// read with its pages. Empty without a book.
-    pub wide: Arc<Vec<bool>>,
-    /// The book's own pages and which are wide, as read. `book` holds them with
-    /// wide pages cut in two when "Split wide pages" is on.
-    pub book_orig: Option<BookPages>,
-    /// What the book on screen says of its layout. What the user chose for it
-    /// comes first.
-    pub says: crate::book::Says,
-    /// For each page of `book`, its number among the book's own pages. Empty
-    /// when they are the same.
-    ///
-    /// Bookmarks, the page reading stopped at and pages set alone are kept in
-    /// the book's own numbers.
-    pub page_orig: Arc<Vec<usize>>,
+    /// The book on screen.
+    pub book: Option<crate::open_book::OpenBook>,
     /// First page of the view on screen, in `book`. `usize::MAX` asks for the
     /// last view (stepping back into a book).
     pub page: usize,
@@ -329,7 +314,7 @@ pub struct Pane {
 #[derive(Clone)]
 pub struct BackAt {
     pub path: PathBuf,
-    /// The page, in the book's own numbers (see `Pane::page_orig`) and a half
+    /// The page, in the book's own numbers (see `OpenBook`) and a half
     /// more for the second half of a wide one, or the second in a video.
     pub at: f64,
     /// The video's A-B loop, its marks while it is off, and its audio and
@@ -367,9 +352,6 @@ pub struct StripPage {
     pub animated: bool,
 }
 
-/// A book's page names and which of them are wide.
-pub type BookPages = (Arc<Vec<String>>, Arc<Vec<bool>>);
-
 /// A book view's pages, direction and decode size.
 pub type BookKey = (Vec<PathBuf>, bool, u32, bool);
 
@@ -406,10 +388,6 @@ impl Pane {
     /// Lets go of the book and all that is known of its pages.
     pub fn close_book(&mut self) {
         self.book = None;
-        self.wide = Arc::default();
-        self.book_orig = None;
-        self.says = Default::default();
-        self.page_orig = Arc::default();
         self.resumed = false;
     }
 
@@ -530,10 +508,6 @@ impl Pane {
             layout: None,
             folder_layout: None,
             book: None,
-            wide: Arc::default(),
-            book_orig: None,
-            says: Default::default(),
-            page_orig: Arc::default(),
             page: 0,
             back_at: None,
             resumed: false,
@@ -675,10 +649,6 @@ impl Pane {
         self.video_of = None;
         self.motion = None;
         self.book = None;
-        self.book_orig = None;
-        self.says = Default::default();
-        self.wide = Arc::default();
-        self.page_orig = Arc::default();
         self.shown = None;
         self.shown_gen = 0;
         self.glass_src = None;
@@ -908,32 +878,32 @@ impl Pane {
 
     /// Page `k` of the book on screen, among the book's own pages.
     pub fn orig_page(&self, k: usize) -> usize {
-        self.page_orig.get(k).copied().unwrap_or(k)
+        self.book.as_ref().map_or(k, |b| b.own_page(k))
     }
 
     /// The first page of the book on screen that is (or is part of) the
     /// book's own page `orig`.
     pub fn shown_page(&self, orig: usize) -> usize {
-        if self.page_orig.is_empty() {
-            return orig;
-        }
-        self.page_orig.iter().position(|&o| o >= orig).unwrap_or(self.page_orig.len().saturating_sub(1))
+        self.book.as_ref().map_or(orig, |b| b.shown_page(orig))
     }
 
     /// The page on screen for `at`, a place noted in a book (see `BackAt`).
     pub fn page_back_at(&self, at: f64) -> usize {
         let page = self.shown_page(at as usize);
-        let second = at.fract() > 0.0 && self.page_orig.get(page + 1).is_some_and(|&o| o == at as usize);
+        let halves = self.book.as_ref().is_some_and(|b| b.half(page).is_some());
+        let second = at.fract() > 0.0 && halves && self.orig_page(page + 1) == at as usize;
         page + usize::from(second)
     }
 
     /// How many pages the book itself has.
     pub fn orig_count(&self) -> usize {
-        match (&self.book_orig, &self.book) {
-            (Some((pages, _)), _) => pages.len(),
-            (None, Some((_, pages))) => pages.len(),
-            (None, None) => 0,
-        }
+        self.book.as_ref().map_or(0, |b| b.own_pages().len())
+    }
+
+    /// Where it is and out of how many. That is in the book on screen, or else
+    /// in the list.
+    pub fn place(&self) -> (usize, usize) {
+        self.book.as_ref().map_or((self.pos, self.items.len()), |b| (self.page, b.len()))
     }
 
     /// Whether a step picks the next item at random. It does when shuffle is on
@@ -1197,11 +1167,8 @@ impl Pane {
         self.strip_failed.clear();
         if let Some(book) = self.book.as_mut() {
             match found {
-                Some(_) => book.0 = self.queue.items[pos],
-                None => {
-                    self.book = None;
-                    self.wide = Arc::default();
-                }
+                Some(_) => book.entry = self.queue.items[pos],
+                None => self.book = None,
             }
         }
         if found.is_some() {
@@ -2090,18 +2057,6 @@ mod tests {
         let shown = p.current();
         p.arrange(false, &mut rng);
         assert_eq!((p.current(), p.items.clone(), p.unshuffled.clone()), (shown, list, None));
-    }
-
-    /// Wide scans split in two make more pages on screen than in the book. Here
-    /// the second of three pages is two.
-    #[test]
-    fn pages_on_screen_and_in_the_book_find_each_other() {
-        let mut p = Pane::empty();
-        assert_eq!((p.orig_page(3), p.shown_page(3)), (3, 3), "nothing split");
-        p.page_orig = vec![0, 1, 1, 2].into();
-        assert_eq!([0, 1, 2, 3].map(|k| p.orig_page(k)), [0, 1, 1, 2]);
-        assert_eq!([0, 1, 2].map(|k| p.shown_page(k)), [0, 1, 3]);
-        assert_eq!(p.shown_page(9), 3, "past the end, the last");
     }
 
     #[test]

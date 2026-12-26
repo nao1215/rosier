@@ -124,7 +124,7 @@ fn a_book_opened_in_private_keeps_out_of_the_session_when_its_view_changes(cx: &
     let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some());
     h.keys("ctrl-shift-n");
     assert!(!h.read(|r| r.private));
     h.update(|r, cx| r.toggle_book(0, cx));
@@ -149,7 +149,7 @@ fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.private));
     let _ = std::fs::remove_file(&session);
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some());
     h.keys("left");
     h.keys("left");
     h.update(|r, cx| {
@@ -208,7 +208,7 @@ fn a_pane_opened_in_private_mode_stays_private(cx: &mut TestAppContext) {
     let a = h.wait_for(|r| r.lib.find(&dir.join("secret.cbz").canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|(o, _)| *o == a).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some());
     h.keys("left");
     h.keys("left");
     h.keys("escape");
