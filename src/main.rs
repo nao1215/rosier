@@ -108,6 +108,7 @@ mod viewer;
 #[cfg(feature = "devtools")]
 mod vtrace;
 mod watch;
+mod xml;
 
 use std::path::PathBuf;
 

@@ -33,6 +33,7 @@ fn is_page(name: &str) -> bool {
 use crate::archive::PageSize;
 use crate::archive::{Archive, Picture};
 use crate::prefs::{FirstBook, FirstView};
+use crate::xml::{attr, tags};
 
 /// The largest packed book inside a book that is read, as it is read into
 /// memory whole. One stored without compression is read where it lies, whatever
@@ -225,6 +226,37 @@ pub(crate) fn starts_over(path: &Path, name: &str) -> bool {
     let inner = name.match_indices('/').map(|(k, _)| &name[..k]).find(|n| is_book(Path::new(n)));
     let from = inner.and_then(|n| open(path, Some(n)).ok()).map_or_else(|| open(path, None), Ok);
     from.is_ok_and(|a| lock(&a).is_ok_and(|a| a.starts_over()))
+}
+
+/// How a book says it is laid out. A choice the user made comes first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Says {
+    pub rtl: Option<bool>,
+    /// Whether its first page stands alone in a spread.
+    pub cover: Option<bool>,
+    /// The other pages, from 0, that stand alone in a spread.
+    pub alone: std::sync::Arc<std::collections::BTreeSet<usize>>,
+}
+
+/// What the book at `path` says of its layout, in its ComicInfo.xml (`comic`),
+/// its EPUB package or its PDF catalog.
+pub(crate) fn says(path: &Path, comic: Option<&crate::comic_info::ComicInfo>) -> Says {
+    if let Some(comic) = comic {
+        let alone = std::sync::Arc::new(comic.alone.iter().copied().collect());
+        return Says { rtl: comic.rtl, cover: None, alone };
+    }
+    crate::decoder::guard(path, || {
+        let shared = open(path, None)?;
+        let mut a = lock(&shared)?;
+        if let Some(rtl) = a.pdf_rtl() {
+            return Ok(Says { rtl: Some(rtl), ..Default::default() });
+        }
+        let names = a.names();
+        // Read again from the start for each file, as a solid 7z, no EPUB is.
+        let epub = names.iter().any(|n| n == CONTAINER) && !a.starts_over();
+        Ok(epub.then(|| epub_spine(&mut a, &names)).flatten().map_or_default(|spine| spine.says()))
+    })
+    .unwrap_or_default()
 }
 
 /// What the book at `path` says about itself (see the module `comic_info`).
@@ -586,11 +618,68 @@ fn package_path(full_path: &str) -> String {
     percent_decode(full_path)
 }
 
-/// For an EPUB, its pictures in spine order. That is each spine document's
-/// first picture, or the document itself when the spine lists pictures. None
-/// for archives that are not EPUBs.
+/// For an EPUB, its pictures in spine order. None for archives that are not
+/// EPUBs.
 fn epub_order(z: &mut Archive, names: &[String]) -> Option<Vec<String>> {
-    let container = read_text(z, "META-INF/container.xml")?;
+    epub_spine(z, names).map(|spine| spine.pages)
+}
+
+const CONTAINER: &str = "META-INF/container.xml";
+
+/// Where a page of a fixed-layout EPUB goes in a spread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+    Center,
+}
+
+/// An EPUB's pictures in spine order, with the side of the spread each says it
+/// is on, and the direction the spine goes.
+struct Spine {
+    pages: Vec<String>,
+    sides: Vec<Option<Side>>,
+    rtl: Option<bool>,
+}
+
+impl Spine {
+    /// The pages that stand alone, as their sides say.
+    ///
+    /// Two pages pair where the first may be on the side a spread starts with and
+    /// the next on the other. Where no page says a side, nothing is said.
+    fn says(&self) -> Says {
+        let mut says = Says { rtl: self.rtl, ..Default::default() };
+        if self.sides.iter().all(Option::is_none) {
+            return says;
+        }
+        // With no direction said, an EPUB goes left to right.
+        let rtl = self.rtl.unwrap_or(false);
+        says.rtl = Some(rtl);
+        let (first, second) = if rtl { (Side::Right, Side::Left) } else { (Side::Left, Side::Right) };
+        let mut alone = std::collections::BTreeSet::new();
+        let mut k = 0;
+        while k < self.sides.len() {
+            let starts = self.sides[k].is_none_or(|s| s == first);
+            let ends = self.sides.get(k + 1).is_some_and(|next| next.is_none_or(|s| s == second));
+            // Two that say nothing are left as the reader pairs them, but a cover.
+            let cover = k == 0 && self.sides[..self.sides.len().min(2)].iter().all(Option::is_none);
+            if starts && ends && !cover {
+                k += 2;
+            } else {
+                alone.insert(k);
+                k += 1;
+            }
+        }
+        says.cover = Some(alone.remove(&0));
+        says.alone = std::sync::Arc::new(alone);
+        says
+    }
+}
+
+/// Reads an EPUB's spine. Each document in it is its first picture, or the
+/// spine lists the pictures themselves.
+fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
+    let container = read_text(z, CONTAINER)?;
     let opf_path = package_path(&tags(&container, "rootfile").find_map(|t| attr(t, "full-path"))?);
     let opf = read_text(z, &opf_path)?;
     let base = opf_path.rsplit_once('/').map_or("", |(d, _)| d);
@@ -601,12 +690,28 @@ fn epub_order(z: &mut Archive, names: &[String]) -> Option<Vec<String>> {
             manifest.push((id, join(base, &href)));
         }
     }
-    let mut out = Vec::new();
+    let direction = tags(&opf, "spine").find_map(|t| attr(t, "page-progression-direction"));
+    let rtl = match direction.as_deref() {
+        Some("rtl") => Some(true),
+        Some("ltr") => Some(false),
+        _ => None,
+    };
+    let side = |itemref: &str| {
+        let properties = attr(itemref, "properties")?;
+        properties.split_whitespace().find_map(|p| match p.strip_prefix("rendition:").unwrap_or(p) {
+            "page-spread-left" => Some(Side::Left),
+            "page-spread-right" => Some(Side::Right),
+            "page-spread-center" => Some(Side::Center),
+            _ => None,
+        })
+    };
+    let (mut out, mut sides) = (Vec::new(), Vec::new());
     for itemref in tags(&opf, "itemref") {
         let Some(idref) = attr(itemref, "idref") else { continue };
         let Some((_, href)) = manifest.iter().find(|(id, _)| *id == idref) else { continue };
         if is_page(href) {
             out.push(href.clone());
+            sides.push(side(itemref));
             continue;
         }
         let Some(doc) = read_text(z, href) else { continue };
@@ -619,49 +724,11 @@ fn epub_order(z: &mut Archive, names: &[String]) -> Option<Vec<String>> {
             let p = join(dir, &src);
             if names.contains(&p) && !out.contains(&p) {
                 out.push(p);
+                sides.push(side(itemref));
             }
         }
     }
-    Some(out)
-}
-
-/// The start tags `<name ...>` in `xml`, each as its text up to '>'.
-fn tags<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = &'a str> + 'a {
-    let open = format!("<{name}");
-    let found: Vec<&'a str> = xml
-        .match_indices(open.as_str())
-        .filter_map(|(i, _)| {
-            let rest = &xml[i + open.len()..];
-            // "<item" must not match "<itemref".
-            if !rest.starts_with(|c: char| c.is_whitespace() || c == '/' || c == '>') {
-                return None;
-            }
-            rest.find('>').map(|end| &rest[..end])
-        })
-        .collect();
-    found.into_iter()
-}
-
-/// The value of attribute `name` in a start tag's text.
-fn attr(tag: &str, name: &str) -> Option<String> {
-    let mut from = 0;
-    while let Some(k) = tag[from..].find(name) {
-        let at = from + k;
-        from = at + name.len();
-        // A whole attribute name, not the end of a longer one.
-        if at > 0 && !tag[..at].ends_with(char::is_whitespace) {
-            continue;
-        }
-        let rest = tag[from..].trim_start().strip_prefix('=')?.trim_start();
-        let q = rest.chars().next().filter(|c| *c == '"' || *c == '\'')?;
-        let value = &rest[1..];
-        return value.find(q).map(|end| unescape(&value[..end]));
-    }
-    None
-}
-
-fn unescape(s: &str) -> String {
-    s.replace("&amp;", "&")
+    Some(Spine { pages: out, sides, rtl })
 }
 
 /// A URL path with its percent-escapes ("%20", "caf%C3%A9") decoded. A "%"
@@ -726,14 +793,14 @@ impl Default for Layout {
 
 impl Layout {
     /// How a book opens that was never set to another layout, which is as the
-    /// settings say (`first`). It goes in the direction the book says it is
-    /// read (`rtl`), if it says so.
-    pub fn of_book(rtl: Option<bool>, first: FirstBook) -> Self {
+    /// settings say (`first`). What the book `says` of its direction and its
+    /// cover comes before them.
+    pub fn of_book(says: &Says, first: FirstBook) -> Self {
         Layout {
             spread: first.view == FirstView::Spread,
-            rtl: rtl.unwrap_or(first.rtl),
+            rtl: says.rtl.unwrap_or(first.rtl),
             vertical: first.view == FirstView::Vertical,
-            cover: true,
+            cover: says.cover.unwrap_or(true),
         }
     }
 
@@ -1374,6 +1441,65 @@ pub(crate) mod tests {
         b.finish().unwrap();
     }
 
+    /// The pages alone in an EPUB, and whether the first is, as the sides of its
+    /// pages say. `sides` has one letter for each, "-" for none.
+    #[test]
+    fn an_epub_says_which_pages_stand_alone() {
+        let says = |rtl: Option<bool>, sides: &str| {
+            let sides: Vec<Option<Side>> = sides
+                .chars()
+                .map(|c| match c {
+                    'l' => Some(Side::Left),
+                    'r' => Some(Side::Right),
+                    'c' => Some(Side::Center),
+                    _ => None,
+                })
+                .collect();
+            let pages = vec![String::new(); sides.len()];
+            let says = Spine { pages, sides, rtl }.says();
+            (says.cover, says.alone.iter().copied().collect::<Vec<_>>())
+        };
+        assert_eq!(says(Some(true), "-----"), (None, vec![]), "nothing said");
+        // Right to left, a spread starts on the right.
+        assert_eq!(says(Some(true), "crlrl"), (Some(true), vec![]));
+        assert_eq!(says(Some(true), "rlrl"), (Some(false), vec![]), "no cover");
+        assert_eq!(says(Some(true), "lrlcrl"), (Some(true), vec![3]), "a page of two in the middle");
+        assert_eq!(says(Some(true), "lrrl"), (Some(true), vec![1]), "a page left blank");
+        assert_eq!(says(None, "rlrl"), (Some(true), vec![3]), "left to right with none said");
+        assert_eq!(says(Some(false), "-rlr"), (Some(false), vec![]), "the first with the second beside it");
+        assert_eq!(says(Some(false), "--c--"), (Some(true), vec![1, 2]));
+        assert_eq!(says(Some(true), ""), (None, vec![]));
+    }
+
+    /// An EPUB's package and a PDF's catalog say how the book is read.
+    #[test]
+    fn an_epub_and_a_pdf_say_their_direction() {
+        let dir = TempDir::new("says");
+        let epub = dir.join("a.epub");
+        let container = br#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#;
+        for (direction, want) in [("rtl", true), ("ltr", false), ("default", false)] {
+            let opf = format!(
+                r#"<package><manifest><item id="a" href="a.jpg"/><item id="b" href="b.jpg"/><item id="c" href="c.jpg"/></manifest>
+                <spine page-progression-direction="{direction}"><itemref idref="a" properties="rendition:page-spread-center"/>
+                <itemref idref="b" properties="page-spread-right"/><itemref idref="c" linear="yes" properties="x page-spread-left"/></spine></package>"#
+            );
+            let files: [(&str, &[u8]); 5] =
+                [(CONTAINER, container), ("c.opf", opf.as_bytes()), ("a.jpg", b"A"), ("b.jpg", b"B"), ("c.jpg", b"C")];
+            zip_of(&epub, &files);
+            let says = super::says(&epub, None);
+            assert_eq!((says.rtl, says.cover), (Some(want), Some(true)), "{direction}");
+            // Left to right, the one on the right has nothing on its left.
+            assert_eq!(says.alone.len(), if want { 0 } else { 2 }, "{direction}");
+        }
+        let pdf = dir.join("a.pdf");
+        pdf_of(&pdf, 2);
+        assert_eq!(super::says(&pdf, None), Says::default());
+        for (direction, want) in [("R2L", true), ("L2R", false)] {
+            pdf_saying(&pdf, 2, (100, 50), &format!("/ViewerPreferences << /Direction /{direction} >>"));
+            assert_eq!(super::says(&pdf, None).rtl, Some(want), "{direction}");
+        }
+    }
+
     /// A PDF of `pages` pages, each 100 x 50 pt, red with "rosier" on it.
     pub fn pdf_of(path: &Path, pages: usize) {
         pdf_sized(path, pages, (100, 50));
@@ -1381,9 +1507,14 @@ pub(crate) mod tests {
 
     /// A PDF of `pages` pages, each `size` pt, red with "rosier" on it.
     pub fn pdf_sized(path: &Path, pages: usize, size: (u32, u32)) {
+        pdf_saying(path, pages, size, "");
+    }
+
+    /// The same with `more` in its catalog.
+    fn pdf_saying(path: &Path, pages: usize, size: (u32, u32), more: &str) {
         let (w, h) = size;
         let mut objs: Vec<String> = vec![
-            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            format!("<< /Type /Catalog /Pages 2 0 R {more} >>"),
             format!(
                 "<< /Type /Pages /Kids [{}] /Count {pages} >>",
                 (0..pages).map(|k| format!("{} 0 R", 4 + k)).collect::<Vec<_>>().join(" ")

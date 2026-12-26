@@ -90,7 +90,7 @@ impl Rosier {
         let (b, pages, wide) = (*b, pages.clone(), wide.clone());
         let at = p.orig_page(p.page.min(p.book.as_ref().map_or(0, |(_, v)| v.len().saturating_sub(1))));
         let keep_end = p.page == usize::MAX;
-        let layout = p.layout.unwrap_or_else(|| self.book_layout(&self.lib.entries[b].path, p.says_rtl));
+        let layout = p.layout.unwrap_or_else(|| self.book_layout(&self.lib.entries[b].path, &p.says));
         let p = &mut self.panes[ix];
         if self.split_wide && !layout.vertical && wide.iter().any(|&w| w) {
             let (shown, still_wide, orig) = crate::book::split_wide(&pages, &wide, layout.rtl);
@@ -274,7 +274,7 @@ impl Rosier {
 
     /// Which of pane `ix`'s pages stand alone in book view. In a folder that is
     /// anything but a picture (a video plays, a book opens), in a book the wide
-    /// pages and those the user set alone.
+    /// pages, those it says stand alone and those the user set alone.
     pub(crate) fn alone(&self, ix: usize) -> impl Fn(usize) -> bool + '_ {
         let p = &self.panes[ix];
         let folder = p.book.is_none();
@@ -283,9 +283,19 @@ impl Rosier {
             if folder {
                 p.items.get(k).and_then(|&i| self.lib.entries.get(i)).is_none_or(|e| e.kind != Kind::Image)
             } else {
-                p.wide.get(k).copied().unwrap_or(false) || shift.is_some_and(|s| s.pages.contains(&p.orig_page(k)))
+                p.wide.get(k).copied().unwrap_or(false) || self.set_alone(ix, k, shift)
             }
         }
+    }
+
+    /// Whether page `k` of pane `ix`'s book stands alone, as the book says or the
+    /// user set it (`shift`). Set by the user, one the book has alone pairs.
+    fn set_alone(&self, ix: usize, k: usize, shift: Option<&crate::library::BookShift>) -> bool {
+        let p = &self.panes[ix];
+        let page = p.orig_page(k);
+        // The halves of a page the book has alone, cut in two, go together.
+        let half = p.book.as_ref().and_then(|(_, v)| v.get(k)).is_some_and(|n| crate::book::half_of(n).is_some());
+        (!half && p.says.alone.contains(&page)) != shift.is_some_and(|s| s.pages.contains(&page))
     }
 
     /// The pages set alone in pane `ix`'s book, if set for this very file.
@@ -483,7 +493,7 @@ impl Rosier {
         // is the one that moves.
         let mut page = start;
         let orig = |k: usize| self.panes[ix].orig_page(k);
-        if shown.len() == 1 && !shift.pages.contains(&orig(start)) {
+        if shown.len() == 1 && !self.set_alone(ix, start, Some(&shift)) {
             let alone = self.alone(ix);
             page = start + 1;
             while page < n && layout.view_in(page, n, &alone).len() < 2 {
@@ -526,7 +536,7 @@ impl Rosier {
     /// pair. Further on, the pairs depend on every page before.
     pub(crate) fn sizes_to_open(&self, ix: usize, i: usize) -> usize {
         let (p, path) = (&self.panes[ix], &self.lib.entries[i].path);
-        let layout = self.book_layout(path, None);
+        let layout = self.book_layout(path, &Default::default());
         if p.page != 0 || p.back_at.is_some() || self.lib.resume_page(i).is_some() || layout.vertical {
             usize::MAX
         } else if layout.spread && !layout.cover {
@@ -537,10 +547,10 @@ impl Rosier {
     }
 
     /// The view the book at `path` was left in, or else the one it opens in the
-    /// first time. `says_rtl` is what the book says about its direction.
-    fn book_layout(&self, path: &std::path::Path, says_rtl: Option<bool>) -> crate::book::Layout {
+    /// first time. `says` is what the book says about it.
+    fn book_layout(&self, path: &std::path::Path, says: &crate::book::Says) -> crate::book::Layout {
         let chosen = self.lib.layouts.get(path).copied();
-        chosen.unwrap_or_else(|| crate::book::Layout::of_book(says_rtl, self.settings.first_book))
+        chosen.unwrap_or_else(|| crate::book::Layout::of_book(says, self.settings.first_book))
     }
 
     /// Sets how books open that were never set to another view. One on screen
@@ -552,7 +562,7 @@ impl Rosier {
             let Some((b, _)) = p.book.as_ref().filter(|(b, _)| p.current() == Some(*b)) else { continue };
             let path = &self.lib.entries[*b].path;
             if !self.lib.layouts.contains_key(path) {
-                self.panes[ix].layout = Some(self.book_layout(path, p.says_rtl));
+                self.panes[ix].layout = Some(self.book_layout(path, &p.says));
                 self.split_book(ix);
                 self.reload_current(ix, cx);
             }
@@ -574,8 +584,8 @@ impl Rosier {
                 p.layout = None;
                 return false;
             }
-            let says_rtl = p.says_rtl;
-            let layout = self.book_layout(&entry.path, says_rtl);
+            let says = p.says.clone();
+            let layout = self.book_layout(&entry.path, &says);
             let p = &mut self.panes[ix];
             p.layout = Some(layout);
             let n = p.book.as_ref().map_or(0, |(_, v)| v.len());
