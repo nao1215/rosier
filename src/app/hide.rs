@@ -111,7 +111,7 @@ fn take_out(p: &mut Pane, files: &[usize]) -> Option<Queue> {
     let order = p.unshuffled.as_deref().map(without);
     // Past the last one it is the one before.
     let next = (p.pos - before).min(items.len().saturating_sub(1));
-    p.replace_items(items, order, Some(next), true);
+    p.replace_items(items, order, Some(next), true, Some);
     Some(queue)
 }
 
@@ -270,7 +270,7 @@ impl Rosier {
                     let p = &mut aside.pane;
                     let (items, order) = with_back(p, queue, &files);
                     let at = p.current().and_then(|i| items.iter().position(|&k| k == i));
-                    p.replace_items(items, order, at.or(Some(p.pos)), true);
+                    p.replace_items(items, order, at.or(Some(p.pos)), true, Some);
                 }
                 continue;
             };
@@ -295,7 +295,7 @@ impl Rosier {
             let at = to.and_then(|i| items.iter().position(|&k| k == i));
             p.source.clone_from(&queue.source);
             p.listed = queue.listed;
-            p.replace_items(items, order, at, true);
+            p.replace_items(items, order, at, true, Some);
             if back && files[0].is_some() {
                 p.shown = None;
                 self.load_current(ix, cx);

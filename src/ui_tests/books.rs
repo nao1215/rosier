@@ -2109,3 +2109,152 @@ fn stopping_at_the_end_of_a_shuffled_folder_stays_on_the_book(cx: &mut TestAppCo
     assert_eq!(h.read(named), "a.cbz");
     assert!(h.read(|r| r.panes[0].paused));
 }
+
+/// The open book is written over by one with fewer pages. Its pages are listed
+/// again and it stays within them. It kept the old list, and showed errors for
+/// the pages that went.
+#[gpui::test]
+fn a_book_written_over_by_a_shorter_one_lists_its_pages_again(cx: &mut TestAppContext) {
+    for vertical in [false, true] {
+        let (mut h, a, _) = two_comics(cx);
+        let path = h.read(|r| r.lib.path(a).unwrap().to_path_buf());
+        h.update(|r, cx| r.play_in_pane(0, a, cx));
+        assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+        let single = crate::book::Layout { spread: false, rtl: false, vertical, cover: false };
+        h.update(|r, cx| r.set_layout(0, Some(single), cx));
+        h.update(|r, cx| r.go_to_page(0, 4, cx));
+        h.settle();
+        assert_eq!(h.read(|r| r.panes[0].page), 4);
+        comic(&path, (1..=3).map(|k| png(61, 91, k * 60)));
+        h.update(|r, cx| r.rescan(cx));
+        let pages = |r: &Rosier| r.panes[0].book.as_ref().map(|b| b.len());
+        assert!(h.wait_for(|r| (pages(r) == Some(3)).then_some(())).is_some(), "vertical {vertical}");
+        h.settle();
+        assert!(h.read(|r| r.panes[0].page < 3 && r.panes[0].error.is_none()), "vertical {vertical}");
+    }
+}
+
+/// Played in order to the end of its last page in vertical scroll, a comic stops
+/// there. It went back up to the top of that page, and to Continue watching.
+#[gpui::test]
+fn playing_in_order_stops_at_the_bottom_of_a_tall_last_page(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    comic(&dir.join("t.cbz"), [png(60, 90, 90), png(60, 1200, 90)].into_iter());
+    h.update(|r, cx| r.rescan(cx));
+    let a = h.wait_for(|r| r.lib.find(&dir.join("t.cbz").canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.set_scope(Scope::Folder(dir.canonicalize().unwrap()), cx));
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    for _ in 0..400 {
+        h.update(|r, cx| r.scroll_strip(0, 50.0, cx));
+        if h.read(|r| r.strip_at_end(0)) {
+            break;
+        }
+    }
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), None, "read through");
+    h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        (p.stop_at_end, p.auto_step_next) = (true, true);
+        r.advance(0, 1, cx);
+    });
+    h.settle();
+    assert!(h.read(|r| r.panes[0].paused));
+    assert!(h.read(|r| r.strip_at_end(0)), "still at the bottom");
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), None, "still read through");
+}
+
+/// A picture added to another folder moves the places of all after it in the
+/// library. Shuffle still goes back and forward through what it showed.
+#[gpui::test]
+fn shuffle_keeps_its_way_when_another_folder_gets_a_file(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    std::fs::create_dir_all(root.join("aaa")).unwrap();
+    std::fs::create_dir_all(root.join("zzz")).unwrap();
+    for k in 0..10u8 {
+        picture(&root.join(format!("zzz/{k}.jpg")), 40, 30, k * 20);
+    }
+    h.update(|r, cx| r.rescan(cx));
+    let first = h.wait_for(|r| r.lib.find(&root.join("zzz/0.jpg"))).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, first, cx));
+    let on = |h: &mut Harness| h.read(|r| r.lib.path(r.panes[0].current().unwrap()).unwrap().to_path_buf());
+    h.update(|r, _| r.panes[0].shuffle = true);
+    let mut seen = vec![on(&mut h)];
+    for _ in 0..3 {
+        h.update(|r, cx| r.advance(0, 1, cx));
+        seen.push(on(&mut h));
+    }
+    h.update(|r, cx| r.advance(0, -1, cx));
+    assert_eq!(on(&mut h), seen[2]);
+    picture(&root.join("aaa/new.jpg"), 40, 30, 7);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&root.join("aaa/new.jpg"))).is_some());
+    h.update(|r, cx| r.advance(0, 1, cx));
+    assert_eq!(on(&mut h), seen[3]);
+    for k in [2, 1, 0] {
+        h.update(|r, cx| r.advance(0, -1, cx));
+        assert_eq!(on(&mut h), seen[k]);
+    }
+}
+
+/// The open comic is written over with other pictures of the same names and
+/// sizes. The column shows them, not those it had decoded.
+#[gpui::test]
+fn a_column_shows_the_new_pages_of_a_book_written_over(cx: &mut TestAppContext) {
+    let (mut h, a, _) = two_comics(cx);
+    let path = h.read(|r| r.lib.path(a).unwrap().to_path_buf());
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    let first = |r: &Rosier| {
+        let (_, pages) = r.strip_visible(0)?;
+        pages.first()?.4.as_ref().map(|image| image.as_bytes(0).unwrap()[..3].to_vec())
+    };
+    assert_eq!(h.wait_for(first), Some(vec![30; 3]));
+    comic(&path, (1..=6).map(|_| png(60, 90, 222)));
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (first(r)? == [222; 3]).then_some(())).is_some());
+}
+
+/// A comic whose wide pages show in halves is written over. It stays at the page
+/// it was on, the second half too.
+#[gpui::test]
+fn a_book_written_over_stays_on_the_half_of_its_page(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("w.cbz");
+    let write = |v: u8| comic(&path, [(120, 90), (60, 90), (120, 90), (60, 91)].map(|(w, h)| png(w, h, v)).into_iter());
+    write(90);
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    let single = crate::book::Layout { spread: false, rtl: true, vertical: false, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(single), cx));
+    h.update(|r, cx| r.toggle_split_wide(cx));
+    for page in [4, 2, 3] {
+        h.update(|r, cx| r.go_to_page(0, page, cx));
+        h.settle();
+        let version = h.read(|r| (r.lib.entries[i].size, r.lib.entries[i].mtime_ns));
+        write(100 + page as u8);
+        h.update(|r, cx| r.rescan(cx));
+        assert!(
+            h.wait_for(|r| {
+                let e = &r.lib.entries[i];
+                ((e.size, e.mtime_ns) != version && r.panes[0].book.is_some() && r.panes[0].frame.is_some())
+                    .then_some(())
+            })
+            .is_some()
+        );
+        h.settle();
+        assert_eq!(h.read(|r| (r.panes[0].page, r.panes[0].book.as_ref().unwrap().len())), (page, 6));
+    }
+}

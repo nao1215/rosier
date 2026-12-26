@@ -591,11 +591,7 @@ impl Pane {
     /// are taken first (see `take_images`).
     pub fn put_away(&mut self, path: Option<PathBuf>) {
         let at = match (&self.book, &self.video) {
-            (Some(_), _) if self.resumed => {
-                let orig = self.orig_page(self.page);
-                let second = self.page > 0 && self.orig_page(self.page - 1) == orig;
-                Some(orig as f64 + if second { 0.5 } else { 0.0 })
-            }
+            (Some(_), _) if self.resumed => Some(self.book_at()),
             (Some(_), _) => None,
             (_, Some(v)) => {
                 let (at, length, _) = v.status();
@@ -887,6 +883,13 @@ impl Pane {
         self.book.as_ref().map_or(orig, |b| b.shown_page(orig))
     }
 
+    /// The page on screen as a place in the book (see `BackAt`).
+    pub fn book_at(&self) -> f64 {
+        let orig = self.orig_page(self.page);
+        let second = self.page > 0 && self.orig_page(self.page - 1) == orig;
+        orig as f64 + if second { 0.5 } else { 0.0 }
+    }
+
     /// The page on screen for `at`, a place noted in a book (see `BackAt`).
     pub fn page_back_at(&self, at: f64) -> usize {
         let page = self.shown_page(at as usize);
@@ -1152,7 +1155,9 @@ impl Pane {
     /// favorites changed. `found` is where the item shown is in it, if still
     /// there, and `unshuffled` the order from before a shuffle that goes with it.
     ///
-    /// An open book follows its entry, or closes when it went. Returns whether
+    /// `moved` says where each file of the list before is in the library now, for
+    /// the way shuffle took. An open book follows its entry, or closes when it
+    /// went. Returns whether
     /// the item shown went (`had_current`) and the pane moved on to another.
     pub fn replace_items(
         &mut self,
@@ -1160,9 +1165,10 @@ impl Pane {
         unshuffled: Option<Vec<usize>>,
         found: Option<usize>,
         had_current: bool,
+        moved: impl Fn(usize) -> Option<usize>,
     ) -> bool {
         let pos = found.unwrap_or(self.pos).min(items.len().saturating_sub(1));
-        self.queue.replace(items, unshuffled);
+        self.queue.replace(items, unshuffled, moved);
         // A page may have been copied in whole since.
         self.strip_failed.clear();
         if let Some(book) = self.book.as_mut() {

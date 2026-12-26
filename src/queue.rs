@@ -1,7 +1,7 @@
 //! The files a pane goes through, where it is among them, and the way shuffle
 //! took.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// How many steps shuffle remembers, back and ahead.
 const REMEMBERED: usize = 1000;
@@ -194,9 +194,22 @@ impl Queue {
 
     /// Takes `items`, and the order from before a shuffle that goes with them,
     /// after the library or the favorites changed. The place stays as it was.
-    pub fn replace(&mut self, items: Vec<usize>, unshuffled: Option<Vec<usize>>) {
-        if self.items != items {
-            self.forget_history();
+    /// The way shuffle took leads to the same files, which `moved` says where
+    /// each is in the library now.
+    pub fn replace(
+        &mut self,
+        items: Vec<usize>,
+        unshuffled: Option<Vec<usize>>,
+        moved: impl Fn(usize) -> Option<usize>,
+    ) {
+        let places: HashMap<usize, usize> = if self.shuffle_back.is_empty() && self.shuffle_ahead.is_empty() {
+            HashMap::new()
+        } else {
+            items.iter().enumerate().map(|(at, &k)| (k, at)).collect()
+        };
+        for way in [&mut self.shuffle_back, &mut self.shuffle_ahead] {
+            let to = |at: &usize| places.get(&moved(*self.items.get(*at)?)?).copied();
+            *way = way.iter().filter_map(to).collect();
         }
         self.items = items;
         self.unshuffled = unshuffled;

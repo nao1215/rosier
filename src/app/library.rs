@@ -554,7 +554,12 @@ impl Rosier {
         for (ix, ((current, kept), wanted)) in old_current.into_iter().zip(kept).zip(old_wanted).enumerate() {
             let shown = self.panes[ix].shown.and_then(|i| old.get(i)).cloned();
             drop_images(self.panes[ix].clear_ready(), cx);
-            let moved = self.refresh_pane_items(ix, current, next[ix], kept);
+            // The files shuffle went through, by their new places.
+            let p = &self.panes[ix];
+            let ways = p.shuffle_back.iter().chain(&p.shuffle_ahead).filter_map(|&at| p.items.get(at).copied());
+            let ways = ways.filter_map(|i| Some((i, self.lib.moved(&old, i)?))).collect();
+            let book_was = p.book.as_ref().and_then(|b| old.get(b.entry)).cloned();
+            let moved = self.refresh_pane_items(ix, current, next[ix], kept, &ways);
             if let Some(order) = &old_random[ix] {
                 // The order made stays, the files new to the folder at its
                 // end; shuffle off goes back to the folder's order now.
@@ -612,7 +617,32 @@ impl Rosier {
                 && wanted.zip(p.current()).is_some_and(|(was, i)| {
                     self.lib.entries[i].path == was.path && !self.lib.entries[i].same_version(&was)
                 });
-            if moved || repaired || (rewritten && p.shown == p.current()) {
+            // The open book was written over: its pages are listed anew, and it
+            // stays at the page it was on if there still is one.
+            let book_again = p.book.as_ref().zip(book_was).is_some_and(|(b, was)| {
+                let now = &self.lib.entries[b.entry];
+                now.path == was.path && !now.same_version(&was)
+            });
+            if book_again {
+                let place = self.panes[ix].resumed.then(|| self.place_shown(ix)).flatten();
+                let p = &mut self.panes[ix];
+                p.close_book();
+                if place.is_some() {
+                    p.back_at = place;
+                    p.page = 0;
+                }
+                // What a column had of its pages. Their shapes stay until the
+                // new ones are read, for the place to be found again.
+                let was = p.current().and_then(|i| self.lib.path(i)).map_or_default(PathBuf::from);
+                let pages = p.strip.extract_if(.., |s| s.path.starts_with(&was)).map(|s| s.image).collect();
+                drop_images(pages, cx);
+            }
+            let p = &mut self.panes[ix];
+            if moved {
+                // One the user is shown now, in the mode it is now.
+                p.shown = None;
+                self.load_current(ix, cx);
+            } else if book_again || repaired || (rewritten && p.shown == p.current()) {
                 self.reload_current(ix, cx);
             } else if p.shown.is_some() {
                 self.prefetch(ix, cx);
