@@ -165,3 +165,40 @@ fn a_picture_too_large_for_the_gpu_is_left(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| (drawn(r), r.panes[0].crisps.len())), (None, 0));
 }
+
+/// Sharp pictures for every pane would take too much memory, so the one the keys
+/// go to has its own and the others give theirs up.
+#[gpui::test]
+fn sharp_pictures_stay_within_their_memory(cx: &mut TestAppContext) {
+    let dir = TempDir::new("crisp-memory");
+    let src = dir.0.join("Pictures");
+    for k in 0..2u8 {
+        picture(&src.join(format!("{k}.png")), 3000, 3000, k * 30);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.keys("2");
+    h.update(|r, cx| {
+        for ix in 0..2 {
+            r.play_in_pane(ix, ix, cx);
+            // As on a screen of 8K.
+            r.set_fit(ix, crate::pane::Fit::Cover, cx);
+        }
+        r.toggle_sharp(false, cx);
+    });
+    for ix in [0, 1, 0] {
+        h.update(|r, cx| {
+            for p in &mut r.panes {
+                let long = p.rect.2.max(p.rect.3);
+                p.px_size = ((p.rect.2 / long * 6400.0) as u32, (p.rect.3 / long * 6400.0) as u32);
+            }
+            r.set_focus(ix);
+            cx.notify();
+        });
+        h.settle();
+        let pixels = h.read(|r| {
+            let sharp = r.panes.iter().flat_map(|p| &p.crisps).filter_map(|c| c.image.as_ref());
+            sharp.map(|i| i64::from(i32::from(i.size(0).width)) * i64::from(i32::from(i.size(0).height))).sum::<i64>()
+        });
+        assert!((20_000_000..=64_000_000).contains(&pixels), "{pixels}");
+    }
+}
