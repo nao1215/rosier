@@ -25,7 +25,7 @@ title: What rosier does
 - GIF, WebP and PNG animations play. They pause, seek, change speed and step frame by frame like a video.
 - Embedded color profiles (Display P3, Adobe RGB) are shown as meant. OpenEXR, Radiance HDR and HDR pictures (PQ, HLG) are tone-mapped.
 - AVIF and HEIC are read through libmpv, as videos are.
-- The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI). A NovelAI prompt is also found in the pixels of a PNG that lost its text.
+- The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI). A NovelAI prompt is also found in the pixels of a PNG that lost its text. Click the file name, the path, a prompt or the generation settings to copy it.
 - Krita, OpenRaster and CLIP STUDIO PAINT files show the finished picture saved in them, not their layers. A .clip file of a large canvas holds a smaller copy, so it looks soft when you zoom in.
 - O marks clipped highlights and shadows.
 - Sharpen when enlarged, in the fit menu and the settings, makes a photo smaller than the screen less blurry. Zoomed in by hand to twice its size or more, a picture still shows its own pixels.
@@ -40,6 +40,7 @@ title: What rosier does
 
 - Read one page, two side by side, or one long column. Pages go right to left or left to right.
 - A comic with a ComicInfo.xml opens in the direction it says. The info panel shows its series, title, authors and summary.
+- Crop margins, in the book menu, shows pages without the plain border around them. rosier remembers it for each book. The switch in the settings is for the books you haven't chosen for.
 - Pick a page in the filmstrip to go straight to it.
 - Sharpen when enlarged has its own switch for comics and uses ArtCNN, a small neural network, to keep the lines sharp. The page shows at once, and the sharper one takes its place a moment later.
 - Hold the right mouse button or X to magnify small lettering. This works on photos too.
@@ -94,5 +95,6 @@ Not finished lists every video and book you haven't seen to the end, including t
 - The library follows the system's light or dark setting, or the one you pick in the settings. The viewer stays dark.
 - In the settings (Ctrl+,) you can change the language, where rosier starts, what the wheel does over a picture, how large the filmstrip and the magnifier are, and how a new book opens. The filmstrip can be turned off. You can also have all the videos and books on screen move in the library, or none. Large videos take turns when there are too many for your PC. The privacy policy and the licenses of the libraries rosier is built with are there too.
 - Q covers the window with a picture and stops what plays. Pick one of the five that come with rosier or one of your own under Privacy in the settings. rosier keeps a copy of yours, and deletes it the next time you lock or start rosier after the original is gone. You can add a password. To get rid of a forgotten one, close rosier and delete the `lock` file next to the database that `rosier info` shows. Your library stays.
-- Blur the thumbnails, also under Privacy, keeps the library's thumbnails blurred until you open the file. The slider beside it sets how strong the blur is. File names stay readable.
+- Blur the thumbnails, also under Privacy, keeps the library's thumbnails blurred until you open the file. The slider beside it sets how strong the blur is.
+- File names and folder names can be hidden too, each on its own, under Privacy. A tile then shows only the size, and the window's title only the place in the list. Folders have numbers, and the one under the pointer shows its name. The info panel (I) still has both.
 - 11 languages, following the system: English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch, Italiano, Русский.
