@@ -417,8 +417,13 @@ mod tests {
     fn key_literals(prefixes: &std::collections::HashSet<String>) -> Vec<(String, String)> {
         let mut keys = Vec::new();
         for (file, text) in sources() {
+            // A quote written as a character opens no string.
+            let text = text.replace("'\"'", "");
             for lit in text.split('"').skip(1).step_by(2) {
-                if is_key(lit) && lit.split('.').next().is_some_and(|p| prefixes.contains(p)) {
+                // A file name in a test ("book.cbz") looks like a key.
+                let path = std::path::Path::new(lit);
+                let file_name = crate::media::kind_of(path).is_some() || lit.ends_with(".txt");
+                if !file_name && is_key(lit) && lit.split('.').next().is_some_and(|p| prefixes.contains(p)) {
                     keys.push((lit.to_string(), file.clone()));
                 }
             }
