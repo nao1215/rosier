@@ -1020,6 +1020,9 @@ impl Rosier {
         let by_hand = !self.panes[ix].auto_step_next;
         let (before, before_page, before_scroll) = (self.panes[ix].pos, self.panes[ix].page, self.panes[ix].scroll);
         let item = self.panes[ix].current();
+        // To come back to in vertical scroll, if it stops here.
+        let back = self.strip_at(ix).and_then(|_| self.place_shown(ix));
+        let private = self.panes[ix].opened_private;
         self.step_pane(ix, delta, cx);
         // In order: the slideshow, or a video played to its end, stops
         // after the last item instead of going round to the first.
@@ -1041,7 +1044,15 @@ impl Rosier {
             p.go_to(p.items.iter().position(|&k| Some(k) == item).unwrap_or(before));
             (p.page, p.scroll) = (before_page, before_scroll);
             p.paused = true;
+            if back.is_some() {
+                p.back_at = back;
+                p.resumed = false;
+            }
             self.load_current(ix, cx);
+            // The same item, seen in the mode it was.
+            if self.panes[ix].current() == item {
+                self.panes[ix].opened_private = private;
+            }
             // Loaded again at its end, paused, a video draws no new frame:
             // its last one, still on screen, is this item's.
             let p = &mut self.panes[ix];
@@ -1066,6 +1077,15 @@ impl Rosier {
             }
             self.note_opened(ix);
         }
+    }
+
+    /// Where the book or the column of pane `ix` is, to open it there again.
+    pub(crate) fn place_shown(&self, ix: usize) -> Option<crate::pane::BackAt> {
+        let p = &self.panes[ix];
+        let path = p.current().and_then(|i| self.lib.path(i))?.to_path_buf();
+        let at = if p.book.is_some() { p.book_at() } else { 0.0 };
+        let (scroll, end_seen) = (p.scroll, p.end_seen);
+        Some(crate::pane::BackAt { path, at, ab: None, ab_off: None, tracks: None, scroll, end_seen, sent_back: false })
     }
 
     /// Shows a note over pane `ix` for a moment. It says that a step went

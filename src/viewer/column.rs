@@ -123,19 +123,27 @@ impl Rosier {
             |r| self.row_height(ix, rows[r], pw * to),
         );
         let top = rows.get(pos.top).copied().unwrap_or(0);
+        // The same place, only larger, is not reading on.
+        let (item, private) = (self.panes[ix].current(), self.panes[ix].opened_private);
         self.move_strip(ix, top, pos.offset, cx);
+        let p = &mut self.panes[ix];
+        if p.book.is_some() && p.current() == item {
+            p.opened_private = private;
+        }
     }
 
     /// Puts page `top` of pane `ix`'s column `offset` pixels above the top of the
     /// pane.
     fn move_strip(&mut self, ix: usize, top: usize, offset: f32, cx: &mut Context<Self>) {
-        let before = self.panes[ix].current();
+        let place = |p: &Pane| (p.current(), p.page, p.scroll);
+        let (before, page, scroll) = place(&self.panes[ix]);
         self.panes[ix].put_at_top(top, offset);
         let p = &mut self.panes[ix];
         // Another picture at the top is one the user went to now: kept out
         // of the record if that was in private mode (see `load_current`).
         let another = p.current() != before;
-        if another {
+        // So is another page of a book, or more of a tall one.
+        if another || (p.book.is_some() && (p.page, p.scroll) != (page, scroll)) {
             p.opened_private = self.private;
         }
         // A video or a book among a folder's pictures: shown as itself.

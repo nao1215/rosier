@@ -981,7 +981,8 @@ impl Rosier {
             self.hover_tile(None, (0, 0), cx);
         }
         let now = now_secs();
-        let mut runs = self.panes.iter().any(|p| p.slideshow && !p.paused);
+        // Not one whose last file went.
+        let mut runs = self.panes.iter().any(|p| p.slideshow && !p.paused && p.current().is_some());
         for p in &mut self.panes {
             // The file the video was opened from is still the one listed
             // (not written over by a new export since).
@@ -1364,6 +1365,7 @@ impl Rosier {
         current: Option<PathBuf>,
         next: Option<usize>,
         kept: Option<Vec<usize>>,
+        moved: &std::collections::HashMap<usize, usize>,
     ) -> bool {
         let Some(source) = self.panes[ix].source.clone() else { return false };
         let items = match kept {
@@ -1374,7 +1376,7 @@ impl Rosier {
         if let Some(at) = next.filter(|_| found.is_none()).and_then(|n| items.iter().position(|&k| k == n)) {
             self.panes[ix].go_to(at);
         }
-        self.panes[ix].replace_items(items, None, found, current.is_some())
+        self.panes[ix].replace_items(items, None, found, current.is_some(), |i| moved.get(&i).copied())
     }
 
     /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the

@@ -28,7 +28,10 @@ impl Rosier {
             self.panes[ix].shown = None;
             // Stepping back into a book lands on its last page: keep the
             // column within its end.
+            // That is not the user reading on.
+            let private = self.panes[ix].opened_private;
             self.scroll_strip(ix, 0.0, cx);
+            self.panes[ix].opened_private = private;
             return true;
         }
         self.clear_strip(ix, cx);

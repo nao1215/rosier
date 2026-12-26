@@ -749,3 +749,22 @@ fn using_picture_in_picture_puts_the_lock_off(cx: &mut TestAppContext) {
         assert!(since < Duration::from_secs(60), "{click}: {since:?}");
     }
 }
+
+/// A pane whose slideshow lost its last file plays nothing, so it does not keep
+/// the lock off for the picture beside it.
+#[gpui::test]
+fn an_emptied_slideshow_does_not_put_the_lock_off(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, _| r.settings.lock_after = 5);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        let mut empty = crate::pane::Pane::empty();
+        empty.slideshow = true;
+        empty.paused = false;
+        r.panes.push(empty);
+        r.used_at = std::time::SystemTime::now() - Duration::from_secs(4 * 60);
+        r.tick(cx);
+    });
+    assert!(h.read(|r| r.used_at.elapsed().unwrap().as_secs()) >= 240);
+}

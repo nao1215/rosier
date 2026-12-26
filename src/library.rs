@@ -808,7 +808,10 @@ impl Library {
             crate::turn::rename(from, to);
             self.recent.rename(from, to);
             self.bookmarks.rename(from, to);
-            self.layouts.rename(from, to);
+            // A folder read as pages has one too.
+            for (from, to) in crate::recent::renamed(from, to) {
+                self.layouts.rename(from, to);
+            }
             self.crops.rename(from, to);
             self.shifts.rename(from, to);
         }

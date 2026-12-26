@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The buttons for pictures, videos and books are one button now, beside the new one for tall, wide and square. Each opens its choices.
 - Crop margins in the book menu is remembered for each book (#405). It used to switch every book. The setting still decides for the books you haven't chosen for.
 - The first thumbnails of a folder on a hard disk show in about 0.3 s instead of 1 s, and the whole screen fills a little sooner (#378). rosier now reads one file at a time from such a disk. This works on Linux and Windows. SSDs and network drives are read as before.
+- A very large 7z comic, with more than 512 MB of pages packed as one block, turns its pages at once (#340). In a 930 MB book the next page took about 14 s and now takes under 0.1 s, and unpacking it uses about 0.4 GB of memory instead of 4 GB. Going to a page far away takes 1 to 4 s.
 - The program that decodes videos and HEIC photos for rosier ends after a minute without work, which frees up to 90 MB (#397). It used to stay until you closed rosier.
 - The website is now https://rosierviewer.com/, in English and Japanese.
 
@@ -46,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - End goes to the bottom of a tall last page in vertical scroll at the first press.
 - A slideshow in vertical scroll keeps moving in picture in picture while the main window shows the library.
 - `rosier scan` deletes the old thumbnail of a file that was written over.
+- A picture you see only in private mode stays out of the saved session. When the picture on screen was deleted in private mode, the one that took its place could be saved. So could the last picture of a slideshow that stopped after you left private mode.
+- How far you scroll a comic in private mode is no longer kept for a comic you had open before.
+- A comic replaced on disk while it is open shows its new pages. It used to keep the old list, and showed errors when the new one had fewer pages.
+- A slideshow set to stop at the end stays at the bottom of a tall last page in vertical scroll. It used to go back to the top of that page and put the comic back in Continue watching.
+- Shuffle still goes back through the files it showed after another folder gets new files.
+- A folder read as pages keeps its view when you change only upper and lower case in its name (Windows and macOS).
 
 ## [0.22.0] - 2026-12-26
 

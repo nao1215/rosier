@@ -412,7 +412,8 @@ impl Rosier {
                     }
                     keep
                 });
-                if self.refresh_pane_items(ix, cur, None, kept) {
+                let same = self.panes[ix].items.iter().map(|&i| (i, i)).collect();
+                if self.refresh_pane_items(ix, cur, None, kept, &same) {
                     self.panes[ix].shown = None;
                     self.load_current(ix, cx);
                 }

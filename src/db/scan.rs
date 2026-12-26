@@ -298,6 +298,7 @@ fn sync_scan_since(
         let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
         let mut rename = tx.prepare("UPDATE item SET path = ?2 WHERE id = ?1")?;
         let mut rename_recent = tx.prepare("UPDATE OR REPLACE recent SET path = ?2 WHERE path = ?1")?;
+        let mut rename_layout = tx.prepare("UPDATE OR REPLACE book_layout SET path = ?2 WHERE path = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
             let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
@@ -324,6 +325,7 @@ fn sync_scan_since(
                 }
                 for (was, now) in crate::recent::renamed(&blob_path(old.clone()), &e.path) {
                     rename_recent.execute(params![path_blob(was), path_blob(now)])?;
+                    rename_layout.execute(params![path_blob(was), path_blob(now)])?;
                 }
                 stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
                 stats.renamed.push((blob_path(old), e.path.clone()));
@@ -1121,11 +1123,14 @@ mod tests {
         for (k, name) in ["trip", "vol.cbz", "Trip"].into_iter().enumerate() {
             set_recent(&c, &src.path.join(name), Some(k as i64)).unwrap();
         }
+        set_layout(&c, &src.path.join("trip"), Some(5)).unwrap();
         std::fs::rename(folder.join("trip"), folder.join("Trip")).unwrap();
         std::fs::rename(folder.join("vol.cbz"), folder.join("Vol.cbz")).unwrap();
         sync_source_with(&mut c, &src, true).unwrap();
         let mut names: Vec<_> = recent(&c).unwrap().into_iter().map(|(p, _)| p).collect();
         names.sort();
         assert_eq!(names, [src.path.join("Trip"), src.path.join("Vol.cbz")]);
+        // So is the way its pictures were read.
+        assert_eq!(layouts(&c).unwrap(), std::collections::HashMap::from([(src.path.join("Trip"), 5)]));
     }
 }
