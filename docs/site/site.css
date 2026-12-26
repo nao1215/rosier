@@ -193,14 +193,16 @@ a:hover { color: var(--ink); }
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  margin-top: 24px;
-  padding: 11px 22px;
+  padding: 11px 20px;
   border: 1px solid var(--faint);
   border-radius: 999px;
   font-size: 16px;
   font-weight: 500;
   text-decoration: none;
 }
+.sponsor ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 28px 0 0; padding: 0; list-style: none; }
+.sponsor svg { width: 18px; height: 18px; }
+.sponsor p { text-wrap: balance; }
 .sponsor a:hover { border-color: var(--ink); }
 
 /* Foot */
@@ -219,6 +221,7 @@ body:lang(ja) {
   font-family: var(--sans-ja);
   line-height: 1.7;
 }
+body:lang(ja) p { word-break: auto-phrase; }
 body:lang(ja) :is(h1, h2) { letter-spacing: 0; word-break: auto-phrase; line-height: 1.3; }
 body:lang(ja) .opening h1 { font-size: 42px; }
 body:lang(ja) .line h2 { font-size: 54px; }
