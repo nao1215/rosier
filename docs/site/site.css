@@ -96,6 +96,8 @@ h1, h2 { text-wrap: balance; overflow-wrap: break-word; }
 
 .top nav { display: flex; align-items: center; gap: 26px; font-size: 14px; }
 .top nav a:not(.get) { color: var(--quiet); text-decoration: none; }
+.top nav .gh { display: flex; align-items: center; gap: 8px; }
+.gh svg { width: 20px; height: 20px; color: var(--ink); }
 a:hover { color: var(--ink); }
 .top nav .get:hover { color: var(--ground); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 4px; }
@@ -184,6 +186,23 @@ a:hover { color: var(--ink); }
 .cmd button { flex: none; padding: 0; border: 0; background: none; color: var(--quiet); font: inherit; font-size: 14px; cursor: pointer; }
 .cmd button:hover { color: var(--ink); }
 
+.sponsor { padding: 120px 0 0; text-align: center; }
+.sponsor h2 { font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
+.sponsor p { margin-top: 10px; color: var(--quiet); }
+.sponsor a {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 24px;
+  padding: 11px 22px;
+  border: 1px solid var(--faint);
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.sponsor a:hover { border-color: var(--ink); }
+
 /* Foot */
 footer { padding: 140px 0 48px; }
 footer .wrap {
@@ -233,7 +252,8 @@ body:lang(ja) .line h2 { max-width: 17em; }
   .getit { padding-top: 100px; }
   .ways { margin-top: 32px; }
   .os { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 28px 0; }
-  .top nav { gap: 18px; }
+  .top nav { gap: 16px; }
+  .gh span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   footer { padding-top: 96px; }
   footer .wrap { display: block; }
   footer nav { margin-top: 14px; }
