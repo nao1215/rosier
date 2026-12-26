@@ -557,6 +557,13 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
                 match db::sync_source(&mut conn, &s) {
                     Ok(stats) => out.rows.push({
                         stats.gone.iter().for_each(crate::thumb::forget);
+                        // One rewritten within the same second at the same size
+                        // has the same name in the cache.
+                        if !stats.changed_ids.is_empty() {
+                            let edited: std::collections::HashSet<i64> = stats.changed_ids.iter().copied().collect();
+                            let items = db::present_items(&conn)?;
+                            items.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
+                        }
                         if stats.unreadable > 0 {
                             eprintln!(
                                 "rosier: {}: could not read {} folders or files; their items were left as they were",
@@ -710,6 +717,31 @@ mod tests {
         assert_eq!(out.table(), format!("PATH\n{shown}\n"));
         assert_eq!(out.json().json(), r#"[{"path":"\\\\?\\C:\\Photos"}]"#);
         assert_eq!(Output::new(&["path", "present"]).json().json(), "[]");
+    }
+
+    /// One rewritten within the same second at the same size has the same name
+    /// in the cache.
+    #[test]
+    fn scan_deletes_the_thumbnail_of_a_file_written_over() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let root = crate::test_dir::TempDir::new("cli-scan-thumb");
+        let (db, dir) = (root.join("rosier.db"), root.join("photos"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.bmp");
+        let write = |gray: u8, ns: u32| {
+            image::RgbImage::from_pixel(8, 8, image::Rgb([gray; 3])).save(&file).unwrap();
+            let at = UNIX_EPOCH + Duration::new(1_700_000_000, ns);
+            File::options().write(true).open(&file).unwrap().set_modified(at).unwrap();
+        };
+        write(10, 100_000_000);
+        execute(&parse("add", &[dir.into()]).unwrap(), &db).unwrap();
+        execute(&parse("scan", &[]).unwrap(), &db).unwrap();
+        let entry = || crate::db::present_items(&crate::db::open(&db).unwrap()).unwrap().remove(0);
+        crate::thumb::make(&entry(), crate::thumb::SQUARE_PX).unwrap();
+        assert!(crate::thumb::cached(&entry(), crate::thumb::SQUARE_PX).is_some());
+        write(200, 200_000_000);
+        execute(&parse("scan", &[]).unwrap(), &db).unwrap();
+        assert!(crate::thumb::cached(&entry(), crate::thumb::SQUARE_PX).is_none());
     }
 
     /// Gives a lock up as a quitting process does.
