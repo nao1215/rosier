@@ -293,6 +293,7 @@ impl Render for PipView {
             .flex()
             .flex_col()
             .bg(gpui::black())
+            .child(crate::ui_lock::watch_mouse(self.rosier.downgrade()))
             .children(grid_rows)
             // No title bar: drag anywhere to move, double-click to close.
             .on_mouse_down(MouseButton::Left, |_, window, _| {

@@ -482,6 +482,9 @@ pub struct Rosier {
     /// must not open it again.
     menu_closed_at: Option<(gpui::Point<gpui::Pixels>, &'static str)>,
     pub(crate) pointer_moved_at: Instant,
+    /// When a key or the mouse was last used, or a video or a slideshow last
+    /// ran. By the clock of the PC, which goes on while it sleeps.
+    pub(crate) used_at: std::time::SystemTime,
     /// Whether controls were drawn in the last frame (for the idle timer).
     pub(crate) controls_shown: bool,
     /// Where the pointer is over the filmstrip (window x), for its
@@ -668,6 +671,7 @@ impl Rosier {
         let search =
             cx.new(|cx| crate::search::SearchInput::new(i18n::t("search.placeholder").into(), focus.clone(), cx));
         cx.subscribe(&search, |this, _, ev, cx| this.on_search(ev, cx)).detach();
+        Self::watch_keys(cx);
         let mut this = Self {
             #[cfg(test)]
             test_prefetch_completed: 0,
@@ -797,6 +801,7 @@ impl Rosier {
             window_was_active: false,
             menu_closed_at: None,
             pointer_moved_at: Instant::now(),
+            used_at: std::time::SystemTime::now(),
             controls_shown: false,
             strip_x: None,
             bar_hover: None,
@@ -970,6 +975,7 @@ impl Rosier {
 
     pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
         self.ticks = self.ticks.wrapping_add(1);
+        self.lock_when_left(cx);
         // A page turned or scrolled under the magnifier.
         self.update_loupe(cx);
         if self.ticks.is_multiple_of(5) {
@@ -1022,6 +1028,7 @@ impl Rosier {
             self.hover_tile(None, (0, 0), cx);
         }
         let now = now_secs();
+        let mut runs = self.panes.iter().any(|p| p.slideshow && !p.paused);
         for p in &mut self.panes {
             // The file the video was opened from is still the one listed
             // (not written over by a new export since).
@@ -1034,6 +1041,8 @@ impl Rosier {
                 // Playback since the last tick counts toward the profile;
                 // a jump (a seek) does not.
                 let last = p.time.0;
+                // Not one that waits for its file.
+                runs |= !p.paused && pos != last;
                 if !self.private
                     && !p.opened_private
                     && plays_listed
@@ -1071,6 +1080,9 @@ impl Rosier {
                     self.watch_unsaved.extend(note_place(&mut self.lib, &mut self.dropped_places, p, (pos, dur), now));
                 }
             }
+        }
+        if runs {
+            self.used(cx);
         }
         changed |= self.note_book_pages(now);
         if self.ticks.is_multiple_of(25) {
@@ -2124,6 +2136,7 @@ impl Render for Rosier {
                 }
             }))
             // First, so it hears a press before what the press closes.
+            .child(crate::ui_lock::watch_mouse(cx.entity().downgrade()))
             .child(self.second_press(cx))
             .child(self.files_after_a_key())
             .child(self.side_buttons(cx))

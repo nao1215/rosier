@@ -138,7 +138,7 @@ fn up_and_down_go_through_the_pages(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_language_is_chosen_from_its_list(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let open = |h: &mut Harness| h.read(|r| r.settings_window.as_ref().map(|w| w.languages));
+    let open = |h: &mut Harness| h.read(|r| r.settings_window.as_ref().map(|w| w.list.is_some()));
     h.keys("ctrl-,");
     click(&mut h, "settings-language");
     assert_eq!(open(&mut h), Some(true));
