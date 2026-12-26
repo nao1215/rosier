@@ -295,12 +295,17 @@ impl Rosier {
     fn set_alone(&self, ix: usize, k: usize, shift: Option<&crate::library::BookShift>) -> bool {
         let p = &self.panes[ix];
         let page = p.orig_page(k);
-        // The halves of a page the book has alone, cut in two, go together.
-        let half = p.book.as_ref().and_then(|(_, v)| v.get(k)).is_some_and(|n| crate::book::half_of(n).is_some());
         let set = |pages: fn(&crate::library::BookShift) -> &std::collections::BTreeSet<usize>| {
             shift.is_some_and(|s| pages(s).contains(&page))
         };
-        set(|s| &s.pages) || !half && p.says.alone.contains(&page) && !set(|s| &s.paired)
+        // The halves of a page the book has alone, cut in two, go together.
+        set(|s| &s.pages) || !self.is_half(ix, k) && p.says.alone.contains(&page) && !set(|s| &s.paired)
+    }
+
+    /// Whether page `k` of pane `ix`'s book is half of a wide one.
+    fn is_half(&self, ix: usize, k: usize) -> bool {
+        let page = self.panes[ix].book.as_ref().and_then(|(_, v)| v.get(k));
+        page.is_some_and(|n| crate::book::half_of(n).is_some())
     }
 
     /// The pages set alone in pane `ix`'s book, if set for this very file.
@@ -506,8 +511,9 @@ impl Rosier {
             return;
         }
         // Kept in the book's own page numbers (see Pane::page_orig).
+        let half = self.is_half(ix, page);
         let page = orig(page);
-        if self.panes[ix].says.alone.contains(&page) {
+        if !half && self.panes[ix].says.alone.contains(&page) {
             shift.pages.remove(&page);
             if !shift.paired.remove(&page) {
                 shift.paired.insert(page);
@@ -544,9 +550,12 @@ impl Rosier {
     pub(crate) fn sizes_to_open(&self, ix: usize, i: usize) -> usize {
         let (p, path) = (&self.panes[ix], &self.lib.entries[i].path);
         let layout = self.book_layout(path, &Default::default());
+        // An EPUB may yet say that its first page is one of a pair.
+        let may_pair =
+            !self.lib.layouts.contains_key(path) && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("epub"));
         if p.page != 0 || p.back_at.is_some() || self.lib.resume_page(i).is_some() || layout.vertical {
             usize::MAX
-        } else if layout.spread && !layout.cover {
+        } else if layout.spread && (!layout.cover || may_pair) {
             2
         } else {
             1

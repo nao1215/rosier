@@ -678,8 +678,9 @@ impl Library {
     /// saved. It then has them, or what another rosier made of them since.
     pub fn read_started(&mut self) -> bool {
         self.reads += 1;
-        self.reads == 1
-            && [
+        // One under way may be from before changes that are no longer noted.
+        self.reads > 1
+            || [
                 self.bookmarks.read_began(),
                 self.layouts.read_began(),
                 self.crops.read_began(),
@@ -2026,7 +2027,7 @@ pub(crate) mod tests {
         let mut lib = Library::default();
         lib.apply(read());
         lib.read_started();
-        lib.read_started();
+        assert!(lib.read_started(), "it waits for what was changed before the first");
         lib.unfinish(0).unwrap();
         lib.set_rating(0, 0);
         for which in ["first", "second"] {
