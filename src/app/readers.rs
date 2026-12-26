@@ -762,14 +762,21 @@ impl Rosier {
     /// Lists again what the orientation filter lets through, as shapes come in,
     /// at most twice a second but for the last. In a library where that takes long
     /// it is a tenth of the time at most.
-    fn list_sizes(&mut self, last: bool, cx: &mut Context<Self>) {
+    pub(crate) fn list_sizes(&mut self, last: bool, cx: &mut Context<Self>) {
         const EVERY: Duration = Duration::from_millis(500);
         if self.orientation == crate::library::Orientation::All {
             return;
         }
         if last || self.sizes_listed.is_none_or(|(at, wait)| at.elapsed() >= wait) {
             let began = Instant::now();
-            self.reshow();
+            // Still on the first file, it stays on the first as others come in
+            // before it. That is where a new list starts.
+            if self.selected == self.shown.first().copied() {
+                self.recompute_shown();
+                self.selected = self.shown.first().copied();
+            } else {
+                self.reshow();
+            }
             self.sizes_listed = Some((Instant::now(), EVERY.max(began.elapsed() * 9)));
             cx.notify();
         }
