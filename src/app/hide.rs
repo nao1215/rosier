@@ -7,6 +7,7 @@ use gpui::Context;
 
 use super::{Rosier, Screen};
 use crate::library::PaneSource;
+use crate::pane::Pane;
 use crate::render_images::drop_images;
 
 /// How long the note about a hidden file stays, and Ctrl+Z brings it back. In a
@@ -52,6 +53,15 @@ struct Queue {
     private: bool,
 }
 
+impl Queue {
+    /// Whether pane `p` still has the list this is about.
+    fn is_of(&self, p: &Pane) -> bool {
+        !self.left
+            && p.place == self.place
+            && if self.emptied { p.source.is_none() } else { p.source == self.source && p.listed == self.listed }
+    }
+}
+
 impl JustHidden {
     /// Takes note that the pane at `place` goes through another list now.
     pub(crate) fn leave(&mut self, place: usize) {
@@ -74,6 +84,57 @@ fn put_back(list: &mut Vec<usize>, places: &[(usize, usize)], files: &[Option<us
             list.insert(at.min(list.len()), i);
         }
     }
+}
+
+/// Takes `files` out of the list of pane `p`, which stays on what it shows or
+/// goes to the next. None when it has none of them.
+fn take_out(p: &mut Pane, files: &[usize]) -> Option<Queue> {
+    let places_in = places(&p.items, files);
+    if places_in.is_empty() {
+        return None;
+    }
+    let without = |list: &[usize]| list.iter().copied().filter(|k| !files.contains(k)).collect::<Vec<_>>();
+    let items = without(&p.items);
+    let queue = Queue {
+        place: p.place,
+        source: p.source.clone(),
+        listed: p.listed,
+        unshuffled: p.unshuffled.as_deref().map(|order| places(order, files)),
+        emptied: items.is_empty(),
+        left: false,
+        paired: None,
+        private: p.opened_private,
+        places: places_in,
+    };
+    // Those before it that go too bring the next one forward.
+    let before = queue.places.iter().filter(|(at, _)| *at < p.pos).count();
+    let order = p.unshuffled.as_deref().map(without);
+    // Past the last one it is the one before.
+    let next = (p.pos - before).min(items.len().saturating_sub(1));
+    p.replace_items(items, Some(next), true);
+    p.unshuffled = order;
+    Some(queue)
+}
+
+/// The list of pane `p`, and its order from before a shuffle, with `files` back
+/// where `queue` has them.
+fn with_back(p: &Pane, queue: &Queue, files: &[Option<usize>]) -> (Vec<usize>, Option<Vec<usize>>) {
+    let mut items = p.items.clone();
+    let mut order = p.unshuffled.clone();
+    match (&mut order, &queue.unshuffled) {
+        (Some(order), Some(places)) => {
+            put_back(order, places, files);
+            put_back(&mut items, &queue.places, files);
+        }
+        // The shuffle ended since, or began.
+        (None, Some(places)) => put_back(&mut items, places, files),
+        (Some(order), None) => {
+            put_back(order, &queue.places, files);
+            put_back(&mut items, &queue.places, files);
+        }
+        (None, None) => put_back(&mut items, &queue.places, files),
+    }
+    (items, order)
 }
 
 impl Rosier {
@@ -104,38 +165,19 @@ impl Rosier {
         let others = (0..self.panes.len()).filter(|&k| k != ix);
         for k in std::iter::once(ix).chain(others) {
             let pair = self.pair_shown(k);
-            let p = &mut self.panes[k];
-            let here = p.current();
-            let at = places(&p.items, &files);
-            if at.is_empty() || p.book.is_some() || k != ix && here.is_some_and(|i| files.contains(&i)) {
+            let here = self.panes[k].current();
+            if k != ix && here.is_some_and(|i| files.contains(&i)) {
                 continue;
             }
-            let mut queue = Queue {
-                place: p.place,
-                source: p.source.clone(),
-                listed: p.listed,
-                places: at,
-                unshuffled: p.unshuffled.as_deref().map(|order| places(order, &files)),
-                emptied: false,
-                left: false,
-                paired: None,
-                private: p.opened_private,
-            };
-            let without = |list: &[usize]| list.iter().copied().filter(|k| !files.contains(k)).collect::<Vec<_>>();
-            // Those before it that go too bring the next one forward.
-            let before = queue.places.iter().filter(|(at, _)| *at < p.pos).count();
-            let order = p.unshuffled.as_deref().map(without);
-            let items = without(&p.items);
-            queue.emptied = items.is_empty();
-            // Past the last one it is the one before.
-            let next = (p.pos - before).min(items.len().saturating_sub(1));
-            p.replace_items(items, Some(next), true);
-            p.unshuffled = order;
+            let Some(mut queue) = take_out(&mut self.panes[k], &files) else { continue };
             if k != ix && self.pair_again(k, pair, cx) {
                 let path = |i: Option<usize>| Some(self.lib.path(i?)?.to_path_buf());
                 queue.paired = path(here).zip(path(self.panes[k].current()));
             }
             queues.push(queue);
+        }
+        for aside in self.set_aside.values_mut().filter(|a| a.pane.current().is_none_or(|i| !files.contains(&i))) {
+            queues.extend(take_out(&mut aside.pane, &files));
         }
         let p = &mut self.panes[ix];
         p.shown = None;
@@ -188,11 +230,7 @@ impl Rosier {
 
     /// The pane that still has the list `queue` is about.
     fn pane_with(&self, queue: &Queue) -> Option<usize> {
-        self.panes.iter().position(|p| {
-            !queue.left
-                && p.place == queue.place
-                && if queue.emptied { p.source.is_none() } else { p.source == queue.source && p.listed == queue.listed }
-        })
+        self.panes.iter().position(|p| queue.is_of(p))
     }
 
     /// The pane the file hidden last was on screen in.
@@ -216,7 +254,20 @@ impl Rosier {
             self.select(i);
         }
         for (k, queue) in last.queues.iter().enumerate() {
-            let Some(ix) = self.pane_with(queue) else { continue };
+            // One taken out of the favorites meanwhile is in their list no more.
+            let of_it = |i: &usize| queue.source != Some(PaneSource::Favorites) || self.lib.is_favorite(*i);
+            let files: Vec<Option<usize>> = files.iter().map(|f| f.filter(of_it)).collect();
+            let Some(ix) = self.pane_with(queue) else {
+                // Set aside since, it has the list it comes back with.
+                if let Some(aside) = self.set_aside.get_mut(&queue.place).filter(|a| queue.is_of(&a.pane)) {
+                    let p = &mut aside.pane;
+                    let (items, order) = with_back(p, queue, &files);
+                    let at = p.current().and_then(|i| items.iter().position(|&k| k == i));
+                    p.replace_items(items, at.or(Some(p.pos)), true);
+                    p.unshuffled = order;
+                }
+                continue;
+            };
             // Behind the library the lists get it back, and what each shows
             // stays. A pane it left empty stays that.
             let back = k == 0 && self.screen == Screen::Split;
@@ -224,9 +275,6 @@ impl Rosier {
                 continue;
             }
             let pair = self.pair_shown(ix);
-            // One taken out of the favorites meanwhile is in their list no more.
-            let of_it = |i: &usize| queue.source != Some(PaneSource::Favorites) || self.lib.is_favorite(*i);
-            let files: Vec<Option<usize>> = files.iter().map(|f| f.filter(of_it)).collect();
             let p = &mut self.panes[ix];
             let mut here = p.current();
             // Still where the pairing took it, it goes back to what it showed.
@@ -235,21 +283,7 @@ impl Rosier {
             {
                 here = self.lib.find(showed).or(here);
             }
-            let mut items = p.items.clone();
-            let mut order = p.unshuffled.clone();
-            match (&mut order, &queue.unshuffled) {
-                (Some(order), Some(places)) => {
-                    put_back(order, places, &files);
-                    put_back(&mut items, &queue.places, &files);
-                }
-                // The shuffle ended since, or began.
-                (None, Some(places)) => put_back(&mut items, places, &files),
-                (Some(order), None) => {
-                    put_back(order, &queue.places, &files);
-                    put_back(&mut items, &queue.places, &files);
-                }
-                (None, None) => put_back(&mut items, &queue.places, &files),
-            }
+            let (items, order) = with_back(p, queue, &files);
             // The pane it was on screen in shows it again.
             let to = files[0].filter(|_| back).or(here);
             let at = to.and_then(|i| items.iter().position(|&k| k == i));

@@ -401,3 +401,55 @@ fn nothing_of_the_last_file_stays(cx: &mut TestAppContext) {
     h.update(|r, cx| r.unhide_last(cx));
     assert!(hidden(&mut h).is_empty());
 }
+
+/// A pane with a comic open goes past the hidden file too. The comic stays
+/// open, and the file is back in the list with Ctrl+Z.
+#[gpui::test]
+fn a_pane_with_a_comic_goes_past_the_hidden_file(cx: &mut TestAppContext) {
+    let mut h = mixed(cx, &["b.jpg", "c.jpg"], &["a.cbz"]);
+    let (a, b) = h.read(|r| (r.shown[0], r.shown[1]));
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(0, a, cx);
+        r.play_in_pane(1, b, cx);
+        r.set_focus(1);
+    });
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().and(r.mark_target(1))).is_some());
+    let list = h.read(|r| r.panes[0].items.clone());
+    h.keys("delete");
+    assert_eq!(hidden(&mut h), [b]);
+    let first = |r: &Rosier| (r.panes[0].items.clone(), r.panes[0].current(), r.panes[0].book.as_ref().map(|b| b.0));
+    let rest: Vec<usize> = list.iter().copied().filter(|&i| i != b).collect();
+    assert_eq!(h.read(first), (rest, Some(a), Some(a)));
+    h.keys("secondary-z");
+    assert_eq!(h.read(first), (list, Some(a), Some(a)));
+}
+
+/// A pane set aside goes past a file hidden meanwhile, and gets back one shown
+/// again meanwhile. It was opened from the grid, whose list it keeps.
+#[gpui::test]
+fn a_pane_set_aside_follows_what_is_hidden(cx: &mut TestAppContext) {
+    for undo_aside in [true, false] {
+        let mut h = Harness::open(cx, true);
+        let (a, b) = h.read(|r| (r.shown[5], r.shown[7]));
+        h.keys("2");
+        h.update(|r, cx| {
+            r.play_in_pane(1, b, cx);
+            r.play_in_pane(0, a, cx);
+            r.panes.iter_mut().for_each(|p| p.listed = true);
+        });
+        assert!(h.wait_for(|r| r.mark_target(0).and(r.mark_target(1))).is_some());
+        let list = h.read(|r| r.panes[0].items.clone());
+        if undo_aside {
+            h.keys("delete tab 1 secondary-z 2");
+            assert!(hidden(&mut h).is_empty());
+            assert!(h.read(|r| r.panes.iter().all(|p| p.items == list)), "both have it again");
+        } else {
+            h.keys("tab 1 delete");
+            assert_eq!(hidden(&mut h), [b]);
+            h.keys("2");
+            assert!(h.read(|r| r.panes.iter().all(|p| !p.items.contains(&b))), "neither has it");
+            assert_eq!(h.read(|r| r.panes[0].current()), Some(a));
+        }
+    }
+}
