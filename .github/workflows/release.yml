@@ -303,6 +303,7 @@ jobs:
 
             # Apple silicon only: Homebrew no longer builds Intel libmpv.
             depends_on arch: :arm64
+            depends_on macos: ">= :sequoia"
 
             livecheck do
               skip "Updated by the release workflow."

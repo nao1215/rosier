@@ -263,8 +263,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Homebrew's libraries need the macOS they are built for, that of the
+          # runner. 15 is the oldest it still has them for.
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: macos-15
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -295,6 +297,13 @@ jobs:
 
       - name: Bundle Rosier.app with libmpv
         run: packaging/macos/bundle.sh --no-build --mpv
+
+      # README.md says so.
+      - name: Check that the app opens on macOS 15
+        run: |
+          min=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' target/release/Rosier.app/Contents/Info.plist)
+          echo "needs macOS $min"
+          [ "${min%%.*}" -le 15 ]
 
       # The executable may link only what macOS ships, the bundled libmpv must
       # load from Frameworks/, and the signature must hold.
