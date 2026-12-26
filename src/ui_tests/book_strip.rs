@@ -163,3 +163,68 @@ fn a_huge_7z_has_numbers_without_pictures(cx: &mut TestAppContext) {
     click_page(&mut h, 4);
     assert_eq!(h.read(|r| r.panes[0].page), 4);
 }
+
+/// End goes to the bottom of a last page far taller than the others, which is
+/// read only once it is on screen. Scrolled since, the column stays there.
+#[gpui::test]
+fn end_reaches_the_bottom_of_a_tall_last_page(cx: &mut TestAppContext) {
+    for scrolled in [false, true] {
+        let mut h = Harness::open(cx, true);
+        let path = h._dir.0.join("Pictures/long.cbz");
+        comic(&path, (0..9).map(|k| png(60, if k == 8 { 600 } else { 90 }, k * 20)));
+        let path = path.canonicalize().unwrap();
+        h.update(|r, cx| r.rescan(cx));
+        let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+        h.update(|r, cx| r.play_in_pane(0, i, cx));
+        assert!(h.wait_frame(0));
+        h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+        assert!(h.wait_for(|r| r.strip_at(0).map(|_| ())).is_some());
+        assert!(h.read(|r| r.panes[0].aspects.keys().all(|p| !p.ends_with("09.png"))), "not read yet");
+        h.update(|r, cx| {
+            r.go_to_end(0, true, cx);
+            if scrolled {
+                r.scroll_strip(0, -40.0, cx);
+            }
+        });
+        let read = |r: &Rosier| r.panes[0].aspects.values().any(|&a| a > 9.0).then_some(());
+        assert!(h.wait_for(read).is_some(), "the last page is read");
+        assert_eq!(h.read(|r| r.strip_at_end(0)), !scrolled);
+    }
+}
+
+/// A slideshow in vertical scroll glides in picture in picture too, with the
+/// library in the main window. A beat that scrolls within a tall picture is not
+/// the end of the list.
+#[gpui::test]
+fn a_column_glides_in_picture_in_picture(cx: &mut TestAppContext) {
+    let dir = TempDir::new("pip-glide");
+    let src = dir.0.join("Pictures");
+    // Short, as the test goes on once it has glided to the end.
+    picture(&src.join("p.png"), 60, 180, 40);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    assert!(h.wait_for(|r| (!r.panes[0].aspects.is_empty()).then_some(())).is_some());
+    h.keys("p");
+    let pip = h.read(|r| r.pip.unwrap());
+    h.update(|r, cx| r.show_library_for_pip(cx));
+    h.update(|r, cx| {
+        r.hold_glides = true;
+        r.panes[0].slideshow = true;
+        r.panes[0].interval = Duration::from_secs(1);
+        r.panes[0].paused = false;
+        r.panes[0].stop_at_end = true;
+        r.panes[0].auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    assert!(h.read(|r| !r.panes[0].paused && r.panes[0].scroll > 0.0), "it went on");
+    let before = h.read(|r| (r.panes[0].pos, r.panes[0].scroll));
+    h.update(|r, _| r.hold_glides = false);
+    for _ in 0..4 {
+        h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.refresh()).unwrap());
+        h.settle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(h.read(|r| (r.panes[0].pos, r.panes[0].scroll)) > before, "it glides");
+}

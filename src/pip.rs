@@ -80,7 +80,13 @@ impl Render for PipView {
         crate::theme::set_light(false);
         let vp = window.viewport_size();
         let (w, h) = (f32::from(vp.width), f32::from(vp.height));
-        self.rosier.update(cx, |r, _| r.play_frames(window));
+        self.rosier.update(cx, |r, cx| {
+            r.play_frames(window);
+            // The main window does it while it shows the panes too.
+            if r.screen != crate::app::Screen::Split {
+                r.glide_with(window, cx);
+            }
+        });
         let r = self.rosier.read(cx);
         if r.locked.is_some() {
             // It opened as the window was locked, and closes in a moment.

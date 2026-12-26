@@ -520,3 +520,52 @@ fn a_motion_photo_opened_in_private_mode_leaves_no_video(cx: &mut TestAppContext
     assert_eq!(crate::motion::playable(&path, &clip, false), None, "no copy was made");
     crate::motion::playable(&path, &clip, true).expect("one is made outside private mode");
 }
+
+/// A picture zoomed to in private mode stays out of the session, as one
+/// scrolled to does. Made narrower, the column brings the one above in at the
+/// top.
+#[gpui::test]
+fn a_picture_zoomed_to_in_private_mode_stays_out_of_the_session(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    h.update(|r, cx| r.set_scope(Scope::Folder(root.join("trip")), cx));
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    h.update(|r, cx| {
+        r.panes[0].put_at_top(2, 0.0);
+        r.reload_current(0, cx);
+    });
+    assert!(h.wait_frame(0));
+    let start = h.read(|r| r.panes[0].current());
+    assert!(h.read(|r| r.session().panes[0].is_some()));
+    h.keys("ctrl-shift-n");
+    for _ in 0..4 {
+        h.update(|r, cx| r.zoom_strip(0, 0.7, cx));
+    }
+    assert_ne!(h.read(|r| r.panes[0].current()), start, "another picture is at the top");
+    h.keys("ctrl-shift-n");
+    assert!(h.read(|r| r.session().panes[0].is_none()), "the picture reached in private is not recorded");
+}
+
+/// A folder dropped in private mode is forgotten when rosier quits. What was
+/// opened from it once the mode was off, and the list on it, are not in the
+/// session either.
+#[gpui::test]
+fn a_folder_dropped_in_private_mode_is_never_in_the_session(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let secret = h._dir.0.join("secret");
+    picture(&secret.join("a.png"), 8, 8, 1);
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    h.keys("ctrl-shift-n");
+    assert!(!h.read(|r| r.private));
+    open_named(&mut h, "secret/a.png");
+    let kept = h.read(|r| r.session());
+    assert!(kept.panes[0].is_none());
+    assert!(!kept.to_text().contains("secret"));
+    let dir = h.close();
+    let written = std::fs::read_to_string(crate::session::file(&dir.0.join("data/rosier.db"))).unwrap();
+    assert!(!written.contains("secret"), "{written}");
+}

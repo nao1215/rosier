@@ -23,16 +23,20 @@ impl Rosier {
                 if p.opened_private || self.looking_at(p) {
                     return None;
                 }
-                Some(PaneState {
-                    source: p.source.clone()?,
-                    file: self.current_path(p),
-                    listed: p.listed,
-                    preferences: p.preferences(),
-                })
+                // Nor a folder a private drop added, which is forgotten on quit.
+                let file = self.current_path(p);
+                if matches!(&p.source, Some(PaneSource::Folder(d)) if self.in_private_source(d))
+                    || file.as_ref().is_some_and(|f| self.in_private_source(f))
+                {
+                    return None;
+                }
+                Some(PaneState { source: p.source.clone()?, file, listed: p.listed, preferences: p.preferences() })
             })
             .collect();
+        let scope = self.public_scope.as_ref().unwrap_or(&self.scope);
+        let private = matches!(scope, Scope::Folder(d) if self.in_private_source(d));
         Session {
-            scope: self.public_scope.clone().unwrap_or_else(|| self.scope.clone()),
+            scope: if private { Scope::All } else { scope.clone() },
             kind: self.kind,
             sort: self.sort,
             sort_dir: self.sort_dir,

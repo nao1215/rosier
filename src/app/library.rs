@@ -624,6 +624,7 @@ impl Rosier {
         // rosier was started on.
         if self.loaded {
             self.probe_durations(cx);
+            self.unread.clear();
             self.read_taken(cx);
             self.read_prompts(cx);
             self.read_shapes(cx);

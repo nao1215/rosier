@@ -103,6 +103,12 @@ async fn prompts_of(
     .await
 }
 
+/// What was read of the picture `e`, or `none` where it says nothing. None when
+/// the file cannot be opened, which tells nothing about it.
+fn told<T>(e: &Entry, read: Option<T>, none: T) -> Option<T> {
+    read.or_else(|| std::fs::File::open(&e.path).is_ok().then_some(none))
+}
+
 impl Rosier {
     /// Reads, in the background, the length of every video that does not
     /// have one yet, for the tiles.
@@ -231,7 +237,8 @@ impl Rosier {
         if self.reading_taken {
             return;
         }
-        let todo = self.lib.without_taken();
+        let mut todo = self.lib.without_taken();
+        todo.retain(|e| !self.unread.contains(&e.id));
         if todo.is_empty() {
             return;
         }
@@ -252,8 +259,8 @@ impl Rosier {
                         read_and_keep(
                             &path,
                             batch,
-                            |e| crate::camera::taken(&e.path).unwrap_or(0),
-                            |conn, e, at| db::set_taken_if_unchanged(conn, e, *at),
+                            |e| told(e, crate::camera::taken(&e.path), 0),
+                            |conn, e, at| at.map_or(Ok(false), |at| db::set_taken_if_unchanged(conn, e, at)),
                         )
                         .await
                     })
@@ -263,6 +270,10 @@ impl Rosier {
                         // Read from the file as it was: a scan that found it
                         // edited since has the date read again.
                         for (e, at) in read {
+                            let Some(at) = at else {
+                                this.unread.insert(e.id);
+                                continue;
+                            };
                             if this.lib.unchanged_with_id(&e).is_some() {
                                 this.lib.taken.insert(e.id, at);
                                 // One without a date changes nothing.
@@ -484,7 +495,8 @@ impl Rosier {
         if self.reading_shapes || !self.justified {
             return;
         }
-        let todo = self.lib.without_shape();
+        let mut todo = self.lib.without_shape();
+        todo.retain(|e| !self.unread.contains(&e.id));
         if todo.is_empty() {
             return;
         }
@@ -506,8 +518,8 @@ impl Rosier {
                         read_and_keep(
                             &path,
                             batch,
-                            |e| thumb::header_shape(e).unwrap_or((0, 0)),
-                            |conn, e, wh| db::set_shape_if_unchanged(conn, e, *wh),
+                            |e| told(e, thumb::header_shape(e), (0, 0)),
+                            |conn, e, wh| wh.map_or(Ok(false), |wh| db::set_shape_if_unchanged(conn, e, wh)),
                         )
                         .await
                     })
@@ -516,6 +528,10 @@ impl Rosier {
                     .update(cx, |this, cx| {
                         let mut moved = false;
                         for (e, wh) in read {
+                            let Some(wh) = wh else {
+                                this.unread.insert(e.id);
+                                continue;
+                            };
                             let Some(i) = this.lib.unchanged_with_id(&e) else { continue };
                             let before = this.lib.shape(i);
                             // A thumbnail may have told it meanwhile.

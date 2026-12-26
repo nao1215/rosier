@@ -982,3 +982,28 @@ fn a_folder_taken_out_takes_its_thumbnails_along(cx: &mut TestAppContext) {
     assert!(crate::thumb::cached(kept[0], side).is_some());
     assert!(out[0].path.exists());
 }
+
+/// Started while the drive is out, rosier could read no photo. Back in, the
+/// photos have the dates they were taken, and not "none" for good.
+#[gpui::test]
+fn dates_are_read_again_once_the_drive_is_back(cx: &mut TestAppContext) {
+    let dir = TempDir::new("dates-drive-out");
+    let (drive, out) = (dir.0.join("drive"), dir.0.join("out"));
+    std::fs::create_dir_all(&drive).unwrap();
+    std::fs::write(drive.join("a.jpg"), crate::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
+    std::fs::create_dir_all(dir.0.join("data")).unwrap();
+    {
+        let mut conn = crate::db::open(&dir.0.join("data/rosier.db")).unwrap();
+        crate::db::add_source(&conn, &drive).unwrap();
+        let src = crate::db::sources(&conn).unwrap().remove(0);
+        crate::db::sync_source(&mut conn, &src).unwrap();
+    }
+    std::fs::rename(&drive, &out).unwrap();
+    let mut h = Harness::open_in(cx, dir, Vec::new());
+    assert!(h.wait_for(|r| (r.loaded && !r.indexing && r.lib.entries.is_empty()).then_some(())).is_some());
+    let dir = h.close();
+    std::fs::rename(&out, &drive).unwrap();
+    let mut h = Harness::open_in(cx, dir, Vec::new());
+    let date = |r: &Rosier| r.lib.taken.get(&r.lib.entries.first()?.id).copied();
+    assert!(h.wait_for(date).unwrap() > 0);
+}

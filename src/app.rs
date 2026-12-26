@@ -440,6 +440,8 @@ pub struct Rosier {
     /// Folders a drop added to the library in private mode, forgotten when
     /// rosier quits.
     private_sources: Vec<PathBuf>,
+    /// Set once they are forgotten, as rosier quits.
+    private_forgotten: bool,
     /// The pane under the pointer. The controls and the cursor hide when
     /// `pointer_moved_at` is `CONTROLS_IDLE` ago.
     pub(crate) hover_pane: Option<usize>,
@@ -586,6 +588,10 @@ pub struct Rosier {
     pub(crate) probing: bool,
     /// Videos whose length could not be read, not tried again this run.
     pub(crate) probe_failed: HashSet<i64>,
+    /// Pictures that could not be opened for the date they were taken or their
+    /// size, as with their drive out. They are tried again once the library
+    /// changes.
+    pub(crate) unread: HashSet<i64>,
 
     /// The search box over the sidebar, and what it narrows the grid to.
     pub(crate) search: Entity<crate::search::SearchInput>,
@@ -748,6 +754,7 @@ impl Rosier {
             pip: None,
             pip_opening: false,
             private_sources: Vec::new(),
+            private_forgotten: false,
             hover_pane: None,
             wheel_rest: 0.0,
             loupe: None,
@@ -814,6 +821,7 @@ impl Rosier {
             top_more: false,
             probing: false,
             probe_failed: HashSet::new(),
+            unread: HashSet::new(),
             search,
             query: crate::query::Query::default(),
             focus,
@@ -1227,10 +1235,12 @@ impl Rosier {
     /// The writer of the marks does it, after the marks given before. A
     /// bookmark made just before is kept by path, and stayed when it was saved
     /// after the folder went.
+    ///
+    /// The list of them stays, as the session is written once more after this
+    /// and leaves them out.
     pub(crate) fn forget_private_sources(&mut self) {
-        let dirs = std::mem::take(&mut self.private_sources);
-        if !dirs.is_empty() {
-            self.save(Mark::ForgetPrivate(dirs));
+        if !self.private_sources.is_empty() && !std::mem::replace(&mut self.private_forgotten, true) {
+            self.save(Mark::ForgetPrivate(self.private_sources.clone()));
         }
     }
 

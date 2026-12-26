@@ -322,6 +322,9 @@ pub struct Pane {
     /// Pages of the column that could not be read, not tried again while
     /// this item is open.
     pub strip_failed: Vec<PathBuf>,
+    /// Where End took the column. It is not the end any more once a page there
+    /// is read and is taller than was thought.
+    pub sent_to_end: Option<(usize, usize, f32)>,
     pub aspects: std::collections::HashMap<PathBuf, f32>,
     /// How much wider (or narrower) than usual the column is made, and for
     /// which book (None: the folder's pictures). Another book starts at the
@@ -553,6 +556,7 @@ impl Pane {
             strip: Vec::new(),
             strip_loading: Vec::new(),
             strip_failed: Vec::new(),
+            sent_to_end: None,
             noted_page: None,
             aspects: std::collections::HashMap::new(),
             strip_scale: None,
@@ -791,6 +795,11 @@ impl Pane {
             self.pos = top;
         }
         self.scroll = offset;
+    }
+
+    /// Where the column is: the item, the page and how far that is scrolled.
+    pub fn strip_place(&self) -> (usize, usize, f32) {
+        (self.pos, self.page, self.scroll)
     }
 
     pub fn current(&self) -> Option<usize> {
