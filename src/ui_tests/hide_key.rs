@@ -295,10 +295,10 @@ fn another_panes_spread_goes_without_the_hidden_picture(cx: &mut TestAppContext)
     assert_ne!(h.read(|r| r.panes[1].generation), before, "read again");
 }
 
-/// The other pane is back on the two pages it showed, also when they were
-/// paired another way in between.
+/// A picture hidden before the two pages in another pane leaves them there,
+/// and so does the undo.
 #[gpui::test]
-fn undo_brings_another_panes_spread_back(cx: &mut TestAppContext) {
+fn undo_leaves_another_panes_spread_there(cx: &mut TestAppContext) {
     let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"], &[]);
     let of = h.read(|r| r.shown.clone());
     let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
@@ -314,10 +314,35 @@ fn undo_brings_another_panes_spread_back(cx: &mut TestAppContext) {
     assert_eq!(before.1, Some(of[2]));
     assert!(h.wait_for(|r| r.mark_target(0).filter(|&i| i == of[0])).is_some());
     h.keys("delete");
-    assert!(h.wait_for(|r| r.panes[1].on_screen().then_some(())).is_some());
-    assert_eq!(h.read(|r| r.panes[1].current()), Some(of[1]), "b and c");
+    assert_eq!(h.read(|r| (r.panes[1].items.len(), r.panes[1].current())), (3, Some(of[2])));
     h.keys("secondary-z");
     assert_eq!(h.read(|r| (r.panes[1].items.clone(), r.panes[1].current())), before);
+}
+
+/// With the same two pages before it and after, a pane keeps its zoom.
+#[gpui::test]
+fn another_panes_spread_that_stays_is_left_alone(cx: &mut TestAppContext) {
+    let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"], &[]);
+    let of = h.read(|r| r.shown.clone());
+    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(0, of[4], cx);
+        r.play_in_pane(1, of[0], cx);
+        r.set_layout(1, Some(spread), cx);
+        r.set_focus(0);
+    });
+    assert!(h.wait_for(|r| r.panes[1].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.mark_target(0).filter(|&i| i == of[4])).is_some());
+    let before = h.update(|r, _| {
+        r.panes[1].zoom = 2.0;
+        r.panes[1].generation
+    });
+    h.keys("delete");
+    assert_eq!(h.read(|r| r.panes[1].items.len()), 4);
+    assert_eq!(h.read(|r| (r.panes[1].generation, r.panes[1].zoom)), (before, 2.0));
+    h.keys("secondary-z");
+    assert_eq!(h.read(|r| (r.panes[1].generation, r.panes[1].zoom)), (before, 2.0));
 }
 
 /// No favorite any more, it is not put back among them.
@@ -368,8 +393,10 @@ fn nothing_of_the_last_file_stays(cx: &mut TestAppContext) {
     h.update(|r, _| {
         let full = crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
         r.panes[0].full_res = Some((a, std::sync::Arc::new(full)));
+        r.panes[0].detail_busy = true;
     });
     h.keys("delete");
+    assert!(!h.read(|r| r.panes[0].detail_busy));
     assert!(h.read(|r| r.panes[0].full_res.is_none() && r.panes[0].frame.is_none() && r.panes[0].source.is_none()));
     h.update(|r, cx| r.unhide_last(cx));
     assert!(hidden(&mut h).is_empty());

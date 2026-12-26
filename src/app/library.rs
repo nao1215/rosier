@@ -565,8 +565,10 @@ impl Rosier {
             let pages: Vec<_> = p.strip.extract_if(.., |s| rewritten(&s.path)).collect();
             p.strip_failed.retain(|path| !rewritten(path));
             for page in pages {
-                // Of another shape now, it is seen from its top.
-                if p.current().is_some_and(|i| self.lib.entries[i].path == page.path) {
+                // Of another shape now, its row is seen from the top.
+                let beside = usize::from(p.layout.is_some_and(|l| l.spread));
+                let mut row = p.items.iter().skip(p.pos).take(1 + beside);
+                if row.any(|&i| self.lib.entries[i].path == page.path) {
                     p.scroll = 0.0;
                 }
                 p.aspects.remove(&page.path);
