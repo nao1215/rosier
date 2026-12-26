@@ -80,7 +80,8 @@ impl Rosier {
             .items_center()
             .justify_center()
             .w(px(29.0))
-            .h(px(26.0))
+            // As high as the header was before, so the lists stay where they are.
+            .h(px(28.0))
             .rounded(px(theme::RADIUS))
             .border_1()
             .border_color(if lit { theme::glass_edge() } else { theme::line() })
@@ -119,7 +120,7 @@ impl Rosier {
                 }))
                 .children(rows);
             let placed = gpui::anchored().snap_to_window_with_margin(px(8.0)).child(panel);
-            div().absolute().left_0().top(px(31.0)).child(gpui::deferred(placed))
+            div().absolute().left_0().top(px(32.0)).child(gpui::deferred(placed))
         });
         div().relative().child(button).children(menu).into_any_element()
     }
