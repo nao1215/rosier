@@ -51,6 +51,7 @@ pub(super) fn read_and_keep<T>(
     let values: Vec<(Entry, T)> = batch
         .into_iter()
         .map(|e| {
+            crate::disk::after_the_thumbnails(&e.path);
             let v = read(&e);
             (e, v)
         })
@@ -125,6 +126,7 @@ impl Rosier {
                     loop {
                         let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
                         let Some(e) = next else { return };
+                        crate::disk::after_the_thumbnails(&e.path);
                         let d = probe_with_retry(
                             || {
                                 crate::mpv::probe_duration(&e.path)

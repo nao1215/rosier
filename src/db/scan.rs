@@ -138,6 +138,13 @@ fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> R
     sync_scan(conn, src, ignore_case, media::scan(&src.path), &own_device)
 }
 
+/// The drives seen below `src` by now.
+fn known_drives(conn: &Connection, src: &Source) -> Result<Vec<PathBuf>> {
+    let mut st = conn.prepare("SELECT path FROM drive WHERE source_id = ?1")?;
+    let rows = st.query_map([src.id], |r| r.get(0))?;
+    Ok(rows.map(|r| r.map(blob_path)).collect::<Result<_, _>>()?)
+}
+
 /// Which of the drives seen below `src` are out now, with nothing of theirs
 /// found and their folder gone or on the device around it. Notes the drives
 /// `scan` found, for when they go.
@@ -148,11 +155,7 @@ fn drives_out(
     own_device: &dyn Fn(&Path) -> Option<bool>,
 ) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
-    let known: Vec<PathBuf> = {
-        let mut st = tx.prepare("SELECT path FROM drive WHERE source_id = ?1")?;
-        let rows = st.query_map([src.id], |r| r.get(0))?;
-        rows.map(|r| r.map(blob_path)).collect::<Result<_, _>>()?
-    };
+    let known = known_drives(tx, src)?;
     for d in &known {
         if scan.drives.contains(d) || own_device(d) == Some(true) {
             continue;
@@ -184,6 +187,21 @@ fn sync_scan(
     if let Some(hook) = AFTER_SCAN.with(|h| h.take()) {
         hook();
     }
+    // The disk is asked before the lock below is taken. A drive that has gone to
+    // sleep takes seconds to answer, and a star or a favorite given meanwhile
+    // waits for the lock.
+    let mount_now = own_device(&src.path);
+    let is_dir = src.path.is_dir();
+    let seen: HashMap<PathBuf, Option<bool>> = known_drives(conn, src)?
+        .into_iter()
+        .filter(|d| !scan.drives.contains(d))
+        .map(|d| {
+            let now = own_device(&d);
+            (d, now)
+        })
+        .collect();
+    // A drive another rosier noted since then is asked about after all.
+    let own_device = |d: &Path| seen.get(d).copied().unwrap_or_else(|| own_device(d));
     // What the database knows is read with the write lock held: another
     // rosier on the same library (opened twice) can add the same new file
     // between a read and the writes, which then failed on the duplicate.
@@ -202,16 +220,15 @@ fn sync_scan(
     // folder emptied by hand stays on its device, and its files are gone.
     let mounted_before: bool =
         tx.query_row("SELECT mounted FROM source WHERE id = ?1", [src.id], |r| r.get::<_, i64>(0)).unwrap_or(0) != 0;
-    let mount_now = own_device(&src.path);
     let unmounted = scanned.is_empty() && mounted_before && mount_now == Some(false);
-    let source_there = src.path.is_dir() && !unmounted;
+    let source_there = is_dir && !unmounted;
     if !scanned.is_empty()
         && let Some(m) = mount_now
         && m != mounted_before
     {
         tx.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, i64::from(m)])?;
     }
-    let drives_out = drives_out(&tx, src, &scan, own_device)?;
+    let drives_out = drives_out(&tx, src, &scan, &own_device)?;
     let mut known: HashMap<Vec<u8>, (i64, media::Version, i64)> = {
         let mut st = tx.prepare("SELECT path, id, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
         let rows = st.query_map([src.id], |r| {
@@ -573,6 +590,32 @@ mod tests {
         assert_eq!(present_items(&c).unwrap()[0].id, id);
         assert_eq!(favorites(&c).unwrap(), vec![id]);
         assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    /// A drive that takes seconds to answer holds no lock: a star given
+    /// meanwhile, on another connection, is written at once.
+    #[test]
+    fn the_disk_is_asked_without_the_lock_to_write() {
+        let (d, mut c) = tmpdb();
+        let photos = d.0.join("photos");
+        std::fs::create_dir_all(photos.join("nas")).unwrap();
+        std::fs::write(photos.join("a.jpg"), b"x").unwrap();
+        add_source(&c, &photos).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        let mut scan = media::scan(&src.path);
+        scan.drives = vec![src.path.join("nas")];
+        sync_scan(&mut c, &src, false, scan, &|_| None).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        let asked = std::cell::RefCell::new(Vec::new());
+        let own = |p: &Path| {
+            let other = open(&d.0.join("t.db")).unwrap();
+            other.busy_timeout(std::time::Duration::ZERO).unwrap();
+            set_rating(&other, id, 4).unwrap();
+            asked.borrow_mut().push(p.to_path_buf());
+            Some(false)
+        };
+        sync_scan(&mut c, &src, false, media::scan(&src.path), &own).unwrap();
+        assert_eq!(asked.into_inner(), [src.path.clone(), src.path.join("nas")]);
     }
 
     /// The files of a drive mounted at a folder inside the library folder

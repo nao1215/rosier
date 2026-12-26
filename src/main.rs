@@ -22,6 +22,7 @@ mod db;
 mod decoder;
 mod desktop;
 mod dirs;
+mod disk;
 mod exif_block;
 mod exts;
 mod fan;

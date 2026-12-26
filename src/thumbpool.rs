@@ -259,6 +259,36 @@ fn serial() -> bool {
     false
 }
 
+/// Reads the job's file when it is on a hard disk, in turn with the other
+/// workers, so that it is in memory when it is decoded.
+///
+/// Returns false when the screen moved on while it waited for its turn. The job
+/// is then done with, and the rows on screen now need not wait for its read.
+fn read_ahead(shared: &Shared, job: &Job) -> bool {
+    if job.entry.kind != crate::media::Kind::Image {
+        return true;
+    }
+    let Some(line) = crate::disk::line_of(&job.entry.path) else { return true };
+    read_in_turn(shared, job, line, thumb::read_ahead)
+}
+
+fn read_in_turn(shared: &Shared, job: &Job, line: &crate::disk::Line, read: impl FnOnce(&Entry) -> u64) -> bool {
+    let mut wanted = true;
+    line.take_turn(|| {
+        let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        wanted = st.wanted.contains_key(&job.key());
+        if !wanted {
+            // Under the same lock, so that it is started again if it is wanted
+            // again from now on.
+            st.running.remove(&job.key());
+            return 0;
+        }
+        drop(st);
+        read(&job.entry)
+    });
+    wanted
+}
+
 fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
     while let Some(job) = next(shared, heavy) {
         let key = job.key();
@@ -289,6 +319,9 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool) {
                 shared.heavy_cv.notify_one();
                 continue;
             }
+        }
+        if !read_ahead(shared, &job) {
+            continue;
         }
         let image = if heavy && reads_whole(&job.entry) && thumb::tiff_rows(&job.entry, job.side).is_none() {
             make_heavy(job.entry.size, || thumb::make_kept(&job.entry, job.side, job.keep).ok())
@@ -375,6 +408,31 @@ mod tests {
             i += 1;
         }
         assert!(pool.shared.collects.load(Ordering::SeqCst) > 0, "workers woken every 200 ms never collected");
+    }
+
+    /// After a Page Down the workers that wait to read a hard disk leave the
+    /// rows left behind unread, and those rows can be asked for again.
+    #[test]
+    fn a_tile_no_longer_wanted_is_not_read_from_a_hard_disk() {
+        let (pool, _rx) = Pool::start(1);
+        let line = crate::disk::Line::new();
+        let start = |j: &Job| {
+            let mut st = pool.shared.state.lock().unwrap();
+            st.wanted = [(j.key(), 0)].into();
+            st.running.insert(j.key());
+        };
+        let (left, stays) = (job(1), job(2));
+        start(&left);
+        start(&stays);
+        assert!(!read_in_turn(&pool.shared, &left, &line, |_| panic!("read")));
+        let mut read = 0;
+        assert!(read_in_turn(&pool.shared, &stays, &line, |e| {
+            read += e.id;
+            1
+        }));
+        assert_eq!(read, 2);
+        let running = &pool.shared.state.lock().unwrap().running;
+        assert!(!running.contains(&left.key()) && running.contains(&stays.key()));
     }
 
     /// A PDF book is read whole when it opens, so its tile waits for room in
