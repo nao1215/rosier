@@ -485,6 +485,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     let page = std::fs::read(src.join("pngs/shot_0.png")).unwrap();
     comic(&src.join("books/one.cbz"), std::iter::repeat_n(page.clone(), 5));
     comic(&src.join("books/two.cbz"), std::iter::repeat_n(page, 3));
+    std::fs::write(src.join("trip/moving.gif"), crate::anim::tests::gif(5, 40, 30, 4)).unwrap();
     if crate::mpv::can_load() {
         let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
         std::fs::create_dir_all(src.join("clips")).unwrap();
