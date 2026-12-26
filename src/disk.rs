@@ -413,7 +413,9 @@ mod tests {
         std::fs::write(&file, vec![1; (3 << 20) + 5]).unwrap();
         assert_eq!(into_cache(&file), (3 << 20) + 5);
         assert_eq!(into_cache(&dir.join("gone.jpg")), 0);
-        assert!(line_of(&dir.join("no such folder/a.jpg")).is_none());
+        // Windows tells a disk by its letter, and a network drive has none.
+        let nowhere = if cfg!(windows) { r"\\server\share\a.jpg".into() } else { dir.join("no such folder/a.jpg") };
+        assert!(line_of(&nowhere).is_none());
         // Whatever this disk is, the answer stays.
         assert_eq!(line_of(&file).is_some(), line_of(&file).is_some());
     }
