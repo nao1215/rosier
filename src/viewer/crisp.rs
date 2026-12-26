@@ -34,6 +34,11 @@ pub(crate) struct Crisp {
 }
 
 impl Crisp {
+    /// Whether it was made of `image`.
+    pub(crate) fn is_of(&self, image: ImageId) -> bool {
+        self.of == image
+    }
+
     /// Whether it does for `want`. A little larger or smaller is not made anew.
     fn is_for(&self, want: &Want) -> bool {
         does_for((self.of, self.size, self.lines), want)
@@ -197,8 +202,10 @@ impl Rosier {
         // Those decoded ahead come fitted. In a view that is kept, or at their
         // own size, how large each will be is not known yet.
         if !p.lock_view && p.fit != crate::pane::Fit::Actual {
-            let ahead = p.book_ready.iter().map(|(_, r)| r).chain(p.ready.iter().rev()).filter(|r| !r.partial);
-            wants.extend(ahead.filter_map(|r| want(&r.image, r.full, drawn(&r.image, 1.0), true, None)));
+            let again = |r: &crate::pane::Ready| self.lib.entries.get(r.entry).cloned().map(Again::Picture);
+            let views = p.book_ready.iter().map(|(_, r)| (r, None));
+            let ahead = views.chain(p.ready.iter().rev().map(|r| (r, again(r)))).filter(|(r, _)| !r.partial);
+            wants.extend(ahead.filter_map(|(r, again)| want(&r.image, r.full, drawn(&r.image, 1.0), true, again)));
         }
         wants
     }
@@ -228,7 +235,9 @@ impl Rosier {
         let kept = self.panes.iter().flat_map(|p| p.crisps.iter().filter(|c| leaving(p, c.of)));
         let mut pixels: u64 = kept.map(|c| pixels_of(c.size)).sum();
         wants.retain(|(_, w)| {
-            let more = pixels_of(w.size);
+            // The one there, until another takes its place.
+            let there = self.panes.iter().flat_map(|p| &p.crisps).filter(|c| c.of == w.of.id);
+            let more = there.map(|c| pixels_of(c.size)).fold(pixels_of(w.size), u64::max);
             let fits = pixels + more <= MOST;
             pixels += if fits { more } else { 0 };
             fits

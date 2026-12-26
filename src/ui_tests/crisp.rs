@@ -226,3 +226,22 @@ fn at_its_own_size_a_picture_is_itself(cx: &mut TestAppContext) {
     fit(&mut h, crate::pane::Fit::Contain);
     assert!(h.wait_for(drawn).is_some());
 }
+
+/// One so small that it is read again for it is made before it is stepped to
+/// as well.
+#[gpui::test]
+fn a_very_small_picture_is_made_sharp_ahead(cx: &mut TestAppContext) {
+    let dir = TempDir::new("crisp-ahead");
+    let src = dir.0.join("Pictures");
+    picture(&src.join("a.png"), 640, 400, 3);
+    picture(&src.join("b.png"), 300, 200, 5);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.keys("enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.toggle_sharp(false, cx));
+    let ahead = |r: &Rosier| {
+        let p = &r.panes[0];
+        p.ready.iter().any(|r| r.entry == 1 && p.crisps.iter().any(|c| c.is_of(r.image.id))).then_some(())
+    };
+    assert!(h.wait_for(ahead).is_some());
+}

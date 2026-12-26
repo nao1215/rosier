@@ -676,10 +676,13 @@ impl Rosier {
     /// Lets go of pictures that finished fading out.
     pub(crate) fn end_fades(&mut self, cx: &mut Context<Self>) {
         for p in &mut self.panes {
-            if p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() >= FADE)
-                && let Some((o, _)) = p.fade_from.take()
-                && !p.retains_image(&o)
-            {
+            let Some((o, _)) = p.fade_from.take_if(|(_, at)| at.elapsed() >= FADE) else { continue };
+            // Its sharp picture goes with the next frame, and may have kept
+            // another from being made.
+            if p.crisps.iter().any(|c| c.is_of(o.id)) {
+                cx.notify();
+            }
+            if !p.retains_image(&o) {
                 drop_images(vec![o], cx);
             }
         }

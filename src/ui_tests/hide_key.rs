@@ -262,8 +262,8 @@ fn undo_in_the_library_mends_the_viewers_list(cx: &mut TestAppContext) {
 #[gpui::test]
 fn undo_leaves_a_list_opened_since_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (one, other) = h.read(|r| (r.shown[0], r.shown[2]));
-    h.keys("home enter");
+    let (one, other) = h.read(|r| (r.shown[5], r.shown[7]));
+    h.update(|r, cx| r.open(one, cx));
     assert!(h.wait_for(|r| r.mark_target(0)).is_some());
     h.keys("delete escape");
     h.update(|r, cx| {

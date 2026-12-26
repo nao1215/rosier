@@ -264,14 +264,20 @@ def run_flow(binary, flow, library, output, timeout, shaders):
 def photos_identity():
     """Which folder ROSIER_OPBENCH_PHOTOS named, as a hash of its path and of
     its files' names and sizes, so runs on different pictures do not
-    compare. The path itself stays out of the results (it may be private)."""
+    compare. The dates in the first files' Exif count too, as they make bursts.
+    The path itself stays out of the results (it may be private)."""
     photos = os.environ.get("ROSIER_OPBENCH_PHOTOS")
     if not photos or not Path(photos).is_dir():
         return None
     h = hashlib.sha256(str(Path(photos).resolve()).encode())
+    left = 8
     for f in sorted(Path(photos).iterdir()):
         if f.is_file():
             h.update(f"{f.name}\0{f.stat().st_size}\0".encode())
+            if left:
+                left -= 1
+                with f.open("rb") as head:
+                    h.update(head.read(4096))
     return h.hexdigest()
 
 
