@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-27
+
 ### Added
 
 - Less memory, on the General page of the settings, is for PCs that are short of it (#398). rosier then decodes a picture only when you go to it, keeps fewer thumbnails and makes only a few at a time. Going to the next picture and filling the library take longer.
@@ -830,7 +832,8 @@ Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/nao1215/rosier/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/nao1215/rosier/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/nao1215/rosier/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/nao1215/rosier/compare/v0.19.0...v0.20.0
