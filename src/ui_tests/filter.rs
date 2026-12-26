@@ -179,3 +179,26 @@ fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
         assert_eq!(h.read(|r| r.selected), if moved { at } else { Some(first) });
     }
 }
+
+/// A book read past its cover is counted under Continue once the library shows
+/// again, with an orientation chosen too.
+#[gpui::test]
+fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
+    let mut h = shapes(cx);
+    click(&mut h, "filter-orientation");
+    click(&mut h, "filter-orientation-1");
+    lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
+    let begun = |h: &mut Harness| h.read(|r| r.narrowed.as_ref().unwrap().lists.continued);
+    assert_eq!(begun(&mut h), 0);
+    h.update(|r, cx| {
+        let book = r.shown[2];
+        let id = r.lib.entries[book].id;
+        let place = crate::db::Watch { duration: Some(9.0), position: 3.0, at: 5, finished: false };
+        r.lib.watch.insert(id, place);
+        r.watch_unsaved.insert(id, place);
+        r.save_watch();
+        cx.notify();
+    });
+    h.settle();
+    assert_eq!(begun(&mut h), 1);
+}

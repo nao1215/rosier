@@ -362,10 +362,9 @@ impl Rosier {
                         // so, in place of the count of files gone.
                         let new_issue = this.lib.sources.iter().find_map(|s| {
                             let issue = *issues.get(&s.id)?;
-                            (this.lib.source_issues.get(&s.id) != Some(&issue)).then(|| {
-                                issue.note(this.folder_alias(&s.path).unwrap_or_else(|| crate::grid::source_name(s)))
-                            })
+                            (this.lib.source_issues.get(&s.id) != Some(&issue)).then(|| (s.clone(), issue))
                         });
+                        let mut unsaid = None;
                         // A folder gone took its watch with it. It is
                         // watched and read again once it is back.
                         if let Some(w) = &this.watch {
@@ -385,8 +384,8 @@ impl Rosier {
                         if let Some(e) = failed {
                             // Over the count of files, which would hide it.
                             this.sync_note = error(e);
-                        } else if let Some(note) = new_issue {
-                            this.flash_note(note, cx);
+                        } else if new_issue.is_some() {
+                            unsaid = new_issue;
                         } else if total.added + total.missing > 0 {
                             let note = i18n::tf(
                                 "status.rescan",
@@ -424,6 +423,11 @@ impl Rosier {
                                 this.looked = this.looked.without_held(&held);
                                 this.replace_library(|lib| lib.set_index(index), cx);
                             }
+                        }
+                        // With names hidden, by the number it has now.
+                        if let Some((s, issue)) = unsaid {
+                            let name = this.folder_alias(&s.path).unwrap_or_else(|| crate::grid::source_name(&s));
+                            this.flash_note(issue.note(name), cx);
                         }
                     }
                     Err(e) => {

@@ -40,7 +40,7 @@ title: What rosier does
 
 - Read one page, two side by side, or one long column. Pages go right to left or left to right.
 - A comic with a ComicInfo.xml opens in the direction it says. The info panel shows its series, title, authors and summary.
-- Crop margins, in the book menu, shows pages without the plain border around them. rosier remembers it for each book. The switch in the settings is for the books you haven't chosen for.
+- Crop margins, in the book menu, shows pages without the plain border around them. rosier remembers it for each book. The switch in the settings is for the books you haven't chosen for, and for folders read as books.
 - Pick a page in the filmstrip to go straight to it.
 - Sharpen when enlarged has its own switch for comics and uses ArtCNN, a small neural network, to keep the lines sharp. The page shows at once, and the sharper one takes its place a moment later.
 - Hold the right mouse button or X to magnify small lettering. This works on photos too.

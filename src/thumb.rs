@@ -880,13 +880,18 @@ pub fn decoded_shape(e: &Entry) -> Result<(u32, u32)> {
         return Ok(size);
     }
     let side = SQUARE_PX | WHOLE;
-    let q = crate::turn::of(&e.path);
-    let b = match cached(e, side) {
-        Some(b) => b,
-        None => generate(e, side)?,
-    };
-    // The thumbnail is turned as the user turned the file.
-    Ok(if q % 2 == 1 { (b.height, b.width) } else { (b.width, b.height) })
+    loop {
+        let q = crate::turn::of(&e.path);
+        let b = match cached(e, side) {
+            Some(b) => b,
+            None => generate(e, side)?,
+        };
+        // The thumbnail is turned as the user turned the file. Turned again
+        // while it was made, it is made anew.
+        if crate::turn::of(&e.path) == q {
+            return Ok(crate::turn::size((b.width, b.height), q));
+        }
+    }
 }
 
 /// Scales to `height` px tall (never up), cropping the middle of anything
