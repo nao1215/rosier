@@ -146,14 +146,17 @@ fn known_drives(conn: &Connection, src: &Source) -> Result<Vec<PathBuf>> {
     Ok(rows.map(|r| r.map(blob_path)).collect::<Result<_, _>>()?)
 }
 
-/// Which of the drives seen below `src` are out now, with nothing of theirs
-/// found and their folder gone or on the device around it. Notes the drives
-/// `scan` found, for when they go.
+/// Which of the drives seen below `src` are out now, with their folder gone or
+/// on the device around it. Notes the drives `scan` found, for when they go.
+///
+/// The folder may hold files of its own that the drive hid. It is a plain
+/// folder only once none of the files the library knew there are `away`.
 fn drives_out(
     tx: &rusqlite::Transaction,
     src: &Source,
     scan: &media::Scan,
     own_device: &dyn Fn(&Path) -> Option<bool>,
+    away: &[PathBuf],
 ) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     let known = known_drives(tx, src)?;
@@ -161,8 +164,8 @@ fn drives_out(
         if scan.drives.contains(d) || own_device(d) == Some(true) {
             continue;
         }
-        if scan.entries.iter().any(|e| e.path.starts_with(d)) {
-            // A plain folder with files of its own by now.
+        let below = |p: &Path| p.starts_with(d);
+        if scan.entries.iter().any(|e| below(&e.path)) && !away.iter().any(|p| below(p)) {
             tx.execute("DELETE FROM drive WHERE source_id = ?1 AND path = ?2", params![src.id, path_blob(d)])?;
         } else {
             out.push(d.clone());
@@ -233,22 +236,6 @@ fn sync_scan_since(
     if still.is_none_or(|p| p != path_blob(&src.path)) {
         return Ok(SyncStats::default());
     }
-    // Not there at all (a drive taken out): its files keep their marks
-    // for when it is back, edited elsewhere or not. A mount point the drive
-    // left empty (/mnt/nas, WSL's /mnt/d) is a folder still: its files were
-    // last seen on a device of its own, and it is on its parent's now. A
-    // folder emptied by hand stays on its device, and its files are gone.
-    let mounted_before: bool =
-        tx.query_row("SELECT mounted FROM source WHERE id = ?1", [src.id], |r| r.get::<_, i64>(0)).unwrap_or(0) != 0;
-    let unmounted = scanned.is_empty() && mounted_before && mount_now == Some(false);
-    let source_there = is_dir && !unmounted;
-    if !scanned.is_empty()
-        && let Some(m) = mount_now
-        && m != mounted_before
-    {
-        tx.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, i64::from(m)])?;
-    }
-    let drives_out = drives_out(&tx, src, &scan, &own_device)?;
     let mut known: HashMap<Vec<u8>, (i64, media::Version, i64)> = {
         let mut st = tx.prepare("SELECT path, id, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
         let rows = st.query_map([src.id], |r| {
@@ -261,6 +248,31 @@ fn sync_scan_since(
         })?;
         rows.collect::<Result<_, _>>()?
     };
+    // The files known that this scan did not find, but for those deleted.
+    let away: Vec<PathBuf> = {
+        let found: HashSet<&[u8]> = scanned.iter().map(|e| path_blob(&e.path)).collect();
+        let away = known.iter().filter(|(path, known)| known.2 != GONE && !found.contains(path.as_slice()));
+        away.map(|(path, _)| blob_path(path.clone())).collect()
+    };
+    // Not there at all (a drive taken out): its files keep their marks
+    // for when it is back, edited elsewhere or not. A mount point the drive
+    // left empty (/mnt/nas, WSL's /mnt/d) is a folder still: its files were
+    // last seen on a device of its own, and it is on its parent's now. A
+    // folder emptied by hand stays on its device, and its files are gone.
+    // The folder may have files of its own, which show while the drive is out.
+    // With none of the drive's files away it is a plain folder.
+    let mounted_before: bool =
+        tx.query_row("SELECT mounted FROM source WHERE id = ?1", [src.id], |r| r.get::<_, i64>(0)).unwrap_or(0) != 0;
+    let unmounted = mounted_before && mount_now == Some(false) && (scanned.is_empty() || !away.is_empty());
+    let source_there = is_dir && !unmounted;
+    if !scanned.is_empty()
+        && !unmounted
+        && let Some(m) = mount_now
+        && m != mounted_before
+    {
+        tx.execute("UPDATE source SET mounted = ?2 WHERE id = ?1", params![src.id, i64::from(m)])?;
+    }
+    let drives_out = drives_out(&tx, src, &scan, &own_device, &away)?;
     let mut stats = SyncStats::default();
     // Where names ignore case, a file renamed in case only ("Photo.jpg" to
     // "PHOTO.jpg") is the same file, found by its name folded.
@@ -615,6 +627,61 @@ mod tests {
         assert_eq!(present_items(&c).unwrap()[0].id, id);
         assert_eq!(favorites(&c).unwrap(), vec![id]);
         assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    /// A folder that was a mount point has its own files under the drive. They
+    /// show while the drive is out, and those of the drive keep their marks,
+    /// however often the folder is scanned meanwhile.
+    ///
+    /// The drive is the library folder itself, or one inside it.
+    #[test]
+    fn marks_survive_a_drive_out_of_a_folder_with_other_files() {
+        for inside in [false, true] {
+            let (d, mut c) = tmpdb();
+            let photos = d.0.join("photos");
+            let nas = if inside { photos.join("nas") } else { photos.clone() };
+            std::fs::create_dir_all(&nas).unwrap();
+            std::fs::write(nas.join("a.jpg"), b"x").unwrap();
+            add_source(&c, &photos).unwrap();
+            let src = sources(&c).unwrap().remove(0);
+            let mount = if inside { src.path.join("nas") } else { src.path.clone() };
+            let sync = |c: &mut Connection, mounted: bool| {
+                let mut scan = media::scan(&src.path);
+                if mounted && inside {
+                    scan.drives = vec![mount.clone()];
+                }
+                sync_scan(c, &src, false, scan, &|p| Some(mounted && p == mount)).unwrap()
+            };
+            let names = |c: &Connection| {
+                let items = present_items(c).unwrap();
+                items.iter().map(|e| e.path.file_name().unwrap().to_owned()).collect::<Vec<_>>()
+            };
+            sync(&mut c, true);
+            let id = present_items(&c).unwrap()[0].id;
+            set_favorite(&c, id, true).unwrap();
+            set_rating(&c, id, 4).unwrap();
+            std::fs::rename(&nas, d.0.join("drive")).unwrap();
+            std::fs::create_dir(&nas).unwrap();
+            std::fs::write(nas.join("under.jpg"), b"x").unwrap();
+            for _ in 0..3 {
+                assert!(sync(&mut c, false).gone.is_empty(), "inside: {inside}");
+                assert_eq!(names(&c), ["under.jpg"], "inside: {inside}");
+            }
+            // Edited on another computer, then mounted again.
+            std::fs::write(d.0.join("drive/a.jpg"), b"edited elsewhere").unwrap();
+            std::fs::rename(&nas, d.0.join("under")).unwrap();
+            std::fs::rename(d.0.join("drive"), &nas).unwrap();
+            sync(&mut c, true);
+            assert_eq!(names(&c), ["a.jpg"], "inside: {inside}");
+            assert_eq!(favorites(&c).unwrap(), vec![id], "inside: {inside}");
+            assert_eq!(ratings(&c).unwrap()[&id], 4, "inside: {inside}");
+            // Copied off the drive for good, it is a plain folder. A file
+            // deleted there is gone.
+            sync(&mut c, false);
+            std::fs::remove_file(nas.join("a.jpg")).unwrap();
+            std::fs::write(nas.join("b.jpg"), b"x").unwrap();
+            assert_eq!(sync(&mut c, false).gone.len(), 1, "inside: {inside}");
+        }
     }
 
     /// A drive that takes seconds to answer holds no lock: a star given
