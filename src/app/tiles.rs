@@ -321,10 +321,13 @@ impl Rosier {
     /// filmstrip draws them. Then the viewer has its own. A file is open there,
     /// and the next is picked by them.
     pub(crate) fn settle_viewer_thumbs(&mut self, scale: f32, cx: &mut Context<Self>) {
-        let need =
-            if self.settings.filmstrip { crate::ui_filmstrip::LARGEST * self.settings.filmstrip_scale() } else { 0.0 };
-        let (need, side) = (need * scale, self.thumbs.side());
-        let small = need > thumb::px(side) as f32;
+        // It draws the middle square of each, a little larger than its place.
+        let largest = crate::ui_filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
+        let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
+        let side = self.thumbs.side();
+        // A whole picture may be up to three times as tall as it is wide.
+        let short = thumb::px(side) as f32 / if side & thumb::WHOLE == 0 { 1.0 } else { 3.0 };
+        let small = need > short;
         self.viewer_side = if small { thumb::side_for(need) } else { side };
         self.viewer_apart = self.screen == super::Screen::Split && (small || self.settings.blur_thumbs);
         if !self.viewer_apart && self.strip_thumbs.in_use() {
