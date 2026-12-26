@@ -1,4 +1,5 @@
-//! A page of a book in a file of its own, for libmpv, which reads files.
+//! A page of a book in a file of its own, for libmpv, which reads files, and
+//! the script of picture in picture, for KWin.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -16,7 +17,7 @@ pub struct LoosePage(PathBuf);
 
 impl LoosePage {
     /// Writes `data` to a new file with the extension `ext`, which libmpv and
-    /// its helpers go by. Only the user can read it.
+    /// its helpers go by. Only the user can read or write it.
     pub fn new(data: &[u8], ext: &str) -> std::io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let name = format!("{}{}.{ext}", ours(), NEXT.fetch_add(1, Ordering::Relaxed));

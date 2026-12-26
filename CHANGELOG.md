@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a favorite goes while its pane is away, going back in a shuffled list no longer lands on the wrong picture.
 - The length of a video and the page count of a book show once their drive is back. If rosier looked for them while the drive was out, the tiles stayed without them until the next start.
 - On a PC with no working sound output, jumping past the end of a video ends it. rosier used to say the file can't be opened.
+- On KDE, rosier writes the script that keeps picture in picture on top to a folder only you can use. It used to go to the shared temporary folder, where another user of the PC could put a file with the same name first.
 - An A-B mark moved right after a video opens no longer spoils the loop kept for it. rosier didn't know the length of the video yet.
 - With the library's thumbnails blurred, the folders and books in an empty pane are clear like the filmstrip. They used to be blurred.
 - The filmstrip set to a large size no longer looks soft when the library's tiles are small, or for tall photos when the library shows whole pictures.
