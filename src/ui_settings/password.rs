@@ -18,6 +18,7 @@ use crate::prefs::Background;
 use crate::render_images::{drop_images, to_render_image};
 use crate::theme;
 use crate::ui::{icon, identified, modal_backdrop, round_button};
+use crate::ui_menus::menu_row;
 use crate::ui_secret::{SecretEvent, SecretInput};
 
 /// How tall the pictures for the lock screen are here, and the least width of
@@ -311,8 +312,28 @@ impl Rosier {
             .child(heading(t("lock.lock")))
             .child(group(vec![
                 row("lock-row-now", t("lock.now"), Some(tf("lock.now-about", &[("key", "Q".to_string())]).into()), now),
+                row("lock-row-after", t("lock.after"), Some(t("lock.after-about").into()), self.lock_after_choice(cx)),
                 row("lock-row-password", t("lock.password"), Some(t("lock.password-about").into()), password),
             ]))
+    }
+
+    /// After how many minutes rosier locks by itself.
+    fn lock_after_choice(&self, cx: &mut Context<Self>) -> Div {
+        let name = |n: u8| match n {
+            0 => SharedString::from(t("lock.after-off")),
+            n => tf("lock.after-min", &[("n", n.to_string())]).into(),
+        };
+        let now = self.settings.lock_after;
+        self.choice_list("lock-after", name(now), cx, |cx| {
+            div().children([0, 1, 5, 10, 15, 30].map(|n| {
+                menu_row(format!("lock-after-{n}").into(), name(n).to_string(), n == now).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.settings.lock_after = n;
+                        this.close_list(cx);
+                    },
+                ))
+            }))
+        })
     }
 
     pub(crate) fn open_password_dialog(&mut self, change: Change, cx: &mut Context<Self>) {

@@ -94,6 +94,8 @@ pub struct Settings {
     pub background: Background,
     /// It shows the user's own picture instead.
     pub own_background: bool,
+    /// After how many minutes without a key or the mouse rosier locks. 0 is never.
+    pub lock_after: u8,
     /// How large the magnifier is, from 0 to 100.
     pub magnifier: u8,
     /// A filmstrip comes up under the picture.
@@ -126,6 +128,7 @@ impl Default for Settings {
             hide_folder_names: false,
             background: Background::Paper,
             own_background: false,
+            lock_after: 0,
             magnifier: 50,
             filmstrip: true,
             filmstrip_size: 50,

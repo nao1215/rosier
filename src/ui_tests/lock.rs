@@ -530,7 +530,7 @@ fn the_lock_fits_in_every_language(cx: &mut TestAppContext) {
             crate::i18n::set(lang);
             open_privacy(&mut h);
             let window = drawn_bounds("settings-window").unwrap();
-            for name in ["lock-now", "lock-change", "lock-password"] {
+            for name in ["lock-now", "lock-after", "lock-change", "lock-password"] {
                 let b = drawn_bounds(name).unwrap();
                 assert!(b.left() >= window.left() && b.right() <= window.right(), "{code} {size:?} {name} {b:?}");
             }
@@ -563,4 +563,189 @@ fn a_password_set_in_another_window_is_known(cx: &mut TestAppContext) {
     h.update(|r, _| r.password = None);
     open_privacy(&mut h);
     assert!(h.read(|r| r.password.is_some()));
+}
+
+/// As if nobody had used rosier for `minutes`.
+fn left_for(h: &mut Harness, minutes: u64) {
+    h.update(|r, cx| {
+        r.used_at = std::time::SystemTime::now() - Duration::from_secs(60 * minutes);
+        r.tick(cx);
+    });
+    h.settle();
+}
+
+#[gpui::test]
+fn it_locks_after_the_minutes_set(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    left_for(&mut h, 600);
+    assert!(!locked(&mut h), "off as rosier comes");
+    open_privacy(&mut h);
+    click(&mut h, "lock-after");
+    click(&mut h, "lock-after-5");
+    assert_eq!(h.read(|r| (r.settings.lock_after, r.settings_window.as_ref().unwrap().list)), (5, None));
+    h.keys("escape");
+    left_for(&mut h, 4);
+    assert!(!locked(&mut h));
+    left_for(&mut h, 5);
+    assert!(locked(&mut h) && drawn("lock-screen"));
+    h.keys("q");
+    h.update(|r, cx| r.tick(cx));
+    assert!(!locked(&mut h), "it counts anew once unlocked");
+    // A clock that was put back.
+    h.update(|r, cx| {
+        r.used_at = std::time::SystemTime::now() + Duration::from_secs(3600);
+        r.tick(cx);
+    });
+    left_for(&mut h, 5);
+    assert!(locked(&mut h));
+}
+
+/// Keys, also in the search box, and the mouse start the time anew.
+#[gpui::test]
+fn using_rosier_puts_the_lock_off(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, _| r.settings.lock_after = 5);
+    let middle = point(px(640.0), px(400.0));
+    type Use = fn(&mut Harness, gpui::Point<gpui::Pixels>);
+    let uses: [(&str, Use); 5] = [
+        ("a key", |h, _| h.keys("right")),
+        ("the mouse", |h, at| h.cx.simulate_mouse_move(at, None, Modifiers::none())),
+        ("a click", |h, at| h.cx.simulate_click(at, Modifiers::none())),
+        ("the wheel", |h, position| {
+            let delta = gpui::ScrollDelta::Pixels(point(px(0.0), px(-10.0)));
+            h.cx.simulate_event(gpui::ScrollEvent { position, delta, ..Default::default() });
+        }),
+        ("a word in the search box", |h, _| h.keys("ctrl-f a")),
+    ];
+    for (what, act) in uses {
+        h.update(|r, _| r.used_at = std::time::SystemTime::now() - Duration::from_secs(4 * 60));
+        act(&mut h, middle);
+        let since = h.read(|r| r.used_at.elapsed().unwrap());
+        assert!(since < Duration::from_secs(60), "{what}: {since:?}");
+        assert!(!locked(&mut h), "{what}");
+    }
+}
+
+/// The first key after the PC slept comes before the clock of rosier ticks. It
+/// locks, and does nothing in the library or to the lock.
+#[gpui::test]
+fn the_first_key_after_a_sleep_only_locks(cx: &mut TestAppContext) {
+    for key in ["enter", "q"] {
+        let mut h = Harness::open(cx, true);
+        h.update(|r, _| {
+            r.settings.lock_after = 5;
+            r.used_at = std::time::SystemTime::now() - Duration::from_secs(3600);
+        });
+        h.keys(key);
+        assert!(locked(&mut h), "{key}");
+        assert_eq!(h.read(|r| r.screen), Screen::Browse, "{key}");
+    }
+}
+
+#[gpui::test]
+fn a_slideshow_puts_the_lock_off_while_it_runs(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, _| r.settings.lock_after = 5);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.keys("space");
+    let since = |h: &mut Harness, minutes: u64| {
+        h.update(|r, cx| {
+            r.used_at = std::time::SystemTime::now() - Duration::from_secs(60 * minutes);
+            r.tick(cx);
+            r.used_at.elapsed().unwrap().as_secs()
+        })
+    };
+    assert!(h.read(|r| r.panes[0].slideshow && !r.panes[0].paused));
+    assert!(since(&mut h, 4) < 60);
+    h.keys("space");
+    assert!(h.read(|r| r.panes[0].paused));
+    assert!(since(&mut h, 4) >= 240, "paused, it does not");
+    // Nor in the library, where it stands still.
+    h.keys("space escape");
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    assert!(since(&mut h, 4) >= 240);
+}
+
+/// A video puts the lock off while it plays, and no longer once it is paused or
+/// stays at its end.
+#[gpui::test]
+fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let mut h = Harness::open(cx, true);
+    let clip = h.read(|r| r.lib.sources[0].path.join("trip/a_clip.mp4"));
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4"), &clip).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| {
+        r.settings.lock_after = 5;
+        r.panes[0].repeat_one = true;
+        r.open(video, cx);
+    });
+    let four = Duration::from_secs(240);
+    let ago = |h: &mut Harness| h.update(|r, _| r.used_at = std::time::SystemTime::now() - four);
+    ago(&mut h);
+    let plays = (0..500).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        h.settle();
+        h.update(|r, cx| r.tick(cx));
+        h.read(|r| r.used_at.elapsed().unwrap() < four / 2)
+    });
+    assert!(plays, "it plays");
+    h.update(|r, cx| {
+        r.panes[0].play_pause();
+        r.tick(cx);
+    });
+    h.settle();
+    h.update(|r, cx| r.tick(cx));
+    ago(&mut h);
+    h.update(|r, cx| r.tick(cx));
+    assert!(h.read(|r| r.panes[0].paused && r.used_at.elapsed().unwrap() >= four));
+    // To its end, where it stays.
+    h.update(|r, _| {
+        let p = &mut r.panes[0];
+        (p.items, p.pos) = (vec![video], 0);
+        p.next_mode(true);
+        assert!(p.stop_at_end && !p.repeat_one);
+        p.play_pause();
+    });
+    let mut still = 0;
+    let ended = (0..200).any(|_| {
+        ago(&mut h);
+        std::thread::sleep(Duration::from_millis(30));
+        h.update(|r, cx| r.tick(cx));
+        h.settle();
+        still = if h.read(|r| r.used_at.elapsed().unwrap() >= four) { still + 1 } else { 0 };
+        still > 20
+    });
+    assert!(ended, "it no longer counts at its end");
+    assert!(h.read(|r| r.panes[0].paused && r.panes[0].current() == Some(video)));
+}
+
+/// Picture in picture hears the keys and the mouse too.
+#[gpui::test]
+fn using_picture_in_picture_puts_the_lock_off(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, _| r.settings.lock_after = 5);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.keys("p");
+    let pip = h.wait_for(|r| r.pip).expect("it opens");
+    let mut window = gpui::VisualTestContext::from_window(pip.into(), cx);
+    for click in [false, true] {
+        let rosier = h.view.clone();
+        window.update(|_, app| {
+            rosier.update(app, |r, _| r.used_at = std::time::SystemTime::now() - Duration::from_secs(240));
+        });
+        if click {
+            window.simulate_mouse_move(point(px(20.0), px(20.0)), None, Modifiers::none());
+        } else {
+            window.simulate_keystrokes("space");
+        }
+        let since = window.update(|_, app| rosier.read(app).used_at.elapsed().unwrap());
+        assert!(since < Duration::from_secs(60), "{click}: {since:?}");
+    }
 }

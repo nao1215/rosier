@@ -5,11 +5,11 @@
 //! a press, a drop or a key.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, KeyDownEvent, MouseButton, ObjectFit, RenderImage, Window, div, img,
-    prelude::*, px,
+    AnyElement, App, AppContext as _, Context, DispatchPhase, Entity, KeyDownEvent, MouseButton, ObjectFit,
+    RenderImage, WeakEntity, Window, div, img, prelude::*, px,
 };
 
 use crate::app::{Rosier, Screen, now_secs};
@@ -63,7 +63,69 @@ pub(crate) fn is_lock_key(key: &gpui::Keystroke) -> bool {
     key.key.eq_ignore_ascii_case("q") && !(mods.control || mods.alt || mods.platform || mods.function)
 }
 
+/// Notes the mouse over the whole of a window before anything in it hears of it.
+pub(crate) fn watch_mouse(rosier: WeakEntity<Rosier>) -> impl IntoElement {
+    fn watch<E: gpui::MouseEvent>(rosier: &WeakEntity<Rosier>, window: &mut Window) {
+        let rosier = rosier.clone();
+        window.on_mouse_event(move |_: &E, phase, _, app| {
+            if phase == DispatchPhase::Capture {
+                note_use(&rosier, app);
+            }
+        });
+    }
+    gpui::canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            watch::<gpui::MouseMoveEvent>(&rosier, window);
+            watch::<gpui::MouseDownEvent>(&rosier, window);
+            watch::<gpui::ScrollEvent>(&rosier, window);
+            watch::<gpui::PinchEvent>(&rosier, window);
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
+/// A key or the mouse was used. One that comes too late, as the first after the
+/// PC slept, locks the window and does nothing else.
+fn note_use(rosier: &WeakEntity<Rosier>, app: &mut App) {
+    if rosier.update(app, |this, cx| this.used(cx)).unwrap_or(false) {
+        app.stop_propagation();
+    }
+}
+
 impl Rosier {
+    /// Notes the keys of every window, also those a text box takes.
+    pub(crate) fn watch_keys(cx: &mut Context<Self>) {
+        let rosier = cx.weak_entity();
+        cx.intercept_keystrokes(move |_, _, app| note_use(&rosier, app)).detach();
+    }
+
+    /// Counts the time until rosier locks by itself from now. Returns whether
+    /// that was over already, and locked it.
+    pub(crate) fn used(&mut self, cx: &mut Context<Self>) -> bool {
+        let locked = self.lock_when_left(cx);
+        self.used_at = SystemTime::now();
+        locked
+    }
+
+    /// Locks once nobody has used rosier for as long as the settings say.
+    /// Returns whether it did.
+    pub(crate) fn lock_when_left(&mut self, cx: &mut Context<Self>) -> bool {
+        let after = Duration::from_secs(60 * u64::from(self.settings.lock_after));
+        // An error is a clock that was put back.
+        let left = self.used_at.elapsed();
+        if after.is_zero() || self.locked.is_some() || left.is_err() {
+            self.used_at = SystemTime::now();
+            return false;
+        }
+        if left.is_ok_and(|left| left < after) {
+            return false;
+        }
+        self.lock(cx);
+        self.locked.is_some()
+    }
+
     /// Locks the window (Q), from the library, the player or picture in
     /// picture. What is open stays as it is behind the picture.
     pub(crate) fn lock(&mut self, cx: &mut Context<Self>) {

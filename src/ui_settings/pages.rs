@@ -14,7 +14,7 @@ use crate::ui_controls::SliderStyle;
 use crate::ui_menus::menu_row;
 
 /// A quiet button in a row.
-pub(super) fn small_button(id: &'static str, label: &'static str) -> Stateful<Div> {
+pub(super) fn small_button(id: &'static str, label: impl Into<gpui::SharedString>) -> Stateful<Div> {
     button(id)
         .h(px(30.0))
         .text_size(px(13.0))
@@ -22,7 +22,7 @@ pub(super) fn small_button(id: &'static str, label: &'static str) -> Stateful<Di
         .bg(theme::raised())
         .border_1()
         .border_color(theme::line())
-        .child(label)
+        .child(label.into())
 }
 
 /// The drawing of a choice of `cards`, `on` when it is the one set.
@@ -318,64 +318,74 @@ impl Rosier {
         row("settings-row-sharp-photos", t("fit.sharp"), None, control)
     }
 
-    /// The language in use, and the list of them under it while it is open.
+    /// The language in use, with the list of them.
     fn language_choice(&self, cx: &mut Context<Self>) -> Div {
         let current = i18n::current();
         let name = if self.lang_system { t("lang.system") } else { i18n::LANGS[current].1 };
-        let open = self.settings_window.as_ref().is_some_and(|w| w.languages);
-        let close = |this: &mut Self, cx: &mut Context<Self>| {
-            if let Some(window) = &mut this.settings_window {
-                window.languages = false;
-            }
-            cx.notify();
-        };
+        self.choice_list("settings-language", name, cx, |cx| {
+            // First: follow the system.
+            let system = menu_row("lang-system".into(), t("lang.system").into(), self.lang_system).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.follow_system_language(cx);
+                    this.close_list(cx);
+                }),
+            );
+            let line = div().my_1().h(px(1.0)).bg(theme::line());
+            let languages = i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
+                let on = i == current && !self.lang_system;
+                menu_row(format!("lang-{i}").into(), (*name).into(), on).on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_language(i, cx);
+                    this.close_list(cx);
+                }))
+            });
+            div().child(system).child(line).children(languages)
+        })
+    }
+
+    pub(super) fn close_list(&mut self, cx: &mut Context<Self>) {
+        if let Some(window) = &mut self.settings_window {
+            window.list = None;
+        }
+        cx.notify();
+    }
+
+    /// A button with what is chosen now, and the list to choose from under it
+    /// while that is open.
+    pub(super) fn choice_list(
+        &self,
+        id: &'static str,
+        now: impl Into<gpui::SharedString>,
+        cx: &mut Context<Self>,
+        rows: impl FnOnce(&mut Context<Self>) -> Div,
+    ) -> Div {
+        let open = self.settings_window.as_ref().is_some_and(|w| w.list == Some(id));
         let list = open.then(|| {
-            crate::ui::menu_surface()
-                .id("lang-menu")
-                .drawn_as(|| "lang-menu".into())
+            let list = crate::ui::menu_surface()
+                .id("settings-list")
+                .drawn_as(|| "settings-list".into())
                 .occlude()
                 .w(px(208.0))
                 .p_1()
-                .flex()
-                .flex_col()
-                .on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
+                .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
                     // Its button too: that press only closes it.
                     this.keep_from_tiles(ev, cx);
-                    close(this, cx);
+                    this.close_list(cx);
                 }))
-                // First: follow the system.
-                .child(menu_row("lang-system".into(), t("lang.system").into(), self.lang_system).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.follow_system_language(cx);
-                        close(this, cx);
-                    },
-                )))
-                .child(div().my_1().h(px(1.0)).bg(theme::line()))
-                .children(i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
-                    let on = i == current && !self.lang_system;
-                    menu_row(format!("lang-{i}").into(), (*name).into(), on).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.set_language(i, cx);
-                            close(this, cx);
-                        },
-                    ))
-                }))
-        });
-        let list = list.map(|list| {
+                .child(rows(cx).flex().flex_col());
             gpui::anchored().anchor(gpui::Anchor::TopRight).snap_to_window_with_margin(px(8.0)).child(list)
         });
         div()
             .relative()
             .flex_none()
             .child(
-                small_button("settings-language", name)
+                small_button(id, now)
                     .child(
                         icon(Icon::Chevron, 14.0, theme::text_dim())
                             .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.25))),
                     )
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(window) = &mut this.settings_window {
-                            window.languages = true;
+                            window.list = Some(id);
                         }
                         cx.notify();
                     })),

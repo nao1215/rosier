@@ -56,7 +56,7 @@ pub struct PaneState {
 }
 
 /// The lines of the session file that the settings window sets.
-const SETTINGS_KEYS: [&str; 25] = [
+const SETTINGS_KEYS: [&str; 26] = [
     "scheme",
     "fade",
     "crop-margins",
@@ -75,6 +75,7 @@ const SETTINGS_KEYS: [&str; 25] = [
     "hide-folder-names",
     "background",
     "own-background",
+    "lock-after",
     "magnifier",
     "filmstrip",
     "filmstrip-size",
@@ -222,6 +223,9 @@ impl Session {
         if s.own_background {
             put("own-background", "1");
         }
+        if s.lock_after != 0 {
+            put("lock-after", &s.lock_after.to_string());
+        }
         if s.magnifier != usual.magnifier {
             put("magnifier", &s.magnifier.to_string());
         }
@@ -356,6 +360,7 @@ impl Session {
                     }
                 }
                 ("own-background", v) => s.settings.own_background = v == "1",
+                ("lock-after", v) => s.settings.lock_after = v.parse().unwrap_or(0),
                 ("sharp-photos", v) => s.settings.sharp_photos = v == "1",
                 ("sharp-books", v) => s.settings.sharp_books = v == "1",
                 ("filmstrip", v) => s.settings.filmstrip = v != "0",
@@ -569,6 +574,7 @@ mod tests {
                 hide_file_names: true,
                 hide_folder_names: true,
                 own_background: true,
+                lock_after: 10,
                 magnifier: 90,
                 filmstrip: false,
                 filmstrip_size: 20,
@@ -608,7 +614,7 @@ mod tests {
     fn settings_missing_or_broken_are_the_usual() {
         assert_eq!(Session::parse("fade 0\nsplit 2\n", base()).settings, Settings::default());
         let text = "start\nstart somewhere\nwheel 3\nvideo-tiles maybe\nbook-tiles 7\nsearch-prompts yes\n\
-                    blur-thumbs on\nblur-strength 101\nbackground gold\nown-background yes\nmagnifier big\nfilmstrip-size -1\n\
+                    blur-thumbs on\nblur-strength 101\nbackground gold\nown-background yes\nmagnifier big\nlock-after soon\nfilmstrip-size -1\n\
                     book-direction up\nbook-view four\n";
         assert_eq!(Session::parse(text, base()).settings, Settings::default());
         assert!(!base().to_text().contains("start"), "the usual is not written");
@@ -634,6 +640,7 @@ mod tests {
             hide_file_names: true,
             hide_folder_names: true,
             own_background: true,
+            lock_after: 10,
             magnifier: 90,
             filmstrip: false,
             filmstrip_size: 20,

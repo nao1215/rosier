@@ -55,6 +55,7 @@ impl Kept {
                 (s.blur_thumbs, s.blur_strength) = (usual.blur_thumbs, usual.blur_strength);
                 (s.hide_file_names, s.hide_folder_names) = (usual.hide_file_names, usual.hide_folder_names);
                 (s.background, s.own_background) = (usual.background, usual.own_background);
+                s.lock_after = usual.lock_after;
             }
             Page::Search | Page::Support | Page::About => return None,
         }
