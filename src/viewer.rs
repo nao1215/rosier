@@ -695,6 +695,9 @@ impl Rosier {
         if crate::optrace::no_prefetch() {
             return;
         }
+        if self.settings.save_memory {
+            return;
+        }
         let pane = &mut self.panes[ix];
         let Some(next) = pane.peek(&mut self.rng).and_then(|p| pane.items.get(p).copied()) else { return };
         let long = view_long(pane);

@@ -74,12 +74,25 @@ impl Rosier {
             |library, _| if library { self.library_drawing(light) } else { self.viewer_drawing() },
             |this, library, _| this.settings.start_in_library = library,
         );
+        let memory = self.cards(
+            ("settings-memory", self.settings.save_memory),
+            &[(false, t("settings.memory-fast")), (true, t("settings.memory-small"))],
+            false,
+            cx,
+            |small, _| self.memory_drawing(!small),
+            |this, small, cx| {
+                this.settings.save_memory = small;
+                this.apply_memory(cx);
+            },
+        );
         div()
             .child(group(vec![row("settings-row-language", t("settings.language"), None, self.language_choice(cx))]))
             .child(heading(t("settings.scheme")))
             .child(scheme)
             .child(heading(t("settings.start")))
             .child(start)
+            .child(heading(t("settings.memory")))
+            .child(memory)
     }
 
     /// One of the pictures the drawings are made of, over the whole of a box.
@@ -108,6 +121,23 @@ impl Rosier {
         let over = div().absolute().left_0().bottom(px(5.0)).w_full().flex().justify_center().child(pill);
         let window = div().relative().flex_none().w(px(w)).h(px(h)).rounded(px(4.0)).overflow_hidden();
         window.children(self.over_all(0)).child(over)
+    }
+
+    /// A picture with the next one ready behind it, or on its own.
+    fn memory_drawing(&self, ahead: bool) -> Div {
+        let (w, h) = moving::DRAWING;
+        let (pw, ph) = (w * 0.66, h * 0.72);
+        let card = |k: usize, x: f32, y: f32| {
+            let place = div().absolute().left(px(x)).top(px(y)).w(px(pw)).h(px(ph)).rounded(px(4.0));
+            place.overflow_hidden().children(self.over_all(k))
+        };
+        let (far, low) = (w - pw, h - ph);
+        let frame = div().relative().flex_none().w(px(w)).h(px(h));
+        if ahead {
+            let next = card(1, far, 0.0).opacity(0.75);
+            return frame.child(next).child(card(0, 0.0, low));
+        }
+        frame.child(card(0, far / 2.0, low / 2.0))
     }
 
     /// The window in a scheme, or half in each for the system's.

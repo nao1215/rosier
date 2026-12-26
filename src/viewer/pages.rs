@@ -656,6 +656,9 @@ impl Rosier {
         if crate::optrace::no_prefetch() {
             return;
         }
+        if self.settings.save_memory {
+            return;
+        }
         if self.panes[ix].went_back {
             self.prefetch_view(ix, -1, cx);
         }

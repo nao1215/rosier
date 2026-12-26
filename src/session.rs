@@ -55,12 +55,13 @@ pub struct PaneState {
 }
 
 /// The lines of the session file that the settings window sets.
-const SETTINGS_KEYS: [&str; 22] = [
+const SETTINGS_KEYS: [&str; 23] = [
     "scheme",
     "fade",
     "crop-margins",
     "split-wide",
     "start",
+    "save-memory",
     "wheel",
     "video-tiles",
     "book-tiles",
@@ -178,6 +179,9 @@ impl Session {
         let (s, usual) = (&self.settings, Settings::default());
         if s.start_in_library {
             put("start", "library");
+        }
+        if s.save_memory {
+            put("save-memory", "1");
         }
         if s.wheel_zooms {
             put("wheel", "zoom");
@@ -317,6 +321,7 @@ impl Session {
                 ("crop-margins", v) => s.crop_margins = v == "1",
                 ("split-wide", v) => s.split_wide = v == "1",
                 ("start", v) => s.settings.start_in_library = v == "library",
+                ("save-memory", v) => s.settings.save_memory = v == "1",
                 ("wheel", v) => s.settings.wheel_zooms = v == "zoom",
                 ("video-tiles", v) => {
                     s.settings.video_tiles = TileMotion::from_key(v).unwrap_or(s.settings.video_tiles);
@@ -531,6 +536,7 @@ mod tests {
             split_wide: true,
             settings: Settings {
                 start_in_library: true,
+                save_memory: true,
                 wheel_zooms: true,
                 video_tiles: TileMotion::Never,
                 book_tiles: TileMotion::All,
@@ -593,6 +599,7 @@ mod tests {
         let before = "scope all\nscheme dark\nfade 1\nplayer 0\npane-folder /seen\ninterval 7\n";
         let settings = Settings {
             start_in_library: true,
+            save_memory: true,
             wheel_zooms: true,
             video_tiles: TileMotion::Never,
             book_tiles: TileMotion::All,

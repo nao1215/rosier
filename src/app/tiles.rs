@@ -314,6 +314,26 @@ impl Rosier {
         self.pool.set_wanted(jobs);
     }
 
+    /// Has everything that holds memory to be fast hold less of it, or as much
+    /// as it likes, by the setting.
+    ///
+    /// Pictures and pages are then decoded when they are gone to and not
+    /// before, fewer thumbnails are kept and made at once, and the helper that
+    /// decodes videos and HEIC ends when it has nothing to do.
+    pub(crate) fn tell_memory(&mut self) {
+        let small = self.settings.save_memory;
+        (self.thumbs.small, self.strip_thumbs.small) = (small, small);
+        self.pool.set_few(small);
+        crate::mpv::keep_none(small);
+    }
+
+    /// Does so once the setting was changed.
+    pub(crate) fn apply_memory(&mut self, cx: &mut Context<Self>) {
+        self.tell_memory();
+        self.take_thumbs(None, cx);
+        cx.notify();
+    }
+
     /// Takes every thumbnail made by now, `first` before them. Returns whether
     /// one of them is used.
     ///
@@ -332,6 +352,9 @@ impl Rosier {
         }
         gone.extend(self.thumbs.evict());
         gone.extend(self.strip_thumbs.evict());
+        if self.settings.save_memory {
+            gone.extend(self.panes.iter_mut().flat_map(crate::pane::Pane::clear_ready));
+        }
         drop_images(gone, cx);
         any
     }

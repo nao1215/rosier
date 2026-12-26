@@ -200,6 +200,32 @@ fn rosier_can_start_in_the_library(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].source.is_some()), "Esc still goes back to it");
 }
 
+/// With memory before speed no picture is decoded ahead and none that was left
+/// is kept. Turned back, the next one is decoded ahead again.
+#[gpui::test]
+fn memory_can_come_before_speed(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_2.jpg");
+    assert!(h.wait_for(|r| (!r.panes[0].ready.is_empty()).then_some(())).is_some(), "the next one is ready");
+    let ahead = h.read(|r| r.test_prefetch_completed);
+    h.keys("ctrl-,");
+    click(&mut h, "settings-memory-1");
+    assert!(h.read(|r| r.settings.save_memory && r.panes[0].ready.is_empty()));
+    h.keys("escape right");
+    assert!(h.wait_for(|r| (r.panes[0].shown == r.panes[0].current()).then_some(())).is_some());
+    h.keys("right");
+    assert!(h.wait_for(|r| (r.panes[0].shown == r.panes[0].current()).then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.test_prefetch_completed, r.panes[0].ready.len())), (ahead, 0));
+    session_text(&mut h);
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (r.loaded && r.restore.is_none()).then_some(())).is_some());
+    assert!(h.read(|r| r.settings.save_memory && r.thumbs.small), "kept for the next start");
+    h.keys("ctrl-,");
+    click(&mut h, "settings-memory-0");
+    h.keys("escape left");
+    assert!(h.wait_for(|r| (!r.panes[0].ready.is_empty()).then_some(())).is_some(), "ready again");
+}
+
 /// The wheel zooms and Ctrl + wheel steps once that is set. Over the filmstrip
 /// it steps still.
 #[gpui::test]
@@ -585,7 +611,7 @@ fn the_settings_fit_a_small_window_in_every_language(cx: &mut TestAppContext) {
     for (lang, (code, ..)) in crate::i18n::LANGS.iter().enumerate() {
         crate::i18n::set(lang);
         for (at, names) in [
-            (Page::General, &["settings-language", "settings-scheme-2", "settings-start-1"][..]),
+            (Page::General, &["settings-language", "settings-scheme-2", "settings-start-1", "settings-memory-1"][..]),
             (Page::Viewer, &["settings-ctrl-wheel-1", "settings-filmstrip", "settings-magnifier"]),
             (Page::Books, &["settings-direction-1", "settings-first-view-2", "settings-crop", "settings-split"]),
             (

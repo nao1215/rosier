@@ -67,6 +67,8 @@ pub fn clamp_interval(secs: u64) -> Duration {
 pub struct Settings {
     /// rosier starts in the library, also when it was closed in the player.
     pub start_in_library: bool,
+    /// Memory comes before speed (see `Rosier::apply_memory`).
+    pub save_memory: bool,
     /// The wheel over a picture zooms, and with Ctrl it steps. Otherwise the
     /// other way round.
     pub wheel_zooms: bool,
@@ -107,6 +109,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             start_in_library: false,
+            save_memory: false,
             wheel_zooms: false,
             video_tiles: TileMotion::Pointed,
             book_tiles: TileMotion::Pointed,
