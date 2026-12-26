@@ -25,7 +25,7 @@ title: What rosier does
 - GIF, WebP and PNG animations play. They pause, seek, change speed and step frame by frame like a video.
 - Embedded color profiles (Display P3, Adobe RGB) are shown as meant. OpenEXR, Radiance HDR and HDR pictures (PQ, HLG) are tone-mapped.
 - AVIF and HEIC are read through libmpv, as videos are.
-- The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI). A NovelAI prompt is also found in the pixels of a PNG that lost its text. Click the file name, the path, a prompt or the generation settings to copy it.
+- The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI, SwarmUI, Fooocus, InvokeAI). A NovelAI prompt is also found in the pixels of a PNG that lost its text. Click the file name, the path, a prompt or the generation settings to copy it.
 - Krita, OpenRaster and CLIP STUDIO PAINT files show the finished picture saved in them, not their layers. A .clip file of a large canvas holds a smaller copy, so it looks soft when you zoom in.
 - O marks clipped highlights and shadows.
 - Sharpen when enlarged, in the fit menu and the settings, makes a photo smaller than the screen less blurry. Zoomed in by hand to twice its size or more, a picture still shows its own pixels.
