@@ -20,8 +20,9 @@ const FROM: f32 = 1.05;
 /// The most pixels all of them have at a time, 256 MB of them. Those on screen
 /// come before those ahead.
 const MOST: u64 = 64_000_000;
-/// The most pixels the network doubles. More are enlarged without it.
-const MOST_LINES: u64 = 4_000_000;
+/// The most pixels the network doubles. More are enlarged without it. A build
+/// that counts what runs for the coverage takes minutes for a page.
+const MOST_LINES: u64 = if cfg!(coverage) { 20_000 } else { 4_000_000 };
 
 /// The sharp picture made for another one.
 pub(crate) struct Crisp {

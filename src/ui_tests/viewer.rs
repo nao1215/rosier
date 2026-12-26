@@ -1271,3 +1271,49 @@ fn the_keys_of_an_animation_are_in_the_help(cx: &mut TestAppContext) {
     open_gif(&mut h, 4, 8);
     assert_eq!(titles(&mut h), vec![Some("help.player"), Some("help.animation")]);
 }
+
+/// S starts the slideshow also on an animation paused at one of its frames.
+#[gpui::test]
+fn a_slideshow_goes_on_from_a_paused_animation(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_gif(&mut h, 4, 6_000);
+    h.keys(".");
+    assert!(h.read(|r| r.panes[0].paused));
+    h.keys("s");
+    assert!(h.read(|r| r.panes[0].slideshow && !r.panes[0].paused));
+}
+
+/// Looked around in, a picture is a view of its first frame.
+#[gpui::test]
+fn an_animation_looked_around_in_does_not_play(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_gif(&mut h, 4, 8);
+    h.keys("v");
+    assert!(h.read(|r| r.panes[0].sphere.is_some() && !r.panes[0].is_animation()));
+    assert!(!h.update(|r, _| r.panes[0].play_frames()));
+}
+
+/// The "…" of an animation's bar is not left open over a bar without one.
+#[gpui::test]
+fn the_more_menu_closes_with_its_button(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_gif(&mut h, 4, 6_000);
+    let more = |r: &Rosier| crate::ui_controls::bar_has_more(&r.panes[0]);
+    // The bar of a video needs more room than that of a picture.
+    let between = (200..900).step_by(4).map(|w| w as f32).find(|&w| {
+        crate::ui_controls::bar_fits(true, false, w) != (true, true)
+            && crate::ui_controls::bar_fits(false, false, w) == (true, true)
+    });
+    let w = between.expect("a width only one of them fits");
+    h.update(|r, _| {
+        r.panes[0].rect.2 = w;
+        assert!(more(r));
+        r.pane_menu = Some((0, PaneMenu::More));
+        r.close_undrawn_menus(1200.0);
+        assert!(r.pane_menu.is_some());
+        r.panes[0].frame = None;
+        assert!(!more(r));
+        r.close_undrawn_menus(1200.0);
+        assert!(r.pane_menu.is_none());
+    });
+}

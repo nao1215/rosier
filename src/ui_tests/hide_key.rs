@@ -295,6 +295,52 @@ fn another_panes_spread_goes_without_the_hidden_picture(cx: &mut TestAppContext)
     assert_ne!(h.read(|r| r.panes[1].generation), before, "read again");
 }
 
+/// The other pane is back on the two pages it showed, also when they were
+/// paired another way in between.
+#[gpui::test]
+fn undo_brings_another_panes_spread_back(cx: &mut TestAppContext) {
+    let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"], &[]);
+    let of = h.read(|r| r.shown.clone());
+    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(0, of[0], cx);
+        r.play_in_pane(1, of[2], cx);
+        r.set_layout(1, Some(spread), cx);
+        r.set_focus(0);
+    });
+    assert!(h.wait_for(|r| r.panes[1].on_screen().then_some(())).is_some());
+    let before = h.read(|r| (r.panes[1].items.clone(), r.panes[1].current()));
+    assert_eq!(before.1, Some(of[2]));
+    assert!(h.wait_for(|r| r.mark_target(0).filter(|&i| i == of[0])).is_some());
+    h.keys("delete");
+    assert!(h.wait_for(|r| r.panes[1].on_screen().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.panes[1].current()), Some(of[1]), "b and c");
+    h.keys("secondary-z");
+    assert_eq!(h.read(|r| (r.panes[1].items.clone(), r.panes[1].current())), before);
+}
+
+/// No favorite any more, it is not put back among them.
+#[gpui::test]
+fn undo_keeps_the_favorites_to_favorites(cx: &mut TestAppContext) {
+    let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg"], &[]);
+    let of = h.read(|r| r.shown.clone());
+    h.update(|r, cx| {
+        r.toggle_favorite(of[0], cx);
+        r.toggle_favorite(of[1], cx);
+        r.set_scope(Scope::Favorites, cx);
+        r.open(of[0], cx);
+    });
+    assert!(h.wait_for(|r| r.mark_target(0)).is_some());
+    h.keys("delete");
+    h.update(|r, _| {
+        r.lib.toggle_favorite(of[0]);
+    });
+    h.keys("secondary-z");
+    assert!(hidden(&mut h).is_empty());
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), [of[1]]);
+}
+
 /// The topmost picture of a column that is still being read has not been seen.
 #[gpui::test]
 fn delete_waits_for_the_picture_in_a_column(cx: &mut TestAppContext) {

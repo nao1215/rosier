@@ -564,8 +564,11 @@ impl Rosier {
             };
             let pages: Vec<_> = p.strip.extract_if(.., |s| rewritten(&s.path)).collect();
             p.strip_failed.retain(|path| !rewritten(path));
-            let again = !pages.is_empty();
             for page in pages {
+                // Of another shape now, it is seen from its top.
+                if p.current().is_some_and(|i| self.lib.entries[i].path == page.path) {
+                    p.scroll = 0.0;
+                }
                 p.aspects.remove(&page.path);
                 drop_images(vec![page.image], cx);
             }
@@ -599,7 +602,8 @@ impl Rosier {
             } else if p.shown.is_some() {
                 self.prefetch(ix, cx);
             }
-            if again {
+            // Those that could not be read are tried again too.
+            if self.strip_at(ix).is_some() {
                 self.fill_strip(ix, cx);
             }
         }

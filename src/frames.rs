@@ -38,21 +38,20 @@ impl Frames {
     /// Moves on to the frame due at `now`, of `count` that show for `delay`
     /// each, `speed` times as fast.
     ///
-    /// After a long time without a call (the window was hidden) it goes round
-    /// once at most, and counts from `now`.
+    /// Whole rounds missed are left out, be it after a long time away or when
+    /// one takes less than a frame of the screen.
     pub fn play(&mut self, now: Instant, count: usize, speed: f64, delay: impl Fn(usize) -> Duration) {
         self.at = self.at(count);
-        let mut since = self.since.unwrap_or(now);
+        let shown = |k| delay(k).div_f64(speed.max(0.01));
+        let round = (0..count).map(shown).sum::<Duration>().as_secs_f64();
+        let late = now.saturating_duration_since(self.since.unwrap_or(now)).as_secs_f64();
+        let mut late = Duration::from_secs_f64(if round > 0.0 { late % round } else { 0.0 });
         for _ in 0..count {
-            let shown = delay(self.at).div_f64(speed.max(0.01));
-            if now.saturating_duration_since(since) < shown {
-                self.since = Some(since);
-                return;
-            }
-            since += shown;
+            let Some(rest) = late.checked_sub(shown(self.at)) else { break };
+            late = rest;
             self.at = (self.at + 1) % count;
         }
-        self.since = Some(now);
+        self.since = now.checked_sub(late);
     }
 
     /// Stands still. Playing on, the frame shows for all of its time again.
@@ -108,14 +107,24 @@ mod tests {
     }
 
     #[test]
-    fn an_hour_away_is_not_caught_up() {
+    fn an_hour_away_leaves_it_in_step() {
         let (start, mut f) = (Instant::now(), Frames::default());
         f.play(start, 3, 1.0, delay);
-        let back = start + Duration::from_secs(3600);
-        f.play(back, 3, 1.0, delay);
-        let at = f.at(3);
-        f.play(back + 5 * MS, 3, 1.0, delay);
-        assert_eq!(f.at(3), at, "it counts from the return");
+        f.play(start + Duration::from_secs(3600) + 15 * MS, 3, 1.0, delay);
+        assert_eq!(f.at(3), 1);
+    }
+
+    /// Four times as fast a round of two takes 10 ms, and the screen is drawn
+    /// every 16. It came back to the same frame each time.
+    #[test]
+    fn a_round_shorter_than_a_frame_of_the_screen_still_moves() {
+        let (start, mut f) = (Instant::now(), Frames::default());
+        let mut seen = [0; 2];
+        for k in 0..60 {
+            f.play(start + k * 16 * MS, 2, 4.0, |_| 20 * MS);
+            seen[f.at(2)] += 1;
+        }
+        assert!(seen.iter().all(|&n| n > 10), "{seen:?}");
     }
 
     #[test]

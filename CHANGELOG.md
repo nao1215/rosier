@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Animated GIF, WebP and PNG pictures have the bar of a video (#256). Space pauses them, `,` and `.` step one frame, and dragging the seek bar goes to any frame. You can play them slower or faster too. Space no longer starts a slideshow on them, but S still does.
 - The info panel and the prompt search find a NovelAI prompt in the pixels of a PNG after its text was removed (#381).
 
+### Fixed
+
+- In vertical scroll, a picture that another program saves again shows the new version. It used to stay the old one until you scrolled away and back.
+- A picture saved again while rosier was decoding it ahead no longer shows its old version when you step to it.
+
 ## [0.21.0] - 2026-12-26
 
 ### Added

@@ -84,18 +84,13 @@ pub fn drawn_bounds(name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
     DRAWN.with_borrow(|d| d.get(name).copied())
 }
 
-/// A picture or video frame `w`x`h`, absolutely placed by the caller.
+/// A picture or video frame `w` by `h`, absolutely placed by the caller.
 ///
-/// An animation gets an element id named after the image, which is what makes
-/// gpui play its frames. A new image starts again from its first frame.
-pub fn media(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32) -> Div {
-    media_fit(frame, w, h, false, None)
-}
-
-/// `media`, with `fill` drawing the picture over the whole box whatever its
-/// shape (the Stretch fit). Otherwise it keeps its proportions in it. Of an
-/// animation it draws the frame `at`, or plays it when that is None.
-pub fn media_fit(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32, fill: bool, at: Option<usize>) -> Div {
+/// With `fill` it is drawn over the whole box whatever its shape (the Stretch
+/// fit). Otherwise it keeps its proportions in it. Of an animation it draws the
+/// frame `at`. When that is None gpui plays it, by an element id named after the
+/// image, and a new image starts from its first frame.
+pub fn media(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32, fill: bool, at: Option<usize>) -> Div {
     // A pixel over every side, cut off by the box: the GPU samples a scaled
     // sprite's outermost texels together with its neighbour in the texture
     // atlas, which drew a line of another picture's colour along the edge

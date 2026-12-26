@@ -116,7 +116,8 @@ impl Render for PipView {
                             let sz = f.size(0);
                             let (x, y, dw, dh) =
                                 pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, pw, ph);
-                            crate::ui::media(f, dw, dh).left(px(x)).top(px(y)).into_any_element()
+                            let at = Some(p.frames.at(f.frame_count()));
+                            crate::ui::media(f, dw, dh, false, at).left(px(x)).top(px(y)).into_any_element()
                         })
                         .collect(),
                     None => Vec::new(),
