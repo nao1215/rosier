@@ -109,4 +109,19 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_to_page(0, 3, cx));
     h.keys("shift-b");
     assert_eq!(views(&mut h), as_it_says);
+    // Set alone in a version that did not read what the comic says, it stays so.
+    let path = h.read(|r| r.lib.path(r.panes[0].current().unwrap()).unwrap().to_path_buf());
+    h.update(|r, _| {
+        let e = r.lib.entries[r.panes[0].current().unwrap()].clone();
+        let (size, mtime, mtime_ns) = (e.size, e.mtime, e.mtime_ns);
+        let set = crate::library::BookShift { size, mtime, mtime_ns, pages: [3].into(), ..Default::default() };
+        r.lib.shifts.insert(path, set);
+    });
+    assert_eq!(views(&mut h), as_it_says);
+    // Two pages from the first on takes in the cover the comic names.
+    h.update(|r, cx| {
+        let now = r.panes[0].layout.unwrap();
+        r.set_layout(0, Some(Layout { cover: false, ..now }), cx);
+    });
+    assert_eq!(views(&mut h)[0], [0, 1]);
 }
