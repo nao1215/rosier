@@ -1281,7 +1281,7 @@ impl Rosier {
         p.glide_stopped = false;
         if self.strip_at(ix).is_some() {
             if end {
-                self.strip_to_end(ix, cx);
+                self.strip_to_end(ix, self.private, cx);
             } else {
                 self.scroll_strip(ix, f32::MIN, cx);
             }

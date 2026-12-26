@@ -325,8 +325,10 @@ impl Rosier {
         let largest = crate::ui_filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
         let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
         let side = self.thumbs.side();
-        // A whole picture may be up to three times as tall as it is wide.
-        let short = thumb::px(side) as f32 / if side & thumb::WHOLE == 0 { 1.0 } else { 3.0 };
+        // A phone's whole picture is about twice as tall as it is wide. Counting
+        // with the few that are taller still, every photo opened from rows of
+        // whole pictures would be read again for the filmstrip at its usual size.
+        let short = thumb::px(side) as f32 / if side & thumb::WHOLE == 0 { 1.0 } else { 2.0 };
         let small = need > short;
         self.viewer_side = if small { thumb::side_for(need) } else { side };
         self.viewer_apart = self.screen == super::Screen::Split && (small || self.settings.blur_thumbs);

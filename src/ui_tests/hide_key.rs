@@ -453,3 +453,26 @@ fn a_pane_set_aside_follows_what_is_hidden(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// A pane set aside does not come back on a photo hidden meanwhile.
+#[gpui::test]
+fn a_pane_set_aside_on_the_hidden_file_goes_on(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let a = h.read(|r| r.shown[5]);
+    h.keys("2");
+    h.update(|r, cx| {
+        for ix in [1, 0] {
+            r.play_in_pane(ix, a, cx);
+            r.panes[ix].listed = true;
+        }
+        r.set_focus(0);
+    });
+    assert!(h.wait_for(|r| r.mark_target(0).and(r.mark_target(1))).is_some());
+    let list = h.read(|r| r.panes[0].items.clone());
+    h.keys("1 delete");
+    assert_eq!(hidden(&mut h), [a]);
+    h.keys("2");
+    let next = list[list.iter().position(|&i| i == a).unwrap() + 1];
+    assert_eq!(h.read(|r| r.panes[1].current()), Some(next));
+    assert!(h.read(|r| r.panes.iter().all(|p| !p.items.contains(&a))));
+}

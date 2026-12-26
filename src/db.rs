@@ -393,6 +393,13 @@ pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()
     // Keep item ids: favorites, ratings and playback history refer to them.
     for child in existing.iter().filter(|s| s.path.starts_with(&path)) {
         tx.execute("UPDATE item SET source_id = ?1 WHERE source_id = ?2", params![parent, child.id])?;
+        // A drive that is out now, with its files kept for when it is back, is
+        // known by where it was mounted. The child itself may be such a place.
+        tx.execute("UPDATE drive SET source_id = ?1 WHERE source_id = ?2", params![parent, child.id])?;
+        tx.execute(
+            "INSERT OR IGNORE INTO drive (source_id, path) SELECT ?1, path FROM source WHERE id = ?2 AND mounted != 0",
+            params![parent, child.id],
+        )?;
         tx.execute("DELETE FROM source WHERE id = ?1", [child.id])?;
     }
     tx.commit()?;
