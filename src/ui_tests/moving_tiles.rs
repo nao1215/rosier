@@ -166,8 +166,8 @@ fn tiles_stop_and_let_go_when_they_are_not_seen(cx: &mut TestAppContext) {
     }
 }
 
-/// A tile still in sight keeps its picture while the grid scrolls, and nothing
-/// new starts until it rests.
+/// A tile still in sight goes on while the grid scrolls, and nothing new starts
+/// until it rests.
 #[gpui::test]
 fn no_tile_starts_while_the_grid_scrolls(cx: &mut TestAppContext) {
     let mut h = books_that_move(cx, "tiles-scroll", 2);
@@ -181,14 +181,15 @@ fn no_tile_starts_while_the_grid_scrolls(cx: &mut TestAppContext) {
     ticks_until(&mut h, "they flip", two_show_pages);
     let page = |r: &Rosier| r.moving_tiles.plays.iter().map(|p| p.frame.as_ref().map(|f| f.id)).collect::<Vec<_>>();
     h.update(|r, _| r.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(20.0) }));
-    let held = h.read(page);
+    let (first, flipping) = (h.read(page), h.read(moving));
+    let mut flipped = false;
     for k in 0..12u8 {
         h.update(|r, _| r.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(f32::from(k % 2) + 20.0) }));
         ticks(&mut h, 1);
-        assert_eq!(h.read(page), held, "step {k}: the page stays");
+        assert_eq!(h.read(moving), flipping, "step {k}: no other starts");
+        flipped |= h.read(page) != first;
     }
-    ticks(&mut h, 12);
-    assert_ne!(h.read(page), held, "they flip on");
+    assert!(flipped, "they stand still");
 }
 
 #[gpui::test]

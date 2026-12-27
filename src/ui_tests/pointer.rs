@@ -420,6 +420,10 @@ fn the_heart_and_the_eye_of_a_tile_leave_it_shut(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h.read(|r| r.shown[2]);
     let button = |h: &mut Harness, name: String| {
+        // They show while the pointer is on the tile.
+        let tile = drawn_bounds(&format!("tile-{i}")).unwrap().center();
+        h.cx.simulate_mouse_move(tile, None, Modifiers::none());
+        h.settle();
         let at = floating().into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("{name}")).1.center();
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
         h.cx.simulate_click(at, Modifiers::none());
@@ -433,4 +437,28 @@ fn the_heart_and_the_eye_of_a_tile_leave_it_shut(cx: &mut TestAppContext) {
         button(&mut h, format!("tile-hide-{i}"));
         assert_eq!(h.read(|r| (r.lib.is_hidden(i), r.screen)), (on, Screen::Browse));
     }
+}
+
+/// The name and the buttons of a tile are made for the one under the pointer
+/// alone, and stay on a favorite.
+#[gpui::test]
+fn only_the_tile_under_the_pointer_has_its_buttons(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (a, b) = h.read(|r| (r.shown[1], r.shown[2]));
+    let hearts = || floating().into_iter().map(|(n, _)| n).filter(|n| n.starts_with("tile-fav-")).collect::<Vec<_>>();
+    let on = |h: &mut Harness, i: usize| {
+        h.cx.simulate_mouse_move(drawn_bounds(&format!("tile-{i}")).unwrap().center(), None, Modifiers::none());
+        h.settle();
+    };
+    on(&mut h, a);
+    assert_eq!(hearts(), [format!("tile-fav-{a}")]);
+    h.update(|r, cx| r.toggle_favorite(a, cx));
+    on(&mut h, b);
+    let mut both = hearts();
+    both.sort();
+    assert_eq!(both, [format!("tile-fav-{a}"), format!("tile-fav-{b}")]);
+    // Off the grid only the favorite keeps its heart.
+    h.cx.simulate_mouse_move(point(px(4.0), px(4.0)), None, Modifiers::none());
+    h.settle();
+    assert_eq!(hearts(), [format!("tile-fav-{a}")]);
 }
