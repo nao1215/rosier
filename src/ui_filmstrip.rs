@@ -190,6 +190,62 @@ struct Slot {
     pointed: bool,
 }
 
+/// `strip`, pane `ix`'s filmstrip, with the pointer's moves, wheel and clicks its own,
+/// not those of the pane under it (in a split view that pane would become the chosen
+/// one). The strip is `w` wide at `left` in an area that starts at window x `origin_x`,
+/// and drawn `zoom` times as large.
+fn hears_pointer(
+    strip: gpui::Stateful<gpui::Div>,
+    ix: usize,
+    origin_x: f32,
+    (left, w): (f32, f32),
+    zoom: f32,
+    cx: &mut Context<Rosier>,
+) -> gpui::Stateful<gpui::Div> {
+    strip
+        .occlude()
+        // The wheel steps here as on the picture.
+        .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
+            this.wheel_over_pane(ix, true, ev, cx);
+        }))
+        .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+            // In the area's own x (it starts at origin_x).
+            let x = f32::from(ev.position.x) - origin_x;
+            this.strip_x = Some(x);
+            this.pointer_moved(Some(ix), cx);
+            // At the very ends of the strip: slide that way.
+            // Only the outer edge, so moving over the end
+            // thumbnails to compare them does not slide.
+            let at = x / zoom;
+            let edge = if at < left + STRIP_EDGE {
+                -1
+            } else if at > left + w - STRIP_EDGE {
+                1
+            } else {
+                0
+            };
+            this.rest_on_strip_edge(edge);
+            cx.notify();
+        }))
+        .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+        .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+            // The strip can come up under a resting pointer,
+            // which then leaves the pane with no move over the
+            // strip to say where it is (gpui 0.3).
+            if *hovered {
+                this.strip_x = Some(f32::from(window.mouse_position().x) - origin_x);
+                this.hover_pane = Some(ix);
+                cx.notify();
+            } else {
+                this.strip_x = None;
+                this.rest_on_strip_edge(0);
+                // Left alone, the strip centres on the picture again.
+                this.strip_shift = (0, 0, 0.0);
+                cx.notify();
+            }
+        }))
+}
+
 impl Rosier {
     /// What pane `ix`'s filmstrip shows. None when it has none, as for a video,
     /// a book still opening or a single picture.
@@ -388,51 +444,7 @@ impl Rosier {
             .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
                 this.dropped(paths.paths(), Some(ix), cx);
             }))
-            // Its clicks are for the strip, not the pane under it (in a
-            // split view that pane would become the chosen one).
-            .map(|d| {
-                d.occlude()
-                    // The wheel steps here as on the picture.
-                    .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
-                        this.wheel_over_pane(ix, true, ev, cx);
-                    }))
-                    .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                        // In the area's own x (it starts at origin_x).
-                        let x = f32::from(ev.position.x) - origin_x;
-                        this.strip_x = Some(x);
-                        this.pointer_moved(Some(ix), cx);
-                        // At the very ends of the strip: slide that way.
-                        // Only the outer edge, so moving over the end
-                        // thumbnails to compare them does not slide.
-                        let at = x / zoom;
-                        let edge = if at < glass_left + STRIP_EDGE {
-                            -1
-                        } else if at > glass_left + glass_w - STRIP_EDGE {
-                            1
-                        } else {
-                            0
-                        };
-                        this.rest_on_strip_edge(edge);
-                        cx.notify();
-                    }))
-                    .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
-                    .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
-                        // The strip can come up under a resting pointer,
-                        // which then leaves the pane with no move over the
-                        // strip to say where it is (gpui 0.3).
-                        if *hovered {
-                            this.strip_x = Some(f32::from(window.mouse_position().x) - origin_x);
-                            this.hover_pane = Some(ix);
-                            cx.notify();
-                        } else {
-                            this.strip_x = None;
-                            this.rest_on_strip_edge(0);
-                            // Left alone, the strip centres on the picture again.
-                            this.strip_shift = (0, 0, 0.0);
-                            cx.notify();
-                        }
-                    }))
-            })
+            .map(|d| hears_pointer(d, ix, origin_x, (glass_left, glass_w), zoom, cx))
             // Glass at the resting height, made like the player bar's.
             .child(
                 crate::ui::media_glass(blur, crate::ui::GlassShape::Panel)
