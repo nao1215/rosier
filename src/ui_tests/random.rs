@@ -631,9 +631,12 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let p = &r.panes[r.focused];
                 (p.current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf), p.page)
             };
+            // Two pictures of a folder side by side are one step, and which of
+            // them the pane is on changes as their shapes become known.
             let fit = |r: &Rosier| {
                 let p = &r.panes[r.focused];
                 r.screen == Screen::Split
+                    && !(p.book.is_none() && p.layout.is_some_and(|l| l.spread))
                     && r.settings_window.is_none()
                     && p.current().is_some()
                     && p.error.is_none()
@@ -676,11 +679,17 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 if !h.read(fit) {
                     return "on to a file it does not go back from".into();
                 }
-                if h.read(at) == before {
+                let now = h.read(at);
+                if now == before {
                     break;
                 }
+                // One left half read opens there, with pages before it to go
+                // back through.
+                if now.0 != before.0 && now.1 > 0 {
+                    return "on to a book read before".into();
+                }
                 went += 1;
-                way.push(h.read(at));
+                way.push(now);
             }
             way.push((None, 0));
             for _ in 0..went {
