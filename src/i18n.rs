@@ -445,6 +445,16 @@ mod tests {
     }
 
     #[test]
+    fn the_code_uses_every_message() {
+        let en = messages(LANGS[0].2);
+        let prefixes = en.keys().filter_map(|k| k.split('-').next()).map(str::to_string).collect();
+        let used: std::collections::HashSet<String> = key_literals(&prefixes).iter().map(|(k, _)| id(k)).collect();
+        let mut unused: Vec<_> = en.keys().filter(|k| !used.contains(*k)).collect();
+        unused.sort();
+        assert!(unused.is_empty(), "nothing uses {unused:?}");
+    }
+
+    #[test]
     fn every_message_formats_without_errors() {
         for (i, (code, _, src)) in LANGS.iter().enumerate() {
             let b = &bundles()[i];

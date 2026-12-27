@@ -212,7 +212,6 @@ info-by = 作者
 info-summary = あらすじ
 info-prompt = プロンプト
 info-negative = ネガティブプロンプト
-info-copy = コピー
 info-histogram = ヒストグラム
 info-clipping = 白飛び・黒つぶれ
 info-clipped = 白飛び { $high } · 黒つぶれ { $low }

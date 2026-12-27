@@ -216,7 +216,6 @@ info-by = Авторы
 info-summary = Описание
 info-prompt = Промпт
 info-negative = Негативный промпт
-info-copy = Копировать
 info-histogram = Гистограмма
 info-clipping = Пересветы
 info-clipped = Света { $high } · Тени { $low }
