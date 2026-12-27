@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use super::Rosier;
+use crate::db::Source;
 use crate::grid;
 use crate::i18n::tf;
 use crate::media::Entry;
@@ -39,6 +40,15 @@ impl Rosier {
     /// while folder names show.
     pub(crate) fn folder_alias(&self, dir: &Path) -> Option<String> {
         self.settings.hide_folder_names.then(|| numbered(self.folder_number(dir)))
+    }
+
+    /// The name and the path of the library folder `source`. While folder names
+    /// are hidden it is the number the sidebar has for it, and no path.
+    pub(crate) fn source_words(&self, source: &Source) -> (String, Option<String>) {
+        match self.folder_alias(&source.path) {
+            Some(number) => (number, None),
+            None => (grid::source_name(source), Some(crate::media::shown(&source.path))),
+        }
     }
 
     /// What stands for the folder in row `fi` under the library folder `si`, or
