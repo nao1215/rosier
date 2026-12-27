@@ -541,6 +541,7 @@ fn stars_do_not_go_to_a_file_with_the_same_number(cx: &mut TestAppContext) {
     h.update(|r, _| r.hold_rescans = true);
     let mut conn = crate::db::open(&db).unwrap();
     crate::db::remove_source(&conn, source).unwrap();
+    crate::db::give_numbers_again(&conn);
     crate::db::add_source(&conn, &h._dir.0.join("Other")).unwrap();
     let other = crate::db::sources(&conn).unwrap().remove(0);
     crate::db::sync_source(&mut conn, &other).unwrap();

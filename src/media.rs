@@ -567,6 +567,30 @@ fn natural_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
     (i < a.len()).cmp(&(j < b.len())).then_with(|| a.cmp(b))
 }
 
+/// How large a file was at some time, and a hash of its last bytes then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tail {
+    pub size: u64,
+    hash: u64,
+}
+
+/// The tail of the first `size` bytes of the file at `path`. None when it has
+/// fewer.
+///
+/// A file that grew has the one it had before. Another file written over it
+/// does not.
+pub fn tail(path: &Path, size: u64) -> Option<Tail> {
+    use std::hash::{Hash, Hasher};
+    use std::io::{Read, Seek};
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut end = vec![0; size.min(64 << 10) as usize];
+    file.seek(std::io::SeekFrom::Start(size - end.len() as u64)).ok()?;
+    file.read_exact(&mut end).ok()?;
+    let mut hash = std::hash::DefaultHasher::new();
+    end.hash(&mut hash);
+    Some(Tail { size, hash: hash.finish() })
+}
+
 #[cfg(test)]
 mod tests {
     /// A file is the same version while its size and time are. A part of a

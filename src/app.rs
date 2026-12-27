@@ -197,6 +197,8 @@ pub(crate) enum Mark {
     Hidden(i64, bool),
     /// Where a video stopped, and how long it is.
     Watch(i64, db::Watch),
+    /// A video or book is not finished after all.
+    Unfinished(i64),
     /// Which parts of a video were watched, and for how long.
     Heat(i64, Vec<f32>),
     /// The A-B loop of a video, or none any more.
@@ -205,8 +207,9 @@ pub(crate) enum Mark {
     Turn(PathBuf, u8),
     /// Pages of a book bookmarked (true) or not any more, in one change.
     Bookmarks(PathBuf, Vec<(usize, bool)>),
-    /// The pages of a book set alone in a spread (Shift+B).
-    Shift(PathBuf, crate::library::BookShift),
+    /// The pages of a book set alone in a spread (Shift+B)
+    /// or skipped, as they were and as they are now.
+    Shift(PathBuf, crate::library::BookShift, crate::library::BookShift),
     /// The book view of a folder or book (None: one item at a time).
     Layout(PathBuf, Option<i64>),
     /// Whether the margins of a book are cropped.
@@ -263,6 +266,7 @@ impl Mark {
             | Self::Favorite(id, _)
             | Self::Hidden(id, _)
             | Self::Watch(id, _)
+            | Self::Unfinished(id)
             | Self::Heat(id, _)
             | Self::Loop(id, _) => Some(*id),
             _ => None,

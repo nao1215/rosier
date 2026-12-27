@@ -514,6 +514,8 @@ impl Rosier {
                 }
                 pane.video = Some(video);
                 pane.video_of = Some(entry.clone());
+                pane.video_tail = None;
+                let of = entry.clone();
                 pane.tracks.clear();
                 pane.chapters.clear();
                 clear_image(pane.preview.take().map(|v| v.1), cx);
@@ -527,6 +529,7 @@ impl Rosier {
                     }
                 })
                 .detach();
+                self.know_a_growing_file(ix, of, cx);
             }
             Err(_) => {
                 let path = entry.path.clone();
@@ -594,6 +597,7 @@ impl Rosier {
         pane.full = r.full;
         pane.partial = r.partial;
         pane.first_missing = r.first_missing;
+        pane.page_missing = !r.complete;
         pane.glass_src = Some(r.strip);
         pane.shown_at = Instant::now();
         pane.shown_gen = pane.generation;
@@ -1308,6 +1312,7 @@ impl Rosier {
             return;
         }
         let p = &mut self.panes[ix];
+        let from = p.pos;
         // Book view turns pages: one or two at a time, the cover alone.
         if let Some(layout) = p.layout
             && !(p.steps_at_random() && p.book.is_none())
@@ -1340,7 +1345,33 @@ impl Rosier {
             p.step(delta, &mut self.rng);
             p.page = entered_at;
         }
+        self.pass_series_behind(ix, from);
         self.load_current(ix, cx);
+    }
+
+    /// Has pane `ix`, played in order and just gone on from `from`, pass over the
+    /// books that lead back (see `pane::past_series_behind`).
+    fn pass_series_behind(&mut self, ix: usize, from: usize) {
+        let p = &self.panes[ix];
+        if !p.auto_step || !p.stop_at_end || p.shuffle || p.went_back || p.pos == from || p.went_round == Some(true) {
+            return;
+        }
+        // Went round already.
+        if p.went_round.is_none() && p.pos < from {
+            return;
+        }
+        let paths: Option<Vec<&Path>> = p.items.iter().map(|&i| self.lib.path(i)).collect();
+        let Some(paths) = paths else { return };
+        let to = crate::pane::past_series_behind(from, p.pos, &paths);
+        let p = &mut self.panes[ix];
+        match to {
+            Some(to) if to == p.pos => {}
+            Some(to) => p.go_to(to),
+            None => {
+                p.go_to(0);
+                p.went_round = Some(true);
+            }
+        }
     }
 
     /// Goes to the first or last item of pane `ix`'s folder, or the first or
@@ -1419,7 +1450,13 @@ impl Rosier {
         let was = p.shuffle;
         p.next_mode(video);
         if p.shuffle != was && p.layout.is_some() && p.book.is_none() {
-            self.reload_current(ix, cx);
+            if video && p.video.is_some() {
+                // It plays on as it is: started again it lost its tracks and
+                // its A-B loop.
+                p.arrange(p.shuffle, &mut self.rng);
+            } else {
+                self.reload_current(ix, cx);
+            }
         }
         cx.notify();
     }

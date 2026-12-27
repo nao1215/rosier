@@ -48,7 +48,8 @@ pub(super) fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at
 /// Notes in `lib` where the video in pane `p` is now, `pos` of `dur` seconds
 /// in, and gives the item and place to save.
 ///
-/// None when nothing is to be saved. That is so while it is still where it was
+/// None when nothing is to be saved. That is so while it stands where it was
+/// noted last (paused, as another rosier may have saved a later place since) or where it was
 /// taken off Continue watching (`dropped`) or left in private mode, while it reads 0 on its way to the
 /// point it resumes at (which must not wipe that point), and when the file was
 /// written over while the old one plays on (see `plays_listed`).
@@ -61,6 +62,11 @@ pub(super) fn note_place(
 ) -> Option<(i64, db::Watch)> {
     let finished = p.video_finished(pos, dur);
     let i = p.current().filter(|&i| pos > 0.5 && !p.opened_private && plays_listed(lib, p, i))?;
+    // A seek settles some milliseconds from where it was sent.
+    if p.noted_place.is_some_and(|(at, was)| (at - pos).abs() < 0.1 && was == finished) {
+        return None;
+    }
+    p.noted_place = Some((pos, finished));
     if p.quiet_at.is_some_and(|at| (at - pos).abs() < 1.0) {
         return None;
     }
@@ -165,7 +171,7 @@ impl Rosier {
                 continue;
             }
             self.panes[ix].end_seen &= read;
-            let finished = read && !self.panes[ix].end_seen && self.panes[ix].error.is_none();
+            let finished = read && !self.panes[ix].end_seen && self.last_page_shows(ix);
             let last = if read { page } else { usize::MAX };
             if self.panes[ix].noted_page.replace((page, read, finished)) == Some((page, read, finished)) {
                 continue;
@@ -176,6 +182,20 @@ impl Rosier {
             }
         }
         noted
+    }
+
+    /// Whether the last pages of the book in pane `ix`, which it is at, are on
+    /// screen, all of them. One that cannot be read is not.
+    fn last_page_shows(&self, ix: usize) -> bool {
+        let p = &self.panes[ix];
+        if p.layout.is_some_and(|l| l.vertical) {
+            let last = p.book.as_ref().and_then(|b| {
+                let page = b.own_pages().get(b.own_page(b.len().checked_sub(1)?))?;
+                Some(self.lib.path(b.entry)?.join(page))
+            });
+            return last.is_some_and(|last| p.strip.iter().any(|s| s.path == last));
+        }
+        p.on_screen() && p.error.is_none() && !p.page_missing
     }
 
     pub(crate) fn set_rating(&mut self, i: usize, stars: u8, cx: &mut Context<Self>) {
@@ -265,13 +285,14 @@ impl Rosier {
                             Mark::Favorite(id, on) => db::set_favorite(c, id, on),
                             Mark::Hidden(id, on) => db::set_hidden_item(c, id, on),
                             Mark::Watch(id, w) => db::set_position(c, id, &w),
+                            Mark::Unfinished(id) => db::set_unfinished(c, id),
                             Mark::Heat(id, bins) => db::set_heat(c, id, &bins),
                             Mark::Loop(id, ab) => db::set_loop(c, id, ab),
                             Mark::Turn(path, q) => db::set_turn(c, &path, q),
                             Mark::Bookmarks(path, changes) => {
                                 changes.into_iter().try_for_each(|(k, on)| db::set_bookmark(c, &path, k, on))
                             }
-                            Mark::Shift(path, shift) => db::set_shift(c, &path, &shift),
+                            Mark::Shift(path, was, now) => db::change_shift(c, &path, &was, &now),
                             Mark::Layout(path, bits) => db::set_layout(c, &path, bits),
                             Mark::Crop(path, crop) => db::set_crop(c, &path, crop),
                             Mark::Recent(path, at) => db::set_recent(c, &path, at),
@@ -370,7 +391,7 @@ impl Rosier {
             _ if id.is_some() => id.is_some_and(crate::library::kept),
             Mark::Turn(p, _)
             | Mark::Bookmarks(p, _)
-            | Mark::Shift(p, _)
+            | Mark::Shift(p, ..)
             | Mark::Layout(p, _)
             | Mark::Crop(p, _)
             | Mark::Recent(p, _) => held(p),
@@ -526,6 +547,7 @@ impl Rosier {
             p.end_seen = true;
         }
         self.save(Mark::Watch(id, w));
+        self.save(Mark::Unfinished(id));
         if self.scope == Scope::Unfinished {
             self.reshow();
         }

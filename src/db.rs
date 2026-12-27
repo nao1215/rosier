@@ -40,6 +40,16 @@ CREATE TABLE IF NOT EXISTS item (
     mtime_ns  INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS item_source ON item(source_id);
+-- The highest number of an item deleted. New ones go on from there, as another
+-- rosier may still have marks for the file that had it.
+CREATE TABLE IF NOT EXISTS last_gone (
+    one INTEGER PRIMARY KEY CHECK (one = 1),
+    id  INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS item_gone AFTER DELETE ON item BEGIN
+    INSERT INTO last_gone (one, id) VALUES (1, OLD.id)
+        ON CONFLICT(one) DO UPDATE SET id = MAX(id, excluded.id);
+END;
 -- Folders inside a source that the user chose to hide (files untouched).
 CREATE TABLE IF NOT EXISTS excluded (
     path BLOB PRIMARY KEY
@@ -721,19 +731,22 @@ pub struct BookShift {
 /// of the file they were set for.
 pub fn shifts(conn: &Connection) -> Result<HashMap<PathBuf, BookShift>> {
     let mut st = conn.prepare("SELECT path, size, mtime, mtime_ns, pages FROM book_shift")?;
-    let rows = st.query_map([], |r| {
-        let pages: String = r.get(4)?;
-        let shift = BookShift {
-            size: r.get::<_, i64>(1)? as u64,
-            mtime: r.get::<_, i64>(2)? as u64,
-            mtime_ns: r.get::<_, i64>(3)? as u32,
-            pages: pages.split(',').filter_map(|p| p.parse().ok()).collect(),
-            paired: pages.split(',').filter_map(|p| p.strip_prefix('p')?.parse().ok()).collect(),
-            skipped: pages.split(',').filter_map(|p| p.strip_prefix('s')?.parse().ok()).collect(),
-        };
-        Ok((blob_path(r.get(0)?), shift))
-    })?;
+    let rows = st.query_map([], shift_row)?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// A row of `book_shift`, its path first.
+fn shift_row(r: &rusqlite::Row) -> rusqlite::Result<(PathBuf, BookShift)> {
+    let pages: String = r.get(4)?;
+    let shift = BookShift {
+        size: r.get::<_, i64>(1)? as u64,
+        mtime: r.get::<_, i64>(2)? as u64,
+        mtime_ns: r.get::<_, i64>(3)? as u32,
+        pages: pages.split(',').filter_map(|p| p.parse().ok()).collect(),
+        paired: pages.split(',').filter_map(|p| p.strip_prefix('p')?.parse().ok()).collect(),
+        skipped: pages.split(',').filter_map(|p| p.strip_prefix('s')?.parse().ok()).collect(),
+    };
+    Ok((blob_path(r.get(0)?), shift))
 }
 
 /// Remembers the pages of the book at `path` set alone, paired or skipped. With
@@ -754,6 +767,37 @@ pub fn set_shift(conn: &Connection, path: &Path, shift: &BookShift) -> Result<()
         params![path_blob(path), shift.size as i64, shift.mtime as i64, i64::from(shift.mtime_ns), pages],
     )?;
     Ok(())
+}
+
+/// Saves what the user changed in the pages of the book at `path`, from `was` to
+/// `now`. What another rosier changed in them since stays.
+pub fn change_shift(conn: &Connection, path: &Path, was: &BookShift, now: &BookShift) -> Result<()> {
+    let of = |s: &BookShift| (s.size, s.mtime, s.mtime_ns);
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    let empty = || BookShift { size: now.size, mtime: now.mtime, mtime_ns: now.mtime_ns, ..Default::default() };
+    let kept = tx
+        .query_row(
+            "SELECT path, size, mtime, mtime_ns, pages FROM book_shift WHERE path = ?1",
+            [path_blob(path)],
+            shift_row,
+        )
+        .optional()?;
+    let mut kept = kept.map_or_else(empty, |(_, shift)| shift);
+    // Those of the file that was there before are no longer its own.
+    if of(&kept) != of(now) {
+        kept = now.clone();
+    }
+    let sets: [fn(&mut BookShift) -> &mut std::collections::BTreeSet<usize>; 3] =
+        [|s| &mut s.pages, |s| &mut s.paired, |s| &mut s.skipped];
+    let (mut was, mut now) = (was.clone(), now.clone());
+    for set in sets {
+        let (was, now) = (set(&mut was), set(&mut now));
+        let kept = set(&mut kept);
+        kept.retain(|p| now.contains(p) || !was.contains(p));
+        kept.extend(now.difference(was));
+    }
+    set_shift(&tx, path, &kept)?;
+    Ok(tx.commit()?)
 }
 
 /// When each picture was taken (0 for those without a date), by item id.
@@ -875,33 +919,48 @@ pub fn set_duration(conn: &Connection, item_id: i64, duration: f64) -> Result<()
 }
 
 /// Saves where the user is in a video or a book (0 at its end), and whether it
-/// was watched or read to its end.
+/// was watched or read to its end. One finished in another rosier stays so (see
+/// [`set_unfinished`]).
 pub fn set_position(conn: &Connection, item_id: i64, w: &Watch) -> Result<()> {
     conn.execute(
         "INSERT INTO watch (item_id, duration, position, at, finished) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(item_id) DO UPDATE SET
              duration = COALESCE(excluded.duration, watch.duration),
-             position = excluded.position, at = excluded.at, finished = excluded.finished",
+             position = excluded.position, at = excluded.at,
+             finished = MAX(excluded.finished, watch.finished)",
         params![item_id, w.duration, w.position, w.at, w.finished],
     )?;
+    Ok(())
+}
+
+/// Takes the mark of a finished video or book off.
+pub fn set_unfinished(conn: &Connection, item_id: i64) -> Result<()> {
+    conn.execute("UPDATE watch SET finished = 0 WHERE item_id = ?1", [item_id])?;
     Ok(())
 }
 
 /// Watch profiles of the videos, by item id.
 pub fn heat(conn: &Connection) -> Result<HashMap<i64, Vec<f32>>> {
     let mut st = conn.prepare("SELECT item_id, bins FROM heat")?;
-    let rows = st.query_map([], |r| {
-        let b: Vec<u8> = r.get(1)?;
-        let bins = b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
-        Ok((r.get(0)?, bins))
-    })?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, bins_of(&r.get::<_, Vec<u8>>(1)?))))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+fn bins_of(blob: &[u8]) -> Vec<f32> {
+    blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect()
+}
+
+/// Saves the watch profile of a video. What was watched of it in another rosier
+/// since stays.
 pub fn set_heat(conn: &Connection, item_id: i64, bins: &[f32]) -> Result<()> {
-    let b: Vec<u8> = bins.iter().flat_map(|v| v.to_le_bytes()).collect();
-    conn.execute("INSERT OR REPLACE INTO heat (item_id, bins) VALUES (?1, ?2)", params![item_id, b])?;
-    Ok(())
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    let kept =
+        tx.query_row("SELECT bins FROM heat WHERE item_id = ?1", [item_id], |r| r.get::<_, Vec<u8>>(0)).optional()?;
+    let kept = kept.map(|b| bins_of(&b)).filter(|k| k.len() == bins.len());
+    let most = |(i, v): (usize, &f32)| kept.as_ref().map_or(*v, |k| v.max(k[i]));
+    let b: Vec<u8> = bins.iter().enumerate().map(most).flat_map(f32::to_le_bytes).collect();
+    tx.execute("INSERT OR REPLACE INTO heat (item_id, bins) VALUES (?1, ?2)", params![item_id, b])?;
+    Ok(tx.commit()?)
 }
 
 /// A-B loops of the videos, by item id.
@@ -1057,6 +1116,13 @@ fn all_or_nothing(conn: &Connection, f: impl FnOnce() -> Result<()>) -> Result<(
     }
     conn.execute_batch("RELEASE all_or_nothing")?;
     done
+}
+
+/// Has the next file take the number of one that went, as with a rosier up to
+/// 0.23 on the same library.
+#[cfg(test)]
+pub fn give_numbers_again(conn: &Connection) {
+    conn.execute_batch("DELETE FROM last_gone").unwrap();
 }
 
 #[cfg(test)]
@@ -1706,8 +1772,55 @@ mod tests {
         assert!(!is_another(&conn, a.id, &a.path).unwrap());
         let source = sources(&conn).unwrap()[0].id;
         remove_source(&conn, source).unwrap();
+        // As a rosier up to 0.23 does.
+        give_numbers_again(&conn);
         let b = add(&mut conn, "b");
-        assert_eq!(a.id, b.id, "SQLite gives the number again");
+        assert_eq!(a.id, b.id);
         assert!(is_another(&conn, a.id, &a.path).unwrap());
+    }
+
+    /// A new file never gets the number of one that went. Another rosier that
+    /// has the library open would give it the stars and favorites of that one.
+    #[test]
+    fn a_number_is_given_to_one_file_only() {
+        let dir = TempDir::new("numbers-once");
+        for sub in ["a", "b", "c"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+            std::fs::write(dir.join(sub).join("1.jpg"), b"x").unwrap();
+        }
+        let mut conn = open(&dir.join("r.db")).unwrap();
+        for sub in ["a", "b"] {
+            add_source(&conn, &dir.join(sub)).unwrap();
+        }
+        let all = sources(&conn).unwrap();
+        all.iter().for_each(|s| drop(sync_source(&mut conn, s).unwrap()));
+        let last = present_items(&conn).unwrap().iter().map(|e| e.id).max().unwrap();
+        // Each way out and in: with its folder, over a deleted name, and one
+        // file on its own.
+        remove_source(&conn, all[1].id).unwrap();
+        std::fs::write(dir.join("a/2.jpg"), b"x").unwrap();
+        sync_source(&mut conn, &all[0]).unwrap();
+        let second = present_items(&conn).unwrap().iter().map(|e| e.id).max().unwrap();
+        assert!(second > last, "{second} after {last}");
+        std::fs::remove_file(dir.join("a/2.jpg")).unwrap();
+        sync_source(&mut conn, &all[0]).unwrap();
+        std::fs::write(dir.join("a/2.jpg"), b"another").unwrap();
+        assert!(add_file(&conn, &all[0].path.join("2.jpg")).unwrap());
+        let third = present_items(&conn).unwrap().iter().map(|e| e.id).max().unwrap();
+        assert!(third > second, "{third} after {second}");
+    }
+
+    /// The parts of a video watched in two rosiers add up to what either saw.
+    #[test]
+    fn the_parts_watched_elsewhere_stay() {
+        let (_d, c) = tmpdb();
+        c.execute_batch(
+            "INSERT INTO source (id, path, added) VALUES (1, x'2f', 0);
+             INSERT INTO item (id, source_id, path, kind, size, mtime) VALUES (1, 1, x'2f61', 1, 1, 1);",
+        )
+        .unwrap();
+        set_heat(&c, 1, &[0.0, 2.0, 5.0]).unwrap();
+        set_heat(&c, 1, &[1.0, 3.0, 0.0]).unwrap();
+        assert_eq!(heat(&c).unwrap()[&1], [1.0, 3.0, 5.0]);
     }
 }
