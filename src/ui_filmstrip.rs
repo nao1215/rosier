@@ -382,6 +382,7 @@ impl Rosier {
                                             .flex()
                                             .items_center()
                                             .justify_center()
+                                            .rounded(px(theme::RADIUS / 2.0))
                                             .bg(gpui::rgba(0x17171bcc))
                                             .child(icon(Icon::EyeOff, 18.0, gpui::rgba(0xffffffe0))),
                                     )

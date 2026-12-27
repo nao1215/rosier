@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- PDFs and picture EPUBs with a table of contents show it above the page number (#407). Each chapter has its first page's picture, and a click goes there.
+- You can skip pages you don't want to see again, such as ads (#404). Right-click a page in the filmstrip. It goes dark there and turning pages passes over it, while the pages around it still pair up. Click it to look at it, or right-click it to have it back. The book's file is not changed.
+
 ## [0.23.1] - 2026-12-27
 
 ### Added

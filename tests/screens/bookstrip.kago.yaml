@@ -1,6 +1,7 @@
 # The filmstrip over a book: its pages, from right to left as the book is
 # read, both pages of a spread marked. The page under the pointer is the
-# biggest and says its number, and a click opens the spread it is in.
+# biggest and says its number, and a click opens the spread it is in. Its menu
+# skips it.
 version: '1'
 suite:
   name: bookstrip
@@ -56,3 +57,17 @@ scenarios:
       - click: [640, 692]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: clicked
+      # Skipped from its menu, the page goes dark in the strip, and the pages
+      # beside it pair up.
+      - move: [640, 692]
+      - wait: {delay: 400ms}
+      - click: [640, 692]
+        button: right
+      - wait: {delay: 400ms}
+      - shot: skip-menu
+      - click: [640, 548]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 400]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 400ms}
+      - shot: skipped

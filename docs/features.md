@@ -41,7 +41,8 @@ title: What rosier does
 - Read one page, two side by side, or one long column. Pages go right to left or left to right.
 - A comic with a ComicInfo.xml, an EPUB and a PDF open in the direction they say. The pages that a ComicInfo.xml or an EPUB leaves alone in a spread stand alone. Shift+B pairs one anyway, unless it is wide. The info panel shows its series, title, authors and summary.
 - Crop margins, in the book menu, shows pages without the plain border around them. rosier remembers it for each book. The switch in the settings is for the books you haven't chosen for, and for folders read as books.
-- Pick a page in the filmstrip to go straight to it.
+- Pick a page in the filmstrip to go straight to it. Right-click one to skip it when you turn pages. It stays in the filmstrip, dark, and the file is not changed.
+- A PDF or a picture EPUB with a table of contents has a list mark before the page number. Click it to go to a chapter.
 - Sharpen when enlarged has its own switch for comics and uses ArtCNN, a small neural network, to keep the lines sharp. The page shows at once, and the sharper one takes its place a moment later.
 - Hold the right mouse button or X to magnify small lettering. This works on photos too.
 - Rest the pointer on a book's tile to flip through its pages.
