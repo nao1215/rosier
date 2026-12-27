@@ -84,13 +84,41 @@ fn kind_code(kind: Kind) -> i64 {
 /// The scan then finds it known and leaves it alone. Does nothing for a file no
 /// source holds or rosier does not show.
 pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
+    add_file_with(conn, path, cfg!(any(windows, target_os = "macos")))
+}
+
+/// [`add_file`] on a folder whose names ignore case (`ignore_case`) or not.
+fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<()> {
     let Some(src) = sources(conn)?.into_iter().find(|s| path.starts_with(&s.path)) else { return Ok(()) };
     let Some(e) = media::entry(path.to_path_buf(), || std::fs::metadata(path).ok()) else { return Ok(()) };
+    if ignore_case && known_in_another_case(conn, &e.path)? {
+        return Ok(());
+    }
     conn.execute(
         "INSERT OR IGNORE INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
         params![src.id, path_blob(&e.path), kind_code(e.kind), e.size as i64, e.mtime as i64, e.mtime_ns],
     )?;
     Ok(())
+}
+
+/// A path as it is compared where names ignore case.
+fn fold(path: &[u8]) -> String {
+    String::from_utf8_lossy(path).to_lowercase()
+}
+
+/// Whether the index has a file whose path differs from `path` in case only. It
+/// may be the same file, which the scan then renames, with its marks.
+fn known_in_another_case(conn: &Connection, path: &Path) -> Result<bool> {
+    let blob = path_blob(path);
+    let mut st = conn.prepare("SELECT path FROM item WHERE length(path) = ?1 AND path != ?2")?;
+    let mut rows = st.query(params![blob.len() as i64, blob])?;
+    let folded = fold(blob);
+    while let Some(row) = rows.next()? {
+        if fold(row.get_ref(0)?.as_blob()?) == folded {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The file at `path` as the index had it.
@@ -276,7 +304,6 @@ fn sync_scan_since(
     let mut stats = SyncStats::default();
     // Where names ignore case, a file renamed in case only ("Photo.jpg" to
     // "PHOTO.jpg") is the same file, found by its name folded.
-    let fold = |p: &[u8]| String::from_utf8_lossy(p).to_lowercase();
     let mut folded: HashMap<String, Vec<u8>> =
         if ignore_case { known.keys().map(|k| (fold(k), k.clone())).collect() } else { HashMap::new() };
     // A name still on disk as it was is that file's own, even where a
@@ -299,6 +326,7 @@ fn sync_scan_since(
         let mut rename = tx.prepare("UPDATE item SET path = ?2 WHERE id = ?1")?;
         let mut rename_recent = tx.prepare("UPDATE OR REPLACE recent SET path = ?2 WHERE path = ?1")?;
         let mut rename_layout = tx.prepare("UPDATE OR REPLACE book_layout SET path = ?2 WHERE path = ?1")?;
+        let mut rename_hidden = tx.prepare("UPDATE OR REPLACE excluded SET path = ?2 WHERE path = ?1")?;
         let mut rename_colors = tx.prepare("UPDATE OR REPLACE folder_color SET path = ?2 WHERE path = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
@@ -330,6 +358,7 @@ fn sync_scan_since(
                 for (was, now) in crate::recent::renamed_folders(&blob_path(old.clone()), &e.path) {
                     rename_layout.execute(params![path_blob(was), path_blob(now)])?;
                     rename_colors.execute(params![path_blob(was), path_blob(now)])?;
+                    rename_hidden.execute(params![path_blob(was), path_blob(now)])?;
                 }
                 stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
                 stats.renamed.push((blob_path(old), e.path.clone()));
@@ -1152,5 +1181,45 @@ mod tests {
             of.query_map([path_blob(&path)], |row| row.get(0)).unwrap().map(Result::unwrap).collect()
         };
         assert_eq!((colors("Trip"), colors("All"), colors("trip")), (vec![1, 3], vec![2], vec![]));
+    }
+
+    /// A hidden folder renamed in case only stays hidden.
+    #[test]
+    fn a_hidden_folder_renamed_in_case_only_stays_hidden() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(folder.join("Private/deep")).unwrap();
+        std::fs::write(folder.join("Private/deep/1.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        crate::db::set_excluded(&c, &src.path.join("Private"), true).unwrap();
+        assert!(crate::db::visible_items(&c).unwrap().is_empty());
+        std::fs::rename(folder.join("Private"), folder.join("PRIVATE")).unwrap();
+        sync_source_with(&mut c, &src, true).unwrap();
+        assert_eq!(present_items(&c).unwrap().len(), 1);
+        assert!(crate::db::visible_items(&c).unwrap().is_empty(), "still hidden");
+        assert_eq!(crate::db::excluded(&c).unwrap(), vec![src.path.join("PRIVATE")]);
+    }
+
+    /// A file renamed in case only and opened from outside keeps its marks. It was
+    /// put in as a new one ahead of the scan, which then found both.
+    #[test]
+    fn a_file_renamed_in_case_and_opened_at_once_keeps_its_marks() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Photo.jpg"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_rating(&c, id, 4).unwrap();
+        std::fs::rename(folder.join("Photo.jpg"), folder.join("PHOTO.jpg")).unwrap();
+        add_file_with(&c, &src.path.join("PHOTO.jpg"), true).unwrap();
+        sync_source_with(&mut c, &src, true).unwrap();
+        let items = present_items(&c).unwrap();
+        assert_eq!(items.iter().map(|e| e.id).collect::<Vec<_>>(), vec![id]);
+        assert_eq!(ratings(&c).unwrap()[&id], 4);
     }
 }

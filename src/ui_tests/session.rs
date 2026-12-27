@@ -501,3 +501,29 @@ fn a_picture_opened_is_read_once(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| r.test_loads), 1);
 }
+
+/// Two rosiers on one library keep each other's settings. The last to close
+/// wrote its own over all of them, the lock turned on in the other too.
+#[gpui::test]
+fn a_setting_changed_in_another_rosier_stays(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| crate::session::file(&r.db_path));
+    h.update(|r, _| r.save_session());
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    std::fs::write(&file, format!("{text}lock-after 5\n")).unwrap();
+    h.update(|r, _| {
+        r.fade ^= true;
+        r.save_session();
+    });
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.lines().any(|l| l == "lock-after 5"), "{text}");
+    let fade = if h.read(|r| r.fade) { "fade 1" } else { "fade 0" };
+    assert!(text.lines().any(|l| l == fade), "its own too: {text}");
+    // The next save has it as well.
+    h.update(|r, _| {
+        r.scheme_choice = Some(true);
+        r.save_session();
+    });
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.lines().any(|l| l == "lock-after 5") && text.lines().any(|l| l == "scheme light"), "{text}");
+}
