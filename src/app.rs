@@ -361,6 +361,9 @@ pub struct Rosier {
     /// blue over its clipped shadows. Off each time rosier starts.
     pub(crate) show_clipping: bool,
     /// Small pictures of bookmarked pages for the book menu, by page path.
+    /// The book's own page the filmstrip's menu is for, and where it was opened,
+    /// in the strip's area.
+    pub(crate) menu_page: (usize, f32),
     /// How far the open table of contents is scrolled.
     pub(crate) contents_scroll: gpui::ScrollHandle,
     pub(crate) bookmark_thumbs: HashMap<PathBuf, Option<Arc<RenderImage>>>,
@@ -725,6 +728,7 @@ impl Rosier {
             fade: true,
             show_info: false,
             show_clipping: false,
+            menu_page: (0, 0.0),
             contents_scroll: gpui::ScrollHandle::new(),
             bookmark_thumbs: HashMap::new(),
             sync_view: false,

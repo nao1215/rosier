@@ -5,10 +5,12 @@ use std::time::Instant;
 
 use gpui::{AnyElement, Context, HoverListenerMode, MouseMoveEvent, div, img, prelude::*, px};
 
-use crate::app::Rosier;
+use crate::app::{PaneMenu, Rosier};
+use crate::assets::Icon;
 use crate::theme;
-use crate::ui::DrawnAs as _;
+use crate::ui::{DrawnAs as _, icon};
 use crate::ui_controls::PILL_H;
+use crate::ui_menus::PAGE_MENU_W;
 
 /// Side of a filmstrip thumbnail at rest. `STRIP_GAP` is the gap between two.
 const STRIP_SIDE: f32 = 56.0;
@@ -184,21 +186,26 @@ impl Rosier {
         if p.video.is_some() {
             return None;
         }
-        let (at, n) = p.place();
-        if n < 2 || at >= n {
+        let (at, shown) = p.place();
+        // Skipped pages are in the strip, to have them back.
+        let (n, place): (usize, &dyn Fn(usize) -> usize) = match &p.book {
+            Some(b) => (b.all_pages().len(), &|k| b.place_of(k)),
+            None => (shown, &|k| k),
+        };
+        if n < 2 || at >= shown {
             return None;
         }
         let paired = p.layout.filter(|_| p.book.is_some() || !p.steps_at_random());
         let mut reel = Reel {
             n,
-            at,
+            at: place(at),
             on_screen: Vec::new(),
             rtl: self.reads_rtl(ix),
-            book: p.book.as_ref().map(|b| (b.entry, b.pages().clone())),
+            book: p.book.as_ref().map(|b| (b.entry, b.all_pages().clone())),
         };
-        let on_screen = paired.map_or_else(|| vec![at], |l| l.shown_pages(at, n, &self.alone(ix)));
-        reel.on_screen = on_screen.into_iter().map(|k| reel.flip(k)).collect();
-        reel.at = reel.flip(at);
+        let on_screen = paired.map_or_else(|| vec![at], |l| l.shown_pages(at, shown, &self.alone(ix)));
+        reel.on_screen = on_screen.into_iter().map(|k| reel.flip(place(k))).collect();
+        reel.at = reel.flip(reel.at);
         Some(reel)
     }
 
@@ -348,7 +355,9 @@ impl Rosier {
                         (i32::from(sz.width) as f32, i32::from(sz.height) as f32)
                     });
                     let (pw, ph) = whole_in(side, shape);
-                    let number = self.panes[ix].orig_page(k) + 1;
+                    let own = self.panes[ix].book.as_ref().map_or(k, |b| b.own_of_all(k));
+                    let number = own + 1;
+                    let skipped = self.skips(ix, own);
                     let pages = pages.clone();
                     return place
                         .items_end()
@@ -364,6 +373,19 @@ impl Rosier {
                                 .children(
                                     image.map(|image| img(image.clone()).size_full().rounded(px(theme::RADIUS / 2.0))),
                                 )
+                                .when(skipped, |d| {
+                                    d.child(
+                                        div()
+                                            .drawn_as(|| format!("strip-skipped-{k}"))
+                                            .absolute()
+                                            .inset_0()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .bg(gpui::rgba(0x17171bcc))
+                                            .child(icon(Icon::EyeOff, 18.0, gpui::rgba(0xffffffe0))),
+                                    )
+                                })
                                 // An edge, as pages are mostly white and overlap.
                                 .child({
                                     let over = div().absolute().inset_0().rounded(px(theme::RADIUS / 2.0));
@@ -395,9 +417,18 @@ impl Rosier {
                             let Some(reel) = this.reel(ix) else { return };
                             let same = reel.book.as_ref().is_some_and(|(_, now)| Arc::ptr_eq(now, &pages));
                             if same && !reel.on_screen.contains(&reel.flip(k)) {
-                                this.go_to_page(ix, k, cx);
+                                this.go_to_strip_page(ix, k, cx);
                             }
-                        }));
+                        }))
+                        .on_mouse_down(
+                            gpui::MouseButton::Right,
+                            cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                                this.pane_menu = Some((ix, PaneMenu::Page));
+                                this.menu_page = (own, f32::from(ev.position.x) - origin_x);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        );
                 }
                 let i = self.panes[ix].items[k];
                 // By file, as on the grid's tiles: a rescan can land between
@@ -512,6 +543,13 @@ impl Rosier {
                         .overflow_hidden()
                         .child(div().relative().left(z(-4.0)).size_full().children(items)),
                 )
+                .children(self.menu_of(ix, PaneMenu::Page).then(|| {
+                    // Above the page as large as it gets.
+                    let left = self.menu_page.1 - glass_left * zoom - PAGE_MENU_W / 2.0;
+                    let left = left.clamp(0.0, (glass_w * zoom - PAGE_MENU_W).max(0.0));
+                    let menu = self.page_menu_el(ix, cx).left(px(left)).bottom(z(height) + px(6.0));
+                    gpui::deferred(menu)
+                }))
                 .into_any_element()
         })
     }

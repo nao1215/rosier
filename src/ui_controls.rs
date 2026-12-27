@@ -337,7 +337,7 @@ impl Rosier {
                 core.push(
                     text_button(("contents", ix))
                         .drawn_as(|| "contents-button".into())
-                        .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.contents"))))
+                        .when(shown && !open, |d| d.tooltip(crate::ui::tip(t("tip.contents"))))
                         .when(open, |d| d.bg(gpui::rgba(0xffffff26)))
                         .gap(px(5.0))
                         .text_xs()

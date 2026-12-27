@@ -13,6 +13,9 @@ use crate::theme;
 use crate::ui::{DrawnAs as _, icon};
 use crate::ui_controls::PILL_H;
 
+/// How wide the menu of a page of the filmstrip is.
+pub(crate) const PAGE_MENU_W: f32 = 220.0;
+
 impl Rosier {
     /// The fit menu, for how the picture fills the pane, one choice a line.
     pub(crate) fn fit_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -315,6 +318,33 @@ impl Rosier {
             .child(div().px_2().pt_1().pb_1().text_xs().text_color(theme::text_faint()).child(t("tip.contents")))
             .child(list)
             .into_any_element()
+    }
+
+    /// The menu of a page of the filmstrip, for the caller to place. It has the
+    /// page skipped, or shown again.
+    pub(crate) fn page_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let page = self.menu_page.0;
+        let (label, mark) = if self.skips(ix, page) { ("page.unskip", Icon::Eye) } else { ("page.skip", Icon::EyeOff) };
+        let row = crate::ui::identified("page-skip")
+            .drawn_as(|| "page-skip".into())
+            .h(px(theme::ROW_H))
+            .px_2()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .rounded(px(theme::R_SMALL))
+            .text_sm()
+            .text_color(theme::text())
+            .cursor_pointer()
+            .hover(|s| s.bg(theme::raised_hover()))
+            .child(icon(mark, 15.0, theme::text_dim()))
+            .child(div().flex_grow_1().min_w_0().truncate().child(t(label)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.pane_menu = None;
+                this.toggle_skip(ix, page, cx);
+            }));
+        self.menu_panel(PaneMenu::Page, ix, PAGE_MENU_W, cx).right_auto().child(row)
     }
 
     /// The speeds a video plays at, above the controls.

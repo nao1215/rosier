@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS bookmark (
     PRIMARY KEY (path, page)
 );
 -- Pages of a book the user set alone in a spread, shifting the pairs after
--- them (comma separated, from 0); kept for the file of that size and
+-- them, and those to skip (comma separated, from 0); kept for the file of that size and
 -- modification time only.
 CREATE TABLE IF NOT EXISTS book_shift (
     path  BLOB PRIMARY KEY,
@@ -689,6 +689,8 @@ pub struct BookShift {
     pub pages: std::collections::BTreeSet<usize>,
     /// Pages the book has alone that the user paired.
     pub paired: std::collections::BTreeSet<usize>,
+    /// Pages left out when turning pages.
+    pub skipped: std::collections::BTreeSet<usize>,
 }
 
 /// The pages each book has set alone, with the size and modification time
@@ -703,21 +705,24 @@ pub fn shifts(conn: &Connection) -> Result<HashMap<PathBuf, BookShift>> {
             mtime_ns: r.get::<_, i64>(3)? as u32,
             pages: pages.split(',').filter_map(|p| p.parse().ok()).collect(),
             paired: pages.split(',').filter_map(|p| p.strip_prefix('p')?.parse().ok()).collect(),
+            skipped: pages.split(',').filter_map(|p| p.strip_prefix('s')?.parse().ok()).collect(),
         };
         Ok((blob_path(r.get(0)?), shift))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Remembers the pages of the book at `path` set alone or paired. With none it
-/// forgets them. A paired one has a "p" before it, which older versions skip.
+/// Remembers the pages of the book at `path` set alone, paired or skipped. With
+/// none it forgets them. A paired one has a "p" before it and a skipped one an
+/// "s", which older versions pass over.
 pub fn set_shift(conn: &Connection, path: &Path, shift: &BookShift) -> Result<()> {
-    if shift.pages.is_empty() && shift.paired.is_empty() {
+    if shift.pages.is_empty() && shift.paired.is_empty() && shift.skipped.is_empty() {
         conn.execute("DELETE FROM book_shift WHERE path = ?1", [path_blob(path)])?;
         return Ok(());
     }
     let paired = shift.paired.iter().map(|p| format!("p{p}"));
-    let pages = shift.pages.iter().map(usize::to_string).chain(paired).collect::<Vec<_>>().join(",");
+    let skipped = shift.skipped.iter().map(|p| format!("s{p}"));
+    let pages = shift.pages.iter().map(usize::to_string).chain(paired).chain(skipped).collect::<Vec<_>>().join(",");
     conn.execute(
         "INSERT INTO book_shift (path, size, mtime, mtime_ns, pages) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime,
@@ -1302,19 +1307,23 @@ mod tests {
         assert_eq!(crops(&c).unwrap().into_keys().collect::<Vec<_>>(), vec![beside]);
     }
 
-    /// Pages set alone and pages paired come back as they were, and with none left
+    /// Pages set alone, paired and skipped come back as they were, and with none left
     /// the row goes.
     #[test]
     fn pages_set_alone_and_paired_are_kept() {
         let (_d, c) = tmpdb();
         let book = Path::new("/books/a.cbz");
-        let mut shift = BookShift { size: 7, mtime: 8, mtime_ns: 9, pages: [1, 12].into(), paired: [3].into() };
+        let (pages, paired, skipped) = ([1, 12].into(), [3].into(), [0, 40].into());
+        let mut shift = BookShift { size: 7, mtime: 8, mtime_ns: 9, pages, paired, skipped };
         set_shift(&c, book, &shift).unwrap();
         assert_eq!(shifts(&c).unwrap()[book], shift);
         shift.pages.clear();
         set_shift(&c, book, &shift).unwrap();
         assert_eq!(shifts(&c).unwrap()[book], shift);
         shift.paired.clear();
+        set_shift(&c, book, &shift).unwrap();
+        assert_eq!(shifts(&c).unwrap()[book], shift);
+        shift.skipped.clear();
         set_shift(&c, book, &shift).unwrap();
         assert!(shifts(&c).unwrap().is_empty());
     }

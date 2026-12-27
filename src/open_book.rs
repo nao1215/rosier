@@ -4,6 +4,7 @@
 //! Bookmarks, the page reading stopped at and pages set alone are kept in the
 //! book's own numbers, and `own_page` and `shown_page` go from one to the other.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::book::Says;
@@ -22,6 +23,14 @@ pub struct OpenBook {
     /// The own page each page on screen is or is part of. Empty when they are
     /// the same.
     numbers: Vec<usize>,
+    /// All pages, cut as those on screen are, with the skipped ones, and the own
+    /// page of each as in `numbers`.
+    all: Arc<Vec<String>>,
+    all_numbers: Vec<usize>,
+    /// The place of each page on screen in `all`. Empty when none is skipped.
+    places: Vec<usize>,
+    /// Its own page that is on screen though it is skipped.
+    peeked: Option<usize>,
     /// What the book says of its layout. What the user chose comes first.
     says: Says,
     /// Its table of contents, read once it is open. Empty when it has none.
@@ -32,9 +41,21 @@ impl OpenBook {
     /// The book as it was read, with no page cut.
     pub fn new(entry: usize, pages: Vec<String>, wide: Vec<bool>, says: Says) -> Self {
         let (own, own_wide) = (Arc::new(pages), Arc::new(wide));
-        let (pages, wide) = (own.clone(), own_wide.clone());
-        let mut book =
-            OpenBook { entry, own, own_wide, pages, wide, numbers: Vec::new(), says, contents: Arc::default() };
+        let (pages, wide, all) = (own.clone(), own_wide.clone(), own.clone());
+        let mut book = OpenBook {
+            entry,
+            own,
+            own_wide,
+            pages,
+            wide,
+            numbers: Vec::new(),
+            all,
+            all_numbers: Vec::new(),
+            places: Vec::new(),
+            peeked: None,
+            says,
+            contents: Arc::default(),
+        };
         book.says.settle(&book.own_wide);
         book
     }
@@ -63,14 +84,60 @@ impl OpenBook {
     }
 
     /// Has each wide page on screen as its two halves in reading order, or
-    /// whole.
-    pub fn cut(&mut self, halves: bool, rtl: bool) {
+    /// whole. The pages in `skipped`, its own numbers, are left out, but not all
+    /// of them.
+    pub fn cut(&mut self, halves: bool, rtl: bool, skipped: &BTreeSet<usize>) {
+        let wide;
         if halves && self.own_wide.contains(&true) {
-            let (pages, wide, numbers) = crate::book::split_wide(&self.own, &self.own_wide, rtl);
-            (self.pages, self.wide, self.numbers) = (Arc::new(pages), Arc::new(wide), numbers);
+            let (pages, halved, numbers) = crate::book::split_wide(&self.own, &self.own_wide, rtl);
+            (self.all, wide, self.all_numbers) = (Arc::new(pages), Arc::new(halved), numbers);
         } else {
-            (self.pages, self.wide, self.numbers) = (self.own.clone(), self.own_wide.clone(), Vec::new());
+            (self.all, wide, self.all_numbers) = (self.own.clone(), self.own_wide.clone(), Vec::new());
         }
+        let peeked = self.peeked;
+        let own = |k: usize| self.all_numbers.get(k).copied().unwrap_or(k);
+        let stays = |k: &usize| !skipped.contains(&own(*k)) || peeked == Some(own(*k));
+        self.places = (0..self.all.len()).filter(stays).collect();
+        if self.places.is_empty() || self.places.len() == self.all.len() {
+            self.places = Vec::new();
+            (self.pages, self.wide, self.numbers) = (self.all.clone(), wide, self.all_numbers.clone());
+            return;
+        }
+        self.pages = Arc::new(self.places.iter().map(|&k| self.all[k].clone()).collect());
+        self.wide = Arc::new(self.places.iter().map(|&k| wide.get(k).copied().unwrap_or(false)).collect());
+        self.numbers = self.places.iter().map(|&k| own(k)).collect();
+    }
+
+    /// Has its own page `page` on screen though it is skipped, once it is cut
+    /// again, or none.
+    pub fn peek(&mut self, page: Option<usize>) {
+        self.peeked = page;
+    }
+
+    /// The skipped page that is on screen.
+    pub fn peeked(&self) -> Option<usize> {
+        self.peeked
+    }
+
+    /// The pages with those skipped among them, for the filmstrip. Their numbers
+    /// are what the user sees, so skipping a page renumbers none.
+    pub fn all_pages(&self) -> &Arc<Vec<String>> {
+        &self.all
+    }
+
+    /// Page `k` on screen, among all of them.
+    pub fn place_of(&self, k: usize) -> usize {
+        self.places.get(k).copied().unwrap_or(k)
+    }
+
+    /// Page `k` of all of them, among those on screen. None when it is skipped.
+    pub fn at_place(&self, k: usize) -> Option<usize> {
+        if self.places.is_empty() { Some(k) } else { self.places.binary_search(&k).ok() }
+    }
+
+    /// Page `k` of all of them, among the book's own.
+    pub fn own_of_all(&self, k: usize) -> usize {
+        self.all_numbers.get(k).copied().unwrap_or(k)
     }
 
     /// The names of the pages on screen. Another list is another book, or the
@@ -135,14 +202,14 @@ mod tests {
     fn pages_on_screen_and_in_the_book_find_each_other() {
         let mut b = book(&[false, true, false]);
         assert_eq!((b.own_page(2), b.shown_page(2), b.is_wide(1)), (2, 2, true), "nothing split");
-        b.cut(true, false);
+        b.cut(true, false, &BTreeSet::new());
         assert_eq!((b.len(), b.own_pages().len()), (4, 3));
         assert_eq!([0, 1, 2, 3].map(|k| b.own_page(k)), [0, 1, 1, 2]);
         assert_eq!([0, 1, 2].map(|k| b.shown_page(k)), [0, 1, 3]);
         assert_eq!(b.shown_page(9), 3, "past the end, the last");
         assert_eq!([0, 1, 2, 3].map(|k| b.half(k)), [None, Some(false), Some(true), None]);
         assert!((0..4).all(|k| !b.is_wide(k)), "a half is not");
-        b.cut(false, false);
+        b.cut(false, false, &BTreeSet::new());
         assert_eq!((b.len(), b.own_page(2), b.half(1)), (3, 2, None));
     }
 
@@ -150,10 +217,30 @@ mod tests {
     #[test]
     fn a_page_read_later_is_cut_too() {
         let mut b = book(&[false, false]);
-        b.cut(true, true);
+        b.cut(true, true, &BTreeSet::new());
         assert!(Arc::ptr_eq(b.pages(), b.own_pages()), "nothing to cut");
         b.learn_wide(vec![false, true]);
-        b.cut(true, true);
+        b.cut(true, true, &BTreeSet::new());
         assert_eq!([1, 2].map(|k| b.half(k)), [Some(true), Some(false)], "the right half first");
+    }
+
+    /// Skipped pages are gone from the screen, not from the filmstrip, and one
+    /// looked at is back among them.
+    #[test]
+    fn skipped_pages_leave_the_screen_only() {
+        let mut b = book(&[false, true, false, false]);
+        b.cut(true, false, &[1, 2].into());
+        assert_eq!((b.len(), b.all_pages().len()), (2, 5));
+        assert_eq!([b.own_page(0), b.own_page(1)], [0, 3]);
+        assert_eq!([b.place_of(0), b.place_of(1)], [0, 4]);
+        assert_eq!([b.at_place(0), b.at_place(1), b.at_place(4)], [Some(0), None, Some(1)]);
+        assert_eq!((b.shown_page(1), b.shown_page(3)), (1, 1), "the next one there");
+        b.peek(Some(1));
+        b.cut(true, false, &[1, 2].into());
+        assert_eq!((b.len(), b.own_page(1), b.own_page(2), b.own_page(3)), (4, 1, 1, 3));
+        // Not a book without any.
+        b.peek(None);
+        b.cut(false, false, &[0, 1, 2, 3].into());
+        assert_eq!((b.len(), b.place_of(2)), (4, 2));
     }
 }
