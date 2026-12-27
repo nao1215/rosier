@@ -201,6 +201,41 @@ fn the_pane_kept_over_a_file_looked_at_keeps_what_it_had(cx: &mut TestAppContext
     assert_eq!((h.read(|r| r.panes.len()), shown), (1, Some(photo)));
 }
 
+/// With a file from outside in one pane, what is opened in the others is still
+/// there at the next start.
+#[gpui::test]
+fn the_other_panes_are_kept_beside_a_file_looked_at(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let at = |h: &mut Harness, name: &str| {
+        let path = trip.join(name);
+        h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap()
+    };
+    let first = at(&mut h, "img_1.jpg");
+    h.keys("4");
+    h.update(|r, cx| {
+        r.play_in_pane(0, first, cx);
+        r.play_in_pane(1, first, cx);
+    });
+    h.update(|r, _| r.save_session());
+    // Started again, the panes are as many as before without being chosen.
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (!r.indexing && r.panes[0].current().is_some()).then_some(())).is_some());
+    let file = h._dir.0.join("Downloads/a.png");
+    picture(&file, 20, 20, 1);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&file), Some(0), cx));
+    assert!(h.wait_for(|r| (!r.indexing && r.looking_at(&r.panes[0])).then_some(())).is_some());
+    let second = at(&mut h, "img_2.jpg");
+    h.update(|r, cx| r.play_in_pane(1, second, cx));
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (!r.indexing && r.panes[0].current().is_some()).then_some(())).is_some());
+    let shown = h.read(|r| -> Vec<Option<PathBuf>> {
+        r.panes.iter().map(|p| p.current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf)).collect()
+    });
+    assert_eq!(shown, [Some(trip.join("img_1.jpg")), Some(trip.join("img_2.jpg")), None, None]);
+}
+
 /// A folder looked at, then added to the library and scanned, leaves no copy.
 /// Its files are the library's only, so one deleted afterwards is gone from the
 /// lists, not kept by the copy made when it was looked at.
