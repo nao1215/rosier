@@ -243,10 +243,19 @@ impl Queue {
         own == list || (own.len() == list.len() && own.iter().collect::<HashSet<_>>() == list.iter().collect())
     }
 
-    /// Puts another file in the place of each that `to` gives one for.
+    /// Puts another file in the place of each that `to` gives one for. It is there
+    /// once, in the place of the first.
     pub fn swap(&mut self, to: impl Fn(usize) -> Option<usize>) {
-        for item in self.items.iter_mut().chain(self.unshuffled.iter_mut().flatten()) {
-            *item = to(*item).unwrap_or(*item);
+        let on = self.items.get(self.pos).map(|&k| to(k).unwrap_or(k));
+        let before = self.items.len();
+        for list in std::iter::once(&mut self.items).chain(&mut self.unshuffled) {
+            let mut seen = HashSet::new();
+            list.iter_mut().for_each(|k| *k = to(*k).unwrap_or(*k));
+            list.retain(|&k| seen.insert(k));
+        }
+        if self.items.len() < before {
+            self.pos = on.and_then(|k| self.place_of(Some(k))).unwrap_or(0);
+            self.forget_shuffle();
         }
     }
 

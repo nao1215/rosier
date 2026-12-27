@@ -223,6 +223,13 @@ fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| r.panes[0].items.len()), 2);
     assert!(h.read(|r| !r.panes[0].items.contains(&video)));
+    // After a restart too.
+    h.update(|r, cx| r.toggle_favorite(video, cx));
+    let mut h = h.restart(cx);
+    h.settle();
+    let video = h.read(|r| r.lib.find(&clip)).unwrap();
+    h.update(|r, cx| r.toggle_favorite(video, cx));
+    assert_eq!(h.read(|r| r.panes[0].items.len()), 2);
 }
 
 /// A hidden picture opened from the file manager stays on screen as other files come
@@ -243,6 +250,14 @@ fn a_hidden_picture_asked_for_stays_as_others_come(cx: &mut TestAppContext) {
     assert_eq!(on(&mut h), Some(file.clone()));
     picture(&h._dir.0.join("Pictures/pngs/new.png"), 20, 20, 4);
     read_again(&mut h);
+    assert_eq!(on(&mut h), Some(file.clone()));
+    // Also when it is not the one on screen.
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    h.settle();
+    picture(&h._dir.0.join("Pictures/pngs/newer.png"), 20, 20, 5);
+    read_again(&mut h);
+    h.update(|r, cx| r.step_by_hand(0, -1, cx));
+    h.settle();
     assert_eq!(on(&mut h), Some(file));
 }
 
@@ -264,4 +279,104 @@ fn a_file_given_in_private_mode_leaves_no_thumbnail(cx: &mut TestAppContext) {
     // Given again in public, they are as any other.
     h.update(|r, cx| r.dropped(&[dir.join("one.png")], None, cx));
     assert!(!h.read(|r| r.in_private_source(&dir.join("two.png"))));
+}
+
+/// The video's pane is put away in private mode, and comes back after it.
+#[gpui::test]
+fn a_pane_put_away_in_private_mode_keeps_the_place_from_before(cx: &mut TestAppContext) {
+    let Some((mut h, film)) = a_long_video(cx, "film.webm") else { return };
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        let i = r.lib.find(&film).unwrap();
+        r.play_in_pane(1, i, cx);
+        let other = r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).unwrap();
+        r.play_in_pane(0, other, cx);
+    });
+    assert!(h.wait_frame(1));
+    stand_at(&mut h, 1, 10.0);
+    h.update(|r, cx| r.tick(cx));
+    let before = kept_place(&mut h, &film).unwrap();
+    h.keys("ctrl-shift-n");
+    stand_at(&mut h, 1, 40.0);
+    h.update(|r, cx| {
+        r.set_focus(0);
+        r.set_split(1, cx);
+    });
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.set_split(2, cx));
+    assert!(h.wait_frame(1));
+    h.settle();
+    h.update(|r, cx| (0..3).for_each(|_| r.tick(cx)));
+    h.update(|r, _| r.note_video_places());
+    let after = kept_place(&mut h, &film).unwrap();
+    assert!((after - before).abs() < 1.5, "{before} s, then {after} s");
+}
+
+/// A picture of a folder given in private mode, in a folder around one of the
+/// library's. The library's own is no secret for that.
+#[gpui::test]
+fn a_private_look_beside_the_library_leaves_the_library_alone(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let own = h.read(|r| r.lib.sources[0].path.clone());
+    let around = own.parent().unwrap().to_path_buf();
+    picture(&around.join("loose.png"), 20, 20, 1);
+    picture(&own.join(".private/a.png"), 20, 20, 2);
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.dropped(&[around.join("loose.png")], None, cx));
+    h.settle();
+    h.update(|r, cx| r.dropped(&[own.join(".private/a.png")], None, cx));
+    h.settle();
+    h.keys("ctrl-shift-n");
+    let private = |h: &mut Harness, f: PathBuf| h.read(|r| r.in_private_source(&f));
+    assert!(private(&mut h, around.join("loose.png")) && private(&mut h, own.join(".private/b.png")));
+    assert!(!private(&mut h, own.join("trip/img_1.jpg")));
+}
+
+/// A picture of a folder read page by page, written over while it is on screen.
+#[gpui::test]
+fn one_page_shows_the_new_picture_when_it_is_written_over(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    h.update(|r, cx| r.play_in_pane(0, r.lib.find(&file).unwrap(), cx));
+    let one = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(one), cx));
+    h.settle();
+    let before = h.read(|r| r.panes[0].full);
+    picture(&file, 200, 77, 9);
+    read_again(&mut h);
+    assert_eq!(h.read(|r| r.panes[0].full), (200, 77), "it was {before:?}");
+}
+
+/// The same pictures from outside given again, one of them written over since.
+#[gpui::test]
+fn a_file_given_again_is_as_it_is_now(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let files = ["one.png", "two.png"].map(|n| h._dir.0.join("Elsewhere").join(n));
+    files.iter().for_each(|f| picture(f, 60, 40, 3));
+    h.update(|r, cx| r.dropped(&files, None, cx));
+    assert!(h.wait_frame(0));
+    h.settle();
+    picture(&files[0], 90, 77, 5);
+    h.update(|r, cx| r.dropped(&files, None, cx));
+    assert!(h.wait_for(|r| (r.panes[0].full == (90, 77)).then_some(())).is_some());
+}
+
+/// Two RAW files of one photo give way to the JPEG that comes after them, once.
+#[gpui::test]
+fn two_raw_files_give_way_to_one_jpeg(cx: &mut TestAppContext) {
+    let at = "2025:03:01 10:00:00";
+    let mut h = taken(cx, &[("a.JPG", at), ("b.CR2", at), ("b.DNG", at)]);
+    h.update(|r, cx| {
+        r.settings.stack_bursts = false;
+        r.reshow();
+        r.open(r.shown[1], cx);
+    });
+    h.settle();
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    for name in ["b.JPG", "c.JPG"] {
+        std::fs::write(src.join(name), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+        read_again(&mut h);
+    }
+    assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), ["a.JPG", "b.JPG", "c.JPG"]);
+    assert_eq!(names(&mut h, |r| r.panes[0].current().into_iter().collect()), ["b.JPG"]);
 }

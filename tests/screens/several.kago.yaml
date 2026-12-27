@@ -45,6 +45,8 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # A key puts the bars away for good, as under Wayland they were there still.
+      - key: home
       - shot: {name: first-of-three, masks: [[240, "${top} + 64", 800, 48]]}
       - key: right
       - shot: {name: second-from-another-folder, masks: [[240, "${top} + 64", 800, 48]]}

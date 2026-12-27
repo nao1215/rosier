@@ -244,7 +244,8 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The pictures of a folder side by side in pane `ix`. None when it shows
+    /// The pictures of a folder read as pages on screen in pane `ix`, two side by side
+    /// or one. None when it shows
     /// something else.
     pub(super) fn pair_shown(&self, ix: usize) -> Option<Vec<PathBuf>> {
         Some(self.pair_versions(ix)?.into_iter().map(|e| e.path).collect())
@@ -255,7 +256,7 @@ impl Rosier {
         let p = &self.panes[ix];
         let kind = |i: usize| self.lib.entries.get(i).map(|e| e.kind);
         let picture = p.current().and_then(kind) == Some(crate::media::Kind::Image);
-        let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| l.spread && !l.vertical);
+        let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| !l.vertical);
         let (pages, _) = self.book_view(ix).filter(|_| pairs)?;
         Some(pages)
     }

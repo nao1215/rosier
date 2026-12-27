@@ -285,7 +285,10 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
         let file = r.lib.path(i)?.to_path_buf();
         let comes = !p.opened_private && !r.looking_at(p) && p.error.is_none() && file.exists() && !r.lib.is_hidden(i);
         let page = p.book.as_ref().filter(|b| pages && p.page + 2 < b.len()).map(|_| p.page);
-        comes.then_some(Shown { file, page })
+        // Near its end a column of pictures starts at the one its last screen
+        // begins with.
+        let column = p.book.is_none() && p.layout.is_some_and(|l| l.vertical);
+        (comes && !column).then_some(Shown { file, page })
     };
     Some(Kept {
         panes: r.panes.len(),
@@ -458,6 +461,15 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         8 => {
             let (file, pane) = (rng.below(3), rng.below(3));
             let path = h._dir.0.join(format!("Downloads/dl_{file}.png"));
+            // Several at once, one of the library with some from outside.
+            if rng.below(3) == 0 {
+                let own = rng.below(1000);
+                let mut files: Vec<PathBuf> =
+                    (0..=file).map(|k| h._dir.0.join(format!("Downloads/dl_{k}.png"))).collect();
+                files.extend(h.read(|r| r.lib.entries.get(own % r.lib.entries.len().max(1)).map(|e| e.path.clone())));
+                h.update(|r, cx| r.dropped(&files, (pane < r.panes.len()).then_some(pane), cx));
+                return format!("dropped {} files on {pane}", files.len());
+            }
             h.update(|r, cx| r.dropped(std::slice::from_ref(&path), (pane < r.panes.len()).then_some(pane), cx));
             format!("dropped dl_{file} on {pane}")
         }
@@ -554,7 +566,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         20 => {
             let page = rng.below(5);
             h.update(|r, cx| {
-                if r.panes[r.focused].book.is_some() {
+                if r.screen == Screen::Split && r.panes[r.focused].book.is_some() {
                     r.go_to_page(r.focused, page, cx);
                 }
             });
@@ -866,7 +878,8 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         48 => {
             let page = rng.below(8);
             h.update(|r, cx| {
-                if r.panes[r.focused].book.as_ref().is_some_and(|b| page < b.own_pages().len()) {
+                let there = r.panes[r.focused].book.as_ref().is_some_and(|b| page < b.own_pages().len());
+                if r.screen == Screen::Split && there {
                     r.go_to_strip_page(r.focused, page, cx);
                 }
             });
