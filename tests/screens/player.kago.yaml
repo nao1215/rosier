@@ -130,6 +130,9 @@ scenarios:
       - wheel: [640, 400, -1]
         mods: [cmdorctrl]
       - shot: wheel-zoom
+      # Fitted again, as Enter in the library brings the picture back as it was
+      # left.
+      - key: '0'
       # Esc: the library, with the picture shown last selected.
       - key: esc
       - shot: back-in-library
