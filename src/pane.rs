@@ -94,6 +94,11 @@ pub struct Pane {
     pub listed: bool,
     /// The list is of files given together from outside, which no other joins.
     pub given: bool,
+    /// Which files the list it was opened from shows (the kinds chosen in the
+    /// library).
+    pub kinds: crate::library::KindFilter,
+    /// The item loaded last, as it was then.
+    begun: Option<crate::media::Entry>,
     pub slideshow: bool,
     pub shuffle: bool,
     /// Whether one item plays again and again. This and `stop_at_end` are as in
@@ -459,6 +464,8 @@ impl Pane {
             source: None,
             listed: false,
             given: false,
+            kinds: crate::library::KindFilter::All,
+            begun: None,
             queue: Queue::default(),
             slideshow: false,
             shuffle: preferences.shuffle,
@@ -722,6 +729,11 @@ impl Pane {
         self.listed && !self.given && self.source.is_some() && self.queue.is_of(list)
     }
 
+    /// See `Queue::swap`.
+    pub fn swap_items(&mut self, to: impl Fn(usize) -> Option<usize>) {
+        self.queue.swap(to);
+    }
+
     /// See `Queue::take_in`.
     pub fn take_in(&mut self, list: &[usize]) {
         self.queue.take_in(list);
@@ -747,6 +759,22 @@ impl Pane {
     /// spread, a row of a column, an end of the folder).
     pub fn go_to(&mut self, pos: usize) {
         self.queue.pos = pos;
+    }
+
+    /// Takes note that `item` loads now. Where the one before stood is no longer
+    /// known then, but is as the same one loads again (cropped, back from being set
+    /// aside).
+    pub fn begin_with(&mut self, item: Option<&crate::media::Entry>) {
+        let same = self.begun.as_ref().zip(item).is_some_and(|(a, b)| a.path == b.path && a.same_version(b));
+        if !same {
+            self.forget_begun();
+            self.begun = item.cloned();
+        }
+    }
+
+    /// Has the next item loaded be one opened anew.
+    pub fn forget_begun(&mut self) {
+        (self.begun, self.quiet_at, self.noted_page) = (None, None, None);
     }
 
     /// Begins loading the selected item without changing the queue or book page.
@@ -792,7 +820,6 @@ impl Pane {
         gone.extend(self.tones.take().and_then(|t| t.mask));
         self.error = None;
         self.time = (0.0, 0.0);
-        self.quiet_at = None;
         self.first_missing = false;
         self.ab = None;
         self.ab_off = None;
@@ -806,7 +833,6 @@ impl Pane {
         self.scroll = 0.0;
         self.strip_loading.clear();
         self.strip_failed.clear();
-        self.noted_page = None;
         self.invalidate();
         self.preview_busy = false;
         #[cfg(feature = "devtools")]

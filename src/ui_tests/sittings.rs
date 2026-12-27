@@ -1,0 +1,267 @@
+//! Longer sittings in which several features meet, as people have them.
+
+use super::books::two_comics;
+use super::prompts::{found, prompted};
+use super::stacks::{names, taken};
+use super::video::{a_long_video, kept_place, stand_at};
+use super::*;
+use crate::library::KindFilter;
+
+fn read_again(h: &mut Harness) {
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.settle();
+}
+
+/// A video sought in private mode, then its pane put away and brought back. The
+/// place it had in public stays.
+#[gpui::test]
+fn a_place_from_private_mode_is_not_kept_after_the_pane_was_away(cx: &mut TestAppContext) {
+    let Some((mut h, film)) = a_long_video(cx, "film.webm") else { return };
+    // In the second of two panes.
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        let i = r.lib.find(&film).unwrap();
+        r.play_in_pane(1, i, cx);
+        let other = r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).unwrap();
+        r.play_in_pane(0, other, cx);
+    });
+    assert!(h.wait_frame(1));
+    stand_at(&mut h, 1, 10.0);
+    h.update(|r, cx| r.tick(cx));
+    let before = kept_place(&mut h, &film).unwrap();
+    h.keys("ctrl-shift-n");
+    stand_at(&mut h, 1, 40.0);
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| {
+        r.set_focus(0);
+        r.set_split(1, cx);
+    });
+    h.settle();
+    h.update(|r, cx| r.set_split(2, cx));
+    assert!(h.wait_frame(1));
+    h.settle();
+    h.update(|r, cx| (0..3).for_each(|_| r.tick(cx)));
+    h.update(|r, _| r.note_video_places());
+    let after = kept_place(&mut h, &film).unwrap();
+    assert!((after - before).abs() < 1.5, "{before} s, then {after} s");
+}
+
+/// Two copies of a video, paused at different places, are taken off Continue
+/// watching. It does not come back until one plays on.
+#[gpui::test]
+fn two_paused_copies_do_not_bring_a_video_back(cx: &mut TestAppContext) {
+    let Some((mut h, film)) = a_long_video(cx, "film.webm") else { return };
+    let i = h.read(|r| r.lib.find(&film)).unwrap();
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(1, i, cx);
+    });
+    assert!(h.wait_frame(1));
+    stand_at(&mut h, 0, 20.0);
+    stand_at(&mut h, 1, 35.0);
+    h.update(|r, cx| r.tick(cx));
+    h.update(|r, cx| r.drop_from_continue(i, cx));
+    h.update(|r, cx| (0..3).for_each(|_| r.tick(cx)));
+    h.update(|r, _| r.note_video_places());
+    assert!(h.read(|r| r.lib.continue_entries().is_empty()));
+}
+
+/// The same comic in two panes. Changing how its margins show does not take the
+/// page of the pane left at the cover for the last one read.
+#[gpui::test]
+fn margins_do_not_change_the_page_read_last(cx: &mut TestAppContext) {
+    let (mut h, a, _) = two_comics(cx);
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(0, a, cx);
+        r.play_in_pane(1, a, cx);
+    });
+    assert!(h.wait_for(|r| r.panes.iter().all(|p| p.book.is_some()).then_some(())).is_some());
+    let one = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| (0..2).for_each(|ix| r.set_layout(ix, Some(one), cx)));
+    h.settle();
+    h.update(|r, cx| {
+        (0..3).for_each(|_| r.step_by_hand(0, 1, cx));
+        r.tick(cx);
+    });
+    h.settle();
+    assert_eq!(h.read(|r| (r.panes[0].page, r.panes[1].page, r.lib.resume_page(a))), (3, 0, Some(3)));
+    h.update(|r, cx| r.crop_book(0, cx));
+    h.settle();
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(a)), Some(3));
+}
+
+/// A comic taken off Continue watching while its pane is away stays off as the
+/// pane comes back.
+#[gpui::test]
+fn a_pane_coming_back_does_not_bring_a_comic_back(cx: &mut TestAppContext) {
+    let (mut h, a, b) = two_comics(cx);
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(0, b, cx);
+        r.play_in_pane(1, a, cx);
+    });
+    assert!(h.wait_for(|r| r.panes.iter().all(|p| p.book.is_some()).then_some(())).is_some());
+    h.settle();
+    h.update(|r, cx| {
+        r.step_by_hand(1, 1, cx);
+        r.tick(cx);
+    });
+    h.settle();
+    assert!(h.read(|r| r.lib.continue_entries().contains(&a)));
+    h.update(|r, cx| {
+        r.set_focus(0);
+        r.set_split(1, cx);
+        r.drop_from_continue(a, cx);
+        r.set_split(2, cx);
+    });
+    assert!(h.wait_for(|r| r.panes[1].book.is_some().then_some(())).is_some());
+    h.settle();
+    h.update(|r, cx| r.tick(cx));
+    assert!(!h.read(|r| r.lib.continue_entries().contains(&a)));
+    // A page turned there counts.
+    h.update(|r, cx| {
+        r.step_by_hand(1, 1, cx);
+        r.tick(cx);
+    });
+    assert!(h.read(|r| r.lib.continue_entries().contains(&a)));
+}
+
+/// A camera's JPEG that arrives after its RAW file takes its place in the list on
+/// screen, and the pictures after it still join.
+#[gpui::test]
+fn a_jpeg_that_comes_after_its_raw_takes_its_place(cx: &mut TestAppContext) {
+    let at = "2025:03:01 10:00:00";
+    let mut h = taken(cx, &[("a.JPG", at), ("b.CR2", at)]);
+    h.update(|r, cx| r.open(r.shown[0], cx));
+    h.settle();
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    for (name, list) in [("b.JPG", &["a.JPG", "b.JPG"][..]), ("c.JPG", &["a.JPG", "b.JPG", "c.JPG"])] {
+        std::fs::write(src.join(name), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+        read_again(&mut h);
+        assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), list, "after {name}");
+    }
+}
+
+/// A comic with a wide page, its halves apart in one pane. Vertical scroll chosen in
+/// the other has whole pages in both.
+#[gpui::test]
+fn vertical_scroll_puts_halves_together_in_every_pane(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/wide.cbz");
+    comic(&path, (0..4).map(|k| png(if k == 1 { 120 } else { 60 }, 90, k * 20)));
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(0, i, cx);
+        r.play_in_pane(1, i, cx);
+    });
+    let both = |r: &Rosier| r.panes.iter().all(|p| p.book.is_some()).then_some(());
+    assert!(h.wait_for(both).is_some());
+    let one = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| (0..2).for_each(|ix| r.set_layout(ix, Some(one), cx)));
+    h.update(|r, cx| r.toggle_split_wide(cx));
+    h.settle();
+    let pages =
+        |h: &mut Harness| h.read(|r| r.panes.iter().map(|p| p.book.as_ref().unwrap().len()).collect::<Vec<_>>());
+    assert_eq!(pages(&mut h), [5, 5]);
+    h.update(|r, cx| r.set_layout(1, Some(crate::book::Layout { vertical: true, ..one }), cx));
+    h.settle();
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    h.settle();
+    let layouts = h.read(|r| r.panes.iter().map(|p| p.layout.unwrap().vertical).collect::<Vec<_>>());
+    let expected: Vec<usize> = layouts.iter().map(|&vertical| if vertical { 4 } else { 5 }).collect();
+    assert_eq!(pages(&mut h), expected, "vertical {layouts:?}");
+}
+
+/// A picture made while the search in prompts is on screen joins the list of the
+/// viewer once its prompt is read.
+#[gpui::test]
+fn a_picture_made_meanwhile_joins_the_search(cx: &mut TestAppContext) {
+    let dir = TempDir::new("prompt-arrives");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    for n in ["01.png", "02.png"] {
+        prompted(&src.join(n), "saffron fields");
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
+    assert!(h.wait_for(|r| (r.lib.entries.len() == 2).then_some(())).is_some());
+    h.update(|r, cx| r.toggle_search_prompts(cx));
+    assert_eq!(found(&mut h, "saffron"), ["01.png", "02.png"]);
+    h.update(|r, cx| r.open(r.shown[1], cx));
+    prompted(&src.join("03.png"), "saffron again");
+    prompted(&src.join("04.png"), "a whale");
+    read_again(&mut h);
+    assert!(h.wait_for(|r| (r.reading.prompts.is_none() && r.shown.len() == 3).then_some(())).is_some());
+    h.settle();
+    assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), ["01.png", "02.png", "03.png"]);
+}
+
+/// Favorites opened with only the pictures shown stay pictures when a video is made
+/// a favorite in another pane.
+#[gpui::test]
+fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let clip = h.read(|r| r.lib.sources[0].path.join("clip.webm"));
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), &clip).unwrap();
+    read_again(&mut h);
+    let video = h.read(|r| r.lib.find(&clip)).unwrap();
+    h.update(|r, cx| {
+        let pictures: Vec<usize> =
+            (0..r.lib.entries.len()).filter(|&i| r.lib.entries[i].kind == crate::media::Kind::Image).take(2).collect();
+        pictures.iter().for_each(|&i| r.toggle_favorite(i, cx));
+        r.set_scope(Scope::Favorites, cx);
+        r.kind = KindFilter::Photos;
+        r.recompute_shown();
+        r.open(r.shown[1], cx);
+        r.set_split(2, cx);
+        r.toggle_favorite(video, cx);
+    });
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].items.len()), 2);
+    assert!(h.read(|r| !r.panes[0].items.contains(&video)));
+}
+
+/// A hidden picture opened from the file manager stays on screen as other files come
+/// into the library.
+#[gpui::test]
+fn a_hidden_picture_asked_for_stays_as_others_come(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let i = h.read(|r| r.lib.find(&file)).unwrap();
+    h.update(|r, cx| {
+        r.toggle_tile_hidden(i, cx);
+        r.set_scope(Scope::Hidden, cx);
+        r.set_scope(Scope::All, cx);
+    });
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
+    assert!(h.wait_frame(0));
+    let on = |h: &mut Harness| h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(on(&mut h), Some(file.clone()));
+    picture(&h._dir.0.join("Pictures/pngs/new.png"), 20, 20, 4);
+    read_again(&mut h);
+    assert_eq!(on(&mut h), Some(file));
+}
+
+/// A picture from outside given in private mode leaves no thumbnail, nor do those
+/// beside it, also once the mode is over.
+#[gpui::test]
+fn a_file_given_in_private_mode_leaves_no_thumbnail(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Elsewhere");
+    for n in ["one.png", "two.png"] {
+        picture(&dir.join(n), 60, 40, 3);
+    }
+    let dir = dir.canonicalize().unwrap();
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.dropped(&[dir.join("one.png")], None, cx));
+    assert!(h.wait_frame(0));
+    h.keys("ctrl-shift-n");
+    assert!(h.read(|r| r.in_private_source(&dir.join("two.png"))));
+    // Given again in public, they are as any other.
+    h.update(|r, cx| r.dropped(&[dir.join("one.png")], None, cx));
+    assert!(!h.read(|r| r.in_private_source(&dir.join("two.png"))));
+}

@@ -526,7 +526,10 @@ impl Rosier {
 
     fn show_prompts_found(&mut self, cx: &mut Context<Self>) {
         if !self.query.is_empty() {
+            // As in `list_sizes`, a picture made meanwhile is found now.
+            let following = self.following();
             self.reshow();
+            self.take_in_new(following, cx);
         }
         cx.notify();
     }

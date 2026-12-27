@@ -732,10 +732,17 @@ impl Rosier {
                 self.pane_menu.take_if(|(k, menu)| *k == ix && matches!(menu, PaneMenu::Contents | PaneMenu::Page));
                 return false;
             };
-            let (n, says) = (book.len(), book.says().clone());
+            let says = book.says().clone();
             let layout = self.book_layout(&entry.path, &says);
             let p = &mut self.panes[ix];
-            p.layout = Some(layout);
+            let was = p.layout.replace(layout);
+            // Chosen in another pane on the book. Wide pages are whole in vertical
+            // scroll, and their halves follow the reading direction.
+            if was.is_some_and(|was| (was.vertical, was.rtl) != (layout.vertical, layout.rtl)) {
+                self.split_book(ix);
+            }
+            let p = &mut self.panes[ix];
+            let n = p.book.as_ref().map_or(0, |b| b.len());
             // Entered at its start (not stepped back into from its end):
             // where reading stopped last time.
             if !p.resumed {

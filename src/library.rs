@@ -676,6 +676,17 @@ impl SourceIssue {
     }
 }
 
+impl KindFilter {
+    pub fn takes(self, kind: Kind) -> bool {
+        match self {
+            KindFilter::All => true,
+            KindFilter::Photos => kind == Kind::Image,
+            KindFilter::Videos => kind == Kind::Video,
+            KindFilter::Books => kind == Kind::Book,
+        }
+    }
+}
+
 impl Library {
     /// Takes note that a database read is under way, until `apply` takes what
     /// it gave or `read_ended` says it failed.
@@ -1110,12 +1121,7 @@ impl Library {
     }
 
     fn is_kind(&self, i: usize, kind: KindFilter) -> bool {
-        match kind {
-            KindFilter::All => true,
-            KindFilter::Photos => self.entries[i].kind == Kind::Image,
-            KindFilter::Videos => self.entries[i].kind == Kind::Video,
-            KindFilter::Books => self.entries[i].kind == Kind::Book,
-        }
+        kind.takes(self.entries[i].kind)
     }
 
     /// The counts of the sidebar for `kind` and `orientation` together. None for

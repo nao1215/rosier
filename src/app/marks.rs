@@ -404,8 +404,10 @@ impl Rosier {
             self.recompute_keeping_place();
         }
         self.narrowed_stale = true;
+        let entry_kind = self.lib.entries.get(i).map(|e| e.kind);
+        let joins = |p: &crate::pane::Pane| entry_kind.is_some_and(|kind| p.kinds.takes(kind));
         if on && crate::library::kept(id) {
-            for aside in self.set_aside.values_mut() {
+            for aside in self.set_aside.values_mut().filter(|a| joins(&a.pane)) {
                 aside.made_favorite(i);
             }
         }
@@ -420,7 +422,7 @@ impl Rosier {
                     let mut keep: Vec<usize> =
                         pane.items.iter().copied().filter(|&k| self.lib.is_favorite(k)).collect();
                     // Not a file only looked at, which the favorites leave out.
-                    if on && crate::library::kept(id) && !keep.contains(&i) {
+                    if on && crate::library::kept(id) && joins(pane) && !keep.contains(&i) {
                         keep.push(i);
                     }
                     keep
@@ -484,13 +486,16 @@ impl Rosier {
         let Some((id, w)) = self.lib.forget_place(i) else { return };
         self.watch_unsaved.remove(&id);
         self.narrowed_stale = true;
-        // Where a pane holding it stands, so that place is not noted again.
-        let video = self.panes.iter().filter(|p| p.current() == Some(i)).find_map(|p| p.video.as_ref());
+        // Where the panes holding it stand, so none of those places is noted again.
+        for p in self.panes.iter_mut().filter(|p| p.current() == Some(i)) {
+            p.quiet_at = p.video.as_ref().map(|v| v.status().0);
+        }
         let book = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|b| b.entry == i));
-        if let Some(v) = video {
-            self.dropped_places.insert(id, v.status().0);
-        } else if let Some(p) = book {
+        if let Some(p) = book {
             self.dropped_places.insert(id, p.orig_page(p.page) as f64);
+        }
+        for aside in self.set_aside.values_mut() {
+            aside.dropped(i);
         }
         self.save(Mark::Watch(id, w));
         if self.scope == Scope::Continue {

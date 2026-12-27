@@ -3,7 +3,7 @@
 use super::*;
 
 /// A library of `files`, each with when it was taken.
-fn taken(cx: &mut TestAppContext, files: &[(&str, &str)]) -> Harness {
+pub(super) fn taken(cx: &mut TestAppContext, files: &[(&str, &str)]) -> Harness {
     let dir = TempDir::new("stacks");
     let src = dir.0.join("Pictures");
     std::fs::create_dir_all(&src).unwrap();
@@ -17,7 +17,7 @@ fn taken(cx: &mut TestAppContext, files: &[(&str, &str)]) -> Harness {
     h
 }
 
-fn names(h: &mut Harness, of: impl FnOnce(&Rosier) -> Vec<usize>) -> Vec<String> {
+pub(super) fn names(h: &mut Harness, of: impl FnOnce(&Rosier) -> Vec<usize>) -> Vec<String> {
     let of = h.read(of);
     of.into_iter().map(|i| h.name(Some(i))).collect()
 }

@@ -4,7 +4,7 @@ use super::*;
 
 /// A library with two comics of six pages, a.cbz and b.cbz, and where they
 /// are in it.
-fn two_comics(cx: &mut TestAppContext) -> (Harness, usize, usize) {
+pub(super) fn two_comics(cx: &mut TestAppContext) -> (Harness, usize, usize) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();

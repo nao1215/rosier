@@ -1472,7 +1472,7 @@ fn a_frame_step_at_the_end_does_not_play_on(cx: &mut TestAppContext) {
 
 /// A minute-long video named `name` in the library, playing in pane 0. None
 /// without libmpv.
-fn a_long_video(cx: &mut TestAppContext, name: &str) -> Option<(Harness, PathBuf)> {
+pub(super) fn a_long_video(cx: &mut TestAppContext, name: &str) -> Option<(Harness, PathBuf)> {
     if !crate::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return None;
@@ -1488,7 +1488,7 @@ fn a_long_video(cx: &mut TestAppContext, name: &str) -> Option<(Harness, PathBuf
 }
 
 /// Pauses the video of pane `ix` and takes it to `to` seconds.
-fn stand_at(h: &mut Harness, ix: usize, to: f64) {
+pub(super) fn stand_at(h: &mut Harness, ix: usize, to: f64) {
     h.update(|r, _| {
         let p = &mut r.panes[ix];
         p.paused = true;
@@ -1500,7 +1500,7 @@ fn stand_at(h: &mut Harness, ix: usize, to: f64) {
     assert!(there.is_some(), "it never gets to {to} s");
 }
 
-fn kept_place(h: &mut Harness, film: &Path) -> Option<f64> {
+pub(super) fn kept_place(h: &mut Harness, film: &Path) -> Option<f64> {
     h.read(|r| r.lib.watch.get(&r.lib.entries[r.lib.find(film)?].id).map(|w| w.position))
 }
 

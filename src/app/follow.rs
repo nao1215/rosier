@@ -1,6 +1,7 @@
 //! The panes, the tiles and the selection follow their files when the library
 //! changes.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
@@ -91,8 +92,16 @@ impl Rosier {
             return;
         }
         let list = self.stacks.opened(&self.shown);
+        // A camera's JPEG that came after its RAW file stands for it now.
+        let listed: HashSet<usize> = list.iter().copied().collect();
+        let gives_way = |k: usize| self.lib.jpeg_beside(k).filter(|jpeg| !listed.contains(&k) && listed.contains(jpeg));
+        let in_panes = following.panes.iter().filter_map(|&ix| self.panes.get(ix));
+        let in_aside = following.aside.iter().filter_map(|place| self.set_aside.get(place)).map(|a| &a.pane);
+        let swaps: HashMap<usize, usize> =
+            in_panes.chain(in_aside).flat_map(|p| &p.items).filter_map(|&k| Some((k, gives_way(k)?))).collect();
         for place in following.aside {
             if let Some(aside) = self.set_aside.get_mut(&place) {
+                aside.pane.swap_items(|k| swaps.get(&k).copied());
                 let before = order_of(&aside.pane);
                 aside.take_in(&list);
                 if let Some(hidden) = &mut self.just_hidden {
@@ -105,6 +114,12 @@ impl Rosier {
             if !p.listed || p.source.is_none() {
                 continue;
             }
+            let swapped = p.current().is_some_and(|i| swaps.contains_key(&i));
+            self.panes[ix].swap_items(|k| swaps.get(&k).copied());
+            if swapped {
+                self.reload_current(ix, cx);
+            }
+            let p = &self.panes[ix];
             let (pair, files) = (self.pair_shown(ix), p.items.len());
             let before = self.just_hidden.is_some().then(|| order_of(p));
             let p = &mut self.panes[ix];
