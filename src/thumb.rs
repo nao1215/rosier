@@ -745,7 +745,7 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
         // the short edge above `side` for anything up to 2:1.
         Kind::Video => {
             let _slot = MPV.enter(1);
-            crate::mpv::grab_frame(&e.path, "10%", side * 2)
+            crate::mpv::grab_frame(&e.path, crate::video::STILL_AT, side * 2)
                 .or_else(|_| crate::mpv::grab_frame(&e.path, "0", side * 2))?
         }
         // A book's tile is its cover.
