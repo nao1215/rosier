@@ -1,0 +1,290 @@
+//! The panes, the tiles and the selection follow their files when the library
+//! changes.
+
+use std::path::{Path, PathBuf};
+
+use gpui::Context;
+
+use super::{Rosier, Screen};
+use crate::library::{Library, Scope};
+use crate::media::{Entry, Kind};
+use crate::pane::Pane;
+use crate::render_images::drop_images;
+
+/// Which panes go through what the library lists (see `Rosier::following`).
+#[derive(Default)]
+struct Following {
+    /// What it listed then.
+    scope: Option<Scope>,
+    panes: Vec<usize>,
+    aside: Vec<usize>,
+}
+
+/// What a pane had before the library changed, with its files by their places
+/// now.
+struct PaneBefore {
+    /// The file it was on, to tell one written over.
+    wanted: Option<Entry>,
+    /// Its name now (it may have been renamed in case only).
+    current: Option<PathBuf>,
+    /// The library's list it goes through.
+    kept: Option<Vec<usize>>,
+    /// Where it goes on when its file went, at the next one still there.
+    next: Option<usize>,
+    /// The random order of a pane going through its folder, which is made again
+    /// from the folder.
+    random: Option<Vec<usize>>,
+    /// A shuffled list's own order, to go back to with shuffle off.
+    unshuffled: Option<Vec<usize>>,
+}
+
+impl PaneBefore {
+    /// Of pane `p`, which was on `wanted`, now that the library changed from
+    /// `old`.
+    fn of(p: &Pane, wanted: Option<Entry>, lib: &Library, old: &[Entry]) -> Self {
+        let moved = |v: &[usize]| -> Vec<usize> { v.iter().filter_map(|&i| lib.moved(old, i)).collect() };
+        let now = p.current().and_then(|i| lib.moved(old, i)).and_then(|k| lib.path(k));
+        PaneBefore {
+            current: now.map(PathBuf::from).or_else(|| wanted.as_ref().map(|e| e.path.clone())),
+            wanted,
+            kept: p.listed.then(|| moved(&p.items)),
+            next: p.items.get(p.pos..).and_then(|rest| rest.iter().find_map(|&i| lib.moved(old, i))),
+            random: (!p.listed && p.unshuffled.is_some()).then(|| moved(&p.items)),
+            unshuffled: p.unshuffled.as_ref().filter(|_| p.listed).map(|order| moved(order)),
+        }
+    }
+}
+
+impl Rosier {
+    /// The panes that go through what the library lists now, and the places of
+    /// those set aside that do.
+    fn following(&self) -> Following {
+        if !self.panes.iter().any(|p| p.listed) && self.set_aside.is_empty() {
+            return Following::default();
+        }
+        let list = self.stacks.opened(&self.shown);
+        let panes = (0..self.panes.len()).filter(|&ix| self.panes[ix].goes_through(&list)).collect();
+        let aside = self.set_aside.iter().filter(|(_, a)| a.goes_through(&list)).map(|(place, _)| *place).collect();
+        Following { scope: Some(self.scope.clone()), panes, aside }
+    }
+
+    /// Has the panes that went through the library's list take in the files new
+    /// to it. What each shows stays.
+    fn take_in_new(&mut self, following: Following, cx: &mut Context<Self>) {
+        // Its folder went, and the library lists another.
+        if following.scope.as_ref() != Some(&self.scope) {
+            return;
+        }
+        let list = self.stacks.opened(&self.shown);
+        for place in following.aside {
+            if let Some(aside) = self.set_aside.get_mut(&place) {
+                aside.take_in(&list);
+            }
+        }
+        for ix in following.panes {
+            let p = &self.panes[ix];
+            if !p.listed || p.source.is_none() {
+                continue;
+            }
+            let (pair, files) = (self.pair_shown(ix), p.items.len());
+            self.panes[ix].take_in(&list);
+            if self.panes[ix].items.len() == files || self.pair_again(ix, pair, cx) {
+                continue;
+            }
+            if self.strip_at(ix).is_some() {
+                self.fill_strip(ix, cx);
+            } else if self.panes[ix].shown.is_some() {
+                self.prefetch(ix, cx);
+            }
+        }
+    }
+
+    /// Applies `update` to the library. The selection and the panes keep
+    /// pointing at the same files.
+    pub(crate) fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
+        self.hover_tile(None, (0, 0), cx);
+        // The file each pane is on, as it was, to tell one written over.
+        let old_wanted: Vec<Option<Entry>> =
+            self.panes.iter().map(|p| p.current().and_then(|i| self.lib.entries.get(i)).cloned()).collect();
+        // The tile at the top of the grid, so a rescan landing mid-scroll
+        // (Page Down through a folder still being read) leaves the view
+        // where it was instead of back at the top.
+        let old_top = self.anchor_at(1.0, 0.0).map(|(i, frac, _)| (i, frac));
+        let old_scroll = self.scroll_top();
+        let old = self.lib.entries.clone();
+        let following = self.following();
+        update(&mut self.lib);
+        let before: Vec<PaneBefore> =
+            self.panes.iter().zip(old_wanted).map(|(p, was)| PaneBefore::of(p, was, &self.lib, &old)).collect();
+        for aside in self.set_aside.values_mut() {
+            aside.follow(&self.lib, &old);
+        }
+        // The tile to keep in place: the one tiles were just resized around,
+        // if the rows are still to be built for that, or the topmost.
+        let anchor = self.resize_anchor.take().or(old_top.map(|(i, frac)| (i, frac, 0.0)));
+        self.resize_anchor = anchor.and_then(|(i, frac, y)| Some((self.lib.moved(&old, i)?, frac, y)));
+        if self.resize_anchor.is_none() {
+            self.scroll_keep = Some(old_scroll);
+        }
+        // Thumbnails follow their files to their new places; a file that
+        // changed on disk gets a new one.
+        let lib = &self.lib;
+        let to = |i: usize| {
+            let k = lib.moved(&old, i)?;
+            lib.entries[k].same_version(&old[i]).then_some(k)
+        };
+        drop_images(self.strip_thumbs.remap(to), cx);
+        let gone = self.thumbs.remap(to);
+        log::info!("thumbnails: rescan let {} go", gone.len());
+        drop_images(gone, cx);
+        // So do the small pictures of a book's pages.
+        let written_over = |page: &PathBuf| {
+            let was = |book: &Path| old.binary_search_by(|e| crate::media::natural_cmp(&e.path, book)).ok();
+            page.ancestors().skip(1).find_map(was).is_some_and(|i| to(i).is_none())
+        };
+        let pages = self.bookmark_thumbs.extract_if(|page, _| written_over(page)).filter_map(|(_, image)| image);
+        drop_images(pages.collect(), cx);
+        let gone = self.moving_tiles.remap(to);
+        drop_images(gone, cx);
+        self.selected = self.selected.and_then(|i| self.lib.moved(&old, i));
+        let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
+        let showed_something = before.iter().any(|was| was.current.is_some());
+        for (ix, was) in before.into_iter().enumerate() {
+            self.follow_in_pane(ix, &old, was, cx);
+        }
+        self.leave_gone_folder();
+        // The folder the keys are on may have gone, or been hidden.
+        self.settle_side_cursor();
+        self.recompute_shown();
+        self.take_in_new(following, cx);
+        // Every file the viewer showed went and nothing took its place (its
+        // folder is empty now): the library, not a pane loading forever.
+        if self.screen == Screen::Split
+            && showed_something
+            && found.is_none()
+            && self.panes.iter().all(|p| p.current().is_none())
+        {
+            self.go_browse(None, cx);
+        }
+        // Once the library is read: before it, the list is the one picture
+        // rosier was started on.
+        if self.loaded {
+            self.reading.failed.try_away_again();
+            self.probe_durations(cx);
+            self.read_taken(cx);
+            self.read_prompts(cx);
+            self.read_shapes(cx);
+            self.read_new_folder_colors(cx);
+        }
+        if let Some((i, ix)) = found {
+            self.open_when_found = None;
+            self.play_file(ix.min(self.panes.len() - 1), i, cx);
+        }
+        cx.notify();
+    }
+
+    /// Has pane `ix` follow its files after the library changed from `old`. A file
+    /// that went gives way to the next, and one written over is read again.
+    fn follow_in_pane(&mut self, ix: usize, old: &[Entry], was: PaneBefore, cx: &mut Context<Self>) {
+        let PaneBefore { wanted, current, kept, next, random, unshuffled } = was;
+        let shown = self.panes[ix].shown.and_then(|i| old.get(i)).cloned();
+        drop_images(self.panes[ix].clear_ready(), cx);
+        // The files shuffle went through, by their new places.
+        let p = &self.panes[ix];
+        let ways = p.shuffle_back.iter().chain(&p.shuffle_ahead).filter_map(|&at| p.items.get(at).copied());
+        let ways = ways.filter_map(|i| Some((i, self.lib.moved(old, i)?))).collect();
+        let book_was = p.book.as_ref().and_then(|b| old.get(b.entry)).cloned();
+        let moved = self.refresh_pane_items(ix, current, next, kept, &ways);
+        if let Some(order) = &random {
+            // The order made stays, the files new to the folder at its
+            // end; shuffle off goes back to the folder's order now.
+            self.panes[ix].keep_order(order);
+        }
+        if let Some(order) = unshuffled {
+            self.panes[ix].set_unshuffled(order);
+        }
+        let p = &mut self.panes[ix];
+        // Its last file went (the other panes may still show theirs):
+        // the pane is empty, not left on that file's picture.
+        if p.source.is_some() && p.items.is_empty() {
+            drop_images(p.clear(), cx);
+            return;
+        }
+        // Pages of a column that were written over are read again.
+        let rewritten = |path: &Path| {
+            let was = old.binary_search_by(|e| crate::media::natural_cmp(&e.path, path)).ok();
+            was.is_some_and(|i| self.lib.rewritten(&old[i]))
+        };
+        let pages: Vec<_> = p.strip.extract_if(.., |s| rewritten(&s.path)).collect();
+        p.strip_failed.retain(|path| !rewritten(path));
+        for page in pages {
+            // Of another shape now, its row is seen from the top.
+            let beside = usize::from(p.layout.is_some_and(|l| l.spread));
+            let mut row = p.items.iter().skip(p.pos).take(1 + beside);
+            if row.any(|&i| self.lib.entries[i].path == page.path) {
+                p.scroll = 0.0;
+            }
+            p.aspects.remove(&page.path);
+            drop_images(vec![page.image], cx);
+        }
+        p.shown = p.shown.and_then(|i| self.lib.moved(old, i));
+        // Its full-size picture too: decoded again, it took a second and
+        // hundreds of MB beside the one it had.
+        let same = |i: usize| self.lib.same_file(old.get(i)?);
+        p.full_res = p.full_res.take().and_then(|(i, full)| Some((same(i)?, full)));
+        p.full_res_loading = p.full_res_loading.and_then(same);
+        // The info panel's details follow their file to its new place;
+        // left at the old one, another file there showed them.
+        p.info = p.info.take().and_then(|(i, info)| Some((same(i)?, info)));
+        // The picture shown was written over (another size or time): the
+        // new one shows. Not a video, which a recorder may still be
+        // writing to: it would start over at every rescan.
+        let rewritten = shown.zip(p.shown).is_some_and(|(was, i)| {
+            let now = &self.lib.entries[i];
+            now.kind != Kind::Video && !now.same_version(&was)
+        });
+        // The file shown went: show what took its place. Otherwise the
+        // pictures decoded ahead were dropped with the old list; the
+        // next one is decoded again.
+        // A file that could not be opened (still being copied in, say)
+        // and is complete now: opened again.
+        let repaired = p.error.is_some()
+            && wanted.zip(p.current()).is_some_and(|(was, i)| {
+                self.lib.entries[i].path == was.path && !self.lib.entries[i].same_version(&was)
+            });
+        // The open book was written over: its pages are listed anew, and it
+        // stays at the page it was on if there still is one.
+        let book_again = p.book.as_ref().zip(book_was).is_some_and(|(b, was)| {
+            let now = &self.lib.entries[b.entry];
+            now.path == was.path && !now.same_version(&was)
+        });
+        if book_again {
+            let place = self.panes[ix].resumed.then(|| self.place_shown(ix)).flatten();
+            let p = &mut self.panes[ix];
+            p.close_book();
+            if place.is_some() {
+                p.back_at = place;
+                p.page = 0;
+            }
+            // What a column had of its pages. Their shapes stay until the
+            // new ones are read, for the place to be found again.
+            let was = p.current().and_then(|i| self.lib.path(i)).map_or_default(PathBuf::from);
+            let pages = p.strip.extract_if(.., |s| s.path.starts_with(&was)).map(|s| s.image).collect();
+            drop_images(pages, cx);
+        }
+        let p = &mut self.panes[ix];
+        if moved {
+            // One the user is shown now, in the mode it is now.
+            p.shown = None;
+            self.load_current(ix, cx);
+        } else if book_again || repaired || (rewritten && p.shown == p.current()) {
+            self.reload_current(ix, cx);
+        } else if p.shown.is_some() {
+            self.prefetch(ix, cx);
+        }
+        // Those that could not be read are tried again too.
+        if self.strip_at(ix).is_some() {
+            self.fill_strip(ix, cx);
+        }
+    }
+}
