@@ -287,6 +287,8 @@ struct Shown {
     file: PathBuf,
     /// The page of a book, left out for one read to its end, which starts over.
     page: Option<usize>,
+    /// The files its pane goes through.
+    list: Vec<PathBuf>,
 }
 
 /// What must be the same after quitting and starting again.
@@ -329,6 +331,11 @@ fn view_of(r: &Rosier) -> Session {
     }
 }
 
+/// The files pane `p` goes through, in its order.
+fn listed(r: &Rosier, p: &crate::pane::Pane) -> Vec<PathBuf> {
+    p.items.iter().filter_map(|&i| r.lib.path(i)).map(Path::to_path_buf).collect()
+}
+
 /// What the next start must show. None in private mode, which leaves the
 /// session as it was before.
 fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
@@ -343,7 +350,7 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
         // Near its end a column of pictures starts at the one its last screen
         // begins with.
         let column = p.book.is_none() && p.layout.is_some_and(|l| l.vertical);
-        (comes && !column).then_some(Shown { file, page })
+        (comes && !column).then(|| Shown { file, page, list: listed(r, p) })
     };
     Some(Kept {
         panes: r.panes.len(),
@@ -388,11 +395,13 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
         let page = |ix: usize| r.panes.get(ix).filter(|p| p.book.is_some()).map(|p| p.page);
         // Pictures side by side come back on the first of the two, or in the pair
         // next to that when a file new to the folder moved the pairs along.
-        let beside = |ix: usize, file: &Path| {
+        let beside = |ix: usize, s: &Shown| {
             let p = r.panes.get(ix).filter(|p| p.book.is_none() && p.layout.is_some_and(|l| l.spread));
             p.is_some_and(|p| {
-                let near = p.items.iter().skip(p.pos.saturating_sub(2)).take(5);
-                near.filter_map(|&i| r.lib.path(i)).any(|f| f == file)
+                let near =
+                    p.items.iter().enumerate().filter(|(at, _)| (p.pos.saturating_sub(2)..p.pos + 4).contains(at));
+                r.book_view(ix).is_some_and(|(two, _)| two.iter().any(|e| e.path == s.file))
+                    || listed(r, p) != s.list && near.filter_map(|(_, &i)| r.lib.path(i)).any(|f| f == s.file)
             })
         };
         // A RAW file is under its JPEG then, if that came since it was opened.
@@ -402,7 +411,7 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
         };
         let shown = |(ix, s): (usize, &Option<Shown>)| {
             s.as_ref().is_none_or(|s| {
-                (file(ix).as_ref() == Some(&s.file) || beside(ix, &s.file) || its_jpeg(ix, &s.file))
+                (file(ix).as_ref() == Some(&s.file) || beside(ix, s) || its_jpeg(ix, &s.file))
                     && (s.page.is_none() || page(ix) == s.page)
             })
         };
