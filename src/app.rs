@@ -616,6 +616,8 @@ pub struct Rosier {
     pub(crate) keys_back: bool,
     /// When a drag of the slider of the blur last reached the thumbnails.
     blurred_at: Option<Instant>,
+    /// The physical pixels in one of the window's, as it was drawn last.
+    pub(crate) scale: f32,
     /// Counts what was picked for its screen, so that only the last is kept.
     pub(crate) lock_pick: u32,
     /// What it asks for, if there is one.
@@ -840,6 +842,7 @@ impl Rosier {
             locked: None,
             keys_back: false,
             blurred_at: None,
+            scale: 1.0,
             lock_pick: 0,
             password: None,
         };
@@ -2040,7 +2043,8 @@ impl Render for Rosier {
         // rosier draws its own title bar (see ui::decorations).
         let csd = ui::own_titlebar(window);
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
-        self.settle_viewer_thumbs(window.scale_factor(), cx);
+        self.scale = window.scale_factor();
+        self.settle_viewer_thumbs(self.scale, cx);
         if self.screen != Screen::Split {
             self.close_recent(cx);
             self.let_go_of_strip();

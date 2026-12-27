@@ -688,27 +688,6 @@ impl Rosier {
             }
             None => div().into_any_element(),
         };
-        let name = self.file_name(entry);
-        let info = div()
-            .absolute()
-            .bottom_0()
-            .left_0()
-            .w_full()
-            .px_2()
-            .py_2()
-            // As dark behind the size alone as behind both lines.
-            .when(name.is_none(), |d| d.pt(px(24.0)))
-            .bg(gpui::linear_gradient(
-                0.0,
-                gpui::linear_color_stop(gpui::rgba(0x000000d0), 0.0),
-                gpui::linear_color_stop(gpui::rgba(0x00000000), 1.0),
-            ))
-            .text_xs()
-            .text_color(gpui::white())
-            .opacity(0.0)
-            .group_hover("tile", |s| s.opacity(1.0))
-            .children(name.map(|name| div().truncate().child(name)))
-            .child(div().text_color(gpui::rgba(0xffffffb0)).child(human_size(entry.size)));
         // Videos show their length and books their page count once known;
         // how far a video was watched runs along the bottom edge.
         let badge = match entry.kind {
@@ -756,91 +735,24 @@ impl Rosier {
                 .bg(gpui::rgba(0xffffff40))
                 .child(div().h_full().w(px(tile_w * f)).bg(theme::media_accent()))
         });
-        // Heart: always shown for favorites, on hover otherwise; click toggles.
-        let is_fav = self.lib.is_favorite(i);
-        let fav = div()
-            .id(("tile-fav", i))
-            .floats_as(|| format!("tile-fav-{i}"))
-            .absolute()
-            .top_2()
-            .right_2()
-            .p_1()
-            .rounded_full()
-            .bg(theme::scrim_light())
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::scrim()))
-            .when(!is_fav, |d| d.opacity(0.0).group_hover("tile", |s| s.opacity(1.0)))
-            .child(icon(
-                if is_fav { Icon::HeartFill } else { Icon::Heart },
-                14.0,
-                if is_fav { theme::media_accent_hover() } else { gpui::rgba(0xffffffe0) },
-            ))
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener({
-                let file = file.clone();
-                move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    let Some(i) = this.lib.find(&file) else { return };
-                    // The heart's tile becomes the selected one, so the keys
-                    // pressed next (Ctrl+5) act on it too.
-                    this.select(i);
-                    this.toggle_favorite(i, cx);
-                }
-            }));
-        // Eye, left of the heart: on hover, or always (crossed out) on a
-        // hidden file; click hides the file from the library or shows it
-        // again. The tile stays until the grid changes list.
-        let is_hidden = self.lib.is_hidden(i);
-        let hide = div()
-            .id(("tile-hide", i))
-            .floats_as(|| format!("tile-hide-{i}"))
-            .absolute()
-            .top_2()
-            .right(px(36.0))
-            .p_1()
-            .rounded_full()
-            .bg(theme::scrim_light())
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::scrim()))
-            .when(!is_hidden, |d| d.opacity(0.0).group_hover("tile", |s| s.opacity(1.0)))
-            .child(icon(if is_hidden { Icon::EyeOff } else { Icon::Eye }, 14.0, gpui::rgba(0xffffffe0)))
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener({
-                let file = file.clone();
-                move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    if let Some(i) = this.lib.find(&file) {
-                        this.toggle_tile_hidden(i, cx);
-                    }
-                }
-            }));
-        // ×, left of the eye, in Continue watching only, on hover. A click
-        // takes the file off the list.
-        let drop = (self.scope == Scope::Continue).then(|| {
-            div()
-                .id(("tile-drop", i))
-                .absolute()
-                .top_2()
-                .right(px(64.0))
-                .p_1()
-                .rounded_full()
-                .bg(theme::scrim_light())
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::scrim()))
-                .opacity(0.0)
-                .group_hover("tile", |s| s.opacity(1.0))
-                .tooltip(crate::ui::tip(t("tip.drop-continue")))
-                .child(icon(Icon::Close, 14.0, gpui::rgba(0xffffffe0)))
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener({
-                    let file = file.clone();
-                    move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        if let Some(i) = this.lib.find(&file) {
-                            this.drop_from_continue(i, cx);
-                        }
-                    }
-                }))
+        // Heart and eye: always shown on a favorite and on a hidden file, else on
+        // hover, with the name and size.
+        let (is_fav, is_hidden) = (self.lib.is_favorite(i), self.lib.is_hidden(i));
+        let view = cx.entity();
+        let always =
+            [is_hidden.then(|| hide_button(i, &file, true, &view)), is_fav.then(|| heart(i, &file, true, &view))];
+        let over = crate::ui::under_pointer({
+            let (file, view) = (file.clone(), view);
+            let named = !self.settings.hide_file_names;
+            let (size, of_continue) = (entry.size, self.scope == Scope::Continue);
+            move || {
+                let all = div().size_full().relative();
+                all.children((!is_hidden).then(|| hide_button(i, &file, false, &view)))
+                    .children((!is_fav).then(|| heart(i, &file, false, &view)))
+                    .children(of_continue.then(|| drop_button(i, &file, &view)))
+                    .child(name_and_size(&file, named, size))
+                    .into_any_element()
+            }
         });
         // A hidden file shows dimmed while it is still in the grid.
         let veil = is_hidden.then(|| div().absolute().top_0().left_0().size_full().bg(gpui::rgba(0x000000a0)));
@@ -862,6 +774,7 @@ impl Rosier {
         });
         let selected = self.selected == Some(i);
         div()
+            .drawn_as(|| format!("tile-{i}"))
             .id(("tile", i))
             .group("tile")
             .relative()
@@ -881,10 +794,8 @@ impl Rosier {
             .children(badge)
             .children(progress)
             .children(rating)
-            .child(hide)
-            .child(fav)
-            .children(drop)
-            .child(info)
+            .children(always.into_iter().flatten())
+            .child(over)
             .children(selected.then(|| {
                 div()
                     .absolute()
@@ -920,6 +831,105 @@ impl Rosier {
             }))
             .into_any_element()
     }
+}
+
+/// A round button at the top of the tile of `file`. Unless it `stays`, it shows
+/// while the pointer is on the tile.
+fn tile_button(id: (&'static str, usize), right: gpui::Pixels, stays: bool, mark: gpui::Svg) -> gpui::Stateful<Div> {
+    div()
+        .id(id)
+        .absolute()
+        .top_2()
+        .right(right)
+        .p_1()
+        .rounded_full()
+        .bg(theme::scrim_light())
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::scrim()))
+        .when(!stays, |d| d.opacity(0.0).group_hover("tile", |s| s.opacity(1.0)))
+        .child(mark)
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+/// Does `what` to the file of a tile when its button is clicked.
+fn on_file(
+    file: &std::rc::Rc<Path>,
+    view: &gpui::Entity<Rosier>,
+    what: fn(&mut Rosier, usize, &mut Context<Rosier>),
+) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
+    let (file, view) = (file.clone(), view.downgrade());
+    move |_, _, cx| {
+        cx.stop_propagation();
+        let _ = view.update(cx, |this, cx| {
+            if let Some(i) = this.lib.find(&file) {
+                what(this, i, cx);
+            }
+        });
+    }
+}
+
+/// The heart of tile `i`. A click makes its file a favorite, or no longer.
+fn heart(i: usize, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::Entity<Rosier>) -> gpui::Stateful<Div> {
+    let mark = icon(
+        if is_fav { Icon::HeartFill } else { Icon::Heart },
+        14.0,
+        if is_fav { theme::media_accent_hover() } else { gpui::rgba(0xffffffe0) },
+    );
+    tile_button(("tile-fav", i), px(8.0), is_fav, mark).floats_as(|| format!("tile-fav-{i}")).on_click(on_file(
+        file,
+        view,
+        |this, i, cx| {
+            // The heart's tile becomes the selected one, so the keys pressed
+            // next (Ctrl+5) act on it too.
+            this.select(i);
+            this.toggle_favorite(i, cx);
+        },
+    ))
+}
+
+/// The eye left of the heart, crossed out on a hidden file. A click hides the
+/// file from the library or shows it again. The tile stays until the grid
+/// changes list.
+fn hide_button(i: usize, file: &std::rc::Rc<Path>, hidden: bool, view: &gpui::Entity<Rosier>) -> gpui::Stateful<Div> {
+    let mark = icon(if hidden { Icon::EyeOff } else { Icon::Eye }, 14.0, gpui::rgba(0xffffffe0));
+    tile_button(("tile-hide", i), px(36.0), hidden, mark).floats_as(|| format!("tile-hide-{i}")).on_click(on_file(
+        file,
+        view,
+        |this, i, cx| this.toggle_tile_hidden(i, cx),
+    ))
+}
+
+/// The × left of the eye, in Continue watching only. A click takes the file off
+/// the list.
+fn drop_button(i: usize, file: &std::rc::Rc<Path>, view: &gpui::Entity<Rosier>) -> gpui::Stateful<Div> {
+    tile_button(("tile-drop", i), px(64.0), false, icon(Icon::Close, 14.0, gpui::rgba(0xffffffe0)))
+        .tooltip(crate::ui::tip(t("tip.drop-continue")))
+        .on_click(on_file(file, view, |this, i, cx| this.drop_from_continue(i, cx)))
+}
+
+/// The name of a tile's file, unless names are hidden, over its size.
+fn name_and_size(file: &Path, named: bool, size: u64) -> Div {
+    let name = file.file_name().filter(|_| named).map(|name| name.to_string_lossy().into_owned());
+    div()
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .w_full()
+        .px_2()
+        .py_2()
+        // As dark behind the size alone as behind both lines.
+        .when(name.is_none(), |d| d.pt(px(24.0)))
+        .bg(gpui::linear_gradient(
+            0.0,
+            gpui::linear_color_stop(gpui::rgba(0x000000d0), 0.0),
+            gpui::linear_color_stop(gpui::rgba(0x00000000), 1.0),
+        ))
+        .text_xs()
+        .text_color(gpui::white())
+        .opacity(0.0)
+        .group_hover("tile", |s| s.opacity(1.0))
+        .children(name.map(|name| div().truncate().child(name)))
+        .child(div().text_color(gpui::rgba(0xffffffb0)).child(human_size(size)))
 }
 
 /// How wide a tile is that has room for the whole RAW + JPEG badge.

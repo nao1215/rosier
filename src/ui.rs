@@ -92,6 +92,33 @@ pub fn drawn_bounds(name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
     DRAWN.with_borrow(|d| d.get(name).copied())
 }
 
+/// What `build` makes, over the whole of its parent, while the pointer is there.
+///
+/// What a tile shows on hover alone was laid out for each of a hundred tiles in
+/// every frame, most of the time a screen of moving videos took to draw.
+pub fn under_pointer(build: impl FnOnce() -> AnyElement + 'static) -> gpui::Canvas<Option<AnyElement>> {
+    let made = move |bounds: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut gpui::App| {
+        bounds.contains(&window.mouse_position()).then(|| {
+            let mut made = build();
+            made.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+            made
+        })
+    };
+    let draw =
+        |bounds: gpui::Bounds<gpui::Pixels>, made: Option<AnyElement>, window: &mut Window, cx: &mut gpui::App| {
+            let is_there = made.is_some();
+            window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, window, _| {
+                if phase == gpui::DispatchPhase::Capture && bounds.contains(&ev.position) != is_there {
+                    window.refresh();
+                }
+            });
+            if let Some(mut made) = made {
+                made.paint(window, cx);
+            }
+        };
+    gpui::canvas(made, draw).absolute().top_0().left_0().size_full()
+}
+
 /// A picture or video frame `w` by `h`, absolutely placed by the caller.
 ///
 /// With `fill` it is drawn over the whole box whatever its shape (the Stretch
