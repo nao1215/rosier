@@ -1,0 +1,118 @@
+# An everyday round: back and forth over pictures, a video and a comic, one
+# pane and two, the picture on screen deleted and put back, and rosier closed
+# and started again.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: everyday
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+    # Why a video or a picture did not come up, in the log a failure keeps.
+    RUST_LOG: rosier=warn
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/pic_00.jpg
+      from: library/pic_00.jpg
+    - path: lib/pic_01.jpg
+      from: library/pic_01.jpg
+    - path: lib/pic_02.jpg
+      from: library/pic_02.jpg
+    - path: lib/clip.webm
+      # A minute long, so it does not end and go on by itself.
+      from: replaced/long.webm
+    - path: lib/vol1.cbz
+      from: library/volumes/vol1.cbz
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: everyday
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both. A
+      # move after the click tells rosier where the pointer is.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # In the list are the clip, three pictures and a comic. From the first
+      # picture on to the comic, back over the pictures to the clip, and on to
+      # the first picture again.
+      - key: home
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # A move brings the controls up, with the place in the list.
+      - move: [640, 400]
+      - wait: {delay: 300ms}
+      - shot: back-and-forth
+      # Two panes and one again, then two for good.
+      - key: '2'
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: '1'
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: '2'
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: tab
+      # The picture on screen is taken away, and the pane goes on to the next.
+      # Put back under its name it is in the library again, and opens.
+      - exec: {command: 'mv lib/pic_00.jpg pic_00.away', shell: true}
+      - wait: {screen: taken-away, timeout: 30s}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: taken-away
+      - exec: {command: 'mv pic_00.away lib/pic_00.jpg', shell: true}
+      # The watcher hears of it within a second or so.
+      - wait: {delay: 3s}
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 100]
+      - wait: {delay: 300ms}
+      - shot: put-back
+      # Closed and started again, it shows the same.
+      - restart: {}
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 100]
+      - wait: {delay: 300ms}
+      - shot: started-again
