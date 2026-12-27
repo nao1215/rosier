@@ -131,6 +131,68 @@ fn check(r: &Rosier) {
     assert!(r.shown.iter().all(|&i| i < files), "the grid lists a file past the library's");
 }
 
+/// A picture as four by four means of its colors, whatever its size.
+fn colors(px: &[u8], w: usize, h: usize) -> Vec<[u32; 3]> {
+    let (cols, rows) = (w.min(4), h.min(4));
+    let cell = |c: usize, r: usize| {
+        let (xs, ys) = (c * w / cols..(c + 1) * w / cols, r * h / rows..(r + 1) * h / rows);
+        let n = (xs.len() * ys.len()) as u32;
+        let mut sum = [0u32; 3];
+        for y in ys {
+            for x in xs.clone() {
+                (0..3).for_each(|k| sum[k] += u32::from(px[(y * w + x) * 4 + k]));
+            }
+        }
+        sum.map(|s| s / n)
+    };
+    (0..rows).flat_map(|r| (0..cols).map(move |c| (c, r))).map(|(c, r)| cell(c, r)).collect()
+}
+
+/// Checks that each pane has the picture of the file it is on, and in a book
+/// that of its page. Two side by side, a column and a video are left out.
+fn right_pictures(h: &mut Harness) {
+    let ready = |r: &Rosier, ix: usize| {
+        let p = &r.panes[ix];
+        p.current().is_none() || p.on_screen() || p.layout.is_some_and(|l| l.vertical)
+    };
+    let settled = |r: &Rosier| (0..r.panes.len()).all(|ix| ready(r, ix)) && !r.indexing;
+    if h.read(|r| r.screen != Screen::Split) || h.wait_for(|r| settled(r).then_some(())).is_none() {
+        return;
+    }
+    let shown = h.read(|r| {
+        let one = |p: &crate::pane::Pane| {
+            let e = r.lib.entries.get(p.current()?)?;
+            let whole = p.video.is_none() && p.error.is_none() && p.sphere.is_none() && !p.partial;
+            let single = p.layout.is_none_or(|l| !l.spread && !l.vertical) && !r.crop_margins && p.fade_from.is_none();
+            let here = std::fs::metadata(&e.path)
+                .is_ok_and(|m| crate::media::entry(e.path.clone(), || Some(m)).is_some_and(|now| now.same_version(e)));
+            if !whole || !single || !here || p.shown != p.current() {
+                return None;
+            }
+            let e = match &p.book {
+                Some(b) => crate::book::page_entry(e, b.pages().get(p.page)?),
+                None if e.kind == Kind::Image => e.clone(),
+                None => return None,
+            };
+            Some((e, p.frame_long, p.frame.clone()?))
+        };
+        r.panes.iter().map(one).collect::<Vec<_>>()
+    });
+    for (ix, (e, long, frame)) in shown.into_iter().enumerate().filter_map(|(ix, s)| Some((ix, s?))) {
+        let Ok(d) = crate::thumb::decode_first(&e, long) else { continue };
+        let want = colors(&d.image.pixels, d.image.width as usize, d.image.height as usize);
+        let size = frame.size(0);
+        let (w, h) = (i32::from(size.width) as usize, i32::from(size.height) as usize);
+        let now = colors(frame.as_bytes(0).unwrap(), w, h);
+        let near = |(a, b): (&[u32; 3], &[u32; 3])| (0..3).all(|k| a[k].abs_diff(b[k]) < 24);
+        let same = now.len() == want.len() && now.iter().zip(&want).all(near);
+        if std::env::var_os("ROSIER_RANDOM_SHOW").is_some() {
+            println!("compared {}", e.path.display());
+        }
+        assert!(same, "pane {ix} shows another picture than {}: {now:?}, not {want:?}", e.path.display());
+    }
+}
+
 /// What a walk did that later steps need to know.
 #[derive(Default)]
 struct Done {
@@ -376,7 +438,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 Kind::Image if crate::exts::ext_lower(&path).is_some_and(|e| e == "png") => {
                     picture(&path, 30 + *made as u32 % 50, 40, *made as u8);
                 }
-                Kind::Book => comic(&path, std::iter::repeat_n(png(40, 60, *made as u8), 1 + *made % 4)),
+                Kind::Book => comic(&path, (0..=*made % 4).map(|k| png(40, 60, (*made * 7 + k * 40) as u8))),
                 _ => return "not written over".into(),
             }
             h.update(|r, cx| r.rescan(cx));
@@ -748,8 +810,8 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     let dir = TempDir::new("random");
     let src = library(&dir.0);
     let page = std::fs::read(src.join("pngs/shot_0.png")).unwrap();
-    comic(&src.join("books/one.cbz"), std::iter::repeat_n(page.clone(), 5));
-    comic(&src.join("books/two.cbz"), std::iter::repeat_n(page, 3));
+    comic(&src.join("books/one.cbz"), (1..=4).map(|k| png(40, 60, k * 25)).chain([page.clone()]));
+    comic(&src.join("books/two.cbz"), [page].into_iter().chain((1..=2).map(|k| png(40, 60, 255 - k * 25))));
     std::fs::write(src.join("trip/moving.gif"), crate::anim::tests::gif(5, 40, 30, 4)).unwrap();
     // Every kind of file, one after the other.
     for i in [0u8, 3, 6, 9] {
@@ -824,6 +886,9 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         }
         past.private |= h.read(|r| r.private);
         h.read(check);
+        if n % 5 == 0 {
+            right_pictures(&mut h);
+        }
         if h.read(|r| r.screen == Screen::Onboarding) {
             break;
         }
