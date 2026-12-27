@@ -790,6 +790,7 @@ impl Pane {
         self.error = None;
         self.time = (0.0, 0.0);
         self.quiet_at = None;
+        self.first_missing = false;
         self.ab = None;
         self.ab_off = None;
         // A locked view keeps zoom and pan for the next picture; videos

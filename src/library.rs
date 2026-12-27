@@ -459,8 +459,12 @@ fn sidebar(
             continue;
         };
         let mut held = Counts::default();
-        for &f in files {
+        // One only looked at (in a folder the user hid) is no part of the library.
+        for &f in files.iter().filter(|&&f| kept(items[f].id)) {
             held.add(items[f].kind);
+        }
+        if held == Counts::default() {
+            continue;
         }
         counts[si] += held;
         let mut folder = sources[si].path.clone();
@@ -1565,7 +1569,8 @@ impl Library {
                     .iter()
                     .filter(|(d, _)| d.starts_with(p))
                     .flat_map(|(_, files)| files.iter().copied())
-                    .filter(|&i| self.listed(i))
+                    // A folder looked at lists its files itself, and none above it does.
+                    .filter(|&i| self.listed(i) && (kept(e[i].id) || e[i].path.parent() == Some(p)))
                     .collect();
                 // In the library's order: the map of folders gives another
                 // on each rescan, and the sorts below keep ties as they come.

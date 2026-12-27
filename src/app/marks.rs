@@ -224,7 +224,9 @@ impl Rosier {
     /// None while the item stepped to has not shown yet. A key pressed then
     /// would mark a file not seen.
     pub(crate) fn mark_target(&self, ix: usize) -> Option<usize> {
-        self.mark_ready(ix).then(|| self.panes.get(ix)?.current()).flatten()
+        // Of a pair whose first picture cannot be read, only the other shows.
+        let seen = |p: &&crate::pane::Pane| p.book.is_some() || !p.first_missing;
+        self.mark_ready(ix).then(|| self.panes.get(ix).filter(seen)?.current()).flatten()
     }
 
     /// Starts the one writer of what the user marks or sets: stars, favorites,

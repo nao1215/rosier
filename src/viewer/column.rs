@@ -115,13 +115,17 @@ impl Rosier {
             return;
         }
         let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
-        let pos = crate::strip::rescale(
+        let mut pos = crate::strip::rescale(
             pos,
             rows.len(),
             h,
             |r| self.row_height(ix, rows[r], pw * now),
             |r| self.row_height(ix, rows[r], pw * to),
         );
+        // As in `scroll_strip`.
+        if let Some(r) = self.last_that_opens(ix, &rows, pos.top..row) {
+            pos = crate::strip::Pos { top: r + 1, offset: 0.0 };
+        }
         let top = rows.get(pos.top).copied().unwrap_or(0);
         // The same place, only larger, is not reading on.
         let (item, private) = (self.panes[ix].current(), self.panes[ix].opened_private);
