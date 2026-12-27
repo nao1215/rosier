@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-27
+
+### Added
+
+- The AppImage says where its updates are, so AppImageUpdate and managers such as AppManager can find a new version (#431). A `.zsync` file beside each one lets them download only what changed.
+
+### Fixed
+
+- rosier remembers the number of panes you choose while a file from outside the library is open. It used to go back to the number from before.
+
 ## [0.23.0] - 2026-12-27
 
 ### Added
@@ -832,7 +842,8 @@ Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.23.1...HEAD
+[0.23.1]: https://github.com/nao1215/rosier/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/nao1215/rosier/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/nao1215/rosier/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/nao1215/rosier/compare/v0.20.0...v0.21.0
