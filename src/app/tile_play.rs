@@ -120,6 +120,12 @@ impl Default for MovingTiles {
 }
 
 impl MovingTiles {
+    /// Takes each of `tiles` for one that needs `room`.
+    #[cfg(test)]
+    pub(crate) fn take_for(&mut self, tiles: &[usize], room: u64) {
+        self.takes.extend(tiles.iter().map(|&i| (i, room)));
+    }
+
     /// The number of the last play that was started.
     #[cfg(test)]
     pub(crate) fn last_id(&self) -> u64 {
@@ -425,7 +431,8 @@ impl Rosier {
         let tiles = &self.moving_tiles;
         let (now, pointed) = (self.ticks, tiles.pointed);
         let of_kind = |i: usize| self.lib.entries.get(i).is_some_and(|e| e.kind == kind);
-        let room = if kind == Kind::Book { tiles.room.books } else { tiles.room.pixels };
+        let room = if self.settings.save_memory { tiles.room.small() } else { tiles.room };
+        let room = if kind == Kind::Book { room.books } else { room.pixels };
         let takes = |i: usize| {
             tiles.takes.get(&i).copied().unwrap_or_else(|| match kind {
                 Kind::Book => 1,

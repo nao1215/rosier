@@ -45,6 +45,13 @@ impl Room {
         let held = memory / 8 / BYTES_A_PIXEL;
         Room { pixels: decoded.min(held).max(8 << 20), books: 12 }
     }
+
+    /// The room while memory comes before speed, on any machine. Six 1080p videos
+    /// play at once, or a dozen and a half small ones, and the others wait for their
+    /// turn.
+    pub fn small(self) -> Room {
+        Room { pixels: self.pixels.min(12 << 20), books: self.books.min(4) }
+    }
 }
 
 /// A tile that moves.
@@ -159,6 +166,17 @@ mod tests {
         assert_eq!(pixels_until_known(75_000_000, minute), 1920 * 1080, "10 Mbit a second");
         assert_eq!(pixels_until_known(375_000_000, minute), 3840 * 2160, "50 Mbit a second");
         assert_eq!(pixels_until_known(375_000_000, None), 1920 * 1080);
+    }
+
+    /// More videos do not take more memory then, also where there is plenty.
+    #[test]
+    fn little_memory_is_the_same_room_everywhere() {
+        let (small, large) = (Room::on(8, 8 << 30).small(), Room::on(64, 256 << 30).small());
+        assert_eq!(small, large);
+        assert_eq!(small.pixels / (1920 * 1088), 6);
+        let starts = run(&[1920 * 1088; 20], small.pixels, TURN * 20);
+        assert!(starts.iter().all(|&n| n >= 2), "each has its turn: {starts:?}");
+        assert_eq!(Room { pixels: 0, books: 2 }.small(), Room { pixels: 0, books: 2 });
     }
 
     #[test]
