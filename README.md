@@ -262,7 +262,7 @@ Arch Linux, with an AUR helper such as yay (the package is maintained by Dominiq
 yay -S rosier-bin mpv
 ```
 
-AppImage: make it executable and run it.
+AppImage: make it executable and run it. From v0.23.1 on, AppImageUpdate and AppManager can update it.
 
 ```sh
 chmod +x rosier-*-x86_64-unknown-linux-gnu.AppImage
@@ -380,7 +380,7 @@ rosier info
 
 ```text
 FIELD            VALUE
-version          0.23.0
+version          0.23.1
 os               linux
 architecture     x86_64
 database         /home/you/.local/share/rosier/rosier.db
