@@ -560,3 +560,31 @@ fn skipping_in_private_mode_reads_nothing(cx: &mut TestAppContext) {
     });
     assert_eq!(h.read(|r| (r.counter(0), r.lib.resume_page(i))), ("4 / 4".to_owned(), Some(2)));
 }
+
+/// A page skipped in one pane leaves another one on the book where it was in its
+/// tall page.
+#[gpui::test]
+fn skipping_a_page_leaves_another_pane_where_it_was(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("tall.cbz"));
+    comic(&path, (1..=5).map(|k| png(60, 900, k * 30)));
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+    h.keys("2");
+    h.update(|r, cx| {
+        for ix in 0..2 {
+            r.play_in_pane(ix, i, cx);
+        }
+    });
+    let open = |r: &Rosier| r.panes.iter().all(|p| p.book.is_some() && !p.items.is_empty()).then_some(());
+    assert!(h.wait_for(open).is_some());
+    h.update(|r, cx| (0..2).for_each(|ix| r.set_layout(ix, Some(COLUMN), cx)));
+    assert!(h.wait_for(|r| r.panes.iter().all(|p| !p.strip.is_empty()).then_some(())).is_some());
+    h.update(|r, cx| _ = r.scroll_strip(1, 120.0, cx));
+    let at = |r: &Rosier| (r.panes[1].page, r.panes[1].scroll);
+    let before = h.read(at);
+    assert!(before.1 > 50.0, "{before:?}");
+    h.update(|r, cx| r.toggle_skip(0, 3, cx));
+    assert!(h.wait_for(|r| r.panes.iter().all(|p| !p.strip.is_empty()).then_some(())).is_some());
+    assert_eq!(h.read(at), before);
+}

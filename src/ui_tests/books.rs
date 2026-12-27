@@ -2324,3 +2324,52 @@ fn a_book_written_over_stays_on_the_half_of_its_page(cx: &mut TestAppContext) {
         assert_eq!(h.read(|r| (r.panes[0].page, r.panes[0].book.as_ref().unwrap().len())), (page, 6));
     }
 }
+
+/// A book written over while its pages are being listed shows those it has now.
+#[gpui::test]
+fn a_book_written_over_as_it_is_read_has_its_new_pages(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("late.cbz"));
+    comic(&path, (1..=6).map(|k| png(60, 90, k * 20)));
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+    let (gate, held) = async_channel::unbounded();
+    h.update(|r, cx| {
+        r.test_gates.insert("book", held);
+        r.play_in_pane(0, i, cx);
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    comic(&path, (1..=3).map(|k| png(50, 70, k * 60)));
+    let was = h.read(|r| r.lib.entries[i].size);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.entries[r.lib.find(&path)?].size != was).then_some(())).is_some());
+    for _ in 0..3 {
+        gate.try_send(()).unwrap();
+    }
+    let pages = h.wait_for(|r| r.panes[0].book.as_ref().map(|b| b.own_pages().len()));
+    assert_eq!(pages, Some(3));
+}
+
+/// The small picture of a bookmarked page is made again for a book written over.
+#[gpui::test]
+fn a_bookmarks_picture_follows_the_book(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("marked.cbz"));
+    comic(&path, (1..=3).map(|_| png(60, 90, 20)));
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_for(|r| (r.panes[0].on_screen() && r.panes[0].book.is_some()).then_some(())).is_some());
+    let gray = |h: &mut Harness| {
+        h.update(|r, cx| r.make_bookmark_thumbs(0, cx));
+        h.wait_for(|r| r.bookmark_thumb(0, 0)).unwrap().as_bytes(0).unwrap()[0]
+    };
+    h.update(|r, cx| r.toggle_bookmark(0, cx));
+    assert!(gray(&mut h).abs_diff(20) < 5);
+    comic(&path, (1..=4).map(|_| png(60, 90, 200)));
+    h.update(|r, cx| r.rescan(cx));
+    let new = |r: &Rosier| (r.panes[0].book.as_ref()?.own_pages().len() == 4 && r.panes[0].on_screen()).then_some(());
+    assert!(h.wait_for(new).is_some());
+    let now = gray(&mut h);
+    assert!(now.abs_diff(200) < 5, "of the old book: {now}");
+}

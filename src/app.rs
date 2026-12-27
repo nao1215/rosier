@@ -1877,6 +1877,15 @@ impl Rosier {
         });
     }
 
+    /// Has the next picture chosen open in pane `ix`, shown by picture in
+    /// picture.
+    pub(crate) fn aim_pip(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.set_focus(ix);
+        // The empty pane that was waiting for one waits no more.
+        self.picking_for = None;
+        cx.notify();
+    }
+
     /// Brings the main window forward on the library, ready to send a file to
     /// the focused PiP pane.
     pub(crate) fn show_library_for_pip(&mut self, cx: &mut Context<Self>) {
