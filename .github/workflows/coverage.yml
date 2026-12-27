@@ -116,7 +116,7 @@ jobs:
       # binary they leave is the one the specs run: a second build with
       # other features took 2 minutes. The specs run under kago snapshot
       # update, which plays every step and compares nothing: screens.yml
-      # checks the images. With nothing timed to compare, they run four at a
+      # checks the images. With nothing timed to compare, they run eight at a
       # time; one at a time they took 20 of the job's 36 minutes.
       # The threads of one process all count in the same places, and waiting
       # on each other for them made the tests ten times slower (7 minutes for
@@ -134,7 +134,7 @@ jobs:
           # Those X11 can run.
           read -ra specs < <(scripts/screens/pick-specs.sh x11 1 1)
           status=0
-          kago snapshot update --parallel 4 --artifacts-dir screens "${specs[@]}" || status=$?
+          kago snapshot update --parallel 8 --artifacts-dir screens "${specs[@]}" || status=$?
           bash scripts/screens/kago-retry.sh screens "${status}" snapshot update -- "${specs[@]}"
           # bench.rs is the devtools measuring command, not part of rosier.
           ignore='src/bench\.rs$'

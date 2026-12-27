@@ -120,6 +120,15 @@ jobs:
           shared-key: release-test-2
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # Each test writes its own library and database there, and the runner's
+      # second disk is the faster one.
+      - name: Put temporary files on the faster disk
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "TMP=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+          echo "TEMP=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+
       - name: Run tests
         # rosier itself at level 2 builds a third faster (203 s to 128 s on four
         # cores), and the tests take as long.
