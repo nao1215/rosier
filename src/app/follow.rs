@@ -172,7 +172,7 @@ impl Rosier {
         let gone = self.moving_tiles.remap(to);
         drop_images(gone, cx);
         self.selected = self.selected.and_then(|i| self.lib.moved(&old, i));
-        let found = self.open_when_found.as_ref().and_then(|(f, ix)| Some((self.lib.find(f)?, *ix)));
+        let found = self.found_to_open();
         let showed_something = before.iter().any(|was| was.current.is_some());
         for (ix, was) in before.into_iter().enumerate() {
             self.follow_in_pane(ix, &old, was, cx);
@@ -201,11 +201,25 @@ impl Rosier {
             self.read_shapes(cx);
             self.read_new_folder_colors(cx);
         }
-        if let Some((i, ix)) = found {
+        if let Some((files, ix)) = found {
             self.open_when_found = None;
-            self.play_file(ix.min(self.panes.len() - 1), i, cx);
+            self.open_with.clear();
+            self.play_files(ix.min(self.panes.len() - 1), files, cx);
         }
         cx.notify();
+    }
+
+    /// The files waiting to open, now that the library has them, and their pane.
+    ///
+    /// Several wait for each other while the library is being read for them.
+    fn found_to_open(&self) -> Option<(Vec<usize>, usize)> {
+        let (first, ix) = self.open_when_found.as_ref()?;
+        if self.open_with.len() < 2 {
+            return Some((vec![self.lib.find(first)?], *ix));
+        }
+        let files: Vec<usize> = self.open_with.iter().filter_map(|f| self.lib.find(f)).collect();
+        let all = files.len() == self.open_with.len() || !self.indexing;
+        (all && !files.is_empty()).then_some((files, *ix))
     }
 
     /// Has pane `ix` follow its files after the library changed from `old`. A file
