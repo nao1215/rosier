@@ -87,7 +87,8 @@ pub struct Pane {
     /// Others read it through the pane (`items`, `pos` and so on).
     queue: Queue,
     /// Whether `items` is the library's list it was opened from (across
-    /// folders), kept as it was rather than rebuilt from `source`.
+    /// folders) rather than that of `source`. It takes in what is new to that
+    /// list for as long as the library lists the same.
     pub listed: bool,
     pub slideshow: bool,
     pub shuffle: bool,
@@ -697,6 +698,16 @@ impl Pane {
     /// See `Queue::retain`.
     pub fn retain_items(&mut self, keep: impl Fn(usize) -> bool) -> usize {
         self.queue.retain(keep)
+    }
+
+    /// Whether it goes through `list`, which it was opened from.
+    pub fn goes_through(&self, list: &[usize]) -> bool {
+        self.listed && self.source.is_some() && self.queue.is_of(list)
+    }
+
+    /// See `Queue::take_in`.
+    pub fn take_in(&mut self, list: &[usize]) {
+        self.queue.take_in(list);
     }
 
     /// See `Queue::add`.
