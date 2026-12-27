@@ -190,8 +190,7 @@ impl Render for PipView {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_, _, app| {
                         rosier.update(app, |this, cx| {
-                            this.set_focus(k);
-                            cx.notify();
+                            this.aim_pip(k, cx);
                         });
                     })
                     .child((k + 1).to_string())

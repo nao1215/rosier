@@ -270,6 +270,10 @@ impl Rosier {
     /// Shows `panes[ix].items[pos]`, by decoding an image, listing a book's
     /// pages or starting a video.
     pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        {
+            self.test_loads += 1;
+        }
         // A note is of the item it came up over.
         if let Some(p) = self.panes.get_mut(ix) {
             let current = p.current();

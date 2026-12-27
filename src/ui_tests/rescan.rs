@@ -1055,3 +1055,74 @@ fn a_new_file_joins_the_list_of_a_pane_put_away(cx: &mut TestAppContext) {
     let lists = h.read(|r| r.panes.iter().map(|p| (p.listed, p.items.len())).collect::<Vec<_>>());
     assert_eq!(lists, [(true, 6), (true, 6)]);
 }
+
+/// The favorites opened stay favorites, also while the whole library listed the
+/// same files.
+#[gpui::test]
+fn a_new_file_leaves_a_list_of_favorites_alone(cx: &mut TestAppContext) {
+    let (mut h, src) = opened_from_the_library(cx, "favorites-list");
+    h.update(|r, cx| {
+        for i in 0..r.lib.entries.len() {
+            r.toggle_favorite(i, cx);
+        }
+        r.go_browse(None, cx);
+        r.set_scope(Scope::Favorites, cx);
+        r.open(r.shown[0], cx);
+        r.go_browse(None, cx);
+        r.set_scope(Scope::All, cx);
+    });
+    assert_eq!(h.read(|r| r.panes[0].source.clone()), Some(crate::pane::PaneSource::Favorites));
+    picture(&src.join("p9.png"), 20, 20, 9);
+    read_again(&mut h, 6);
+    assert_eq!(way_of(&mut h).len(), 5);
+}
+
+/// Under the filter by shape a new file joins once its shape is known.
+#[gpui::test]
+fn a_new_file_joins_a_filtered_list_with_its_shape(cx: &mut TestAppContext) {
+    use crate::library::Orientation;
+    let dir = TempDir::new("shapes-list");
+    let src = dir.0.join("Pictures");
+    for k in 1..=3u8 {
+        picture(&src.join(format!("p{k}.png")), 40, 20, k);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    h.update(|r, cx| {
+        r.orientation = Orientation::Wide;
+        r.read_shapes(cx);
+    });
+    assert!(h.wait_for(|r| (r.shown.len() == 3).then_some(())).is_some());
+    h.update(|r, cx| r.open(r.shown[0], cx));
+    assert_eq!(way_of(&mut h).len(), 3);
+    picture(&src.join("p2b.png"), 60, 20, 9);
+    picture(&src.join("tall.png"), 20, 60, 9);
+    read_again(&mut h, 5);
+    assert!(h.wait_for(|r| (r.shown.len() == 4).then_some(())).is_some());
+    h.settle();
+    assert_eq!(way_of(&mut h), ["p1.png", "p2.png", "p2b.png", "p3.png"]);
+}
+
+/// A file new to a list read as pages moves the pairs along, and the next step
+/// shows no page again.
+#[gpui::test]
+fn a_new_file_moves_the_pairs_along(cx: &mut TestAppContext) {
+    let (mut h, src) = opened_from_the_library(cx, "pairs-list");
+    let two = crate::book::Layout { spread: true, ..Default::default() };
+    h.update(|r, cx| r.set_layout(0, Some(two), cx));
+    let pair = |h: &mut Harness| {
+        assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+        h.read(|r| {
+            let name = |e: &crate::media::Entry| e.path.file_name().unwrap().to_string_lossy().into_owned();
+            r.book_view(0).unwrap().0.iter().map(name).collect::<Vec<_>>()
+        })
+    };
+    let first = pair(&mut h);
+    assert_eq!(first.len(), 2);
+    picture(&src.join("a.png"), 20, 20, 9);
+    read_again(&mut h, 6);
+    let now = pair(&mut h);
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    let next = pair(&mut h);
+    assert!(next.iter().all(|name| !now.contains(name)), "{now:?}, then {next:?}");
+}

@@ -76,11 +76,8 @@ impl Rosier {
         }
         // A video sought in private mode stands where nobody is to know. It is
         // noted again once it has played on from there.
-        for p in self.panes.iter().filter(|_| self.private) {
-            let id = p.current().and_then(|i| self.lib.entries.get(i)).map(|e| e.id);
-            if let (Some(id), Some(video)) = (id, &p.video) {
-                self.dropped_places.insert(id, video.status().0);
-            }
+        for p in &mut self.panes {
+            p.quiet_at = p.video.as_ref().filter(|_| self.private).map(|video| video.status().0);
         }
         self.private = !self.private;
         // What is looked at in private mode leaves no thumbnail on disk.
@@ -286,7 +283,12 @@ impl Rosier {
     /// Loads what panes restored from the last session show, the first time
     /// the player is on screen.
     pub(super) fn load_waiting_panes(&mut self, cx: &mut Context<Self>) {
-        for ix in 0..self.panes.len() {
+        self.load_waiting_beside(None, cx);
+    }
+
+    /// `load_waiting_panes`, but for pane `loading`, whose file is being read.
+    pub(super) fn load_waiting_beside(&mut self, loading: Option<usize>, cx: &mut Context<Self>) {
+        for ix in (0..self.panes.len()).filter(|&ix| Some(ix) != loading) {
             let p = &self.panes[ix];
             if p.frame.is_none() && p.video.is_none() && p.error.is_none() && p.current().is_some() {
                 // Opened in private mode or not as it was: one still loading,

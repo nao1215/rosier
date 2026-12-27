@@ -1601,3 +1601,21 @@ fn page_up_names_the_chapter_it_goes_to(cx: &mut TestAppContext) {
     let there = h.wait_for(|r| ((r.panes[0].video.as_ref()?.status().0 - marks[1]).abs() < 1.0).then_some(()));
     assert!(there.is_some());
 }
+
+/// The same with the video in two panes, sought in the second.
+#[gpui::test]
+fn a_video_in_two_panes_sought_in_private_mode_keeps_its_place(cx: &mut TestAppContext) {
+    let Some((mut h, film)) = a_long_video(cx, "film.webm") else { return };
+    h.keys("2");
+    let i = h.read(|r| r.lib.find(&film)).unwrap();
+    h.update(|r, cx| r.play_in_pane(1, i, cx));
+    assert!(h.wait_frame(1));
+    (0..2).for_each(|ix| stand_at(&mut h, ix, 10.0));
+    h.update(|r, cx| r.tick(cx));
+    let before = kept_place(&mut h, &film);
+    h.keys("ctrl-shift-n");
+    stand_at(&mut h, 1, 40.0);
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| (0..3).for_each(|_| r.tick(cx)));
+    assert!(kept_place(&mut h, &film).is_some_and(|at| (at - before.unwrap()).abs() < 1.0));
+}

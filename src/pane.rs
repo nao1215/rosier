@@ -117,6 +117,8 @@ pub struct Pane {
     /// over (a new export under its name), the old one plays on, but where it
     /// is in it is not the new file's.
     pub video_of: Option<crate::media::Entry>,
+    /// Where private mode left the video, which is not noted while it stands there.
+    pub quiet_at: Option<f64>,
     /// Playback position and duration in seconds, polled from mpv.
     pub time: (f64, f64),
     /// 0..=100.
@@ -461,6 +463,7 @@ impl Pane {
             glass_src: None,
             video: None,
             video_of: None,
+            quiet_at: None,
             time: (0.0, 0.0),
             volume: preferences.volume,
             speed: preferences.speed,
@@ -774,6 +777,7 @@ impl Pane {
         gone.extend(self.tones.take().and_then(|t| t.mask));
         self.error = None;
         self.time = (0.0, 0.0);
+        self.quiet_at = None;
         self.ab = None;
         self.ab_off = None;
         // A locked view keeps zoom and pan for the next picture; videos

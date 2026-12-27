@@ -49,7 +49,7 @@ pub(super) fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at
 /// in, and gives the item and place to save.
 ///
 /// None when nothing is to be saved. That is so while it is still where it was
-/// taken off Continue watching (`dropped`), while it reads 0 on its way to the
+/// taken off Continue watching (`dropped`) or left in private mode, while it reads 0 on its way to the
 /// point it resumes at (which must not wipe that point), and when the file was
 /// written over while the old one plays on (see `plays_listed`).
 pub(super) fn note_place(
@@ -61,6 +61,10 @@ pub(super) fn note_place(
 ) -> Option<(i64, db::Watch)> {
     let finished = p.video_finished(pos, dur);
     let i = p.current().filter(|&i| pos > 0.5 && !p.opened_private && plays_listed(lib, p, i))?;
+    if p.quiet_at.is_some_and(|at| (at - pos).abs() < 1.0) {
+        return None;
+    }
+    p.quiet_at = None;
     if still_dropped(dropped, lib.entries.get(i).map(|e| e.id), pos) {
         return None;
     }
