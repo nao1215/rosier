@@ -91,16 +91,17 @@ scenarios:
       # The picture on screen is taken away, and the pane goes on to the next.
       # Put back under its name it is in the library again, and opens.
       - exec: {command: 'mv lib/pic_00.jpg pic_00.away', shell: true}
-      # The watcher hears of it within a second or so.
-      - wait: {delay: 3s}
+      # The watcher hears of it within a second or so, and later on a busy
+      # macOS runner.
+      - wait: {delay: 7s}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [640, 110]
       - move: [640, 100]
       - wait: {delay: 300ms}
       - shot: taken-away
       - exec: {command: 'mv pic_00.away lib/pic_00.jpg', shell: true}
-      # Three seconds later the pane has it in its list, before its own picture.
-      - wait: {delay: 3s}
+      # The pane then has it in its list, before its own picture.
+      - wait: {delay: 7s}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [640, 110]
       - move: [640, 100]

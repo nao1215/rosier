@@ -1126,3 +1126,18 @@ fn a_new_file_moves_the_pairs_along(cx: &mut TestAppContext) {
     let next = pair(&mut h);
     assert!(next.iter().all(|name| !now.contains(name)), "{now:?}, then {next:?}");
 }
+
+/// A file hidden with Delete comes back behind the one it was behind, though
+/// another joined the list before it meanwhile.
+#[gpui::test]
+fn a_hidden_file_comes_back_in_its_place_after_a_new_one(cx: &mut TestAppContext) {
+    let (mut h, src) = opened_from_the_library(cx, "hidden-list");
+    h.keys("delete");
+    assert_eq!(way_of(&mut h), ["p1.png", "p2.png", "p4.png", "p5.png"]);
+    picture(&src.join("a.png"), 20, 20, 9);
+    picture(&src.join("p4b.png"), 20, 20, 10);
+    read_again(&mut h, 7);
+    assert_eq!(way_of(&mut h), ["a.png", "p1.png", "p2.png", "p4.png", "p4b.png", "p5.png"]);
+    h.keys("ctrl-z");
+    assert_eq!(way_of(&mut h), ["a.png", "p1.png", "p2.png", "p3.png", "p4.png", "p4b.png", "p5.png"]);
+}

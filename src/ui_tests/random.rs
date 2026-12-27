@@ -171,7 +171,7 @@ fn right_pictures(h: &mut Harness) {
             let single = p.layout.is_none_or(|l| !l.spread && !l.vertical) && !r.crop_margins && p.fade_from.is_none();
             let here = std::fs::metadata(&e.path)
                 .is_ok_and(|m| crate::media::entry(e.path.clone(), || Some(m)).is_some_and(|now| now.same_version(e)));
-            if !whole || !single || !here || p.shown != p.current() {
+            if !whole || !single || !here || (p.book.is_none() && p.shown != p.current()) {
                 return None;
             }
             let e = match &p.book {

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
+use super::hide::order_of;
 use super::{Rosier, Screen};
 use crate::library::{Library, Scope};
 use crate::media::{Entry, Kind};
@@ -89,7 +90,11 @@ impl Rosier {
         let list = self.stacks.opened(&self.shown);
         for place in following.aside {
             if let Some(aside) = self.set_aside.get_mut(&place) {
+                let before = order_of(&aside.pane);
                 aside.take_in(&list);
+                if let Some(hidden) = &mut self.just_hidden {
+                    hidden.took_in(place, &before, &order_of(&aside.pane));
+                }
             }
         }
         for ix in following.panes {
@@ -98,7 +103,12 @@ impl Rosier {
                 continue;
             }
             let (pair, files) = (self.pair_shown(ix), p.items.len());
-            self.panes[ix].take_in(&list);
+            let before = self.just_hidden.is_some().then(|| order_of(p));
+            let p = &mut self.panes[ix];
+            p.take_in(&list);
+            if let (Some(hidden), Some(before)) = (&mut self.just_hidden, before) {
+                hidden.took_in(p.place, &before, &order_of(p));
+            }
             if self.panes[ix].items.len() == files || self.pair_again(ix, pair, cx) {
                 continue;
             }
