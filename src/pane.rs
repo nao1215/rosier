@@ -118,6 +118,8 @@ pub struct Pane {
     /// The current item is the one of a pair that could not be read, so it is not
     /// what is seen.
     pub first_missing: bool,
+    /// One of the pages of the book side by side could not be read.
+    pub page_missing: bool,
     /// The user muted this pane's sound (every pane plays its own).
     pub muted: bool,
     pub interval: Duration,
@@ -134,8 +136,14 @@ pub struct Pane {
     /// over (a new export under its name), the old one plays on, but where it
     /// is in it is not the new file's.
     pub video_of: Option<crate::media::Entry>,
+    /// How much of that file there was then and a hash of its end, for one still
+    /// being written.
+    pub video_tail: Option<crate::media::Tail>,
     /// Where private mode left the video, which is not noted while it stands there.
     pub quiet_at: Option<f64>,
+    /// Where the video was last noted to be, and whether it was finished by then.
+    /// Only a change is noted.
+    pub noted_place: Option<(f64, bool)>,
     /// Playback position and duration in seconds, polled from mpv.
     pub time: (f64, f64),
     /// 0..=100.
@@ -477,6 +485,7 @@ impl Pane {
             lock_view: preferences.lock_view,
             fit: preferences.fit,
             stretched: None,
+            page_missing: false,
             first_missing: false,
             muted: preferences.muted,
             interval: preferences.interval,
@@ -486,7 +495,9 @@ impl Pane {
             glass_src: None,
             video: None,
             video_of: None,
+            video_tail: None,
             quiet_at: None,
+            noted_place: None,
             time: (0.0, 0.0),
             volume: preferences.volume,
             speed: preferences.speed,
@@ -670,7 +681,7 @@ impl Pane {
     /// what is still being read for it.
     fn forget_item(&mut self) {
         self.video = None;
-        self.video_of = None;
+        (self.video_of, self.video_tail) = (None, None);
         self.motion = None;
         self.book = None;
         self.shown = None;
@@ -780,7 +791,8 @@ impl Pane {
 
     /// Has the next item loaded be one opened anew.
     pub fn forget_begun(&mut self) {
-        (self.begun, self.quiet_at, self.noted_page) = (None, None, None);
+        (self.begun, self.quiet_at) = (None, None);
+        (self.noted_page, self.noted_place) = (None, None);
     }
 
     /// Begins loading the selected item without changing the queue or book page.
@@ -826,7 +838,7 @@ impl Pane {
         gone.extend(self.tones.take().and_then(|t| t.mask));
         self.error = None;
         self.time = (0.0, 0.0);
-        self.first_missing = false;
+        (self.first_missing, self.page_missing) = (false, false);
         self.ab = None;
         self.ab_off = None;
         // A locked view keeps zoom and pan for the next picture; videos
@@ -1704,6 +1716,21 @@ pub fn book_step(pos: usize, items: &[&Path], fwd: bool) -> Option<(usize, bool)
     Some((end.0, true))
 }
 
+/// Where a list played in order goes on after a step from `from` to `to`. A
+/// volume whose series ends before `from` is passed over with the others of it,
+/// as after it the list would be back there, over and over. None at the end.
+pub fn past_series_behind(from: usize, to: usize, items: &[&Path]) -> Option<usize> {
+    let is_book = |p: &Path| crate::media::kind_of(p) == Some(crate::media::Kind::Book);
+    let leads_back = |at: usize| {
+        let folder = items[at].parent();
+        let volume = |p: &Path| is_book(p) && p.parent() == folder;
+        let last =
+            || items.iter().enumerate().filter(|(_, p)| volume(p)).max_by(|a, b| crate::media::natural_cmp(a.1, b.1));
+        volume(items[at]) && !volume(items[from]) && last().is_some_and(|(k, _)| k < from)
+    };
+    (to..items.len()).find(|&at| !leads_back(at))
+}
+
 /// The shortest A-B loop the marks can be dragged to, in seconds.
 pub const AB_MIN: f64 = 0.5;
 
@@ -1749,6 +1776,24 @@ mod volume_tests {
         assert_eq!(at("/m/A/vol10.cbz", false), Some(7));
         assert_eq!(at("/m/A/vol1.cbz", false), None, "the first volume");
         assert_eq!(at("/m/B/vol2.cbz", true), None, "alone in its folder");
+    }
+
+    /// Played in order, a list goes on past volumes whose last is behind, as they
+    /// would lead back to where it was.
+    #[test]
+    fn a_list_played_in_order_does_not_go_back_through_a_series() {
+        let past = |list: &[&str], from, to| {
+            let paths: Vec<&Path> = list.iter().map(Path::new).collect();
+            super::past_series_behind(from, to, &paths)
+        };
+        let desc = ["/m/A/3.cbz", "/m/A/2.mp4", "/m/A/1.cbz", "/m/A/0.jpg"];
+        assert_eq!(past(&desc, 1, 2), Some(3), "1.cbz would go on to 3.cbz");
+        assert_eq!(past(&desc[..3], 1, 2), None, "nothing is left");
+        assert_eq!(past(&desc, 2, 0), Some(0), "on in the series itself");
+        let asc = ["/m/A/1.cbz", "/m/A/2.mp4", "/m/A/3.cbz", "/m/A/4.jpg"];
+        assert_eq!(past(&asc, 1, 2), Some(2), "its last volume is ahead");
+        assert_eq!(past(&["/m/A/1.cbz", "/m/A/2.mp4", "/m/B/1.cbz"], 1, 2), Some(2), "another series");
+        assert_eq!(past(&["/m/A/2.cbz", "/m/B/x.cbz", "/m/A/1.cbz"], 1, 2), None, "from a book of another folder");
     }
 
     #[test]

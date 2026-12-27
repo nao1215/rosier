@@ -1286,6 +1286,78 @@ fn a_book_is_finished_once_its_last_page_shows(cx: &mut TestAppContext) {
     assert!(!h.update(|r, _| r.note_book_pages(1)), "nothing new");
 }
 
+/// A book whose last page cannot be read is not finished either when the page
+/// beside it shows, or the ones above it in a column.
+#[gpui::test]
+fn a_book_is_not_finished_with_its_last_page_missing(cx: &mut TestAppContext) {
+    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: true };
+    for layout in [spread, COLUMN] {
+        let mut h = Harness::open(cx, true);
+        let path = h._dir.0.join("Pictures/bad.cbz");
+        let page = png(60, 90, 90);
+        crate::book::tests::zip_of(&path, &[("1.png", &page), ("2.png", &page), ("3.png", b"no picture")]);
+        h.update(|r, cx| r.rescan(cx));
+        let bad = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
+        h.update(|r, cx| r.play_in_pane(0, bad, cx));
+        assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+        h.update(|r, cx| r.set_layout(0, Some(layout), cx));
+        assert!(h.wait_frame(0));
+        h.keys("end");
+        // Before it is known, and after.
+        for _ in 0..3 {
+            h.update(|r, cx| r.tick(cx));
+            h.settle();
+        }
+        let shown = |r: &Rosier| {
+            let p = &r.panes[0];
+            if layout.vertical { !p.strip_failed.is_empty() } else { p.on_screen() && p.page == 1 }.then_some(())
+        };
+        assert!(h.wait_for(shown).is_some());
+        h.update(|r, cx| r.tick(cx));
+        assert!(!h.read(|r| r.lib.is_finished(bad)), "vertical: {}", layout.vertical);
+    }
+}
+
+/// A slideshow in order through a folder listed from its last name down ends,
+/// though its books are read from the first volume on.
+#[gpui::test]
+fn a_slideshow_in_order_ends_with_volumes_listed_from_the_last(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/mixed");
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["3.cbz", "1.cbz"] {
+        comic(&dir.join(name), [png(60, 90, 90)].into_iter());
+    }
+    for (name, k) in [("2.png", 2), ("0.png", 1)] {
+        picture(&dir.join(name), 40, 40, k);
+    }
+    h.update(|r, cx| r.rescan(cx));
+    let dir = dir.canonicalize().unwrap();
+    let ids = h.wait_for(|r| {
+        ["3.cbz", "2.png", "1.cbz", "0.png"].iter().map(|n| r.lib.find(&dir.join(n))).collect::<Option<Vec<_>>>()
+    });
+    let list = ids.unwrap();
+    h.update(|r, cx| {
+        r.play_in_pane(0, list[0], cx);
+        r.panes[0].open_list(list.clone(), 0);
+        r.panes[0].stop_at_end = true;
+    });
+    let mut seen = vec![h.read(|r| r.panes[0].pos)];
+    for _ in 0..6 {
+        h.wait_for(|r| r.panes[0].on_screen().then_some(()));
+        h.update(|r, cx| {
+            r.panes[0].auto_step_next = true;
+            r.advance(0, 1, cx);
+        });
+        h.settle();
+        seen.push(h.read(|r| r.panes[0].pos));
+        if h.read(|r| r.panes[0].paused) {
+            break;
+        }
+    }
+    assert_eq!(seen, [0, 1, 3, 3], "3, 2, 0 and there it stays");
+}
+
 /// The filter for books shows in a library that has some. A book read to its
 /// end has a check on its tile, and a click on the check takes it off while a
 /// pane still stands on the last page.

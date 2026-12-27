@@ -1402,6 +1402,7 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
     assert!(h.wait_frame(0));
     // The file on disk is another one now (another size).
     h.update(|r, cx| {
+        r.panes[0].video_tail = None;
         r.replace_library(
             |lib| {
                 let mut items = lib.entries.to_vec();
@@ -1540,6 +1541,7 @@ fn a_video_written_over_does_not_come_back_at_the_old_place(cx: &mut TestAppCont
     stand_at(&mut h, 1, 30.0);
     let was = h.read(|r| r.lib.entries[i].size);
     let mut longer = std::fs::read(&film).unwrap();
+    *longer.last_mut().unwrap() ^= 1;
     longer.extend([0; 64]);
     std::fs::write(&film, longer).unwrap();
     h.update(|r, cx| r.rescan(cx));

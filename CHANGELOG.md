@@ -75,6 +75,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The next start shows the file you were on, even if you had gone on to another folder and the library lists something else since. It could show a file from the folder you began in.
 - If a picture can't be opened for the prompt search, say because its drive is out, rosier tries it again the next time it reads the library. It used to wait until you started rosier again.
 - With folder names hidden, the question before a folder leaves the library shows the folder's number. It used to show the name and the path.
+- With two rosier windows open, one no longer undoes what you did in the other. The later place you reached in a video stays, though the other window has it paused earlier. Pages skipped in either window stay skipped. A new file no longer gets the stars of one you removed in the other window.
+- A video opened while it is still being copied or recorded keeps its place and its A-B loop.
+- A slideshow in order ends in a folder with books and other files sorted from the last name down. It used to go round forever.
+- A book is not marked as finished while its last page cannot be read.
+- In a folder read as pages, a video plays on when you turn shuffle on or off. It used to start again and lose its tracks and A-B loop.
 
 ## [0.23.1] - 2026-12-27
 

@@ -139,7 +139,7 @@ fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<bo
         }
     }
     conn.execute(
-        "INSERT OR IGNORE INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+        &insert_item("INSERT OR IGNORE"),
         params![src.id, path_blob(&e.path), kind_code(e.kind), e.size as i64, e.mtime as i64, e.mtime_ns],
     )?;
     Ok(replaced)
@@ -300,6 +300,16 @@ fn sync_scan(
     sync_scan_since(conn, src, ignore_case, newest, scan, own_device)
 }
 
+/// Puts a file in (`verb`) with a number no file had before it, not one that went
+/// either (see `last_gone`).
+fn insert_item(verb: &str) -> String {
+    format!(
+        "{verb} INTO item (id, source_id, path, kind, size, mtime, mtime_ns, missing)
+         VALUES (1 + MAX(IFNULL((SELECT MAX(id) FROM item), 0), IFNULL((SELECT id FROM last_gone), 0)),
+                 ?1, ?2, ?3, ?4, ?5, ?6, 0)"
+    )
+}
+
 /// What the index knows of a source's files: the id, the version and how it is
 /// missing, by path.
 type Known = HashMap<Vec<u8>, (i64, media::Version, i64)>;
@@ -323,9 +333,7 @@ fn note_found(
     // volume tells case apart after all (case-sensitive APFS).
     let on_disk: HashSet<&[u8]> =
         if ignore_case { scanned.iter().map(|e| path_blob(&e.path)).collect() } else { HashSet::new() };
-    let mut insert = tx.prepare(
-        "INSERT INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
-    )?;
+    let mut insert = tx.prepare(&insert_item("INSERT"))?;
     let mut update =
         tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, mtime_ns = ?5, missing = 0 WHERE id = ?1")?;
     let mut forget_taken = tx.prepare("DELETE FROM taken WHERE item_id = ?1")?;
@@ -597,7 +605,7 @@ mod tests {
     }
 
     /// The id of a file dropped for a new one under its name is given back,
-    /// as SQLite may give the new file that id.
+    /// for what is known of it to be let go. The new file has one of its own.
     #[test]
     fn a_replaced_file_gives_back_its_id() {
         let (d, mut c) = tmpdb();
@@ -613,8 +621,7 @@ mod tests {
         std::fs::write(folder.join("ComfyUI_00001_.png"), b"another picture").unwrap();
         let stats = sync_source(&mut c, &src).unwrap();
         assert_eq!(stats.replaced_ids, vec![id]);
-        // The last id freed: the new file has it again.
-        assert_eq!(present_items(&c).unwrap()[0].id, id);
+        assert_ne!(present_items(&c).unwrap()[0].id, id);
     }
 
     #[test]

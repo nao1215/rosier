@@ -253,6 +253,48 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Takes note of what there is of `file`, the video pane `ix` now plays, when it
+    /// was written to in the last minutes and may still be growing.
+    pub(crate) fn know_a_growing_file(&mut self, ix: usize, file: Entry, cx: &mut Context<Self>) {
+        if super::now_secs() - file.mtime as i64 > 600 {
+            return;
+        }
+        let generation = self.panes[ix].generation;
+        cx.spawn(async move |this, cx| {
+            let tail = cx.background_executor().spawn(async move { crate::media::tail(&file.path, file.size) }).await;
+            let _ = this.update(cx, |this, _| {
+                if let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) {
+                    p.video_tail = tail;
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Has the video pane `ix` plays count as the file listed now, if that is the
+    /// same one with more written to it (copied or recorded while it plays).
+    fn follow_a_growing_file(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let p = &self.panes[ix];
+        let now = p.current().and_then(|i| self.lib.entries.get(i));
+        let (Some(was), Some(now), Some(tail)) = (&p.video_of, now, p.video_tail) else { return };
+        if was.path != now.path || was.same_version(now) || now.size < tail.size {
+            return;
+        }
+        let (now, generation) = (now.clone(), p.generation);
+        cx.spawn(async move |this, cx| {
+            let path = now.path.clone();
+            let same = cx.background_executor().spawn(async move { crate::media::tail(&path, tail.size) }).await;
+            let _ = this.update(cx, |this, _| {
+                if same == Some(tail)
+                    && let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation)
+                {
+                    (p.video_of, p.noted_place) = (Some(now), None);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Has pane `ix` follow its files after the library changed from `old`. A file
     /// that went gives way to the next, and one written over is read again.
     fn follow_in_pane(&mut self, ix: usize, old: &[Entry], was: PaneBefore, cx: &mut Context<Self>) {
@@ -289,6 +331,8 @@ impl Rosier {
         {
             was.path.clone_from(&now.path);
         }
+        self.follow_a_growing_file(ix, cx);
+        let p = &mut self.panes[ix];
         // Pages of a column that were written over are read again.
         let rewritten = |path: &Path| {
             let was = old.binary_search_by(|e| crate::media::natural_cmp(&e.path, path)).ok();

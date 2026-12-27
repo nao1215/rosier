@@ -419,7 +419,8 @@ impl Rosier {
         let e = &self.lib.entries[b];
         let (path, size, mtime, mtime_ns) = (e.path.clone(), e.size, e.mtime, e.mtime_ns);
         let new = crate::library::BookShift { size, mtime, mtime_ns, ..Default::default() };
-        let mut shift = self.book_shift(ix).cloned().unwrap_or(new);
+        let was = self.book_shift(ix).cloned().unwrap_or(new);
+        let mut shift = was.clone();
         if !shift.skipped.remove(&page) {
             shift.skipped.insert(page);
         }
@@ -442,7 +443,7 @@ impl Rosier {
                 p.opened_private |= self.private;
             }
         }
-        self.save(crate::app::Mark::Shift(path, shift));
+        self.save(crate::app::Mark::Shift(path, was, shift));
     }
 
     /// Goes to the book's own page `orig` (a bookmark), whichever way its
@@ -592,12 +593,9 @@ impl Rosier {
         let (b, n, start) = (book.entry, book.len(), p.page);
         let e = &self.lib.entries[b];
         let (path, size, mtime, mtime_ns) = (e.path.clone(), e.size, e.mtime, e.mtime_ns);
-        let mut shift = self.book_shift(ix).cloned().unwrap_or(crate::library::BookShift {
-            size,
-            mtime,
-            mtime_ns,
-            ..Default::default()
-        });
+        let new = crate::library::BookShift { size, mtime, mtime_ns, ..Default::default() };
+        let was = self.book_shift(ix).cloned().unwrap_or(new);
+        let mut shift = was.clone();
         let shown = {
             let alone = self.alone(ix);
             layout.shown_pages(start, n, &alone)
@@ -662,7 +660,7 @@ impl Rosier {
                 self.reload_current(k, cx);
             }
         }
-        self.save(crate::app::Mark::Shift(path, shift));
+        self.save(crate::app::Mark::Shift(path, was, shift));
         self.reload_current(ix, cx);
     }
 
