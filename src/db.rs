@@ -436,6 +436,14 @@ pub fn private_elsewhere(conn: &Connection, own: &[PathBuf]) -> Result<Vec<PathB
     Ok(all.into_iter().filter(|p| !own.contains(p)).collect())
 }
 
+/// The hidden folders, but for those inside `elsewhere`, which another rosier
+/// shows in private mode.
+pub fn excluded_here(conn: &Connection, elsewhere: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut hidden = excluded(conn)?;
+    hidden.retain(|x| !elsewhere.iter().any(|d| x.starts_with(d)));
+    Ok(hidden)
+}
+
 /// Every file that the last scans found, sorted by path.
 pub fn present_items(conn: &Connection) -> Result<Vec<Entry>> {
     let mut st = conn.prepare("SELECT id, path, kind, size, mtime, mtime_ns FROM item WHERE missing = 0")?;

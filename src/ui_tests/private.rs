@@ -781,3 +781,23 @@ fn home_in_a_book_opened_in_private_mode_notes_nothing(cx: &mut TestAppContext) 
     h.keys("ctrl-shift-n home");
     assert!(h.read(|r| r.lib.recent.paths().all(|p| p != path)));
 }
+
+/// A folder hidden inside one another rosier shows in private mode is not listed
+/// among the hidden ones here, nor is anything else of it.
+#[gpui::test]
+fn a_folder_hidden_in_private_mode_is_not_named_elsewhere(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("elsewhere");
+    picture(&dir.join("sub/other.png"), 40, 30, 4);
+    let dir = dir.canonicalize().unwrap();
+    // As the other rosier leaves it in the library both have.
+    let db = h.read(|r| r.db_path.clone());
+    let conn = crate::db::open(&db).unwrap();
+    crate::db::add_source_in(&conn, &dir, true).unwrap();
+    crate::db::set_excluded(&conn, &dir.join("sub"), true).unwrap();
+    // The library is read again.
+    h.update(|r, cx| r.set_hidden(dir.join("none"), false, cx));
+    h.settle();
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.lib.sources.len(), r.lib.excluded.clone())), (1, vec![]));
+}

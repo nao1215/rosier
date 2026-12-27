@@ -33,7 +33,7 @@ struct ReadBack {
     total: db::SyncStats,
     /// The new list, with what the database held then. None when it is the one
     /// on screen.
-    index: Option<(Index, db::Stamp)>,
+    index: Option<(Index, db::Stamp, Vec<std::path::PathBuf>)>,
     /// The library folders that are not there or partly unreadable.
     issues: HashMap<i64, SourceIssue>,
     /// Why the changes of one could not be saved.
@@ -84,8 +84,9 @@ impl ReadAgain {
         } else {
             // A folder looked at that a library folder holds now
             // was read by this scan, so its files are the library's.
-            let looking = looked.without_held(&sources);
             let elsewhere = db::private_elsewhere(&conn, &own)?;
+            let hidden = db::excluded_here(&conn, &elsewhere)?;
+            let looking = looked.without_held(&sources, &hidden);
             let mut items = db::visible_items(&conn)?;
             items.retain(|e| !elsewhere.iter().any(|d| e.path.starts_with(d)));
             // Those the other rosier found written over: what is
@@ -107,7 +108,8 @@ impl ReadAgain {
                 }
             }
             total.changed_ids.extend(over.iter().map(|e| e.id));
-            Some(Index::build(&sources, crate::library::with_visit(items, looking.entries())))
+            let index = Index::build(&sources, crate::library::with_visit(items, looking.entries()));
+            Some((index, stamp, hidden))
         };
         // An edited file's thumbnails: one rewritten within the
         // same second at the same size has the same name in the
@@ -119,7 +121,7 @@ impl ReadAgain {
             entries.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
         }
         crate::thumb::forget_all(std::mem::take(&mut total.gone));
-        Ok(ReadBack { total, index: index.map(|i| (i, stamp)), issues, failed })
+        Ok(ReadBack { total, index, issues, failed })
     }
 }
 
@@ -252,14 +254,19 @@ impl Rosier {
         if !looked.covers(&self.looked) {
             self.index_stale = true;
             self.rescan_again = true;
-        } else if let Some((index, stamp)) = index {
+        } else if let Some((index, stamp, hidden)) = index {
             if self.rescan_again && !same_sources {
                 self.index_stale = true;
             } else {
                 self.index_stale = false;
                 self.index_stamp = Some(stamp);
-                self.looked = self.looked.without_held(sources);
-                self.replace_library(|lib| lib.set_index(index), cx);
+                self.looked = self.looked.without_held(sources, &hidden);
+                let index = |lib: &mut crate::library::Library| {
+                    // One renamed in case only has another path now.
+                    lib.excluded = hidden;
+                    lib.set_index(index);
+                };
+                self.replace_library(index, cx);
             }
         }
         // With names hidden, by the number it has now.

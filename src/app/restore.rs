@@ -147,7 +147,13 @@ impl Rosier {
     }
 
     fn write_session(&mut self, text: String) {
-        if text != self.saved_session && session::write(&session::file(&self.db_path), &text).is_ok() {
+        if text == self.saved_session {
+            return;
+        }
+        let file = session::file(&self.db_path);
+        let there = std::fs::read_to_string(&file).unwrap_or_default();
+        let whole = session::with_changes_of_others(&text, &self.saved_session, &there);
+        if session::write(&file, &whole).is_ok() {
             self.saved_session = text;
         }
     }
