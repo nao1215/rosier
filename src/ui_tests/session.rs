@@ -461,3 +461,31 @@ fn a_comic_reached_through_the_library_comes_back_without_its_list(cx: &mut Test
     let on = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(on, Some(path));
 }
+
+/// Rosier starts in the library, and a picture opened there comes up beside the
+/// other panes of the last run, which load too.
+#[gpui::test]
+fn the_other_panes_load_as_a_picture_is_opened_from_the_library(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let find = |h: &mut Harness, name: &str| {
+        let path = trip.join(name);
+        h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap()
+    };
+    h.keys("2");
+    for (ix, name) in ["img_1.jpg", "img_2.jpg"].into_iter().enumerate() {
+        let i = find(&mut h, name);
+        h.update(|r, cx| r.play_in_pane(ix, i, cx));
+    }
+    h.update(|r, cx| {
+        r.go_browse(None, cx);
+        r.save_session();
+    });
+    let mut h = h.restart(cx);
+    let i = find(&mut h, "img_3.jpg");
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    h.update(|r, cx| r.open(i, cx));
+    assert_eq!(h.read(|r| (r.screen, r.panes.len())), (Screen::Split, 2));
+    let shown = |r: &Rosier| r.panes.iter().all(|p| p.on_screen()).then_some(());
+    assert!(h.wait_for(shown).is_some(), "a pane goes on loading");
+}

@@ -1476,6 +1476,10 @@ impl Rosier {
         self.set_focus(ix);
         self.resume_videos();
         self.load_current(ix, cx);
+        // The others too, not shown since rosier started in the library.
+        if self.screen == Screen::Split {
+            self.load_waiting_panes(cx);
+        }
         self.note_opened(ix);
         cx.notify();
     }
