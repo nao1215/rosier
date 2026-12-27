@@ -121,6 +121,33 @@ fn known_in_another_case(conn: &Connection, path: &Path) -> Result<bool> {
     Ok(false)
 }
 
+/// Has file `id`, and what is kept by path, follow it from `old` to `new`, which
+/// differ in case only. The folders it is in may be what changed.
+fn rename_in_case(conn: &Connection, id: i64, old: &Path, new: &Path) -> Result<()> {
+    conn.prepare_cached("UPDATE item SET path = ?2 WHERE id = ?1")?.execute(params![id, path_blob(new)])?;
+    // What an earlier file of the new name left (a folder removed keeps turns
+    // and bookmarks by path) gives way to the file's own.
+    for table in super::BY_PATH {
+        conn.prepare_cached(&format!("DELETE FROM {table} WHERE path = ?1"))?.execute([path_blob(new)])?;
+        conn.prepare_cached(&format!("UPDATE {table} SET path = ?2 WHERE path = ?1"))?
+            .execute(params![path_blob(old), path_blob(new)])?;
+    }
+    let follow = |table: &str, was: &Path, now: &Path| -> Result<()> {
+        conn.prepare_cached(&format!("UPDATE OR REPLACE {table} SET path = ?2 WHERE path = ?1"))?
+            .execute(params![path_blob(was), path_blob(now)])?;
+        Ok(())
+    };
+    for (was, now) in crate::recent::renamed(old, new) {
+        follow("recent", was, now)?;
+    }
+    for (was, now) in crate::recent::renamed_folders(old, new) {
+        for table in ["book_layout", "folder_color", "excluded"] {
+            follow(table, was, now)?;
+        }
+    }
+    Ok(())
+}
+
 /// The file at `path` as the index had it.
 fn as_it_was(id: i64, path: PathBuf, was: media::Version) -> Entry {
     let kind = media::kind_of(&path).unwrap_or(Kind::Image);
@@ -323,11 +350,6 @@ fn sync_scan_since(
         let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
         let mut forget_loop = tx.prepare("DELETE FROM ab_loop WHERE item_id = ?1")?;
         let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
-        let mut rename = tx.prepare("UPDATE item SET path = ?2 WHERE id = ?1")?;
-        let mut rename_recent = tx.prepare("UPDATE OR REPLACE recent SET path = ?2 WHERE path = ?1")?;
-        let mut rename_layout = tx.prepare("UPDATE OR REPLACE book_layout SET path = ?2 WHERE path = ?1")?;
-        let mut rename_hidden = tx.prepare("UPDATE OR REPLACE excluded SET path = ?2 WHERE path = ?1")?;
-        let mut rename_colors = tx.prepare("UPDATE OR REPLACE folder_color SET path = ?2 WHERE path = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
             let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
@@ -341,25 +363,7 @@ fn sync_scan_since(
                 && let Some(old) = folded.remove(&key)
                 && let Some(was) = known.remove(&old)
             {
-                rename.execute(params![was.0, path_blob(&e.path)])?;
-                // What an earlier file of the new name left (a folder removed
-                // keeps turns and bookmarks by path) gives way to the file's
-                // own.
-                for table in super::BY_PATH {
-                    tx.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
-                    tx.execute(
-                        &format!("UPDATE {table} SET path = ?2 WHERE path = ?1"),
-                        params![old, path_blob(&e.path)],
-                    )?;
-                }
-                for (was, now) in crate::recent::renamed(&blob_path(old.clone()), &e.path) {
-                    rename_recent.execute(params![path_blob(was), path_blob(now)])?;
-                }
-                for (was, now) in crate::recent::renamed_folders(&blob_path(old.clone()), &e.path) {
-                    rename_layout.execute(params![path_blob(was), path_blob(now)])?;
-                    rename_colors.execute(params![path_blob(was), path_blob(now)])?;
-                    rename_hidden.execute(params![path_blob(was), path_blob(now)])?;
-                }
+                rename_in_case(&tx, was.0, &blob_path(old.clone()), &e.path)?;
                 stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
                 stats.renamed.push((blob_path(old), e.path.clone()));
                 found = Some(was);
